@@ -30,8 +30,8 @@ We accept these libraries, and no others. The reasons and the traps are in the t
 ## What follows
 
 - A library that is not on the list needs an ADR of its own.
-- Each crate of moot lists its libraries from the first day, as in the table of rust-stack. So the lock file and CI show
-  early that these versions work together, on macOS and on Linux.
+- Each crate of moot lists its libraries from the first day, as in the table of rust-stack. So the lock file, CI on
+  Linux and `just ci` on a Mac show early that these versions work together.
 - The versions are in one place each: the workspace manifest and the one `package.json`.
 - A new version of a library on the list needs no ADR. When it works differently, the reference page changes in the
   same commit.

@@ -711,7 +711,8 @@ writes `node scripts/progress.mjs now "Releasing 0.2.0: <step>"`, so the panel s
     For 0.1.0 the last check fails until the owner has made the package public (section 4). The script says so.
 13. **Deploy the site** when `site/` changed since the last tag (section 9).
 14. **Record it.** `node scripts/progress.mjs release M1 v0.2.0 brew`, `node scripts/progress.mjs now ""`, then
-    `git commit -am "Record the release of 0.2.0"` and `git push origin main`.
+    `git commit -am "Record the release of 0.2.0 [skip ci]"` and `git push origin main`. Only `work/progress.json`
+    changes, so it needs no CI run.
 
 ```sh
 wait_for() { # workflow file, commit
