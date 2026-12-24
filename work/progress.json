@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-24T13:28:03.936Z",
+  "updated": "2026-12-24T13:34:53.349Z",
   "phase": "build",
-  "now": "M0-01: the Cargo workspace",
+  "now": "Repository is public. Checking the first story, then the server.",
   "milestones": [
     {
       "id": "M0",
@@ -21,7 +21,7 @@
           "id": "M0-01",
           "title": "The repository, the workspace and CI",
           "status": "doing",
-          "note": "",
+          "note": "public repository created",
           "ui": false
         },
         {
@@ -503,6 +503,22 @@
     }
   ],
   "log": [
+    {
+      "at": "2026-12-24T13:34:53.348Z",
+      "text": "github.com/helico-tech/moot is public"
+    },
+    {
+      "at": "2026-12-24T13:34:53.285Z",
+      "text": "M0-01 doing: public repository created"
+    },
+    {
+      "at": "2026-12-24T13:33:23.193Z",
+      "text": "M0-01 blocked: see the run report"
+    },
+    {
+      "at": "2026-12-24T13:33:02.450Z",
+      "text": "M0-01 blocked: Built and committed here. Waiting for the owner's yes to the public repository; then: create it, push, CI on main"
+    },
     {
       "at": "2026-12-24T13:25:12.729Z",
       "text": "M0-01 doing"

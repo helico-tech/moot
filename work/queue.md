@@ -22,7 +22,6 @@ The epics decide what lands when. The design pages say what it is. Some of them 
 
 | When | What |
 |---|---|
-| before M0-01 | Say go. Say yes to the public repository, and to the name and address in its history. Say if you do not want the Claude skill of M5-08: only this plan asks for it, no design page did |
 | M0-10 | Make the image on GitHub public, once |
 | M4-06 | Try moot on an iPhone and an Android phone, with a real push, before the release |
 | M6-03 | Lend a public name and a machine for the compose test |
