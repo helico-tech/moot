@@ -1,0 +1,253 @@
+//! The only SQL. A file per kind of thing; the functions take the transaction they run in.
+
+mod channels;
+mod events;
+mod people;
+
+use std::fmt;
+use std::path::Path;
+use std::sync::{
+    Arc, Mutex, MutexGuard, PoisonError,
+    atomic::{AtomicUsize, Ordering},
+};
+use std::time::Duration;
+
+use moot_api::{ApiError, ErrorCode};
+use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
+use tokio::sync::broadcast;
+
+use crate::{Clock, log};
+pub use channels::{add_channel, add_member, name_workspace};
+pub use events::{Frame, Live, Out, Page, Sent, events_after, newest_seq};
+pub use people::{NewUser, add_session, add_token, add_user, is_deactivated, session_user, token_user};
+
+/// File number N brings `PRAGMA user_version` to N.
+const MIGRATIONS: &[&str] = &[include_str!("../../migrations/0001_start.sql")];
+const READERS: usize = 4;
+/// How far a stream may fall behind before it is cut off.
+const BEHIND: usize = 1024;
+
+#[derive(Debug)]
+pub enum Error {
+    /// What the caller is told, word for word.
+    Api(ApiError),
+    Sql(rusqlite::Error),
+    Other(String),
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+impl From<ApiError> for Error {
+    fn from(e: ApiError) -> Self {
+        Self::Api(e)
+    }
+}
+
+impl From<rusqlite::Error> for Error {
+    fn from(e: rusqlite::Error) -> Self {
+        Self::Sql(e)
+    }
+}
+
+impl From<serde_json::Error> for Error {
+    fn from(e: serde_json::Error) -> Self {
+        Self::Other(e.to_string())
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Api(e) => f.write_str(&e.message),
+            Self::Sql(e) => e.fmt(f),
+            Self::Other(e) => f.write_str(e),
+        }
+    }
+}
+
+/// The details go to the log; the caller gets a sentence.
+impl From<Error> for ApiError {
+    fn from(e: Error) -> Self {
+        let code = match e {
+            Error::Api(e) => return e,
+            Error::Sql(ref sql) => sql.sqlite_error_code(),
+            Error::Other(_) => None,
+        };
+        log(format_args!("Error: {e}"));
+        let (code, text) = match code {
+            Some(rusqlite::ErrorCode::DiskFull) => {
+                (ErrorCode::Unavailable, "The server’s disk is full. Ask the person who runs it to make room.")
+            }
+            Some(rusqlite::ErrorCode::DatabaseBusy) => (ErrorCode::Unavailable, "That didn’t work. Try again."),
+            _ => (ErrorCode::Internal, "That didn’t work. Try again."),
+        };
+        Self::new(code, text)
+    }
+}
+
+pub struct Store {
+    readers: Vec<Mutex<Connection>>,
+    // After the readers, so it closes last: only a connection that can write puts moot.db-wal back into moot.db.
+    writer: Mutex<Connection>,
+    next: AtomicUsize,
+    // shortcut: one process holds the open streams, upgrade when someone needs two nodes
+    live: broadcast::Sender<Arc<Live>>,
+    clock: Clock,
+}
+
+impl Store {
+    /// Opens the database, or makes it, and brings it to this version. A file from a newer moot is left as it is.
+    pub fn open(path: &Path, clock: Clock) -> Result<Arc<Self>> {
+        refuse_newer(path)?;
+        let mut writer = connect(path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE)?;
+        migrate(&mut writer, MIGRATIONS)?;
+        let readers = (0..READERS)
+            .map(|_| connect(path, OpenFlags::SQLITE_OPEN_READ_ONLY).map(Mutex::new))
+            .collect::<Result<_>>()?;
+        let live = broadcast::Sender::new(BEHIND);
+        Ok(Arc::new(Self { readers, writer: Mutex::new(writer), next: AtomicUsize::new(0), live, clock }))
+    }
+
+    /// Everything that is sent from now on.
+    pub fn subscribe(&self) -> broadcast::Receiver<Arc<Live>> {
+        self.live.subscribe()
+    }
+
+    /// One transaction. The events put in `out` are stored in it, and sent after the commit.
+    pub async fn write<T: Send + 'static>(
+        self: &Arc<Self>,
+        f: impl FnOnce(&Transaction, &mut Out) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let store = self.clone();
+        blocking(move || {
+            let mut conn = lock(&store.writer);
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let mut out = Out::default();
+            let value = f(&tx, &mut out)?;
+            let at = store.clock.now();
+            let frames = out.events.iter().map(|sent| events::add_event(&tx, sent, at)).collect::<Result<Vec<_>>>()?;
+            tx.commit()?;
+            // Before the writer is free again: otherwise two writes can send in the wrong order, and a stream
+            // that skips what it has seen would drop one.
+            let checks = out.check.into_iter().map(|user_id| Live::Check { user_id });
+            for live in frames.into_iter().map(Live::Event).chain(checks) {
+                let _ = store.live.send(Arc::new(live));
+            }
+            Ok(value)
+        })
+        .await
+    }
+
+    /// One read transaction: everything in it sees the same moment.
+    pub async fn read<T: Send + 'static>(
+        self: &Arc<Self>,
+        f: impl FnOnce(&Transaction) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let store = self.clone();
+        blocking(move || {
+            let i = store.next.fetch_add(1, Ordering::Relaxed) % READERS;
+            let mut conn = lock(&store.readers[i]);
+            f(&conn.transaction()?)
+        })
+        .await
+    }
+}
+
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+    tokio::task::spawn_blocking(f).await.map_err(|e| Error::Other(e.to_string()))?
+}
+
+/// Goes on after a panic: the open transaction was rolled back when it was dropped.
+fn lock(conn: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
+    conn.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn connect(path: &Path, mode: OpenFlags) -> Result<Connection> {
+    let conn = Connection::open_with_flags(path, mode | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+    conn.busy_timeout(Duration::from_secs(5))?;
+    // Answers with the mode it got, which is another one on some network shares.
+    let journal: String = conn.query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0))?;
+    if journal != "wal" {
+        return Err(Error::Other(format!("SQLite cannot use WAL here (it chose {journal}). Use a local disk.")));
+    }
+    conn.pragma_update(None, "synchronous", "FULL")?;
+    // macOS: `fsync` alone leaves the data in the disk's own cache. Does nothing elsewhere.
+    conn.pragma_update(None, "fullfsync", true)?;
+    conn.pragma_update(None, "foreign_keys", true)?;
+    Ok(conn)
+}
+
+fn version(conn: &Connection) -> Result<usize> {
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    Ok(usize::try_from(version).unwrap_or(0))
+}
+
+/// Looks through a connection that can only read, before there is another one: setting the journal mode writes to the
+/// file, and so does closing a connection that could write.
+fn refuse_newer(path: &Path) -> Result<()> {
+    if !path.exists() {
+        return Ok(());
+    }
+    let have = version(&Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?)?;
+    let known = MIGRATIONS.len();
+    if have > known {
+        return Err(Error::Other(format!(
+            "This data is from a newer moot (database version {have}, this moot knows {known}). \
+             Install the newer version, or restore a backup."
+        )));
+    }
+    Ok(())
+}
+
+/// Runs the files that are new, all in one transaction.
+fn migrate(conn: &mut Connection, files: &[&str]) -> Result<()> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let have = version(&tx)?;
+    if have >= files.len() {
+        return Ok(());
+    }
+    for sql in files.iter().skip(have) {
+        tx.execute_batch(sql)?;
+    }
+    tx.pragma_update(None, "user_version", files.len() as i64)?;
+    Ok(tx.commit()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_connection_has_the_pragmas() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("moot.db"), Clock::default()).unwrap();
+        assert_eq!(store.readers.len(), 4);
+        for conn in std::iter::once(&store.writer).chain(&store.readers) {
+            let conn = lock(conn);
+            let get = |name: &str| conn.query_row(&format!("PRAGMA {name}"), [], |r| r.get::<_, i64>(0)).unwrap();
+            let journal: String = conn.query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();
+            assert_eq!(journal, "wal");
+            assert_eq!(get("synchronous"), 2); // FULL
+            assert_eq!(get("fullfsync"), 1);
+            assert_eq!(get("foreign_keys"), 1);
+            assert_eq!(get("busy_timeout"), 5000);
+        }
+    }
+
+    #[test]
+    fn a_broken_migration_leaves_nothing_of_any_new_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = Connection::open(dir.path().join("moot.db")).unwrap();
+        migrate(&mut conn, &["CREATE TABLE a (id INTEGER)"]).unwrap();
+
+        let files = ["CREATE TABLE a (id INTEGER)", "CREATE TABLE b (id INTEGER)", "CREATE TABLE c (id INTEGER); oops"];
+        assert!(migrate(&mut conn, &files).is_err());
+
+        assert_eq!(version(&conn).unwrap(), 1);
+        let tables: i64 = conn.query_row("SELECT count(*) FROM sqlite_schema", [], |r| r.get(0)).unwrap();
+        assert_eq!(tables, 1);
+        // The same files put right: only the new ones run.
+        migrate(&mut conn, &[files[0], files[1], "CREATE TABLE c (id INTEGER)"]).unwrap();
+        assert_eq!(version(&conn).unwrap(), 3);
+    }
+}

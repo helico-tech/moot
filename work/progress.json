@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-24T13:43:05.024Z",
+  "updated": "2026-12-24T14:16:19.906Z",
   "phase": "build",
-  "now": "M0-01: last fixes, then review",
+  "now": "M0-02: trying the release binary by hand",
   "milestones": [
     {
       "id": "M0",
@@ -27,7 +27,7 @@
         {
           "id": "M0-02",
           "title": "The server, its data and the event stream",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": false
         },
@@ -503,6 +503,10 @@
     }
   ],
   "log": [
+    {
+      "at": "2026-12-24T13:43:22.657Z",
+      "text": "M0-02 doing"
+    },
     {
       "at": "2026-12-24T13:43:05.023Z",
       "text": "M0-01 done"

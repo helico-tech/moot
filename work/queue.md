@@ -33,4 +33,5 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 
 | With | Issue |
 |---|---|
+| M1-01 | [Move `last_used_at`, and send the cookie again](issues/last-used-at.md) |
 | M5-04 | [Let Cargo warn about unused libraries again](issues/unused-dependencies.md) |

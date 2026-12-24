@@ -1,1 +1,55 @@
 //! The moot server: the store, the operations, the event stream and the router.
+
+pub mod auth;
+mod clock;
+pub mod events;
+pub mod http;
+pub mod store;
+
+use std::fmt::Display;
+use std::io::Write;
+use std::sync::Arc;
+
+use tokio::sync::watch;
+
+pub use clock::Clock;
+
+/// What every request needs.
+#[derive(Clone)]
+pub struct App {
+    pub store: Arc<store::Store>,
+    pub clock: Clock,
+    /// `MOOT_URL`: the address people open, without a slash at the end.
+    pub url: Option<String>,
+    /// Whether rate limits count. Only a test switches them off.
+    pub limits: bool,
+    pub times: events::Times,
+    pub streams: Arc<events::Streams>,
+    /// True once the server stops: every stream then closes.
+    pub stopping: watch::Sender<bool>,
+}
+
+impl App {
+    pub fn new(store: Arc<store::Store>, clock: Clock) -> Self {
+        Self {
+            store,
+            clock,
+            url: None,
+            limits: true,
+            times: Default::default(),
+            streams: Default::default(),
+            stopping: watch::Sender::new(false),
+        }
+    }
+
+    /// Waits until the server stops.
+    async fn stopped(&self) {
+        let _ = self.stopping.subscribe().wait_for(|stopping| *stopping).await;
+    }
+}
+
+/// The server's log is stderr. It never has a token, a cookie, a password, message text or the path of `/hooks/`.
+pub fn log(line: impl Display) {
+    // Not `eprintln!`, which panics when nobody reads the log any more.
+    let _ = writeln!(std::io::stderr(), "{line}");
+}

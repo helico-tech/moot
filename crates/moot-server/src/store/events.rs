@@ -1,0 +1,110 @@
+use moot_api::{EventBody, Time};
+use rusqlite::{Transaction, params};
+
+use super::Result;
+
+/// An event to store, and who gets it: nobody named is everyone, a channel is its members, a user is that user too.
+#[derive(Debug)]
+pub struct Sent {
+    pub channel_id: Option<i64>,
+    pub user_id: Option<i64>,
+    pub body: EventBody,
+}
+
+/// What a write leaves behind.
+#[derive(Debug, Default)]
+pub struct Out {
+    pub events: Vec<Sent>,
+    /// People who lost a session or a token: their streams look themselves up again.
+    pub check: Vec<i64>,
+}
+
+/// What an open stream hears.
+#[derive(Debug)]
+pub enum Live {
+    Event(Frame),
+    Check { user_id: i64 },
+}
+
+/// A stored event, as every stream sends it.
+#[derive(Debug)]
+pub struct Frame {
+    pub seq: i64,
+    pub text: String,
+    /// `None`: everyone.
+    to: Option<Vec<i64>>,
+}
+
+impl Frame {
+    pub fn is_for(&self, user_id: i64) -> bool {
+        self.to.as_ref().is_none_or(|to| to.contains(&user_id))
+    }
+}
+
+/// The payload goes out as it is stored, never through today's types, so an event of an older version cannot fail.
+fn frame_text(seq: i64, kind: &str, at: i64, payload: &str) -> String {
+    format!(r#"{{"seq":{seq},"type":"{kind}","at":{at},"data":{payload}}}"#)
+}
+
+pub(super) fn add_event(tx: &Transaction, sent: &Sent, at: Time) -> Result<Frame> {
+    let body = serde_json::to_value(&sent.body)?;
+    let kind = body["type"].as_str().unwrap_or_default();
+    let payload = body["data"].to_string();
+    tx.execute(
+        "INSERT INTO events (at, type, channel_id, user_id, payload) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![at.0, kind, sent.channel_id, sent.user_id, payload],
+    )?;
+    let seq = tx.last_insert_rowid();
+    let to = match (sent.channel_id, sent.user_id) {
+        (None, None) => None,
+        (channel_id, user_id) => Some(
+            tx.prepare_cached(
+                "SELECT user_id FROM members WHERE channel_id = ?1 UNION SELECT ?2 WHERE ?2 IS NOT NULL",
+            )?
+            .query_map(params![channel_id, user_id], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?,
+        ),
+    };
+    Ok(Frame { seq, text: frame_text(seq, kind, at.0, &payload), to })
+}
+
+/// Stored events that one person may see, oldest first.
+#[derive(Debug)]
+pub struct Page {
+    /// Each with its `seq`.
+    pub frames: Vec<(i64, String)>,
+    /// How far this page looked: where the next one starts.
+    pub seq: i64,
+    /// Whether there may be another page.
+    pub more: bool,
+}
+
+/// The place of the newest event; 0 when there is none.
+pub fn newest_seq(tx: &Transaction) -> Result<i64> {
+    Ok(tx.query_row("SELECT ifnull(max(seq), 0) FROM events", [], |r| r.get(0))?)
+}
+
+/// `None` when `since` is out of range: some events after it are gone, or it is from a later copy of the database.
+pub fn events_after(tx: &Transaction, user_id: i64, since: i64, limit: u32) -> Result<Option<Page>> {
+    let newest = newest_seq(tx)?;
+    let oldest: i64 = tx.query_row("SELECT ifnull(min(seq), 1) FROM events", [], |r| r.get(0))?;
+    if since < oldest - 1 || since > newest {
+        return Ok(None);
+    }
+    let frames: Vec<(i64, String)> = tx
+        .prepare_cached(
+            "SELECT seq, at, type, payload FROM events e
+             WHERE e.seq > :since AND (
+               (e.channel_id IS NULL AND e.user_id IS NULL) OR e.user_id = :me
+               OR e.channel_id IN (SELECT channel_id FROM members WHERE user_id = :me))
+             ORDER BY e.seq LIMIT :limit",
+        )?
+        .query_map(rusqlite::named_params! { ":since": since, ":me": user_id, ":limit": limit }, |r| {
+            let (seq, at, kind, payload): (i64, i64, String, String) = r.try_into()?;
+            Ok((seq, frame_text(seq, &kind, at, &payload)))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    let more = frames.len() == limit as usize;
+    let seq = frames.last().filter(|_| more).map_or(newest, |(seq, _)| *seq);
+    Ok(Some(Page { frames, seq, more }))
+}

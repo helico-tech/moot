@@ -1,0 +1,328 @@
+//! A real server on a port of its own with a temporary data folder, and what tests drive it with.
+
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method};
+use futures_util::{SinkExt, StreamExt};
+use moot_api::{ChannelKind, Role, Time, UserKind};
+use moot_server::events::Times;
+use moot_server::store::{self, NewUser, Store};
+use moot_server::{App, Clock, auth, http};
+use serde_json::{Value, json};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::oneshot;
+use tokio::task::JoinHandle;
+use tokio::time::timeout;
+use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
+
+/// How long a test waits for a thing that should happen.
+const SOON: Duration = Duration::from_secs(2);
+/// So a test does not pay for argon2id. No password fits.
+const NO_PASSWORD: &str = "$argon2id$v=19$m=19456,t=2,p=1$bm9wYXNzd29yZA$bm9wYXNzd29yZGZpdHN0aGlz";
+
+#[derive(Clone, Default)]
+pub struct Options {
+    /// Where the clock stands. Without it: at the time of the start. Either way it moves only when told.
+    pub now: Option<i64>,
+    pub limits: bool,
+    pub times: Times,
+    /// `MOOT_URL`
+    pub url: Option<String>,
+}
+
+pub struct TestServer {
+    pub app: App,
+    pub addr: SocketAddr,
+    pub general: i64,
+    options: Options,
+    owner: Client,
+    dir: tempfile::TempDir,
+    stop: oneshot::Sender<()>,
+    task: JoinHandle<()>,
+}
+
+impl TestServer {
+    pub async fn start() -> Self {
+        Self::with(Options::default()).await
+    }
+
+    pub async fn with(options: Options) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let clock = Clock::stopped_at(options.now.map_or_else(|| Clock::default().now(), Time));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (app, stop, task) = run(listener, dir.path().join("moot.db"), clock, &options);
+
+        let olga = person(&app, addr, "olga", UserKind::Human, Role::Owner, None).await;
+        let (id, now) = (olga.id, app.clock.now());
+        let general = app.store.write(move |tx, _| {
+            let general = store::add_channel(tx, ChannelKind::Public, "general", id, now)?;
+            store::add_member(tx, general, id, now)?;
+            store::name_workspace(tx, "Test", general)?;
+            Ok(general)
+        });
+        let general = general.await.unwrap();
+        Self { app, addr, general, options, owner: olga, dir, stop, task }
+    }
+
+    /// A person in `general`, with a session.
+    pub async fn member(&self, handle: &str) -> Client {
+        person(&self.app, self.addr, handle, UserKind::Human, Role::Member, Some(self.general)).await
+    }
+
+    #[expect(dead_code, reason = "the first test that needs one is access.rs, with M0-03")]
+    pub async fn admin(&self, handle: &str) -> Client {
+        person(&self.app, self.addr, handle, UserKind::Human, Role::Admin, Some(self.general)).await
+    }
+
+    /// A bot, which is in no channel, with a token.
+    pub async fn bot(&self, handle: &str) -> Client {
+        person(&self.app, self.addr, handle, UserKind::Bot, Role::Member, None).await.with_token().await
+    }
+
+    pub fn owner(&self) -> Client {
+        self.owner.clone()
+    }
+
+    /// No session, no token.
+    pub fn nobody(&self) -> Client {
+        Client { headers: HeaderMap::new(), ..self.owner() }
+    }
+
+    pub fn clock(&self) -> &Clock {
+        &self.app.clock
+    }
+
+    pub fn db(&self) -> PathBuf {
+        self.dir.path().join("moot.db")
+    }
+
+    /// Ends the server as SIGTERM does, and hands over its folder.
+    pub async fn stop(self) -> tempfile::TempDir {
+        self.stop.send(()).unwrap();
+        self.task.await.unwrap();
+        self.dir
+    }
+
+    /// The same folder, port and clock.
+    pub async fn restart(self) -> Self {
+        let Self { app, addr, general, options, owner, dir, stop, task } = self;
+        stop.send(()).unwrap();
+        task.await.unwrap();
+        let clock = app.clock.clone();
+        drop(app);
+        let listener = TcpListener::bind(addr).await.unwrap();
+        let (app, stop, task) = run(listener, dir.path().join("moot.db"), clock, &options);
+        Self { app, addr, general, options, owner, dir, stop, task }
+    }
+}
+
+fn run(listener: TcpListener, db: PathBuf, clock: Clock, o: &Options) -> (App, oneshot::Sender<()>, JoinHandle<()>) {
+    let store = Store::open(&db, clock.clone()).unwrap();
+    let app = App { limits: o.limits, times: o.times, url: o.url.clone(), ..App::new(store, clock) };
+    let (stop, stopped) = oneshot::channel();
+    let serve = http::serve(listener, app.clone(), http::router(app.clone()), async {
+        let _ = stopped.await;
+    });
+    let task = tokio::spawn(async { serve.await.unwrap() });
+    (app, stop, task)
+}
+
+/// Writes someone straight into the store, with a session as a browser has it.
+async fn person(app: &App, addr: SocketAddr, handle: &str, kind: UserKind, role: Role, channel: Option<i64>) -> Client {
+    let cookie = auth::secret().unwrap();
+    let (hash, now, handle) = (auth::hash(&cookie), app.clock.now(), handle.to_string());
+    let id = app.store.write(move |tx, _| {
+        let password_hash = (kind == UserKind::Human).then_some(NO_PASSWORD);
+        let id = store::add_user(tx, &NewUser { kind, handle: &handle, name: &handle, role, password_hash }, now)?;
+        store::add_session(tx, id, &hash, "a test", now)?;
+        if let Some(channel) = channel {
+            store::add_member(tx, channel, id, now)?;
+        }
+        Ok(id)
+    });
+    let client = Client {
+        id: id.await.unwrap(),
+        addr,
+        store: app.store.clone(),
+        clock: app.clock.clone(),
+        headers: HeaderMap::new(),
+    };
+    client.with("cookie", &format!("moot_session={cookie}")).with("sec-fetch-site", "same-origin")
+}
+
+/// Someone who talks to the server over HTTP.
+#[derive(Clone)]
+pub struct Client {
+    pub id: i64,
+    addr: SocketAddr,
+    store: Arc<Store>,
+    clock: Clock,
+    headers: HeaderMap,
+}
+
+#[derive(Debug)]
+pub struct ApiError {
+    pub status: u16,
+    pub code: String,
+    pub message: String,
+}
+
+impl Client {
+    /// The same person with a token instead of a cookie.
+    pub async fn with_token(&self) -> Self {
+        let token = format!("moot_{}", auth::secret().unwrap());
+        let (id, hash, now) = (self.id, auth::hash(&token), self.clock.now());
+        self.store.write(move |tx, _| store::add_token(tx, id, "a test", &hash, id, now)).await.unwrap();
+        Self { headers: HeaderMap::new(), ..self.clone() }.with("authorization", &format!("Bearer {token}"))
+    }
+
+    /// The same client with another header, in the place of an earlier one of that name.
+    pub fn with(mut self, name: &'static str, value: &str) -> Self {
+        self.headers.insert(HeaderName::from_static(name), HeaderValue::from_str(value).unwrap());
+        self
+    }
+
+    pub fn without(mut self, name: &str) -> Self {
+        self.headers.remove(name);
+        self
+    }
+
+    pub fn header(&self, name: &str) -> &str {
+        self.headers[name].to_str().unwrap()
+    }
+
+    /// Calls an operation that must work.
+    #[expect(dead_code, reason = "the first operation comes with M0-03")]
+    pub async fn call(&self, id: &str, input: Value) -> Value {
+        let res = self.raw(self.request(Method::POST, &format!("/api/v1/{id}")).json(&input)).await;
+        let status = res.status();
+        let body = res.text().await.unwrap();
+        assert_eq!(status, 200, "{id}: {body}");
+        serde_json::from_str(&body).unwrap()
+    }
+
+    /// Calls an operation that must not work.
+    pub async fn fails(&self, id: &str, input: Value) -> ApiError {
+        let res = self.raw(self.request(Method::POST, &format!("/api/v1/{id}")).json(&input)).await;
+        let status = res.status().as_u16();
+        let body: Value = res.json().await.unwrap();
+        assert_ne!(status, 200, "{id}: {body}");
+        let text = |name: &str| body["error"][name].as_str().unwrap().to_string();
+        ApiError { status, code: text("code"), message: text("message") }
+    }
+
+    /// The start of any request, with this client's headers.
+    pub fn request(&self, method: Method, path: &str) -> reqwest::RequestBuilder {
+        // No connection is kept: it would not live through a restart of the server.
+        let http = reqwest::Client::builder().pool_max_idle_per_host(0).build().unwrap();
+        http.request(method, format!("http://{}{path}", self.addr)).headers(self.headers.clone())
+    }
+
+    pub async fn raw(&self, request: reqwest::RequestBuilder) -> reqwest::Response {
+        request.send().await.unwrap()
+    }
+
+    /// Opens the stream without a `since`, and waits until it is up to date.
+    pub async fn events(&self) -> Events {
+        let mut events = self.stream("").await;
+        events.next("ping").await;
+        events
+    }
+
+    pub async fn events_since(&self, seq: i64) -> Events {
+        self.stream(&format!("?since={seq}")).await
+    }
+
+    pub async fn stream(&self, query: &str) -> Events {
+        let mut request = format!("ws://{}/api/v1/events{query}", self.addr).into_client_request().unwrap();
+        request.headers_mut().extend(self.headers.clone());
+        Events { socket: connect_async(request).await.unwrap().0 }
+    }
+}
+
+/// The real WebSocket. It answers the server's pings while a test reads from it, and only then.
+pub struct Events {
+    socket: WebSocketStream<MaybeTlsStream<TcpStream>>,
+}
+
+impl Events {
+    /// The next frame: an event, or the code and the reason of the close.
+    pub async fn frame(&mut self) -> Result<Value, (u16, String)> {
+        loop {
+            let got = timeout(SOON, self.socket.next()).await.expect("nothing came for 2 s");
+            match got {
+                Some(Ok(Message::Text(text))) => return Ok(serde_json::from_str(&text).unwrap()),
+                Some(Ok(Message::Close(Some(why)))) => {
+                    // Sends the answer to the close.
+                    while let Some(Ok(_)) = self.socket.next().await {}
+                    return Err((why.code.into(), why.reason.to_string()));
+                }
+                Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
+                other => panic!("the connection broke: {other:?}"),
+            }
+        }
+    }
+
+    /// The next event of this type, whatever comes before it.
+    pub async fn next(&mut self, kind: &str) -> Value {
+        let next = timeout(SOON, self.until(|e| e["type"] == kind)).await;
+        next.unwrap_or_else(|_| panic!("no {kind} for 2 s")).pop().unwrap()
+    }
+
+    /// Every event up to the first one that fits, which is the last of them.
+    pub async fn until(&mut self, fits: impl Fn(&Value) -> bool) -> Vec<Value> {
+        let mut all = Vec::new();
+        loop {
+            all.push(self.frame().await.unwrap_or_else(|why| panic!("closed with {why:?} after {all:?}")));
+            if all.last().is_some_and(&fits) {
+                return all;
+            }
+        }
+    }
+
+    /// Reads on until the server closes: the code and the reason.
+    pub async fn closed(&mut self) -> (u16, String) {
+        let closed = async {
+            loop {
+                if let Err(why) = self.frame().await {
+                    return why;
+                }
+            }
+        };
+        timeout(SOON, closed).await.expect("still open after 2 s")
+    }
+
+    pub async fn say(&mut self, text: String) {
+        self.socket.send(Message::Text(text.into())).await.unwrap();
+    }
+
+    /// Whether the connection ended without a word.
+    pub async fn broke(&mut self) -> bool {
+        timeout(SOON, async {
+            loop {
+                match self.socket.next().await {
+                    Some(Ok(Message::Close(_))) => return false,
+                    Some(Ok(_)) => {}
+                    Some(Err(_)) | None => return true,
+                }
+            }
+        })
+        .await
+        .expect("still open after 2 s")
+    }
+}
+
+/// What a test tells apart events by.
+pub fn names(events: &[Value]) -> Vec<&str> {
+    events.iter().filter_map(|e| e["data"]["workspace"]["name"].as_str()).collect()
+}
+
+/// An empty input.
+pub fn nothing() -> Value {
+    json!({})
+}

@@ -85,7 +85,7 @@ let s = s.restart().await;                    // same folder, same port, same cl
 | `Client::call(id, input)` | `POST /api/v1/<id>`; returns the JSON body; fails the test with the error body unless the status is 200 |
 | `Client::fails(id, input)` | returns `ApiError {status, code, message}`; fails the test on a 200 |
 | `Client::raw(request)` | any request, for headers, cookies and broken bodies |
-| `Client::upload(name, type, bytes)` | `POST /api/v1/files`; returns the file id |
+| `Client::upload(name, type, bytes)` | `POST /api/v1/files`; returns the file id. It comes with that route in M3-01, and so does `Options { max_upload }` |
 | `Events::up_to_now()` | the owner renames the workspace; everyone gets `workspace.updated`; returns all events before it |
 
 `up_to_now()` is how a test proves that someone did **not** get an event, with no waiting.
@@ -99,7 +99,7 @@ its start, so a test of old data only has to move the clock and restart.
 **The rate limits** are off in a `TestServer` (`Options { limits: false }` is the default) and in a binary started
 with `MOOT_TEST_LIMITS=off`; the tests of limits switch them on.
 
-**The stream's times** (a ping each 15 s, gone after 45 s of silence, 10 s for one write) are fields of `App`
+**The stream's times** (a ping each 15 s, gone after 45 s of silence, 10 s for one write, 8 s for a stop) are fields of `App`
 ([rust-stack.md](../references/rust-stack.md#the-event-stream)), so a test sets them to milliseconds.
 
 `MOOT_TEST_NOW` and `MOOT_TEST_LIMITS` are read only under `cfg(debug_assertions)`, so a released binary cannot be
@@ -160,7 +160,7 @@ event, which shows that no lock or writer died.
 | `boot_then_stream_misses_nothing` | 200 messages are sent while 20 clients boot and connect; each ends with all 200, once each |
 | `reset` | send 3 messages, move the clock 31 days, restart; `since=1` gets one frame of type `reset`, then a close with 1000 |
 | `ends_with_its_session` | a session or token that ends closes its stream with 4401, once for each operation in contract.md, section 5; the person's other streams stay |
-| `silent_client` | a client that answers no ping is dropped, one that only answers pings stays (ping, silence and write at 50, 150 and 100 ms) |
+| `silent_client` | a client that answers no ping is dropped, one that only answers pings stays (ping, silence and write at 50, 500 and 100 ms: a busy machine can stop a test for 150 ms, and then the client cannot have answered) |
 | `sigterm` (in `crates/moot`, M0) | with a stream open: the client gets 1001, the process ends with exit 0 within 10 s |
 | `a_failed_operation_writes_nothing` | an error after the first write rolls back both data and events |
 | `slow_reader` | a client that stops reading is cut off; the others are not delayed; it can resume |

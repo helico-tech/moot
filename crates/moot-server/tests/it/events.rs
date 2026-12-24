@@ -1,0 +1,535 @@
+//! The event stream. No operation writes yet, so these tests put their events in through the store.
+
+use std::time::Duration;
+
+use axum::http::Method;
+use futures_util::future::join_all;
+use moot_api::{ChannelKind, EventBody, Time, Workspace};
+use moot_server::events::Times;
+use moot_server::store::{self, Sent};
+use serde_json::Value;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+use tokio::time::timeout;
+
+use crate::server::{Client, Events, Options, TestServer, names};
+
+const PING: Duration = Duration::from_millis(50);
+
+/// A server that pings often, and else has the real times.
+async fn quick_pings() -> TestServer {
+    TestServer::with(Options { times: Times { ping: PING, ..Default::default() }, ..Default::default() }).await
+}
+
+fn event(channel_id: Option<i64>, user_id: Option<i64>, name: &str) -> Sent {
+    let workspace = Workspace { name: name.into(), general_id: 1, created_at: Time(0) };
+    Sent { channel_id, user_id, body: EventBody::WorkspaceUpdated { workspace } }
+}
+
+/// Stores events as an operation does.
+async fn send(s: &TestServer, events: Vec<Sent>) {
+    let write = s.app.store.write(move |_, out| {
+        out.events = events;
+        Ok(())
+    });
+    write.await.unwrap();
+}
+
+/// An event for everyone.
+async fn tell(s: &TestServer, name: &str) {
+    send(s, vec![event(None, None, name)]).await;
+}
+
+/// Changes what no operation can change yet, and has the streams of `check` look themselves up again.
+async fn sql(s: &TestServer, sql: String, check: Vec<i64>) {
+    let change = s.app.store.write(move |tx, out| {
+        out.check = check;
+        Ok(tx.execute_batch(&sql)?)
+    });
+    change.await.unwrap();
+}
+
+/// A private channel with these people in it.
+async fn private(s: &TestServer, name: &'static str, people: Vec<i64>) -> i64 {
+    let now = s.clock().now();
+    let add = s.app.store.write(move |tx, _| {
+        let id = store::add_channel(tx, ChannelKind::Private, name, people[0], now)?;
+        for user in people {
+            store::add_member(tx, id, user, now)?;
+        }
+        Ok(id)
+    });
+    add.await.unwrap()
+}
+
+/// What a client that comes back with `since` gets until it is up to date, and its new place.
+async fn missed(client: &Client, since: i64) -> (Vec<Value>, i64) {
+    let mut all = client.events_since(since).await.until(|e| e["type"] == "ping").await;
+    let ping = all.pop().unwrap();
+    assert_eq!(ping["data"]["version"], env!("CARGO_PKG_VERSION"));
+    (all, ping["seq"].as_i64().unwrap())
+}
+
+fn close(code: u16, reason: &str) -> (u16, String) {
+    (code, reason.to_string())
+}
+
+fn seqs(events: &[Value]) -> Vec<i64> {
+    events.iter().map(|e| e["seq"].as_i64().unwrap()).collect()
+}
+
+/// Reads events 1, 2, 3 and so on until the server closes: the last one, and why.
+async fn read_out(events: &mut Events) -> (i64, (u16, String)) {
+    let mut last = 0;
+    loop {
+        match events.frame().await {
+            Ok(e) => assert_eq!(e["seq"], last + 1),
+            Err(why) => return (last, why),
+        }
+        last += 1;
+    }
+}
+
+/// Five events, each for other people. Ada may see 1, 2 and 5, Ben 1, 2, 3 and 4.
+async fn five(s: &TestServer, ada: &Client, ben: &Client) {
+    let secret = private(s, "secret", vec![ben.id]).await;
+    let events = vec![
+        event(None, None, "everyone"),
+        event(Some(s.general), None, "general"),
+        event(Some(secret), None, "secret"),
+        event(None, Some(ben.id), "ben"),
+        // As when Ben takes Ada out of the channel: she is not in it any more and still hears it.
+        event(Some(secret), Some(ada.id), "secret and ada"),
+    ];
+    send(s, events).await;
+}
+
+#[tokio::test]
+async fn resume() {
+    let s = TestServer::start().await;
+    let (ada, ben, bot) = (s.member("ada").await, s.member("ben").await, s.bot("bot").await);
+    five(&s, &ada, &ben).await;
+
+    let (events, place) = missed(&ada, 0).await;
+    assert_eq!(names(&events), ["everyone", "general", "secret and ada"]);
+    assert_eq!(seqs(&events), [1, 2, 5]);
+    assert_eq!(place, 5);
+    // The place of a reader moves on past what was for others.
+    let (events, place) = missed(&ben, 2).await;
+    assert_eq!((names(&events), place), (vec!["secret", "ben", "secret and ada"], 5));
+    let (events, place) = missed(&bot, 1).await;
+    assert_eq!((names(&events), place), (vec![], 5));
+
+    let s = s.restart().await;
+    // More than two pages, and every second one is for someone else.
+    let many = (0..2100).map(|i| event(None, (i % 2 == 1).then_some(ben.id), "many")).collect();
+    send(&s, many).await;
+    let (events, place) = missed(&ada, 5).await;
+    assert_eq!(seqs(&events), (6..2106).step_by(2).collect::<Vec<_>>());
+    assert_eq!(place, 2105);
+    let (events, _) = missed(&ada, 2105).await;
+    assert!(events.is_empty());
+}
+
+#[tokio::test]
+async fn live_events_go_to_those_they_are_for() {
+    let s = TestServer::start().await;
+    let (ada, ben, bot) = (s.member("ada").await, s.member("ben").await, s.bot("bot").await);
+    let mut open = [ada.events().await, ben.events().await, bot.events().await];
+    five(&s, &ada, &ben).await;
+    tell(&s, "last").await;
+
+    let mut got = Vec::new();
+    for stream in &mut open {
+        got.push(stream.until(|e| e["data"]["workspace"]["name"] == "last").await);
+    }
+    assert_eq!(names(&got[0]), ["everyone", "general", "secret and ada", "last"]);
+    assert_eq!(names(&got[1]), ["everyone", "general", "secret", "ben", "secret and ada", "last"]);
+    assert_eq!(names(&got[2]), ["everyone", "last"]);
+    // Whoever comes later gets the same frames from the database.
+    assert_eq!(missed(&ben, 0).await.0, got[1]);
+
+    let now = s.clock().now().0;
+    let first = &got[0][0];
+    assert_eq!((&first["seq"], &first["type"], &first["at"]), (&1.into(), &"workspace.updated".into(), &now.into()));
+}
+
+#[tokio::test]
+async fn without_since_the_place_is_the_newest_event() {
+    let s = TestServer::start().await;
+    let ada = s.member("ada").await;
+    let mut events = ada.stream("").await;
+    assert_eq!(events.frame().await.unwrap()["seq"], 0);
+    tell(&s, "one").await;
+    assert_eq!(names(&[events.frame().await.unwrap()]), ["one"]);
+    let mut events = ada.stream("").await;
+    assert_eq!(events.frame().await.unwrap()["seq"], 1);
+}
+
+/// 20 writers at once, and 20 clients that connect meanwhile and have 2 000 older events to read first.
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_falls_between_the_stored_and_the_live_events() {
+    let s = TestServer::start().await;
+    let ada = s.member("ada").await;
+    send(&s, (0..2000).map(|_| event(None, None, "older")).collect()).await;
+    let write = async || {
+        for _ in 0..10 {
+            tell(&s, "one of many").await;
+        }
+    };
+    let read = async |start: i64| {
+        while s.app.store.read(store::newest_seq).await.unwrap() < start {
+            tokio::task::yield_now().await;
+        }
+        let mut events = ada.events_since(0).await.until(|e| e["type"] != "ping" && e["seq"] == 2200).await;
+        events.retain(|e| e["type"] != "ping");
+        assert_eq!(seqs(&events), (1..=2200).collect::<Vec<_>>(), "connected at event {start}");
+    };
+    tokio::join!(join_all((0..20).map(|_| write())), join_all((0..20).map(|i| read(2000 + i * 9))));
+}
+
+#[tokio::test]
+async fn a_failed_write_leaves_no_event() {
+    let s = TestServer::start().await;
+    let mut events = s.member("ada").await.events().await;
+    let failed = s.app.store.write(|tx, out| {
+        out.events.push(event(None, None, "failed"));
+        tx.execute_batch("UPDATE workspace SET name = 'failed'; UPDATE nothing SET x = 1")?;
+        Ok(())
+    });
+    assert!(failed.await.is_err());
+    let broken = s.app.store.write(|tx, _| -> store::Result<()> {
+        tx.execute_batch("UPDATE workspace SET name = 'broken'")?;
+        panic!("this write breaks on purpose");
+    });
+    assert!(broken.await.is_err());
+
+    // The store goes on after both, and the first event is number 1.
+    tell(&s, "worked").await;
+    let e = events.frame().await.unwrap();
+    assert_eq!((names(std::slice::from_ref(&e)), &e["seq"]), (vec!["worked"], &1.into()));
+    let name = s.app.store.read(|tx| Ok(tx.query_row("SELECT name FROM workspace", [], |r| r.get::<_, String>(0))?));
+    assert_eq!(name.await.unwrap(), "Test");
+}
+
+#[tokio::test]
+async fn closes_with_1000_when_since_is_out_of_range() {
+    let s = TestServer::start().await;
+    let ada = s.member("ada").await;
+    // Nothing has happened yet: only 0 is a place.
+    assert_eq!(missed(&ada, 0).await.1, 0);
+    for _ in 0..5 {
+        tell(&s, "an event").await;
+    }
+    sql(&s, "DELETE FROM events WHERE seq < 4".into(), vec![]).await;
+
+    assert_eq!(seqs(&missed(&ada, 3).await.0), [4, 5]);
+    for since in [2, 0, -1, i64::MIN, 6, i64::MAX] {
+        let mut events = ada.events_since(since).await;
+        let reset = events.frame().await.unwrap();
+        assert_eq!(reset, serde_json::json!({"type": "reset", "at": s.clock().now(), "data": {}}));
+        assert_eq!(events.frame().await.unwrap_err(), close(1000, "reset"));
+    }
+}
+
+#[tokio::test]
+async fn closes_with_1001_when_the_server_stops() {
+    let s = TestServer::start().await;
+    let ada = s.member("ada").await;
+    let (mut one, mut two) = (ada.events().await, ada.with_token().await.events().await);
+    let (_dir, one, two) = tokio::join!(s.stop(), one.closed(), two.closed());
+    assert_eq!((one, two), (close(1001, "restarting"), close(1001, "restarting")));
+}
+
+#[tokio::test]
+async fn a_stop_does_not_wait_for_ever() {
+    let times = Times { stop: Duration::from_millis(200), ..Default::default() };
+    let s = TestServer::with(Options { times, ..Default::default() }).await;
+    let ada = s.member("ada").await.with_token().await;
+    // One never answers the close of its stream, the other never ends its request.
+    let mut stream = mute(&s, &ada).await;
+    stream.read_exact(&mut [0; 200]).await.unwrap();
+    let mut half = TcpStream::connect(s.addr).await.unwrap();
+    half.write_all(b"POST /api/v1/x HTTP/1.1\r\nhost: x\r\n").await.unwrap();
+    timeout(Duration::from_secs(2), s.stop()).await.expect("the server still runs");
+}
+
+#[tokio::test]
+async fn closes_with_1001_when_the_database_fails() {
+    let s = quick_pings().await;
+    let ada = s.member("ada").await;
+    let mut open = ada.events().await;
+
+    sql(&s, "ALTER TABLE events RENAME TO away".into(), vec![]).await;
+    assert_eq!(ada.events_since(0).await.closed().await, close(1001, "restarting"));
+    assert_eq!(ada.stream("").await.closed().await, close(1001, "restarting"));
+    sql(&s, "ALTER TABLE sessions RENAME TO gone".into(), vec![ada.id]).await;
+    assert_eq!(ada.stream("").await.closed().await, close(1001, "restarting"));
+
+    // Not being able to look is no sign-out.
+    for _ in 0..3 {
+        open.next("ping").await;
+    }
+}
+
+#[tokio::test]
+async fn closes_with_4400_when_since_is_not_a_number() {
+    let s = TestServer::start().await;
+    let ada = s.member("ada").await;
+    for query in ["?since=", "?since=x", "?since=1.5", "?since=9223372036854775808", "?since=1&since=2", "?since=%ff"] {
+        assert_eq!(ada.stream(query).await.closed().await, close(4400, "bad since"), "{query}");
+    }
+}
+
+#[tokio::test]
+async fn closes_with_4401_when_nobody_is_signed_in() {
+    let s = TestServer::start().await;
+    let ada = s.member("ada").await;
+    let bot = s.bot("bot").await;
+    let out = close(4401, "signed out");
+    assert_eq!(s.nobody().events_since(0).await.closed().await, out);
+
+    // A cookie's value is no token, and a token no cookie. With a token the cookie does not count.
+    let secret = ada.header("cookie").split_once('=').unwrap().1.to_string();
+    let token = bot.header("authorization").split_once(' ').unwrap().1.to_string();
+    let wrong = [
+        ada.clone().without("cookie").with("authorization", &format!("Bearer {secret}")),
+        ada.clone().with("authorization", &format!("Bearer {secret}")),
+        ada.clone().with("authorization", "Bearer "),
+        ada.clone().with("cookie", &format!("moot_session={token}")),
+        ada.clone().with("cookie", "moot_session="),
+        ada.clone().with("cookie", &format!("other={secret}")),
+        bot.clone().with("authorization", &format!("Basic {token}")),
+    ];
+    for (i, client) in wrong.iter().enumerate() {
+        assert_eq!(client.stream("").await.closed().await, out, "case {i}");
+    }
+    // A password for a proxy in front does not hide the cookie, nor do other cookies.
+    let cookies = format!("a=1; moot_session={secret}; b=2");
+    ada.clone().with("authorization", "Basic YTpi").with("cookie", &cookies).events().await;
+}
+
+#[tokio::test]
+async fn a_session_ends_90_days_after_its_last_use() {
+    let s = TestServer::start().await;
+    let ada = s.member("ada").await;
+    s.clock().advance(Duration::from_secs(90 * 86_400 - 1));
+    ada.events().await;
+    s.clock().advance(Duration::from_secs(1));
+    assert_eq!(ada.stream("").await.closed().await, close(4401, "signed out"));
+}
+
+#[tokio::test]
+async fn closes_with_4401_at_once_when_the_session_or_token_ends() {
+    let s = TestServer::start().await;
+    let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+    let (mut session, mut token) = (ada.events().await, ada.with_token().await.events().await);
+    let mut other = ben.events().await;
+
+    sql(&s, format!("DELETE FROM sessions WHERE user_id = {}", ada.id), vec![ada.id]).await;
+    assert_eq!(session.closed().await, close(4401, "signed out"));
+    tell(&s, "after the session").await;
+    assert_eq!(names(&[token.frame().await.unwrap()]), ["after the session"]);
+
+    sql(&s, format!("DELETE FROM tokens WHERE user_id = {}", ada.id), vec![ada.id]).await;
+    assert_eq!(token.closed().await, close(4401, "signed out"));
+
+    // As `user.deactivate` does it: the session is gone too.
+    let gone = "UPDATE users SET deactivated_at = 1 WHERE id = {}; DELETE FROM sessions WHERE user_id = {}";
+    sql(&s, gone.replace("{}", &ben.id.to_string()), vec![ben.id]).await;
+    assert_eq!(names(&[other.frame().await.unwrap()]), ["after the session"]);
+    assert_eq!(other.closed().await, close(4401, "deactivated"));
+}
+
+#[tokio::test]
+async fn closes_with_4401_while_it_still_sends_old_events() {
+    let s = TestServer::start().await;
+    let ada = s.member("ada").await;
+    // 24 MB: more than fits between the two, so the server waits in an early page until the client reads.
+    let long = "x".repeat(8000);
+    send(&s, (0..3000).map(|_| event(None, None, &long)).collect()).await;
+    let mut events = ada.events_since(0).await;
+    sql(&s, "DELETE FROM sessions".into(), vec![ada.id]).await;
+    let (last, why) = read_out(&mut events).await;
+    assert_eq!(why, close(4401, "signed out"));
+    assert!(last < 3000 && last % 500 == 0, "it ended after {last}");
+}
+
+#[tokio::test]
+async fn closes_with_4401_at_the_next_ping_when_nobody_said_so() {
+    let s = quick_pings().await;
+    let ada = s.member("ada").await;
+    let mut events = ada.events().await;
+    sql(&s, "DELETE FROM sessions".into(), vec![]).await;
+    assert_eq!(events.closed().await, close(4401, "signed out"));
+}
+
+/// Closes with 4408.
+#[tokio::test]
+async fn slow_reader() {
+    const EVENTS: i64 = 3000;
+    let s = TestServer::start().await;
+    let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+    let (mut slow, mut quick) = (ada.events().await, ben.events().await);
+
+    // 24 MB: more than fits between the server and a client that does not read.
+    let long = "x".repeat(8000);
+    for last in (100..=EVENTS).step_by(100) {
+        send(&s, (0..100).map(|_| event(None, None, &long)).collect()).await;
+        // The other one has them all before the next hundred is written.
+        assert_eq!(quick.until(|e| e["seq"] == last).await.len(), 100);
+    }
+
+    let (last, why) = read_out(&mut slow).await;
+    assert_eq!(why, close(4408, "too slow"));
+    assert!(last < EVENTS - 1024, "it was cut off after {last}");
+    let (rest, place) = missed(&ada, last).await;
+    assert_eq!(seqs(&rest), (last + 1..=EVENTS).collect::<Vec<_>>());
+    assert_eq!(place, EVENTS);
+}
+
+#[tokio::test]
+async fn closes_with_4429_past_20_streams_of_one_user() {
+    let s = TestServer::start().await;
+    let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+    let token = ada.with_token().await;
+    let mut open = Vec::new();
+    for i in 0..20 {
+        open.push(if i % 2 == 0 { &ada } else { &token }.events().await);
+    }
+    assert_eq!(ada.stream("").await.closed().await, close(4429, "too many streams"));
+    ben.events().await;
+
+    // One that ends makes room. The server sees it a moment after the client does.
+    open.pop();
+    let again = async { while ada.stream("").await.frame().await.is_err() {} };
+    timeout(Duration::from_secs(2), again).await.expect("the place was not given back");
+}
+
+/// Opens a stream by hand, for a client that never answers.
+async fn mute(s: &TestServer, client: &Client) -> TcpStream {
+    let mut tcp = TcpStream::connect(s.addr).await.unwrap();
+    let request = format!(
+        "GET /api/v1/events HTTP/1.1\r\nhost: {}\r\nauthorization: {}\r\nconnection: upgrade\r\nupgrade: websocket\r\n\
+         sec-websocket-version: 13\r\nsec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
+        s.addr,
+        client.header("authorization")
+    );
+    tcp.write_all(request.as_bytes()).await.unwrap();
+    tcp
+}
+
+/// All that comes until the server ends the connection.
+async fn rest(mut tcp: TcpStream) -> String {
+    let mut got = Vec::new();
+    let _ = timeout(Duration::from_secs(2), tcp.read_to_end(&mut got)).await.expect("still open after 2 s");
+    String::from_utf8_lossy(&got).into_owned()
+}
+
+#[tokio::test]
+async fn silent_client() {
+    let (silence, write) = (Duration::from_millis(500), Duration::from_millis(100));
+    let times = Times { ping: PING, silence, write, ..Default::default() };
+    let s = TestServer::with(Options { times, ..Default::default() }).await;
+    let ada = s.member("ada").await.with_token().await;
+    let mut answers = ada.events().await;
+
+    // The second one says nothing either, but its library answers the server's pings: 800 ms of them.
+    let pings = async {
+        for _ in 0..16 {
+            answers.next("ping").await;
+        }
+    };
+    let (got, ()) = tokio::join!(rest(mute(&s, &ada).await), pings);
+    assert!(got.starts_with("HTTP/1.1 101"), "{got}");
+    assert!(got.contains(r#""type":"ping""#), "{got}");
+    tell(&s, "still here").await;
+    answers.next("workspace.updated").await;
+}
+
+#[tokio::test]
+async fn a_client_that_never_reads_is_dropped() {
+    let s = TestServer::with(Options {
+        times: Times { write: Duration::from_millis(100), ..Default::default() },
+        ..Default::default()
+    })
+    .await;
+    let _events: Events = s.member("ada").await.events().await;
+    let long = "x".repeat(4_000_000);
+    send(&s, (0..8).map(|_| event(None, None, &long)).collect()).await;
+    let gone = async {
+        while !s.app.streams.is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    timeout(Duration::from_secs(2), gone).await.expect("the server still waits for it");
+}
+
+#[tokio::test]
+async fn what_a_client_says_is_ignored_up_to_4_kb() {
+    let s = TestServer::start().await;
+    let mut events = s.member("ada").await.events().await;
+    events.say("x".repeat(4096)).await;
+    tell(&s, "still here").await;
+    events.next("workspace.updated").await;
+    events.say("x".repeat(4097)).await;
+    assert!(events.broke().await);
+}
+
+#[tokio::test]
+async fn an_upgrade_from_another_site_is_a_403() {
+    let s = TestServer::start().await;
+    let ada = s.member("ada").await.without("sec-fetch-site");
+    let token = ada.with_token().await;
+    let (host, other) = (format!("http://{}", s.addr), "http://attacker.example");
+    let site = "sec-fetch-site";
+
+    let cases = [
+        (ada.clone(), 403),
+        (ada.clone().with("origin", other), 403),
+        (ada.clone().with("origin", "http://127.0.0.1:1"), 403),
+        (ada.clone().with("origin", "null"), 403),
+        (ada.clone().with("origin", other).with(site, "same-origin"), 403),
+        (ada.clone().with("origin", &host).with(site, "same-site"), 403),
+        (ada.clone().with(site, "cross-site"), 403),
+        (ada.clone().with(site, "none"), 403),
+        // Browsers leave `Sec-Fetch-Site` out on plain HTTP away from localhost.
+        (ada.clone().with("origin", &host), 101),
+        (ada.clone().with("origin", &host).with(site, "same-origin"), 101),
+        // TLS ends at the proxy in front, so the scheme may differ.
+        (ada.clone().with("origin", &host.replace("http", "https")), 101),
+        // No page can send a token it does not have.
+        (token.clone(), 101),
+        (token.with("origin", other).with(site, "cross-site"), 101),
+    ];
+    for (i, (client, status)) in cases.into_iter().enumerate() {
+        let request = client
+            .request(Method::GET, "/api/v1/events")
+            .header("connection", "upgrade")
+            .header("upgrade", "websocket")
+            .header("sec-websocket-version", "13")
+            .header("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ==");
+        let res = client.raw(request).await;
+        assert_eq!(res.status(), status, "case {i}");
+        if status == 403 {
+            assert!(res.text().await.unwrap().contains(r#""code":"forbidden""#));
+        }
+    }
+}
+
+#[tokio::test]
+async fn only_the_cookie_that_fits_the_address_counts() {
+    let s = TestServer::with(Options { url: Some("https://chat.example.com".into()), ..Default::default() }).await;
+    let ada = s.member("ada").await;
+    let host = ada.clone().with("cookie", &ada.header("cookie").replace("moot_", "__Host-moot_"));
+    let out = close(4401, "signed out");
+
+    // Plain HTTP on the machine itself, beside the public address.
+    ada.events().await;
+    assert_eq!(host.stream("").await.closed().await, out);
+    // HTTPS: a proxy says so, or the request is for the address of MOOT_URL.
+    for (name, value) in [("x-forwarded-proto", "https"), ("host", "chat.example.com"), ("host", "Chat.Example.com")] {
+        host.clone().with(name, value).events().await;
+        assert_eq!(ada.clone().with(name, value).stream("").await.closed().await, out, "{name}: {value}");
+    }
+}

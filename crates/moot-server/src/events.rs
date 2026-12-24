@@ -1,0 +1,288 @@
+//! `GET /api/v1/events`: a WebSocket that sends one person the events they may see.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use axum::body::Bytes;
+use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade, rejection::WebSocketUpgradeRejection};
+use axum::extract::{Query, State, rejection::QueryRejection};
+use axum::http::HeaderMap;
+use axum::response::Response;
+use moot_api::{ApiError, ErrorCode, Event, EventBody};
+use serde::Deserialize;
+use tokio::sync::broadcast::error::RecvError;
+use tokio::time::{Instant, MissedTickBehavior, interval_at, sleep_until, timeout};
+
+use crate::http::Fail;
+use crate::store::{Live, events_after, is_deactivated, newest_seq};
+use crate::{App, auth};
+
+const PAGE: u32 = 500;
+/// The most a client may say at once; what it says is ignored.
+const HEARD: usize = 4096;
+const STREAMS_OF_ONE_USER: usize = 20;
+
+#[derive(Debug, Clone, Copy)]
+pub struct Times {
+    /// Between two pings.
+    pub ping: Duration,
+    /// A client that leaves a ping without an answer for this long is gone.
+    pub silence: Duration,
+    /// The most that one frame may take to send.
+    pub write: Duration,
+    /// How long a stop waits for open requests and streams. With what `moot serve` adds it is under 10 seconds.
+    pub stop: Duration,
+}
+
+impl Default for Times {
+    fn default() -> Self {
+        Self {
+            ping: Duration::from_secs(15),
+            silence: Duration::from_secs(45),
+            write: Duration::from_secs(10),
+            stop: Duration::from_secs(8),
+        }
+    }
+}
+
+/// The open streams: how many each user has.
+#[derive(Debug, Default)]
+pub struct Streams(Mutex<HashMap<i64, usize>>);
+
+impl Streams {
+    pub fn is_empty(&self) -> bool {
+        self.lock().is_empty()
+    }
+
+    /// `None`: this user has too many. The stream counts until the guard is dropped.
+    fn open(self: &Arc<Self>, user_id: i64) -> Option<Open> {
+        let mut streams = self.lock();
+        let count = streams.entry(user_id).or_default();
+        if *count >= STREAMS_OF_ONE_USER {
+            return None;
+        }
+        *count += 1;
+        Some(Open { streams: self.clone(), user_id })
+    }
+
+    fn lock(&self) -> MutexGuard<'_, HashMap<i64, usize>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+struct Open {
+    streams: Arc<Streams>,
+    user_id: i64,
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        let mut streams = self.streams.lock();
+        if let Some(count) = streams.get_mut(&self.user_id) {
+            *count -= 1;
+            if *count == 0 {
+                streams.remove(&self.user_id);
+            }
+        }
+    }
+}
+
+/// Why the server ends a stream: the code and the reason of contract.md, section 5.
+type Close = (u16, &'static str);
+const RESET: Close = (1000, "reset");
+const RESTARTING: Close = (1001, "restarting");
+const BAD_SINCE: Close = (4400, "bad since");
+const SIGNED_OUT: Close = (4401, "signed out");
+const DEACTIVATED: Close = (4401, "deactivated");
+const TOO_SLOW: Close = (4408, "too slow");
+const TOO_MANY: Close = (4429, "too many streams");
+
+/// The client is no longer there, so there is nobody to tell why.
+struct Gone;
+
+#[derive(Deserialize)]
+pub struct Since {
+    since: Option<String>,
+}
+
+/// CORS does not cover WebSockets: the origin check in `identify` keeps other sites out.
+pub async fn stream(
+    State(app): State<App>,
+    query: Result<Query<Since>, QueryRejection>,
+    headers: HeaderMap,
+    ws: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
+) -> Result<Response, Fail> {
+    let ws = ws.map_err(|_| ApiError::new(ErrorCode::Invalid, "Open this address as a WebSocket."))?;
+    let me = match auth::identify(&app, &headers).await {
+        Err(e) if e.code == ErrorCode::Forbidden => return Err(e.into()),
+        me => me,
+    };
+    let since = match query {
+        Ok(Query(Since { since })) => since.map(|s| s.parse()).transpose().map_err(|_| BAD_SINCE),
+        Err(_) => Err(BAD_SINCE),
+    };
+    // A browser cannot read why an upgrade was refused, so from here on a problem is a close code.
+    Ok(ws.max_message_size(HEARD).max_frame_size(HEARD).on_upgrade(async move |mut socket| {
+        let why = match (me, since) {
+            // The database is busy: not a reason to sign anyone out.
+            (Err(_), _) => RESTARTING,
+            (Ok(None), _) => SIGNED_OUT,
+            (_, Err(why)) => why,
+            (Ok(Some(me)), Ok(since)) => return follow(app, headers, me, since, socket).await,
+        };
+        close(&app, &mut socket, why).await;
+    }))
+}
+
+async fn follow(app: App, headers: HeaderMap, me: i64, since: Option<i64>, mut socket: WebSocket) {
+    // Held until the client has the close: a stop waits for that.
+    let Some(_open) = app.streams.open(me) else { return close(&app, &mut socket, TOO_MANY).await };
+    let mut stream = Stream { app: &app, headers: &headers, me, socket: &mut socket };
+    let why = tokio::select! {
+        why = stream.run(since) => why,
+        () = app.stopped() => Ok(RESTARTING),
+    };
+    if let Ok(why) = why {
+        close(&app, &mut socket, why).await;
+    }
+}
+
+async fn put(app: &App, socket: &mut WebSocket, message: Message) -> Result<(), Gone> {
+    match timeout(app.times.write, socket.send(message)).await {
+        Ok(Ok(())) => Ok(()),
+        _ => Err(Gone),
+    }
+}
+
+async fn close(app: &App, socket: &mut WebSocket, (code, reason): Close) {
+    if put(app, socket, Message::Close(Some(CloseFrame { code, reason: reason.into() }))).await.is_ok() {
+        // Wait for the answer, else the client sees a broken connection and not the code.
+        let _ = timeout(app.times.write, async { while let Some(Ok(_)) = socket.recv().await {} }).await;
+    }
+}
+
+/// One signed-in client.
+struct Stream<'a> {
+    app: &'a App,
+    headers: &'a HeaderMap,
+    me: i64,
+    socket: &'a mut WebSocket,
+}
+
+impl Stream<'_> {
+    /// Ends with the reason to close the stream.
+    async fn run(&mut self, since: Option<i64>) -> Result<Close, Gone> {
+        let (app, me) = (self.app, self.me);
+        // Listen first, then read: an event in between comes twice, and is skipped by its seq.
+        let mut live = app.store.subscribe();
+        // After the line above, so that a sign-out in between is not missed.
+        if let Some(why) = self.signed_out().await {
+            return Ok(why);
+        }
+        let mut last = match since {
+            None => match app.store.read(newest_seq).await {
+                Ok(newest) => newest,
+                Err(_) => return Ok(RESTARTING),
+            },
+            Some(since) => {
+                let mut last = since;
+                loop {
+                    let page = match app.store.read(move |tx| events_after(tx, me, last, PAGE)).await {
+                        Ok(Some(page)) => page,
+                        Ok(None) => {
+                            self.send(None, EventBody::Reset {}).await?;
+                            return Ok(RESET);
+                        }
+                        Err(_) => return Ok(RESTARTING),
+                    };
+                    for (_, text) in page.frames {
+                        self.put(Message::Text(text.into())).await?;
+                    }
+                    last = page.seq;
+                    if !page.more {
+                        break last;
+                    }
+                    // A client that reads slowly may be at this for a while.
+                    if let Some(why) = self.signed_out().await {
+                        return Ok(why);
+                    }
+                }
+            }
+        };
+        self.ping(last).await?;
+        let mut ping = interval_at(Instant::now() + app.times.ping, app.times.ping);
+        ping.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        // When the first ping went out that has no answer yet. Our own slow look-ups do not count against the client.
+        let mut asked: Option<Instant> = None;
+        loop {
+            tokio::select! {
+                // In this order: what a client says must not hold up the rest, and it is silent only when nothing waits.
+                biased;
+                got = live.recv() => match got.as_deref() {
+                    Ok(Live::Event(frame)) if frame.seq > last => {
+                        last = frame.seq;
+                        if frame.is_for(me) {
+                            self.put(Message::Text(frame.text.as_str().into())).await?;
+                        }
+                    }
+                    Ok(Live::Event(_)) => {}
+                    Ok(Live::Check { user_id }) => {
+                        if *user_id == me && let Some(why) = self.signed_out().await {
+                            return Ok(why);
+                        }
+                    }
+                    // It comes back with its last seq and reads the rest from the database.
+                    Err(RecvError::Lagged(_)) => return Ok(TOO_SLOW),
+                    Err(RecvError::Closed) => return Ok(RESTARTING),
+                },
+                _ = ping.tick() => {
+                    if let Some(why) = self.signed_out().await {
+                        return Ok(why);
+                    }
+                    self.ping(last).await?;
+                    self.put(Message::Ping(Bytes::new())).await?;
+                    asked = asked.or_else(|| Some(Instant::now()));
+                }
+                // Must be polled: this is what answers a ping of the client and sees it close.
+                got = self.socket.recv() => match got {
+                    Some(Ok(Message::Close(_))) => {
+                        // One more read sends the answer to the close, else the client sees a broken connection.
+                        let _ = timeout(app.times.write, self.socket.recv()).await;
+                        return Err(Gone);
+                    }
+                    Some(Ok(_)) => asked = None,
+                    Some(Err(_)) | None => return Err(Gone),
+                },
+                () = sleep_until(asked.unwrap_or_else(Instant::now) + app.times.silence), if asked.is_some() => return Err(Gone),
+            }
+        }
+    }
+
+    /// Looks the session or token up again: the reason to close when it is gone. A database that is busy is no sign-out.
+    async fn signed_out(&mut self) -> Option<Close> {
+        let me = self.me;
+        match auth::identify(self.app, self.headers).await {
+            Ok(None) => match self.app.store.read(move |tx| is_deactivated(tx, me)).await {
+                Ok(true) => Some(DEACTIVATED),
+                _ => Some(SIGNED_OUT),
+            },
+            _ => None,
+        }
+    }
+
+    async fn ping(&mut self, last: i64) -> Result<(), Gone> {
+        self.send(Some(last), EventBody::Ping { version: env!("CARGO_PKG_VERSION").into() }).await
+    }
+
+    /// A frame that is not a stored event.
+    async fn send(&mut self, seq: Option<i64>, body: EventBody) -> Result<(), Gone> {
+        let event = Event { seq, at: self.app.clock.now(), body };
+        let text = serde_json::to_string(&event).map_err(|_| Gone)?;
+        self.put(Message::Text(text.into())).await
+    }
+
+    async fn put(&mut self, message: Message) -> Result<(), Gone> {
+        put(self.app, self.socket, message).await
+    }
+}
