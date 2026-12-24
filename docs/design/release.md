@@ -1,0 +1,1171 @@
+# Release
+
+How moot is built, released, installed and shown to the world. It expands
+[architecture.md](../architecture.md). Tests and gates are in [testing.md](testing.md), the look in
+[ui.md](ui.md). Files shown whole on this page go into the repository as they are.
+
+1 [Versions](#1-versions) · 2 [Repository](#2-the-repository) · 3 [justfile](#3-the-justfile) ·
+4 [CI](#4-ci) · 5 [Homebrew](#5-homebrew) · 6 [Releasing](#6-releasing) · 7 [Docker](#7-docker) ·
+8 [Running it](#8-running-it-for-real) · 9 [Product site](#9-the-product-site) · 10 [README](#10-the-readme) ·
+[Not in v1](#not-in-v1)
+
+## 1. Versions
+
+| Milestone | M0 | M1 | M2 | M3 | M4 | M5 | M6 |
+|---|---|---|---|---|---|---|---|
+| Version | 0.1.0 | 0.2.0 | 0.3.0 | 0.4.0 | 0.5.0 | 0.6.0 | 1.0.0 |
+
+- Every milestone ends with a release. A fix in between raises the last number: 0.2.1. After 1.0.0 a
+  release with something new raises the middle number.
+- The milestone follows from the version: `0.N.x` is `M(N-1)`, `1.0.x` is M6.
+- A release is always cut from `main`. There are no release branches and no pre-releases, so what is
+  on `main` must always be fit to release.
+
+**One place.** The version is `[workspace.package] version` in `Cargo.toml`. Every crate has
+`version.workspace = true` (also `edition`, `license` and `repository`). `moot --version`,
+`server.info` and the OpenAPI document read `CARGO_PKG_VERSION`. The web app's `package.json` stays
+at `"version": "0.0.0"` and `"private": true`: it is never published.
+
+**Tags** are annotated: `v0.2.0`, on the release commit on `main`. A pushed tag never moves and is
+never deleted, because the Homebrew formula names its commit.
+
+**CHANGELOG.md** is written for people who use or host moot. A story that they would notice adds its
+line under `Unreleased` in the same commit. The release script turns that heading into the version.
+
+```markdown
+# Changelog
+
+What changed for people who use or host moot. Newest first.
+
+## Unreleased
+
+## 0.2.0 (2026-12-30)
+
+- Channels: make public and private ones, browse them, join and leave.
+- Fixed: signing out in one tab now signs out the others.
+- **When you upgrade:** the first start takes about a minute on a large database.
+```
+
+One flat list per version: new things first, then lines that start with `Fixed:`, then
+`**When you upgrade:**` lines for anything the host must know or do. The heading must be
+`## <version> (<date>)`: the release job finds the notes by it.
+
+## 2. The repository
+
+`github.com/helico-tech/moot`, public, branch `main`, licence MIT OR Apache-2.0 (`LICENSE-MIT`,
+`LICENSE-APACHE`, copyright "The moot contributors").
+
+**The first push** is the finished design, before any code:
+
+| In it | Not in it |
+|---|---|
+| `README.md` (short: what moot will be, "Nothing to install yet"), `AGENTS.md`, `CLAUDE.md`, both licences, `.gitignore`, `docs/`, `work/`, `scripts/progress.mjs` | `.github/workflows/`: it comes with the first commit that has a Cargo workspace, so `main` is never red for lack of code |
+
+Before the first commit, `.gitignore` gets `/.claude/` in place of `.claude/worktrees/`, and `/deploy/compose/.env`; and
+it loses `/site/dist`, which nothing makes.
+
+Before the push, check what becomes public. History cannot be taken back.
+
+```sh
+git grep -nIE '/[U]sers/|/[V]olumes/|gh[op]_[A-Za-z0-9]{20}|PRIVATE [K]EY'   # prints nothing; [U] keeps it from finding this line
+git log --format='%an <%ae>' | sort -u                             # a name and address the owner accepts in public
+```
+
+Also search every file, this page too, for the names of the owner's private repositories, typed by hand, and for
+links to them. The Homebrew tap is the one that may be named: section 5 cannot do without it. Then:
+
+```sh
+gh repo create helico-tech/moot --public --source . --remote origin \
+  --description "Team chat that a small team hosts for itself" --homepage https://moot.helico.app
+git push -u origin main
+gh repo edit --enable-wiki=false --enable-projects=false --add-topic chat --add-topic self-hosted --add-topic rust --add-topic mcp
+gh api -X PUT repos/helico-tech/moot/private-vulnerability-reporting
+gh api -X POST repos/helico-tech/moot/rulesets --input - <<'JSON'
+{"name": "main", "target": "branch", "enforcement": "active",
+ "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
+ "rules": [{"type": "deletion"}, {"type": "non_fast_forward"}]}
+JSON
+gh api -X POST repos/helico-tech/moot/rulesets --input - <<'JSON'
+{"name": "release tags", "target": "tag", "enforcement": "active",
+ "conditions": {"ref_name": {"include": ["refs/tags/v*"], "exclude": []}},
+ "rules": [{"type": "deletion"}, {"type": "update"}]}
+JSON
+```
+
+The builder pushes to `main`. Other people send pull requests. CI has no secrets of its own, so it is
+safe for pull requests from forks. Never use `pull_request_target`.
+
+## 3. The justfile
+
+CI runs the same recipes as people do, so a check exists once. Each recipe, and each job of section 4, comes with the
+story that makes what it runs.
+
+```just
+# moot. `just` alone lists the recipes.
+
+ui := "crates/moot-web/ui"
+site_shots := "conversation--thread-open--desktop conversation--long--phone search--results--desktop"
+
+[private]
+default:
+    @just --list --unsorted
+
+# The server on :8585 with demo data and Vite on :5173, both reloading
+dev: _npm
+    node scripts/dev.mjs
+
+# What must pass before a commit; the browser tests are `just e2e`
+ci: rust web
+
+# Format, clippy and all Rust tests; the contract checks are among the tests
+rust:
+    cargo fmt --all --check
+    cargo clippy --workspace --all-targets --locked -- -D warnings
+    cargo test --workspace --locked
+
+# Generated types are current, tsc, the UI build, Vitest
+web: _npm
+    cd {{ui}} && ! grep -rn waitForTimeout e2e/
+    cd {{ui}} && npm run gen -- --check
+    cd {{ui}} && npm run build
+    cd {{ui}} && npm test
+
+# Playwright against the real binary; arguments go to Playwright
+e2e *args: _binary _browser
+    cd {{ui}} && npm run e2e -- {{args}}
+
+# Every screen into target/shots/, with the UX scan; `just shots search` takes the ids with "search"
+shots filter="" *args: _binary _browser
+    cd {{ui}} && npm run shots -- --grep {{quote(filter)}} {{args}}
+
+# The speed budgets, on a release binary
+speed: _npm _browser
+    cd {{ui}} && npm run build
+    cargo build --release --locked -p moot
+    cargo test --release --locked -p moot-server --test speed -- --ignored --nocapture
+    MOOT_BIN={{quote(justfile_directory() / "target/release/moot")}} npm --prefix {{ui}} run speed
+
+# Rewrite docs/openapi.json and schema.gen.ts
+gen: _npm
+    UPDATE_OPENAPI=1 cargo test --quiet -p moot-server --test it openapi_is_current
+    cd {{ui}} && npm run gen
+
+# The product site: take its pictures (desktop at 2x), copy them, then photograph and scan the site itself
+site: _binary _browser
+    cd {{ui}} && SHOT_SCALE=2 npm run shots -- --grep "conversation/thread-open|conversation/long|search/results"
+    for shot in {{site_shots}}; do cp target/shots/$shot-light.png target/shots/$shot-dark.png site/public/shots/; done
+    cd {{ui}} && npm run site
+
+# Release a version from main, for example `just release 0.2.0`
+release version:
+    scripts/release.sh {{version}}
+
+# npm ci, only when the lockfile is newer than what is installed
+_npm:
+    cd {{ui}} && { [ node_modules/.package-lock.json -nt package-lock.json ] || npm ci; }
+
+# The debug binary with the current UI inside
+_binary: _npm
+    cd {{ui}} && npm run build
+    cargo build --locked -p moot
+
+_browser: _npm
+    cd {{ui}} && npx playwright install chromium webkit
+```
+
+`_` recipes are helpers that the list hides. `just` runs every recipe from the repository root. Quote paths: the
+folder it sits in may have a space in its name. testing.md says what `e2e`, `shots` and `speed` check.
+
+**The scripts in `crates/moot-web/ui/package.json`:**
+
+| Script | Runs |
+|---|---|
+| `dev` | `vite` |
+| `gen` | `npx --yes openapi-typescript@7.13.0 ../../../docs/openapi.json --default-non-nullable=false -o src/api/schema.gen.ts`. It cannot be a dependency: it wants an older TypeScript. With `--check` it writes nothing and exits 1 when the file is stale |
+| `build` | `tsc --noEmit && vite build && node scripts/gzip.mjs`. The last one writes `app.js.gz` beside each `.js` and `.css` in `dist`; `build.rs` embeds only the packed one |
+| `test` | `vitest run` |
+| `e2e` | `playwright test --project=chromium --project=webkit` |
+| `shots`, `speed`, `site` | `playwright test --project=shots`, `--project=speed`, `--project=site`. `SHOT_SCALE=2` takes desktop pictures at 2× instead of 1× |
+
+`MOOT_BIN` names the binary that Playwright starts. Default: `target/debug/moot`.
+`crates/moot-web/ui/.npmrc` holds one line, `ignore-scripts=true`: no package runs code while it
+installs. Homebrew installs that way too, so the UI must build without install scripts.
+
+**`scripts/dev.mjs`** needs only Node:
+
+- It starts `cargo run -p moot -- serve --demo` and `npm run dev`, and prefixes each line with
+  `server` or `web`.
+- It watches `Cargo.toml` and `crates/**/*.{rs,toml,sql}` with `fs.watch(…, { recursive: true })`,
+  leaving out `ui/` and `target/`. 200 ms after the last change it runs `cargo build -p moot`. When
+  that works it stops the server and starts the new one. When it fails the old server keeps running.
+- Ctrl-C stops both. If one exits, the other is stopped too.
+- It sets `MOOT_ADDR` to `127.0.0.1:8585` when it is not set, so it never meets an installed moot on 8484. When the
+  port is taken it says so, names `MOOT_ADDR=127.0.0.1:8686 just dev`, and stops.
+
+Vite proxies `/api` (with `ws: true`), `/files/`, `/hooks/`, `/mcp` and `/healthz` to
+`http://${process.env.MOOT_ADDR ?? "127.0.0.1:8585"}`. It leaves `Host` alone (`changeOrigin: false`), so the server's same-origin check passes on :5173.
+
+**Toolchains.** Keep these three on the same Rust release. Homebrew builds with its own newest Rust.
+
+| Where | Rust | Node |
+|---|---|---|
+| `rust-toolchain.toml` (people, CI) | `channel = "1.100.1"`, `components = ["rustfmt", "clippy"]` | |
+| `deploy/docker/Dockerfile` | `RUST_VERSION=1.100.1` | 24 |
+| `Cargo.toml` | `rust-version = "1.100"` | |
+| `.github/workflows/` | from `rust-toolchain.toml` | 24, the oldest that is supported |
+
+`Cargo.toml` sets `[profile.release]` to `lto = "thin"`, `codegen-units = 4`, `strip = "symbols"`.
+
+## 4. CI
+
+| Workflow | Runs on | Does |
+|---|---|---|
+| `ci.yml` | pull requests, `main` | tests; publishes nothing |
+| `release.yml` | a tag `v*` | the image and the GitHub release |
+
+A tag does not repeat the tests. `release.yml` refuses a commit whose `ci` run on `main` did not pass.
+The browser and web tests run on Linux. The Rust tests also run on macOS after a merge. The speed budgets are not
+measured on shared machines: `just speed` runs in the release script, on the owner's Mac.
+
+`.github/workflows/ci.yml`:
+
+```yaml
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # Never on main: scripts/release.sh waits for the run of its own commit.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+jobs:
+  rust:
+    name: rust (${{ matrix.os }})
+    strategy:
+      matrix:
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install   # the one in rust-toolchain.toml
+      - uses: Swatinem/rust-cache@v2
+      - uses: extractions/setup-just@v4
+      - run: just rust
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: extractions/setup-just@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: crates/moot-web/ui/package-lock.json
+      - run: just web
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: extractions/setup-just@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: crates/moot-web/ui/package-lock.json
+      - run: npm ci
+        working-directory: crates/moot-web/ui
+      - run: npx playwright install --with-deps chromium webkit
+        working-directory: crates/moot-web/ui
+      - run: just e2e
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: traces
+          path: crates/moot-web/ui/test-results
+          retention-days: 14
+          if-no-files-found: ignore
+
+  shots:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: extractions/setup-just@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: crates/moot-web/ui/package-lock.json
+      - run: npm ci
+        working-directory: crates/moot-web/ui
+      - run: npx playwright install --with-deps chromium webkit
+        working-directory: crates/moot-web/ui
+      - run: just shots "" --shard=${{ matrix.part }}/4
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: shots-${{ matrix.part }}
+          path: |
+            target/shots
+            crates/moot-web/ui/test-results
+          retention-days: 14
+          if-no-files-found: ignore
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: deploy/docker/Dockerfile
+          load: true
+          tags: moot:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - run: deploy/docker/smoke.sh moot:ci
+      - run: MOOT_HOST=chat.example.com docker compose -f deploy/compose/docker-compose.yml config --quiet   # from M6
+```
+
+`.github/workflows/release.yml`:
+
+```yaml
+# Runs when scripts/release.sh pushes a version tag. Nothing else publishes.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  check:
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: The tag matches Cargo.toml
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME, but Cargo.toml says $version"
+            exit 1
+          fi
+      - name: This commit passed ci on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          result="$(gh run list --workflow ci.yml --branch main --commit "$GITHUB_SHA" --json conclusion --jq '.[0].conclusion')"
+          if [ "$result" != success ]; then
+            echo "::error::ci on $GITHUB_SHA: ${result:-no run}"
+            exit 1
+          fi
+
+  # Each architecture builds on its own machine and pushes by digest, so no version tag
+  # exists until both have passed their tests.
+  image:
+    needs: check
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-latest
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: deploy/docker/Dockerfile
+          platforms: ${{ matrix.platform }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ github.ref_name }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=MIT OR Apache-2.0
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=${{ matrix.platform }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.platform }}
+      - name: Smoke test the pushed image
+        run: deploy/docker/smoke.sh "$IMAGE@$DIGEST"
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+      - name: Keep the digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/digests"
+          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: digest-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+
+  manifest:
+    needs: image
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: digest-*
+          path: ${{ runner.temp }}/digests
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+      - name: Create the tags for both architectures
+        working-directory: ${{ runner.temp }}/digests
+        run: |
+          tags=()
+          while read -r tag; do tags+=(-t "$tag"); done < <(jq -r '.tags[]' <<< "$DOCKER_METADATA_OUTPUT_JSON")
+          refs=()
+          for digest in *; do refs+=("$IMAGE@sha256:$digest"); done
+          docker buildx imagetools create "${tags[@]}" "${refs[@]}"
+      - run: docker buildx imagetools inspect "$IMAGE:$DOCKER_METADATA_OUTPUT_VERSION"
+
+  notes:
+    needs: manifest
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Make the GitHub release from CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="$version" '/^## /{on = ($2 == v); next} on' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md || { echo "::error::no section $version in CHANGELOG.md"; exit 1; }
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "moot $version" --notes-file notes.md
+```
+
+**Once, by hand, after 0.1.0:** GitHub makes a new package private, also for a public repository. The
+owner opens the package `moot` in the organization's Packages, then Package settings, Change
+visibility, Public. This cannot be undone. Until then nobody else can pull the image.
+
+## 5. Homebrew
+
+The formula lives in the tap `helico-tech/homebrew-tap`, and only there. It builds from source, pinned
+to a tag and the full commit hash, like the tap's other formula.
+
+`Formula/moot.rb`:
+
+```ruby
+class Moot < Formula
+  desc "Team chat that a small team hosts for itself"
+  homepage "https://moot.helico.app"
+  url "https://github.com/helico-tech/moot.git",
+      tag:      "v0.1.0",
+      revision: "0123456789abcdef0123456789abcdef01234567"
+  license any_of: ["MIT", "Apache-2.0"]
+  head "https://github.com/helico-tech/moot.git", branch: "main"
+
+  depends_on "node" => :build
+  depends_on "rust" => :build
+
+  # The only step with network access: `install` runs offline.
+  def fetch
+    system "cargo", "fetch", *std_cargo_fetch_args
+    cd "crates/moot-web/ui" do
+      system "npm", "ci", *std_npm_args(prefix: false)
+    end
+  end
+
+  def install
+    # First the web app: moot-web compiles ui/dist into the binary.
+    cd "crates/moot-web/ui" do
+      system "npm", "run", "build"
+    end
+    system "cargo", "install", *std_cargo_args(path: "crates/moot")
+  end
+
+  service do
+    run [opt_bin/"moot", "serve"]
+    keep_alive true
+    log_path var/"log/moot.log"
+    error_log_path var/"log/moot.log"
+  end
+
+  test do
+    assert_equal "moot #{version}", shell_output("#{bin}/moot --version").strip
+
+    port = free_port
+    pid = spawn bin/"moot", "serve", "--addr", "127.0.0.1:#{port}", "--data", testpath/"data"
+    begin
+      system "curl", "--fail", "--silent", "--show-error", "--retry", "20", "--retry-delay", "1",
+             "--retry-connrefused", "http://127.0.0.1:#{port}/healthz"
+      page = shell_output("curl --fail --silent http://127.0.0.1:#{port}/")
+      assert_match "<div id=\"root\">", page
+      assert_path_exists testpath/"data/moot.db"
+    ensure
+      Process.kill "TERM", pid
+      Process.wait pid
+    end
+  end
+end
+```
+
+How it works:
+
+- Homebrew runs `fetch` with network access and `install` without, both without access to the home
+  folder. So both lockfiles are committed, no `build.rs` downloads anything, and nothing is read from
+  outside the source tree. `std_cargo_args` adds `--locked` and `--offline`.
+- Rust and Node are needed to build only. `brew autoremove` may remove them afterwards.
+- `brew services start` starts moot now and at each sign-in to the Mac, and starts it again if it stops. It listens
+  on `127.0.0.1:8484`. It keeps its data where `moot serve` by hand does, `~/Library/Application Support/moot`, so
+  `moot setup-link` and `moot backup` find it without `--data`.
+- For 0.1.0, put the real commit in `revision`: `git rev-parse 'v0.1.0^{commit}'`. From then on
+  the release script changes `tag` and `revision` and nothing else.
+
+**What the formula, the image and the release script need from `moot`:**
+
+| Behaviour | Exactly |
+|---|---|
+| `moot --version` | prints `moot 0.2.0` |
+| `moot serve` | makes the data folder when it is missing, with mode 0700. One server per folder: it holds a lock on `moot.lock` ([contract.md](contract.md#2-tables)) |
+| stdout of `serve` | `Listening on http://127.0.0.1:8484` and, before setup, `Set up moot: http://…/setup#<token>`; flushed at once, because stdout is a file here. The rest of the log goes to stderr |
+| The setup link | starts with `MOOT_URL`; without it with `http://` and the address, and `localhost` in place of `0.0.0.0` |
+| `GET /healthz` | 200 and `ok`, only after the database is open and migrated |
+| SIGTERM | no new requests, close the event streams with 1001 `restarting`, finish the write that is running, exit 0 within 10 seconds |
+| `setup-link`, `reset-link <handle>`, `backup <folder>` | take `--data`, `--url` and their variables like `serve`, and run beside it. With no `moot.db` in that folder they name the folder, say "Is the server using another one? Pass --data", and exit 4 |
+
+### What the owner types
+
+Install and start, the first time. The tap is private, so git must be signed in to GitHub: over https, through
+`gh auth setup-git`.
+
+```sh
+brew tap helico-tech/tap https://github.com/helico-tech/homebrew-tap.git
+brew install helico-tech/tap/moot
+brew services start moot
+moot setup-link                       # open the link it prints
+```
+
+Write the formula's full name in `brew install` and `brew upgrade`. Homebrew loads a formula from
+someone's own tap only when it is trusted, and the full name trusts this one formula.
+
+Upgrade, at any milestone:
+
+```sh
+brew update
+brew upgrade helico-tech/tap/moot
+brew services restart moot
+```
+
+| To | Type |
+|---|---|
+| See if it runs | `brew services info moot` |
+| Read the log | `tail -f "$(brew --prefix)/var/log/moot.log"` |
+| Stop it | `brew services stop moot` |
+| Look at the demo | `moot serve --demo --addr 127.0.0.1:8585` |
+| Test the install | `brew test helico-tech/tap/moot` |
+| Build what is on `main` | `brew uninstall moot && brew install --HEAD helico-tech/tap/moot` |
+
+Settings for the service go in `~/.homebrew/services/moot.env` (in
+`$XDG_CONFIG_HOME/homebrew/services/moot.env` when that variable is set), one `NAME=value` a line. The
+file must not be writable by others. Then `brew services restart moot`.
+
+```sh
+MOOT_URL=https://chat.example.com
+```
+
+### Updating the tap
+
+Step 9 of the release does this. By hand it is the same:
+
+```sh
+rm -rf target/homebrew-tap
+git clone --quiet --depth 1 https://github.com/helico-tech/homebrew-tap.git target/homebrew-tap
+cd target/homebrew-tap
+sed -i.bak -E "s/^( +tag: +)\"[^\"]*\"/\1\"v$version\"/; s/^( +revision: +)\"[^\"]*\"/\1\"$commit\"/" Formula/moot.rb
+rm Formula/moot.rb.bak
+git diff --stat                                       # one file, two lines
+git commit -am "Update moot to $version" && git push origin main
+```
+
+`$commit` is `git rev-parse "v$version^{commit}"`: the commit, not the tag object. When a release needs
+another change to the formula (a build dependency, a path), make it in the tap in the same commit.
+
+### A private tap, and other people
+
+`brew install helico-tech/tap/moot` works only for people who may read the tap repository. Everyone else
+gets "Repository not found". They use the Docker image or build from source, and the README and the site say
+so. Do not show them Homebrew commands.
+
+Note, not a decision: making the tap repository public is the one change that opens it. Nothing in the
+formula or the release changes, and `brew install helico-tech/tap/moot` then works without `brew tap` and
+without a sign-in. Before that, someone must read the tap's other formula and its whole history, because they
+become public too.
+
+## 6. Releasing
+
+`just release 0.2.0` runs `scripts/release.sh 0.2.0` on the owner's Mac, from a clean `main`, after the
+milestone's designer review and security review. It is one bash script with `set -euo pipefail`. Each step
+writes `node scripts/progress.mjs now "Releasing 0.2.0: <step>"`, so the panel shows where it is.
+
+**It can always be run again.** After a failure: fix the cause, run the same command. It skips what is done:
+
+| Steps | Skipped when |
+|---|---|
+| 1 to 7 | the tag is on `origin` |
+| 3 and 4, and in step 1 the look at the version and the changelog | `Cargo.toml` already has the version |
+| 9 | the tap's formula already has the tag |
+| 11 | the running server already answers with the version |
+
+1. **Check.** Stop with one line at the first thing that is wrong.
+   - The version is `X.Y.Z` and higher than the last tag. The branch is `main`, `origin/main` is
+     not ahead, and `git status --porcelain -- ':!work/progress.json'` is empty.
+   - `CHANGELOG.md` has lines under `Unreleased`.
+   - In `work/progress.json`, every story of the milestone is `done`, except the last one, which is the release itself.
+     The gates `design` and `security` are `pass`.
+   - `gh auth status` works. `git ls-remote https://github.com/helico-tech/homebrew-tap.git` works. The tap has
+     `Formula/moot.rb`.
+2. **Test.** `just ci`, then gate `ci`. `just e2e`, `just shots` and `just speed`, then gate `e2e`. A failure sets the
+   gate to `fail` and stops.
+3. **Set the version.**
+   ```sh
+   sed -i.bak "/^\[workspace.package\]/,/^\[/ s/^version = .*/version = \"$version\"/" Cargo.toml && rm Cargo.toml.bak
+   cargo update --workspace --offline          # moot's own crates in Cargo.lock
+   just gen                                    # the OpenAPI document carries the version
+   UPDATE_DB=1 cargo test --quiet -p moot-server --test it old_databases_open   # writes tests/data/v0.2.0.db
+   ```
+4. **Close the changelog section.**
+   ```sh
+   sed -i.bak "s/^## Unreleased\$/## Unreleased\\
+   \\
+   ## $version ($(date +%F))/" CHANGELOG.md && rm CHANGELOG.md.bak
+   ```
+5. **Commit and push.** `git add -A`, `git commit -m "Release 0.2.0"` (when there is something to commit),
+   `git push origin main`.
+6. **Wait for `ci.yml`** on that commit (`wait_for` below). The tag comes after, because it can never move.
+7. **Tag.** `git tag -a v0.2.0 -m "moot 0.2.0"`, `git push origin v0.2.0`.
+8. **Wait for `release.yml`.** It pushes the image and makes the GitHub release.
+9. **Update the tap** as in section 5.
+10. **Upgrade this Mac.** `brew tap` when it is not tapped yet, `brew update`, then `brew upgrade` (the first
+    time `brew install`) and `brew test`, each with `helico-tech/tap/moot`. The old server keeps running
+    meanwhile.
+11. **Restart.** `brew services restart moot`; the first time this starts it. The new version makes its own copy of the
+    database before it changes it (section 8, Upgrades).
+12. **Smoke check.** All must hold:
+    ```sh
+    curl -fsS --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:8484/healthz
+    curl -fsS -H 'content-type: application/json' -d '{}' http://127.0.0.1:8484/api/v1/server.info | jq -r .version   # 0.2.0
+    moot --version                                                                                                    # moot 0.2.0
+    token="$(curl -fsS 'https://ghcr.io/token?scope=repository:helico-tech/moot:pull' | jq -r .token)"               # anyone can pull it
+    curl -fsS -o /dev/null -H "Authorization: Bearer $token" -H 'Accept: application/vnd.oci.image.index.v1+json' \
+      "https://ghcr.io/v2/helico-tech/moot/manifests/$version"
+    ```
+    For 0.1.0 the last check fails until the owner has made the package public (section 4). The script says so.
+13. **Deploy the site** when `site/` changed since the last tag (section 9).
+14. **Record it.** `node scripts/progress.mjs release M1 v0.2.0 brew`, `node scripts/progress.mjs now ""`, then
+    `git commit -am "Record the release of 0.2.0"` and `git push origin main`.
+
+```sh
+wait_for() { # workflow file, commit
+  local id=""
+  for _ in $(seq 1 30); do
+    id="$(gh run list --workflow "$1" --commit "$2" --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+    [ -z "$id" ] || break
+    sleep 5
+  done
+  [ -n "$id" ] || { echo "release: no $1 run for $2" >&2; return 1; }
+  gh run watch "$id" --exit-status --interval 20
+}
+```
+
+**What is recorded.** Only `scripts/progress.mjs` writes `work/progress.json`.
+
+| When | Command | Effect |
+|---|---|---|
+| each step | `now "Releasing 0.2.0: waiting for CI"` | the panel's line |
+| step 2 | `gate M1 ci pass` or `fail`, `gate M1 e2e pass` or `fail` | the gate and a log line |
+| step 14 | `release M1 v0.2.0 brew` | the milestone becomes `released`, with its tag and "in Homebrew" |
+
+A fix release (0.2.1) records `release M1 v0.2.1 brew`, so the milestone shows its newest tag.
+
+| It fails at | Then |
+|---|---|
+| 2, 6 | Nothing is published. Fix, commit, run again. The tag goes on the new commit |
+| 8, a fault of GitHub | `gh run rerun <id> --failed`, run again |
+| 8, a fault of ours | The tag stays. Fix it and release the next number, 0.2.1 |
+| 9 or 10, the formula is wrong | Fix the formula in the tap, run again |
+| 10, the source is wrong; 12 | Go back (below) and release the next number |
+
+**Going back** on this Mac: `brew services stop moot`; put the database's copy back (section 8, Upgrades); `git revert`
+the commit in the tap and push it; `brew update`; `brew uninstall moot`; install again; start. Messages written after
+the upgrade are lost, so do it at once or fix forward. When the new version brought no migration, the database stays as
+it is and nothing is lost.
+
+## 7. Docker
+
+The image is `ghcr.io/helico-tech/moot`, for amd64 and arm64. Tags: `0.2.0`, `0.2` and `latest`. The version
+label and the source link are set by the release job.
+
+`deploy/docker/Dockerfile`:
+
+```dockerfile
+# syntax=docker/dockerfile:1
+#
+# The moot image. Build it from the repository root:
+#   docker build -f deploy/docker/Dockerfile -t moot .
+
+ARG RUST_VERSION=1.100.1
+ARG DEBIAN_RELEASE=trixie
+
+# ---- the web app
+FROM node:24-${DEBIAN_RELEASE}-slim AS web
+WORKDIR /src/crates/moot-web/ui
+COPY crates/moot-web/ui/package.json crates/moot-web/ui/package-lock.json crates/moot-web/ui/.npmrc ./
+RUN npm ci
+COPY crates/moot-web/ui/ ./
+RUN npm run build
+
+# ---- the binary, with the web app inside
+FROM rust:${RUST_VERSION}-slim-${DEBIAN_RELEASE} AS build
+WORKDIR /src
+COPY . .
+COPY --from=web /src/crates/moot-web/ui/dist crates/moot-web/ui/dist
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/src/target,sharing=locked \
+    cargo build --release --locked -p moot \
+ && install -D -m 0755 target/release/moot /out/moot
+
+# ---- what runs
+FROM debian:${DEBIAN_RELEASE}-slim
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates \
+ && rm -rf /var/lib/apt/lists/* \
+ && groupadd --system --gid 10001 moot \
+ && useradd --system --uid 10001 --gid moot --home-dir /data --shell /usr/sbin/nologin moot \
+ && install -d -o moot -g moot -m 0700 /data
+COPY --from=build /out/moot /usr/local/bin/moot
+ENV MOOT_ADDR=0.0.0.0:8484 MOOT_DATA=/data HOME=/data
+WORKDIR /data
+VOLUME /data
+USER 10001:10001
+EXPOSE 8484
+# No curl in the image: bash can open a socket itself.
+HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --start-interval=1s --retries=3 \
+  CMD ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8484 && printf 'GET /healthz HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q ' 200 '"]
+ENTRYPOINT ["/usr/local/bin/moot"]
+CMD ["serve"]
+```
+
+`.dockerignore`:
+
+```
+# Only the sources go into the build.
+.git
+.github
+.claude
+**/.DS_Store
+**/node_modules
+target
+crates/moot-web/ui/dist
+crates/moot-web/ui/test-results
+crates/moot-web/ui/playwright-report
+docs
+!docs/openapi.json
+site
+work
+# The image already has its toolchain; this file would make rustup fetch another.
+rust-toolchain.toml
+```
+
+| Fact | Why |
+|---|---|
+| No build packages are installed | the Rust image has a C compiler, which SQLite and `aws-lc-sys` (TLS, through `reqwest`) need. Not proven yet: the `docker` job of the first M0 commit that has `reqwest` is the proof. If it fails, install what it names in the build stage only |
+| `ca-certificates` | Web Push and outgoing webhooks call HTTPS addresses |
+| User 10001, `/data` with mode 0700 | the server never runs as root. A folder of the host mounted on `/data` must belong to 10001 |
+| `/data` is the only place it writes | so `--read-only --tmpfs /tmp` works, and the smoke test runs it that way |
+
+Try it: `docker run --rm -p 127.0.0.1:8484:8484 -v moot-data:/data ghcr.io/helico-tech/moot`, then open the
+setup link that it prints.
+
+`deploy/docker/smoke.sh`, used by both workflows:
+
+```bash
+#!/usr/bin/env bash
+# Starts an image the strict way (read-only, one volume) and checks that it works and keeps its data.
+#   deploy/docker/smoke.sh moot:ci
+set -euo pipefail
+image="$1"
+name="moot-smoke-$$"
+cleanup() {
+  status=$?
+  [ "$status" -eq 0 ] || docker logs "$name" || true
+  docker rm --force "$name" > /dev/null 2>&1 || true
+  docker volume rm "$name" > /dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
+wait_healthy() {
+  for _ in $(seq 1 60); do
+    [ "$(docker inspect --format '{{.State.Health.Status}}' "$name")" = healthy ] && return 0
+    sleep 1
+  done
+  echo "not healthy after 60 seconds" >&2
+  return 1
+}
+
+docker run --detach --name "$name" --read-only --tmpfs /tmp --volume "$name:/data" \
+  --publish 127.0.0.1::8484 "$image"
+wait_healthy
+url="http://$(docker port "$name" 8484/tcp | head -1)"
+page="$(curl --fail --silent --show-error "$url/")"
+grep --quiet '<div id="root">' <<< "$page"   # the web app is inside
+curl --fail --silent --show-error -H 'content-type: application/json' -d '{}' "$url/api/v1/server.info"
+docker exec "$name" moot --version
+docker exec "$name" test -f /data/moot.db
+
+docker restart --time 30 "$name" > /dev/null   # and it starts on its own data
+wait_healthy
+echo "smoke test passed: $image"
+```
+
+`deploy/compose/docker-compose.yml`:
+
+```yaml
+# moot behind Caddy, which gets and renews the certificate. This file is all you need:
+#
+#   echo MOOT_HOST=chat.example.com > .env      # beside this file; the name people will open
+#   docker compose up --detach
+#   docker compose exec moot moot setup-link
+#
+# The name must already point at this machine, with ports 80 and 443 open.
+name: moot
+
+services:
+  moot:
+    image: ghcr.io/helico-tech/moot:${MOOT_VERSION:-latest}
+    environment:
+      MOOT_URL: https://${MOOT_HOST:?put MOOT_HOST=<the name people open> in .env}
+    volumes:
+      - moot-data:/data
+    read_only: true
+    tmpfs: [/tmp]
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    command: caddy reverse-proxy --from ${MOOT_HOST} --to moot:8484
+    depends_on:
+      moot:
+        condition: service_healthy
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - caddy-data:/data   # the certificate
+    restart: unless-stopped
+
+volumes:
+  moot-data:
+  caddy-data:
+```
+
+Caddy passes `Host` and WebSockets through, has no upload limit and needs no Caddyfile here. moot has no
+published port of its own: only Caddy reaches it. Add `/deploy/compose/.env` to `.gitignore`.
+
+The end-to-end scenario E6-03 needs the last released binary. On Linux and in CI it is `/usr/local/bin/moot` in the image
+(`docker create`, then `docker cp`), on a Mac the installed Homebrew one, and `MOOT_LAST_BIN` names another
+([testing.md, section 4.4](testing.md#44-scenarios)).
+
+## 8. Running it for real
+
+### The data folder
+
+| Installed with | Data | Log |
+|---|---|---|
+| Homebrew | `~/Library/Application Support/moot` | `$(brew --prefix)/var/log/moot.log` (not rotated) |
+| Docker | the volume `moot-data`, at `/data` | `docker compose logs moot` |
+| By hand | the same on a Mac; `~/.local/share/moot` on Linux | the terminal |
+
+It holds `moot.db`, `moot.db-wal`, `moot.db-shm`, `moot.lock`, `files/`, and after an upgrade `moot.db.v<number>`. Everything is in it: messages, password hashes,
+the push keys. Never copy `moot.db` alone from a running server: the newest messages are in `moot.db-wal`.
+The folder must be on a local disk, not on a network share or in a synced folder.
+
+### Backup
+
+`moot backup <folder>` runs beside the server, any time. It:
+
+1. refuses when `<folder>` exists, and writes into `<folder>.part` with mode 0700;
+2. runs `VACUUM INTO '<folder>.part/moot.db'`: one consistent moment, no `-wal` file, `user_version` kept;
+3. starts the copy's events over, in one transaction (the SQL is in [contract.md, section 5](contract.md#stored-events)): one
+   event with a `seq` far above the newest, all others gone. So a tab that was open during a restore can never take an old
+   place for a new one: it gets a `reset`;
+4. copies every upload that this copy names. One that was deleted meanwhile is skipped and counted on stderr;
+5. renames `<folder>.part` to `<folder>` and prints the folder, the number of messages and files, and the size.
+
+So a folder without `.part` is a whole backup. It has the same shape as a data folder. moot deletes no old
+backups and has no schedule of its own. Every night at three, with cron:
+
+```
+0 3 * * * /opt/homebrew/bin/moot backup "$HOME/backups/moot-$(date +\%F)"
+```
+
+With Docker, in the folder of the compose file:
+
+```sh
+docker compose exec moot moot backup /data/backup-2026-12-30
+docker compose cp moot:/data/backup-2026-12-30 . && docker compose exec moot rm -r /data/backup-2026-12-30
+```
+
+The same every night. It needs free room for one more copy of your data:
+
+```
+0 3 * * * cd /srv/moot && d=backup-$(date +\%F) && docker compose exec -T moot moot backup /data/$d && docker compose cp moot:/data/$d . ; docker compose exec -T moot rm -rf /data/$d
+```
+
+A backup has everyone's private messages, the password hashes and the webhook signing keys. Keep it as safe as the
+server, on another machine.
+
+### Restore
+
+Stop the server, put the backup in the place of the data folder, start it.
+
+```sh
+brew services stop moot
+cd ~/Library/"Application Support"
+mv moot moot-old
+cp -R ~/backups/moot-2026-12-30 moot
+brew services start moot
+```
+
+```sh
+docker compose stop moot
+docker compose run --rm --no-deps -v "$PWD/backup-2026-12-30:/backup:ro" --user 0 --entrypoint sh moot \
+  -c 'mkdir /data/old && mv /data/moot.db* /data/files /data/old/ && cp -R /backup/. /data/ && chown -R 10001:10001 /data'
+docker compose start moot
+```
+
+People sign in as before. What came after the backup is gone. Open tabs get a `reset`
+([contract.md](contract.md#the-stream)) and load everything again.
+
+### Upgrades
+
+- `moot serve` applies all new migrations at start, before it listens, in one transaction. If one fails, the file is as it
+  was and the server stops with the error.
+- Before that it copies a database that already has tables: `VACUUM INTO 'moot.db.v<old number>'` in the data folder, in
+  place of an earlier copy of that number, with its events started over as in a backup. If the copy fails, the server
+  stops and changes nothing. The number is the database's version (`PRAGMA user_version`), not moot's.
+- **Going back:** stop the server, move that copy to `moot.db`, remove `moot.db-wal` and `moot.db-shm`, start the old
+  version. What was written after the upgrade is gone. Uploads stay.
+- A database from a newer moot is refused and not changed: `This data is from
+  a newer moot (database version 7, this moot knows 6). Install the newer version, or restore a backup.` Exit
+  code 1.
+- Any version can be skipped: 0.1.0 to 1.0.0 in one step works.
+- Open tabs reconnect and offer to reload ([ui.md](ui.md)).
+- Docker: `docker compose pull && docker compose up --detach`. Homebrew: section 5.
+
+### HTTPS in front
+
+moot speaks plain HTTP. On `127.0.0.1` that is fine. For other people put one of these in front, on the same
+machine, and set `MOOT_URL` to the address they open: links, the secure cookie and Web Push follow from it.
+
+| | For | Do |
+|---|---|---|
+| Caddy | a server with a public name | the compose file, or `chat.example.com { reverse_proxy 127.0.0.1:8484 }` in a Caddyfile |
+| `tailscale serve` | a team that shares a tailnet; nothing is open to the internet | `tailscale serve --bg 8484`, then `MOOT_URL=https://<machine>.<tailnet>.ts.net`. The whole machine has one name: see point 8 of the checklist |
+| Cloudflare Tunnel | a machine at home or in an office, with no open port | below. Cloudflare decrypts the traffic, and takes uploads up to 100 MB on its Free and Pro plans |
+
+```sh
+cloudflared tunnel login
+cloudflared tunnel create moot
+cloudflared tunnel route dns moot chat.example.com
+# ~/.cloudflared/config.yml:  url: http://127.0.0.1:8484  ·  tunnel: <id>  ·  credentials-file: <path printed above>
+cloudflared tunnel run moot
+```
+
+All three do what moot needs from a proxy. Any other one must pass `Host` and `Origin` unchanged, pass WebSocket
+upgrades on `/api/v1/events` and keep a socket open for 30 quiet seconds (the server pings every 15), allow bodies as
+large as `MOOT_MAX_UPLOAD`, set `X-Forwarded-Proto`, and add the visitor's address as the last entry of
+`X-Forwarded-For`. The limits on sign-in count per address, so without that one person's mistakes block everyone.
+
+`MOOT_ADDR=0.0.0.0:8484` without HTTPS sends passwords in the clear. Do it only on a network where you trust every
+machine.
+
+### Checklist for a host
+
+1. HTTPS is in front and `MOOT_URL` is the address people open. An invite link shows that address.
+2. `http://<public address>:8484` does not answer from outside.
+3. The data folder is on a local disk with room for the uploads, and the disk is encrypted.
+4. A nightly backup lands on another machine. You restored one once, on another port:
+   `moot serve --data <copy> --addr 127.0.0.1:8585`.
+5. Something watches `https://chat.example.com/healthz`.
+6. There are two owners. An admin cannot make a reset link for an owner. When nobody can get in:
+   `moot reset-link <handle>` on the server, with Docker `docker compose exec moot moot reset-link <handle>`.
+7. You watch the repository's releases on GitHub, and back up before you upgrade.
+8. Nothing you do not trust runs on the same host name, on any port. Browsers send moot's sign-in cookie to every port of
+   a name. Give moot a name of its own when you can.
+
+## 9. The product site
+
+One page at `https://moot.helico.app`, on Cloudflare Workers static assets. No framework, no build step, no
+tracking, no cookies, no request to another host. ui.md section 9 has its look. This page adds one
+section to it: what moot doesn't do. First deployed with 1.0.0.
+
+| File in `site/` | What |
+|---|---|
+| `wrangler.jsonc` | below |
+| `public/index.html` | the page |
+| `public/404.html` | the mark, "This page doesn't exist", a link home |
+| `public/site.css` | the layout, with ui.md's token names |
+| `public/tokens.css`, `public/fonts/inter.woff2`, `public/favicon.svg` | copies from the web app (`tokens.css`; `inter-latin-wght-normal.woff2` of the Inter package, with its `OFL.txt`; the mark) |
+| `public/copy.js` | the Copy button. Without it the command can still be selected |
+| `public/shots/*.png` | three pictures of the app, light and dark. `just site` makes and copies them |
+| `public/og.png` | 1200×630 for link previews: the wordmark on `--bg` and the headline |
+| `public/robots.txt`, `public/_headers` | allow all; below |
+
+`site/wrangler.jsonc`:
+
+```jsonc
+{
+  // Static site on Cloudflare Workers: no code, only the files in public/.
+  "name": "moot-site",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./public", "not_found_handling": "404-page" },
+  // Cloudflare makes the DNS record and the certificate for this name.
+  "routes": [{ "pattern": "moot.helico.app", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false
+}
+```
+
+`site/public/_headers`:
+
+```
+/*
+  Content-Security-Policy: default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+
+/fonts/*
+  Cache-Control: public, max-age=31536000, immutable
+```
+
+**The page**, top to bottom, at most 1040 px wide:
+
+| Section | Holds | Words |
+|---|---|---|
+| Top | wordmark; link to GitHub | |
+| Headline | h1, one sentence, the command in a copy field, one line below it | "Team chat you run yourself." · "moot is one program and one folder of data, on a machine you pick. People use it in the browser." · `docker run -p 127.0.0.1:8484:8484 -v moot-data:/data ghcr.io/helico-tech/moot` · "Then open the link it prints." |
+| Picture | `conversation--thread-open--desktop`, light or dark to match the visitor | alt text says what is in it |
+| Six facts | six short paragraphs, each with a bold start; the picture `conversation--long--phone` beside them on wide screens | "Yours." one binary, one folder, no account elsewhere · "What you expect." channels, threads, direct messages, reactions, files, search · "One file to back up." SQLite and a folder; no other service · "Agents are users too." each action is there for the browser, the CLI, HTTP and MCP · "Desktop and phone." one web app that can be installed, light and dark · "Open source." MIT or Apache-2.0 |
+| What it doesn't do | five lines from vision.md | "No calls. No single sign-on. No end-to-end encryption: the server can read what is on it. No phone app from a store. One server is one team." |
+| How to run it | three steps with commands: start it, put HTTPS in front, back it up | links to the README for the rest |
+| Footer | licence, GitHub, "Made by Helico" with a link | |
+
+**Rules for the words**
+
+- ui.md section 8 holds here too. Say what it does, in short sentences, and stop.
+- No superlatives, no "simple", "powerful", "modern" or "blazing", no comparison with other products, no numbers
+  that no test measures, no invented quotes or users.
+- Every sentence is true of the newest release. Check each one against it before a deploy. What is not built yet is left
+  out until it is.
+- No version number and no Homebrew command (the tap is private).
+
+**Pictures** are the screenshot suite's own ([ui.md](ui.md), section 10), unedited. `just site` takes the desktop ones again at 2× (2880×1800)
+through the same suite and shows them at 1040 px; the phone is shown at 390 px of its 780. Both themes with `<picture>` and `prefers-color-scheme`. Every `<img>` has `width`, `height` and `alt`; all but the
+first have `loading="lazy"`. The third picture, `search--results--desktop`, is for the README.
+
+**Check.** `just site` makes fresh pictures, starts the site with
+`npx --yes wrangler@4 dev --config site/wrangler.jsonc --port 8788`, photographs `/` and `/nothing` in full length
+(desktop and phone, light and dark) into `target/shots/site/`, and runs the UX scan on them
+(`e2e/shots/site.spec.ts`, the same `scan.ts`). It also fails on a request to another host and on a dead link inside
+the page. Then the visual designer of testing.md section 8.3 reads the pictures, with the same bar and severities. No
+deploy with a blocker or major open.
+
+**Deploy**, from the repository root, signed in with `npx wrangler@4 login` to the account that holds `helico.app`:
+
+```sh
+npx --yes wrangler@4 deploy --config site/wrangler.jsonc
+curl -fsS -o /dev/null -w '%{http_code}\n' https://moot.helico.app/       # 200
+```
+
+The first deploy makes the DNS record and the certificate. Going back: `npx wrangler@4 rollback --config
+site/wrangler.jsonc`. CI never deploys the site, so no Cloudflare key is stored on GitHub.
+
+## 10. The README
+
+At most two screens. It says only what works in the newest release.
+
+| Section | Holds |
+|---|---|
+| Title | the wordmark, "Team chat a small team hosts for itself.", one line: one binary, one SQLite file, one folder of uploads |
+| Picture | `site/public/shots/conversation--thread-open--desktop`, light and dark with `<picture>` |
+| What it does | six lines, as on the site, then one line that links to "Not building" in vision.md |
+| Try it | `docker run --rm -p 127.0.0.1:8484:8484 ghcr.io/helico-tech/moot serve --demo`, and how to sign in to the demo |
+| Run it for your team | the compose command and `moot setup-link`; "Build from source": `git clone`, `just web`, `cargo install --locked --path crates/moot` (the web app must be built first). No Homebrew while the tap is private |
+| Look after it | backup, upgrade, HTTPS: one line each, linking to section 8 of this page |
+| Use it from a program | `moot login`, `moot send`, `moot watch`; the MCP address; `docs/openapi.json`; webhooks; `skills/moot/`, the skill for Claude Code (M5-08). Each from the milestone that has it |
+| Pictures | search and the phone |
+| Work on it | `just dev`, `just ci`, then AGENTS.md and architecture.md |
+| Status | the version, what is coming (work/queue.md), CHANGELOG.md |
+| Security | report a problem with GitHub's private form (Security, Report a vulnerability), not in an issue |
+| Licence | MIT or Apache-2.0, as you choose; contributions are under both |
+
+## Not in v1
+
+- Built binaries on the GitHub release, `.deb` and `.rpm` packages, a Helm chart, a Homebrew bottle: Docker and
+  Homebrew cover the people we build for.
+- A signed or notarized Mac binary: Homebrew builds it on the Mac itself.
+- Signed images, provenance files, pre-releases, nightly builds, release branches.
+- A schedule, rotation or upload target inside `moot backup`: cron and the host's own tools do that.
+- An "update available" notice in the app: moot calls no one.
+- A docs site: the README and `docs/` are the documentation.

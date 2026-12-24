@@ -1,0 +1,1119 @@
+# UI
+
+The design of the web app. Build from this page; judge screenshots against it. The spine is
+[architecture](../architecture.md); what we do not build is in [vision](../vision.md); the demo team,
+the screenshot suite, the scan and the review are in [testing](testing.md).
+Where a wireframe and the wording table (section 8) differ, the table wins. In the wireframes ▣ is the
+mark, ◍ an avatar, ⌕ search, ⌾ attach, ☺ emoji, ♢ the bell, ▤ reply, ⚇ people, ⚿ a lock, ◉ show password, ➤ send.
+
+1 [Principles](#1-principles) · 2 [Tokens](#2-tokens) · 3 [Layout](#3-layout) ·
+4 [Components](#4-components) · 5 [Screens](#5-screens-and-dialogs) ·
+6 [Conversation](#6-conversation-behaviour) · 7 [Keyboard, accessibility](#7-keyboard-and-accessibility) ·
+8 [Wording](#8-wording) · 9 [Identity](#9-identity) · 10 [Screen catalogue](#10-screen-catalogue) ·
+11 [Quality bar](#11-the-quality-bar) · 12 [Needs from the contract](#12-what-the-ui-needs-from-the-contract) ·
+13 [Not in v1](#13-not-in-v1)
+
+## 1. Principles
+
+- **The messages are the screen.** Everything else is quieter than they are: one accent colour, hairlines, no boxes around boxes.
+- **Familiar.** Sidebar, conversation, composer, thread on the right. A thing sits where people look for it first.
+- **Nothing jumps.** Space for an image, a chip or a status line is there before the thing is.
+- **Always an answer.** Every press shows something within 100 ms. Every failure says what to do next.
+- **One look.** Same tokens and components on every screen, both themes, desktop and phone. It copies no other product's colours, icons, wording or visuals.
+
+"Great" means all of this is true:
+
+| Check | Number |
+|---|---|
+| Your own message is in the list after Enter | under 50 ms |
+| A conversation you opened before paints | under 100 ms, no skeleton |
+| Layout shift when images, fonts or new data load | 0 px for what you are reading |
+| Text contrast, both themes | 4.5:1 or more |
+| Focus ring, check box, radio, switch, presence dot, and an icon that is a control's only content, on `--bg` and `--sidebar` | 3:1 or more. The border of a field, select or secondary button is a hairline on purpose and is not measured; its label and text carry it |
+| Tap targets on a phone | 44 × 44 px |
+| Everything reachable with the keyboard alone | yes |
+| The UX scan ([testing](testing.md), section 7) | nothing found |
+| Findings from section 11 | no blocker, no major |
+
+## 2. Tokens
+
+All in `ui/src/styles/tokens.css` as CSS custom properties. The base is Helico's house look; changes are
+listed at the end of this section.
+
+**How they reach Tailwind.** `@theme` starts with `--color-*: initial; --text-*: initial;
+--radius-*: initial; --shadow-*: initial; --breakpoint-*: initial;`, then names what exists. The names are
+shadcn/ui's, with our values behind them, so a component that is added needs no renaming:
+
+| Class name | Value | Class name | Value |
+|---|---|---|---|
+| `background` | `--bg` | `muted-foreground` | `--text-dim` |
+| `foreground`, and every other `…-foreground` | `--text` | `destructive` | `--danger` |
+| `card`, `popover` | `--surface` | `border` | `--border` |
+| `primary`, `primary-hover` | `--accent-fill`, `--accent-fill-hover` | `input` | `--border-strong` |
+| `primary-foreground` | `--accent-text` | `ring` | `--accent` |
+| `secondary`, `muted`, `accent` | `--hover` | `text-xs`, `text-sm`, `text-base` | `small`, `ui`, `message` (Type, below) |
+
+`accent` is therefore the hover grey, as in every shadcn/ui component. Our blue is `brand` (`--accent`) and
+`brand-soft` (`--accent-soft`). `--text-faint` is `faint`. Every other token has its own name: `sidebar`, `code`,
+`control`, `row-hover`, `selected`, `link`, `danger-fill`, `danger-soft`, `warn`, `warn-soft`, `ok`, `mark`, `scrim`,
+`scrim-image`; and the sizes `text-tag`, `text-code`, `text-title`, `text-hero`. Breakpoints: `sm` and `md` are both
+43.75rem (700 px), `lg` is 68.75rem (1100 px).
+
+A class that names no token makes no CSS, and nothing warns. So a unit test reads every `.tsx` and fails on such a
+class ([testing](testing.md#3-web-unit-tests)).
+
+### Colour
+
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| `--bg` | #FFFFFF | #191A1E | conversation, pages |
+| `--sidebar` | #F6F6F8 | #141518 | sidebar, settings navigation, phone home |
+| `--surface` | #FFFFFF | #232429 | inputs, menus, dialogs, chips |
+| `--code` | #F4F4F6 | #232429 | inline code, code blocks, file cards |
+| `--border` | #E6E6EA | #2E3036 | hairlines |
+| `--border-strong` | #D2D2D8 | #3D4048 | inputs, secondary buttons |
+| `--control` | #7E818B | #767983 | unchecked box, radio, switch track, away ring (never text) |
+| `--text` | #1E1F24 | #E8E9ED | text |
+| `--text-dim` | #4D5059 | #B4B7C0 | secondary text, icons in controls, read channels |
+| `--text-faint` | #696C77 | #92959F | times, hints, placeholders, section labels |
+| `--hover` | #F0F0F3 | #2C2D33 | hover on controls, list rows and menu rows, also on `--surface` |
+| `--row-hover` | #F7F7F9 | #1F2025 | hover on a message |
+| `--accent` | #2F6BE0 | #5B8DF0 | focus ring, unread line, selection, checked control |
+| `--accent-fill` | #2F6BE0 | #3A70DD | primary button, count pill, `@me` |
+| `--accent-fill-hover` | #2860CC | #3265CE | its hover; active is the same colour |
+| `--accent-text` | #FFFFFF | #FFFFFF | text on `--accent-fill`, `--danger-fill` and avatars |
+| `--link` | #2A62D0 | #7BA4F5 | links, `@handle`, "4 replies" |
+| `--selected` | accent 12% over what is behind | accent 22% | selected row, and the highlighted row of a `command-list`; never behind `--link` |
+| `--accent-soft` | accent 10% mixed into `--bg` | accent 16% | a message that mentions you, `@handle`, own reaction, notices |
+| `--danger` | #C23030 | #F58585 | error text, delete |
+| `--danger-fill` | #C93636 | #C93636 | the delete button in a confirmation |
+| `--danger-soft` | #FCEBEB | #3E2325 | error notice |
+| `--warn` | #8F6000 | #F0C24A | warning icon and text |
+| `--warn-soft` | #FBF3DF | #362D17 | warning notice, connection bar |
+| `--ok` | #1E9E6A | #4CC993 | active dot, "Copied" tick (never text) |
+| `--mark` | #FFE9A8 | #5C4A12 | found words in search results |
+| `--shadow-color` | rgba(0,0,0,.14) | rgba(0,0,0,.43) | shadows |
+| `--scrim` | rgba(0,0,0,.28) | rgba(0,0,0,.5) | behind dialogs and sheets |
+| `--scrim-image` | rgba(0,0,0,.9) | rgba(0,0,0,.9) | behind the image viewer; its text and icons are white |
+
+Contrast (light / dark), the worst place each pair is used:
+
+| Pair | On `--bg` | On `--sidebar` | On `--hover` | On `--accent-soft` | On a selected sidebar row |
+|---|---|---|---|---|---|
+| `--text` | 16.5 / 14.3 | 15.2 / 15.1 | 14.5 / 11.3 | 14.4 / 11.4 | 13.1 / 11.0 |
+| `--text-dim` | 8.0 / 8.7 | 7.5 / 9.1 | 7.1 / 6.9 | 7.1 / 6.9 | 6.4 / 6.6 |
+| `--text-faint` | 5.2 / 5.8 | 4.9 / 6.1 | 4.6 / 4.6 | 4.6 / 4.6 | **not allowed**: use `--text-dim` |
+| `--link` | 5.6 / 7.0 | 5.2 / 7.4 | 4.9 / 5.5 | 4.9 / 5.6 | not used |
+| `--danger` | 5.6 / 7.1 | 5.2 / 7.5 | 4.9 / 5.6 | on `--danger-soft` 4.9 / 5.8 | not used |
+| `--warn` | 5.5 / 10.4 | 5.1 / 10.9 | 4.8 / 8.2 | on `--warn-soft` 4.9 / 8.1 | not used |
+
+White on `--accent-fill` 4.9 / 4.6, on `--danger-fill` 5.2 / 5.2. `--bg` text on a `--text` tooltip 16.5 / 14.3.
+Not text (3:1 is enough), the worst of `--bg` and `--sidebar`: `--accent` ring 4.5 / 5.4, `--ok` 3.2 / 8.4,
+`--control` 3.6 / 4.0.
+
+**Avatar colours** (no picture): white initials on one of eight, the same in both themes, picked by
+user id mod 8: #6E56B5, #2F7A5B, #4A5FA5, #A8563A, #8A6420, #2A7480, #5A6B7F, #9A4673. White on each is 5:1 or
+more. None is the accent or the delete red, so a face never looks like a button.
+
+**Theme.** `data-theme="light|dark"` on `<html>`. The choice (`system`, `light`, `dark`; default
+`system`) is kept in the browser. `/theme.js`, a small blocking file in `<head>` (the CSP allows no
+inline script), sets it before the first paint. `<meta name="theme-color">` follows `--sidebar`.
+
+### Type
+
+Inter (variable, roman and italic, OFL), served by moot, `font-display: swap`. The fallback is an `@font-face`
+named `Inter fallback` with `src: local("Arial")` and Inter's metrics (`size-adjust`, `ascent-override`,
+`descent-override`), then `system-ui`, so nothing moves when Inter arrives. Code: `ui-monospace, "SF Mono", Menlo, Consolas, monospace`.
+Weights 400, 500, 600. Tabular numbers for times, counts and sizes. No capitals-only text.
+
+| Name | Desktop | Phone | Weight | Use |
+|---|---|---|---|---|
+| `tag` | 11/16 | 12/16 | 500, pills 600 | count pill, tag, shortcut hint |
+| `small` | 12/16 | 13/18 | 400, labels 500 | times, hints, topic, section labels, day label, field labels |
+| `ui` | 14/20 | 16/22 | 400, buttons 500 | sidebar, buttons, menus, inputs, dialogs, tables |
+| `message` | 15/22 | 16/24 | 400, author 600 | message text and composer |
+| `code` | 13/20 | 14/20 | 400 | code |
+| `title` | 17/24 | 17/24 | 600 | page, pane and dialog titles |
+| `hero` | 22/28 | 22/28 | 600, −0.01em | sign-in pages, the start of a conversation |
+
+No other size exists. Unread is weight 600, never a colour.
+
+### Spacing, radius, shadow, motion, order
+
+| Token | Values |
+|---|---|
+| Spacing | 4, 8, 12, 16, 24, 32, 48 px. 2 px is allowed only inside a component (icon to edge, grouped messages) |
+| `--gutter` | 20 px desktop, 12 px phone: the left and right edge of the header, messages, dividers and composer |
+| Control height | 28 (`sm`), 32 (`md`), 40 (`lg`, sign-in pages). Phone: 44 for all |
+| Radius | 4 (code, tag, `@handle`), 6 (controls, list rows), 8 (cards, menus, composer, images), 12 (dialogs, sheets' top), full (people, pills, reactions) |
+| `--shadow-sm` | `0 2px 8px var(--shadow-color)`: message toolbar, "Jump to latest" |
+| `--shadow-md` | `0 8px 24px var(--shadow-color)`: menus, popovers, toasts |
+| `--shadow-lg` | `0 18px 48px var(--shadow-color)`: dialogs, sheets |
+| Motion | `--fast` 100 ms (colour, opacity), `--base` 160 ms (menus, dialogs, toasts: fade and 4 px move), `--slow` 220 ms (phone pages and sheets slide). Easing `cubic-bezier(.2,0,0,1)`; leaving takes `--fast` |
+| Reduced motion | `prefers-reduced-motion`: no movement, fades of 100 ms only; the message flash becomes a still tint for 1.6 s; spinners and skeletons stand still |
+| Never animated | new messages arriving, switching conversation, list order |
+| Order (z-index) | message toolbar 5, pane over the conversation 20, sheet scrim and sheet 40, dialog scrim and dialog 50, menu, popover, completions 60, tooltip 70, toast 80 |
+
+### Icons
+
+The house icons: 16 × 16 grid, 1.5 px stroke, round caps, `currentColor`, no fill. Ported as path
+data from Helico's icon set into `components/ui/icon.tsx`; no icon library
+(shadcn/ui's Lucide imports are replaced when a component is added). Shown at 16 px, on phones 20 px in
+controls. Ported: hash, lock, plus, search, chevrons, close, check, menu, user, users, link, copy, edit,
+leave, trash, settings, doc, eye, eye-off, warning, info, clock, arrow-down, external, send, comment, image,
+smile, device, sun, moon, play. `more` is drawn with a 2 px stroke. New ones:
+
+| Icon | Paths |
+|---|---|
+| bell | `M8 2a4 4 0 0 1 4 4c0 3.2 1.3 4.6 1.5 5h-11C2.7 10.6 4 9.2 4 6a4 4 0 0 1 4-4z` · `M6.6 13.5a1.6 1.6 0 0 0 2.8 0` |
+| bell-off | `M2.5 2.5l11 11` · `M5.6 2.8A4 4 0 0 1 12 6c0 1.6.3 2.7.7 3.5` · `M4.1 5.3C4 9.2 2.7 10.6 2.5 11h8.5` · `M6.6 13.5a1.6 1.6 0 0 0 2.8 0` |
+| paperclip | `M13 7.5l-5.2 5.2a3 3 0 0 1-4.3-4.3l5.6-5.6a2 2 0 0 1 2.9 2.9l-5.4 5.4a1 1 0 0 1-1.5-1.5L10 4.8` |
+| at | `M8 5.5a2.5 2.5 0 1 1 0 5a2.5 2.5 0 0 1 0-5z` · `M10.5 5.5v3.2a1.6 1.6 0 0 0 3.2 0V8a5.7 5.7 0 1 0-2.3 4.6` |
+| bot | `M3.5 5.5h9a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z` · `M8 5.5V3` · `M6 8.5v1M10 8.5v1` |
+| webhook | `M10.5 5.6A2.8 2.8 0 1 0 6.6 7.8L4.5 11.5` · `M4.6 9a2.8 2.8 0 1 0 2.8 3.2h4.1` · `M8 5l2.3 4a2.8 2.8 0 1 1-.4 4.5` |
+| key | `M5 7.5a2.8 2.8 0 1 1 0 5.6a2.8 2.8 0 0 1 0-5.6z` · `M7 8.3l5.8-5.8` · `M10 5.3l2.2 2.2` |
+| download | `M8 2.5v7.5` · `M4.5 6.5L8 10l3.5-3.5` · `M3 13.5h10` |
+
+### Changes from the house look
+
+| Change | Why |
+|---|---|
+| `--text-faint` darker (light) and lighter (dark) | the house values are 3.1:1 and 3.8:1; times and hints are read all day |
+| `--accent-fill` and `--link` split from `--accent` | white on the dark accent is 3.2:1; the light accent as a link on hover is 4.3:1 |
+| `--danger`, `--warn` darker in light | they carry text here |
+| `--text-dim` further from `--text-faint` | two greys that look the same are one grey |
+| `--control` darker (light); `--hover` lighter (dark) | 3:1 on the sidebar; a hover that shows on menus too |
+| Avatar colours quieter | eight bright circles beside the text would be the loudest thing on the screen |
+| UI text 14 px, messages 15 px (house: 13) | reading is the job; 13 px beside 15 px looks like two apps |
+| Section labels in sentence case, 12 px | plain English, and there are only two |
+| Sidebar 256 px (house: 240) | channel names at 14 px |
+| No status bar, no toolbar, no rail | nothing to count; connection shows only when it is lost; one server is one workspace |
+| Phone starts on the list, not on a sheet over the content | people open a chat app to see who wrote |
+| Toasts on `--surface`, not inverted | they sit over message text for longer here |
+
+## 3. Layout
+
+### Desktop, 1100 px and wider
+
+```
+┌ sidebar 256 ───┬ conversation, at least 400 ──────────────┬ right pane 400 ───┐
+│ ▣ Workspace  ▾ │ # general  topic…            ⚇ 12  ♢  ⋯ │ Thread  #general ✕│ 52 header
+│ [⌕ Jump to… ⌘K]├──────────────────────────────────────────┼───────────────────┤
+│ Channels     + │                                          │                   │
+│ # general      │  messages                                │  replies          │ scrolls
+│ Direct mess. + │                                          │                   │
+│ ● Tom        1 │                                          │                   │
+├────────────────┤ ┌ composer ─────────────────────────────┐│ ┌ composer ──────┐│
+│ ◍ You        ⚙ │ └───────────────────────────────────────┘│ └────────────────┘│
+└────────────────┴──────────────────────────────────────────┴───────────────────┘
+```
+
+| Part | Width | Rule |
+|---|---|---|
+| Sidebar | 256 | fixed |
+| Right pane | 400 | fixed; the conversation keeps at least 400 beside it |
+| Message text | at most 680 | left aligned; the row and its hover go edge to edge |
+| Code blocks, tables | at most 800 | they scroll sideways inside |
+| Settings content | at most 720 | left aligned, 32 px from the navigation |
+| Dialog | 480 | 400 for confirmations, 560 for the palette; top at 12vh, height at most 76vh, the body scrolls |
+
+The page never scrolls; only the lists do.
+
+### In between, 700 to 1099 px
+
+The sidebar stays. The right pane covers the conversation instead of sitting
+beside it, with a back arrow in place of the ✕.
+
+### Phone, below 700 px
+
+One pane at a time. Each pane is a route, so the browser's back works. Opening slides in from the right, back slides out.
+
+```
+ /                         /c/7                      /c/7/t/42
+┌─────────────────────┐  ┌─────────────────────┐  ┌─────────────────────┐
+│ ▣ Workspace ▾     ◍ │  │ ‹ (# general)  ♢  ⋯ │  │ ‹ Thread  #general  │
+│[⌕ Jump to or search]│  ├─────────────────────┤  ├─────────────────────┤
+│ Channels          + │  │ messages            │  │ replies             │
+│ # general           │─▶│                     │─▶│                     │
+│ Direct messages   + │  ├─────────────────────┤  ├─────────────────────┤
+│ ◍ Tom             1 │  │ (⌾ Message      ☺ ➤)│  │ (⌾ Reply       ☺ ➤) │
+└─────────────────────┘  └─────────────────────┘  └─────────────────────┘
+```
+
+- The sidebar is the home page; your avatar moves to its top right and opens the same menu.
+- **Header:** ‹, then icon and name as one button that opens the people page (in a direct message: the profile), bell, ⋯. The ⋯ sheet starts with the channel's name and full topic, then "People" with the count, then the menu of 5.3.
+- **The back arrow carries a pill** with the sum of the pills of all other conversations.
+- **Nothing needs a hover.** The sheet of a pressed message starts with its author, full date and time, and "edited 09:25" when it was. Copy on code and Download on files are always visible.
+- Every control measures 44 × 44 px or more. A smaller drawing sits inside it: a reaction (32 px high), an avatar beside a message (36 px). An author's name is not a control here; the avatar is.
+- Dialogs, menus, popovers and the emoji picker are bottom sheets (12 px top radius, a 36 × 4 px grab bar, height at most 90%). The profile, the people list and search are full pages.
+- Safe areas come from `env(safe-area-inset-*)`. The viewport has `interactive-widget=resizes-content`; on iOS the shell's height follows `visualViewport.height`, so the composer sits on the keyboard.
+- Text fields are 16 px, so iOS does not zoom. Nothing scrolls sideways except code blocks and tables.
+
+### Routes
+
+| Path | Shows |
+|---|---|
+| `/setup#<token>`, `/login`, `/invite#<token>`, `/reset#<token>` | the signed-out pages |
+| `/` | phone: home. Wider: goes to the last conversation, else `#general`, else the first channel |
+| `/c/<channel>` | a channel or a direct message; `?m=<message>` jumps to a message. `<channel>` is the id; a name works too and is replaced by the id |
+| `/c/<channel>/t/<root>` | the thread in the right pane; `?m=` jumps to a reply |
+| `/c/<channel>/people`, `/c/<channel>/u/<user>` | people, a profile, in the right pane |
+| `/channels` | channel browser |
+| `/search?q=&in=&from=&since=` | search |
+| `/settings`, `/settings/<page>` with `profile`, `notifications`, `sessions`, `tokens`, `people`, `invites`, `bots`, `webhooks`, `workspace` | settings; `/settings` is the list on a phone and Profile when wider |
+| `/kit/<part>` | every component, in five parts; not linked, loaded on its own, needs no sign-in |
+| anything else | not found |
+
+Kept in the browser (`localStorage`, prefix `moot.`): `theme`, `last` (conversation), `draft.<channel>` and `draft.<channel>.<root>`, `unsent` (messages the server has not taken), `emoji` (recent). Signing out clears all but
+`theme`.
+
+## 4. Components
+
+All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. States every control has:
+
+| State | Look |
+|---|---|
+| Hover | `--hover` behind it, `--fast` |
+| Active | the hover colour with 6% `--text` mixed in |
+| Focus (keyboard only) | 2 px `--accent` ring, 2 px away; inside a list or menu 0 px away. The composer is the one exception: its border turns `--control` and there is no ring, because it has the focus nearly all day |
+| Disabled | 50% opacity, no hover, `aria-disabled`; a tooltip says why when it is not obvious |
+| Loading | a 14 px spinner in place of the icon or before the label, same width, `aria-busy`, presses ignored |
+| Error | `--danger` border and a message under it |
+
+| Component | Variants and sizes | Notes |
+|---|---|---|
+| `button` | `primary`, `secondary` (border), `ghost`, `danger`; `sm` `md` `lg`; optional icon left | padding 12 (`sm` 8, `lg` 16); at most one primary per view |
+| `icon-button` | `ghost`, `outline`, `primary` (send); 28, 32, phone 44 | always a name and a tooltip |
+| `input` | text, search (icon, clear), with prefix (`#`, `@`), with suffix button; `md` `lg` | placeholder never replaces the label |
+| `password-input` | `md` `lg` | an eye button "Show password" / "Hide password" |
+| `textarea` | grows with its text | |
+| `field` | label, control, hint, error | error takes the hint's place; linked with `aria-describedby` |
+| `select` | `md` | list as wide as the trigger; phone: sheet |
+| `combobox` | one, many (chosen ones as chips) | people and channels |
+| `checkbox`, `radio-group`, `switch` | one size | unchecked in `--control`; the whole label is the target |
+| `segmented` | 2 to 3 options | theme |
+| `form-notice` | `info`, `error`, `warn` | one line with an icon on the soft colour; top of a form or page |
+| `avatar` | 20, 28, 36, 48, 72; person (round), bot and webhook (22% radius) | picture or initials: two letters, at 20 px one; presence dot: active is filled `--ok`, away (also: no page open) a ring in `--control`; dot 8 px, 2 px gap. Initials are 11, 11, 13, 16, 24 px |
+| `avatar-group` | up to 3 at 20 | side by side, 4 px apart |
+| `tag` | `neutral` | "Bot", "Admin", "Owner", "Deactivated", "Archived", "Private" |
+| `count-pill` | `accent` | 18 px high; "99+" above 99 |
+| `kbd` | | the shortcut, for this system: ⌘K or Ctrl K |
+| `tooltip` | text, text and `kbd` | after 400 ms, at once when moving between; `--text` behind, `--bg` text; not on touch |
+| `menu` | actions, with icons, `danger` item last after a line, radio group, submenu-free | 32 px rows, 4 px padding, at least 200 px wide; phone: sheet with 48 px rows |
+| `popover` | | 8 px from its trigger |
+| `dialog` | `form` 480, `confirm` 400 | title left, no ✕ on `confirm`; buttons right, primary last; phone: sheet, buttons fill the width, primary on top |
+| `sheet` | bottom | phone only |
+| `command-list` | palette, `@` `#` `:` completions | 36 px rows, first one highlighted with `--selected`; matched letters 600 |
+| `toast` | `info`, `error`; optional action | top centre of the main area, 8 px under the header (under the `page-bar` when there is one), on every size, so it never covers the composer; 5 s, errors 10 s and a ✕; at most 3 |
+| `page-bar` | `warn`, `info` | 36 px. In a conversation it lies over the top of the list, under the header, and moves nothing; on other pages it pushes content down |
+| `nav-item` | channel, person, action; `selected`, `unread`, `quiet` | 28 px high, icon 16 or avatar 20 in a 20 px column, 8 px gap |
+| `section-label` | with an action button | 28 px high, 8 px above |
+| `list-row` | one line 44, two lines 56; actions right | hairline between rows, hover, optional press |
+| `copy-field` | one line, block | read-only value, Copy button; becomes "Copied" with a tick for 2 s. Where the browser has no clipboard (plain HTTP) and copying fails, the text is selected and the button says "Press ⌘C" or "Press Ctrl C" |
+| `progress` | 2 px line | uploads |
+| `spinner` | 14, 20 | |
+| `skeleton` | line, circle, block | `--hover`, a slow 1.6 s fade; appears only after 150 ms. Shapes below |
+| `empty-state` | page, inline | icon 24 in `--text-faint`, one title line, one sentence, at most one button |
+| `icon` | 16, 20, 24 | |
+
+Built from these in `features/`: `message`, `message-list`, `composer`, `file-tile`, `emoji-picker`,
+`image-viewer`. They use tokens only.
+
+**Anatomy.** The distances that make it look made by one hand. In px.
+
+| Thing | Distances |
+|---|---|
+| Message | avatar at `--gutter`, 2 below the row's padding; the text column starts at gutter + 48. Name and time on one 20 px line, 8 apart, same baseline. 4 between paragraphs, lists and code; 8 above files; 4 above chips and the thread line. The gap one sees between groups is 10 |
+| Day line, unread line | 12 above, 4 below, 12 from label to hairline |
+| Composer | padding 8, 8, 6 (top, sides, bottom), text 4 further in, button row 28; 74 high with one line |
+| Sidebar | 8 at the sides, rows padded 8; search box 32 high, 8 above the first label; your row 60 high |
+| Dialog | padding 24; title to body 16; fields 16 apart; label to control 4; control to hint 4; body to buttons 24; buttons 8 apart |
+| Toast | padding 12 and 16; 240 to 480 wide |
+
+**Skeletons** have the shape of what comes:
+
+| Where | Shape |
+|---|---|
+| Sidebar | 8 lines in 28 px rows, 50 to 80% wide |
+| Conversation | 6 messages: a 36 px circle, a 96 px name line, 1 or 2 text lines |
+| Thread | 1 message, the divider, 3 messages |
+| People, settings lists | 6 `list-row`s with a circle and two lines |
+| Profile | a 72 px circle and 3 lines |
+| Search, channel browser | 4 rows of their own height |
+| Settings form | a label line and a 32 px block per field |
+
+## 5. Screens and dialogs
+
+Rules for all: the first field of a dialog or page has focus; Enter submits a form; Esc closes the top layer and gives
+focus back to what opened it; a form button is enabled unless the form is sending (errors show on
+press, not while typing); after an error, focus goes to the first wrong field. An unexpected failure of an
+operation outside a form is an error toast. "Loading" means the skeleton after 150 ms. A menu item, palette action,
+header button or settings row appears only from the milestone that builds what it opens (section 10 has the
+milestones), so there is never a dead one.
+
+### 5.1 Signed-out pages
+
+One card, 400 px wide, no border, on `--bg`, its top at 20vh; phone: 24 px from the top, 24 px sides.
+The mark (40 px), a `hero` title, one line in `--text-dim`, fields 16 px apart, a full-width `lg` primary button.
+
+```
+        ▣
+        Set up moot                       Join Harbour Bikes         Sign in to Harbour Bikes
+        Name your workspace…              Mia Larsen invited you.
+        Workspace name [            ]     Your name  [          ]    Handle    [@         ]
+        Your name      [            ]     Handle     [@         ]    Password  [        ◉]
+        Handle         [@           ]     Password   [        ◉]    [      Sign in       ]
+        Password       [          ◉]     [        Join        ]    Forgot your password? …
+        [      Start moot           ]
+```
+
+| Page | Calls | States |
+|---|---|---|
+| Setup | `server.info`, then `setup.complete` → `#general` | no token in the link: says where to find it, no form. Token refused on submit: the same, in place of the form. Already set up: says so, with "Sign in". Field errors |
+| Sign in | `server.info` for the name, `auth.login` → where you were going, else `/` | wrong pair: notice, password emptied and focused. Too many tries: notice with the wait, button disabled until then. "You were signed out" and "Password changed" as an info notice. Not set up yet: says so instead of a form |
+| Invite | `invite.show`, then `invite.accept` → `#general` | loading. Ended: a title that says how (expired, used, cancelled) and a sentence, no form. Handle taken: field error. Already signed in: says as whom, with "Open moot" |
+| Reset password | `auth.reset_password` → `/login`, with the handle from the answer filled in | one field: new password. A link that has ended is noticed on submit: it is said in place of the form |
+
+The handle is suggested from the name while the person has not typed one: lower case, spaces to `-`, only allowed
+characters. Tokens are read from the `#` part, then removed from the address bar. For password managers: a handle has
+`autocomplete="username"`; a password `current-password` on Sign in, and `new-password` on Setup, Invite, Reset
+and Change password.
+
+### 5.2 Shell and sidebar
+
+```
+▣ Harbour Bikes ▾         workspace menu
+[⌕ Jump to or search ⌘K]  opens the palette
+Channels               +  new channel
+# deploys                 unread: bold
+# general                 selected
+⚿ money
+# random                  quiet (notify: nothing)
+# website             (1) messages for you
++ Browse channels         /channels
+Direct messages        +  new message
+◍ Tom Becker          (1)
+◍ Maximiliane von Hoh…
+◍ Priya Nair, Jonas W…    two or more people: first one's avatar
++ Invite people
+─────────────────────────
+◍ Mia Larsen           ⚙  your menu; ⚙ opens settings
+  Set a status            or the status
+```
+
+- **Data:** `client.boot`. Channels you are in, by name. Direct messages by newest message; the first 15 and every unread one, then "Show 12 more". Archived channels are not listed.
+- **Bold** when there is something unread (`unread_count`). **Pill**: messages for you (`mention_count`; section 6, Notifications). A row looks like this:
+
+  | Row | Look |
+  |---|---|
+  | Read | `--text-dim`, weight 400 |
+  | Unread | `--text`, weight 600 |
+  | For you | `--text`, weight 600, and the pill |
+  | Quiet (notify: Nothing) | `--text-faint`, weight 400, never bold; bell-off at 16 px in `--text-faint` where the pill would be |
+  | Selected | on `--selected`, in `--text`; weight and pill as above. Never `--text-faint` |
+- **Selected** follows the route; in settings, search and the channel browser nothing is selected, except "Browse channels" on its page.
+- **Workspace menu:** Invite people, People, Browse channels, Settings, Keyboard shortcuts, then "moot 1.4.2" as plain text. **Your menu:** Set a status (profile settings with that field focused), Settings, Sign out (`auth.logout`).
+- **Browser tab:** `(3) #general · Harbour Bikes`, the number being all pills together. The favicon gets a red dot (`--danger-fill`, 10 of 32 units, top right) while it is above 0.
+
+| State | Look |
+|---|---|
+| Booting | the frame with skeleton lines in the sidebar and the main area, both named "Loading" |
+| Boot failed | main area: empty state "Can't load your messages" with "Try again" |
+| Just set up | `#general` and "Invite people"; no direct messages |
+| Very many | the list scrolls between the search box and your name, which stay |
+| Long names | end in "…", full name in a tooltip; the pill never shrinks |
+
+### 5.3 Conversation
+
+```
+# general  Everything that concerns all of us.              ⚇ 11   ♢   ⋯
+──────────────────────────────────────────────────────────────────────────
+─────────────────────────────── Yesterday ────────────────────────────────
+◍  Jonas Weber  16:02
+   The new front rack is in.
+   Have a look when you can: https://…
+   (👍 4) (👀 2) (☺)
+────────────────────────────────── New ───────────────────────────────────
+▌◍  Tom Becker  09:20                                      ┌ ☺  ▤  ⋯ ┐
+▌   @mia can you check the numbers?                        └─────────┘
+▌   ◍◍ 4 replies  Last reply at 09:41
+                          ( ↓ Jump to latest )
+┌────────────────────────────────────────────────────────────────────────┐
+│ Message #general                                                       │
+│ ⌾ ☺ @                                                              [➤] │
+└────────────────────────────────────────────────────────────────────────┘
+Priya is typing…                                  Shift+Enter for a new line
+```
+
+| Part | What |
+|---|---|
+| Header, channel | `#` or lock, name (`title`), topic (`small`, one line, "…", full text in a tooltip); people button with the count (opens the people pane), bell (notify menu), ⋯ |
+| Header, direct message | avatar 28 with presence, name (opens the profile), status text; with more people: names, people button. Bell, ⋯ (Copy link only) |
+| Channel menu ⋯ | Add people, Edit channel, Copy link, then Leave channel, Archive channel (admin or creator) or Bring it back (admin, archived). In `#general`, which everyone is in: Invite people, Edit channel, Copy link, and nothing else |
+| Bell menu | radio: Every message, Mentions, Nothing → `channel.set_notify`. The icon is bell-off for Nothing |
+| Messages | `message.list`, 50 at a time. Behaviour in section 6 |
+| Start of the conversation | when no older message exists: the avatar at 48 px (a channel: its icon at 24 px in a 48 px `--hover` circle), name as `hero`, one sentence, topic, and buttons "Add people" and "Edit channel" (channels only). In `#general`: "Invite people" (primary) and "Edit channel" |
+| Under the composer | a 24 px line that is always there: who is typing on the left; on the right "Shift+Enter for a new line" while there is text. On a phone there is no such line: who is typing lies over the bottom of the list, 24 px high, on `--bg`, just above the composer, and moves nothing |
+
+| State | Look |
+|---|---|
+| Loading | 6 skeleton messages at the bottom of the list |
+| Failed | empty state in the list with "Try again"; the composer stays |
+| Empty | only the start block |
+| A public channel you are not in | messages, no composer; in its place a bar: "You're looking at #photography." and "Join channel" (`channel.join`). It is not live: the list is read again when you open it or come back to the window |
+| Archived | in its place: "This channel is archived." and, for admins, "Bring it back" (`channel.unarchive`) |
+| A deactivated person's direct message | in its place: "Noor de Vries can't read messages any more." |
+| Not found or not allowed | main area: "There's nothing here for you", one text for both |
+| Removed from it while open | goes to `/` with a toast |
+
+Leaving a public channel happens at once (`channel.leave`) with a toast and "Undo" (`channel.join`); leaving a private one asks first.
+Archiving asks first (`channel.archive`).
+
+### 5.4 Composer
+
+A Markdown text box. Grows from one line to 40% of the window, then scrolls. Border `--border-strong`; `--control` while
+focused, with no ring (section 4, Focus).
+
+| Thing | Behaviour |
+|---|---|
+| Keys | Enter sends, Shift+Enter is a new line. On touch screens Enter is a new line and the button sends. Enter while an input method is composing never sends. Mod+B and Mod+I put `**` and `_` around the selection. Up in an empty box edits your last message, if it is loaded |
+| Send button | disabled while there is neither text nor a file. `message.send` |
+| `@` | at the start or after a space: people in the channel first, then the others (marked "not in this channel"); matches name and handle; inserts `@handle `. Last row, not in a direct message: `@channel`, "Everyone in #general" |
+| `#` | at the start or after a space: channels you are in and public ones; inserts `#name ` |
+| `:` | after two letters: emoji by short name; inserts the character. `:tada:` typed in full becomes the character |
+| Completion list | above the box, up to 8 rows, box width up to 400 px. Up, Down, Enter or Tab, Esc. Closes when nothing matches. Phone: the full width of the screen |
+| Files | button, paste, or drop anywhere on the conversation (a `--accent` dashed frame, "Drop files to add them to #general"). Up to 10. Each uploads at once (`POST /api/v1/files`) and shows as a 56 px tile: small picture or type icon, name, size, ✕, a progress line. Failed: `--danger` text and "Try again". Too big: never uploaded, says the limit |
+| Send during an upload | remembered: the button spins, the box is read-only, and the message goes when the last file is in. Esc takes it back |
+| Too long | from 500 characters before the limit a counter appears on the line below; past it the counter is `--danger` and send is disabled |
+| Draft | kept per conversation and thread, saved 300 ms after typing, restored with its text (not its files) |
+| Not sent | see "Sending" in section 6 |
+| Edit | the message's text becomes this box in place, with "Cancel" and "Save" (`sm`); Enter saves (`message.edit`), Esc cancels. No files. Emptying the text and saving asks to delete |
+| Phone | one row, a 22 px radius: attach, text, emoji, send. No `@` button, no line below |
+
+### 5.5 Message actions
+
+- **Desktop:** a toolbar at the top right of the row on hover and on keyboard focus: React, Reply in thread, More. 28 px buttons, 14 px above the row's top edge.
+- **More:** Copy text, Copy link, Edit (author), Delete (author or admin; `danger`, last).
+- **Phone:** press for 400 ms: a sheet with six emoji (👍 ❤️ 😂 🎉 👀 ✅) and a button for the rest, then Reply in thread, Copy text, Copy link, Edit, Delete. Pressing a message does not select its text.
+- In the thread pane there is no "Reply in thread".
+- **Delete** asks: a 400 px dialog with the message (3 lines at most), "Delete" and "Cancel" → `message.delete`.
+
+### 5.6 Emoji picker
+
+```
+┌ [⌕ Search emoji       ] ─────┐
+│ Recent                       │   320 × 360, 8 columns of 36 px
+│ 👍 🎉 👀 ✅ ❤️ 😂             │   phone: sheet, 7 columns of 48 px
+│ Smileys and people           │   one scroll with sticky group labels
+│ 😀 😃 😄 😁 …                 │
+└──────────────────────────────┘
+```
+
+Opened from the toolbar, the "add" chip or the composer. Recent holds 16, starting with the six above. Groups in Unicode's
+order; the whole set is `lib/emoji`, loaded when first needed. Arrow keys move, Enter picks, typing searches short names and
+keywords. Name of the highlighted emoji under the grid. Picking closes it: `message.react`, or inserts the character. States: loading, none found.
+
+### 5.7 Thread pane
+
+Header: "Thread", the channel's name (a link, `small`), ✕. Then the root message in full, a divider "4 replies", the replies,
+and a composer "Reply…" that sends `message.send` with `thread`. Reads `message.list` for that thread. Opens at the newest reply.
+States: no replies yet (the divider says "No replies yet"; composer focused), loading, failed, many (loads older on scroll,
+"Jump to latest" works), root deleted (its placeholder stays), root not found (closes with a toast), not a member (no composer, the join bar).
+
+### 5.8 People and profile
+
+**People pane** (`channel.members`): a filter field when there are more than 10, "Add people" row first (in `#general`: "Invite people"), then two-line rows: avatar with
+presence, name, handle; active first, then by name. A row opens the profile. On hover ⋯: "Remove from channel"
+(`channel.remove_member`, admin or creator; asks for private channels; not in `#general`).
+
+**Profile pane** (`user.show`):
+
+```
+ ‹ Profile                    ✕
+ ◍ (72)
+ Priya Nair
+ @priya · ● Active
+ At the workshop
+ [ Message ]                     dm.open
+```
+
+Your own: "Edit profile" instead. A bot: the "Bot" tag and no presence. Deactivated: the tag, no button. A name or
+avatar anywhere (message, reaction list, mention) opens this pane. Long names wrap to two lines here.
+
+### 5.9 Dialogs from the shell
+
+| Dialog | Contents | Calls |
+|---|---|---|
+| New channel | Name (prefix `#`; becomes lower case with `-` for spaces as you type), Topic (optional), switch "Private" with its hint, "Create channel" | `channel.create`, opens it. Name taken: field error |
+| Edit channel | Name, Topic, "Save" | `channel.update` |
+| Add people | combobox of people and bots who are not in it, chips, "Add". With a bot picked for a private channel, a line: "Admins can read what a bot can read." | `channel.add_member` for each. Everyone is in it: says so, with "Invite people" |
+| New message | combobox of people and bots, chips; "Open" | `dm.open`, opens it. Mod+Shift+K. One person and Enter twice is enough |
+| Invite people | Expires after (1, 7 or 30 days; default 7), People who can use it (1, 10, 100; default 10), "Create link". Then: the link in a `copy-field`, "Anyone with this link can join until 31 December, 10 people at most. It is shown only once.", "Done". When the link's host is `localhost`, `127.0.0.1` or `::1`: a `warn` notice above it, because the link works only on this computer | `invite.create` |
+| Keyboard shortcuts | the table of section 7 in two columns | none |
+| Image viewer | the picture on `--scrim-image`, at most its own size; name, author, time; Download, ✕; arrows between the message's pictures | none |
+
+### 5.10 Channel browser, `/channels`
+
+Header "Channels" and "New channel". A search field (filters what is loaded), a check box "Show archived". Rows (56 px): `#` or lock, name, "Joined" with a tick; under it "12 people · topic"; right: "Join" (`channel.join`).
+A row opens the channel, joined or not. Data: `channel.list`. States: loading, failed, nothing matches (with "New channel"), only `#general`.
+
+### 5.11 Search, `/search`
+
+```
+[⌕ invoice                                             ✕]
+(In: any channel ▾) (From: anyone ▾) (When: any time ▾)
+┌───────────────────────────────────────────────────────┐
+│ # website                                             │
+│ ◍ Tom Becker  2 March, 09:20 · in a thread            │
+│   The ▒invoice▒ for March is in the folder…           │
+└───────────────────────────────────────────────────────┘
+```
+
+Opened with Mod+F (pressed again inside the field, the browser's own search opens) or the last row of the palette. `search.messages`,
+newest first, 250 ms after typing, from 2 letters. Found words on `--mark`; at most 3 lines of text. In: one channel. From: one
+person. When: any time, last 7 days, last 30 days, last year. A result opens its message in the conversation (`?m=`), or its
+thread. Up, Down and Enter work from the field; back returns to the same results and place. States: start (what can be found), loading, results, more on scroll, none (offers "Search everywhere" when a filter is set), failed.
+
+### 5.12 Command palette, Mod+K
+
+560 px at 12vh; phone: a full page. One field, then groups:
+
+| Field | Groups |
+|---|---|
+| Empty | "Unread" (all), "Recent" (up to 8), "Actions" |
+| Text | "Channels and people" (by name and handle, best match first), "Actions", and last "Search messages for “text”" |
+
+Actions: New message, New channel, Browse channels, Invite people, People, Notifications, Settings, Keyboard shortcuts, Use the light / dark / system theme, Sign out.
+A person opens with `dm.open`. The first row is selected; Enter opens it. Nothing matches: only the search row.
+
+### 5.13 Settings
+
+The sidebar becomes the navigation; the conversation is one press away. Every page has a title and at most one primary button.
+
+```
+‹ Back to chat        Notifications
+You                   ─────────────────────────────
+  Profile
+  Notifications       content, 720 px at most
+  Password and sessions
+  Access tokens
+Workspace
+  People
+  Invites
+  Bots        (admin)
+  Webhooks    (admin)
+  Workspace   (admin)
+```
+
+| Page | Contents | Calls | States beyond loading and failed |
+|---|---|---|---|
+| Profile | Picture (72 px, "Change picture", "Remove"; the browser crops to a square of at most 512 px before upload), Name, Handle, Status (80 characters), "Save changes"; below a line, "On this device": Theme (System, Light, Dark) | `POST /api/v1/files`, `user.update` | handle taken, saved toast, leaving with changes asks |
+| Notifications | "On this device": a switch. "Notify me about": Mentions, direct messages and my threads / Every message / Nothing. "Set one channel apart with the bell at its top." | `push.key`, `push.subscribe`, `push.unsubscribe`, `user.update` | off, on, blocked in the browser, not possible on plain HTTP, iPhone not installed |
+| Password and sessions | Current password, New password, "Change password"; then rows: "Firefox on Linux", "Active now" or "Last used 2 March", the "This device" tag, "Sign out" | `auth.change_password`, `auth.sessions`, `auth.revoke_session` | wrong password, only this one |
+| Access tokens | what they are for; rows: name, "Last used today", "Revoke" (asks); "New token" → name → shown once in a `copy-field`, with "`moot login <address> --token`, then paste the token" and the MCP address `<address>/mcp` below | `token.list`, `token.create`, `token.revoke` | none yet, just made |
+| People | search; rows: avatar, name, handle, role tag, "Message" (`dm.open`); "Invite people". Admins also get ⋯: Make admin or Make member, Password reset link (shown once), Deactivate (asks), and a "Deactivated" group with Reactivate. An owner also gets Make owner, and ⋯ on other owners | `user.list`, `user.set_role`, `user.reset_link`, `user.deactivate`, `user.reactivate` | as a member, as an admin, very many. Your own row has no ⋯; for an admin an owner's row has none |
+| Invites | for everyone; an admin sees all, others their own. Rows: "Made by Tom", "3 of 10 used", "Ends in 6 days", "Revoke" (asks); "New invite" | `invite.list`, `invite.create`, `invite.revoke` | none open |
+| Bots | one card per bot: avatar, name, handle, its tokens (name, last used, Revoke), "New token", ⋯ Edit (Name, Handle, Picture), Deactivate; "New bot" (Name, Handle) then its first token, shown once | `user.list`, `user.create_bot`, `user.update`, `token.*`, `user.deactivate` | none yet, just made |
+| Webhooks | two groups. "Incoming": name, channel. "Outgoing": address, "Made by Tom"; when its maker is no longer an active admin, in `--danger`: "Stopped, because Tom is no longer an admin. Make a new one." Delete (asks). "New incoming webhook": Name, Channel → its address, shown once, with a `curl` line. "New outgoing webhook": Address, with the hint "It gets everything that happens in public channels." → its signing secret, shown once | `webhook.list`, `webhook.create`, `webhook.delete` | none yet, just made, stopped |
+| Workspace | Name, "Save changes"; version and a link to the docs | `workspace.update` | saved |
+
+On a phone a table row keeps its first two facts and puts actions behind ⋯.
+
+### 5.14 When something is wrong
+
+| State | Shown |
+|---|---|
+| Stream lost for less than 3 s | nothing |
+| Longer | `page-bar` (warn) over the main area: spinner, "Reconnecting…" |
+| Longer than 30 s | the same bar: "Can't reach moot. Trying again in 8 s." and "Try now". Everything loaded stays readable; the composer works, and what you send says "Not sent." with "Try again" (section 6) |
+| Back again | the bar goes away. The stream sends what was missed, or `reset` and then `client.boot`; your place and drafts stay |
+| Server was updated (the `version` in a `ping` differs from the one in the first `client.boot` of this page load) | `page-bar` (info): "moot was updated." and "Reload". A part of the app that loads late and is gone after an upgrade reloads the page by itself (`vite:preloadError`) |
+| Any call answers "not signed in" | `/login` with "You were signed out.", or that the account is deactivated; signing in returns to the same page; drafts stay (a new person's sign-in clears them) |
+| A settings page for admins, opened by someone else | the not-found page; when you stop being an admin the pages go away at once |
+| Unknown address | main area (or a plain page when signed out): "This page doesn't exist", "Go to your messages" |
+| A screen crashes | an error boundary per pane: "Something broke here", "Try again"; the other panes go on |
+| A binary built without the web app | the server's own page: `<title>moot</title>`, the mark, "The web app is not in this build", "Run `npm ci && npm run build` in `crates/moot-web/ui`, then build moot again.", "The API and the CLI work." System font, `color-scheme: light dark`, text column 480 px, no script |
+
+## 6. Conversation behaviour
+
+**Order and grouping.** Oldest at the top, newest at the bottom. A message joins the one above when it has the same author, the same day,
+is less than 5 minutes after that message, and nothing sits between them (day line, unread line, placeholder). First of a group: 8 px above, 2 below, avatar 36, name, time.
+Joined: 2 px above and below, no avatar; its time shows in the avatar column on hover (`small`, right aligned, without AM or PM: "10:24").
+
+**Times.** `09:20` in the browser's own 12 or 24 hour form, always local. The full date and time is the tooltip. In search and thread rows from another day: `2 March, 09:20`. Only the clock follows
+the browser: dates are always written by `lib/format` as here. The screenshots run in `en-US`, so their times read `9:20 AM`.
+
+**Day line.** Before the first message of each local day: Today, Yesterday, `Monday, 2 March`, and with the year when it is another one. It updates at midnight.
+
+**Unread line.** "New" in `--link` between two `--accent` hairlines, above the first message after your read mark. It is set when the conversation opens and
+stays until you leave it, so it never moves under your eyes. A message that arrives while you are away from the window puts it there too. Your own message never gets it. If it falls on a day line, the
+two become one: `Today · New`.
+
+**Opening.** Nothing unread: at the bottom. Unread that fits on the screen: at the bottom. More: the unread line a quarter from the top (`message.list` around the read mark). With `?m=`: that message in the middle with a 1.6 s `--selected` flash. A `?m=` that no longer exists: at the bottom, with a toast.
+
+**Read mark.** `channel.mark_read` goes out when the newest message is on screen in a visible, focused window; at most once a second. The mark is the newest message of the channel, replies included. Esc in a conversation marks it read and goes to the bottom.
+
+**Scrolling.** At the bottom (within 40 px) new messages keep you there. Anywhere else nothing moves: older pages load 400 px before the top and keep what you read in place. More than 400 px up, the pill "Jump to latest" floats 16 px above the composer; with new messages it says "3 new messages". Sending always goes to the bottom. After jumping to an old message newer pages load downward the same way.
+
+**Threads.** A root shows `◍◍ 4 replies  Last reply at 09:41` (up to 3 avatars; a full-width button, 28 px high, 44 on a phone). Replies are not in the channel. A thread with replies you have not seen that notify you: the text is 600 with an 8 px `--accent` dot, until you open the thread or reload. When you open a channel that has such threads, a pill at the top of the list says "New replies in a thread" (or "in 3 threads"); pressing it opens the first and goes on to the next.
+
+**Edited.** " (edited)" in `small` `--text-faint` after the last word; tooltip with the time.
+
+**Deleted.** The message disappears. A root that has replies stays as "This message was deleted." in `--text-faint` italics, no avatar picture (a grey circle), no name, no actions except opening the thread. A read or open thread stays open.
+
+**Reactions.** Chips under the text, 24 px high, 4 px apart, oldest emoji first, wrapping. Phone: 32 px high, at least 44 wide, 4 px apart in a row and 12 between rows, so each has its own 44 px target. On `--surface` with a `--border` line; yours: `--accent-soft`, an `--accent` line, count in `--link`. Press toggles (`message.react`, `message.unreact`), shown at once and undone with a toast if refused. The tooltip names people: "Tom, Priya and you reacted with :tada:" (phone: a long press opens a list). A ☺ chip at the end adds one. 20 different ones are the most.
+
+**Mentions.** `@handle` is a chip when the server says it is one (the person's id is in `Message.mentions`; contract, section 6): `--link` on `--accent-soft`, weight 500, 4 px radius and side padding; shows the handle as written, opens the profile, tooltip with the name. Your own: white on `--accent-fill`. `@channel` is a chip that opens nothing. A message that mentions you, `@channel` too: `--accent-soft` behind the whole row and a 2 px `--accent` bar at its left edge; other people's chips in it sit on `--bg`, so they stay readable. `#name` of a channel you may see is a link. Anything else stays plain text. Inside code nothing is a mention.
+
+**Text.** Markdown: bold, italic, strikethrough, code, code blocks, quotes, lists, links, tables. A single line break is a line break. Headings show as a bold line of normal size. `![](…)` shows as a link; nothing is loaded from other servers. A message of 1 to 3 emoji only is 28 px. Long words and addresses break. Right-to-left text follows its own direction (`dir="auto"`).
+
+| Part | Look |
+|---|---|
+| Paragraphs, lists, quotes | 4 px apart |
+| List | bulleted: indent 20 px; numbered: 24 px |
+| Quote | a 3 px `--border-strong` line at the left, 12 px padding, `--text-dim` |
+| Inline code | size `code` on `--code`, 1 px `--border`, radius 4, padding 1 and 4 px |
+| Code block | size `code` on `--code`, 1 px `--border`, radius 8, padding 8 and 12 px, scrolls sideways, Copy on hover |
+| Table | 1 px `--border`, cells 4 and 8 px, header 600, scrolls sideways |
+
+**Links.** http, https and mailto only; anything else is plain text. Always underlined, 1 px, 2 px below the text, because colour never stands alone; chips are not. They open in a new tab (`noopener noreferrer`); links to this server open in place. When the text differs from the address, the tooltip shows the address.
+
+**Files.** After the text, in the order they were added. The browser sends the width and height of a picture with the upload. On a phone nothing is wider than the text column.
+
+| Kind | Look |
+|---|---|
+| One picture | its shape, at most 400 × 320, 8 px radius, 1 px border; the space is reserved from its width and height, `--hover` until it loads; opens the viewer. Never under 80 px on a side (then cropped). Size not known: a box of 400 × 320, fitted inside |
+| Several pictures | squares of 160 px, cropped, 4 px apart, wrapping |
+| Video | the browser's player in a box of 400 × 225, black behind; nothing preloaded but its length |
+| Sound | the browser's player, 400 px wide |
+| PDF, others | a card up to 360 × 56: type icon (image for pictures, play for video and sound, doc for all else), name (cut in the middle, the ending stays), size, Download on hover. A PDF opens in a new tab |
+| Could not load | the card with "Can't show this file" |
+
+⋯ on a file: Download, Delete file (`file.delete`; uploader or admin; asks).
+
+**Typing.** `typing.start` at most every 3 s while the text in the channel's composer changes. Shown for 5 s after the last one, never your own: "Priya is typing…", "Priya and Tom are typing…", "Several people are typing…". The thread composer does not send it.
+
+**Presence.** `presence.set` `active` at the start and on a key, a pointer or focus, at most once a minute; `away` when the tab is hidden or closed. The server makes a person away 10 minutes after the last `active` (contract, Presence). No setting.
+
+**Notifications.** A pill shows `mention_count`: messages that name you or say `@channel`, every message in a direct message, and replies in threads you are in. The level "Every message" adds pushes, not pills. A channel on Nothing shows neither pill nor bold. Who gets a push, and when, is the server's decision (contract, section 6); the service worker shows every push it gets.
+Title: "Tom in #website" or "Tom"; body: the text without Markdown, 140 characters; pressing it opens the message. No pop-up inside the app and no sound.
+
+**Sending.** Enter puts the message in the list at once and empties the box. The server's answer or its event, whichever is first, takes its place without a move.
+
+| State | Look |
+|---|---|
+| Sent within 400 ms | nothing to see |
+| Slower | its text in `--text-dim` |
+| No connection, refused, or 15 s without an answer | normal text, and below it `--danger` "Not sent." with "Try again" and "Delete" |
+
+Order never changes afterwards. "Try again" sends the same nonce, so a message cannot arrive twice. Unsent messages (text, file ids, nonce) are kept in the browser and are back as "Not sent." after a reload.
+
+**Other optimistic changes.** Reactions, read marks, notify level, joining. Everything else waits for the server with a loading button.
+
+## 7. Keyboard and accessibility
+
+`Mod` is ⌘ on Apple systems and Ctrl elsewhere.
+
+| Keys | Does |
+|---|---|
+| Mod+K | jump to a conversation or an action |
+| Mod+F | search messages; again: the browser's search |
+| Mod+Shift+K | new message |
+| Alt+Up, Alt+Down | previous, next conversation |
+| Alt+Shift+Up, Alt+Shift+Down | previous, next unread one |
+| Mod+/ | keyboard shortcuts |
+| F6, Shift+F6 | next, previous area: sidebar, conversation, composer, pane |
+| Esc | closes the top layer; then an edit; then the pane; then marks the conversation read |
+| Enter, Shift+Enter | send, new line |
+| Mod+B, Mod+I | bold, italic |
+| Up (empty box) | edit your last message |
+| On a message: Up, Down · E · R · T · Delete | move · edit · react · reply in thread · delete (asks) |
+
+**Focus.** Tab order: "Skip to the conversation" link (visible on focus), sidebar, header, messages, composer, pane. The sidebar list, the message list, menus and grids are one stop each; arrows move inside. Opening a conversation or a thread focuses its composer (not on touch screens). Closing a pane focuses the message it came from. The message with focus shows its toolbar and a ring drawn 2 px inside the row.
+
+**Names and roles.**
+
+| Thing | Role and name |
+|---|---|
+| Areas | `nav` "Channels and direct messages", `main` "#general", `aside` "Thread in #general" |
+| Sidebar row | link "website, 1 new for you", "deploys, unread", "Tom Becker, active"; `aria-current="page"` |
+| Message list | `role="log"`, `aria-live="off"`, "Messages in #general" |
+| Message | `role="article"`, "Tom Becker, 09:20" |
+| Avatar and author of a message | desktop: the name is the button "Tom Becker", the avatar is pressable but hidden from screen readers and Tab; phone: the avatar is the button "Tom Becker" |
+| Composer | `role="group"`, "Message #general", "Reply in thread"; its buttons in a thread end in "to thread" ("Send to thread") |
+| Reaction | button, `aria-pressed`, "👍 4, you reacted" |
+| Icon buttons in a row | name what they act on: "React to Tom's message" |
+| Day and unread lines | `role="separator"` with the label |
+
+**Live regions.** One polite region says new messages by others in the open conversation: "Tom Becker: can you check the numbers"; three or more at once: "5 new messages". An assertive one says errors ("Message not sent") and "Connection lost", "Connected". Older pages are never announced.
+
+**Also.** Colour never stands alone: unread is bold, errors have text, presence has a name. Works at 200% zoom (it becomes the phone layout). `forced-colors`: borders and the ring stay visible. Desktop targets are at least 24 × 24 px (an author's name and the channel link in a pane's header get padding). No text is under 11 px.
+
+## 8. Wording
+
+Sentence case, no exclamation marks, no "please", no "oops". "you", never "the user". Curly quotes and "…" in one character.
+Buttons say what they do; a confirmation's button repeats its verb (Delete, Leave, Revoke), next to Cancel. An error says what happened, then what to do. `{x}` is filled in. A message that comes from the server is shown as it is; the server uses the texts of this table.
+
+**Words.** channel, direct message (sidebar title), message, thread, reply, handle, workspace, people (not users, members), admin, sign in, sign out, archive, access token, incoming webhook, outgoing webhook.
+
+| Where | Text |
+|---|---|
+| **Buttons** | Sign in · Join · Start moot · Send · Save · Save changes · Cancel · Delete · Try again · Try now · Reload · Copy / Copied · Done · Create channel · Join channel · Add people · Invite people · Create link · Message · Open · Add |
+| Start page of 0.1.0 (M0 only) | moot is running · Channels and sign-in come with the next version. |
+| Setup title, line | Set up moot · Name your workspace and make your account. You can change both later. |
+| Setup, no token | Open the setup link · The server printed it when it started. Run `moot setup-link` on the server for a new one. |
+| Setup, bad token | This setup link doesn’t work · Run `moot setup-link` on the server for a new one. |
+| Setup, already done | moot is already set up · Sign in |
+| Sign in, below the form | Forgot your password? Ask an admin for a reset link. If you run this server: `moot reset-link <handle>`. (both from M5) New here? Ask for an invite. |
+| Sign in, wrong | That handle and password don’t match. |
+| Too many tries | Too many tries. Wait {2 minutes} and try again. |
+| Signed out | You were signed out. Sign in to go on. |
+| Not set up | This server isn’t set up yet. Open the setup link it printed, or run `moot setup-link`. |
+| Invite | Join {workspace} · {Tom Becker} invited you. |
+| Invite ended | This invite has expired · This invite was already used · This invite was cancelled · Ask the person who sent it for a new one. |
+| Deactivated | This account is deactivated. Ask an admin. |
+| Already signed in | You’re signed in as {Mia Larsen}. · Open moot |
+| Reset | Choose a new password · Reset link ended: This link has ended · Ask an admin for a new one. |
+| Password changed | Your password is changed. Sign in with the new one. |
+| Field errors | Enter a name. · Enter a handle. · That handle is taken. · Use letters, numbers, dots, dashes and underscores. · Use at least {10} characters. · That’s not your current password. · There is already a channel called #{website}. |
+| Password hint | At least {10} characters. |
+| Handle hint | People use it to mention you: @{mia} |
+| Private hint | Only people you add can find and read it. |
+| Composer | Message #{general} · Message {Tom Becker} · Reply… |
+| Start of a channel | #{website} · This is the start of #{website}. |
+| Start of a direct message | {Tom Becker} · This is the start of your messages with {Tom Becker}. Only you two can read them. (more people: Only the people here can read them. With a bot: Admins can read what a bot can read.) |
+| `@channel` in the list | @channel · Everyone in #{general} |
+| Bot picked for a private channel | Admins can read what a bot can read. |
+| Not joined | You’re looking at #{photography}. · Join channel |
+| Archived | This channel is archived. Nobody can write here. · Bring it back |
+| No access, not found | There’s nothing here for you · This conversation doesn’t exist, or you’re not in it. · Go to your messages |
+| Page not found | This page doesn’t exist · Go to your messages |
+| Messages failed | Can’t load these messages · Check your connection and try again. |
+| Boot failed | Can’t load your messages · moot didn’t answer. |
+| Crash | Something broke here · Try again. If it keeps happening, reload the page. |
+| Reconnecting | Reconnecting… · Can’t reach moot. Trying again in {8} s. |
+| Updated | moot was updated. · Reload |
+| Not sent | Not sent. · Try again · Delete |
+| In the list | Today · Yesterday · New · (edited) · {4} replies, 1 reply · Last reply at {09:41} · Jump to latest · {3} new messages, 1 new message · New replies in a thread, New replies in {3} threads |
+| Thread | Thread · {4} replies · No replies yet · Can’t load this thread |
+| Under the composer | {Priya} is typing… · {Priya} and {Tom} are typing… · Several people are typing… · Shift+Enter for a new line · {120} characters left · {35} characters too long |
+| Presence, tags | Active · Away · Bot · Admin · Owner · Private · Archived · Deactivated |
+| Deactivated person’s messages | {Noor de Vries} can’t read messages any more. |
+| Invite on this computer only | This link works only on this computer. Put moot on an address others can open (see “Run it for your team” in the README), then make a new link. |
+| Upload | {photo.png} is too big. The limit is {50 MB}. · Upload failed. · You can add 10 files at a time. · The server’s disk is full. Ask the person who runs it to make room. |
+| Deleted | This message was deleted. |
+| Message link gone | That message is gone. |
+| Delete message | Delete this message? · It goes away for everyone. |
+| Delete file | Delete {frame-plan.pdf}? · It goes away for everyone. |
+| Remove a person | Remove {Lee} from #{money}? · They can come back only when someone adds them. |
+| Leave private channel | Leave #{money}? · You can come back only when someone adds you. |
+| Left | You left #{random}. · Undo |
+| Removed | You’re no longer in #{money}. |
+| Archive | Archive #{website}? · Nobody can write in it any more. Everyone can still read and search it. |
+| Search start | Search messages · Words in any channel you can read. Results are newest first. |
+| Search none | Nothing found for “{invoice}” · Try fewer or other words. · Search everywhere |
+| Channels none | No channel matches “{x}” |
+| Emoji none | No emoji for “{x}” |
+| People none | Nobody matches “{x}” · Everyone is already in #{general}. |
+| Push off / on | Show notifications on this device, even when moot is closed. |
+| Push blocked | Your browser blocks notifications from moot. Allow them in the browser’s site settings. |
+| Push on HTTP | Needs HTTPS. Until then you’ll see counts in the sidebar and the tab. |
+| Push on iPhone | Add moot to your Home Screen first: Share, then Add to Home Screen. |
+| Tokens none | No tokens yet · A token lets the CLI, a script or an agent act as you. |
+| Shown once | Copy it now. You won’t see it again. |
+| Revoke token | Revoke “{laptop}”? · Anything using it stops working at once. |
+| Revoke invite | Revoke this invite? · Nobody can join with it any more. |
+| Delete webhook | Delete “{Workshop bot}”? · Its address stops working at once. (outgoing: Events are no longer sent to {address}.) |
+| Leaving with changes | Leave without saving? · Leave · Stay |
+| Bots none | No bots yet · A bot is an account for a program. It posts with a token. |
+| Webhooks none | No webhooks yet · Let another tool post into a channel, or send moot’s events to an address. |
+| Invites none | No open invites · Create a link and send it to someone. |
+| Deactivate | Deactivate {Noor de Vries}? · They are signed out everywhere and can’t come back until you reactivate them. Their messages stay. Bots whose token they made, and outgoing webhooks they made, stop until an admin makes new ones. |
+| Webhook stopped | Stopped, because {Tom} is no longer an admin. Make a new one. |
+| Push title | {Tom} in #{website} · {Tom} |
+| Saved | Saved. |
+| Any other failure | That didn’t work. Try again. (with the server’s message when it has one) |
+
+## 9. Identity
+
+- **Name:** `moot`, always lower case, also at the start of a sentence. As a wordmark: Inter 600, −0.02em, `--text`.
+- **Mark:** two round speech bubbles side by side, tails pointing apart: the two o's of moot, two people meeting. White on a blue tile. The right one is in front, with a gap in the tile's colour.
+
+```svg
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <rect width="32" height="32" rx="7" fill="#2F6BE0"/>
+  <path fill="#fff" d="M5.62 18.39A6.6 6.6 0 1 1 8.81 21.58L5 23.4z"/>
+  <path fill="#fff" stroke="#2F6BE0" stroke-width="2.6" paint-order="stroke"
+        d="M26.38 18.39A6.6 6.6 0 1 0 23.19 21.58L27 23.4z"/>
+</svg>
+```
+
+| File | From it |
+|---|---|
+| `favicon.svg` | as above, both themes; `favicon-dot.svg` adds the red dot |
+| `apple-touch-icon.png` 180, `icon-192.png`, `icon-512.png` | as above, square corners for Apple |
+| `icon-maskable-512.png` | full tile, the bubbles at 80% |
+| `badge-96.png` | the two bubbles in white on nothing, for Android notifications |
+
+- The mark is the workspace's picture too (24 px in the sidebar, 40 px on sign-in pages). The manifest has name `moot`, `display: standalone`, `background_color` and `theme_color` #F6F6F8.
+- **moot.helico.app** uses the same `tokens.css`, Inter, mark, buttons, radii and both themes. One page, at most 1040 px wide: wordmark and a GitHub link; a 40/44 px 600 headline; one sentence; the install command in a `copy-field`; one large screenshot from the screenshot suite, light or dark to match the visitor; six short facts from the vision; how to run it; a footer. No illustrations, no gradients, no tracking, no claims we cannot show. Its text follows section 8.
+
+## 10. Screen catalogue
+
+The list the screenshot suite photographs, and the unit of design review: every row × {desktop 1440×900,
+phone 390×844} × {light, dark}. A row is a screen in one state. Its id is `<screen>/<state>` and stable: file names, issues and
+reviews use it. A new screen or state gets a row here first. "From" is the milestone that builds it.
+
+The server is `moot serve --demo` signed in as Mia, unless the row says otherwise. People, channels and
+messages are the demo team in [testing](testing.md), section 5; how a state is reached and held is its section 6. `kit` rows are photographed at full length, the one exception to
+"the window only"; each shows what is built so far.
+
+| Id | How to reach it | From |
+|---|---|---|
+| `setup/empty` | an empty server, its setup link | M1 |
+| `setup/errors` | press "Start moot" with nothing filled in | M1 |
+| `setup/no-token` | `/setup` | M1 |
+| `setup/bad-token` | `/setup#wrong`, fill in, submit | M1 |
+| `signin/empty` | signed out, `/login` | M1 |
+| `signin/wrong-password` | sign in as `mia` with a wrong one | M1 |
+| `signin/limited` | the same until it is refused | M1 |
+| `signin/signed-out` | signed in on a page, session ended elsewhere | M1 |
+| `invite/empty` | signed out, a new invite link | M1 |
+| `invite/handle-taken` | join as `tom` | M1 |
+| `invite/ended` | a cancelled invite link | M1 |
+| `invite/signed-in` | a new invite link as Mia | M1 |
+| `reset/empty` | a reset link for Priya | M5 |
+| `reset/ended` | the same link, used: fill in, submit | M5 |
+| `home/default` | `/` (wider than a phone this goes on to `#general`). In M0: the start page of 0.1.0 (section 8) | M0 |
+| `home/loading` | `client.boot` held back | M1 |
+| `home/failed` | `client.boot` answers 500 | M1 |
+| `home/first-day` | an empty server just after setup | M1 |
+| `home/workspace-menu` | press the workspace name | M0 |
+| `home/user-menu` | press your name (phone: your avatar) | M1 |
+| `home/member` | as Priya | M1 |
+| `conversation/long` | `#general`, at the newest message | M1 |
+| `conversation/first-message` | `#general`, scrolled to the start | M1 |
+| `conversation/odd-texts` | `#general`, scrolled to the address of 300 characters | M1 |
+| `conversation/unread` | `#deploys`: 128 unread, opens at the "New" line | M2 |
+| `conversation/scrolled-up` | `#general`, one page up, then Tom sends 3 | M1 |
+| `conversation/code` | `#website` | M1 |
+| `conversation/empty` | `#ideas` | M1 |
+| `conversation/long-name` | `#customer-support-and-warranty-claims-europe-2026` | M1 |
+| `conversation/private` | `#money` | M2 |
+| `conversation/not-joined` | `#photography` | M1 |
+| `conversation/archived` | `#summer-fair-2025` | M1 |
+| `conversation/archived-member` | the same as Priya | M1 |
+| `conversation/loading` | `#general`, `message.list` held back | M1 |
+| `conversation/failed` | `message.list` answers 500 | M1 |
+| `conversation/hover` | the mouse on a message of Tom (desktop only) | M1 |
+| `conversation/hover-joined` | the mouse on a joined message: its time shows (desktop only) | M1 |
+| `conversation/message-menu` | your own message: More (phone: press and hold) | M1 |
+| `conversation/message-menu-other` | the same on Tom's, as Priya | M1 |
+| `conversation/editing` | your own message, Edit | M1 |
+| `conversation/delete` | your own message, Delete | M1 |
+| `conversation/sending` | send with `message.send` held back | M1 |
+| `conversation/not-sent` | send with `message.send` answering 500 | M1 |
+| `conversation/channel-menu` | ⋯ in the header | M1 |
+| `conversation/reconnecting` | server stopped, 4 s | M1 |
+| `conversation/unreachable` | server stopped, 31 s | M1 |
+| `conversation/updated` | `client.boot` answers version 0.0.1, so the first `ping` differs | M1 |
+| `conversation/crash` | `message.list` answers something that is no list | M1 |
+| `conversation/people` | `#general`, people button (phone: the name) | M1 |
+| `conversation/people-menu` | `#website`, people button, ⋯ on a person | M2 |
+| `conversation/notify-menu` | the bell in the header | M2 |
+| `conversation/back-count` | `#website`, while Tom's direct message is unread (phone only) | M2 |
+| `conversation/mentioned` | `#website`, at the mention of Mia | M2 |
+| `conversation/reactions` | `#general`, at the message with 12 | M2 |
+| `conversation/thread-open` | `#general`, the thread of 14 | M2 |
+| `conversation/thread-one` | the thread of one | M2 |
+| `conversation/thread-empty` | "Reply in thread" on a message without replies | M2 |
+| `conversation/thread-scrolled-up` | the thread of 14 at its first message | M2 |
+| `conversation/thread-deleted` | the thread whose root was deleted | M2 |
+| `conversation/thread-loading` | the thread, its `message.list` held back | M2 |
+| `conversation/thread-news` | Tom replies in a thread of Mia while she is in `#website`; open `#general` | M2 |
+| `conversation/typing` | `#general`, Priya types | M4 |
+| `conversation/pictures` | `#workshop` | M3 |
+| `conversation/viewer` | `#workshop`, press the message of four pictures | M3 |
+| `conversation/files-failed` | `#workshop`, the pictures answer 404 | M3 |
+| `direct/one` | Tom | M2 |
+| `direct/several` | Priya and Jonas | M2 |
+| `direct/long-name` | Maximiliane | M2 |
+| `direct/right-to-left` | a new one with Omar | M2 |
+| `direct/deactivated` | Noor | M5 |
+| `direct/files` | Tom, at the PDF, ZIP and sound | M3 |
+| `composer/text` | four lines in `#general` | M1 |
+| `composer/too-long` | one character over the limit | M1 |
+| `composer/at` | `@m` | M2 |
+| `composer/at-channel` | `@ch` | M2 |
+| `composer/hash` | `#w` | M2 |
+| `composer/emoji` | `:ta` | M2 |
+| `composer/files` | one file in, one held at 40%, one failed | M3 |
+| `composer/drop` | a file dragged over the conversation | M3 |
+| `emoji/open` | React on a message | M2 |
+| `emoji/found` | then `heart` | M2 |
+| `emoji/none` | then `zzz` | M2 |
+| `profile/other` | press Priya | M2 |
+| `profile/me` | press Mia | M2 |
+| `profile/long-name` | press Maximiliane | M2 |
+| `profile/bot` | press Workshop bot | M2 |
+| `profile/deactivated` | press Noor | M2 |
+| `channel-new/empty` | + beside Channels | M1 |
+| `channel-new/private` | switch Private on | M2 |
+| `channel-new/taken` | name `website`, submit | M1 |
+| `channel-edit/default` | `#general`, ⋯, Edit channel | M1 |
+| `channel-add-people/picked` | `#money`, ⋯, Add people, pick two | M2 |
+| `channel-add-people/everyone` | the same in `#random` | M2 |
+| `channel-leave/confirm` | `#money`, ⋯, Leave channel | M2 |
+| `channel-leave/undo` | `#random`, the same: the toast | M1 |
+| `channel-archive/confirm` | `#website`, ⋯, Archive channel | M1 |
+| `message-new/empty` | + beside Direct messages | M2 |
+| `message-new/picked` | pick two | M2 |
+| `invite-people/empty` | Invite people | M1 |
+| `invite-people/created` | then Create link, on a server with an https `MOOT_URL` | M1 |
+| `invite-people/local` | the same, the link's host is this computer | M1 |
+| `channels/default` | `/channels` | M1 |
+| `channels/archived` | with "Show archived" | M1 |
+| `channels/none` | `zzz` in the field | M1 |
+| `channels/loading` | `channel.list` held back | M1 |
+| `search/empty` | `/search` | M3 |
+| `search/results` | `frame` | M3 |
+| `search/filtered` | then From: Tom, last 30 days | M3 |
+| `search/filter-open` | the From list | M3 |
+| `search/none` | `zzz` with a filter | M3 |
+| `search/loading` | `search.messages` held back | M3 |
+| `search/failed` | `search.messages` answers 500 | M3 |
+| `palette/empty` | Mod+K (phone: the search box) | M1 |
+| `palette/typed` | `ma` | M1 |
+| `palette/none` | `zzz` | M1 |
+| `shortcuts/default` | Mod+/ | M1 |
+| `settings/list` | `/settings`. M0 to M3: "On this device" with Theme, on every size. From M4: the list on a phone, Profile when wider | M0 |
+| `settings/profile` | `/settings/profile` | M4 |
+| `settings/profile-taken` | handle `tom`, Save | M4 |
+| `settings/profile-saved` | change the name, Save | M4 |
+| `settings/notifications` | permission not asked yet | M4 |
+| `settings/notifications-on` | switched on | M4 |
+| `settings/notifications-blocked` | permission denied | M4 |
+| `settings/notifications-http` | over plain HTTP, not localhost | M4 |
+| `settings/sessions` | `/settings/sessions` | M5 |
+| `settings/sessions-wrong` | a wrong current password | M5 |
+| `settings/people` | `/settings/people` | M5 |
+| `settings/people-member` | the same as Priya | M5 |
+| `settings/people-menu` | ⋯ on Tom | M5 |
+| `settings/people-deactivate` | then Deactivate | M5 |
+| `settings/people-reset` | then Password reset link | M5 |
+| `settings/invites` | `/settings/invites` | M1 |
+| `settings/invites-member` | the same as Priya: only her own | M1 |
+| `settings/invites-empty` | the same on a server just set up | M1 |
+| `settings/workspace` | `/settings/workspace` | M1 |
+| `settings/tokens` | `/settings/tokens` | M5 |
+| `settings/tokens-empty` | the same as Priya | M5 |
+| `settings/token-created` | New token, a name, Create | M5 |
+| `settings/token-revoke` | Revoke on one | M5 |
+| `settings/bots` | `/settings/bots` | M5 |
+| `settings/bots-empty` | on a server just set up | M5 |
+| `settings/bot-new` | New bot | M5 |
+| `settings/webhooks` | `/settings/webhooks` | M5 |
+| `settings/webhooks-empty` | on a server just set up | M5 |
+| `settings/webhook-incoming` | New incoming webhook | M5 |
+| `settings/webhook-outgoing` | New outgoing webhook | M5 |
+| `settings/webhook-created` | make the incoming one | M5 |
+| `not-found/page` | `/nothing/here` | M0 |
+| `not-found/conversation` | `/c/99999` | M1 |
+| `no-ui/page` | the binary built without `ui/dist` | M0 |
+| `kit/foundations` | `/kit/foundations`: every colour with its name and pair, type, spacing, radii, shadows, all icons, the mark at 16, 24, 40, 180 px | M0 |
+| `kit/controls` | `/kit/controls`: buttons, fields, selects, switches in every variant, size and state | M0 |
+| `kit/lists` | `/kit/lists`: sidebar rows, list rows, avatars, tags, pills, skeletons, empty states | M0 |
+| `kit/overlays` | `/kit/overlays`: menu, popover, command list, tooltip, toast, page bar, notice, drawn open in place | M0 |
+| `kit/messages` | `/kit/messages`: every kind of message, reaction, file and composer | M1 |
+
+## 11. The quality bar
+
+For the designer agent. Look at every screenshot at full size; items marked ▶ need the running app. How a
+review runs, who does it, the answer's format and when a milestone passes are in [testing](testing.md),
+section 8. A finding names its rule as `ui.md, item 7`. Judge against this page, not against taste. When this page is wrong,
+that is a finding too.
+
+The columns say how bad a failure is. Blocker: a person cannot do or read something, or it looks broken. Major: someone notices
+in the first minute. Minor: only a careful eye sees it. An empty cell means: use the nearest one. "Scan" means the UX scan
+measures it on every screen: look, but do not measure again. For items 3, 4 and 13 crop and enlarge.
+
+| # | Check | Blocker | Major | Minor |
+|---|---|---|---|---|
+| **Structure** | | | | |
+| 1 | Nothing is cut off, overlaps, or leaves the window; the page itself never scrolls. Scan | text or a control lost | visible overlap | 1–2 px |
+| 2 | Left edges line up: header, messages, dividers and composer on `--gutter`; names, text, chips and thread lines on one column. Scan | | off by 4 px or more | off by 1–3 px |
+| 3 | Gaps are those of Anatomy (section 4), else on the 4 px grid, and equal gaps are equal (rows, fields, buttons) | | a gap that changes the grouping | one off value |
+| 4 | Icons sit on the text's middle; pills and dots are centred | | clearly off | 1 px |
+| 5 | Widths and heights match sections 2 to 4 (header 52, rows 28, controls 32, dialogs 480). Scan | | a different size | up to 2 px |
+| **Hierarchy** | | | | |
+| 6 | Blur your eyes: messages first, then the selected channel, then everything else | | chrome is louder than messages | |
+| 7 | At most one primary button per view; destructive actions are last and never primary outside a confirmation | delete as the easy press | two primaries | |
+| 8 | Unread, mentioned, selected, quiet and read rows can be told apart at a glance, and without colour | cannot tell unread | weak difference | |
+| 9 | A new person can name what the screen is for and what to press in 5 seconds | no | has to look for it | |
+| **Type** | | | | |
+| 10 | Only sizes and weights from section 2; Inter really loaded. Scan | | fallback font, other size | wrong weight |
+| 11 | Long names end in "…" and the rest of the row stays; long words and addresses wrap | pushes controls away | cut without "…" | |
+| 12 | Text lines at most 680 px, code and tables 800; no single word alone in a title or button | | no limit | lone word |
+| 13 | Numbers and times line up and do not jitter | | | misaligned |
+| **Colour** | | | | |
+| 14 | Text 4.5:1 on its real background (scan). Focus ring, check box, radio, switch, presence dot, and an icon that is a control's only content 3:1 on `--bg` and `--sidebar`. The border of a field, select or secondary button is a hairline on purpose | text under 3:1 | text under 4.5:1, or one of these under 3:1 | |
+| 15 | Only token colours (scan); blue means "for you" or "press", red only errors and delete | | a foreign colour | |
+| 16 | Dark theme: no white flash, no light boxes, borders visible, shadows still separate layers | unreadable part | a light leftover | faint border |
+| 17 | Light and dark show the same things in the same places | something missing | layout differs | |
+| **Consistency** | | | | |
+| 18 | The same thing looks the same everywhere (rows, dialogs, menus, empty states, avatars); compare with the `kit` rows | | a one-off style | small drift |
+| 19 | Icons: one stroke, one size, one meaning each | an empty icon | another family | |
+| 20 | People are round, bots are rounded squares with a "Bot" tag; presence dots only on people | | wrong shape | |
+| **States** | | | | |
+| 21 | Every catalogue state exists and matches section 5 | state missing | differs in content | |
+| 22 | Empty states: icon, one title, one sentence, at most one button, in the middle of their area | blank area | no way forward | |
+| 23 | Errors say what happened and what to do, next to the place, and keep what was typed | input lost, dead end | far from its cause | |
+| 24 | ▶ Loading: skeleton only after 150 ms, shaped like what comes, no jump when it comes | endless | jump over 4 px | flash |
+| 25 | Density: a 900 px window shows at least 12 one-line messages from different people | | under 10 | |
+| **Phone** | | | | |
+| 26 | One pane, a clear way back, nothing under the notch or the home bar | no way back | under a safe area | |
+| 27 | Targets 44 px (scan); nothing needs hover | an action without touch | under 44 px | |
+| 28 | ▶ With the keyboard open the composer sits on it and the newest message is visible | composer hidden | jumps | |
+| 29 | Dialogs, menus and pickers are sheets with full-width buttons | | a desktop dialog | |
+| **Behaviour** ▶ | | | | |
+| 30 | Send, reply, react, edit, delete, upload, search and jump work and answer within 100 ms | any fails | slower than 300 ms with nothing shown | |
+| 31 | Scroll: stays at the bottom when there, does not move when not, keeps its place when older messages, pictures or a pane arrive | loses your place | moves over 4 px | |
+| 32 | The unread line, pills and tab title agree, and clear when read, in two tabs at once | count stays or lies | late by over 2 s | |
+| 33 | Motion: only what section 2 lists, 220 ms at most; none with reduced motion | | something else moves | wrong time |
+| 34 | Network cut and back: bar, "Not sent" and "Try again", nothing lost, nothing twice | lost or doubled | no sign of it | |
+| **Focus** ▶ | | | | |
+| 35 | All of section 7 works; Tab reaches everything in reading order; focus returns after closing | trapped or lost | wrong order | |
+| 36 | The focus ring shows on every control, whole, in both themes, and not after a mouse press. The composer shows its focus by its border alone | none | cut off | |
+| 37 | Screen reader names: no control without one, no two alike in one place; new messages are said once | unnamed control | unclear name | |
+| **Words** | | | | |
+| 38 | Texts are those of section 8, or quoted in section 5; sentence case; no jargon, codes or "null" | raw error or code shown | other words | punctuation |
+| 39 | Counts and plurals are right (1 reply, 2 replies; 1 person) | | wrong | |
+| 40 | Nothing looks taken from another product: colours, icons, wording, exact visuals | a copied mark or name | clear imitation | |
+
+## 12. What the UI needs from the contract
+
+Each line is needed by a behaviour above. If the contract page differs, one of the two must change.
+
+| Need | For |
+|---|---|
+| `client.boot`, per channel: read mark, `unread_count` (top-level messages), `mention_count` (messages for me, replies too), newest message time, my notify level | sidebar, unread line, tab title |
+| `setup.complete` makes `#general`; everyone who joins is in it | the first screen is never empty |
+| `channel.list`: number of people, topic, whether I am in it. Tokens and sessions: when last used | channel browser, settings |
+| `client.boot`, per channel: ids of the threads with replies for me after my read mark | "New replies in a thread" |
+| On a root message: reply count, last reply time, up to 3 people who replied | thread line |
+| `message.send` takes a `nonce` chosen by the client; the answer and the event carry it; the same nonce again answers with the first message | no double messages |
+| Reactions on a message: emoji, user ids, in the order first used | chips and names |
+| A deleted root with replies stays in `message.list` with `deleted_at` set and no text | placeholder |
+| Presence is `active` or `away` (also with no page open); bots and deactivated people have none | dots |
+| Errors: a stable code, the field when it is one field, seconds to wait when limited, the limit when too big | field errors, waits |
+| A picture used as an avatar is not swept after a day, and every signed-in person may read it | avatars |
+| An admin may change a bot's name, handle and picture, and make, list and revoke its tokens | Bots |
+| `invite.create`, `token.create`, `webhook.create` answer with the secret once; lists never do | "shown once" |
+| Limits: message length and upload size in `client.boot`, password length in `server.info` | counter, hints |
+| The version, in `client.boot` and in each `ping` | "moot was updated" |
+
+## 13. Not in v1
+
+Sound and a setting for it · `@here` · mark as unread · "also send to the channel" · emoji skin tones · syntax colours ·
+collapsing long messages · hiding the sidebar · panes one can resize · a pop-up for a new message · swipe gestures · a QR code for invites · "joined" and "left" lines in a conversation ·
+setting yourself away · a sheet of all files in a channel · a formatting toolbar · an app badge count.

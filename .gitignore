@@ -1,0 +1,12 @@
+/target
+/data
+/moot-data
+**/node_modules
+/crates/moot-web/ui/dist
+/crates/moot-web/ui/test-results
+/crates/moot-web/ui/playwright-report
+.wrangler
+.DS_Store
+/.claude/
+/work/agents.json
+/deploy/compose/.env

@@ -1,0 +1,523 @@
+{
+  "project": "moot",
+  "updated": "2026-12-24T13:28:03.936Z",
+  "phase": "build",
+  "now": "M0-01: the Cargo workspace",
+  "milestones": [
+    {
+      "id": "M0",
+      "title": "Skeleton",
+      "version": "0.1.0",
+      "status": "doing",
+      "release": null,
+      "gates": {
+        "ci": "pending",
+        "e2e": "pending",
+        "design": "pending",
+        "security": "pending"
+      },
+      "stories": [
+        {
+          "id": "M0-01",
+          "title": "The repository, the workspace and CI",
+          "status": "doing",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M0-02",
+          "title": "The server, its data and the event stream",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M0-03",
+          "title": "One operation on every surface, and the demo server",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M0-04",
+          "title": "The web app in the binary",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M0-05",
+          "title": "End-to-end tests, screenshots and the UX scan",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M0-06",
+          "title": "Controls",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M0-07",
+          "title": "Lists and overlays",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M0-08",
+          "title": "The shell and the theme",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M0-09",
+          "title": "Docker, the release script and the speed check",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M0-10",
+          "title": "Release 0.1.0",
+          "status": "todo",
+          "note": "",
+          "ui": false,
+          "release": true
+        }
+      ]
+    },
+    {
+      "id": "M1",
+      "title": "Core chat",
+      "version": "0.2.0",
+      "status": "todo",
+      "release": null,
+      "gates": {
+        "ci": "pending",
+        "e2e": "pending",
+        "design": "pending",
+        "security": "pending"
+      },
+      "stories": [
+        {
+          "id": "M1-01",
+          "title": "Setup link and the first owner",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M1-02",
+          "title": "Sign in and out",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M1-03",
+          "title": "People and the workspace's name",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M1-04",
+          "title": "Invites",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M1-05",
+          "title": "Public channels",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M1-06",
+          "title": "Messages and the list",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M1-07",
+          "title": "Write and send",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M1-08",
+          "title": "Message text, edit and delete",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M1-09",
+          "title": "A connection that breaks",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M1-10",
+          "title": "Command palette, keyboard and plain HTTP",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M1-11",
+          "title": "Release 0.2.0",
+          "status": "todo",
+          "note": "",
+          "ui": false,
+          "release": true
+        }
+      ]
+    },
+    {
+      "id": "M2",
+      "title": "Conversations",
+      "version": "0.3.0",
+      "status": "todo",
+      "release": null,
+      "gates": {
+        "ci": "pending",
+        "e2e": "pending",
+        "design": "pending",
+        "security": "pending"
+      },
+      "stories": [
+        {
+          "id": "M2-01",
+          "title": "Unread counts and read marks",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M2-02",
+          "title": "Private channels and their people",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M2-03",
+          "title": "Mentions",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M2-04",
+          "title": "Threads",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M2-05",
+          "title": "Reactions and the emoji picker",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M2-06",
+          "title": "Direct messages and profiles",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M2-07",
+          "title": "Notify levels",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M2-08",
+          "title": "Release 0.3.0",
+          "status": "todo",
+          "note": "",
+          "ui": false,
+          "release": true
+        }
+      ]
+    },
+    {
+      "id": "M3",
+      "title": "Files and search",
+      "version": "0.4.0",
+      "status": "todo",
+      "release": null,
+      "gates": {
+        "ci": "pending",
+        "e2e": "pending",
+        "design": "pending",
+        "security": "pending"
+      },
+      "stories": [
+        {
+          "id": "M3-01",
+          "title": "Files on the server",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M3-02",
+          "title": "Add files to a message",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M3-03",
+          "title": "Files in a conversation",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M3-04",
+          "title": "Search",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M3-05",
+          "title": "Release 0.4.0",
+          "status": "todo",
+          "note": "",
+          "ui": false,
+          "release": true
+        }
+      ]
+    },
+    {
+      "id": "M4",
+      "title": "Notifications",
+      "version": "0.5.0",
+      "status": "todo",
+      "release": null,
+      "gates": {
+        "ci": "pending",
+        "e2e": "pending",
+        "design": "pending",
+        "security": "pending"
+      },
+      "stories": [
+        {
+          "id": "M4-01",
+          "title": "Your profile",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M4-02",
+          "title": "Presence and typing",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M4-03",
+          "title": "Web Push on the server",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M4-04",
+          "title": "Notifications on this device",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M4-05",
+          "title": "An app on the phone",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M4-06",
+          "title": "Release 0.5.0",
+          "status": "todo",
+          "note": "",
+          "ui": false,
+          "release": true
+        }
+      ]
+    },
+    {
+      "id": "M5",
+      "title": "Agents and admin",
+      "version": "0.6.0",
+      "status": "todo",
+      "release": null,
+      "gates": {
+        "ci": "pending",
+        "e2e": "pending",
+        "design": "pending",
+        "security": "pending"
+      },
+      "stories": [
+        {
+          "id": "M5-01",
+          "title": "Password and sessions",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M5-02",
+          "title": "People and roles",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M5-03",
+          "title": "Reset links",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M5-04",
+          "title": "Access tokens and the CLI",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M5-05",
+          "title": "Read the events: `event.list` and `moot watch`",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M5-06",
+          "title": "Bots",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M5-07",
+          "title": "Webhooks",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M5-08",
+          "title": "MCP and the Claude skill",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M5-09",
+          "title": "Release 0.6.0",
+          "status": "todo",
+          "note": "",
+          "ui": false,
+          "release": true
+        }
+      ]
+    },
+    {
+      "id": "M6",
+      "title": "Release",
+      "version": "1.0.0",
+      "status": "todo",
+      "release": null,
+      "gates": {
+        "ci": "pending",
+        "e2e": "pending",
+        "design": "pending",
+        "security": "pending"
+      },
+      "stories": [
+        {
+          "id": "M6-01",
+          "title": "Backup and restore",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M6-02",
+          "title": "Upgrade, a whole day, and speed",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M6-03",
+          "title": "Compose with Caddy, and the pages for a host",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M6-04",
+          "title": "The full design pass",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M6-05",
+          "title": "The product site and the README",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M6-06",
+          "title": "Release 1.0.0",
+          "status": "todo",
+          "note": "",
+          "ui": false,
+          "release": true
+        }
+      ]
+    }
+  ],
+  "log": [
+    {
+      "at": "2026-12-24T13:25:12.729Z",
+      "text": "M0-01 doing"
+    },
+    {
+      "at": "2026-12-24T13:25:12.689Z",
+      "text": "M0 doing"
+    },
+    {
+      "at": "2026-12-24T13:25:12.649Z",
+      "text": "phase: build"
+    },
+    {
+      "at": "2026-12-24T13:17:07.954Z",
+      "text": "Plan written and reviewed: 55 stories in 7 milestones"
+    }
+  ]
+}

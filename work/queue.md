@@ -1,0 +1,33 @@
+# Queue
+
+The order of the work. One milestone at a time, its stories from top to bottom, each ending with a release. The status is in
+[progress.json](progress.json), written only by `node scripts/progress.mjs`.
+
+| | Milestone | Version | When it ships, a person can |
+|---|---|---|---|
+| 1 | [M0 Skeleton](epics/M0-skeleton.md) | 0.1.0 | install moot with Homebrew or Docker, start it, and see the shell in light and dark |
+| 2 | [M1 Core chat](epics/M1-core-chat.md) | 0.2.0 | set up a workspace, invite people, and talk with them live in public channels |
+| 3 | [M2 Conversations](epics/M2-conversations.md) | 0.3.0 | see what is new and what is for them, answer in threads, react, and talk in private |
+| 4 | [M3 Files and search](epics/M3-files-and-search.md) | 0.4.0 | share pictures and documents, and find any message they may read |
+| 5 | [M4 Notifications](epics/M4-notifications.md) | 0.5.0 | put moot on a phone, get a push for what is for them, and see who is there and who is typing |
+| 6 | [M5 Agents and admin](epics/M5-agents-and-admin.md) | 0.6.0 | use moot from a terminal, a script, a webhook or an agent, and run the workspace from the browser |
+| 7 | [M6 Release](epics/M6-release.md) | 1.0.0 | read what moot is at moot.helico.app, run it behind HTTPS with one file, and back it up and restore it |
+
+The last story of a milestone is its release. `progress.json` marks it with `"release": true`, and it runs after the milestone's gates.
+
+The epics decide what lands when. The design pages say what it is. Some of them name other milestones; M0-01 brings them in line, with
+[this table](epics/M0-skeleton.md#design-pages-to-bring-in-line).
+
+## Only the owner can do
+
+| When | What |
+|---|---|
+| before M0-01 | Say go. Say yes to the public repository, and to the name and address in its history. Say if you do not want the Claude skill of M5-08: only this plan asks for it, no design page did |
+| M0-10 | Make the image on GitHub public, once |
+| M4-06 | Try moot on an iPhone and an Android phone, with a real push, before the release |
+| M6-03 | Lend a public name and a machine for the compose test |
+| M6-06 | Sign in to Cloudflare for the first deploy of the site |
+
+## Issues
+
+None yet. A finding outside a story becomes a file in `issues/` and a line here, in the place where it should be picked up.

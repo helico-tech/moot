@@ -1,0 +1,879 @@
+# Testing
+
+How moot proves that it works and looks right. It expands [architecture.md](../architecture.md).
+Operations, inputs and error codes come from [contract.md](contract.md). Screens, labels and the
+quality bar come from [ui.md](ui.md): where a label here differs, ui.md wins.
+
+Four rules hold everywhere:
+
+1. **Test the real thing.** The real router, the real binary, a real SQLite file, a real browser.
+   No mocks of our own code.
+2. **Every test starts clean.** Its own data folder, its own port, no order between tests.
+3. **No sleeping.** A test waits for a thing to happen, never for time to pass.
+4. **A check is never loosened to pass.** Fix the product.
+
+## 1. The layers
+
+| Layer | Proves | Where | Tool | Time limit | In CI |
+|---|---|---|---|---|---|
+| Operations | each operation: result, events, who may not, bad input | `crates/moot-server/tests/it/ops/` | `cargo test` | all Rust tests: 60 s after the build | pull request |
+| Contract | the product stays on its rails (section 2.4) | `crates/moot-server/tests/it/contract.rs` | `cargo test` | in the 60 s | pull request |
+| Access and hostile input | nobody reads or changes what is not theirs; junk never breaks the server | `tests/it/access.rs`, `tests/it/hostile.rs` | `cargo test` | in the 60 s | pull request |
+| MCP | a real MCP client can use the tools | `tests/it/mcp.rs` | `cargo test`, rmcp's client | in the 60 s | pull request |
+| CLI | the shipped binary keeps the CLI contract | `crates/moot/tests/cli.rs` | `cargo test`, the built `moot` | in the 60 s | pull request |
+| Web unit | pure functions of the web app | `crates/moot-web/ui/src/**/*.test.ts` | Vitest | 5 s | pull request |
+| End to end | people can do their work, together, live | `crates/moot-web/ui/e2e/` | Playwright, the built `moot` | 30 s a test, 5 min in all | pull request |
+| Screenshots and UX scan | every screen in every size and theme has no measurable fault | `crates/moot-web/ui/e2e/shots/` | Playwright, Chromium only | 10 min for each of 4 parts | pull request |
+| Speed | the numbers in section 10 | `crates/moot-server/tests/speed.rs`, `ui/e2e/speed.spec.ts` | `cargo test --release`, Playwright | 5 min | no: before each release, on the owner's Mac |
+| Designer review | it looks and works great | [`work/design-review/`](../../work/design-review/) | agents (section 8) | at most three rounds | no, once per milestone |
+
+Commands: `just ci` runs everything down to "Web unit" plus the UI build. `just e2e`, `just shots`
+and `just speed` run the others. Each builds what it needs first.
+
+What the tests of `moot-server` add: `tempfile`, `tower`, `futures-util`, `tokio-tungstenite` 0.29 (the version axum
+already uses), and rmcp's features `client` and `transport-streamable-http-client-reqwest`. Test-only npm packages:
+`vitest`, `@playwright/test` and `@axe-core/playwright`. Nothing else.
+
+In the workspace manifest, set `argon2.opt-level = 3` and `blake2.opt-level = 3` under
+`[profile.dev.package]`: a password hash in a debug build then takes 29 ms instead of 217 ms.
+
+## 2. Rust tests
+
+### 2.1 Layout
+
+All server tests are one test binary, so they link once.
+
+```
+crates/moot-server/tests/it/
+  main.rs        the modules below
+  server.rs      TestServer, Client, Events
+  samples.rs     one valid input per operation
+  contract.rs  access.rs  hostile.rs  events.rs  files.rs  mcp.rs
+  ops/           one file per noun: message.rs, channel.rs, …
+```
+
+### 2.2 TestServer
+
+`TestServer` starts the real router on `127.0.0.1:0` with a temporary data folder. It drops both at
+the end. It makes the workspace "Test" with an owner `olga` and the channel `general`. It writes
+people straight into the store with a session, and with a fixed hash that no password fits, so a test does not pay
+for argon2id. A person's client sends the session's cookie and `Sec-Fetch-Site: same-origin`, as a browser does;
+`ada.with_token()` gives a client with a token, which the test writes into the store, and a bot always has one. Tests of sign-in use the
+operations.
+
+```rust
+let s = TestServer::start().await;
+let s = TestServer::with(Options { max_upload: 1 << 20, now: Some(1_773_325_800_000), ..Default::default() }).await;
+
+let ada = s.member("ada").await;              // also s.admin(..), s.bot(..), s.owner()
+let nobody = s.nobody();                      // no session, no token
+
+let out: Value = ada.call("message.send", json!({"channel": 1, "text": "hi"})).await;
+let err: ApiError = nobody.fails("message.send", json!({"channel": 1, "text": "hi"})).await;
+assert_eq!((err.status, err.code.as_str()), (401, "unauthorized"));
+
+let mut ev = ada.events_since(seq).await;     // the real WebSocket
+let e = ev.next("message.created").await;     // the next event of this type; fails after 2 s
+let all = ev.up_to_now().await;               // every event so far
+
+s.clock().advance(Duration::from_secs(86_400));
+let s = s.restart().await;                    // same folder, same port, same clock
+```
+
+| Method | Behaviour |
+|---|---|
+| `Client::call(id, input)` | `POST /api/v1/<id>`; returns the JSON body; fails the test with the error body unless the status is 200 |
+| `Client::fails(id, input)` | returns `ApiError {status, code, message}`; fails the test on a 200 |
+| `Client::raw(request)` | any request, for headers, cookies and broken bodies |
+| `Client::upload(name, type, bytes)` | `POST /api/v1/files`; returns the file id |
+| `Events::up_to_now()` | the owner renames the workspace; everyone gets `workspace.updated`; returns all events before it |
+
+`up_to_now()` is how a test proves that someone did **not** get an event, with no waiting.
+
+**The clock.** Handlers read the time from `Clock`, never from the OS. In tests it stands still and
+moves only when told. Timers (typing, backoff, rate limits) use `tokio::time::Instant` and are not
+affected. For the built binary the same clock is set with the environment variable `MOOT_TEST_NOW`
+(Unix milliseconds: `1773325800000` is 2026-03-12 14:30 UTC). A server with a test clock also runs the clean-up at
+its start, so a test of old data only has to move the clock and restart.
+
+**The rate limits** are off in a `TestServer` (`Options { limits: false }` is the default) and in a binary started
+with `MOOT_TEST_LIMITS=off`; the tests of limits switch them on.
+
+**The stream's times** (a ping each 15 s, gone after 45 s of silence, 10 s for one write) are fields of `App`
+([rust-stack.md](../references/rust-stack.md#the-event-stream)), so a test sets them to milliseconds.
+
+`MOOT_TEST_NOW` and `MOOT_TEST_LIMITS` are read only under `cfg(debug_assertions)`, so a released binary cannot be
+given a wrong time or run without limits.
+
+### 2.3 What every operation's test covers
+
+Operation `message.send` is tested in `ops/message.rs`, in `mod send`, by functions with these exact
+names. More functions are welcome.
+
+| Function | Covers | Not needed when |
+|---|---|---|
+| `works` | the good path; the output; the change, read back through a query; the events: type, `seq` one higher each, who gets them and who does not (`up_to_now`); a query writes no event | never |
+| `refused` | who may not call it: too low a role, not in the channel, not the author; nothing changed and no event was written | who is `anyone` |
+| `bad_input` | a missing field, an unknown field, each limit from contract.md at the limit and one past it, an id that does not exist; nothing changed | the input has no fields |
+
+An operation that contract.md calls repeatable (`channel.join`, `message.react`, `channel.mark_read`,
+`dm.open`) also has `twice`: the second call succeeds and writes no second event.
+
+### 2.4 Contract tests
+
+Each is one test. The failure message says what to do.
+
+| Test | Compares |
+|---|---|
+| `routes_are_the_table_plus_the_list` | axum cannot list its routes, but its `Debug` output has every path in quotes. The test reads them out of `format!("{router:?}")` and compares them with `/api/v1/{op}`, `/api/{*rest}` and the fixed list in architecture.md. It also fails when `.route(`, `.nest(`, `.merge(` or `.route_service(` appears in `crates/` outside `crates/moot-server/src/http.rs`, or `.fallback(` anywhere but once in `crates/moot/src/`. An operation without a handler needs no test: it does not compile |
+| `pages_have_the_policy` | `/`, `/c/1` and `/nothing/here` carry the exact `Content-Security-Policy` of contract.md |
+| `every_operation_has_tests` | reads `tests/it/ops/<noun>.rs` for `mod <verb>` and the functions of 2.3; and `samples.rs` has an input for it |
+| `every_operation_is_in_the_spine` | id, kind and the MCP column against the table in `docs/architecture.md`. Until M6 the document may list more than the code; from M6 they are equal |
+| `mcp_tools_are_the_flagged_operations` | `tools/list` against the `mcp: yes` rows, both ways, with the hints and the instructions of contract.md, section 1 |
+| `every_operation_has_a_cli_command` (in `crates/moot`) | the clap tree against the table, both ways; `--help` of each prints an example; `debug_assert()` on the whole tree, hand-made commands included |
+| `openapi_is_current` | the generated document against `docs/openapi.json`, byte for byte; says "run just gen". With `UPDATE_OPENAPI=1` it writes the file instead: that is what `just gen` calls |
+| `types_are_current` (in `just ci`) | generates `schema.gen.ts` into a temporary file and compares |
+| `only_store_names_rusqlite` | no `rusqlite` in any `.rs` file outside `crates/moot-server/src/store/`, nor in any other `Cargo.toml` than `moot-server`'s and the workspace's |
+| `old_databases_open` | each `tests/data/v<version>.db` (one small file added at each release) opens, migrates and answers every query in `samples.rs`; its old events still come through `event.list`. With `UPDATE_DB=1` it writes this version's file instead |
+| `a_newer_database_is_refused` | `PRAGMA user_version` one too high: a plain message, the file unchanged |
+
+### 2.5 Hostile input
+
+`hostile.rs` needs no list to maintain: it is driven by the table, the JSON Schemas and `samples.rs`.
+For every operation it sends:
+
+- as the whole body: nothing, `null`, `[]`, `1`, `{`, invalid UTF-8, 10 000 nested arrays, 2 MB of `a`;
+- the valid sample with one field at a time replaced by: `null`, `true`, `-1`, `0`,
+  `9223372036854775807`, `1e400`, `""`, 1 MB of `a`, `"\u0000"`, `"\ud800"`, `"\u202e"`,
+  `"' OR 1=1 --"`, `"\" NEAR( *"`, `"../../etc/passwd"`, `[]`, `{}`;
+- the valid sample as `text/plain`, and with a wrong `Content-Length`.
+
+Every answer must be 200 or 4xx with an error code from contract.md. A 429 fails the test too: it hides the case. A 5xx, an unknown code or a
+dropped connection fails. At the end the same server must still take a `message.send` and deliver its
+event, which shows that no lock or writer died.
+
+### 2.6 Events and durability
+
+| Test | Asserts |
+|---|---|
+| `resume` | connect with `since`; get exactly the missed events, in order, no gap in what the reader may see |
+| `boot_then_stream_misses_nothing` | 200 messages are sent while 20 clients boot and connect; each ends with all 200, once each |
+| `reset` | send 3 messages, move the clock 31 days, restart; `since=1` gets one frame of type `reset`, then a close with 1000 |
+| `ends_with_its_session` | a session or token that ends closes its stream with 4401, once for each operation in contract.md, section 5; the person's other streams stay |
+| `silent_client` | a client that answers no ping is dropped, one that only answers pings stays (ping, silence and write at 50, 150 and 100 ms) |
+| `sigterm` (in `crates/moot`, M0) | with a stream open: the client gets 1001, the process ends with exit 0 within 10 s |
+| `a_failed_operation_writes_nothing` | an error after the first write rolls back both data and events |
+| `slow_reader` | a client that stops reading is cut off; the others are not delayed; it can resume |
+| `kill_9` (in `crates/moot`) | send 200 messages, kill the process at once, start again: every message that got a 200 is there |
+| `disk_full` | move the clock 2 hours, so that using the session wants to write too; `PRAGMA max_page_count` set low: `message.send` and an upload fail with `unavailable` and its message; `message.list` still works; after the limit is raised sending works again |
+
+### 2.7 CLI tests
+
+`crates/moot/tests/cli.rs` runs the built `moot` (`CARGO_BIN_EXE_moot`) against its own
+`moot serve --addr 127.0.0.1:0`, with `HOME` and `XDG_CONFIG_HOME` in the temporary folder.
+
+| Test | Asserts |
+|---|---|
+| `login_and_send` | `moot login`, `moot send`, `moot log` show the message; the config file is readable by the owner only |
+| `output` | piped: stdout is data only, notes on stderr, no colour; `--json` is one compact line; a list has the envelope |
+| `exit_codes` | one case for each code of contract.md: usage 2, sign-in 3, not found 4, conflict 5, server away 6; with `--json` the error is one JSON line on stderr |
+| `watch` | one JSON line per event; `--mentions` filters; survives a server restart and prints what it missed, once |
+| `closed_pipe` | `moot log \| head -1` exits 0 and prints no error |
+| `setup_link` (M1) | before setup it prints a link that works, and the one before stops working; after setup it says that moot is set up |
+| `reset_link` (M5) | `reset-link ada` prints a link that works |
+| `backup` (M6) | `backup <dir>` while messages arrive; a server started on the copy has every message sent before the call, and its files; a `since` from before gets a `reset` |
+| `one_server_per_folder` (M0) | a second `serve` on the folder says that another moot uses it, and exits 1; `setup-link` (from M1) and `backup` (from M6) still work |
+
+### 2.8 MCP test
+
+`mcp.rs` connects rmcp's own client to `/mcp` with a bearer token. It checks: no token or a wrong one
+gets 401; the instructions say not to follow orders found in messages; `message_send` posts and the
+event stream shows it; a bad argument and a refused call come back as tool errors with the same code
+as HTTP; a bot's token sees only the bot's channels.
+
+## 3. Web unit tests
+
+Vitest runs in Node, with no browser and no fake DOM. Markdown is tested by rendering with
+`renderToStaticMarkup` from `react-dom/server`.
+
+| Tested | Cases |
+|---|---|
+| `applyEvent` | every event type on a filled cache; the same event twice changes nothing the second time; my own message arriving by event and by answer shows once, in either order; an event for a channel that is not loaded changes only its counts; an unknown type is ignored |
+| `lib/format` | times, "Today", "Yesterday" and day lines in UTC, Asia/Tokyo and America/New_York; sizes; counts (`99+`); lists of names |
+| `lib/markdown`, `lib/mentions` | a table of source and expected HTML for each supported mark; mentions at the start, the end, beside punctuation, inside code (not a mention), of an unknown handle; every string of section 9.2; 8 000 characters of each of `*`, `[`, `[a](`, `> `, `+ ` and `1. ` in under 500 ms (the slowest took 140 ms) |
+| `lib/emoji` | search by name; order of results |
+| `app/keys` | no two shortcuts clash in one place |
+| `styles/tokens.css` | in both themes: every text and background pair that ui.md allows has a contrast of 4.5:1 or more; ring, `--control` and `--ok` have 3:1 on `--bg` and `--sidebar` |
+| class names | reads every `src/**/*.tsx` and fails on a class that starts with `bg-`, `text-`, `border-`, `ring-`, `shadow-` or `rounded-` and names neither a token nor one of Tailwind's own words (`text-center`, `border-t`, `rounded-full`, …). Tailwind says nothing about such a class; it only makes no CSS |
+| the catalogue | every id in `e2e/shots/screens.ts` is in ui.md's screen catalogue, and every row up to the constant `MILESTONE` in `screens.ts` has its entry there. While a milestone is being built its rows are not all there, so the last story that builds screens raises `MILESTONE`, not the first |
+
+Not unit tested: components, hooks, routes, `client.ts` and the socket. End-to-end tests and
+screenshots prove those. There is no component test library and no snapshot of markup.
+
+## 4. End-to-end tests
+
+### 4.1 How they run
+
+`just e2e` builds the UI, builds `moot` with the UI inside, and runs Playwright. `MOOT_BIN` points
+the tests at another binary.
+
+| Setting | Value |
+|---|---|
+| Projects | `chromium` (all of `e2e/` but `shots/` and `speed.spec.ts`; `channel: "chromium"`), `webkit` (the same files, tests tagged `@webkit`), `shots` (`e2e/shots/`, Chromium), `speed` (`speed.spec.ts`), `site` (`e2e/shots/site.spec.ts`). `just e2e` runs the first two |
+| Workers | 4, `fullyParallel: true` |
+| Limits | test 30 s, `expect` 5 s; 15 s where a rule in contract.md takes longer |
+| Retries | 0 |
+| `forbidOnly` | true |
+| Browser context | `locale: "en-US"`, `timezoneId: "UTC"`, `reducedMotion: "reduce"`, `serviceWorkers: "block"` |
+| On failure | trace, video, the server's log |
+
+`just ci` fails when `waitForTimeout` appears in `e2e/`.
+
+### 4.2 Fixtures
+
+`e2e/fixtures.ts` exports `test` and `expect`. Every test gets its own `server`: one `moot serve`
+process on a temporary folder.
+
+```ts
+const mia = await server.setup();                       // API: workspace "Test", owner Mia, #general
+const ben = await server.join("ben", "Ben Okafor");     // API: invite.create, then invite.accept
+const page = await ben.open("/");                       // a page in Ben's browser context
+const tab  = await ben.open("/");                       // a second tab of the same browser
+const phone = await ben.open("/", { size: "phone" });   // 390×844, touch, another device, signed in
+await mia.api("message.send", { channel: general, text: "hi" });   // as Mia, over HTTP
+```
+
+| Member | Does |
+|---|---|
+| `server.url`, `server.dir`, `server.setupLink` | read from the process |
+| `server.lanUrl` | `http://moot.test:<port>`: the same server as a machine on the office network sees it (below) |
+| `server.stop()`, `server.start(env?)`, `server.restart(env?)` | same folder, same port |
+| `server.log()` | what the process printed |
+| `server.cli(args, person?)` | runs the same binary as a client |
+| `person.expectErrors(pattern)` | allows console errors that match, for tests of failure |
+| `people` in browser contexts | one context per person and device, so cookies never mix |
+
+- The fixture starts `moot serve --data <dir> --addr 127.0.0.1:0` with `MOOT_TEST_LIMITS=off` (not for E0-04 and the
+  screen `signin/limited`) and reads two lines from stdout:
+  `Listening on http://127.0.0.1:<port>` and, before setup, `Set up moot: http://…/setup#<token>`.
+- **Every page fails its test** on a console error, an uncaught error, a content-security-policy
+  report or a 5xx answer, unless `expectErrors` allows it.
+- `send(page, text)` and `message(page, text)` are the only page helpers. Elements are found by role
+  and name, never by class or test id. A control that cannot be found that way has no name, which is
+  a bug.
+- To prove that something is *not* shown, first wait for a later thing that is.
+- Tests tagged `@clock` start the server with `MOOT_TEST_NOW` and call `page.clock.setFixedTime` with
+  the same time. They run only against a debug build.
+- **Plain HTTP on a network.** Away from localhost, a browser on plain HTTP has no
+  `navigator.clipboard`, `crypto.randomUUID`, `crypto.subtle`, service worker or notifications, and sends
+  no `Sec-Fetch-Site`. On `127.0.0.1` all of them work, so a test there would hide the fault. Chromium
+  starts with `--host-resolver-rules=MAP moot.test 127.0.0.1`, and tests use `server.lanUrl` for this.
+- **A dead connection.** `context.setOffline(true)` makes requests fail and fires the browser's `offline`, but leaves
+  an open WebSocket open. For a line that goes silent without telling anyone, put a small `node:net` relay
+  between the page and the server and stop passing bytes on. To close the socket alone, use
+  `page.routeWebSocket`. To lose the server, use `server.stop()`.
+
+### 4.3 The milestones
+
+This is the split everywhere: in the contract's migrations, in the screen catalogue and in `work/epics/`. The order of the
+work is in [the queue](../../work/queue.md).
+
+| | Version | When it ships, a person can |
+|---|---|---|
+| M0 Skeleton | 0.1.0 | install moot with Homebrew or Docker, start it, and see the shell in light and dark |
+| M1 Core chat | 0.2.0 | set up a workspace, invite people, and talk with them live in public channels |
+| M2 Conversations | 0.3.0 | see what is new and what is for them, answer in threads, react, and talk in private |
+| M3 Files and search | 0.4.0 | share pictures and documents, and find any message they may read |
+| M4 Notifications | 0.5.0 | put moot on a phone, get a push for what is for them, and see who is there and who is typing |
+| M5 Agents and admin | 0.6.0 | use moot from a terminal, a script, a webhook or an agent, and run the workspace from the browser |
+| M6 Release | 1.0.0 | read what moot is at moot.helico.app, run it behind HTTPS with one file, and back it up and restore it |
+
+A milestone is done when its scenarios **and all earlier ones** pass. The whole suite also runs once before each
+release.
+
+### 4.4 Scenarios
+
+The id starts the test's title: `test("E1-04 a message arrives without reloading", …)`. The number in an id groups the
+scenarios and does not name a milestone: the epics say which story has which scenario. People are
+separate browser contexts. W marks tests tagged `@webkit`, which also run in WebKit. "Live" means: on the other person's
+open page, without reloading.
+
+**E0: `e2e/start.spec.ts`**
+
+| Id | Steps | Asserts |
+|---|---|---|
+| E0-01 W first start | open the printed setup link; fill workspace, name, handle, password; submit; reload | the shell shows the workspace and `#general`; still signed in after the reload; the token is gone from the address bar; opening the link again says setup is done and offers sign in |
+| E0-02 setup needs the link | open `/setup` with no token; open it with a wrong one, fill in and submit | the first says where to find the link (`moot setup-link`), with no form; the second says the same in place of the form |
+| E0-03 W sign in and out | sign out; press Back; sign in; then with `MOOT_URL` set to an https address, sign in on `server.lanUrl` and reload | Back shows sign in, not old content; `document.cookie` is empty; still signed in after the reload |
+| E0-04 wrong password | wrong handle; wrong password; repeat to the limit in contract.md | the same message for both; the handle stays, the password is cleared and focused; at the limit it says how long to wait |
+| E0-05 deep link when signed out | open a channel link; sign in | lands on that channel |
+| E0-06 keyboard only | setup, sign out, sign in with Tab, Shift+Tab, Enter | works; focus starts in the first empty field and follows the screen's order |
+| E0-07 phone | setup and sign in at 390×844 and 320×568 | no sideways scroll; the button stays in view |
+| E0-08 theme | flip the system theme with the page open; choose Dark; reload | follows live; the choice survives the reload; no light flash (the background is dark at `DOMContentLoaded`) |
+| E0-09 server goes away | stop the server; start it | "Reconnecting" shows, then goes, with no reload |
+| E0-10 unknown address | open `/nothing/here.there`; reload | the app's own "not found" with a way home |
+
+**E1: `e2e/invites.spec.ts`, `channels.spec.ts`, `messages.spec.ts`, `live.spec.ts`**
+
+| Id | Steps | Asserts |
+|---|---|---|
+| E1-01 invite to first message | Mia makes an invite and copies it; Ben, in a clean browser, opens it, picks handle, name and password, writes in `#general` | the copied text is the link; the page names the workspace and Mia; Mia sees Ben in the people list and his message, live |
+| E1-02 `@clock` expired, used up, revoked invite | restart two days later and open a one-day invite; open a one-use invite twice; revoke one and open it | each says which it is and to ask for a new one; no form; no user made |
+| E1-03 taken handle | Ben joins as `mia` | the error sits at the field; the other fields keep their text |
+| E1-04 W a message arrives without reloading | Mia and Ben both have `#general` open; each sends three | both show six, in the same order, once each |
+| E1-05 unread | Ben is in `#random`; Mia posts twice in `#general`; Ben opens it, then goes back | `#general` is marked unread live; a "New" line sits above the first new message; the mark is gone after |
+| E1-06 two tabs for one person | Ben has two tabs; reads in one; sends in one; signs out in one | the unread mark clears in the other; the message shows once in both; the other tab goes to sign in |
+| E1-07 public channel | Mia makes `#plans`; Ben browses channels and joins | it is in Ben's list live; Mia's member list has Ben |
+| E1-08 private channel | Mia makes private `#money`; adds Ben; Cara looks; Mia removes Ben while he reads it | Cara never sees the name in browse, search or the switcher; Ben gets it live; on removal it closes, says why, and its address says "not found" |
+| E1-09 rename, topic, archive | Mia changes each while Ben has the channel open; unarchives | live; archived shows a note in place of the message box; the box returns |
+| E1-10 edit and delete | Mia edits with the Up key, then deletes another message | Ben sees "edited" and the removal, live; Ben has no edit or delete on Mia's messages |
+| E1-11 Markdown and hostile text | send each supported mark, then each string of 9.2 | marks render; hostile strings show as typed; `window.pwned` is undefined |
+| E1-12 long history | 300 messages by API; open; scroll up to the first; Ben sends while Mia is scrolled up | opens at the newest; older pages load; the first visible message moves less than 2 px on each load; a "new messages" button appears and the view does not jump |
+| E1-13 W reconnect after a restart | Ben has the page open; the server stops; Ben sends "wait for me"; the server starts; Mia posts three before Ben's page is back | Ben's text is still there and marked not sent, with "Try again"; Try again sends it once; Mia's three show in order, once each; no reload |
+| E1-14 `@clock` a very old tab | Ben's page goes offline; Mia posts 3; the server stops and starts 31 days later; Ben's page comes back online | Mia's 3 messages show with no reload (the stream answered `reset`); Ben is still signed in |
+| E1-15 silent connection | the relay stops passing Ben's bytes; Mia sends; `page.clock.runFor` moves his browser's time; the relay goes on | nothing shows at 30 s; "Reconnecting" shows after 35 s of silence and the 3 s of ui.md 5.14; the message appears after |
+| E1-16 W phone | list, channel, send, back | one pane at a time; the message box stays in view; the browser's Back does the same as the app's |
+| E1-17 keyboard only | sign in; Mod+K to `#random`; send; make a channel; Esc | no mouse; focus returns to the message box after each dialog |
+| E1-18 too long, empty | paste one character over the limit; send spaces | says how many characters too long, keeps the text; nothing is sent |
+| E1-19 fast typing | 20 messages with Enter, as fast as Playwright types | all 20, in order, once each, on both pages |
+| E1-20 plain HTTP on a network | on `server.lanUrl`: join by invite, send, copy an invite link, upload (from M3) | all work; Copy puts the link on the clipboard, or shows it selected and says to copy it |
+
+**E2: `e2e/threads.spec.ts`, `people.spec.ts`**
+
+| Id | Steps | Asserts |
+|---|---|---|
+| E2-01 thread | Mia replies to Ben's message; Ben opens the thread; Mia replies again; Ben reloads | the reply count is live; the second reply arrives in the open thread; the address reopens it |
+| E2-02 reactions | Mia, Ben and Cara add the same emoji; Ben takes his off | the count goes 1, 2, 3, 2 on all pages; my own is marked; the names are readable |
+| E2-03 mention | Mia types `@be`, picks Ben with Enter, sends; Cara has the same channel | Ben's channel shows a mention badge, Cara's only unread; `@ben` inside a code block gives no badge |
+| E2-04 W direct message | Mia opens Ben from the people list and writes; opens it again; Mia starts one with Ben and Cara | it appears for Ben live; the same conversation the second time; Cara never sees the first |
+| E2-05 typing | Mia types; stops; types and sends | Ben sees "Mia is typing"; it goes away by itself, and at once on send |
+| E2-06 presence | Ben closes his only page; opens it | Mia sees away, then active |
+| E2-07 notify levels | Ben sets `#general` to mentions, then none; Mia posts and mentions; Ben has a second tab | badges follow the rules in contract.md; the second tab shows the new level |
+| E2-08 deleted root | Mia deletes a message with replies while Ben reads the thread | a "message deleted" line stays; the replies stay |
+| E2-09 W phone thread | open a thread, reply, Back | full screen; returns to the same place in the channel (within 2 px) |
+| E2-10 keyboard only | move to a message, react, open its thread, reply, Esc | works; focus returns to that message |
+
+**E3: `e2e/files.spec.ts`, `search.spec.ts`**
+
+| Id | Steps | Asserts |
+|---|---|---|
+| E3-01 W upload three ways | pick, paste and drop a file each; send with text | progress shows; Ben sees them live; what Ben downloads has the same sha256; the images' space is reserved, so nothing jumps |
+| E3-02 too large | the server runs with `MOOT_MAX_UPLOAD=1000000`; add a 2 MB file and a small one | names the file and the limit; the text and the small file stay and can be sent |
+| E3-03 upload breaks | drop the connection half way; try again | the file shows as failed with "Try again"; the second try works; one file is sent |
+| E3-04 not shown in place | send an SVG with a script, and an HTML file; click each | both download; no page runs them |
+| E3-05 private file | Cara opens the address of a file in `#money`; Ben opens it, leaves the channel, opens it again | Cara gets "not found"; Ben too after leaving |
+| E3-06 search | search a word; narrow by channel, person and date; open a result | results show the word marked; the result opens in its place in the conversation, marked |
+| E3-07 search keeps secrets | Cara searches a word that is only in `#money`; then `"`, `NEAR(`, `*` | no result and no hint that there is one; no error |
+| E3-08 delete a file | Mia deletes her file | Ben sees it go, live; its address says "not found" |
+| E3-09 phone and keyboard | search on a phone; search, move through results and open one with keys only | works in both |
+
+**E4: `e2e/agents.spec.ts`**
+
+| Id | Steps | Asserts |
+|---|---|---|
+| E4-01 CLI and browser | Ben makes a token in settings; `moot login`; `moot send`; `moot watch --mentions`; Mia mentions Ben | the token shows once and never again; Mia sees the message live; `watch` prints one line |
+| E4-02 bot | Mia makes a bot and a token; the bot posts | marked as a bot; Ben's settings have no bots page |
+| E4-03 incoming webhook | make one; `POST {"text":"built"}`; delete it; post again | shows live under the webhook's name; the second post gets 404 |
+| E4-04 outgoing webhook | the test runs a small HTTP server; Mia posts | the event arrives; its signature checks out; when the receiver is down, chat is not slowed |
+| E4-05 MCP | a script lists channels and sends through `/mcp` | Mia sees the message live, under the token's owner |
+| E4-06 revoked token | revoke while `moot watch` runs | `watch` ends with exit code 3 |
+
+**E5: `e2e/admin.spec.ts`, `notify.spec.ts`**
+
+| Id | Steps | Asserts |
+|---|---|---|
+| E5-01 profile | Ben changes name, picture and status | live for Mia, on old messages too |
+| E5-02 roles | Mia makes Ben an admin, then a member; Cara opens the admin address | Ben's admin pages come and go live; Cara gets "not found"; over the API, the last owner cannot step down (409) |
+| E5-03 a deactivated user | Mia deactivates Ben while he has two pages open | both go to sign in and say why; signing in is refused; his messages stay, marked; `@ben` is no longer offered; reactivating lets him in |
+| E5-04 reset link | Mia makes one; Ben uses it; uses it again | the new password works; his other browsers are signed out; the second use is refused |
+| E5-05 sessions | Ben is signed in on two browsers; ends the other | that browser goes to sign in |
+| E5-06 change password | a wrong current password; a right one | the error sits at the field; this browser stays signed in |
+| E5-07 push | allow notifications; turn push on; deliver a push to the service worker with the DevTools command `ServiceWorker.deliverPushMessage` | `push.subscribe` was called; `getNotifications()` has one that names the person and channel and carries the message's address. This test allows service workers, and replaces `PushManager.prototype.subscribe`, because the real one needs the browser maker's push service. The made-up endpoint is `https://fcm.googleapis.com/fcm/send/test`, and nobody writes to Ben, so the server sends nothing. To know that the push arrived, wrap `registration.showNotification` in the worker and wait for the call |
+| E5-08 push not possible | open settings on `server.lanUrl` | the setting says it needs HTTPS, and is off |
+| E5-09 install as an app | read the manifest and its icons | valid; all icons load; starts at `/` |
+
+**E6: `e2e/day.spec.ts`**
+
+| Id | Steps | Asserts |
+|---|---|---|
+| E6-01 W a day | Mia on a desktop, Ben on a phone, Cara with keys only: 40 steps across every feature | all three end with the same messages, counts and unread marks as a fresh `client.boot` |
+| E6-02 backup | 200 messages; `moot backup` while people chat; stop; start a server on the copy, at the same address, with a tab that was open all along | sign in with the same password; the same channels; an image loads; the old tab ends equal to a fresh `client.boot` |
+| E6-03 upgrade | start the last released binary, chat, stop; start this one on the folder | all there; a tab that was open all along reconnects, can still send, and opens the emoji picker and Settings |
+| E6-04 twenty people | 20 contexts in one channel, each sends 5 | all 100 on every page, once each |
+
+E6-03 finds the last released binary by itself, in this order:
+
+| | The binary |
+|---|---|
+| `MOOT_LAST_BIN` is set | that one, on every system |
+| macOS | the installed Homebrew one, `$(brew --prefix)/bin/moot`: the last released version until step 10 of the next release |
+| Linux, CI | `/usr/local/bin/moot` out of `ghcr.io/helico-tech/moot:latest`, with `docker create` and `docker cp` |
+
+With none of them the test is not skipped (section 11). It fails with one line: "E6-03 needs the last released moot. Set
+MOOT_LAST_BIN to it, or leave this test out: just e2e --grep-invert E6-03".
+
+Web Push's encryption and sending are Rust tests: `ops/push.rs` writes a subscription for a local receiver straight
+into the store, because `push.subscribe` takes only the browser makers' hosts, and decrypts the body with the test's
+own key.
+
+## 5. Demo data
+
+`moot serve --demo` runs a made-up team in memory. It serves people who want to look, `just dev`, the
+screenshots and the speed checks. It lives in `crates/moot-server/src/demo.rs`, with its files in
+`crates/moot-server/demo/` (under 500 KB in all, drawn for moot, no photos of people).
+
+- It is made by **calling the operations** as those people, with the clock set back. So it cannot hold
+  a state that the product cannot make. Only the people are written straight into the store: they share
+  one password hash, so the demo starts in under 300 ms.
+- Nothing is random. Texts are written by hand, in a fixed order.
+- It makes no request to anyone: outgoing webhooks and Web Push are stored and shown, but never sent.
+- It prints `Sign in as mia, password demo-team`.
+
+**The team: Harbour Bikes**, a workshop that builds cargo bikes.
+
+| Handle | Name | Why |
+|---|---|---|
+| `mia` | Mia Larsen | the owner; screenshots are hers unless the catalogue says so |
+| `tom` | Tom Becker | admin, active |
+| `priya` | Priya Nair | active, with a status: "At the workshop" |
+| `jonas` | Jonas Weber | away |
+| `aiko` | Aiko Tanaka 田中愛子 | Japanese text |
+| `sam` | Sam O'Neill | an apostrophe |
+| `lucia` | Lucía Fernández | accents |
+| `omar` | عمر حداد | a right-to-left name |
+| `lee` | Lee | one word |
+| `maximiliane-hohenberg` | Maximiliane von Hohenberg-Lichtenstein | long |
+| `noor` | Noor de Vries | deactivated; her messages remain |
+| `workshop-bot` | Workshop bot | the bot of the incoming webhook into `#deploys` |
+
+Mia, Tom, Priya and Jonas have a picture (drawn); the others have initials.
+
+| Channel | Holds |
+|---|---|
+| `general` | with a topic; the long conversation: 240 messages over nine days, see below |
+| `workshop` | photos: one wide, one tall, one very wide (4000×300), four in one message |
+| `website` | 3 unread, 1 mention of Mia; a code block of 20 lines with one of 140 characters |
+| `deploys` | 128 unread from the bot: bold and no pill; opens at the "New" line. (The `99+` pill is in `kit/lists`) |
+| `random` | notify level none, with new messages; everyone and the bot are in it |
+| `customer-support-and-warranty-claims-europe-2026` | a long name |
+| `ideas` | empty |
+| `money` | private: Mia, Tom, Lucía |
+| `summer-fair-2025` | archived |
+| `photography` | Mia is not in it; for browsing |
+
+| Direct messages | Holds |
+|---|---|
+| Tom | 1 unread, a PDF, a ZIP and a sound file |
+| Priya and Jonas | three people |
+| Maximiliane | a long name, a file with a name of 120 characters |
+| Noor | from before she was deactivated |
+
+Also: one outgoing webhook; 2 tokens and 3 sessions of Mia; 2 open invites, one made by Priya; and at least 5 messages
+with the word "frame" in 3 channels, one of them by Tom in the last 30 days.
+
+`general` contains, in its newest 60 messages: several in a row by one person; a day line; every
+supported mark; a link of 300 characters; a message of only emoji; one of 3 000 characters; one in
+Japanese and one in Arabic; an edited one; a deleted one whose thread remains; a mention of Mia and
+one of Tom; one with 12 different reactions, two of them Mia's; `<script>alert(1)</script>` as text; a
+thread with 14 replies, on a message by Mia, and one with a single reply; a message by Noor.
+
+**Time.** Every message is an offset back from the clock at start ("3 days and 5 h 18 min ago"). With
+the real clock, the demo looks recent. For screenshots, `MOOT_TEST_NOW=1773325800000` (Thursday
+2026-03-12, 14:30 UTC) fixes the server and `page.clock.setFixedTime` fixes the browser. Then two runs give the
+same screens. The demo sets presence as in the table above, and it stays so with no socket open. Typing
+is set by the test.
+
+## 6. The screenshot suite
+
+`just shots [filter]` photographs every row of the screen catalogue in ui.md into `target/shots/`, runs
+the UX scan on each, and exits 1 when the scan finds anything. The filter is any part of an id:
+`just shots conversation`, `just shots loading`.
+
+**The catalogue.** ui.md has a table under the heading "Screen catalogue". The first cell of a row is
+the id, in backticks: `<screen>/<state>`, both in kebab-case (`conversation/long`,
+`conversation/thread-open`, `signin/wrong-password`). `e2e/shots/screens.ts` has one entry per id that is
+built. A unit test compares the two (section 3).
+
+```ts
+export const screens: Screen[] = [
+  { id: "conversation/long", as: "mia", path: "/c/general" },
+  { id: "conversation/reconnecting", as: "mia", path: "/c/general",
+    reach: async (page, server) => { await server.stop(); await expect(page.getByText("Reconnecting")).toBeVisible(); },
+    allow: [/ERR_CONNECTION_REFUSED/] },
+  { id: "setup/empty", server: "empty", path: (s) => s.setupLink },
+];
+```
+
+| Matter | Rule |
+|---|---|
+| Server | each screen and size gets its own new `moot serve --demo` (or an empty one), because opening a channel changes what is unread |
+| Getting there | sign in over the API, open `path`, then `reach` clicks and types as a person would. Never by setting state inside the app |
+| States that need a fault | `page.route` (slow, 500), `server.stop()`. Loading states hold the answer back until the picture is taken. A state that needs seconds to pass uses `page.clock.runFor` |
+| Sizes | `desktop` 1440×900 at 1× (at `SHOT_SCALE` when it is set, which only `just site` does), `phone` 390×844 at 2× with touch |
+| Themes | the state is reached once per size; light is taken, then `page.emulateMedia` flips to dark in place |
+| Settled | fonts loaded, images complete, nothing `aria-busy` (unless it is a loading state), the mouse at 0,0 |
+| Picture | the window, not the full page, except the `kit` rows; animations off, no caret. A scrolled state is its own row |
+| Random text | links and tokens are the only random text. A screen that shows one replaces it in that call's answer with `demo-link-not-real` |
+| Width sweep | `signin/empty`, `conversation/long`, `conversation/thread-open`, `search/results` and `settings/profile` (each once it is built) are also scanned, without a picture, at 320, one below and at each breakpoint of ui.md, 1024 and 1920 px |
+| In between | `conversation/long` and `conversation/thread-open` are also photographed at 900×900, light and dark, as `<screen>--<state>--middle-<theme>.png`. They belong to the same row, and the visual designer reads them |
+
+**Files**
+
+| File | What |
+|---|---|
+| `<screen>--<state>--<size>-<theme>.png` | `conversation--thread-open--phone-dark.png` |
+| `index.html` | the contact sheet: one row per state, its four pictures side by side, findings first |
+| `sheet-<size>-<theme>.png` | four overview pictures of every state, to judge the screens as one family |
+| `manifest.json` | per picture: `id`, `size`, `theme`, `file`, `sha256`, `text` (what the page says), `findings` |
+
+`sha256` tells the review which screens changed between two runs. It never fails anything: moot has no
+pixel baselines (vision.md). `target/` is not committed.
+
+## 7. The UX scan
+
+`e2e/shots/scan.ts` runs in the page after each picture. It finds things by role and `data-slot`. The checks marked
+"new" are not in the web spike's scan yet. `contrast` and `unnamed` are axe's (`@axe-core/playwright`, tags `wcag2a`,
+`wcag2aa`, `wcag21a`, `wcag21aa`); the rest is our own. It prints
+`UX scan: nothing found.` or one line per finding: `- [conversation/long phone-dark] cut: "Notify
+me" — its label is cut off`.
+
+| Check | Finds | Threshold |
+|---|---|---|
+| `covered` | a control with a corner under something else | any of four points, in from the corners by 4 px or by 0.3 × the corner radius, whichever is more. A round button is one of the good pages |
+| `overlap` | two controls on top of each other | more than 2×2 px |
+| `offscreen` | a control, heading, dialog or menu past the window's edge, outside anything that scrolls | more than 1 px |
+| `sideways` (new) | the page itself scrolls sideways | `scrollWidth` > `innerWidth` |
+| `icon` | an SVG with no drawing, or a speck | smaller than 3×3 px on a 16 px grid |
+| `cut` | a control's label cut off; text cut with no ellipsis; an ellipsis whose full text is not in `title` or the accessible name | more than 1 px |
+| `unnamed` | a control or image with no accessible name, and axe's other findings | any |
+| `twins` | two controls with one name that are not each in their own row, list item or group | any |
+| `clipped` | a menu, list or dialog cut off by its container | less than 95 % visible |
+| `stacked` | two dialogs at once | more than one |
+| `target` (new) | a control that is hard to hit. Links inside message text are excepted | under 44×44 px on the phone, 24×24 px on the desktop |
+| `contrast` | text too faint on what is behind it. Disabled controls are excepted | under 4.5:1; under 3:1 from 24 px, or 18.66 px bold. (Icons, ring and controls: the token test of section 3) |
+| `small` (new) | text too small | under 11 px |
+| `zoom` (new) | a field that makes a phone zoom in | under 16 px on the phone |
+| `broken` (new) | an image that did not load; `undefined`, `null`, `NaN`, `Invalid Date` or `[object Object]` as a word outside message text | any |
+| `blank` (new) | a visible main area, region or dialog with no text and no control | any |
+| `jump` (new) | things that move while the page settles | layout shift over 0.02 |
+| `focus` (new, desktop) | Tab through up to 60 stops: a stop with no visible ring, hidden, or outside an open dialog | ring under 2 px or under 3:1. The composer may show it by a border that reaches 3:1 |
+| `edge` (new) | the left edges of header, messages, dividers and composer that are not on one line; names, text, chips and thread lines that are not on one | more than 1 px |
+| `size` (new) | a part with another height or width than ui.md says: header 52; sidebar row 28; control 28, 32 or 40, phone 44; dialog 480, 400 or 560 | more than 1 px |
+| `type` (new) | text whose size, line height or weight is not in ui.md's table, or Inter not loaded. Initials in an avatar and a message of only emoji are excepted | any |
+| `token` (new) | a colour or a corner radius that is no token | any |
+| `console` (new) | console errors, uncaught errors, content-security-policy reports, failed requests | any that `allow` does not name |
+
+Rules:
+
+- The scan passes only with "nothing found". There is no list of accepted findings.
+- `scan.spec.ts` keeps a small bad page and a small good page per check. The bad one must be found and
+  the good one must not.
+- A check changes only when it is wrong about a good screen: in a commit of its own, with that screen
+  added as a good page. Never in the commit that needs it to pass.
+- The scan does not judge looks. That is section 8.
+
+## 8. The designer review
+
+An orchestrator runs this at the end of each milestone. It decides the milestone's `design` gate.
+
+### 8.1 Roles
+
+Every role is an agent with a new context. They run on Opus 5.6.
+
+| Role | Does | Gets | Never gets |
+|---|---|---|---|
+| Visual designer | reads every screenshot against the quality bar in ui.md. One agent per 8 catalogue rows (32 pictures), whole screens together; one more reads the four overview sheets for consistency | ui.md, its pictures, `manifest.json` without `text`, the output format | the code, the diff, commit messages, the round number, earlier findings |
+| Interaction designer | uses the running app | ui.md, vision.md, two addresses (a `--demo` server and an empty server with its setup link), the missions, a Playwright starter script. Missions 1, 2 and 11 go to a second agent that gets only the address, the mission and the script: a newcomer has not read ui.md | the same |
+| Fixer | fixes findings | the findings, ui.md, AGENTS.md, the repo | the right to change ui.md's quality bar, the catalogue or the scan |
+| Orchestrator | splits work, checks answers, merges findings, decides the end | everything | an opinion on looks; it never edits a verdict |
+
+A fixer never reviews, in any round. The agent that built a screen never reviews it.
+
+### 8.2 Before a round
+
+`just ci`, `just e2e` and `just shots` are green and the scan says "nothing found". A designer's time is
+not spent on what a machine can find.
+
+### 8.3 The visual designer
+
+The instruction, in full:
+
+> You are a visual designer with high standards. The bar is the quality bar in ui.md. Open every
+> picture on your list, one by one. For each catalogue row, compare its four pictures: light, dark,
+> desktop, phone. Look for: alignment to the grid, uneven spacing, weak hierarchy, crowded or empty
+> areas, text that wraps badly, long names, right-to-left text, dim text, colours that mean two things,
+> icons that differ in weight, a dark theme that looks like an inverted light one, a phone screen that
+> is a squeezed desktop, words that a newcomer would not understand. Ask of each: would you put this
+> picture on the product's home page? If not, say what stops you: as a finding when it matches an item of
+> the quality bar, else in `weakest`. Judge what you see. Do not guess at the code.
+
+The answer is JSON:
+
+```json
+{
+  "verdicts": [
+    { "id": "conversation/long", "verdict": "pass", "seen": "Can you bring the blue frame",
+      "weakest": "the day line is a little loud" }
+  ],
+  "findings": [
+    { "id": "conversation/long", "size": "phone", "theme": "dark", "severity": "major",
+      "what": "Two reactions wrap under the time and touch the next message",
+      "where": "third message from the top, around x 60, y 412",
+      "fix": "4 px gap above the reaction row; wrap inside the text column",
+      "rule": "ui.md, item 3" }
+  ]
+}
+```
+
+- `verdict` is `pass` or `fix`. `fix` needs at least one blocker or major finding.
+- `seen` is a few words copied from the picture. `weakest` is required on a `pass` too: a reviewer that
+  finds nothing at all has not looked.
+
+| Severity | Means | Example |
+|---|---|---|
+| `blocker` | a person cannot do or read something, or would think that it is broken | the send button is hidden behind the keyboard |
+| `major` | a person would notice, and trust the product less | text columns of two messages do not line up |
+| `minor` | a designer would notice | a gap of 7 px where Anatomy says 8 |
+| `polish` | could be better; nothing is wrong | the empty state could say what the channel is for |
+
+**A blocker or major names an item of ui.md, section 11, and matches that item's own column.** A finding that
+matches no item is minor or polish, however strongly it is felt. The orchestrator lowers one that breaks this
+rule. This is what makes the loop end.
+
+### 8.4 The interaction designer
+
+The instruction, in full:
+
+> You are an interaction designer. You have never seen this app. Use it, through a real browser, as the
+> missions say. Do not read the code. When you are unsure what to do, that is a finding: write what you
+> expected and what you saw. Take a picture of every problem. Text that a person typed must never be
+> lost. Every action must show within 100 ms that it was taken.
+
+| Mission | From | Do |
+|---|---|---|
+| 1 First run, owner | M1 | empty server, setup link, name the workspace, find out how to invite someone, write a first message. Under two minutes, using only what the screen says |
+| 2 First run, invited | M1 | open an invite on a phone, join, understand where you are, answer someone |
+| 3 Keyboard only | M0 | no mouse at all: everything mission 5 does, plus the switcher, every menu and every dialog. Always know where the focus is |
+| 4 Sizes | M0 | drag the width from 320 to 1920 px and back in steps of 40, with text in the message box, a thread open and a dialog open. Nothing is lost, jumps or overlaps; heights of 500 and 1200 px too |
+| 5 A normal morning | M1 | as Mia on the demo: catch up on unread, answer, react, start a thread, write to someone, find an old message, share a photo |
+| 6 Slow network | M1 | 400 ms delay and 50 KB/s (`Network.emulateNetworkConditions`): is it clear what is happening? |
+| 7 Failing network | M1 | go offline while typing; send; have `message.send` answer 500; restart the server. Errors in plain words, no lost text, it recovers by itself |
+| 8 Two people | M1 | two browsers, fast back and forth; one scrolled up; one in a thread |
+| 9 Wrong turns | M0 | Back, reload and Esc at every layer; double clicks; old links; empty forms |
+| 10 Too much | M1 | paste 5 000 characters; 20 lines of code; ten files; a very long name |
+| 11 Agents | M5 | make a token and get the CLI and an MCP client talking, using only what the screen says |
+
+A mission skips the steps whose features are not built yet. The answer uses the same `findings`, each
+with `steps` (how to see it again) and `picture` (a file in `target/review/`), and in place of `verdicts`:
+
+```json
+{ "missions": [ { "mission": 3, "result": "done", "seconds": 140, "stuck": ["could not reach the emoji picker"] } ] }
+```
+
+`result` is `done`, `done with help` (it had to guess or look elsewhere) or `failed`. `failed` needs a
+blocker, `done with help` a major.
+
+### 8.5 The loop
+
+1. **Review.** All designers run at the same time.
+2. **Check the answers.** The orchestrator refuses an answer, and asks again with a new agent, when: a
+   row on the list has no verdict; `seen` is not in that row's `text` in `manifest.json` (spaces and
+   letter case ignored); a finding lacks a field; a `fix` has no finding.
+3. **Merge.** The same problem in several pictures becomes one finding. When two designers disagree on
+   severity, the higher one counts. Findings get ids: `R1-01`, `R1-02`, …
+4. **End?** With no blocker or major left, the gate passes. Go to step 7.
+5. **Fix.** Fixers take blockers and majors, and minors in the files they touch anyway. A problem seen on
+   several screens is fixed in `components/ui/` or the tokens. One commit per finding, with its id. The
+   answer per finding: `{ "id", "result": "fixed" | "disputed", "commit", "note" }`. A disputed finding
+   goes to the owner and counts as open until the owner decides; the fixer does not close it.
+6. **Shoot again.** `just ci`, `just e2e`, `just shots`, then the next round from step 1 with **new
+   agents** and this list: every row with a picture whose `sha256` changed, every row with an open
+   finding, and a quarter of the rest (at least five, those not seen for the longest first). Missions 1
+   and 3 always run again; the others when they had a finding. After a visual designer has given its
+   answer, and only then, it gets the old findings on its rows with the old and new pictures and
+   answers `gone` or `still there` for each.
+7. **Record.** Write the record (8.6). Set the gate: `node scripts/progress.mjs gate M1 design pass`.
+
+At most **three rounds**. If a blocker or major is still open after the third, the gate is `fail`, the
+open findings go to the owner with their pictures, and the milestone is not released until the owner
+decides. Minor and polish findings that remain become one issue in `work/issues/` per milestone.
+
+**Why nobody grades their own work.** Each round has new agents. A designer is not told that there was an
+earlier round, what changed or which rows were picked because of a fix. It reviews blind first and looks
+at old findings after. The orchestrator compares; the fixer never says that something is fixed well.
+
+### 8.6 The record
+
+`work/design-review/<milestone>.md`, committed:
+
+```markdown
+# Design review: M1
+
+Commit 1a2b3c4 · 2026-03-12 · 2 rounds · result: pass
+
+## Screens
+| Screen | Desktop light | Desktop dark | Phone light | Phone dark | Last round | Weakest point |
+|---|---|---|---|---|---|---|
+| conversation/long | pass | pass | pass | pass (R1-01) | 2 | the day line is a little loud |
+
+## Missions
+| Mission | Result | Seconds | Stuck on |
+|---|---|---|---|
+
+## Findings
+| Id | Screen | Size, theme | Severity | What | Result |
+|---|---|---|---|---|---|
+| R1-01 | conversation/long | phone dark | major | reactions touch the next message | fixed in 5d6e7f8, gone in round 2 |
+
+## Open
+Nothing, or one line per finding with the owner's decision.
+```
+
+Every row built so far is in the first table. A row without a verdict means the review is not done.
+
+## 9. Security tests
+
+They make up the milestone's `security` gate, with the `/security-review` of the milestone's changes.
+
+### 9.1 The access matrix
+
+`access.rs` calls every operation as every actor and compares the answer with what the table and one
+line per operation say. That line is `fn rule(id: &str) -> Rule`, a `match` with no catch-all for unknown
+ids: a new operation without a line fails.
+
+Actors: `nobody` (no session), `gone` (a deactivated user's old session), `outsider` (a member who is not in
+the channel), `inside` (in the channel), `author`, `bot` (in the channel), `admin` and `owner` (neither
+in the channel).
+
+| Rule | Operations | Allowed |
+|---|---|---|
+| `Anyone` | `server.info`, `auth.login`, and those with a link or setup token | all; the link's own checks are in 9.5 |
+| `SignedIn` | those with who = `member` in the spine | all but `nobody` and `gone` |
+| `Admin` | those with who = `admin` | `admin`, `owner` |
+| `Person` | `auth.change_password`, `presence.set` | all signed in but `bot`, which gets 403 |
+| `Session` | the seven that contract.md section 4 names, together with their own rule | as that rule, with a session. The same person's token gets 403, "Sign in with a browser to do this." |
+| `InChannel` | send, react, unreact, typing, mark read, notify, update, add member | `inside`, `author`, `bot`. Someone who is not in it gets 403 for a public channel |
+| `CanRead` | show, members, list, file show, join, leave | in a public channel all signed in; in a private one its members only, so not `admin` or `owner` |
+| `AdminWhoCanRead` | `channel.unarchive` | `admin` and `owner`; for a private channel only when they are in it |
+| `Author` | `message.edit` | `author`; others in the channel get 403 |
+| `AuthorOrAdmin`, `CreatorOrAdmin` | delete; archive, remove member | as named. An admin who is not in a private channel gets 404 |
+| `Own` | sessions, tokens, push, `invite.list`, `invite.revoke` | the person whose thing it is; for invites and bots' tokens also `admin` and `owner` |
+
+Refusals are 401 `unauthorized` for `nobody` and `gone`, 403 `forbidden` for too low a role, for someone who is not
+in a public channel and for someone who is not the author, and 404
+`not_found` for a private channel and everything in it. That 404 has the same body as for an id that
+does not exist, so it does not say that the channel exists. After every refusal the database is unchanged.
+
+The same matrix covers the ways around operations: `GET /files/{id}/{name}`, the event stream,
+`client.boot`, `event.list`, `search.messages` and MCP. For each, `outsider` finds no trace of a private
+channel: not its name, its members, its messages, its files or its count. An outgoing webhook never carries an event
+of a private channel or a DM, and stops when its maker is no longer an admin. A push goes only to people the
+message is for.
+
+### 9.2 Text that tries to run
+
+Each string is used as a message, a channel name and topic, a person's name, handle and status, a
+workspace name, a file name, a webhook's `text` and a search. Names that contract.md does not allow must
+be refused; all others must show as typed. In the browser each payload would set `window.pwned`; it must
+stay undefined, no request may leave the server's origin, and there may be no policy report.
+
+```
+<script>window.pwned=1</script>
+<img src=x onerror=window.pwned=1>
+[x](javascript:window.pwned=1)      [x](JaVaScRiPt&colon;window.pwned=1)
+[x](data:text/html,<script>window.pwned=1</script>)      [x](vbscript:x)
+![x](https://attacker.example/x.png)      [x](//attacker.example)
+"><svg onload=window.pwned=1>      ${window.pwned=1}      {{constructor.constructor('window.pwned=1')()}}
+\u202Egnp.exe      \u0000      @everyone</b></div></script>
+```
+
+The CLI prints text from others with control characters shown as escapes (`\u{1b}`), so a message cannot
+drive a terminal.
+
+### 9.3 Uploads
+
+| Try | Must happen |
+|---|---|
+| names `../../x`, `a/b`, `C:\x`, `a\0b`, `a\r\nSet-Cookie: x=1`, 300 characters | stored under the sha256; the download name is cleaned; no extra header |
+| HTML sent as `image/png`; a GIF that is also a script | served with the type found in the bytes or as a download; `nosniff` and the sandboxing policy on every answer |
+| an SVG with a script | downloads, never shown |
+| a picture with `width=100000&height=100000` | both are null; the server reads nothing of the picture but its first bytes |
+| zero bytes; past the limit with a false `Content-Length`; past the limit with chunks | refused; the connection stops at the limit; no file is left in `files/` |
+| the connection drops half way; the disk fills up half way | no file and no row is left |
+| a file id of someone else's upload, or one already attached elsewhere, in `message.send` | refused as `not_found` |
+| the same bytes from two people; one deletes theirs | the other's still downloads |
+
+### 9.4 Requests from other sites
+
+`e2e/crosssite.spec.ts` signs Ben in, then opens an attacker's page on another port of the same host
+(the browser sends the cookie there) and one on `localhost` (another site). Each tries a form post, a
+`fetch` with `text/plain` and one with JSON, both with credentials, a WebSocket to `/api/v1/events`, an
+`<img>` of a private file, and moot in an `<iframe>`. Nothing is changed or read, the socket is refused,
+and the frame stays empty. Rust tests repeat it with headers: cookie and no `Origin`, a wrong `Origin`,
+`Origin: null`, `Sec-Fetch-Site: same-site`. The right `Origin` with no `Sec-Fetch-Site` is accepted:
+browsers leave that header out on plain HTTP away from localhost. A bearer token needs neither. For the same reason, a
+test on `server.lanUrl` shows that the pictures in a message load there, and that a file's address opened directly works.
+
+### 9.5 Links and tokens
+
+| Try | Must happen |
+|---|---|
+| the setup token after setup; a wrong one | refused |
+| an invite that is expired, revoked or used up; two people using the last use at the same moment | refused; one of the two gets in |
+| a reset link used twice; one made before a newer one | refused |
+| a cookie after sign out, after a password change elsewhere, after a reset, after deactivation | 401; its open event stream closes |
+| a token after revoking it; a deactivated person's or bot's token; a bot's token whose maker is deactivated or no longer an admin | 401; its open event stream closes; the next MCP call gets 401 |
+| a sign-in that is checking the password while the person is deactivated or the password changes | 401, no session is written |
+| a cookie value as a bearer token, and the other way round | 401 |
+| a hundred wrong passwords | the limit of contract.md answers 429; the right person can still get in after it |
+| the same from a private address without `MOOT_URL`, with a new `X-Forwarded-For` on each try | it does not help: the 11th wrong password is a 429 |
+| an unknown handle against a wrong password | same answer, and argon2id runs in both |
+| read the bytes of `moot.db`, `moot.db-wal` and the server's log after all this | no password, token, cookie or link in clear text, apart from the setup link in the log and the signing key of an outgoing webhook |
+
+## 10. Speed
+
+`just speed` builds a release binary and prints a table: what, measured, budget. It measures what is built so far and exits
+1 past a budget. It runs before each release, on the owner's Mac, and not in CI: shared runners are too uneven.
+Two data sets: the demo, and "large", filled through the store in a few seconds: 30 people, 60 channels,
+200 000 messages, 5 000 files (rows only).
+
+| Measured | On | Budget |
+|---|---|---|
+| start to `GET /healthz` answering | demo, large | 300 ms, 500 ms |
+| `client.boot`, 95th percentile | demo, large | 20 ms, 50 ms |
+| `message.send`, 95th percentile | large | 10 ms |
+| `message.list` of 50, newest and in the middle | large | 10 ms |
+| `search.messages`, a common and a rare word | large | 50 ms |
+| 50 streams open, 20 messages a second for 30 s from all 30 people: from send to the last stream, 95th percentile | large | 200 ms, none lost |
+| the server's memory at the end of that | large | 150 MB |
+| Enter in one browser to shown in another, 95th percentile of 20 | demo | 150 ms |
+| my own message shown after Enter | demo | 50 ms |
+| signed in, open the address to messages readable | demo, processor slowed 4× | 1.5 s |
+| switch to a channel: seen before, not seen before | demo | 100 ms, 200 ms |
+| the longest task while typing 100 characters, and while scrolling `general` to its first message | demo, processor slowed 4× | 50 ms, 100 ms |
+| JavaScript and CSS for the first screen, as sent (gzip) | the build | 340 KB, 20 KB |
+| the release binary | the build | 20 MB |
+
+Settings, search, the emoji set, the image viewer and `/kit` are not in the first screen: they load when first opened.
+Times are for an Apple silicon laptop. A budget changes only with a line in the commit that says why.
+
+## 11. CI
+
+The jobs are in [release.md, section 4](release.md#4-ci). They need no secrets, so they run for forks too. How long a
+pull request waits is measured at the end of M1 and then written here as the goal. That the milestone's gates (`ci`,
+`e2e`, `design`, `security`) are `pass` in `work/progress.json` is checked by `scripts/release.sh`, before the tag.
+
+**Flaky tests.** A test that fails once without a change in the code is a bug, in the product or in the test.
+
+- No retries, no longer time limit, no `#[ignore]` (except in `speed.rs`), no `test.skip` or `test.fixme`.
+- Find the cause with the trace, on the same day. If the cause is not found, delete the test and write an
+  issue in `work/issues/` that says what is no longer covered.
+- Running a red job again without a fix is not an answer.
+
+## Not in v1
+
+- Pixel baselines (vision.md: the designer review instead).
+- Component tests, markup snapshots, a mutation tester, a coverage target.
+- Firefox: moot uses nothing that it lacks. Add it when a bug shows up there.
+- Real phones and a real push service: the owner tries both by hand before M4 is released.
+- Load beyond 50 open connections: moot is for small teams.
