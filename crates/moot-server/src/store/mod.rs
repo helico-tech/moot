@@ -236,6 +236,19 @@ mod tests {
         }
     }
 
+    /// Else a write that reads first does not wait for a write of another process, but fails at once with "busy".
+    #[tokio::test]
+    async fn a_write_has_the_database_from_its_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("moot.db");
+        let store = Store::open(&path, Clock::default()).unwrap();
+        let other = Connection::open(&path).unwrap();
+        other.busy_timeout(Duration::ZERO).unwrap();
+        let begin =
+            store.write(move |_, _| Ok(other.execute_batch("BEGIN IMMEDIATE").map_err(|e| e.sqlite_error_code())));
+        assert_eq!(begin.await.unwrap(), Err(Some(rusqlite::ErrorCode::DatabaseBusy)));
+    }
+
     #[test]
     fn a_broken_migration_leaves_nothing_of_any_new_one() {
         let dir = tempfile::tempdir().unwrap();

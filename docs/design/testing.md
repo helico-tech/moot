@@ -160,7 +160,7 @@ event, which shows that no lock or writer died.
 | `boot_then_stream_misses_nothing` | 200 messages are sent while 20 clients boot and connect; each ends with all 200, once each |
 | `reset` | send 3 messages, move the clock 31 days, restart; `since=1` gets one frame of type `reset`, then a close with 1000 |
 | `ends_with_its_session` | a session or token that ends closes its stream with 4401, once for each operation in contract.md, section 5; the person's other streams stay |
-| `silent_client` | a client that answers no ping is dropped, one that only answers pings stays (ping, silence and write at 50, 500 and 100 ms: a busy machine can stop a test for 150 ms, and then the client cannot have answered) |
+| `silent_client` | a client that answers no ping is dropped, one that only answers pings stays (ping, silence and write at 50 ms, 1 s and 100 ms: a very busy machine can stop a test for half a second, and then the client cannot have answered) |
 | `sigterm` (in `crates/moot`, M0) | with a stream open: the client gets 1001, the process ends with exit 0 within 10 s |
 | `a_failed_operation_writes_nothing` | an error after the first write rolls back both data and events |
 | `slow_reader` | a client that stops reading is cut off; the others are not delayed; it can resume |

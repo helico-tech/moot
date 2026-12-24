@@ -301,6 +301,11 @@ impl Events {
         self.socket.send(Message::Text(text.into())).await.unwrap();
     }
 
+    /// Closes the stream from this side. The answer is still to be read.
+    pub async fn leave(&mut self) {
+        self.socket.close(None).await.unwrap();
+    }
+
     /// Whether the connection ended without a word.
     pub async fn broke(&mut self) -> bool {
         timeout(SOON, async {

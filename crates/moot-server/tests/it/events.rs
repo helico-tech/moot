@@ -1,7 +1,7 @@
 //! The event stream. No operation writes yet, so these tests put their events in through the store.
 
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::http::Method;
 use futures_util::future::join_all;
@@ -270,14 +270,25 @@ async fn closes_with_1001_when_the_server_stops() {
     assert_eq!((one, two), (close(1001, "restarting"), close(1001, "restarting")));
 }
 
+/// Else the process ends before all of many clients have their close, and the rest see a broken connection.
+#[tokio::test]
+async fn a_stop_waits_for_the_answer_to_a_close() {
+    let stop = Duration::from_millis(300);
+    let s = TestServer::with(Options { times: Times { stop, ..Default::default() }, ..Default::default() }).await;
+    let ada = s.member("ada").await.with_token().await;
+    let _stream = mute(&s, &ada).await;
+    let start = Instant::now();
+    s.stop().await;
+    assert!(start.elapsed() >= stop, "it stopped after {:?}", start.elapsed());
+}
+
 #[tokio::test]
 async fn a_stop_does_not_wait_for_ever() {
     let times = Times { stop: Duration::from_millis(200), ..Default::default() };
     let s = TestServer::with(Options { times, ..Default::default() }).await;
     let ada = s.member("ada").await.with_token().await;
     // One never answers the close of its stream, the other never ends its request.
-    let mut stream = mute(&s, &ada).await;
-    stream.read_exact(&mut [0; 200]).await.unwrap();
+    let _stream = mute(&s, &ada).await;
     let mut half = TcpStream::connect(s.addr).await.unwrap();
     half.write_all(b"POST /api/v1/x HTTP/1.1\r\nhost: x\r\n").await.unwrap();
     timeout(Duration::from_secs(2), s.stop()).await.expect("the server still runs");
@@ -424,7 +435,10 @@ async fn closes_with_4401_at_the_next_ping_when_nobody_said_so() {
 #[tokio::test]
 async fn slow_reader() {
     const EVENTS: i64 = 3000;
-    let s = TestServer::start().await;
+    // Only the events it is behind may cut it off. On a busy machine this test takes longer than the 10 s for one write.
+    let minute = Duration::from_secs(60);
+    let times = Times { ping: minute, write: minute, ..Default::default() };
+    let s = TestServer::with(Options { times, ..Default::default() }).await;
     let (ada, ben) = (s.member("ada").await, s.member("ben").await);
     let (mut slow, mut quick) = (ada.events().await, ben.events().await);
 
@@ -462,7 +476,15 @@ async fn closes_with_4429_past_20_streams_of_one_user() {
     timeout(Duration::from_secs(2), again).await.expect("the place was not given back");
 }
 
-/// Opens a stream by hand, for a client that never answers.
+#[tokio::test]
+async fn the_close_of_a_client_is_answered() {
+    let s = TestServer::start().await;
+    let mut events = s.member("ada").await.events().await;
+    events.leave().await;
+    assert!(!events.broke().await, "it sees a broken connection");
+}
+
+/// Opens a stream by hand, for a client that never answers, and reads until it is up to date.
 async fn mute(s: &TestServer, client: &Client) -> TcpStream {
     let mut tcp = TcpStream::connect(s.addr).await.unwrap();
     let request = format!(
@@ -472,33 +494,35 @@ async fn mute(s: &TestServer, client: &Client) -> TcpStream {
         client.header("authorization")
     );
     tcp.write_all(request.as_bytes()).await.unwrap();
-    tcp
-}
-
-/// All that comes until the server ends the connection.
-async fn rest(mut tcp: TcpStream) -> String {
     let mut got = Vec::new();
-    let _ = timeout(Duration::from_secs(2), tcp.read_to_end(&mut got)).await.expect("still open after 2 s");
-    String::from_utf8_lossy(&got).into_owned()
+    let ping = async {
+        while !String::from_utf8_lossy(&got).contains(r#""type":"ping""#) {
+            assert_ne!(tcp.read_buf(&mut got).await.unwrap(), 0, "{}", String::from_utf8_lossy(&got));
+        }
+    };
+    timeout(Duration::from_secs(2), ping).await.expect("no ping for 2 s");
+    assert!(got.starts_with(b"HTTP/1.1 101"), "{}", String::from_utf8_lossy(&got));
+    tcp
 }
 
 #[tokio::test]
 async fn silent_client() {
-    let (silence, write) = (Duration::from_millis(500), Duration::from_millis(100));
+    let (silence, write) = (Duration::from_secs(1), Duration::from_millis(100));
     let times = Times { ping: PING, silence, write, ..Default::default() };
     let s = TestServer::with(Options { times, ..Default::default() }).await;
     let ada = s.member("ada").await.with_token().await;
+    let mut silent = mute(&s, &ada).await;
     let mut answers = ada.events().await;
 
-    // The second one says nothing either, but its library answers the server's pings: 800 ms of them.
+    // The second one says nothing either, but its library answers the server's pings: 1.5 s of them.
     let pings = async {
-        for _ in 0..16 {
+        for _ in 0..30 {
             answers.next("ping").await;
         }
     };
-    let (got, ()) = tokio::join!(rest(mute(&s, &ada).await), pings);
-    assert!(got.starts_with("HTTP/1.1 101"), "{got}");
-    assert!(got.contains(r#""type":"ping""#), "{got}");
+    let mut rest = Vec::new();
+    let (dropped, ()) = tokio::join!(timeout(Duration::from_secs(5), silent.read_to_end(&mut rest)), pings);
+    assert!(dropped.is_ok(), "still open after 5 s");
     tell(&s, "still here").await;
     answers.next("workspace.updated").await;
 }
