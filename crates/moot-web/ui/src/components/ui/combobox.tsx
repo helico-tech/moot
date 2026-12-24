@@ -108,14 +108,14 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
               <Base.Chip
                 key={choice.id}
                 aria-label={choice.name}
-                className="relative flex h-6 max-w-full min-w-0 items-center gap-1 rounded-sm bg-accent pl-1 focus-visible:outline-offset-0 forced-colors:border max-sm:h-8"
+                className="relative flex h-6 max-w-full min-w-0 items-center gap-1 rounded-sm border border-input bg-accent pl-[3px] focus-visible:outline-offset-0 max-sm:h-8"
               >
                 <Start {...choice} />
                 <span title={choice.name} className="truncate">{choice.name}</span>
                 {/* On a phone all of the chip is the button, 44 px high: the ✕ alone would be too small. */}
                 <Base.ChipRemove
                   aria-label={`Remove ${choice.name}`}
-                  className="grid size-6 shrink-0 place-items-center rounded-sm text-muted-foreground hover:bg-pressed hover:text-foreground focus-visible:outline-offset-0 max-sm:absolute max-sm:inset-x-0 max-sm:-inset-y-1.5 max-sm:size-auto max-sm:justify-items-end max-sm:pr-1.5 max-sm:hover:bg-transparent"
+                  className="-mr-px grid size-6 shrink-0 place-items-center rounded-sm text-muted-foreground hover:bg-pressed hover:text-foreground focus-visible:outline-offset-0 max-sm:absolute max-sm:-inset-x-px max-sm:-inset-y-[7px] max-sm:mr-0 max-sm:size-auto max-sm:justify-items-end max-sm:pr-1.5 max-sm:hover:bg-transparent"
                 >
                   <Icon name="close" />
                 </Base.ChipRemove>
