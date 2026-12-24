@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-24T17:52:29.716Z",
+  "updated": "2026-12-24T17:54:44.242Z",
   "phase": "build",
-  "now": "M0-06: all pictures, the end-to-end tests and just ci",
+  "now": "M0-06: ready for review",
   "milestones": [
     {
       "id": "M0",
@@ -55,7 +55,7 @@
         {
           "id": "M0-06",
           "title": "Controls",
-          "status": "doing",
+          "status": "review",
           "note": "",
           "ui": true
         },
@@ -503,6 +503,10 @@
     }
   ],
   "log": [
+    {
+      "at": "2026-12-24T17:54:44.217Z",
+      "text": "M0-06 review"
+    },
     {
       "at": "2026-12-24T17:32:10.681Z",
       "text": "M0-06 doing"
