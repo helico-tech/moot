@@ -54,8 +54,12 @@ const SAMPLES: Record<Exclude<Check, "console">, Sample> = {
       button("Send", "position:fixed;left:40px;bottom:-9px"),
       `<h2 style="position:fixed;left:-300px;top:80px">Threads</h2>`,
       `${STILL}<div style="height:1200px"></div>${button("Send")}`,
+      `<div style="height:1200px"></div>${button("Send", "position:fixed;left:40px;bottom:-9px")}`,
     ],
-    good: [`<p>Rows</p><div tabindex="0" style="height:60px;width:300px;padding:8px;overflow:auto"><div style="height:2000px"></div>${button("Send")}</div>`],
+    good: [
+      `<div style="height:1200px"></div>${button("Send")}`,
+      `<p>Rows</p><div tabindex="0" style="height:60px;width:300px;padding:8px;overflow:auto"><div style="height:2000px"></div>${button("Send")}</div>`,
+    ],
   },
   sideways: {
     bad: [`<p style="width:2000px">A wide line</p>`],

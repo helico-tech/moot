@@ -341,10 +341,10 @@ function look({ part, inter, unsure, TOKENS, TYPE, CODE, AVATARS, MARK, RADII, S
 
     // ---- offscreen, sideways
     for (const el of [...controls, ...all(`h1, h2, h3, h4, h5, h6, [role=heading], ${POPUP}`)]) {
-      const b = box(el), parents = [...around(el)];
+      const b = box(el), parents = [...around(el)], { top, bottom } = view(el);
       const past = [
         !parents.some((p) => scrolls(p.x)) && Math.max(-b.left, b.right - screen.right),
-        !parents.some((p) => scrolls(p.y)) && !scrollsPage.y && Math.max(-b.top, b.bottom - screen.bottom),
+        !parents.some((p) => scrolls(p.y)) && Math.max(top - b.top, b.bottom - bottom),
       ].map(Number);
       const worst = Math.max(...past);
       if (worst > 1) found("offscreen", el, `${Math.round(worst)} px past the edge of the window`);
