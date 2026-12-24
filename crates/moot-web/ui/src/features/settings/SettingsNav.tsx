@@ -1,11 +1,9 @@
+import { HOME } from "@/app/Page";
 import { NavItem } from "@/components/ui/nav-item";
 
-/** The way out of settings: in the sidebar, and on a phone in the header. */
-export const BACK = { label: "Back to chat", to: "/" };
-
-/** What the sidebar is in settings. */
+/** What the sidebar is in settings. On a phone the arrow in the header of the page is the way out. */
 export const SettingsNav = () => (
   <nav aria-label="Settings" className="px-2 py-3">
-    <NavItem icon="chevron-left" name={BACK.label} to={BACK.to} />
+    <NavItem icon="chevron-left" name={HOME.label} to={HOME.to} />
   </nav>
 );

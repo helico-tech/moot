@@ -2,19 +2,25 @@ import { type ReactNode, useEffect } from "react";
 import { useNavigate } from "react-router";
 import { IconButton } from "@/components/ui/icon-button";
 import { cn } from "@/lib/utils";
+import { Pane } from "./Pane";
 import { useServer } from "./server";
+
+/** The way to the messages, from a page that has none. */
+export const HOME = { label: "Back to chat", to: "/" };
 
 type Props = {
   /** What it shows, for the browser's tab and for screen readers. Without one: the workspace's name. */
   title?: string;
   /** A header with the title, and on a phone the way back to `to`. */
   back?: { label: string; to: string };
+  /** What stands there until the rest of it has loaded. */
+  loading?: ReactNode;
   className?: string;
   children: ReactNode;
 };
 
 /** The main area. What is in it scrolls, and its header stays. */
-export function Page({ title, back, className, children }: Props) {
+export function Page({ title, back, loading, className, children }: Props) {
   const navigate = useNavigate();
   const { name } = useServer();
   useEffect(() => { document.title = title ? `${title} · ${name}` : name; }, [title, name]);
@@ -27,7 +33,7 @@ export function Page({ title, back, className, children }: Props) {
           <h1 className="truncate text-title">{title}</h1>
         </header>
       )}
-      <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+      <div className="min-h-0 flex-1 overflow-y-auto"><Pane as={back ? "h2" : "h1"} loading={loading}>{children}</Pane></div>
     </main>
   );
 }

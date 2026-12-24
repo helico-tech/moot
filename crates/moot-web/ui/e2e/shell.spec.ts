@@ -7,6 +7,7 @@ const LIGHT = "rgb(255, 255, 255)", DARK = "rgb(25, 26, 30)"; // --bg
 const PHONE = { width: 390, height: 844 };
 const ground = (page: Page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
 const barColours = (page: Page) => page.locator("meta[name=theme-color]").evaluateAll((metas) => metas.map((meta) => meta.getAttribute("content")));
+const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const home = (page: Page) => page.getByRole("heading", { name: "moot is running", level: 1 });
 
 test("E0-08 the theme follows the system, or the choice", async ({ page }) => {
@@ -71,6 +72,68 @@ test("the sidebar has the name of the workspace, or moot's own", async ({ page }
   await expect(page).toHaveTitle("moot");
 });
 
+test("a part of the app that does not load says so in its pane, and the rest works on @webkit", async ({ page, expectErrors }) => {
+  expectErrors(/502/, /import|module script/i);
+  const part = "**/assets/Settings*", main = page.getByRole("main"), broken = main.getByRole("heading", { name: "Something broke here", level: 2 });
+  let opened = 0;
+  page.on("domcontentloaded", () => { opened++; });
+  await page.route(part, (route) => route.fulfill({ status: 502 }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "moot", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Settings" }).click();
+  await expect(broken).toBeVisible();
+  await expect(main.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
+  expect(opened, "one reload, in case the server has a newer app").toBe(2);
+  await button(page, "Try again").click();
+  await expect(main).toBeFocused();
+  await expect(broken).toBeVisible();
+  await page.getByRole("link", { name: "Back to chat" }).click();
+  await expect(home(page)).toBeVisible();
+
+  await page.goto("/settings");
+  await expect(broken).toBeVisible();
+  await page.unroute(part);
+  await button(page, "Try again").click();
+  await expect(page.getByRole("radio", { name: "System" })).toBeVisible();
+  await expect(broken).toHaveCount(0);
+  expect(opened, "and no other").toBe(3);
+});
+
+test("a part of the app that is gone after an upgrade brings the new app", async ({ page, expectErrors }) => {
+  expectErrors(/404/, /import/);
+  let opened = 0;
+  page.on("domcontentloaded", () => { opened++; });
+  await page.route("**/assets/Settings*", (route) => route.fulfill({ status: 404 }), { times: 1 });
+  await page.goto("/settings");
+  await expect(page.getByRole("radio", { name: "System" })).toBeVisible();
+  expect(opened).toBe(2);
+});
+
+test("with the network gone the app stays, and goes on when it is back @webkit", async ({ page, context, server, expectErrors }) => {
+  expectErrors(/internet|connection|network|import|module script|could not connect|WebKit encountered an internal error/i);
+  const broken = page.getByRole("heading", { name: "Something broke here" }), system = page.getByRole("radio", { name: "System" });
+  let opened = 0;
+  page.on("domcontentloaded", () => { opened++; });
+  const settings = async () => {
+    await page.getByRole("button", { name: "moot", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Settings" }).click();
+  };
+  await page.goto("/");
+  await expect(home(page)).toBeVisible();
+  await context.setOffline(true);
+  await settings();
+  await expect(broken).toBeVisible();
+  await context.setOffline(false);
+  await page.getByRole("link", { name: "Back to chat" }).click();
+  await server.stop(); // the same when only the server is gone
+  await settings();
+  await expect(broken).toBeVisible();
+  await server.start();
+  await button(page, "Try again").click();
+  await expect(system).toBeVisible();
+  expect(opened).toBe(1);
+});
+
 test.describe("with the demo team", () => {
   test.use({ serve: { kind: "team" } });
 
@@ -97,8 +160,10 @@ test.describe("with the demo team", () => {
     await expect(page).toHaveTitle("Settings · Harbour Bikes");
     await expect(menu).toHaveCount(0);
     await expect(main).toBeFocused(); // what was pressed is gone
+    const system = page.getByRole("radio", { name: "System" });
+    await expect(system).toBeVisible(); // it loads after the frame of the page
     await page.keyboard.press(tab);
-    await expect(page.getByRole("radio", { name: "System" })).toBeFocused();
+    await expect(system).toBeFocused();
     await page.keyboard.press(`Shift+${tab}`);
     await expect(page.getByRole("link", { name: "Back to chat" })).toBeFocused();
     await page.keyboard.press("Enter");

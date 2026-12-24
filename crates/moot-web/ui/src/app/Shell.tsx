@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { Outlet, useLocation, useMatch } from "react-router";
 import { Toasts } from "@/components/ui/toast";
 import { SettingsNav } from "@/features/settings/SettingsNav";
@@ -24,7 +24,7 @@ export function Shell() {
     <div className="flex h-dvh overflow-hidden bg-sidebar pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] max-sm:flex-col">
       <div className={cn("shrink-0 sm:w-64 sm:border-r", pathname !== "/" && "max-sm:hidden")}>{inSettings ? <SettingsNav /> : <Sidebar />}</div>
       <div ref={area} className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-        <Suspense><Outlet /></Suspense>
+        <Outlet />
         <Toasts className="absolute inset-x-0 top-15" />
       </div>
     </div>

@@ -158,8 +158,10 @@ for (const file of readdirSync("dist", { recursive: true })) {
 ```
 
 React Router 8: everything comes from the package `react-router`. A page made with
-`lazy(() => import("./SomePage"))` gets its own file in the build. After an upgrade that file is gone. So, once, in `main.tsx`
-(not run): `window.addEventListener("vite:preloadError", () => location.reload())`.
+`lazy(() => import("./SomePage"))` gets its own file in the build. After an upgrade that file is gone. Reloading on
+`vite:preloadError` is not enough: a file that never comes reloads the page without end, and with the network gone the browser's
+error page takes the place of the app. Use `late` from `app/Pane.tsx`. `lazy` keeps a failure for good, so each new try needs
+a new one; Chromium and WebKit then ask the server again (run).
 
 The contract's CSP lets the page and a dialog work in Chromium and WebKit, with no inline script or style from us:
 
