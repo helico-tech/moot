@@ -25,7 +25,7 @@ const NOTIFY = [
 ];
 const SORTS = [{ value: "new", label: "Newest" }, { value: "name", label: "Name" }];
 const THEMES = [
-  { value: "system", label: "System", icon: "device" },
+  { value: "system", label: "System", icon: "screen" },
   { value: "light", label: "Light", icon: "sun" },
   { value: "dark", label: "Dark", icon: "moon" },
 ] as const;

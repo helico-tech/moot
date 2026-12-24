@@ -3,7 +3,7 @@ import { getTheme, setTheme } from "@/app/theme";
 import { Field } from "@/components/ui/field";
 import { Segmented } from "@/components/ui/segmented";
 
-const THEMES = [{ value: "system", label: "System", icon: "device" }, { value: "light", label: "Light", icon: "sun" }, { value: "dark", label: "Dark", icon: "moon" }] as const;
+const THEMES = [{ value: "system", label: "System", icon: "screen" }, { value: "light", label: "Light", icon: "sun" }, { value: "dark", label: "Dark", icon: "moon" }] as const;
 
 /** What `/settings` shows: what holds for this browser alone. */
 export default function Settings() {
