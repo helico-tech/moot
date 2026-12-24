@@ -41,6 +41,7 @@
   :focus-visible { @apply focus-ring; }
   html { @apply font-sans; }
   body { @apply bg-background text-foreground text-sm antialiased; }
+  ::selection { background-color: var(--selected); color: var(--text); } /* or each system brings a blue of its own */
 }
 
 /* A skeleton: nothing for 150 ms, because what is quick needs none, and then a slow fade. */

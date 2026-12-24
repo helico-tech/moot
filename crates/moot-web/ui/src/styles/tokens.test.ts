@@ -133,6 +133,10 @@ describe("contrast", () => {
     }
   });
 
+  test.each(["--bg", "--surface", "--code", "--accent-soft", "--hover", "--mark"])("text that is selected on %s is 4.5:1 or more", (ground) => {
+    for (const side of SIDES) expect(contrast(token("--text", side), over(token("--selected", side), token(ground, side))), side).toBeGreaterThanOrEqual(4.5);
+  });
+
   test.each(["--accent", "--control", "--ok"])("%s is 3:1 or more on the page and the sidebar", (name) => {
     for (const side of SIDES) for (const ground of ["--bg", "--sidebar"]) {
       expect(contrast(token(name, side), token(ground, side)), `${ground}, ${side}`).toBeGreaterThanOrEqual(3);

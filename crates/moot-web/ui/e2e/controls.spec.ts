@@ -29,10 +29,15 @@ test("a copy field copies, and says so for two seconds", async ({ page, server }
 test("a copy field that may not copy selects the text and says which keys to press", async ({ page, server }) => {
   await page.goto(`${server.lanUrl}/kit/controls`);
   await page.evaluate(() => { document.execCommand = () => false; });
-  const button = sample(page, "Copy field", "At rest").getByRole("button");
+  const field = sample(page, "Copy field", "At rest"), button = field.getByRole("button");
   await button.click();
   await expect(button).toHaveText(/^Press (⌘C|Ctrl C)$/);
   expect(await selected(page)).toMatch(LINK);
+  for (const [colorScheme, text, tint] of [["light", "rgb(30, 31, 36)", "0.12"], ["dark", "rgb(232, 233, 237)", "0.22"]] as const) { // --text on --selected
+    await page.emulateMedia({ colorScheme });
+    const look = await field.locator("code").evaluate((el) => { const { color, backgroundColor } = getComputedStyle(el, "::selection"); return [color, backgroundColor]; });
+    expect(look, colorScheme).toEqual([text, expect.stringContaining(`/ ${tint})`)]);
+  }
   await page.keyboard.press("ControlOrMeta+c");
   await expect(button).toHaveText("Copied");
 });

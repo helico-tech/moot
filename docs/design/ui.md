@@ -85,7 +85,7 @@ class ([testing](testing.md#3-web-unit-tests)).
 | `--accent-fill-hover` | #2860CC | #3265CE | its hover; active is the same colour |
 | `--accent-text` | #FFFFFF | #FFFFFF | text on `--accent-fill`, `--danger-fill` and avatars |
 | `--link` | #2A62D0 | #7BA4F5 | links, `@handle`, "4 replies" |
-| `--selected` | accent 12% over what is behind | accent 22% | selected row, and the highlighted row of a `command-list` or a `combobox`; never behind `--link` |
+| `--selected` | accent 12% over what is behind | accent 22% | selected row, the highlighted row of a `command-list` or a `combobox`, and text that is selected, which is then in `--text`, a link too; never behind `--link` |
 | `--accent-soft` | accent 10% mixed into `--bg` | accent 16% | a message that mentions you, `@handle`, own reaction, notices |
 | `--danger` | #C23030 | #F58585 | error text, delete |
 | `--danger-fill` | #C93636 | #C93636 | the delete button in a confirmation |
