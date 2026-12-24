@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-24T13:34:53.349Z",
+  "updated": "2026-12-24T13:36:38.649Z",
   "phase": "build",
-  "now": "Repository is public. Checking the first story, then the server.",
+  "now": "Checking M0-01 line by line: workspace, CI, design pages",
   "milestones": [
     {
       "id": "M0",
@@ -503,6 +503,10 @@
     }
   ],
   "log": [
+    {
+      "at": "2026-12-24T13:36:38.644Z",
+      "text": "CI made smaller: Linux only, one push per story"
+    },
     {
       "at": "2026-12-24T13:34:53.348Z",
       "text": "github.com/helico-tech/moot is public"

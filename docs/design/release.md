@@ -224,8 +224,9 @@ Vite proxies `/api` (with `ws: true`), `/files/`, `/hooks/`, `/mcp` and `/health
 | `release.yml` | a tag `v*` | the image and the GitHub release |
 
 A tag does not repeat the tests. `release.yml` refuses a commit whose `ci` run on `main` did not pass.
-The browser and web tests run on Linux. The Rust tests also run on macOS after a merge. The speed budgets are not
-measured on shared machines: `just speed` runs in the release script, on the owner's Mac.
+Everything runs on Linux. The release script runs `just ci` and the browser tests on the owner's Mac, and there also
+`just speed`: the speed budgets are not measured on shared machines. Only a job that fails uploads its pictures and
+traces, for three days, because the free storage for them is small. The builder pushes once per story, not per commit.
 
 `.github/workflows/ci.yml`:
 
@@ -252,11 +253,7 @@ env:
 
 jobs:
   rust:
-    name: rust (${{ matrix.os }})
-    strategy:
-      matrix:
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install   # the one in rust-toolchain.toml
@@ -294,11 +291,11 @@ jobs:
         working-directory: crates/moot-web/ui
       - run: just e2e
       - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
+        if: failure()
         with:
           name: traces
           path: crates/moot-web/ui/test-results
-          retention-days: 14
+          retention-days: 3
           if-no-files-found: ignore
 
   shots:
@@ -324,13 +321,13 @@ jobs:
         working-directory: crates/moot-web/ui
       - run: just shots "" --shard=${{ matrix.part }}/4
       - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
+        if: failure()
         with:
           name: shots-${{ matrix.part }}
           path: |
             target/shots
             crates/moot-web/ui/test-results
-          retention-days: 14
+          retention-days: 3
           if-no-files-found: ignore
 
   docker:

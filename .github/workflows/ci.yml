@@ -20,11 +20,7 @@ env:
 
 jobs:
   rust:
-    name: rust (${{ matrix.os }})
-    strategy:
-      matrix:
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install   # the one in rust-toolchain.toml
