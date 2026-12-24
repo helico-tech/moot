@@ -34,4 +34,5 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | With | Issue |
 |---|---|
 | M1-01 | [Move `last_used_at`, and send the cookie again](issues/last-used-at.md) |
+| M1-01 | [What the design review of M0 left: minor and polish](issues/M0-design-polish.md). Its security part is due before 0.2.0, the rest goes with the story that touches the file |
 | M5-04 | [Let Cargo warn about unused libraries again](issues/unused-dependencies.md) |

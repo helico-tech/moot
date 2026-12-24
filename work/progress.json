@@ -1,20 +1,20 @@
 {
   "project": "moot",
-  "updated": "2026-12-24T19:40:04.755Z",
+  "updated": "2026-12-24T21:28:48.463Z",
   "phase": "build",
-  "now": "M0-09: waiting for review",
+  "now": "M0 review: design gate fail, two findings wait for the owner",
   "milestones": [
     {
       "id": "M0",
       "title": "Skeleton",
       "version": "0.1.0",
-      "status": "doing",
+      "status": "review",
       "release": null,
       "gates": {
-        "ci": "pending",
-        "e2e": "pending",
-        "design": "pending",
-        "security": "pending"
+        "ci": "pass",
+        "e2e": "pass",
+        "design": "fail",
+        "security": "pass"
       },
       "stories": [
         {
@@ -504,6 +504,42 @@
   ],
   "log": [
     {
+      "at": "2026-12-24T21:28:48.435Z",
+      "text": "M0 security pass"
+    },
+    {
+      "at": "2026-12-24T21:28:48.409Z",
+      "text": "M0 design fail"
+    },
+    {
+      "at": "2026-12-24T21:06:16.583Z",
+      "text": "M0 e2e pass"
+    },
+    {
+      "at": "2026-12-24T21:05:42.527Z",
+      "text": "M0 ci pass"
+    },
+    {
+      "at": "2026-12-24T20:29:40.038Z",
+      "text": "M0 e2e pass"
+    },
+    {
+      "at": "2026-12-24T20:29:09.527Z",
+      "text": "M0 ci pass"
+    },
+    {
+      "at": "2026-12-24T19:40:58.630Z",
+      "text": "M0 e2e pass"
+    },
+    {
+      "at": "2026-12-24T19:40:26.379Z",
+      "text": "M0 ci pass"
+    },
+    {
+      "at": "2026-12-24T19:40:09.161Z",
+      "text": "M0 review"
+    },
+    {
       "at": "2026-12-24T19:40:04.754Z",
       "text": "M0-09 done"
     },
@@ -586,42 +622,6 @@
     {
       "at": "2026-12-24T16:18:06.560Z",
       "text": "M0-03 review"
-    },
-    {
-      "at": "2026-12-24T16:05:55.387Z",
-      "text": "M0-03 doing"
-    },
-    {
-      "at": "2026-12-24T16:05:01.304Z",
-      "text": "M0-02 done"
-    },
-    {
-      "at": "2026-12-24T14:35:47.725Z",
-      "text": "M0-02 review"
-    },
-    {
-      "at": "2026-12-24T13:43:22.657Z",
-      "text": "M0-02 doing"
-    },
-    {
-      "at": "2026-12-24T13:43:05.023Z",
-      "text": "M0-01 done"
-    },
-    {
-      "at": "2026-12-24T13:39:51.555Z",
-      "text": "M0-01 review"
-    },
-    {
-      "at": "2026-12-24T13:38:22.502Z",
-      "text": "M0-01 doing"
-    },
-    {
-      "at": "2026-12-24T13:36:38.644Z",
-      "text": "CI made smaller: Linux only, one push per story"
-    },
-    {
-      "at": "2026-12-24T13:34:53.348Z",
-      "text": "github.com/helico-tech/moot is public"
     }
   ]
 }
