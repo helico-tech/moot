@@ -229,7 +229,7 @@ beside it, with a back arrow in place of the ✕.
 
 ### Phone, below 700 px
 
-One pane at a time. Each pane is a route, so the browser's back works. Opening slides in from the right, back slides out.
+One pane at a time. Each pane is a route, so the browser's back works. The arrow in a header goes back in the browser's history when the page was opened from the one it leads to, and otherwise takes its place: a person never goes round in a circle. Opening slides in from the right, back slides out.
 
 ```
  /                         /c/7                      /c/7/t/42

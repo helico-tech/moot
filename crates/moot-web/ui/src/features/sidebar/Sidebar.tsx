@@ -1,4 +1,4 @@
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { useServer } from "@/app/server";
 import { Button, type ButtonProps } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
@@ -24,12 +24,13 @@ function Workspace(props: ButtonProps) {
 /** The left column; on a phone the home page. */
 export function Sidebar() {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const { version } = useServer();
   return (
     <nav aria-label="Channels and direct messages" className="px-2">
       <div className="flex h-13 items-center">
         <Menu trigger={<Workspace />}>
-          <MenuItem icon="settings" onClick={() => navigate("/settings")}>Settings</MenuItem>
+          <MenuItem icon="settings" onClick={() => navigate("/settings", { state: { from: pathname } })}>Settings</MenuItem>
           {version && <><MenuLine /><MenuNote>{`moot ${version}`}</MenuNote></>}
         </Menu>
       </div>

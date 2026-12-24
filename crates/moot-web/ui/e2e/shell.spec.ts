@@ -185,6 +185,15 @@ test.describe("with the demo team", () => {
     await page.getByRole("button", { name: "Back to chat" }).click();
     await expect(home(page)).toBeVisible();
     await expect(page.getByRole("button", { name: "Harbour Bikes" })).toBeVisible();
+    await page.goForward(); // the arrow went back, as the browser does
+    await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+
+    await page.goto("/nothing");
+    await page.goto("/settings"); // nothing of ours comes before it
+    await page.getByRole("button", { name: "Back to chat" }).click();
+    await expect(home(page)).toBeVisible();
+    await page.goBack();
+    await expect(page.getByRole("heading", { name: "This page doesn’t exist" })).toBeVisible();
   });
 });
 

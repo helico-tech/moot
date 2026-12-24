@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect } from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { IconButton } from "@/components/ui/icon-button";
 import { cn } from "@/lib/utils";
 import { Pane } from "./Pane";
@@ -22,14 +22,17 @@ type Props = {
 /** The main area. What is in it scrolls, and its header stays. */
 export function Page({ title, back, loading, className, children }: Props) {
   const navigate = useNavigate();
+  const { state } = useLocation();
   const { name } = useServer();
   useEffect(() => { document.title = title ? `${title} · ${name}` : name; }, [title, name]);
+  // Back in the browser's history when this page was opened from there, or the browser's own Back would open it again.
+  const leave = (to: string) => state?.from === to ? navigate(-1) : navigate(to, { replace: true });
   return (
     <main aria-label={title ?? name} tabIndex={-1} className={cn("flex min-h-0 flex-1 flex-col bg-background pb-[env(safe-area-inset-bottom)] outline-none", className)}>
       {back && (
         <header data-slot="page-header" className="flex h-13 shrink-0 items-center gap-1 border-b px-8 max-sm:px-(--gutter)">
           {/* The arrow stands on the gutter; the 44 px that take the press begin at the edge of the screen. The title starts where the workspace's name does at home. */}
-          <IconButton icon="chevron-left" label={back.label} onClick={() => navigate(back.to)} className="-mr-1 -ml-3 justify-start max-sm:pl-[5px] sm:hidden" />
+          <IconButton icon="chevron-left" label={back.label} onClick={() => leave(back.to)} className="-mr-1 -ml-3 justify-start max-sm:pl-[5px] sm:hidden" />
           <h1 className="truncate text-title">{title}</h1>
         </header>
       )}
