@@ -5,7 +5,7 @@ import { Kbd } from "./kbd";
 /** Around the app once: a tooltip comes after 400 ms, and at once when the mouse moves on from another one. */
 export const TooltipProvider = ({ children }: { children: ReactNode }) => <Base.Provider delay={400}>{children}</Base.Provider>;
 
-type Props = Pick<Base.Root.Props, "open"> & Pick<Base.Positioner.Props, "side"> & {
+type Props = Pick<Base.Root.Props, "open"> & {
   text: string;
   /** The shortcut that does the same: `Mod+K`. */
   keys?: string;
@@ -14,15 +14,15 @@ type Props = Pick<Base.Root.Props, "open"> & Pick<Base.Positioner.Props, "side">
 };
 
 /** For the mouse and the keyboard, not for touch and not for screen readers: the control has a name of its own. */
-export function Tooltip({ text, keys, side = "top", open, children }: Props) {
+export function Tooltip({ text, keys, open, children }: Props) {
   return (
     <Base.Root open={open}>
       <Base.Trigger render={children} />
       <Base.Portal>
-        <Base.Positioner side={side} sideOffset={8} className="z-70">
+        <Base.Positioner sideOffset={8} className="z-70">
           <Base.Popup
             data-slot="tooltip"
-            className="flex max-w-xs items-center gap-2 rounded-md bg-foreground px-2 py-1 text-xs text-background transition-opacity data-ending-style:opacity-0 data-instant:transition-none data-starting-style:opacity-0"
+            className="flex max-w-xs items-center gap-2 rounded-md bg-foreground px-2 py-1 text-xs text-background transition-opacity forced-colors:border data-ending-style:opacity-0 data-instant:transition-none data-starting-style:opacity-0"
           >
             {text}
             {keys && <Kbd keys={keys} className="text-background" />}

@@ -17,7 +17,7 @@ export function Segmented<T extends string>({ options, onValueChange, className,
     <RadioGroup
       data-slot="segmented"
       onValueChange={(value: T) => onValueChange?.(value)}
-      className={cn("inline-grid h-8 auto-cols-fr grid-flow-col self-start rounded-md border border-input bg-card p-0.5 data-disabled:opacity-50 max-sm:h-11", className)}
+      className={cn("inline-grid h-8 auto-cols-fr grid-flow-col self-start rounded-md border border-input bg-card p-0.5 data-disabled:opacity-50 data-invalid:border-destructive max-sm:h-11", className)}
       {...props}
     >
       {options.map(({ value, label, icon, disabled }) => (
@@ -26,7 +26,7 @@ export function Segmented<T extends string>({ options, onValueChange, className,
           value={value}
           disabled={disabled}
           aria-label={label} // or it would take the name of the `Field` around them all
-          className="relative flex items-center justify-center gap-1 rounded-sm px-3 text-sm font-medium text-muted-foreground focus-visible:outline-offset-0 transition-colors select-none before:absolute before:-inset-y-[3px] before:inset-x-0 hover:bg-accent active:bg-pressed data-checked:bg-selected data-checked:text-foreground"
+          className="relative flex items-center justify-center gap-1 rounded-sm px-3 text-sm font-medium text-muted-foreground focus-visible:outline-offset-0 transition-colors select-none before:absolute before:-inset-y-[3px] before:inset-x-0 hover:bg-accent active:bg-pressed data-checked:bg-selected data-checked:text-foreground data-checked:after:absolute data-checked:after:inset-0 data-checked:after:rounded-sm data-checked:after:border-2 data-checked:after:border-transparent"
         >
           {icon && <Icon name={icon} className="max-sm:size-5" />}
           {label}

@@ -750,7 +750,7 @@ Order never changes afterwards. "Try again" sends the same nonce, so a message c
 
 **Live regions.** One polite region says new messages by others in the open conversation: "Tom Becker: can you check the numbers"; three or more at once: "5 new messages". An assertive one says errors ("Message not sent") and "Connection lost", "Connected". Older pages are never announced.
 
-**Also.** Colour never stands alone: unread is bold, errors have text, presence has a name. Works at 200% zoom (it becomes the phone layout). `forced-colors`: borders and the ring stay visible. Desktop targets are at least 24 × 24 px (an author's name and the channel link in a pane's header get padding). No text is under 11 px.
+**Also.** Colour never stands alone: unread is bold, errors have text, presence has a name. Works at 200% zoom (it becomes the phone layout). `forced-colors`: borders and the ring stay visible. There a ground of our own is gone, so what is on, chosen or done also has an edge or one of the system's colours. Desktop targets are at least 24 × 24 px (an author's name and the channel link in a pane's header get padding). No text is under 11 px.
 
 ## 8. Wording
 

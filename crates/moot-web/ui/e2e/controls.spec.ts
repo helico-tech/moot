@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 
 // How the controls of ui.md, section 4, behave, on the page that shows them all. How they look is in the pictures of `kit/controls`.
@@ -37,6 +37,67 @@ test("a copy field that may not copy selects the text and says which keys to pre
   await expect(button).toHaveText("Copied");
 });
 
+test("each press on Copy starts the two seconds again", async ({ page, server }) => {
+  await page.clock.install({ time: 0 });
+  await page.goto(`${server.lanUrl}/kit/controls`); // without a clipboard to wait for, the press is done when `click` is
+  await page.clock.pauseAt(60_000);
+  const button = sample(page, "Copy field", "At rest").getByRole("button");
+  for (let press = 0; press < 2; press++) {
+    await button.click();
+    await expect(button).toHaveText("Copied");
+    await page.clock.runFor(1500);
+  }
+  await expect(button).toHaveText("Copied");
+  await page.clock.runFor(500);
+  await expect(button).toHaveText("Copy");
+});
+
+test("an error belongs to its control", async ({ page }) => {
+  await page.goto("/kit/controls");
+  for (const [part, state, role, error] of [
+    ["Input", "Prefix, error", "textbox", "There is already a channel called #website."],
+    ["Password input", "lg, error", "textbox", "Use at least 10 characters."],
+    ["Text area", "Error", "textbox", "Use at most 250 characters."],
+    ["Select", "Error", "combobox", "Pick a role."],
+    ["Check box", "Error", "checkbox", "Pick at least one."],
+    ["Radio group", "Error", "radiogroup", "Pick one."],
+    ["Segmented", "Error", "radiogroup", "Pick one."],
+  ] as const) {
+    const control = sample(page, part, state).getByRole(role);
+    await expect(control, part).toHaveAccessibleDescription(error);
+    await expect(control, part).toHaveAttribute("aria-invalid", "true");
+  }
+  await expect(sample(page, "Input", "Prefix, hint").getByRole("textbox")).toHaveAccessibleDescription("People use it to mention you: @mia");
+});
+
+test("with the system's own colours one still sees what is on, chosen and done", async ({ page }) => {
+  await page.emulateMedia({ forcedColors: "active" });
+  await page.goto("/kit/controls");
+  const ground = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const colour = (at: Locator, of: "backgroundColor" | "borderTopColor", part?: string) => at.evaluate((el, [of, part]) => getComputedStyle(el, part)[of], [of, part] as const);
+
+  for (const toggle of await page.getByRole("switch").all()) {
+    expect(await colour(toggle, "borderTopColor"), "the edge of a switch").not.toBe(ground);
+    expect(await colour(toggle.locator("> span"), "backgroundColor"), "its thumb").not.toBe(await colour(toggle, "backgroundColor"));
+  }
+  const radio = sample(page, "Radio group", "In a field").getByRole("radio", { checked: true });
+  expect(await colour(radio.locator("> span"), "backgroundColor"), "the dot of a radio").not.toBe(await colour(radio, "backgroundColor"));
+  const segments = sample(page, "Segmented", "At rest");
+  expect(await colour(segments.getByRole("radio", { checked: true }), "borderTopColor", "::after"), "the edge of the chosen segment").not.toBe(ground);
+  const line = page.getByRole("progressbar", { name: "Uploading photo.png" }).locator("> div");
+  expect(await colour(line, "backgroundColor"), "the line of a progress").not.toBe(ground);
+  expect(await colour(line.locator("> *"), "backgroundColor"), "what is done of it").not.toBe(await colour(line, "backgroundColor"));
+});
+
+test("the button in a field that is disabled does nothing @webkit", async ({ page }) => {
+  await page.goto("/kit/controls");
+  const search = sample(page, "Input", "Search, disabled"), clear = search.locator("[data-slot=icon-button]");
+  await clear.click({ force: true });
+  await expect(search.getByRole("textbox")).toHaveValue("invoice");
+  await clear.focus();
+  await expect(clear).not.toBeFocused();
+});
+
 test("every control works with the keyboard alone", async ({ page }) => {
   await page.goto("/kit/controls");
   const keys = page.keyboard;
@@ -51,7 +112,7 @@ test("every control works with the keyboard alone", async ({ page }) => {
   await keys.press("Space");
   await expect(privately).toBeChecked();
 
-  const notify = page.getByRole("radiogroup", { name: "Notify me about" }).last();
+  const notify = sample(page, "Radio group", "In a field").getByRole("radiogroup", { name: "Notify me about" });
   await notify.getByRole("radio", { name: "Mentions, direct messages and my threads" }).focus();
   await keys.press("ArrowDown");
   await expect(notify.getByRole("radio", { name: "Every message" })).toBeChecked();
@@ -68,6 +129,7 @@ test("every control works with the keyboard alone", async ({ page }) => {
   await role.focus();
   await keys.press("Enter");
   await expect(page.getByRole("option", { name: "Owner" })).toBeDisabled();
+  await expect(page.getByRole("option", { name: "Member" })).toBeFocused(); // before that, the arrow goes to the first one
   await keys.press("ArrowDown");
   await keys.press("Enter");
   await expect(role).toHaveText("Admin");
@@ -129,6 +191,22 @@ test("a button that is disabled or busy can have the focus, so that a tooltip ca
     const through = await button.evaluate((el) => el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })));
     expect(through).toBe(state === "At rest");
   }
+});
+
+test("a tooltip waits 400 ms, and none between two controls", async ({ page }) => {
+  await page.clock.install({ time: 0 });
+  await page.goto("/kit/controls");
+  await page.clock.pauseAt(60_000);
+  const send = sample(page, "Icon button", "At rest").getByRole("button"), next = sample(page, "Icon button", "Hover").getByRole("button");
+  const tip = page.locator("[data-slot=tooltip]").filter({ hasText: "Send" });
+  await send.hover();
+  await page.clock.runFor(390);
+  await expect(tip).toHaveCount(0);
+  await page.clock.runFor(20);
+  await expect(tip).toBeVisible();
+  await next.hover();
+  await page.clock.runFor(20);
+  await expect(next).toHaveAttribute("data-popup-open");
 });
 
 test("a tooltip comes with the mouse and the keyboard, and not with a finger", async ({ page, browser, server }) => {

@@ -11,11 +11,11 @@ export function Switch({ label, hint, ...props }: Props) {
       {(names) => (
         <Base.Root
           data-slot="switch"
-          className={cn("flex h-5 w-8 shrink-0 items-center rounded-full bg-control p-0.5 data-checked:bg-brand max-sm:h-6 max-sm:w-10", halo)}
+          className={cn("flex h-5 w-8 shrink-0 items-center rounded-full border border-transparent bg-control p-px data-checked:bg-brand max-sm:h-6 max-sm:w-10", halo)}
           {...names}
           {...props}
         >
-          <Base.Thumb className="size-4 rounded-full bg-primary-foreground transition-transform data-checked:translate-x-3 max-sm:size-5 max-sm:data-checked:translate-x-4" />
+          <Base.Thumb className="size-4 rounded-full bg-primary-foreground transition-transform data-checked:translate-x-3 forced-colors:bg-[CanvasText] max-sm:size-5 max-sm:data-checked:translate-x-4" />
         </Base.Root>
       )}
     </Choice>

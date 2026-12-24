@@ -19,23 +19,23 @@ type Props = {
 /** A text to take along, and the button that copies it. */
 export function CopyField({ label, value, block = false, says: shown, className }: Props) {
   const text = useRef<HTMLElement>(null);
-  const [last, setLast] = useState<Says>("copy");
-  const says = shown ?? last;
+  const [last, setLast] = useState<{ says: Says }>({ says: "copy" }); // an object, so that each press is a new one and starts the 2 seconds again
+  const says = shown ?? last.says;
 
   useEffect(() => {
-    if (last !== "copied") return;
-    const timer = setTimeout(() => setLast("copy"), 2000);
+    if (last.says !== "copied") return;
+    const timer = setTimeout(() => setLast({ says: "copy" }), 2000);
     return () => clearTimeout(timer);
   }, [last]);
 
   async function copy() {
     try {
       await navigator.clipboard.writeText(value);
-      setLast("copied");
+      setLast({ says: "copied" });
     } catch {
       // On plain HTTP a browser has no clipboard for us. The old way mostly works; if not, the text is selected for the person.
       getSelection()?.selectAllChildren(text.current!);
-      setLast(document.execCommand("copy") ? "copied" : "press");
+      setLast({ says: document.execCommand("copy") ? "copied" : "press" });
     }
   }
 
@@ -44,7 +44,7 @@ export function CopyField({ label, value, block = false, says: shown, className 
       role="group"
       aria-label={label}
       data-slot="copy-field"
-      onCopy={() => setLast("copied")}
+      onCopy={() => setLast({ says: "copied" })}
       className={cn("w-full rounded-md border bg-code", !block && "flex h-8 items-center max-sm:h-11", className)}
     >
       <Button

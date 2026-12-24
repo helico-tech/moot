@@ -21,11 +21,11 @@ export function Select<T extends string>({ options, value, onValueChange, placeh
         data-slot="select"
         aria-label={name}
         className={cn(
-          "flex h-8 w-full items-center justify-between gap-2 rounded-md border border-input bg-card px-2 text-left text-sm transition-colors select-none hover:bg-accent active:bg-pressed data-disabled:opacity-50 data-invalid:border-destructive max-sm:h-11 max-sm:px-3",
+          "flex h-8 w-full items-center justify-between gap-2 rounded-md border border-input bg-card px-2 text-left text-sm transition-colors select-none hover:bg-accent active:bg-pressed data-placeholder:text-faint data-placeholder:active:text-muted-foreground data-disabled:opacity-50 data-invalid:border-destructive max-sm:h-11 max-sm:px-3",
           className,
         )}
       >
-        <Base.Value placeholder={placeholder} className="truncate data-placeholder:text-faint" />
+        <Base.Value placeholder={placeholder} className="truncate" />
         <Icon name="chevron-down" className="text-muted-foreground max-sm:size-5" />
       </Base.Trigger>
       <Base.Portal>

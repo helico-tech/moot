@@ -17,7 +17,7 @@ export const line = {
   lg: "px-3",
 };
 
-export type InputProps = Omit<Base.Props, "className" | "size" | "prefix"> & {
+export type InputProps = Omit<Base.Props, "className" | "size" | "prefix" | "render"> & {
   size?: "md" | "lg";
   /** Stands before what is typed and is no part of it. */
   prefix?: "#" | "@";
@@ -31,21 +31,26 @@ export type InputProps = Omit<Base.Props, "className" | "size" | "prefix"> & {
 export function Input({ size = "md", prefix, icon, suffix, className, ...props }: InputProps) {
   const before = prefix ?? (icon && <Icon name={icon} className="max-sm:size-5" />);
   return (
-    <div data-slot="input" className={cn(frame.base, frame[size], className)}>
-      {before && (
-        <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 grid w-8 place-items-center text-muted-foreground max-sm:w-10">
-          {before}
-        </span>
+    <Base
+      {...props}
+      render={(input, { disabled }) => (
+        <div data-slot="input" className={cn(frame.base, frame[size], className)}>
+          {before && (
+            <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 grid w-8 place-items-center text-muted-foreground max-sm:w-10">
+              {before}
+            </span>
+          )}
+          <input {...input} className={cn(line.base, line[size], before && "pl-8 max-sm:pl-10")} />
+          {suffix && <Suffix size={size} inert={disabled}>{suffix}</Suffix>}
+        </div>
       )}
-      <Base className={cn(line.base, line[size], before && "pl-8 max-sm:pl-10")} {...props} />
-      {suffix && <Suffix size={size}>{suffix}</Suffix>}
-    </div>
+    />
   );
 }
 
 /** Holds the button at the end of the box. On a phone it lies over the border, so that it is 44 px high like the box. A box that is off dims it already. */
-export const Suffix = ({ size, children }: { size: "md" | "lg"; children: ReactNode }) => (
-  <span className={cn("flex items-center pr-px in-[:has(>:disabled)]:*:opacity-100 max-sm:-m-px max-sm:pr-0", size === "lg" && "pr-1")}>{children}</span>
+export const Suffix = ({ size, inert, children }: { size: "md" | "lg"; inert?: boolean; children: ReactNode }) => (
+  <span inert={inert} className={cn("flex items-center pr-px in-[:has(>:disabled)]:*:opacity-100 max-sm:-m-px max-sm:pr-0", size === "lg" && "pr-1")}>{children}</span>
 );
 
 type SearchProps = Omit<InputProps, "prefix" | "icon" | "suffix" | "value" | "defaultValue" | "onValueChange" | "ref"> & {

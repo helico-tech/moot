@@ -14,7 +14,7 @@ import { Select } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { Tooltip } from "@/components/ui/tooltip";
+import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
 import { Section } from "./parts";
 
 const ROLES = [{ value: "member", label: "Member" }, { value: "admin", label: "Admin" }, { value: "owner", label: "Owner", disabled: true }];
@@ -35,13 +35,13 @@ const COMMAND = "claude mcp add --transport http moot https://chat.harbourbikes.
 type State = "hover" | "active" | "focus";
 const STATES: [string, State?][] = [["At rest"], ["Hover", "hover"], ["Pressed", "active"], ["Focus", "focus"]];
 
-/** A control in one of its states, with the name of the state. `look` draws it as if the mouse or the focus were there. */
+/** A control in one of its states, with the name of the state. `look` draws it as if the mouse or the focus were there. Of a group only the one that Tab goes to has the ring. */
 function Shown({ state, look, children }: { state: string; look?: State; children: ReactNode }) {
   return (
     <li className="min-w-0">
       <div
         data-look={look}
-        className="data-[look=focus]:[&_:is([data-slot=button],[data-slot=icon-button],[data-slot=input],[data-slot=textarea],[data-slot=select],[role=checkbox],[role=radio],[role=switch])]:focus-ring"
+        className="data-[look=focus]:[&_:is([data-slot=button],[data-slot=icon-button],[data-slot=input],[data-slot=textarea],[data-slot=select],[role=checkbox],[role=radio]:not([tabindex='-1']),[role=switch])]:focus-ring data-[look=focus]:[&_[data-slot=segmented]_[role=radio]]:outline-offset-0"
       >
         {children}
       </div>
@@ -62,9 +62,9 @@ function Picked({ start = null, ...props }: { start?: string | null; disabled?: 
   return <Select options={ROLES} value={value} onValueChange={setValue} placeholder="Pick a role" {...props} />;
 }
 
-function Search({ start }: { start: string }) {
+function Search({ start, disabled }: { start: string; disabled?: boolean }) {
   const [value, setValue] = useState(start);
-  return <Field label="Search"><SearchInput placeholder="Words in any channel" value={value} onValueChange={setValue} /></Field>;
+  return <Field label="Search" disabled={disabled}><SearchInput placeholder="Words in any channel" value={value} onValueChange={setValue} /></Field>;
 }
 
 /** `/kit/controls`: every button and field, in every variant, size and state. */
@@ -118,6 +118,7 @@ export default function Controls() {
           <Shown state="Prefix, error"><Field label="Name" error="There is already a channel called #website."><Input prefix="#" defaultValue="website" /></Field></Shown>
           <Shown state="Search"><Search start="" /></Shown>
           <Shown state="Search, filled"><Search start="invoice" /></Shown>
+          <Shown state="Search, disabled"><Search start="invoice" disabled /></Shown>
           <Shown state="Button at the end"><Field label="Status"><Input defaultValue="At the workshop" suffix={<IconButton icon="smile" label="Add an emoji" size="sm" />} /></Field></Shown>
           <Shown state="lg"><Field label="Workspace name"><Input size="lg" defaultValue="Harbour Bikes" /></Field></Shown>
           <Shown state="lg, prefix"><Field label="Handle"><Input size="lg" prefix="@" defaultValue="mia" /></Field></Shown>
@@ -148,6 +149,7 @@ export default function Controls() {
         <Grid>
           {STATES.map(([state, look]) => <Shown key={state} state={state} look={look}><Field label="Role"><Picked start="member" /></Field></Shown>)}
           <Shown state="Nothing picked"><Field label="Role"><Picked /></Field></Shown>
+          <Shown state="Nothing picked, pressed" look="active"><Field label="Role"><Picked /></Field></Shown>
           <Shown state="Disabled"><Field label="Role"><Picked start="member" disabled /></Field></Shown>
           <Shown state="Error"><Field label="Role" error="Pick a role."><Picked /></Field></Shown>
           {/* The picture has its list open. Not modal: the scan can then still reach the rest of the page. */}
@@ -187,15 +189,16 @@ export default function Controls() {
         </Row>
         <Row>
           <Shown state="In a field"><Field label="Notify me about"><RadioGroup defaultValue="mentions" options={NOTIFY} /></Field></Shown>
+          <Shown state="Error"><Field label="Notify me about" error="Pick one."><RadioGroup options={NOTIFY.slice(1)} /></Field></Shown>
         </Row>
       </Section>
 
       <Section title="Segmented">
         <Row>
           <Shown state="Three, icons"><Field label="Theme"><Segmented defaultValue="system" options={[...THEMES]} /></Field></Shown>
-          <Shown state="Two"><Field label="Sort by"><Segmented defaultValue="new" options={SORTS} /></Field></Shown>
-          <Shown state="Hover" look="hover"><Field label="Sort by"><Segmented defaultValue="new" options={SORTS} /></Field></Shown>
+          {STATES.map(([state, look]) => <Shown key={state} state={state} look={look}><Field label="Sort by"><Segmented defaultValue="new" options={SORTS} /></Field></Shown>)}
           <Shown state="Disabled"><Field label="Sort by"><Segmented disabled defaultValue="new" options={SORTS} /></Field></Shown>
+          <Shown state="Error"><Field label="Sort by" error="Pick one."><Segmented options={SORTS} /></Field></Shown>
         </Row>
       </Section>
 
@@ -210,8 +213,11 @@ export default function Controls() {
 
       <Section title="Tooltip and shortcut">
         <Row>
-          <li className="pt-10"><Tooltip text="Create a channel" open><Button icon="plus">Channel</Button></Tooltip></li>
-          <li className="pt-10"><Tooltip text="Jump to…" keys="Mod+K" open><Button icon="search">Jump</Button></Tooltip></li>
+          {/* With a provider of their own: beside an open tooltip every other one comes at once. */}
+          <TooltipProvider>
+            <li className="pt-10"><Tooltip text="Create a channel" open><Button icon="plus">Channel</Button></Tooltip></li>
+            <li className="pt-10"><Tooltip text="Jump to…" keys="Mod+K" open><Button icon="search">Jump</Button></Tooltip></li>
+          </TooltipProvider>
           <li className="flex items-end gap-4 pt-10 pb-1.5"><Kbd keys="Mod+K" /><Kbd keys="Mod+Shift+K" /><Kbd keys="Alt+Shift+Down" /></li>
         </Row>
       </Section>

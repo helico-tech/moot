@@ -26,7 +26,7 @@ export function RadioGroup<T extends string>({ options, onValueChange, className
               )}
               {...names}
             >
-              <Radio.Indicator className="size-1.5 rounded-full bg-primary-foreground max-sm:size-2" />
+              <Radio.Indicator className="size-1.5 rounded-full bg-primary-foreground forced-colors:bg-[CanvasText] max-sm:size-2" />
             </Radio.Root>
           )}
         </Choice>
