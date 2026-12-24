@@ -1,0 +1,14 @@
+import { useNavigate } from "react-router";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Page } from "./Page";
+
+/** For every address that is none of ours. */
+export function NotFound() {
+  const navigate = useNavigate(), title = "This page doesn’t exist";
+  return (
+    <Page title={title}>
+      <EmptyState icon="doc" title={title} action={<Button onClick={() => navigate("/")}>Go to your messages</Button>} />
+    </Page>
+  );
+}

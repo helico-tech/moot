@@ -20,6 +20,6 @@ test("every screen that is photographed is a row of the catalogue, once", () => 
 });
 
 test("every row up to MILESTONE is photographed", () => {
-  const last = MILESTONE === null ? -1 : Number(MILESTONE.slice(1));
+  const last = Number(MILESTONE.slice(1));
   expect([...rows].filter(([id, milestone]) => milestone <= last && !built.includes(id)).map(([id]) => id)).toEqual([]);
 });

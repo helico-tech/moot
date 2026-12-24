@@ -1,15 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
-import { call } from "@/api/client";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Page } from "./Page";
 
-/** What `/` shows until M0-08 builds the shell around it. */
-export function Start() {
-  const info = useQuery({ queryKey: ["server.info"], queryFn: ({ signal }) => call("server.info", {}, signal) });
-  return (
-    <main className="flex min-h-dvh flex-col items-center justify-center px-6 text-center">
-      <img src="/favicon.svg" alt="" className="size-10" />
-      <h1 className="mt-4 text-hero">moot is running</h1>
-      <p className="mt-1 text-balance text-muted-foreground">Channels and sign-in come with the next version.</p>
-      <p className="mt-4 min-h-5 text-xs text-faint">{info.data ? `moot ${info.data.version}` : info.error?.message}</p>
-    </main>
-  );
-}
+/** What `/` shows in 0.1.0. M1-01 takes it away, with its row in ui.md, section 8. On a phone it lies below the sidebar, on the same ground. */
+export const Start = () => (
+  <Page className="max-sm:bg-sidebar">
+    <EmptyState icon="comment" title="moot is running" text="Channels and sign-in come with the next version." />
+  </Page>
+);

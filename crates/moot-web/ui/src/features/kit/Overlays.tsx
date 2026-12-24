@@ -4,6 +4,7 @@ import { type Choice, Combobox } from "@/components/ui/combobox";
 import { type Command, CommandInput, CommandList } from "@/components/ui/command-list";
 import { Field } from "@/components/ui/field";
 import { FormNotice } from "@/components/ui/form-notice";
+import { Menu, MenuItem, MenuLine, MenuNote } from "@/components/ui/menu";
 import { PageBar } from "@/components/ui/page-bar";
 import { Sheet } from "@/components/ui/sheet";
 import { newToaster, ToastProvider, Toasts } from "@/components/ui/toast";
@@ -78,6 +79,11 @@ export default function Overlays() {
           <Shown state="Actions"><Stage className="h-52 max-sm:h-88"><MessageMenu shown /></Stage></Shown>
           <Shown state="A choice"><Stage className="h-52 max-sm:h-80"><NotifyMenu shown /></Stage></Shown>
           <Shown state="Popover"><Stage className="h-52"><Reactions shown /></Stage></Shown>
+          <Shown state="With a note">
+            <Stage className="h-36 max-sm:h-60">
+              <Menu open modal={false} trigger={<Button>Harbour Bikes</Button>}><MenuItem icon="settings">Settings</MenuItem><MenuLine /><MenuNote>moot 1.4.2</MenuNote></Menu>
+            </Stage>
+          </Shown>
         </ul>
       </Section>
 

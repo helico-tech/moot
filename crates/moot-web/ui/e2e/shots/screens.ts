@@ -2,10 +2,10 @@ import type { Page } from "@playwright/test";
 import type { Serve, Server } from "../server";
 
 /**
- * The last milestone whose rows of the catalogue are all in `screens`; none yet. The story that builds the last screen of
- * a milestone raises it, not the first one (docs/design/testing.md, section 3).
+ * The last milestone whose rows of the catalogue are all in `screens`. The story that builds the last screen of a milestone
+ * raises it, not the first one (docs/design/testing.md, section 3).
  */
-export const MILESTONE: `M${number}` | null = null;
+export const MILESTONE: `M${number}` = "M0";
 
 export type Screen = {
   /** The row in the screen catalogue of docs/design/ui.md, section 10. */
@@ -24,6 +24,10 @@ export type Screen = {
 };
 
 export const screens: Screen[] = [
+  { id: "home/default", path: "/" },
+  { id: "home/workspace-menu", path: "/", reach: (page) => page.getByRole("button", { name: "Harbour Bikes" }).click() },
+  { id: "settings/list", path: "/settings" },
+  { id: "not-found/page", path: "/nothing/here" },
   { id: "no-ui/page", path: "/", server: "no-ui" },
   { id: "kit/foundations", path: "/kit/foundations" },
   {

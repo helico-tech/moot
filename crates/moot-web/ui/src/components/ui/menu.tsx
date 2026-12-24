@@ -49,6 +49,9 @@ export function MenuItem({ icon, danger = false, children, ...props }: ItemProps
 
 export const MenuLine = () => <Base.Separator className="-mx-1 my-1 h-px bg-border forced-colors:bg-[CanvasText]" />;
 
+/** Words in a menu that nobody can press, such as the version. */
+export const MenuNote = ({ children }: { children: string }) => <div className="px-2 py-1 text-xs text-faint max-sm:px-3 max-sm:py-2">{children}</div>;
+
 type RadioProps<T extends string> = { label: string; options: Option<T>[]; value: T; onValueChange: (value: T) => void };
 
 /** One of a few, with a tick at the one that holds. A press picks it and closes the menu. */

@@ -1,0 +1,32 @@
+import { type ReactNode, useEffect } from "react";
+import { useNavigate } from "react-router";
+import { IconButton } from "@/components/ui/icon-button";
+import { cn } from "@/lib/utils";
+import { useServer } from "./server";
+
+type Props = {
+  /** What it shows, for the browser's tab and for screen readers. */
+  title?: string;
+  /** A header with the title, and on a phone the way back to `to`. */
+  back?: { label: string; to: string };
+  className?: string;
+  children: ReactNode;
+};
+
+/** The main area. What is in it scrolls, and its header stays. */
+export function Page({ title, back, className, children }: Props) {
+  const navigate = useNavigate();
+  const { name } = useServer();
+  useEffect(() => { document.title = title ? `${title} · ${name}` : name; }, [title, name]);
+  return (
+    <main aria-label={title} tabIndex={-1} className={cn("flex min-h-0 flex-1 flex-col bg-background pb-[env(safe-area-inset-bottom)] outline-none", className)}>
+      {back && (
+        <header data-slot="page-header" className="flex h-13 shrink-0 items-center gap-1 border-b px-8 max-sm:px-(--gutter)">
+          <IconButton icon="chevron-left" label={back.label} onClick={() => navigate(back.to)} className="-ml-2 sm:hidden" />
+          <h1 className="truncate text-title">{title}</h1>
+        </header>
+      )}
+      <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+    </main>
+  );
+}

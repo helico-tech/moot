@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-24T19:09:02.942Z",
+  "updated": "2026-12-24T19:16:55.228Z",
   "phase": "build",
-  "now": "M0-07: fixing the review's findings",
+  "now": "M0-08: just ci, e2e and shots",
   "milestones": [
     {
       "id": "M0",
@@ -69,7 +69,7 @@
         {
           "id": "M0-08",
           "title": "The shell and the theme",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": true
         },
@@ -504,6 +504,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-24T19:09:33.260Z",
+      "text": "M0-08 doing"
+    },
+    {
       "at": "2026-12-24T19:09:02.942Z",
       "text": "M0-07 done"
     },
@@ -618,10 +622,6 @@
     {
       "at": "2026-12-24T13:25:12.689Z",
       "text": "M0 doing"
-    },
-    {
-      "at": "2026-12-24T13:25:12.649Z",
-      "text": "phase: build"
     }
   ]
 }

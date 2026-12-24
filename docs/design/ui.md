@@ -217,7 +217,7 @@ smile, device, sun, moon, play. `more` is drawn with a 2 px stroke. New ones:
 | Right pane | 400 | fixed; the conversation keeps at least 400 beside it |
 | Message text | at most 680 | left aligned; the row and its hover go edge to edge |
 | Code blocks, tables | at most 800 | they scroll sideways inside |
-| Settings content | at most 720 | left aligned, 32 px from the navigation |
+| Settings content | at most 720 | left aligned, 32 px from the navigation, and so is the title in its header |
 | Dialog | 480 | 400 for confirmations, 560 for the palette; top at 12vh, height at most 76vh, the body scrolls |
 
 The page never scrolls; only the lists do.
@@ -302,7 +302,7 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `count-pill` | `accent` | 18 px high; "99+" above 99 |
 | `kbd` | | the shortcut, for this system: ⌘K or Ctrl K |
 | `tooltip` | text, text and `kbd` | after 400 ms, at once when moving between; `--text` behind, `--bg` text; not on touch |
-| `menu` | actions, with icons, `danger` item last after a line, radio group, submenu-free | 32 px rows, 4 px padding, at least 200 px wide; phone: sheet with 48 px rows |
+| `menu` | actions, with icons, `danger` item last after a line, radio group, a note of plain text (the version), submenu-free | 32 px rows, 4 px padding, at least 200 px wide; phone: sheet with 48 px rows |
 | `popover` | | 8 px from its trigger |
 | `dialog` | `form` 480, `confirm` 400 | title left, no ✕ on `confirm`; buttons right, primary last; phone: sheet, buttons fill the width, primary on top |
 | `sheet` | bottom | phone only |
@@ -416,7 +416,7 @@ Direct messages        +  new message
   | Selected | on `--selected`, in `--text`; weight and pill as above. Never `--text-faint` |
 - **Selected** follows the route; in settings, search and the channel browser nothing is selected, except "Browse channels" on its page.
 - **Workspace menu:** Invite people, People, Browse channels, Settings, Keyboard shortcuts, then "moot 1.4.2" as plain text. **Your menu:** Set a status (profile settings with that field focused), Settings, Sign out (`auth.logout`).
-- **Browser tab:** `(3) #general · Harbour Bikes`, the number being all pills together. The favicon gets a red dot (`--danger-fill`, 10 of 32 units, top right) while it is above 0.
+- **Browser tab:** `(3) #general · Harbour Bikes`, the number being all pills together; on other pages their title, `Settings · Harbour Bikes`. The favicon gets a red dot (`--danger-fill`, 10 of 32 units, top right) while it is above 0.
 
 | State | Look |
 |---|---|
@@ -732,7 +732,7 @@ Order never changes afterwards. "Try again" sends the same nonce, so a message c
 | Up (empty box) | edit your last message |
 | On a message: Up, Down · E · R · T · Delete | move · edit · react · reply in thread · delete (asks) |
 
-**Focus.** Tab order: "Skip to the conversation" link (visible on focus), sidebar, header, messages, composer, pane. The sidebar list, the message list, menus and grids are one stop each; arrows move inside. Opening a conversation or a thread focuses its composer (not on touch screens). Closing a pane focuses the message it came from. The message with focus shows its toolbar and a ring drawn 2 px inside the row.
+**Focus.** Tab order: "Skip to the conversation" link (visible on focus), sidebar, header, messages, composer, pane. The sidebar list, the message list, menus and grids are one stop each; arrows move inside. Opening a conversation or a thread focuses its composer (not on touch screens). Closing a pane focuses the message it came from. A page that does not start in a field takes the focus as a whole, without a ring: it would be lost with what was pressed. The message with focus shows its toolbar and a ring drawn 2 px inside the row.
 
 **Names and roles.**
 
@@ -887,7 +887,7 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `invite/signed-in` | a new invite link as Mia | M1 |
 | `reset/empty` | a reset link for Priya | M5 |
 | `reset/ended` | the same link, used: fill in, submit | M5 |
-| `home/default` | `/` (wider than a phone this goes on to `#general`). In M0: the start page of 0.1.0 (section 8) | M0 |
+| `home/default` | `/` (wider than a phone this goes on to `#general`). In M0: the start page of 0.1.0 (section 8), on a phone below the workspace's name | M0 |
 | `home/loading` | `client.boot` held back | M1 |
 | `home/failed` | `client.boot` answers 500 | M1 |
 | `home/first-day` | an empty server just after setup | M1 |
