@@ -3,7 +3,7 @@ import { use, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { Avatar, type Face } from "./avatar";
 import { Icon, type IconName } from "./icon";
-import { card, found, foundNote, InDialog, Layer } from "./layer";
+import { card, Found, found, InDialog, Layer } from "./layer";
 import { Tag } from "./tag";
 
 /** A person or a channel. */
@@ -35,9 +35,15 @@ const Start = ({ user, icon }: Choice) => (user ? <Avatar user={user} size={20} 
 
 /** One or more people or channels, found by typing. The first match is ready for Enter. Text that matches nothing is never sent as if it were not there. */
 export function Combobox({ options, placeholder, empty, disabled, className, "aria-label": name, ...props }: Props) {
-  const { contains } = Base.useFilter({ sensitivity: "base" });
+  const { contains, startsWith } = Base.useFilter({ sensitivity: "base" });
+  const byId = (one: number | null) => options.find(({ id }) => id === one);
+  // In the order they were chosen, so that Backspace takes out the last one.
+  const chosen = props.many ? props.value.flatMap((id) => byId(id) ?? []) : (byId(props.value) ?? null);
+  /** What stands in the field when nobody types: the one that is chosen. */
+  const shown = Array.isArray(chosen) ? "" : (chosen?.name ?? "");
   const [open, setOpen] = useState(false);
-  const [typed, setTyped] = useState("");
+  const [typed, setTyped] = useState(shown);
+  const wanted = typed === shown ? "" : typed.trim();
   const inDialog = use(InDialog);
   // Stays when the list closes: the ✕ and the chips must not move away from the press that closes it.
   const [grown, setGrown] = useState(false);
@@ -51,9 +57,9 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
     window.addEventListener("resize", look);
     return () => window.removeEventListener("resize", look);
   }, [open]);
-  const byId = (wanted: number | null) => options.find(({ id }) => id === wanted);
-  // In the order they were chosen, so that Backspace takes out the last one.
-  const chosen = props.many ? props.value.flatMap((id) => byId(id) ?? []) : (byId(props.value) ?? null);
+  // Best first: what starts with the text comes before what only has it.
+  const later = ({ name, note }: Choice) => Number(!startsWith(name, wanted) && !startsWith(note ?? "", wanted));
+  const items = options.filter(({ id }) => !props.many || !props.value.includes(id)).sort((a, b) => later(a) - later(b));
   const pick = (next: Choice[] | Choice | null, details: Base.Root.ChangeEventDetails) => {
     // Base UI empties a field on Esc. Here Esc closes the layer the field is in, and what was chosen stays.
     if (details.reason === "escape-key") {
@@ -69,7 +75,7 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
     <Base.Input
       aria-label={name}
       onKeyDown={(event) => {
-        const field = event.currentTarget, shown = Array.isArray(chosen) ? "" : (chosen?.name ?? "");
+        const field = event.currentTarget;
         if (event.key !== "Enter" || field.hasAttribute("aria-activedescendant") || field.value.trim() === shown) return;
         event.preventDefault(); // the form would go without what is typed
         event.preventBaseUIHandler(); // which closes the list, and empties the field
@@ -82,7 +88,7 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
   return (
     <Base.Root<Choice, boolean>
       multiple={props.many ?? false}
-      items={props.many ? options.filter(({ id }) => !props.value.includes(id)) : options}
+      items={items}
       itemToStringLabel={(choice) => choice.name}
       isItemEqualToValue={(a, b) => a.id === b.id}
       filter={(choice, text) => contains(choice.name, text) || contains(choice.note ?? "", text)}
@@ -141,8 +147,7 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
               {(choice: Choice) => (
                 <Base.Item key={choice.id} value={choice} className={found}>
                   <Start {...choice} />
-                  <span title={choice.name} className="truncate">{choice.name}</span>
-                  {choice.note && <span title={choice.note} className={foundNote}>{choice.note}</span>}
+                  <Found name={choice.name} note={choice.note} match={wanted} />
                   <Base.ItemIndicator className="ml-auto"><Icon name="check" /></Base.ItemIndicator>
                 </Base.Item>
               )}

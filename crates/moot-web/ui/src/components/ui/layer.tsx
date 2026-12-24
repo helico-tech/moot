@@ -50,5 +50,19 @@ export const Grab = ({ className }: { className?: string }) => <span aria-hidden
 export const found =
   "flex h-9 items-center gap-2 rounded-md px-2 select-none data-highlighted:bg-selected data-highlighted:-outline-offset-2 data-highlighted:outline-hidden max-sm:h-11";
 
-/** Beside the name in such a row: a handle. Where there is no room for both it is cut first, down to its first letters. */
-export const foundNote = "min-w-16 shrink-999 truncate text-xs text-muted-foreground";
+const place = (text: string, match: string) => (match ? text.toLowerCase().indexOf(match.toLowerCase()) : -1);
+
+/** The letters that were typed, bold. */
+function Matched({ text, match }: { text: string; match: string }) {
+  const at = place(text, match), end = at + match.length;
+  if (at < 0) return text;
+  return <>{text.slice(0, at)}<b className="font-semibold">{text.slice(at, end)}</b>{text.slice(end)}</>;
+}
+
+/** The words in such a row: a name, and beside it a handle, which is cut first, down to its first letters. */
+export const Found = ({ name, note, match }: { name: string; note?: string; match: string }) => (
+  <>
+    <span title={name} className="truncate"><Matched text={name} match={match} /></span>
+    {note && <span title={note} className="min-w-16 shrink-999 truncate text-xs text-muted-foreground"><Matched text={note} match={place(name, match) < 0 ? match : ""} /></span>}
+  </>
+);

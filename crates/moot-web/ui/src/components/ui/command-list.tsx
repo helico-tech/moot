@@ -5,7 +5,7 @@ import { Avatar, type Face } from "./avatar";
 import { Icon, type IconName } from "./icon";
 import { Input } from "./input";
 import { Kbd } from "./kbd";
-import { found, foundNote } from "./layer";
+import { Found, found } from "./layer";
 
 export type Command = {
   id: string;
@@ -36,13 +36,6 @@ type Props = {
   /** The field that is typed in, a `CommandInput`. It keeps the focus: arrows move in the list, Enter picks. */
   children: ReactNode;
 };
-
-function Matched({ text, match }: { text: string; match: string }) {
-  const at = match ? text.toLowerCase().indexOf(match.toLowerCase()) : -1;
-  if (at < 0) return text;
-  const end = at + match.length;
-  return <>{text.slice(0, at)}<b className="font-semibold">{text.slice(at, end)}</b>{text.slice(end)}</>;
-}
 
 /** What can be done or opened, below a field. The first row is always ready for Enter. */
 export function CommandList({ label, groups, value, onValueChange, match = value, onPick, floating = false, children }: Props) {
@@ -77,8 +70,7 @@ export function CommandList({ label, groups, value, onValueChange, match = value
                 <span className="grid w-5 shrink-0 place-items-center text-muted-foreground">
                   {command.user ? <Avatar user={command.user} size={20} /> : command.icon && <Icon name={command.icon} className="max-sm:size-5" />}
                 </span>
-                <span title={command.label} className="truncate"><Matched text={command.label} match={match} /></span>
-                {command.note && <span title={command.note} className={foundNote}>{command.note}</span>}
+                <Found name={command.label} note={command.note} match={match} />
                 {command.keys && <Kbd keys={command.keys} className="ml-auto text-muted-foreground max-sm:hidden" />}
               </Base.Item>
             ))}
