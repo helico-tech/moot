@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-24T18:07:34.657Z",
+  "updated": "2026-12-24T18:14:40.840Z",
   "phase": "build",
-  "now": "M0-06: findings fixed, ready for the design review",
+  "now": "M0-06: last findings fixed",
   "milestones": [
     {
       "id": "M0",

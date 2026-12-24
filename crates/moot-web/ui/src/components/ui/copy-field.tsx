@@ -52,7 +52,7 @@ export function CopyField({ label, value, block = false, says: shown, className 
         size="sm"
         icon={says === "copied" ? "check" : "copy"}
         onClick={copy}
-        className={cn("m-px min-w-22 justify-start max-sm:-m-px max-sm:min-w-29", block ? "float-right" : "order-last", says === "copied" && "[&_svg]:text-ok")}
+        className={cn("m-px min-w-22 justify-end max-sm:-m-px max-sm:min-w-29", block ? "float-right" : "order-last", says === "copied" && "[&_svg]:text-ok")}
       >
         <span aria-live="polite">{says === "copied" ? "Copied" : says === "press" ? `Press ${shortcut("Mod+C")}` : "Copy"}</span>
       </Button>

@@ -26,7 +26,15 @@ export type Screen = {
 export const screens: Screen[] = [
   { id: "no-ui/page", path: "/", server: "no-ui" },
   { id: "kit/foundations", path: "/kit/foundations" },
-  { id: "kit/controls", path: "/kit/controls", busy: true, reach: (page) => page.getByRole("combobox", { name: "Role for new people" }).click() },
+  {
+    id: "kit/controls",
+    path: "/kit/controls",
+    busy: true,
+    reach: async (page) => {
+      await page.getByRole("listitem").filter({ hasText: "Copying failed" }).locator("code").click({ clickCount: 3 }); // selects it, as the field does
+      await page.getByRole("combobox", { name: "Role for new people" }).click();
+    },
+  },
 ];
 
 /** Also scanned, without a picture, at every width where the layout changes. Counts from the day the screen is in the list. */

@@ -22,7 +22,8 @@ export function Choice({ label, hint, indent, children }: Props) {
         {children({ "aria-label": label, "aria-describedby": hint && id })}
         {label}
       </label>
-      {hint && <p id={id} className={cn("text-xs text-faint", indent)}>{hint}</p>}
+      {/* On a phone the hint lies over the foot of the 44 px label, or it would hang halfway to the next choice. A press there is still for the label. */}
+      {hint && <p id={id} className={cn("text-xs text-faint max-sm:pointer-events-none max-sm:-mt-2", indent)}>{hint}</p>}
     </div>
   );
 }

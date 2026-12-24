@@ -20,8 +20,8 @@ export function PasswordInput({ size = "md", disabled, className, ...props }: Pr
         <Base.Input className={cn(line.base, line[size], "[&::-ms-reveal]:hidden")} {...props} />
         <Suffix size={size}>
           <Base.Toggle
-            render={({ "aria-pressed": _, ...toggle }, { revealed }) => (
-              <IconButton {...toggle} icon={revealed ? "eye-off" : "eye"} label={revealed ? "Hide password" : "Show password"} size="sm" />
+            render={({ "aria-pressed": _, ...toggle }, { revealed, disabled }) => (
+              <IconButton {...toggle} inert={disabled} icon={revealed ? "eye-off" : "eye"} label={revealed ? "Hide password" : "Show password"} size="sm" />
             )}
           />
         </Suffix>

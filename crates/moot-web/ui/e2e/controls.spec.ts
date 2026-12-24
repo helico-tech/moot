@@ -74,19 +74,26 @@ test("with the system's own colours one still sees what is on, chosen and done",
   await page.emulateMedia({ forcedColors: "active" });
   await page.goto("/kit/controls");
   const ground = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-  const colour = (at: Locator, of: "backgroundColor" | "borderTopColor", part?: string) => at.evaluate((el, [of, part]) => getComputedStyle(el, part)[of], [of, part] as const);
+  const css = (at: Locator, of: "backgroundColor" | "borderTopColor" | "borderTopWidth", part?: string) => at.evaluate((el, [of, part]) => getComputedStyle(el, part)[of], [of, part] as const);
+  const colour = (at: Locator) => css(at, "backgroundColor");
+  const hasEdge = async (at: Locator, what: string, part?: string) => {
+    expect(await css(at, "borderTopWidth", part), what).not.toBe("0px"); // without one, its colour is that of the text
+    expect(await css(at, "borderTopColor", part), what).not.toBe(ground);
+  };
 
-  for (const toggle of await page.getByRole("switch").all()) {
-    expect(await colour(toggle, "borderTopColor"), "the edge of a switch").not.toBe(ground);
-    expect(await colour(toggle.locator("> span"), "backgroundColor"), "its thumb").not.toBe(await colour(toggle, "backgroundColor"));
+  const switches = page.getByRole("switch");
+  await expect(switches.first()).toBeVisible(); // `all` does not wait for the page
+  for (const toggle of await switches.all()) {
+    await hasEdge(toggle, "the edge of a switch");
+    expect(await colour(toggle.locator("> span")), "its thumb").not.toBe(await colour(toggle));
   }
   const radio = sample(page, "Radio group", "In a field").getByRole("radio", { checked: true });
-  expect(await colour(radio.locator("> span"), "backgroundColor"), "the dot of a radio").not.toBe(await colour(radio, "backgroundColor"));
+  expect(await colour(radio.locator("> span")), "the dot of a radio").not.toBe(await colour(radio));
   const segments = sample(page, "Segmented", "At rest");
-  expect(await colour(segments.getByRole("radio", { checked: true }), "borderTopColor", "::after"), "the edge of the chosen segment").not.toBe(ground);
+  await hasEdge(segments.getByRole("radio", { checked: true }), "the edge of the chosen segment", "::after");
   const line = page.getByRole("progressbar", { name: "Uploading photo.png" }).locator("> div");
-  expect(await colour(line, "backgroundColor"), "the line of a progress").not.toBe(ground);
-  expect(await colour(line.locator("> *"), "backgroundColor"), "what is done of it").not.toBe(await colour(line, "backgroundColor"));
+  expect(await colour(line), "the line of a progress").not.toBe(ground);
+  expect(await colour(line.locator("> *")), "what is done of it").not.toBe(await colour(line));
 });
 
 test("the button in a field that is disabled does nothing @webkit", async ({ page }) => {
@@ -96,6 +103,12 @@ test("the button in a field that is disabled does nothing @webkit", async ({ pag
   await expect(search.getByRole("textbox")).toHaveValue("invoice");
   await clear.focus();
   await expect(clear).not.toBeFocused();
+
+  const password = sample(page, "Password input", "Disabled"), eye = password.locator("[data-slot=icon-button]");
+  await eye.click({ force: true });
+  await expect(password.locator("input")).toHaveAttribute("type", "password");
+  await eye.focus();
+  await expect(eye).not.toBeFocused();
 });
 
 test("every control works with the keyboard alone", async ({ page }) => {
