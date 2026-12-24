@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-24T17:26:39.076Z",
+  "updated": "2026-12-24T17:32:00.547Z",
   "phase": "build",
   "now": "M0-05: fixes, the scan sees a fixed control below a page that scrolls",
   "milestones": [
@@ -48,7 +48,7 @@
         {
           "id": "M0-05",
           "title": "End-to-end tests, screenshots and the UX scan",
-          "status": "review",
+          "status": "done",
           "note": "",
           "ui": true
         },
@@ -503,6 +503,10 @@
     }
   ],
   "log": [
+    {
+      "at": "2026-12-24T17:32:00.546Z",
+      "text": "M0-05 done"
+    },
     {
       "at": "2026-12-24T17:06:44.485Z",
       "text": "M0-05 review"
