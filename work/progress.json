@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-24T13:39:51.556Z",
+  "updated": "2026-12-24T13:43:05.024Z",
   "phase": "build",
   "now": "M0-01: last fixes, then review",
   "milestones": [
@@ -20,8 +20,8 @@
         {
           "id": "M0-01",
           "title": "The repository, the workspace and CI",
-          "status": "review",
-          "note": "public repository created",
+          "status": "done",
+          "note": "",
           "ui": false
         },
         {
@@ -503,6 +503,10 @@
     }
   ],
   "log": [
+    {
+      "at": "2026-12-24T13:43:05.023Z",
+      "text": "M0-01 done"
+    },
     {
       "at": "2026-12-24T13:39:51.555Z",
       "text": "M0-01 review"
