@@ -62,7 +62,7 @@ test("an error belongs to its control", async ({ page }) => {
   for (const [part, state, role, error] of [
     ["Input", "Prefix, error", "textbox", "There is already a channel called #website."],
     ["Password input", "lg, error", "textbox", "Use at least 10 characters."],
-    ["Text area", "Error", "textbox", "Use at most 250 characters."],
+    ["Text area", "Error", "textbox", "Use at most 300 characters."],
     ["Select", "Error", "combobox", "Pick a role."],
     ["Check box", "Error", "checkbox", "Pick at least one."],
     ["Radio group", "Error", "radiogroup", "Pick one."],

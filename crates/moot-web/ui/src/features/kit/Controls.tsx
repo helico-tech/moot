@@ -32,6 +32,8 @@ const THEMES = [
 const LINK = "https://chat.harbourbikes.example/invite#mti_4Jq8vT2nXw7LrB9kZs3YpD6h";
 const COMMAND = "claude mcp add --transport http moot https://chat.harbourbikes.example/mcp \\\n  --header \"Authorization: Bearer mtp_9sKq2VxR7bTn4WcJ\"";
 
+const TOO_LONG = "The new shop on the website: what goes where, who writes the texts, and when each page goes live. Pictures go to Priya first. Prices come from the list in the workshop, and only from there. Whoever changes one says so here on the same day, so that the shop, the website and the invoices never say three different things about one bike.";
+
 const BUTTONS: [NonNullable<ButtonProps["variant"]>, string][] = [
   ["primary", "Create channel"], ["secondary", "Cancel"], ["ghost", "Try again"], ["danger", "Delete"],
 ];
@@ -119,7 +121,7 @@ export default function Controls() {
             <Shown key={state} state={state} look={look}><Field label="Topic"><Textarea placeholder="What is this channel for?" /></Field></Shown>
           ))}
           <Shown state="Grown"><Field label="Topic"><Textarea defaultValue="The new shop on the website: what goes where, who writes the texts, and when each page goes live. Pictures go to Priya first." /></Field></Shown>
-          <Shown state="Error"><Field label="Topic" error="Use at most 250 characters."><Textarea defaultValue="The new shop on the website" /></Field></Shown>
+          <Shown state="Error"><Field label="Topic" error="Use at most 300 characters."><Textarea defaultValue={TOO_LONG} /></Field></Shown>
           <Shown state="Disabled"><Field label="Topic" disabled><Textarea defaultValue="The new shop on the website" /></Field></Shown>
         </Grid>
       </Section>
