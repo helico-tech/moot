@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { Avatar, type Face } from "./avatar";
 import { Icon, type IconName } from "./icon";
 import { card, found, foundNote, InDialog, Layer } from "./layer";
+import { Tag } from "./tag";
 
 /** A person or a channel. */
 export type Choice = {
@@ -112,6 +113,7 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
               >
                 <Start {...choice} />
                 <span title={choice.name} className="truncate">{choice.name}</span>
+                {choice.user?.kind === "bot" && <Tag>Bot</Tag>}
                 {/* On a phone all of the chip is the button, 44 px high: the ✕ alone would be too small. */}
                 <Base.ChipRemove
                   aria-label={`Remove ${choice.name}`}
