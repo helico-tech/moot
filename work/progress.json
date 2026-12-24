@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-24T15:45:00.467Z",
+  "updated": "2026-12-24T16:05:01.305Z",
   "phase": "build",
   "now": "M0-02: the second review's findings are fixed",
   "milestones": [
@@ -27,7 +27,7 @@
         {
           "id": "M0-02",
           "title": "The server, its data and the event stream",
-          "status": "review",
+          "status": "done",
           "note": "",
           "ui": false
         },
@@ -503,6 +503,10 @@
     }
   ],
   "log": [
+    {
+      "at": "2026-12-24T16:05:01.304Z",
+      "text": "M0-02 done"
+    },
     {
       "at": "2026-12-24T14:35:47.725Z",
       "text": "M0-02 review"
