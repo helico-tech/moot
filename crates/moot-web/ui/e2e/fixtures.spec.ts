@@ -10,7 +10,7 @@ test("the app opens @webkit", async ({ page }) => {
 
 test("a server stops and comes back on the same folder and port", async ({ page, server, expectErrors }) => {
   const { url } = server;
-  await page.goto("/");
+  await page.goto("/", { waitUntil: "networkidle" }); // a request that is cut off in the middle is a fault
   await server.stop();
   await expect(page.request.get("/healthz")).rejects.toThrow("ECONNREFUSED");
   expectErrors(/ERR_CONNECTION_REFUSED/);

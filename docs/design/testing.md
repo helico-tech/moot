@@ -263,6 +263,8 @@ await mia.api("message.send", { channel: general, text: "hi" });   // as Mia, ov
   and name, never by class or test id. A control that cannot be found that way has no name, which is
   a bug.
 - To prove that something is *not* shown, first wait for a later thing that is.
+- Before `server.stop()` the page has to be done with its requests: `page.goto(path, { waitUntil: "networkidle" })`, or
+  `page.waitForLoadState("networkidle")` in a screen's `reach`. One that is cut off in the middle fails the test now and then.
 - Tests tagged `@clock` start the server with `MOOT_TEST_NOW` and call `page.clock.setFixedTime` with
   the same time. They run only against a debug build.
 - **Plain HTTP on a network.** Away from localhost, a browser on plain HTTP has no
@@ -499,7 +501,7 @@ built. A unit test compares the two (section 3).
 export const screens: Screen[] = [
   { id: "conversation/long", as: "mia", path: "/c/general" },
   { id: "conversation/reconnecting", as: "mia", path: "/c/general",
-    reach: async (page, server) => { await server.stop(); await expect(page.getByText("Reconnecting")).toBeVisible(); },
+    reach: async (page, server) => { await page.waitForLoadState("networkidle"); await server.stop(); await expect(page.getByText("Reconnecting")).toBeVisible(); },
     allow: [/ERR_CONNECTION_REFUSED/] },
   { id: "setup/empty", server: "empty", path: (s) => s.setupLink },
 ];
@@ -551,22 +553,22 @@ me" — its label is cut off`.
 | `offscreen` | a control, heading, dialog or menu past the window's edge, outside anything that scrolls | more than 1 px |
 | `sideways` (new) | the page itself scrolls sideways | `scrollWidth` > `innerWidth` |
 | `icon` | an SVG with no drawing, or a speck | smaller than 3×3 px on a 16 px grid |
-| `cut` | a control's label cut off; text cut with no ellipsis; an ellipsis whose full text is not in `title` or the accessible name | more than 1 px |
+| `cut` | a control's label cut off; text cut with no ellipsis; an ellipsis whose full text is not in `title` or the accessible name. The window cuts too, where the page does not scroll | more than 1 px |
 | `unnamed` | a control or image with no accessible name, and axe's other findings | any |
 | `twins` | two controls with one name that are not each in their own row, list item or group | any |
 | `clipped` | a menu, list or dialog cut off by its container | less than 95 % visible |
 | `stacked` | two dialogs at once | more than one |
 | `target` (new) | a control that is hard to hit. Links inside message text are excepted | under 44×44 px on the phone, 24×24 px on the desktop |
-| `contrast` | text too faint on what is behind it. Disabled controls are excepted | under 4.5:1; under 3:1 from 24 px, or 18.66 px bold. (Icons, ring and controls: the token test of section 3) |
+| `contrast` | text or a placeholder too faint on what is behind it, or text on a gradient. Disabled controls are excepted. What axe leaves open, such as a single digit, we measure ourselves | under 4.5:1; under 3:1 from 24 px, or 18.66 px bold. (Icons, ring and controls: the token test of section 3) |
 | `small` (new) | text too small | under 11 px |
 | `zoom` (new) | a field that makes a phone zoom in | under 16 px on the phone |
-| `broken` (new) | an image that did not load; `undefined`, `null`, `NaN`, `Invalid Date` or `[object Object]` as a word outside message text | any |
+| `broken` (new) | an image that did not load; `undefined`, `null`, `NaN`, `Invalid Date` or `[object Object]` as a word, also in a field. Message text and a draft in the composer are excepted | any |
 | `blank` (new) | a visible main area, region or dialog with no text and no control | any |
 | `jump` (new) | things that move while the page settles | layout shift over 0.02 |
-| `focus` (new, desktop) | Tab through up to 60 stops: a stop with no visible ring, hidden, or outside an open dialog | ring under 2 px or under 3:1. The composer may show it by a border that reaches 3:1 |
+| `focus` (new, desktop) | Tab through up to 60 stops: a stop with no visible ring, with a side of the ring cut off, hidden, or outside an open dialog | ring under 2 px or under 3:1. The composer may show it by a border that reaches 3:1 |
 | `edge` (new) | the left edges of header, messages, dividers and composer that are not on one line; names, text, chips and thread lines that are not on one | more than 1 px |
 | `size` (new) | a part with another height or width than ui.md says: header 52; sidebar row 28; control 28, 32 or 40, phone 44; dialog 480, 400 or 560 | more than 1 px |
-| `type` (new) | text whose size, line height or weight is not in ui.md's table, or Inter not loaded. Initials in an avatar and a message of only emoji are excepted | any |
+| `type` (new) | text whose size, line height or weight is not in ui.md's table, or Inter not loaded. The row `code` is for the monospace font alone. Initials in an avatar and a message of only emoji are excepted | any |
 | `token` (new) | a colour or a corner radius that is no token | any |
 | `console` (new) | console errors, uncaught errors, content-security-policy reports, failed requests | any that `allow` does not name |
 

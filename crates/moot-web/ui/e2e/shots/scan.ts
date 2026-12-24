@@ -29,10 +29,11 @@ const TOKENS = [...css.slice(0, css.indexOf("\n}")).matchAll(/(--[\w-]+): (light
 
 /** ui.md, section 2, Type: size, line height, weights. A name in bold (unread, an author) is 600, a mention is 500. */
 const TYPE = {
-  desktop: [[11, 16, 500, 600], [12, 16, 400, 500], [14, 20, 400, 500, 600], [15, 22, 400, 500, 600], [13, 20, 400], [17, 24, 600], [22, 28, 600]],
-  phone: [[12, 16, 500, 600], [13, 18, 400, 500], [16, 22, 400, 500, 600], [16, 24, 400, 500, 600], [14, 20, 400], [17, 24, 600], [22, 28, 600]],
+  desktop: [[11, 16, 500, 600], [12, 16, 400, 500], [14, 20, 400, 500, 600], [15, 22, 400, 500, 600], [17, 24, 600], [22, 28, 600]],
+  phone: [[12, 16, 500, 600], [13, 18, 400, 500], [16, 22, 400, 500, 600], [16, 24, 400, 500, 600], [17, 24, 600], [22, 28, 600]],
 };
-const CODE = { desktop: 13, phone: 14 };
+/** The same for code: these sizes and no others, and no other text has them. */
+const CODE = { desktop: [[13, 20, 400]], phone: [[14, 20, 400]] };
 
 /** ui.md, section 2: a face without a picture. Only an avatar has these. */
 const AVATARS = ["#6E56B5", "#2F7A5B", "#4A5FA5", "#A8563A", "#8A6420", "#2A7480", "#5A6B7F", "#9A4673"];
@@ -49,7 +50,12 @@ const SIZES = [
 ] as const;
 
 const RULES = { TOKENS, TYPE, CODE, AVATARS, MARK, RADII, SIZES };
-type Rules = typeof RULES & { part: "page" | "focus"; inter: boolean };
+type Rules = typeof RULES & {
+  part: "page" | "focus";
+  inter: boolean;
+  /** Selectors of the texts whose contrast axe could not tell. */
+  unsure: string[];
+};
 
 /** One entry of the browser's layout-shift list; TypeScript does not know it. */
 type Shift = PerformanceEntry & { value: number; hadRecentInput: boolean; sources: { node: Node | null }[] };
@@ -75,7 +81,9 @@ export async function uxScan(page: Page, { inter = true }: Options = {}): Promis
     const why = [...node.any, ...node.all, ...node.none][0]?.message ?? help;
     return { check: id === "color-contrast" ? "contrast" : "unnamed", what: node.html.slice(0, 100), detail: `${why} (axe: ${id})` };
   }));
-  return [...found, ...(await page.evaluate(look, { ...RULES, part: "page" as const, inter }))];
+  // axe does not judge a text of one character, or one on a gradient or a picture: a count pill is mostly one digit.
+  const unsure = axe.incomplete.filter(({ id }) => id === "color-contrast").flatMap(({ nodes }) => nodes.map(({ target }) => String(target.at(-1))));
+  return [...found, ...(await page.evaluate(look, { ...RULES, part: "page" as const, inter, unsure }))];
 }
 
 /**
@@ -100,14 +108,14 @@ export async function focusScan(page: Page): Promise<Record<"light" | "dark", Fi
     if (at !== "new") break;
     for (const theme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme: theme });
-      for (const f of await page.evaluate(look, { ...RULES, part: "focus" as const, inter: true })) found[theme].set(inWords(f), f);
+      for (const f of await page.evaluate(look, { ...RULES, part: "focus" as const, inter: true, unsure: [] })) found[theme].set(inWords(f), f);
     }
   }
   return { light: [...found.light.values()], dark: [...found.dark.values()] };
 }
 
 /** Runs in the page, so it can use nothing from outside but its argument. */
-function look({ part, inter, TOKENS, TYPE, CODE, AVATARS, MARK, RADII, SIZES }: Rules): Finding[] {
+function look({ part, inter, unsure, TOKENS, TYPE, CODE, AVATARS, MARK, RADII, SIZES }: Rules): Finding[] {
   const out = new Map<string, Finding>();
   const found = (check: Check, on: Element | string, detail: string) => {
     const what = typeof on === "string" ? on : called(on);
@@ -129,6 +137,7 @@ function look({ part, inter, TOKENS, TYPE, CODE, AVATARS, MARK, RADII, SIZES }: 
     left: Math.max(a.left, b.left), top: Math.max(a.top, b.top), right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom),
   });
 
+  const far = 1e6;
   /** The elements that cut off what is inside them, from `from` outwards. `x`, `y`: how. */
   function* edges(from: Element | null, position: string) {
     for (let el = from; el && el !== document.body && el !== root && position !== "fixed"; el = el.parentElement) {
@@ -138,7 +147,7 @@ function look({ part, inter, TOKENS, TYPE, CODE, AVATARS, MARK, RADII, SIZES }: 
       position = s.position;
       if (s.display === "inline" || (s.overflowX === "visible" && s.overflowY === "visible")) continue;
       const r = el.getBoundingClientRect(), left = r.left + el.clientLeft, top = r.top + el.clientTop;
-      const x = s.overflowX, y = s.overflowY, far = 1e6;
+      const x = s.overflowX, y = s.overflowY;
       const inside: Box = {
         left: x === "visible" ? -far : left, right: x === "visible" ? far : left + el.clientWidth,
         top: y === "visible" ? -far : top, bottom: y === "visible" ? far : top + el.clientHeight,
@@ -152,6 +161,19 @@ function look({ part, inter, TOKENS, TYPE, CODE, AVATARS, MARK, RADII, SIZES }: 
   const through = (b: Box, parents: ReturnType<typeof edges>) => {
     for (const { inside } of parents) b = both(b, inside);
     return b;
+  };
+  // What <html> says about scrolling holds for the window, or else what <body> says.
+  const held = css(css(root).overflowY === "visible" ? document.body : root);
+  const scrollsPage = {
+    x: !/hidden|clip/.test(held.overflowX) && root.scrollWidth > root.clientWidth,
+    y: !/hidden|clip/.test(held.overflowY) && root.scrollHeight > root.clientHeight + 1,
+  };
+  /** Where the window cuts off what is in `el`: nowhere in a direction in which the page scrolls, and always when `el` stays in its place. */
+  const view = (el: Element): Box => {
+    let fixed = false;
+    for (let up: Element | null = el; up; up = up.parentElement) fixed ||= css(up).position === "fixed";
+    const x = scrollsPage.x && !fixed, y = scrollsPage.y && !fixed;
+    return { left: x ? -far : 0, right: x ? far : screen.right, top: y ? -far : 0, bottom: y ? far : screen.bottom };
   };
   const visible = (el: Element) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
   const shown = (el: Element) => {
@@ -191,14 +213,15 @@ function look({ part, inter, TOKENS, TYPE, CODE, AVATARS, MARK, RADII, SIZES }: 
     return c;
   };
   const over = (top: Colour, ground: Colour): Colour => {
-    const mix = (i: 0 | 1 | 2) => top[i] * top[3] + ground[i] * (1 - top[3]);
-    return [mix(0), mix(1), mix(2), 1];
+    const under = ground[3] * (1 - top[3]), all = top[3] + under;
+    const mix = (i: 0 | 1 | 2) => (all ? (top[i] * top[3] + ground[i] * under) / all : 0);
+    return [mix(0), mix(1), mix(2), all];
   };
-  /** The colour behind what is in `el`. */
-  const ground = (el: Element | null): Colour => {
-    if (!el) return [255, 255, 255, 1];
-    const own = colour(css(el).backgroundColor);
-    return own[3] === 1 ? own : over(own, ground(el.parentElement));
+  /** The colour behind what is in `el`, or with `top` what that colour looks like there. */
+  const ground = (el: Element | null, top: Colour = [0, 0, 0, 0]): Colour => {
+    if (!el) return over(top, [255, 255, 255, 1]);
+    const s = css(el), [r, g, b, a] = over(top, colour(s.backgroundColor));
+    return ground(el.parentElement, [r, g, b, a * Number(s.opacity)]);
   };
   /** WCAG 2's contrast of a colour on a solid one. */
   const contrast = (top: Colour, behind: Colour) => {
@@ -252,10 +275,10 @@ function look({ part, inter, TOKENS, TYPE, CODE, AVATARS, MARK, RADII, SIZES }: 
     else {
       const offset = parseFloat(s.outlineOffset), reach = offset + line, b = box(ring);
       const whole: Box = { left: b.left - reach, top: b.top - reach, right: b.right + reach, bottom: b.bottom + reach };
-      const left = both(through(whole, around(ring)), screen);
-      const gone = [left.left - whole.left, left.top - whole.top, whole.right - left.right, whole.bottom - left.bottom].filter((cut) => cut >= line);
+      const left = both(through(whole, around(ring)), view(ring));
+      const gone = Math.max(left.left - whole.left, left.top - whole.top, whole.right - left.right, whole.bottom - left.bottom);
       const got = contrast(colour(s.outlineColor), ground(offset < 0 ? ring : ring.parentElement));
-      if (gone.length === 4) found("focus", el, "its ring is cut off");
+      if (gone > 0.5) found("focus", el, "its ring is cut off");
       else if (got < 3) found("focus", el, `its ring has a contrast of ${got.toFixed(1)}:1, 3:1 is needed`);
     }
     return [...out.values()];
@@ -321,7 +344,7 @@ function look({ part, inter, TOKENS, TYPE, CODE, AVATARS, MARK, RADII, SIZES }: 
       const b = box(el), parents = [...around(el)];
       const past = [
         !parents.some((p) => scrolls(p.x)) && Math.max(-b.left, b.right - screen.right),
-        !parents.some((p) => scrolls(p.y)) && root.scrollHeight <= root.clientHeight + 1 && Math.max(-b.top, b.bottom - screen.bottom),
+        !parents.some((p) => scrolls(p.y)) && !scrollsPage.y && Math.max(-b.top, b.bottom - screen.bottom),
       ].map(Number);
       const worst = Math.max(...past);
       if (worst > 1) found("offscreen", el, `${Math.round(worst)} px past the edge of the window`);
@@ -351,7 +374,7 @@ function look({ part, inter, TOKENS, TYPE, CODE, AVATARS, MARK, RADII, SIZES }: 
     for (const { el, boxes } of texts) {
       const control = el.closest(CONTROL);
       let freeX = false, freeY = false; // from a parent that scrolls outwards one can get to the text
-      for (const edge of edges(el, "static")) {
+      for (const edge of [...edges(el, "static"), { el: root, inside: view(el), x: "visible", y: "visible" }]) {
         freeX ||= scrolls(edge.x);
         freeY ||= scrolls(edge.y);
         const { left, right, top, bottom } = edge.inside;
@@ -360,7 +383,7 @@ function look({ part, inter, TOKENS, TYPE, CODE, AVATARS, MARK, RADII, SIZES }: 
         if (Math.max(Number(lostX), Number(lostY)) <= 1) continue;
         const s = css(edge.el), dots = Number(lostX) > 1 ? s.textOverflow === "ellipsis" : s.webkitLineClamp !== "none";
         const whole = tidy(edge.el.textContent);
-        if (!dots) found("cut", control ?? edge.el, control ? "its label is cut off" : "its text is cut off, with no …");
+        if (!dots) found("cut", control ?? (edge.el === root ? el : edge.el), control ? "its label is cut off" : "its text is cut off, with no …");
         else if (!said(edge.el, whole)) found("cut", edge.el, "ends in … and its whole text is in no title and no name");
         break;
       }
@@ -400,7 +423,7 @@ function look({ part, inter, TOKENS, TYPE, CODE, AVATARS, MARK, RADII, SIZES }: 
       if (el.matches("[data-slot=message-text] a")) continue;
       const b = box(el.closest("label") ?? el), part = both(through(b, around(el)), screen);
       if (wide(b) - wide(part) > 1 || high(b) - high(part) > 1) continue; // half scrolled away
-      const x = (b.left + b.right) / 2, y = (b.top + b.bottom) / 2, reach = need / 2 - 1;
+      const x = (b.left + b.right) / 2, y = (b.top + b.bottom) / 2, reach = need / 2 - 0.5;
       const hits = (px: number, py: number) => {
         const hit = document.elementFromPoint(px, py);
         return !!hit && (el.contains(hit) || labels(el).some((label) => label.contains(hit)));
@@ -408,6 +431,20 @@ function look({ part, inter, TOKENS, TYPE, CODE, AVATARS, MARK, RADII, SIZES }: 
       const broad = wide(b) >= need - 0.5 || (hits(x - reach, y) && hits(x + reach, y));
       const tall = high(b) >= need - 0.5 || (hits(x, y - reach) && hits(x, y + reach));
       if (!broad || !tall) found("target", el, `is ${Math.round(wide(b))}×${Math.round(high(b))} px to press, ${need}×${need} is needed`);
+    }
+
+    // ---- contrast: what axe leaves open, and placeholders, which it does not read
+    const faint = (el: Element, ink: string, what: string) => {
+      const s = css(el), px = parseFloat(s.fontSize), least = px >= 24 || (px >= 18.66 && Number(s.fontWeight) >= 700) ? 3 : 4.5;
+      let on: Element | null = el;
+      while (on && css(on).backgroundImage === "none" && colour(css(on).backgroundColor)[3] < 1) on = on.parentElement;
+      const got = contrast(ground(el, colour(ink)), ground(el));
+      if (on && css(on).backgroundImage !== "none") found("contrast", el, `${what} stands on a picture or a gradient, where its contrast is not the same everywhere`);
+      else if (got < least) found("contrast", el, `${what} has a contrast of ${got.toFixed(1)}:1, ${least}:1 is needed`);
+    };
+    for (const el of unsure.map((selector) => document.querySelector(selector))) if (el) faint(el, css(el).color, "its text");
+    for (const el of fields as HTMLInputElement[]) {
+      if (!el.value && el.placeholder && !el.closest(":disabled, [aria-disabled=true]")) faint(el, css(el, "::placeholder").color, "its placeholder");
     }
 
     // ---- small, type, zoom
@@ -420,13 +457,13 @@ function look({ part, inter, TOKENS, TYPE, CODE, AVATARS, MARK, RADII, SIZES }: 
       const s = css(el), px = parseFloat(s.fontSize), line = parseFloat(s.lineHeight), weight = Number(s.fontWeight);
       if (px < 11) found("small", on, `is ${px} px, 11 px is the least`);
       const near = (a: number, b: number) => Math.abs(a - b) < 0.1;
+      const family = s.fontFamily.split(",")[0]!.replace(/["']/g, ""), code = /mono/i.test(family);
       if (!el.closest("[data-slot=avatar], [data-slot=message-emoji]")
-        && !TYPE[size].some(([p, l, ...weights]) => near(p!, px) && near(l!, line) && weights.includes(weight))) {
-        found("type", on, `is ${px}/${s.lineHeight.replace("px", "")} in weight ${weight}, which is no size of ui.md`);
+        && !(code ? CODE : TYPE)[size].some(([p, l, ...weights]) => near(p!, px) && near(l!, line) && weights.includes(weight))) {
+        found("type", on, `is ${px}/${s.lineHeight.replace("px", "")} in weight ${weight}, which is no size of ui.md${code ? " for code" : ""}`);
       }
       if (!inter) continue;
-      const family = s.fontFamily.split(",")[0]!.replace(/["']/g, "");
-      if (family !== "Inter Variable" && !(near(px, CODE[size]) && /mono/.test(s.fontFamily))) found("type", on, `is in ${family}, not in Inter`);
+      if (family !== "Inter Variable" && !code) found("type", on, `is in ${family}, not in Inter`);
       else if (family === "Inter Variable" && !loaded) found("type", "Inter", "is not loaded");
     }
     if (phone) for (const el of fields) {
@@ -445,6 +482,10 @@ function look({ part, inter, TOKENS, TYPE, CODE, AVATARS, MARK, RADII, SIZES }: 
     for (const { el, text } of [...texts, ...attributes]) {
       const word = JUNK.exec(text)?.[0];
       if (word && !el.closest("[data-slot=message-text]")) found("broken", text.slice(0, 60), `says ${word}`);
+    }
+    for (const el of fields as HTMLInputElement[]) {
+      const word = JUNK.exec(el.matches("select") ? (el as unknown as HTMLSelectElement).selectedOptions[0]?.text ?? "" : el.value)?.[0];
+      if (word && !el.closest("[data-slot=composer]")) found("broken", el, `has ${word} in it`); // a draft is a person's own
     }
 
     // ---- blank. A skeleton is not: it says that it is busy
