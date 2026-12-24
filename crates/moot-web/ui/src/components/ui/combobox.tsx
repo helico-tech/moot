@@ -71,6 +71,10 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
     if (props.many) props.onValueChange((next as Choice[]).map(({ id }) => id));
     else props.onValueChange((next as Choice | null)?.id ?? null);
   };
+  // In front of its name, while that stands there: where an input has its prefix.
+  const held = chosen && !Array.isArray(chosen) && typed === shown && (chosen.user || chosen.icon) && (
+    <span aria-hidden="true" className="pointer-events-none -ml-[3px] grid w-8 shrink-0 place-items-center max-sm:w-10"><Start {...chosen} /></span>
+  );
   const input = (
     <Base.Input
       aria-label={name}
@@ -82,7 +86,7 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
       }}
       placeholder={Array.isArray(chosen) && chosen.length > 0 ? undefined : placeholder}
       // The text stands where that of an input and a select does: the padding at the left, and that below, which lifts it by 1 px.
-      className="h-6 min-w-16 flex-1 bg-transparent pr-1 pb-0.5 pl-[5px] outline-none placeholder:text-faint placeholder:text-ellipsis max-sm:-my-1.5 max-sm:h-11 max-sm:pr-2 max-sm:pb-0 max-sm:pl-[9px]"
+      className={cn("h-6 min-w-16 flex-1 bg-transparent pr-1 pb-0.5 pl-[5px] outline-none placeholder:text-faint placeholder:text-ellipsis max-sm:-my-1.5 max-sm:h-11 max-sm:pr-2 max-sm:pb-0 max-sm:pl-[9px]", held && "pl-0 max-sm:pl-0")}
     />
   );
   return (
@@ -134,6 +138,7 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
           </Base.Chips>
         ) : (
           <>
+            {held}
             {input}
             <Icon name="chevron-down" className="pointer-events-none mr-1 text-muted-foreground max-sm:mr-2 max-sm:size-5" />
           </>
