@@ -95,7 +95,7 @@ export async function uxScan(page: Page, { inter = true }: Options = {}): Promis
 export async function focusScan(page: Page): Promise<Record<"light" | "dark", Finding[]>> {
   const found = { light: new Map<string, Finding>(), dark: new Map<string, Finding>() };
   await page.evaluate(() => { (window as { mootStops?: Set<Element> }).mootStops = new Set(); });
-  let ends = 0;
+  let ends = 0, on = "";
   for (let stop = 0; stop < 60; stop++) {
     await page.keyboard.press("Tab");
     const at = await page.evaluate(() => {
@@ -108,8 +108,9 @@ export async function focusScan(page: Page): Promise<Record<"light" | "dark", Fi
     // From the last stop Tab leaves the page, and then starts again at the first one.
     if (at === "end" && ++ends < 2) continue;
     if (at !== "new") break;
-    for (const theme of ["light", "dark"] as const) {
-      await page.emulateMedia({ colorScheme: theme });
+    // Each stop starts in the theme that the last one ended in: on a long page the change takes longer than the look.
+    for (const theme of stop % 2 ? ["dark", "light"] as const : ["light", "dark"] as const) {
+      if (theme !== on) await page.emulateMedia({ colorScheme: (on = theme) });
       for (const f of await page.evaluate(look, { ...RULES, part: "focus" as const, inter: true, unsure: [] })) found[theme].set(inWords(f), f);
     }
   }
@@ -188,10 +189,14 @@ function look({ part, inter, unsure, TOKENS, TYPE, CODE, AVATARS, MARK, RADII, S
   // ---- names
 
   const axe = (window as unknown as { axe: typeof import("axe-core") }).axe;
-  axe.setup(document.documentElement);
   const tidy = (text: string | null | undefined) => (text ?? "").replace(/\s+/g, " ").trim();
   const names = new Map<Element, string>();
-  const name = (el: Element) => names.get(el) ?? names.set(el, tidy(axe.commons.text.accessibleText(el))).get(el)!;
+  let ready = false;
+  const name = (el: Element) => {
+    if (!ready) axe.setup(root); // reads the whole page; `focused` runs for every stop, and only a finding needs a name
+    ready = true;
+    return names.get(el) ?? names.set(el, tidy(axe.commons.text.accessibleText(el))).get(el)!;
+  };
   function called(el: Element) {
     const slot = el.getAttribute("data-slot");
     const text = name(el) || tidy(el.textContent) || `<${el.localName}${slot ? ` data-slot="${slot}"` : ""}>`;
@@ -246,7 +251,7 @@ function look({ part, inter, unsure, TOKENS, TYPE, CODE, AVATARS, MARK, RADII, S
   try {
     return part === "focus" ? focused() : [...page()];
   } finally {
-    axe.teardown();
+    if (ready) axe.teardown();
   }
 
   /** The element that has the focus. */
