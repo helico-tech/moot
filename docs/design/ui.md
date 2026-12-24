@@ -633,7 +633,7 @@ On a phone a table row keeps its first two facts and puts actions behind ⋯.
 | Server was updated (the `version` in a `ping` differs from the one in the first `client.boot` of this page load) | `page-bar` (info): "moot was updated." and "Reload". A part of the app that loads late and is gone after an upgrade reloads the page by itself: once, and only when the server answers. After that it is a screen that crashed |
 | Any call answers "not signed in" | `/login` with "You were signed out.", or that the account is deactivated; signing in returns to the same page; drafts stay (a new person's sign-in clears them) |
 | A settings page for admins, opened by someone else | the not-found page; when you stop being an admin the pages go away at once |
-| Unknown address | main area (or a plain page when signed out): "This page doesn't exist", why, "Go to your messages" |
+| Unknown address | main area (or a plain page when signed out): "This page doesn't exist", why, "Go to your messages". On a phone the header has the back arrow and the workspace's name |
 | A screen crashes, or a part of it does not load | an error boundary per pane: "Something broke here", "Try again"; its header and the other panes go on. "Try again" asks for the part again and does not reload the page |
 | A binary built without the web app | the server's own page: `<title>moot</title>`, the mark, "The web app is not in this build", "Run `npm ci && npm run build` in `crates/moot-web/ui`, then build moot again.", "The API and the CLI work." System font, `color-scheme: light dark`, text column 480 px, no script |
 

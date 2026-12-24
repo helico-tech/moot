@@ -194,6 +194,9 @@ test.describe("with the demo team", () => {
     await expect(home(page)).toBeVisible();
     await page.goBack();
     await expect(page.getByRole("heading", { name: "This page doesn’t exist" })).toBeVisible();
+    await expect(page.locator("[data-slot=page-header]")).toHaveText("Harbour Bikes");
+    await page.getByRole("button", { name: "Back to chat" }).click();
+    await expect(home(page)).toBeVisible();
   });
 });
 
