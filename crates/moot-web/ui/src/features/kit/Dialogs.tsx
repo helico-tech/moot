@@ -68,7 +68,7 @@ function NewChannel() {
         buttons={<><DialogClose /><Button type="submit" variant="primary" loading={sending}>Create channel</Button></>}
       >
         <Field label="Name" error={error}><Input prefix="#" defaultValue="website" /></Field>
-        <Field label="Topic" hint="What is this channel for?"><Input /></Field>
+        <Field label="Topic (optional)" hint="What is this channel for?"><Input /></Field>
         <Switch label="Private" hint="Only people you add can find and read it." />
       </Dialog>
     </>

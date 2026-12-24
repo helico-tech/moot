@@ -781,6 +781,7 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Field errors | Enter a name. · Enter a handle. · That handle is taken. · Use letters, numbers, dots, dashes and underscores. · Use at least {10} characters. · That’s not your current password. · There is already a channel called #{website}. |
 | Password hint | At least {10} characters. |
 | Handle hint | People use it to mention you: @{mia} |
+| Topic | Topic (optional) · What is this channel for? (the hint) |
 | Private hint | Only people you add can find and read it. |
 | Composer | Message #{general} · Message {Tom Becker} · Reply… |
 | Start of a channel | #{website} · This is the start of #{website}. |
