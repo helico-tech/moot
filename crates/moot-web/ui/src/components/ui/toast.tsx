@@ -53,7 +53,7 @@ export function Toasts({ className }: { className?: string }) {
             )}
           >
             {error && <Icon name="warning" className="mt-0.5 self-start text-destructive max-sm:mt-[3px]" />}
-            <Base.Title className="min-w-0 flex-1 wrap-anywhere">{toast.title}</Base.Title>
+            <Base.Title className="min-w-0 flex-1 text-pretty wrap-anywhere">{toast.title}</Base.Title>
             {action && <Button variant="ghost" size="sm" className="-my-1 -mr-2 text-link max-sm:-my-3 max-sm:-mr-4" onClick={() => { close(toast.id); action.run(); }}>{action.label}</Button>}
             {error && <IconButton icon="close" label="Close" size="sm" className="-my-1 -mr-2 max-sm:-my-3 max-sm:-mr-3.5" onClick={() => close(toast.id)} />}
           </Base.Root>
