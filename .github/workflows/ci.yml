@@ -40,3 +40,60 @@ jobs:
           cache: npm
           cache-dependency-path: crates/moot-web/ui/package-lock.json
       - run: just web
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: extractions/setup-just@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: crates/moot-web/ui/package-lock.json
+      - run: npm ci
+        working-directory: crates/moot-web/ui
+      - run: npx playwright install --with-deps chromium webkit
+        working-directory: crates/moot-web/ui
+      - run: just e2e
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: traces
+          path: crates/moot-web/ui/test-results
+          retention-days: 3
+          if-no-files-found: ignore
+
+  shots:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: extractions/setup-just@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: crates/moot-web/ui/package-lock.json
+      - run: npm ci
+        working-directory: crates/moot-web/ui
+      - run: npx playwright install --with-deps chromium webkit
+        working-directory: crates/moot-web/ui
+      - run: just shots "" --shard=${{ matrix.part }}/4
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: shots-${{ matrix.part }}
+          path: |
+            target/shots
+            crates/moot-web/ui/test-results
+          retention-days: 3
+          if-no-files-found: ignore

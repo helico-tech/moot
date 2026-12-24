@@ -1,4 +1,6 @@
-@import "tailwindcss";
+/* Classes come from the app alone. The tests are full of words that Tailwind would take for one. */
+@import "tailwindcss" source("..");
+@source not "../**/*.test.ts";
 @import "@fontsource-variable/inter";
 @import "@fontsource-variable/inter/wght-italic.css";
 @import "./tokens.css";

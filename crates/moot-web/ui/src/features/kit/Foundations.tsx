@@ -112,7 +112,7 @@ export default function Foundations() {
               ))}
               <span className="text-xs">
                 <span className="font-medium">{token}</span>
-                <span className="block text-muted-foreground">{use}</span>
+                <span className="block text-balance text-muted-foreground">{use}</span>
               </span>
             </li>
           ))}

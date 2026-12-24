@@ -1,0 +1,271 @@
+import { readFileSync } from "node:fs";
+import { expect, test as base } from "@playwright/test";
+import { Watch } from "../fixtures";
+import { CHECKS, focusScan, inWords, uxScan, watchLayout, type Check, type Finding } from "./scan";
+
+/*
+ * For each check of the scan: pages that must be found, and pages that must not. A good page has nothing at all, from any
+ * check. When a check turns out to be wrong about a good screen, that screen joins the good pages (testing.md, section 7).
+ */
+
+type Sample = { bad: string[]; good: string[]; size?: "phone" };
+
+const button = (label: string, style = "", more = "") => `<button ${more} style="${style}">${label}</button>`;
+const icon = (paths: string) => `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">${paths}</svg>`;
+const dialog = (inside: string, style = "") => `<div role="dialog" aria-label="Channel" style="position:fixed;left:200px;top:100px;width:480px;background:var(--surface);${style}">${inside}</div>`;
+const LONG = "customer-support-and-warranty-claims-europe-2026";
+const DOTS = "width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+const PIXEL = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+/** A conversation with every part whose left edge counts. `text` moves the text, `line` the day line. */
+const conversation = ({ text = 0, line = 0 } = {}) => `
+  <header data-slot="page-header" style="box-sizing:border-box;height:52px;padding:0 20px"><h1>general</h1></header>
+  <div role="separator" style="margin:0 20px 0 ${20 + line}px;border-top:1px solid var(--border)"></div>
+  <article data-slot="message" style="padding:0 20px"><div style="margin-left:48px">
+    <b data-slot="message-author" style="display:block">Tom Becker</b>
+    <p data-slot="message-text" style="margin-left:${text}px">The new rack is in.</p></div></article>
+  <div data-slot="composer" style="margin:0 20px;border:1px solid var(--border-strong);border-radius:8px">Message</div>`;
+
+const SAMPLES: Record<Exclude<Check, "console">, Sample> = {
+  covered: {
+    bad: [
+      `${button("Send", "position:absolute;left:40px;top:80px")}<div style="position:absolute;left:30px;top:70px;width:30px;height:30px;background:var(--hover)"></div>`,
+      `${button("Send", "position:absolute;left:40px;top:80px")}<div style="position:absolute;left:0;top:60px;width:300px;height:80px;background:var(--hover)"></div>`,
+    ],
+    good: [
+      // A round button: its corners are empty, and what is behind them shows.
+      `<div style="background:var(--hover);padding:20px">${button("+", "width:40px;height:40px;padding:0;border-radius:9999px", 'aria-label="Add"')}</div>`,
+      // Under a menu on purpose, with the scrim that Base UI lays behind it.
+      `${button("Send", "position:absolute;left:40px;top:80px")}<div role="presentation" style="position:fixed;inset:0"></div>
+       <div role="menu" aria-label="More" style="position:absolute;left:50px;top:90px;background:var(--surface)"><div role="menuitem" tabindex="0" style="padding:6px 12px">Copy text</div></div>`,
+    ],
+  },
+  overlap: {
+    bad: [`${button("Send")}${button("Cancel", "margin-left:-6px")}`],
+    good: [
+      `${button("Send")}${button("Cancel", "margin-left:-2px")}`,
+      `<label style="display:inline-block;padding:4px"><input type="checkbox" style="width:16px;height:16px"> Show archived</label>`,
+    ],
+  },
+  offscreen: {
+    bad: [
+      button("Send", "position:fixed;left:-9px;top:80px"),
+      button("Send", "position:fixed;left:40px;bottom:-9px"),
+      `<h2 style="position:fixed;left:-300px;top:80px">Threads</h2>`,
+    ],
+    good: [`<p>Rows</p><div tabindex="0" style="height:60px;width:300px;overflow:auto"><div style="height:2000px"></div>${button("Send")}</div>`],
+  },
+  sideways: {
+    bad: [`<p style="width:2000px">A wide line</p>`],
+    good: [`<div tabindex="0" style="overflow-x:auto"><p style="width:2000px">A wide line in its own box</p></div>`],
+  },
+  icon: {
+    bad: [
+      `<p>${icon("")} Files</p>`,
+      `<p>${icon('<path d="M8 8h.01"/>')} Files</p>`,
+      `<p>${icon('<path stroke="none" d="M3 3h9v9z"/>')} Files</p>`,
+    ],
+    good: [`<p>${icon('<path d="M3.5 8h.01M8 8h.01M12.5 8h.01" stroke-width="2"/>')} More ${icon('<path d="M3 8h10"/>')} Less</p>`],
+  },
+  cut: {
+    bad: [
+      button("Notify me", "width:60px;overflow:hidden;white-space:nowrap"),
+      button("Notify me about everything", "width:80px;white-space:nowrap"),
+      `<p style="width:120px;overflow:hidden;white-space:nowrap">${LONG}</p>`,
+      `<p style="${DOTS}">${LONG}</p>`,
+      `<p style="height:22px;overflow:hidden;width:120px">A line, and one more below it</p>`,
+      `<input aria-label="Find" placeholder="${LONG}" style="width:120px">`,
+    ],
+    good: [
+      `<p title="${LONG}" style="${DOTS}">${LONG}</p>`,
+      `<a href="/c/1" style="display:block;padding:6px 0;${DOTS}">${LONG}</a>`,
+      `<pre tabindex="0" style="width:120px;overflow-x:auto;font:400 13px/20px ui-monospace,monospace">${LONG}</pre>`,
+      `<p>Seen<span style="position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap">by everyone in the channel</span></p>`,
+      `<input aria-label="Message ${LONG}" placeholder="Message ${LONG}" style="width:120px;text-overflow:ellipsis">`,
+    ],
+  },
+  unnamed: {
+    bad: [button(icon('<path d="M3 8h10"/>')), `<img src="${PIXEL}" width="40" height="40">`, `<input style="width:120px">`],
+    good: [`${button(icon('<path d="M3 8h10"/>'), "", 'aria-label="Less"')} <img src="${PIXEL}" width="40" height="40" alt="">`],
+  },
+  twins: {
+    bad: [
+      `${button("More")} ${button("More")}`,
+      `<ul><li>${button("More")} ${button("More")}</li></ul>`,
+      `${button("More")}<ul><li>${button("More")}</li></ul>`,
+    ],
+    good: [`<ul><li>Mia ${button("More")}</li><li>Tom ${button("More")}</li></ul>`],
+  },
+  clipped: {
+    bad: [`<div style="position:relative;height:40px;overflow:hidden"><div role="menu" aria-label="More" style="position:absolute;top:0"><div role="menuitem" tabindex="0" style="padding:6px">Copy</div><div role="menuitem" tabindex="0" style="padding:6px">Edit</div></div></div>`],
+    good: [
+      // An absolute box is not cut off by a parent without a position.
+      `<div style="height:40px;overflow:hidden"><div role="menu" aria-label="More" style="position:absolute;top:80px"><div role="menuitem" tabindex="0" style="padding:6px">Copy</div><div role="menuitem" tabindex="0" style="padding:6px">Edit</div></div></div>`,
+    ],
+  },
+  stacked: {
+    bad: [`${dialog("New channel")}${dialog("Delete it?", "top:300px").replace("Channel", "Delete")}`],
+    good: [`${dialog("New channel")}<div role="dialog" data-slot="popover" aria-label="Emoji" style="position:fixed;left:200px;top:300px;width:320px;background:var(--surface)">Smileys</div>`],
+  },
+  target: {
+    size: "phone",
+    bad: [button("Send", "min-height:32px;height:32px"), button("+", "min-width:20px;width:20px;padding:0", 'aria-label="Add"')],
+    good: [
+      button("Send"),
+      // Drawn small, with a larger place to press around it, or a label that counts.
+      `<style>.tap{position:relative}.tap::before{content:"";position:absolute;inset:-8px}</style>${button("Send", "min-height:32px;height:32px;margin:12px", 'class="tap"')}`,
+      `<label style="display:flex;align-items:center;min-height:44px"><input type="checkbox" style="width:16px;height:16px"> Show archived</label>`,
+      `<p data-slot="message-text">Have a look at <a href="https://example.com" style="color:var(--link)">the new rack</a> today.</p>`,
+    ],
+  },
+  contrast: {
+    bad: [`<p style="color:var(--border-strong)">Too faint</p>`],
+    good: [`<p style="color:var(--text-faint)">Quiet</p>`, `<button disabled style="opacity:.5">Not now</button>`],
+  },
+  small: { bad: [`<p style="font-size:10px">Tiny</p>`], good: [`<p style="font:500 11px/16px 'Inter Variable'">Bot</p>`] },
+  zoom: {
+    size: "phone",
+    bad: [`<input aria-label="Name" value="Mia" style="font:400 14px/20px 'Inter Variable';height:44px">`],
+    good: [`<input aria-label="Name" value="Mia" style="height:44px">`],
+  },
+  broken: {
+    bad: [
+      `<img src="/gone.png" alt="The new rack">`,
+      `<p>Hello undefined</p>`,
+      `<p>Last used Invalid Date</p>`,
+      button("Send", "", 'title="Send to null"'),
+    ],
+    good: [
+      `<p>Tom</p><img src="${PIXEL}" width="40" height="40" alt="The new rack">`,
+      `<p>Nullable, undefined-behaviour</p><p data-slot="message-text">It says null and NaN, why?</p>`,
+    ],
+  },
+  blank: {
+    bad: ["", `<section aria-label="Files" style="height:80px"></section><p>Below</p>`, dialog("", "height:80px")],
+    good: [`<section aria-label="Files" aria-busy="true" style="height:80px"></section><p>Below</p>`],
+  },
+  jump: {
+    bad: [`<div id="late"></div><p style="height:300px">It moves</p>`],
+    good: [`<div id="late" style="height:200px"></div><p style="height:300px">It stays</p>`],
+  },
+  focus: {
+    bad: [
+      `<style>button:focus-visible{outline:none}</style>${button("Send")}`,
+      `<style>button:focus-visible{outline-width:1px}</style>${button("Send")}`,
+      `<style>button:focus-visible{outline-color:var(--border)}</style>${button("Send")}`,
+      `<p>Send</p>${button("Send", "position:absolute;opacity:0")}`,
+      `<div style="display:inline-block;overflow:hidden">${button("Send", "display:block")}</div>`,
+      `${button("Behind")}${dialog(button("Create", "margin:8px"))}`,
+      `<div data-slot="composer" style="border:1px solid var(--border);border-radius:8px"><textarea aria-label="Message" style="border:0;outline:none"></textarea></div>`,
+    ],
+    good: [
+      `${button("Send")} ${button("Cancel")}`,
+      `<style>input:focus-visible{outline:none}label:focus-within{outline:2px solid var(--accent)}</style><label style="display:inline-block">Name <input value="Mia"></label>`,
+      dialog(button("Create", "margin:8px")),
+      `<div data-slot="composer" style="border:1px solid var(--control);border-radius:8px"><textarea aria-label="Message" style="border:0;outline:none"></textarea></div>`,
+    ],
+  },
+  edge: { bad: [conversation({ line: 3 }), conversation({ text: 2 })], good: [conversation(), conversation({ text: 0.5 })] },
+  size: {
+    bad: [
+      `<header data-slot="page-header" style="height:48px">general</header>`,
+      `<a data-slot="nav-item" href="/c/1" style="display:block;height:32px">general</a>`,
+      button("Send", "height:36px", 'data-slot="button"'),
+      dialog("New channel", "width:500px"),
+    ],
+    good: [
+      `<header data-slot="page-header" style="height:52px">general</header><a data-slot="nav-item" href="/c/1" style="display:block;height:28px">general</a>${button("Send", "height:40px", 'data-slot="button"')}`,
+      dialog("New channel", "width:400px"),
+    ],
+  },
+  type: {
+    bad: [
+      `<p style="font-size:16px">One pixel more</p>`,
+      `<p style="line-height:24px">Lines too far apart</p>`,
+      `<p style="font-weight:700">Too bold</p>`,
+      `<p style="font-family:system-ui">The system’s font</p>`,
+      `<style>@font-face{font-family:"Inter Variable";src:url(/gone.woff2)}</style><p>Inter did not come</p>`,
+    ],
+    good: [
+      `<p>Read <b>and unread</b>, <code style="font:400 13px/20px ui-monospace,monospace">moot serve</code></p>`,
+      `<span data-slot="avatar" style="font:500 13px/36px 'Inter Variable'">ML</span><p data-slot="message-emoji" style="font-size:28px;line-height:36px">🎉</p>`,
+    ],
+  },
+  token: {
+    bad: [
+      `<p style="color:#444">A grey of its own</p>`,
+      `<p style="background:color-mix(in srgb, var(--accent) 50%, transparent)">Half of a token</p>`,
+      `<p style="border:1px solid #ddd">A line</p>`,
+      `<p style="background:var(--hover);padding:20px;border-radius:10px">A corner</p>`,
+      `<p style="background:#6E56B5;color:#fff">Not a face</p>`,
+      `<p>${icon('<path d="M3 8h10" stroke="#f00"/>')} Red</p>`,
+      `<style>input::placeholder{color:#777}</style><input aria-label="Find" placeholder="Find" style="width:120px">`,
+    ],
+    good: [
+      `<p style="background:var(--selected);border:1px solid var(--border);border-radius:6px;box-shadow:0 2px 8px var(--shadow-color)">Tokens</p>`,
+      `<span data-slot="avatar" style="display:inline-block;width:36px;font-weight:500;background:#6E56B5;color:#fff;border-radius:22%">ML</span>`,
+      `<span style="background:var(--accent-fill);color:var(--accent-text);border-radius:9999px;padding:0 8px;font-weight:500">3</span>`,
+    ],
+  },
+};
+
+const BASE = `<style>
+  @font-face { font-family: "Inter Variable"; src: url(/inter.woff2); font-weight: 100 900; }
+  ${readFileSync(new URL("../../src/styles/tokens.css", import.meta.url), "utf8").split("@font-face")[0]}
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/20px "Inter Variable"; }
+  h1, h2, p { margin: 0; font: inherit; } b { font-weight: 600; } a { color: inherit; }
+  button, input, textarea { box-sizing: border-box; height: 32px; font: inherit; color: inherit; background: none; border: 1px solid var(--border-strong); border-radius: 6px; }
+  button { padding: 0 12px; font-weight: 500; } textarea { display: block; height: 60px; }
+  ::placeholder { color: var(--text-faint); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media (width < 700px) { body { font: 16px/22px "Inter Variable"; } button, input { min-height: 44px; } }
+</style>`;
+const INTER = "node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2";
+
+const test = base.extend<{ scan: (html: string) => Promise<Finding[]> }>({
+  scan: async ({ page, context }, use) => {
+    await watchLayout(context);
+    await use(async (html) => {
+      await page.route("http://sample.test/**", (route) => {
+        const { pathname } = new URL(route.request().url());
+        if (pathname === "/") return route.fulfill({ contentType: "text/html", body: `<!doctype html><html lang="en"><meta charset="utf-8"><title>Sample</title><meta name="viewport" content="width=device-width">${BASE}<main style="min-height:200px">${html}</main>` });
+        return pathname === "/inter.woff2" ? route.fulfill({ path: INTER }) : route.fulfill({ status: 404 });
+      });
+      await page.goto("http://sample.test/");
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        const frame = () => new Promise(requestAnimationFrame);
+        await frame(); await frame();
+        const late = document.getElementById("late");
+        if (late) late.innerHTML = '<div style="height:200px"></div>';
+        await frame(); await frame();
+      });
+      const found = await uxScan(page);
+      const { light, dark } = await focusScan(page);
+      return [...found, ...light, ...dark];
+    });
+  },
+});
+
+for (const [check, { bad, good, size }] of Object.entries(SAMPLES)) test.describe(check, () => {
+  test.use(size === "phone" ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : { viewport: { width: 1440, height: 900 } });
+  bad.forEach((html, i) => test(`${check}: bad page ${i + 1} is found`, async ({ scan }) => {
+    expect((await scan(html)).map((f) => f.check)).toContain(check);
+  }));
+  good.forEach((html, i) => test(`${check}: good page ${i + 1} is not`, async ({ scan }) => {
+    expect((await scan(html)).map(inWords)).toEqual([]);
+  }));
+});
+
+test("console: a page with an error is found, and one that only talks is not", async ({ page, context }) => {
+  const watch = new Watch();
+  watch.listen(context);
+  await page.setContent("<p>Hello</p>");
+  await page.evaluate(() => console.log("just saying"));
+  expect(watch.take()).toEqual([]);
+  await page.evaluate(() => console.error("a fault"));
+  await expect.poll(() => watch.take()).toHaveLength(1);
+});
+
+test("every check has its samples", () => {
+  expect([...Object.keys(SAMPLES), "console"].sort()).toEqual([...CHECKS].sort());
+});

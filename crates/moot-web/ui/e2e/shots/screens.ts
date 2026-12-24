@@ -1,0 +1,34 @@
+import type { Page } from "@playwright/test";
+import type { Serve, Server } from "../server";
+
+/**
+ * The last milestone whose rows of the catalogue are all in `screens`; none yet. The story that builds the last screen of
+ * a milestone raises it, not the first one (docs/design/testing.md, section 3).
+ */
+export const MILESTONE: `M${number}` | null = null;
+
+export type Screen = {
+  /** The row in the screen catalogue of docs/design/ui.md, section 10. */
+  id: string;
+  path: string;
+  /** Which server: the demo team, unless this says otherwise. */
+  server?: Serve["kind"];
+  /** Before the page opens: `page.route`, for an answer that is slow, wrong, or has a random link in it. */
+  before?: (page: Page, server: Server) => Promise<unknown>;
+  /** From the open page to the state: clicks and types as a person would. Never sets state inside the app. */
+  reach?: (page: Page, server: Server) => Promise<unknown>;
+  /** Something on it stays busy: a loading state, or a spinner in the kit. */
+  busy?: true;
+  /** What the browser may complain about, because this state needs a fault. */
+  allow?: RegExp[];
+};
+
+export const screens: Screen[] = [
+  { id: "no-ui/page", path: "/", server: "no-ui" },
+  { id: "kit/foundations", path: "/kit/foundations" },
+];
+
+/** Also scanned, without a picture, at every width where the layout changes. Counts from the day the screen is in the list. */
+export const SWEPT = ["signin/empty", "conversation/long", "conversation/thread-open", "search/results", "settings/profile"];
+/** Also photographed at 900 × 900, where the right pane lies over the conversation. */
+export const IN_BETWEEN = ["conversation/long", "conversation/thread-open"];

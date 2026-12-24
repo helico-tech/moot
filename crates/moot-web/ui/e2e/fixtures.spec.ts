@@ -1,0 +1,83 @@
+import { existsSync } from "node:fs";
+import { expect, test } from "./fixtures";
+
+// What every other test leans on: a server of its own, and a page that cannot hide a fault.
+
+test("the app opens @webkit", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "moot is running" })).toBeVisible();
+});
+
+test("a server stops and comes back on the same folder and port", async ({ page, server, expectErrors }) => {
+  const { url } = server;
+  await page.goto("/");
+  await server.stop();
+  await expect(page.request.get("/healthz")).rejects.toThrow("ECONNREFUSED");
+  expectErrors(/ERR_CONNECTION_REFUSED/);
+  await expect(page.reload()).rejects.toThrow("ERR_CONNECTION_REFUSED");
+
+  await server.start();
+  await server.restart();
+  expect(server.url).toBe(url);
+  expect(existsSync(`${server.dir}/moot.db`)).toBe(true);
+  await page.goto("/");
+  await expect(page.getByText("moot is running")).toBeVisible();
+  expect(server.log().match(/Listening on/g)).toHaveLength(3);
+});
+
+test("the same binary is a client of the server", async ({ server }) => {
+  const info = await server.cli(["server", "info", "--json"]);
+  expect(info).toEqual({ code: 0, stdout: expect.stringMatching(/^\{.*"needs_setup":true.*\}\n$/), stderr: "" });
+  await server.stop();
+  expect((await server.cli(["server", "info"])).code).toBe(6);
+});
+
+test("a server that does not start says why", async ({ server }) => {
+  await server.stop();
+  await expect(server.start({ MOOT_ADDR: "", MOOT_URL: "nonsense" })).rejects.toThrow(/did not start: it ended with exit 2[^]*https:\/\/chat\.example\.com/);
+});
+
+test("another machine on the network sees plain HTTP", async ({ page, server }) => {
+  await page.goto("/");
+  expect(await page.evaluate(() => isSecureContext)).toBe(true);
+  await page.goto(server.lanUrl);
+  await expect(page.getByText("moot is running")).toBeVisible();
+  expect(await page.evaluate(() => [isSecureContext, "clipboard" in navigator])).toEqual([false, false]);
+});
+
+const FAULTS: Record<string, { does: () => unknown; heard: RegExp }> = {
+  "an error on the console": { does: () => console.error("a fault"), heard: /^error: a fault/ },
+  "an uncaught error": { does: () => setTimeout(() => { throw new Error("a fault"); }), heard: /^uncaught: Error: a fault/ },
+  "a promise that nobody catches": { does: () => { Promise.reject(new Error("a fault")); }, heard: /^uncaught: .*Error: a fault/ },
+  "an inline style, which the policy forbids": {
+    does: () => document.body.append(Object.assign(document.createElement("style"), { textContent: "p{}" })),
+    heard: /^error: .*Content Security Policy/,
+  },
+  "a script from elsewhere": {
+    does: () => document.body.append(Object.assign(document.createElement("script"), { src: "https://attacker.example/x.js" })),
+    heard: /^error: .*Content Security Policy/,
+  },
+  "a 5xx": { does: () => { fetch("/broken"); }, heard: /^503: .*\/broken$/ },
+  "a request that fails": { does: () => { fetch("/gone").catch(() => {}); }, heard: /^failed: .*\/gone/ },
+};
+
+for (const [name, { does, heard }] of Object.entries(FAULTS)) {
+  test(`a page cannot hide ${name} @webkit`, async ({ page, watch }) => {
+    await page.route("/broken", (route) => route.fulfill({ status: 503 }));
+    await page.route("/gone", (route) => route.abort("connectionreset"));
+    await page.goto("/");
+    await expect(page.getByText("moot is running")).toBeVisible();
+    expect(watch.take()).toEqual([]);
+    await page.evaluate(does);
+    const all: string[] = [];
+    await expect.poll(() => all.push(...watch.take()) && all).toContainEqual(expect.stringMatching(heard));
+    watch.allow(/./); // the rest of it, such as the browser's own line about a failed request
+  });
+}
+
+// Playwright draws a ✘ beside it, and counts it as passed.
+test("a fault fails its test: this one has to fail", async ({ page }) => {
+  test.fail();
+  await page.goto("/");
+  await page.evaluate(() => console.error("nobody looks for this one"));
+});

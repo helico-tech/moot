@@ -32,7 +32,9 @@ fn main() {
     println!("cargo:rerun-if-changed={}", dist.display());
 
     let mut files = Vec::new();
-    walk(&dist, &mut files);
+    if env::var_os("CARGO_FEATURE_NO_UI").is_none() {
+        walk(&dist, &mut files);
+    }
     files.sort();
     let mut list = String::from("&[\n");
     for file in files.iter().filter(|file| file.extension().is_none_or(|e| e != "gz")) {

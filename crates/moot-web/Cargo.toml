@@ -10,5 +10,9 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Leaves `ui/dist` out, as in a clone where nobody ran npm. `just shots` photographs the page of such a binary.
+no-ui = []
+
 [dependencies]
 axum.workspace = true

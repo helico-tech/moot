@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-24T16:43:32.157Z",
+  "updated": "2026-12-24T17:01:12.887Z",
   "phase": "build",
-  "now": "M0-04: waiting for the review",
+  "now": "M0-05: every check together",
   "milestones": [
     {
       "id": "M0",
@@ -48,7 +48,7 @@
         {
           "id": "M0-05",
           "title": "End-to-end tests, screenshots and the UX scan",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": true
         },
@@ -503,6 +503,10 @@
     }
   ],
   "log": [
+    {
+      "at": "2026-12-24T16:43:46.699Z",
+      "text": "M0-05 doing"
+    },
     {
       "at": "2026-12-24T16:43:32.157Z",
       "text": "M0-04 done"

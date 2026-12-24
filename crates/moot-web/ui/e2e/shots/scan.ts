@@ -1,0 +1,531 @@
+import { readFileSync } from "node:fs";
+import AxeBuilder from "@axe-core/playwright";
+import type { BrowserContext, Page } from "@playwright/test";
+
+/*
+ * The UX scan: what a machine can see is wrong with a screen. The checks, their thresholds and the names (`data-slot`)
+ * they look for are in docs/design/testing.md, section 7. It never judges looks, and there is no list of accepted findings.
+ */
+
+export const CHECKS = [
+  "covered", "overlap", "offscreen", "sideways", "icon", "cut", "unnamed", "twins", "clipped", "stacked", "target", "contrast",
+  "small", "zoom", "broken", "blank", "jump", "focus", "edge", "size", "type", "token", "console",
+] as const;
+export type Check = (typeof CHECKS)[number];
+export type Finding = { check: Check; what: string; detail: string };
+
+/** `cut: "Notify me" — its label is cut off` */
+export const inWords = ({ check, what, detail }: Finding) => `${check}: "${what}" — ${detail}`;
+
+/** What may differ from the app's own pages. */
+type Options = {
+  /** False for the one page that has the system's font (ui.md, 5.14). */
+  inter?: boolean;
+};
+
+// From tokens.css and not from the page: a page without the app's style sheet has to have the same colours.
+const css = readFileSync(new URL("../../src/styles/tokens.css", import.meta.url), "utf8");
+const TOKENS = [...css.slice(0, css.indexOf("\n}")).matchAll(/(--[\w-]+): (light-dark\(.*\));/g)].map((m) => [m[1]!, m[2]!] as const);
+
+/** ui.md, section 2, Type: size, line height, weights. A name in bold (unread, an author) is 600, a mention is 500. */
+const TYPE = {
+  desktop: [[11, 16, 500, 600], [12, 16, 400, 500], [14, 20, 400, 500, 600], [15, 22, 400, 500, 600], [13, 20, 400], [17, 24, 600], [22, 28, 600]],
+  phone: [[12, 16, 500, 600], [13, 18, 400, 500], [16, 22, 400, 500, 600], [16, 24, 400, 500, 600], [14, 20, 400], [17, 24, 600], [22, 28, 600]],
+};
+const CODE = { desktop: 13, phone: 14 };
+
+/** ui.md, section 2: a face without a picture. Only an avatar has these. */
+const AVATARS = ["#6E56B5", "#2F7A5B", "#4A5FA5", "#A8563A", "#8A6420", "#2A7480", "#5A6B7F", "#9A4673"];
+/** ui.md, section 9: the mark, drawn in a page. The same in both themes. */
+const MARK = ["#2F6BE0", "#FFFFFF", "#C93636"];
+const RADII = [0, 4, 6, 8, 12];
+
+/** ui.md, sections 2 and 3. A dialog on a phone is a sheet, as wide as the screen. */
+const SIZES = [
+  { of: "[data-slot=page-header]", side: "height", desktop: [52], phone: [52] },
+  { of: "[data-slot=nav-item]", side: "height", desktop: [28], phone: [44] },
+  { of: "[data-slot=button], [data-slot=icon-button], [data-slot=input], [data-slot=password-input], [data-slot=select]", side: "height", desktop: [28, 32, 40], phone: [44] },
+  { of: "[role=dialog]:not([data-slot=popover]), [role=alertdialog]", side: "width", desktop: [400, 480, 560], phone: null },
+] as const;
+
+const RULES = { TOKENS, TYPE, CODE, AVATARS, MARK, RADII, SIZES };
+type Rules = typeof RULES & { part: "page" | "focus"; inter: boolean };
+
+/** One entry of the browser's layout-shift list; TypeScript does not know it. */
+type Shift = PerformanceEntry & { value: number; hadRecentInput: boolean; sources: { node: Node | null }[] };
+type WithShifts = { mootShifts?: () => Shift[] };
+
+/** Before the page opens: remembers what moves while it settles, for `jump`. */
+export const watchLayout = (context: BrowserContext) => context.addInitScript(() => {
+  const all: Shift[] = [];
+  const keep = (entries: PerformanceEntry[]) => all.push(...(entries as Shift[]));
+  const observer = new PerformanceObserver((list) => keep(list.getEntries()));
+  observer.observe({ type: "layout-shift", buffered: true });
+  (window as WithShifts).mootShifts = () => { keep(observer.takeRecords()); return all.splice(0); };
+});
+
+/** Everything that is wrong with the page as it stands. It changes nothing; `focusScan` does. */
+export async function uxScan(page: Page, { inter = true }: Options = {}): Promise<Finding[]> {
+  const axe = await new AxeBuilder({ page })
+    .options({ preload: false })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .setLegacyMode() // in the page itself, and not in a second page of the same browser
+    .analyze();
+  const found = axe.violations.flatMap(({ id, help, nodes }) => nodes.map((node): Finding => {
+    const why = [...node.any, ...node.all, ...node.none][0]?.message ?? help;
+    return { check: id === "color-contrast" ? "contrast" : "unnamed", what: node.html.slice(0, 100), detail: `${why} (axe: ${id})` };
+  }));
+  return [...found, ...(await page.evaluate(look, { ...RULES, part: "page" as const, inter }))];
+}
+
+/**
+ * Tabs through up to 60 stops, and looks at each in the theme that is on and in the other one. The last thing to do with a
+ * page: Tab closes a menu.
+ */
+export async function focusScan(page: Page): Promise<Record<"light" | "dark", Finding[]>> {
+  const found = { light: new Map<string, Finding>(), dark: new Map<string, Finding>() };
+  await page.evaluate(() => { (window as { mootStops?: Set<Element> }).mootStops = new Set(); });
+  let ends = 0;
+  for (let stop = 0; stop < 60; stop++) {
+    await page.keyboard.press("Tab");
+    const at = await page.evaluate(() => {
+      const el = document.activeElement, stops = (window as { mootStops?: Set<Element> }).mootStops!;
+      if (!el || el === document.body) return "end";
+      if (stops.has(el)) return "seen";
+      stops.add(el);
+      return "new";
+    });
+    // From the last stop Tab leaves the page, and then starts again at the first one.
+    if (at === "end" && ++ends < 2) continue;
+    if (at !== "new") break;
+    for (const theme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: theme });
+      for (const f of await page.evaluate(look, { ...RULES, part: "focus" as const, inter: true })) found[theme].set(inWords(f), f);
+    }
+  }
+  return { light: [...found.light.values()], dark: [...found.dark.values()] };
+}
+
+/** Runs in the page, so it can use nothing from outside but its argument. */
+function look({ part, inter, TOKENS, TYPE, CODE, AVATARS, MARK, RADII, SIZES }: Rules): Finding[] {
+  const out = new Map<string, Finding>();
+  const found = (check: Check, on: Element | string, detail: string) => {
+    const what = typeof on === "string" ? on : called(on);
+    out.set(`${check} ${what} ${detail}`, { check, what, detail });
+  };
+
+  // ---- boxes
+
+  type Box = { left: number; top: number; right: number; bottom: number };
+  const root = document.documentElement;
+  const screen: Box = { left: 0, top: 0, right: root.clientWidth, bottom: root.clientHeight };
+  const phone = root.clientWidth < 700;
+  const size = phone ? "phone" : "desktop";
+  const css = (el: Element, part?: string) => getComputedStyle(el, part);
+  const box = (el: Element): Box => el.getBoundingClientRect();
+  const wide = (b: Box) => Math.max(0, b.right - b.left);
+  const high = (b: Box) => Math.max(0, b.bottom - b.top);
+  const both = (a: Box, b: Box): Box => ({
+    left: Math.max(a.left, b.left), top: Math.max(a.top, b.top), right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom),
+  });
+
+  /** The elements that cut off what is inside them, from `from` outwards. `x`, `y`: how. */
+  function* edges(from: Element | null, position: string) {
+    for (let el = from; el && el !== document.body && el !== root && position !== "fixed"; el = el.parentElement) {
+      const s = css(el);
+      // An absolute box is held, and cut off, by the first parent that has a position itself.
+      if (position === "absolute" && s.position === "static" && s.transform === "none") continue;
+      position = s.position;
+      if (s.display === "inline" || (s.overflowX === "visible" && s.overflowY === "visible")) continue;
+      const r = el.getBoundingClientRect(), left = r.left + el.clientLeft, top = r.top + el.clientTop;
+      const x = s.overflowX, y = s.overflowY, far = 1e6;
+      const inside: Box = {
+        left: x === "visible" ? -far : left, right: x === "visible" ? far : left + el.clientWidth,
+        top: y === "visible" ? -far : top, bottom: y === "visible" ? far : top + el.clientHeight,
+      };
+      yield { el, inside, x, y };
+    }
+  }
+  const scrolls = (overflow: string) => overflow === "auto" || overflow === "scroll";
+  const around = (el: Element) => edges(el.parentElement, css(el).position);
+  /** The part of a box that its parents let through. It may lie outside the window. */
+  const through = (b: Box, parents: ReturnType<typeof edges>) => {
+    for (const { inside } of parents) b = both(b, inside);
+    return b;
+  };
+  const visible = (el: Element) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  const shown = (el: Element) => {
+    if (!visible(el)) return false;
+    const b = through(box(el), around(el));
+    return wide(b) * high(b) > 1; // text for screen readers only is one pixel, a line is one pixel high
+  };
+  const all = (selector: string) => [...document.querySelectorAll(selector)].filter(shown);
+
+  // ---- names
+
+  const axe = (window as unknown as { axe: typeof import("axe-core") }).axe;
+  axe.setup(document.documentElement);
+  const tidy = (text: string | null | undefined) => (text ?? "").replace(/\s+/g, " ").trim();
+  const names = new Map<Element, string>();
+  const name = (el: Element) => names.get(el) ?? names.set(el, tidy(axe.commons.text.accessibleText(el))).get(el)!;
+  function called(el: Element) {
+    const slot = el.getAttribute("data-slot");
+    const text = name(el) || tidy(el.textContent) || `<${el.localName}${slot ? ` data-slot="${slot}"` : ""}>`;
+    return text.length > 60 ? `${text.slice(0, 59)}…` : text;
+  }
+
+  // ---- colours
+
+  type Colour = [red: number, green: number, blue: number, alpha: number];
+  const pen = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true })!;
+  const colours = new Map<string, Colour>();
+  const colour = (text: string): Colour => {
+    let c = colours.get(text);
+    if (!c) {
+      pen.clearRect(0, 0, 1, 1);
+      pen.fillStyle = text;
+      pen.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = pen.getImageData(0, 0, 1, 1).data;
+      colours.set(text, (c = [r!, g!, b!, a! / 255]));
+    }
+    return c;
+  };
+  const over = (top: Colour, ground: Colour): Colour => {
+    const mix = (i: 0 | 1 | 2) => top[i] * top[3] + ground[i] * (1 - top[3]);
+    return [mix(0), mix(1), mix(2), 1];
+  };
+  /** The colour behind what is in `el`. */
+  const ground = (el: Element | null): Colour => {
+    if (!el) return [255, 255, 255, 1];
+    const own = colour(css(el).backgroundColor);
+    return own[3] === 1 ? own : over(own, ground(el.parentElement));
+  };
+  /** WCAG 2's contrast of a colour on a solid one. */
+  const contrast = (top: Colour, behind: Colour) => {
+    const light = (c: Colour) => {
+      const [r, g, b] = c.slice(0, 3).map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    };
+    const [low, high] = [light(over(top, behind)), light(behind)].sort((x, y) => x - y);
+    return (high! + 0.05) / (low! + 0.05);
+  };
+
+  // ---- what there is
+
+  const POPUP = "[role=dialog], [role=alertdialog], [role=menu], [role=listbox], [role=tooltip], [data-slot=popover]";
+  const DIALOG = "[role=dialog]:not([data-slot=popover]), [role=alertdialog]";
+  const CONTROL = "a[href], button, input:not([type=hidden]), select, textarea, summary, [contenteditable=true], " +
+    ["button", "link", "tab", "menuitem", "menuitemradio", "menuitemcheckbox", "option", "checkbox", "radio", "switch", "combobox", "textbox"]
+      .map((role) => `[role=${role}]`).join(", ");
+
+  try {
+    return part === "focus" ? focused() : [...page()];
+  } finally {
+    axe.teardown();
+  }
+
+  /** The element that has the focus. */
+  function focused(): Finding[] {
+    const el = document.activeElement!;
+    const dialog = all(DIALOG).at(-1);
+    if (dialog && !dialog.contains(el) && !el.closest(POPUP)) found("focus", el, "Tab leaves the open dialog");
+    const seen = both(through(box(el), around(el)), screen);
+    if (!visible(el) || wide(seen) <= 1 || high(seen) <= 1) {
+      found("focus", el, "has the focus and cannot be seen");
+      return [...out.values()];
+    }
+
+    // The composer shows it by its border alone.
+    const composer = el.matches("textarea, [contenteditable=true]") && el.closest("[data-slot=composer]");
+    if (composer) {
+      const line = contrast(colour(css(composer).borderTopColor), ground(composer.parentElement));
+      if (parseFloat(css(composer).borderTopWidth) < 1 || line < 3) found("focus", el, `its border has a contrast of ${line.toFixed(1)}:1, 3:1 is needed`);
+      return [...out.values()];
+    }
+
+    // On the control, or on the frame that is drawn around a field.
+    let ring: Element | null = el;
+    while (ring && css(ring).outlineStyle === "none") ring = ring.parentElement;
+    const s = ring && css(ring), line = s ? parseFloat(s.outlineWidth) : 0;
+    if (!ring || !s) found("focus", el, "nothing shows that it has the focus");
+    else if (line < 2) found("focus", el, `its ring is ${line} px, 2 px is needed`);
+    else {
+      const offset = parseFloat(s.outlineOffset), reach = offset + line, b = box(ring);
+      const whole: Box = { left: b.left - reach, top: b.top - reach, right: b.right + reach, bottom: b.bottom + reach };
+      const left = both(through(whole, around(ring)), screen);
+      const gone = [left.left - whole.left, left.top - whole.top, whole.right - left.right, whole.bottom - left.bottom].filter((cut) => cut >= line);
+      const got = contrast(colour(s.outlineColor), ground(offset < 0 ? ring : ring.parentElement));
+      if (gone.length === 4) found("focus", el, "its ring is cut off");
+      else if (got < 3) found("focus", el, `its ring has a contrast of ${got.toFixed(1)}:1, 3:1 is needed`);
+    }
+    return [...out.values()];
+  }
+
+  function page() {
+    const related = (a: Element, b: Element) => a.contains(b) || b.contains(a);
+    const labels = (el: Element) => [...((el as HTMLInputElement).labels ?? []), ...(el.closest("label") ? [el.closest("label")!] : [])];
+    /** What lies on a control at this point: nothing, a popup or its scrim (on purpose), or something that should not. */
+    const lid = (el: Element, x: number, y: number): Element | "popup" | null => {
+      const hit = document.elementFromPoint(x, y);
+      if (!hit || related(el, hit) || labels(el).some((label) => label.contains(hit))) return null;
+      const popup = hit.closest(`${POPUP}, [role=presentation]`);
+      return popup && !popup.contains(el) ? "popup" : hit;
+    };
+
+    // Behind an open dialog the rest of the page is hidden from screen readers, and nobody can press it.
+    const controls = all(CONTROL).filter((el) => {
+      const b = both(through(box(el), around(el)), screen);
+      return !el.closest("[aria-hidden=true], [inert]") && lid(el, (b.left + b.right) / 2, (b.top + b.bottom) / 2) !== "popup";
+    });
+    /** A link in running text has a box for each line. */
+    const boxes = (el: Element): Box[] => (css(el).display === "inline" ? [...el.getClientRects()] : [box(el)]);
+    const inWindow = (el: Element) => boxes(el).map((b) => both(through(b, around(el)), screen)).filter((b) => wide(b) > 1 && high(b) > 1);
+
+    type Words = { text: string; el: Element; boxes: Box[] };
+    const texts: Words[] = [];
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const el = node.parentElement!, text = tidy(node.nodeValue);
+      if (!text || !visible(el)) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const lines = [...range.getClientRects()];
+      if (lines.some((b) => { const part = through(b, edges(el, "static")); return wide(part) > 1 && high(part) > 1; })) texts.push({ text, el, boxes: lines });
+    }
+    const fields = all("input, textarea, select").filter((el) => !el.matches("[type=checkbox], [type=radio], [type=range], [type=file]"));
+    const radius = (el: Element, corner: string) => {
+      const value = css(el).getPropertyValue(corner).split(" ")[0]!, b = box(el), half = Math.min(wide(b), high(b)) / 2;
+      return { value: value.endsWith("%") ? (parseFloat(value) / 100) * wide(b) : parseFloat(value), half };
+    };
+
+    // ---- covered: a point a little in from each corner. overlap: more than 2 × 2 px
+    for (const el of controls) for (const b of inWindow(el)) {
+      const { value, half } = radius(el, "border-top-left-radius");
+      const dx = Math.min(Math.max(4, 0.3 * Math.min(value, half)), wide(b) / 2), dy = Math.min(Math.max(4, 0.3 * Math.min(value, half)), high(b) / 2);
+      const points = [[b.left + dx, b.top + dy], [b.right - dx, b.top + dy], [b.left + dx, b.bottom - dy], [b.right - dx, b.bottom - dy]] as const;
+      for (const [x, y] of points) {
+        const on = lid(el, x, y);
+        if (on && on !== "popup") { found("covered", el, `${called(on)} lies on it`); break; }
+      }
+    }
+    controls.forEach((a, i) => controls.slice(i + 1).forEach((b) => {
+      if (related(a, b) || a.closest(POPUP) !== b.closest(POPUP) || labels(a).some((label) => label.contains(b))) return;
+      for (const x of inWindow(a)) for (const y of inWindow(b)) {
+        const same = both(x, y);
+        if (wide(same) > 2 && high(same) > 2) found("overlap", a, `lies on "${called(b)}", ${Math.round(wide(same))}×${Math.round(high(same))} px`);
+      }
+    }));
+
+    // ---- offscreen, sideways
+    for (const el of [...controls, ...all(`h1, h2, h3, h4, h5, h6, [role=heading], ${POPUP}`)]) {
+      const b = box(el), parents = [...around(el)];
+      const past = [
+        !parents.some((p) => scrolls(p.x)) && Math.max(-b.left, b.right - screen.right),
+        !parents.some((p) => scrolls(p.y)) && root.scrollHeight <= root.clientHeight + 1 && Math.max(-b.top, b.bottom - screen.bottom),
+      ].map(Number);
+      const worst = Math.max(...past);
+      if (worst > 1) found("offscreen", el, `${Math.round(worst)} px past the edge of the window`);
+    }
+    if (root.scrollWidth > root.clientWidth) found("sideways", "the page", `scrolls sideways: ${root.scrollWidth} px in a window of ${root.clientWidth} px`);
+
+    // ---- icon: on a grid of 16 px, so whatever its size is
+    const drawing = (svg: Element) => [...svg.querySelectorAll("path, circle, ellipse, line, polyline, polygon, rect, text, use, image")];
+    for (const svg of document.querySelectorAll("svg")) {
+      if (!visible(svg)) continue;
+      const lines = drawing(svg)
+        .filter((shape) => { const s = css(shape); return s.fill !== "none" || (s.stroke !== "none" && parseFloat(s.strokeWidth) > 0); })
+        .map(box).filter((b) => wide(b) + high(b) > 0);
+      const unit = wide(box(svg)) / 16;
+      const w = Math.max(...lines.map((b) => b.right)) - Math.min(...lines.map((b) => b.left));
+      const h = Math.max(...lines.map((b) => b.bottom)) - Math.min(...lines.map((b) => b.top));
+      const holder = svg.closest(CONTROL) ?? svg;
+      if (!lines.length || !unit) found("icon", holder, "an icon with no drawing");
+      else if (w / unit < 3 && h / unit < 3) found("icon", holder, `an icon that is a speck of ${(w / unit).toFixed(1)}×${(h / unit).toFixed(1)} px on a grid of 16`);
+    }
+
+    // ---- cut
+    const said = (el: Element, text: string) => {
+      const control = el.closest(`${CONTROL}, [aria-label]`);
+      return tidy(el.closest("[title]")?.getAttribute("title")).includes(text) || (!!control && name(control).includes(text));
+    };
+    for (const { el, boxes } of texts) {
+      const control = el.closest(CONTROL);
+      let freeX = false, freeY = false; // from a parent that scrolls outwards one can get to the text
+      for (const edge of edges(el, "static")) {
+        freeX ||= scrolls(edge.x);
+        freeY ||= scrolls(edge.y);
+        const { left, right, top, bottom } = edge.inside;
+        const lostX = !freeX && Math.max(...boxes.map((b) => Math.max(left - b.left, b.right - right)));
+        const lostY = !freeY && Math.max(...boxes.map((b) => Math.max(top - b.top, b.bottom - bottom)));
+        if (Math.max(Number(lostX), Number(lostY)) <= 1) continue;
+        const s = css(edge.el), dots = Number(lostX) > 1 ? s.textOverflow === "ellipsis" : s.webkitLineClamp !== "none";
+        const whole = tidy(edge.el.textContent);
+        if (!dots) found("cut", control ?? edge.el, control ? "its label is cut off" : "its text is cut off, with no …");
+        else if (!said(edge.el, whole)) found("cut", edge.el, "ends in … and its whole text is in no title and no name");
+        break;
+      }
+      if (!control || css(control).display === "inline") continue;
+      const b = box(control), past = Math.max(...boxes.flatMap((t) => [b.left - t.left, t.right - b.right, b.top - t.top, t.bottom - b.bottom]));
+      if (past > 1 && ![...edges(el, "static")].some((edge) => control.contains(edge.el))) found("cut", control, "its label sticks out of it");
+    }
+    for (const el of fields as HTMLInputElement[]) {
+      if (!el.matches("input") || el.value || !el.placeholder) continue;
+      const s = css(el);
+      pen.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+      const room = el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+      if (pen.measureText(el.placeholder).width - room > 1 && !(s.textOverflow === "ellipsis" && said(el, tidy(el.placeholder)))) {
+        found("cut", el, "its placeholder is cut off");
+      }
+    }
+
+    // ---- twins
+    const GROUP = "li, tr, fieldset, article, [role=listitem], [role=row], [role=option], [role=article], [role=group], [role=radiogroup], [data-slot=list-row]";
+    const twins = Map.groupBy(controls.filter(name), name);
+    for (const [, same] of twins) {
+      const groups = same.map((el) => el.parentElement!.closest(GROUP));
+      if (same.length > 1 && (groups.includes(null) || new Set(groups).size < same.length)) found("twins", same[0]!, `${same.length} controls have this name`);
+    }
+
+    // ---- clipped, stacked
+    for (const el of all("[role=menu], [role=listbox], [role=dialog], [role=alertdialog], [data-slot=popover]")) {
+      const b = box(el), part = both(through(b, around(el)), screen), share = (wide(part) * high(part)) / (wide(b) * high(b));
+      if (share < 0.95) found("clipped", el, `only ${Math.round(share * 100)}% of it can be seen`);
+    }
+    const dialogs = all(DIALOG);
+    if (dialogs.length > 1) found("stacked", dialogs[1]!, `${dialogs.length} dialogs are open at once`);
+
+    // ---- target: what a finger or the mouse hits, so a larger ::before and a label count
+    const need = phone ? 44 : 24;
+    for (const el of controls) {
+      if (el.matches("[data-slot=message-text] a")) continue;
+      const b = box(el.closest("label") ?? el), part = both(through(b, around(el)), screen);
+      if (wide(b) - wide(part) > 1 || high(b) - high(part) > 1) continue; // half scrolled away
+      const x = (b.left + b.right) / 2, y = (b.top + b.bottom) / 2, reach = need / 2 - 1;
+      const hits = (px: number, py: number) => {
+        const hit = document.elementFromPoint(px, py);
+        return !!hit && (el.contains(hit) || labels(el).some((label) => label.contains(hit)));
+      };
+      const broad = wide(b) >= need - 0.5 || (hits(x - reach, y) && hits(x + reach, y));
+      const tall = high(b) >= need - 0.5 || (hits(x, y - reach) && hits(x, y + reach));
+      if (!broad || !tall) found("target", el, `is ${Math.round(wide(b))}×${Math.round(high(b))} px to press, ${need}×${need} is needed`);
+    }
+
+    // ---- small, type, zoom
+    const written = [
+      ...texts.map(({ text, el }) => ({ el, on: text.slice(0, 60) as string | Element })),
+      ...fields.filter((el) => (el as HTMLInputElement).value || (el as HTMLInputElement).placeholder).map((el) => ({ el, on: el as string | Element })),
+    ];
+    const loaded = [...document.fonts].some((face) => face.family.replace(/["']/g, "") === "Inter Variable" && face.status === "loaded");
+    for (const { el, on } of written) {
+      const s = css(el), px = parseFloat(s.fontSize), line = parseFloat(s.lineHeight), weight = Number(s.fontWeight);
+      if (px < 11) found("small", on, `is ${px} px, 11 px is the least`);
+      const near = (a: number, b: number) => Math.abs(a - b) < 0.1;
+      if (!el.closest("[data-slot=avatar], [data-slot=message-emoji]")
+        && !TYPE[size].some(([p, l, ...weights]) => near(p!, px) && near(l!, line) && weights.includes(weight))) {
+        found("type", on, `is ${px}/${s.lineHeight.replace("px", "")} in weight ${weight}, which is no size of ui.md`);
+      }
+      if (!inter) continue;
+      const family = s.fontFamily.split(",")[0]!.replace(/["']/g, "");
+      if (family !== "Inter Variable" && !(near(px, CODE[size]) && /mono/.test(s.fontFamily))) found("type", on, `is in ${family}, not in Inter`);
+      else if (family === "Inter Variable" && !loaded) found("type", "Inter", "is not loaded");
+    }
+    if (phone) for (const el of fields) {
+      const px = parseFloat(css(el).fontSize);
+      if (px < 16) found("zoom", el, `has text of ${px} px: a phone zooms in under 16 px`);
+    }
+
+    // ---- broken
+    for (const img of document.images) {
+      if (!visible(img) || (img.loading === "lazy" && !img.complete)) continue;
+      if (!img.complete || !img.naturalWidth) found("broken", img.alt || new URL(img.src, location.href).pathname, "an image that did not load");
+    }
+    const JUNK = /(?<![\w-])(undefined|null|NaN|Invalid Date)(?![\w-])|\[object Object\]/;
+    const attributes = [...document.querySelectorAll("[aria-label], [title], [alt], [placeholder]")].filter(visible)
+      .flatMap((el) => ["aria-label", "title", "alt", "placeholder"].map((a) => ({ el, text: el.getAttribute(a) ?? "" })));
+    for (const { el, text } of [...texts, ...attributes]) {
+      const word = JUNK.exec(text)?.[0];
+      if (word && !el.closest("[data-slot=message-text]")) found("broken", text.slice(0, 60), `says ${word}`);
+    }
+
+    // ---- blank. A skeleton is not: it says that it is busy
+    for (const el of [document.body, ...all(`main, [role=main], aside, [role=region], section[aria-label], section[aria-labelledby], ${DIALOG}`)]) {
+      if (!texts.some((t) => el.contains(t.el)) && !controls.some((c) => el.contains(c)) && !el.closest("[aria-busy=true]") && !el.querySelector("[aria-busy=true]")) {
+        found("blank", el === document.body ? "the page" : el, "has no text and no control");
+      }
+    }
+
+    // ---- jump: since the last look
+    const shifts = ((window as WithShifts).mootShifts?.() ?? []).filter((shift) => !shift.hadRecentInput);
+    const sum = shifts.reduce((all, shift) => all + shift.value, 0);
+    if (sum > 0.02) {
+      const node = shifts.flatMap((shift) => shift.sources).find(({ node }) => node)?.node;
+      const el = node instanceof Element ? node : node?.parentElement;
+      found("jump", el?.isConnected ? el : "the page", `things move while it settles: a layout shift of ${sum.toFixed(3)}, 0.02 is the most`);
+    }
+
+    // ---- edge: in each pane, two lines
+    const inner = (el: Element) => box(el).left + parseFloat(css(el).borderLeftWidth) + parseFloat(css(el).paddingLeft);
+    const LINES: [string, string, (el: Element) => number][][] = [
+      [
+        ["the header", "[data-slot=page-header]", inner],
+        ["a message", "[data-slot=message]", inner],
+        ["a divider", "[role=separator]:not([aria-orientation=vertical])", (el) => box(el).left],
+        ["the composer", "[data-slot=composer]", (el) => box(el).left],
+      ],
+      ["author", "text", "files", "reactions", "thread"].map((part) => [`${part} of a message`, `[data-slot=message-${part}]`, (el) => box(el).left]),
+    ];
+    for (const pane of all("main, aside")) for (const line of LINES) {
+      const lefts = line.flatMap(([what, of, left]) => all(of).filter((el) => el.closest("main, aside") === pane).map((el) => ({ what, el, left: left(el) })));
+      const counts = [...Map.groupBy(lefts, ({ left }) => Math.round(left)).entries()].sort((a, b) => b[1].length - a[1].length);
+      const most = counts[0]?.[1][0]!.left ?? 0;
+      for (const { what, el, left } of lefts) {
+        if (Math.abs(left - most) > 1) found("edge", el, `${what} starts at ${left.toFixed(1)} px, the others at ${most.toFixed(1)} px`);
+      }
+    }
+
+    // ---- size
+    for (const { of, side, ...right } of SIZES) for (const el of all(of)) {
+      const px = side === "height" ? high(box(el)) : wide(box(el));
+      if (right[size] && !right[size].some((good) => Math.abs(px - good) <= 1)) found("size", el, `is ${px.toFixed(1)} px ${side === "height" ? "high" : "wide"}, not ${right[size].join(" or ")}`);
+    }
+
+    // ---- token
+    const probe = document.body.appendChild(document.createElement("i"));
+    for (const [token, value] of TOKENS) probe.style.setProperty(token, value);
+    const good = new Set(TOKENS.map(([token]) => { probe.style.color = `var(${token})`; return colour(css(probe).color).join(); }));
+    probe.remove();
+    const avatars = new Set(AVATARS.map((c) => colour(c).join())), mark = new Set(MARK.map((c) => colour(c).join()));
+    const check = (el: Element, value: string, what: string) => {
+      const c = colour(value);
+      if (c[3] === 0 || good.has(c.join()) || (avatars.has(c.join()) && el.closest("[data-slot=avatar]")) || (mark.has(c.join()) && el.closest("svg"))) return;
+      found("token", el, `${what} ${value} is no colour of tokens.css`);
+    };
+    for (const { el } of texts) check(el, css(el).color, "its text");
+    for (const el of fields as HTMLInputElement[]) {
+      if (el.value) check(el, css(el).color, "its text");
+      else if (el.placeholder) check(el, css(el, "::placeholder").color, "its placeholder");
+    }
+    for (const svg of all("svg")) for (const { fill, stroke } of drawing(svg).map((shape) => css(shape))) {
+      for (const paint of [fill, stroke]) if (!/^(none|url)/.test(paint)) check(svg, paint, "a line of its drawing");
+    }
+    for (const el of all("body, body *")) {
+      if (el instanceof SVGElement) continue;
+      const s = css(el);
+      check(el, s.backgroundColor, "its background");
+      const sides = ["top", "right", "bottom", "left"].filter((side) => s.getPropertyValue(`border-${side}-style`) !== "none" && parseFloat(s.getPropertyValue(`border-${side}-width`)) > 0);
+      for (const side of sides) check(el, s.getPropertyValue(`border-${side}-color`), "its border");
+      for (const [shadow] of s.boxShadow.matchAll(/(rgba?|color|oklab|oklch)\(.*?\)/g)) check(el, shadow, "its shadow");
+
+      const drawn = sides.length > 0 || colour(s.backgroundColor)[3] > 0 || s.boxShadow !== "none" || el.matches("img, video");
+      if (drawn) for (const corner of ["top-left", "top-right", "bottom-right", "bottom-left"]) {
+        const { value, half } = radius(el, `border-${corner}-radius`);
+        const own = el.matches("[data-slot=avatar], [data-slot=avatar] *") ? 0.22 * wide(box(el)) : el.matches("[data-slot=composer]") && phone ? 22 : 0;
+        if (value < half - 0.5 && ![...RADII, own].some((good) => Math.abs(good - value) < 0.1)) {
+          found("token", el, `its corner of ${value} px is no radius of ui.md`);
+          break;
+        }
+      }
+    }
+    return out.values();
+  }
+}

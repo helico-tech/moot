@@ -314,7 +314,9 @@ The row in use is `bg-selected`, as in every `command-list` of the UI page.
 `styles/index.css` is the entry:
 
 ```css
-@import "tailwindcss";
+/* Classes come from the app alone. The tests are full of words that Tailwind would take for one. */
+@import "tailwindcss" source("..");
+@source not "../**/*.test.ts";
 @import "tw-animate-css";
 @import "@fontsource-variable/inter";
 @import "@fontsource-variable/inter/wght-italic.css";
@@ -1209,6 +1211,13 @@ npx playwright install chromium webkit
 ```
 
 - `channel: "chromium"` is the full browser. The headless shell refuses notifications.
+- On macOS the full browser took 6 to 19 s to close after `browser.close()`, the headless shell 40 ms. The overview sheets use
+  the shell. The runs of the tests did not get longer by it.
+- Two pictures of one page at 2× differed by a shade at round corners in about one run of three. With
+  `--disable-gpu-rasterization` 32 of 32 were the same, byte for byte.
+- WebKit writes `Unhandled Promise Rejection: ` before the error of a promise that nobody caught. Chromium does not.
+- Without a viewport `<meta>` a page is 980 px wide on a phone with `isMobile`. A sample page needs it too.
+- `getBoundingClientRect()` of an SVG path leaves out its stroke: a dot drawn as `h.01` measures 0 × 0, a line has no height.
 - With `serviceWorkers: "block"` the browser logs the warning `Service Worker registration blocked by Playwright` on
   every page. A "no console output" check must allow exactly that text. The push test asks for
   `browser.newContext({ serviceWorkers: "allow" })`.

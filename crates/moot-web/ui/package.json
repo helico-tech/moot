@@ -7,7 +7,9 @@
     "dev": "vite",
     "gen": "npx --yes openapi-typescript@7.13.0 ../../../docs/openapi.json --default-non-nullable=false -o src/api/schema.gen.ts",
     "build": "tsc --noEmit && vite build && node scripts/gzip.mjs",
-    "test": "vitest run"
+    "test": "vitest run",
+    "e2e": "playwright test --project=chromium --project=webkit",
+    "shots": "playwright test --project=shots"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",

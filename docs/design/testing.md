@@ -250,7 +250,8 @@ await mia.api("message.send", { channel: general, text: "hi" });   // as Mia, ov
 | `server.stop()`, `server.start(env?)`, `server.restart(env?)` | same folder, same port |
 | `server.log()` | what the process printed |
 | `server.cli(args, person?)` | runs the same binary as a client |
-| `person.expectErrors(pattern)` | allows console errors that match, for tests of failure |
+| `person.expectErrors(pattern)`, and `expectErrors(pattern)` for the test's own `page` | allows console errors that match, for tests of failure |
+| `test.use({ serve })` | another server for the test: the demo team, or variables for its environment |
 | `people` in browser contexts | one context per person and device, so cookies never mix |
 
 - The fixture starts `moot serve --data <dir> --addr 127.0.0.1:0` with `MOOT_TEST_LIMITS=off` (not for E0-04 and the
@@ -507,7 +508,7 @@ export const screens: Screen[] = [
 | Matter | Rule |
 |---|---|
 | Server | each screen and size gets its own new `moot serve --demo` (or an empty one), because opening a channel changes what is unread |
-| Getting there | sign in over the API, open `path`, then `reach` clicks and types as a person would. Never by setting state inside the app |
+| Getting there | sign in over the API, open `path`, wait until it is settled, then `reach` clicks and types as a person would. Never by setting state inside the app |
 | States that need a fault | `page.route` (slow, 500), `server.stop()`. Loading states hold the answer back until the picture is taken. A state that needs seconds to pass uses `page.clock.runFor` |
 | Sizes | `desktop` 1440×900 at 1× (at `SHOT_SCALE` when it is set, which only `just site` does), `phone` 390×844 at 2× with touch |
 | Themes | the state is reached once per size; light is taken, then `page.emulateMedia` flips to dark in place |
@@ -525,6 +526,12 @@ export const screens: Screen[] = [
 | `index.html` | the contact sheet: one row per state, its four pictures side by side, findings first |
 | `sheet-<size>-<theme>.png` | four overview pictures of every state, to judge the screens as one family |
 | `manifest.json` | per picture: `id`, `size`, `theme`, `file`, `sha256`, `text` (what the page says), `findings` |
+
+A run with a filter replaces the pictures of its own rows and keeps the others, so these files always hold every screen. A picture whose
+screen is gone is removed, and a screen that could not be photographed has none: the old one never passes for it.
+
+The binary without the web app, for `no-ui/page`, is moot built with the feature `no-ui` of `moot-web`, which leaves
+`ui/dist` out. `just shots` builds it beside the whole one, as `target/debug/moot-no-ui`.
 
 `sha256` tells the review which screens changed between two runs. It never fails anything: moot has no
 pixel baselines (vision.md). `target/` is not committed.
@@ -562,6 +569,22 @@ me" — its label is cut off`.
 | `type` (new) | text whose size, line height or weight is not in ui.md's table, or Inter not loaded. Initials in an avatar and a message of only emoji are excepted | any |
 | `token` (new) | a colour or a corner radius that is no token | any |
 | `console` (new) | console errors, uncaught errors, content-security-policy reports, failed requests | any that `allow` does not name |
+
+**The names it looks for.** A part without its name is not measured, so whoever builds the part gives it the name. A component of
+[ui.md, section 4](ui.md#4-components) has its own name as `data-slot`.
+
+| `data-slot` | On | For |
+|---|---|---|
+| `page-header` | the header of a pane | `size`, `edge` |
+| `nav-item`, `button`, `icon-button`, `input`, `password-input`, `select` | the part whose height ui.md gives | `size` |
+| `popover` | the popover: its role is `dialog`, but it is no dialog | `stacked`, `size` |
+| `list-row` | a row that is no `li` | `twins` |
+| `avatar` | the face, round it all | `type`, `token` |
+| `message`, and in it `message-author`, `message-text`, `message-files`, `message-reactions`, `message-thread` | each part whose left edge counts | `edge`; links and words in `message-text` are a person's own (`target`, `broken`) |
+| `message-emoji` | the text of a message of only emoji | `type` |
+| `composer` | its frame | `focus`, `edge`, `token` (22 px corners on a phone) |
+
+A scrim has `role="presentation"`, as Base UI gives it: what lies under it, or under a menu or a dialog, is covered on purpose.
 
 Rules:
 

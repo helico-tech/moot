@@ -1,0 +1,114 @@
+import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { createInterface } from "node:readline";
+
+const root = path.resolve(import.meta.dirname, "../../../..");
+const BINARY = path.resolve(root, process.env.MOOT_BIN ?? "target/debug/moot");
+/** The one that `just _no-ui` builds: moot without the web app. */
+const WITHOUT_UI = path.join(root, "target/debug/moot-no-ui");
+
+type Env = Record<string, string>;
+export type Serve = {
+  /** `team`: the demo team, in memory. `empty`: a folder with nothing in it. `no-ui`: a binary built without the web app. */
+  kind?: "team" | "empty" | "no-ui";
+  /** Variables for every start, such as `MOOT_TEST_NOW`. */
+  env?: Env;
+};
+
+/** One `moot serve` with a folder and a port of its own. */
+export class Server {
+  /** Its data folder. */
+  readonly dir: string;
+  #home: string;
+  #binary: string;
+  #demo: boolean;
+  #env: Env;
+  #address = "127.0.0.1:0";
+  #child?: ChildProcess;
+  #ended?: Promise<string>;
+  #log = "";
+
+  private constructor(home: string, { kind = "empty", env = {} }: Serve) {
+    this.#home = home;
+    this.dir = path.join(home, "data");
+    this.#binary = kind === "no-ui" ? WITHOUT_UI : BINARY;
+    this.#demo = kind === "team";
+    // Nothing of the person at this machine: not the settings of their server, not their sign-in.
+    const own = Object.entries(process.env).filter(([name]) => !name.startsWith("MOOT_"));
+    this.#env = { ...(Object.fromEntries(own) as Env), HOME: home, XDG_CONFIG_HOME: home, MOOT_TEST_LIMITS: "off", ...env };
+  }
+
+  static async start(serve: Serve = {}) {
+    const server = new Server(await mkdtemp(path.join(tmpdir(), "moot-")), serve);
+    await mkdir(server.dir, { mode: 0o700 });
+    await server.start();
+    return server;
+  }
+
+  get url() { return `http://${this.#address}`; }
+
+  /** The same server as another machine on the network sees it. Only Chromium knows this name (playwright.config.ts). */
+  get lanUrl() { return this.url.replace("127.0.0.1", "moot.test"); }
+
+  /** Everything the process printed, over all its starts. */
+  log() { return this.#log; }
+
+  /** The first time on a free port, after that on the same one. */
+  async start(env: Env = {}) {
+    if (this.#child) throw new Error("the server is running");
+    const where = this.#demo ? ["--demo"] : ["--data", this.dir];
+    const child = spawn(this.#binary, ["serve", "--addr", this.#address, ...where], {
+      env: { ...this.#env, ...env },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    this.#child = child;
+    this.#ended = new Promise((resolve) => {
+      child.on("error", (e) => resolve(e.message));
+      child.on("close", (code, signal) => resolve(code === 0 ? "" : `it ended with ${signal ?? `exit ${code}`}`));
+    });
+    const listening = new Promise<string>((resolve) => {
+      for (const stream of [child.stdout!, child.stderr!]) createInterface({ input: stream }).on("line", (line) => {
+        this.#log += `${line}\n`;
+        const address = stream === child.stdout && /^Listening on http:\/\/(\S+)$/.exec(line)?.[1];
+        if (address) resolve(address);
+      });
+    });
+    const address = await Promise.race([listening, this.#ended.then((why) => { this.#child = undefined; return { why }; })]);
+    if (typeof address !== "string") throw new Error(`moot did not start: ${address.why}\n${this.#log}`);
+    this.#address = address;
+  }
+
+  /** As a service manager stops it. Fails when the process did not end well, or had ended before. */
+  async stop() {
+    const child = this.#child;
+    if (!child) return;
+    this.#child = undefined;
+    const alone = child.exitCode !== null || child.signalCode !== null;
+    child.kill("SIGTERM");
+    const late = setTimeout(() => child.kill("SIGKILL"), 12_000); // it promises 10 seconds
+    const why = await this.#ended;
+    clearTimeout(late);
+    if (alone || why) throw new Error(`moot ended ${alone ? "by itself" : "badly"}: ${why || "exit 0"}\n${this.#log}`);
+  }
+
+  async restart(env: Env = {}) {
+    await this.stop();
+    await this.start(env);
+  }
+
+  /** Runs the same binary as a client of this server: `server.cli(["server", "info", "--json"])`. */
+  cli(args: string[]) {
+    return new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
+      execFile(this.#binary, ["--server", this.url, ...args], { env: this.#env }, (error, stdout, stderr) => {
+        resolve({ code: error ? Number(error.code ?? -1) : 0, stdout, stderr });
+      });
+    });
+  }
+
+  /** The end: also takes the folder away. */
+  async remove() {
+    try { await this.stop(); } finally { await rm(this.#home, { recursive: true, force: true }); }
+  }
+}
