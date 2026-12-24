@@ -45,7 +45,7 @@ export function NotifyMenu({ shown = false }: { shown?: boolean }) {
 export const Reactions = ({ shown = false }: { shown?: boolean }) => (
   <Popover {...(shown && { open: true })} align="start" label="Reactions" trigger={<Button>Who reacted</Button>}>
     <p className="font-medium">Tom, Priya and you</p>
-    <p className="mt-1 text-muted-foreground">reacted with :tada:</p>
+    <p className="mt-1 text-muted-foreground">reacted with 🎉</p>
   </Popover>
 );
 
