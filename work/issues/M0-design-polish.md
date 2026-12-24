@@ -154,6 +154,24 @@ same commit. When a problem is fixed, take its line out, and delete this file wi
   happen. **Do:** the sentence in `--text`, or the quote at 14 px.
 - **kit/confirm**, phone, both themes (polish; R3-20). On the page behind, wrapped buttons of one group are hard to tell from the
   next group. **Do:** 8 or 12 px inside a group, 24 px between groups.
+- **`/kit/dialogs`, New message**, every size (minor; check after round 3). After erasing what was typed, the first person of the
+  list (oneself) is highlighted, and Enter picks them; Tab and Open do not. **Do:** highlight nothing while the field is empty,
+  until an arrow key or the mouse chooses a row. Say so in ui.md, section 4. Before M2 builds the real dialog.
+- **`/kit/dialogs`, New message**, desktop (minor; check after round 3). A double click on Open sends twice, because the button still
+  takes presses while the dialog closes. **Do:** in the shared form, ignore a submit from the moment it is sent until the form is
+  gone. Before M1 has its first form.
+- **`/kit/dialogs`, New message**, every size (minor; check after round 3). It says "Nobody matches" about somebody who is already
+  picked, and holds the form back. **Do:** drop the text and go on, or say "Tom Becker is already picked."
+- **`/kit/dialogs`, New channel**, every size (minor; check after round 3). A late answer puts its error under a name that was
+  changed in the meantime. **Do:** show a field's error only while the field still holds what was sent.
+- **`/kit/dialogs`, New message**, phone with the keyboard open (minor; check after round 3). With five people picked the error is
+  cut through by the edge of the scrolling part. **Do:** scroll the field with its error into view.
+- **`/kit/dialogs`, New message**, desktop (minor; check after round 3). The open list lies over Open; with three rows there is
+  nowhere to press it. **Do:** room for the list in the dialog, or no list on an empty field once somebody is picked.
+- **`/kit/dialogs`, New message**, screen readers (minor; check after round 3). While the list is open the title, Close and Open are
+  hidden, and two buttons are called "Dismiss". **Do:** do not hide the rest of the dialog: a combobox list is not modal.
+- **`/kit/dialogs`, New message**, every size (polish; check after round 3). With everybody picked it says "Everyone is already in
+  it." **Do:** "You picked everyone.", in section 8.
 
 ## Foundations
 
