@@ -104,7 +104,7 @@ export default function Foundations() {
         </div>
         <ul className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {MARKS.map(([token, use]) => (
-            <li key={token} className="flex items-center gap-3">
+            <li key={token} className="flex min-h-12 items-center gap-3">
               {["--bg", "--sidebar"].map((ground) => (
                 <span key={ground} className="rounded-md border p-2" style={{ background: colour(ground) }}>
                   <span className="block size-6 rounded-sm" style={{ background: colour(token) }} />
@@ -151,7 +151,7 @@ export default function Foundations() {
       </Section>
 
       <Section title="Radius">
-        <div className="grid grid-cols-3 gap-6 sm:flex">
+        <div className="grid grid-cols-3 gap-6 sm:grid-cols-[repeat(5,6rem)]">
           {RADII.map(([shape, name, use]) => (
             <Sample key={name} name={name} use={use}>
               <div className={`size-20 border border-input bg-card ${shape}`} />
@@ -161,7 +161,7 @@ export default function Foundations() {
       </Section>
 
       <Section title="Shadow">
-        <div className="grid gap-8 sm:grid-cols-3">
+        <div className="grid gap-12 sm:grid-cols-3 sm:gap-8">
           {SHADOWS.map(([shadow, use]) => (
             <Sample key={shadow} name={shadow} use={use}>
               <div className={`mb-6 h-20 rounded-lg border bg-card ${shadow}`} />
@@ -188,7 +188,7 @@ export default function Foundations() {
           {[16, 24, 40, 180].map((size) => (
             <Sample key={size} name={`${size}`}><img src="/favicon.svg" alt="" width={size} height={size} /></Sample>
           ))}
-          <Sample name="With a count"><img src="/favicon-dot.svg" alt="" width={40} height={40} /></Sample>
+          <Sample name="With messages for you"><img src="/favicon-dot.svg" alt="" width={40} height={40} /></Sample>
         </div>
       </Section>
     </main>

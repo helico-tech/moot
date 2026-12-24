@@ -257,7 +257,8 @@ Later stories build screens and never style a primitive.
       Now every component of that table exists.
 - [ ] They follow the same rules as M0-06: Base UI, `cn`, the states, "Anatomy", 44 × 44 px on a phone, the content security policy.
 - [ ] On a phone, menus, dialogs, selects and popovers are sheets.
-- [ ] `/kit/lists` and `/kit/overlays` show all of it, drawn open in place where the row says so.
+- [ ] `/kit/lists` and `/kit/overlays` show all of it, drawn open in place where the row says so. The avatars show all eight
+      colours of ui 2.
 
 **Test**
 
