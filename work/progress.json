@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-24T18:44:48.177Z",
+  "updated": "2026-12-24T18:46:00.530Z",
   "phase": "build",
-  "now": "M0-07: all checks before the commit",
+  "now": "M0-07: ready for review",
   "milestones": [
     {
       "id": "M0",
@@ -62,7 +62,7 @@
         {
           "id": "M0-07",
           "title": "Lists and overlays",
-          "status": "doing",
+          "status": "review",
           "note": "",
           "ui": true
         },
@@ -503,6 +503,10 @@
     }
   ],
   "log": [
+    {
+      "at": "2026-12-24T18:46:00.499Z",
+      "text": "M0-07 review"
+    },
     {
       "at": "2026-12-24T18:18:20.803Z",
       "text": "M0-07 doing"
