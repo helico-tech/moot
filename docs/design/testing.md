@@ -554,7 +554,7 @@ me" — its label is cut off`.
 | `sideways` (new) | the page itself scrolls sideways | `scrollWidth` > `innerWidth` |
 | `icon` | an SVG with no drawing, or a speck | smaller than 3×3 px on a 16 px grid |
 | `cut` | a control's label cut off; text cut with no ellipsis; an ellipsis whose full text is not in `title` or the accessible name. The window cuts too, where the page does not scroll | more than 1 px |
-| `unnamed` | a control or image with no accessible name, and axe's other findings | any |
+| `unnamed` | a control or image with no accessible name, and axe's other findings. The invisible stops that Base UI puts around an open list are excepted: they hand the focus on | any |
 | `twins` | two controls with one name that are not each in their own row, list item or group | any |
 | `clipped` | a menu, list or dialog cut off by its container | less than 95 % visible |
 | `stacked` | two dialogs at once | more than one |

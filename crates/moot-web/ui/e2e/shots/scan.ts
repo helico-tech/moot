@@ -74,6 +74,8 @@ export const watchLayout = (context: BrowserContext) => context.addInitScript(()
 export async function uxScan(page: Page, { inter = true }: Options = {}): Promise<Finding[]> {
   const axe = await new AxeBuilder({ page })
     .options({ preload: false })
+    // Around an open menu or list Base UI has invisible stops. They hand the focus on, so nobody ever stands on one.
+    .exclude("[data-base-ui-focus-guard]")
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .setLegacyMode() // in the page itself, and not in a second page of the same browser
     .analyze();

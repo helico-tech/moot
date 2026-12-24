@@ -13,6 +13,10 @@ type Sample = { bad: string[]; good: string[]; size?: "phone" };
 const button = (label: string, style = "", more = "") => `<button ${more} style="${style}">${label}</button>`;
 const icon = (paths: string) => `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">${paths}</svg>`;
 const dialog = (inside: string, style = "") => `<div role="dialog" aria-label="Channel" style="position:fixed;left:200px;top:100px;width:480px;background:var(--surface);${style}">${inside}</div>`;
+const GUARD = '<span aria-hidden="true" tabindex="0" data-base-ui-focus-guard style="position:fixed;top:0;left:0;clip-path:inset(50%);width:1px;height:1px"></span>';
+/** An open list as Base UI makes it: a stop before and after it hands the focus on to the list. */
+const LIST = `${GUARD}<div role="listbox" aria-label="Role" tabindex="0" style="background:var(--surface)"><div role="option" aria-selected="true" style="padding:6px 12px">Member</div></div>${GUARD}
+  <script>for (const stop of document.querySelectorAll("[data-base-ui-focus-guard]")) stop.addEventListener("focus", () => document.querySelector("[role=listbox]").focus());</script>`;
 const LONG = "customer-support-and-warranty-claims-europe-2026";
 /** A page that does not scroll: what is below the window cannot be reached. */
 const STILL = "<style>body{height:100vh;overflow:hidden}</style>";
@@ -95,8 +99,16 @@ const SAMPLES: Record<Exclude<Check, "console">, Sample> = {
     ],
   },
   unnamed: {
-    bad: [button(icon('<path d="M3 8h10"/>')), `<img src="${PIXEL}" width="40" height="40">`, `<input style="width:120px">`],
-    good: [`${button(icon('<path d="M3 8h10"/>'), "", 'aria-label="Less"')} <img src="${PIXEL}" width="40" height="40" alt="">`],
+    bad: [
+      button(icon('<path d="M3 8h10"/>')),
+      `<img src="${PIXEL}" width="40" height="40">`,
+      `<input style="width:120px">`,
+      `<p>Files</p><div aria-hidden="true">${button("Send")}</div>`,
+    ],
+    good: [
+      `${button(icon('<path d="M3 8h10"/>'), "", 'aria-label="Less"')} <img src="${PIXEL}" width="40" height="40" alt="">`,
+      `<p>Role</p>${LIST}`,
+    ],
   },
   twins: {
     bad: [
