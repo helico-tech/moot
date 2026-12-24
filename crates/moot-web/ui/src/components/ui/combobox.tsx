@@ -132,7 +132,7 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
         )}
       </Base.InputGroup>
       <Base.Portal container={use(Layer)}>
-        <Base.Positioner key={sized} sideOffset={4} className="z-60">
+        <Base.Positioner key={sized} sideOffset={8} className="z-60">
           <Base.Popup ref={list} className={cn(card, "max-h-[min(var(--available-height),298px)] w-(--anchor-width) p-1", inDialog && "max-sm:max-h-[min(var(--available-height),208px,90dvh-230px)]")}>
             <Base.Empty>{open && <p className="px-2 py-1.5 text-muted-foreground max-sm:py-3">{empty(typed)}</p>}</Base.Empty>
             <Base.List>
