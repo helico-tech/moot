@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-24T19:02:52.408Z",
+  "updated": "2026-12-24T19:09:02.942Z",
   "phase": "build",
   "now": "M0-07: fixing the review's findings",
   "milestones": [
@@ -62,7 +62,7 @@
         {
           "id": "M0-07",
           "title": "Lists and overlays",
-          "status": "review",
+          "status": "done",
           "note": "",
           "ui": true
         },
@@ -504,6 +504,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-24T19:09:02.942Z",
+      "text": "M0-07 done"
+    },
+    {
       "at": "2026-12-24T19:02:52.407Z",
       "text": "M0-07: the findings of the review are fixed"
     },
@@ -618,10 +622,6 @@
     {
       "at": "2026-12-24T13:25:12.649Z",
       "text": "phase: build"
-    },
-    {
-      "at": "2026-12-24T13:17:07.954Z",
-      "text": "Plan written and reviewed: 55 stories in 7 milestones"
     }
   ]
 }
