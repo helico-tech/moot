@@ -85,7 +85,7 @@ class ([testing](testing.md#3-web-unit-tests)).
 | `--accent-fill-hover` | #2860CC | #3265CE | its hover; active is the same colour |
 | `--accent-text` | #FFFFFF | #FFFFFF | text on `--accent-fill`, `--danger-fill` and avatars |
 | `--link` | #2A62D0 | #7BA4F5 | links, `@handle`, "4 replies" |
-| `--selected` | accent 12% over what is behind | accent 22% | selected row, and the highlighted row of a `command-list`; never behind `--link` |
+| `--selected` | accent 12% over what is behind | accent 22% | selected row, and the highlighted row of a `command-list` or a `combobox`; never behind `--link` |
 | `--accent-soft` | accent 10% mixed into `--bg` | accent 16% | a message that mentions you, `@handle`, own reaction, notices |
 | `--danger` | #C23030 | #F58585 | error text, delete |
 | `--danger-fill` | #C93636 | #C93636 | the delete button in a confirmation |
@@ -264,7 +264,7 @@ One pane at a time. Each pane is a route, so the browser's back works. Opening s
 | `/channels` | channel browser |
 | `/search?q=&in=&from=&since=` | search |
 | `/settings`, `/settings/<page>` with `profile`, `notifications`, `sessions`, `tokens`, `people`, `invites`, `bots`, `webhooks`, `workspace` | settings; `/settings` is the list on a phone and Profile when wider |
-| `/kit/<part>` | every component, in five parts; not linked, loaded on its own, needs no sign-in |
+| `/kit/<part>` | every component, in six parts; not linked, loaded on its own, needs no sign-in |
 | anything else | not found |
 
 Kept in the browser (`localStorage`, prefix `moot.`): `theme`, `last` (conversation), `draft.<channel>` and `draft.<channel>.<root>`, `unsent` (messages the server has not taken), `emoji` (recent). Signing out clears all but
@@ -290,7 +290,7 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `input` | text, search (icon, clear), with prefix (`#`, `@`), with suffix button; `md` `lg` | placeholder never replaces the label |
 | `password-input` | `md` `lg` | an eye button "Show password" / "Hide password" |
 | `textarea` | grows with its text | |
-| `field` | label, control, hint, error | error takes the hint's place; linked with `aria-describedby`; a press on the label gives the control the focus and changes nothing |
+| `field` | label, control, hint, error | error takes the hint's place; linked with `aria-describedby`; a press on the label gives the control the focus and changes nothing. A `Form` around the fields gives the first wrong one the focus |
 | `select` | `md` | list as wide as the trigger; phone: sheet |
 | `combobox` | one, many (chosen ones as chips) | people and channels |
 | `checkbox`, `radio-group`, `switch` | one size | unchecked in `--control`; the whole label is the target |
@@ -311,7 +311,7 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `page-bar` | `warn`, `info` | 36 px. In a conversation it lies over the top of the list, under the header, and moves nothing; on other pages it pushes content down |
 | `nav-item` | channel, person, action; `selected`, `unread`, `quiet` | 28 px high, icon 16 or avatar 20 in a 20 px column, 8 px gap |
 | `section-label` | with an action button | 28 px high, 8 px above |
-| `list-row` | one line 44, two lines 56; actions right | hairline between rows, hover, optional press |
+| `list-row` | one line 44 (phone, with actions: 56), two lines 56; actions right | hairline between rows, hover, optional press |
 | `copy-field` | one line, block | read-only value, Copy button; becomes "Copied" with a tick for 2 s. Where the browser has no clipboard (plain HTTP) and copying fails, the text is selected and the button says "Press ⌘C" or "Press Ctrl C" |
 | `progress` | 2 px line | uploads |
 | `spinner` | 14, 20 | |
@@ -1027,6 +1027,8 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `kit/controls` | `/kit/controls`: buttons, fields, selects, switches in every variant, size and state | M0 |
 | `kit/lists` | `/kit/lists`: sidebar rows, list rows, avatars, tags, pills, skeletons, empty states | M0 |
 | `kit/overlays` | `/kit/overlays`: menu, popover, command list, tooltip, toast, page bar, notice, drawn open in place | M0 |
+| `kit/dialog` | `/kit/dialogs`, press "New channel", then "Create channel": a form with an error | M0 |
+| `kit/confirm` | `/kit/dialogs`, press "Delete message" | M0 |
 | `kit/messages` | `/kit/messages`: every kind of message, reaction, file and composer | M1 |
 
 ## 11. The quality bar

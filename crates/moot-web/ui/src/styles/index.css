@@ -26,11 +26,29 @@
 
 @utility focus-ring { outline: 2px solid var(--accent); outline-offset: 2px; }
 
+/* What opens is a sheet on a phone, at the bottom of the screen (ui.md, section 3): `max-sm:sheet`. Base UI writes the place
+   of a menu on the element that holds it; `max-sm:sheet-place!` wins over that. */
+@utility sheet {
+  @apply max-h-[90dvh] w-auto max-w-none rounded-t-xl rounded-b-none border-0 pb-[max(8px,env(safe-area-inset-bottom))] shadow-lg;
+  transition: translate var(--slow) var(--default-transition-timing-function);
+  &[data-starting-style], &[data-ending-style] { opacity: 1; translate: 0 100%; }
+  &[data-ending-style] { transition-duration: var(--fast); }
+}
+@utility sheet-place { position: fixed; inset: auto 0 0; transform: none; }
+
 @layer base {
   * { @apply border-border; }
   :focus-visible { @apply focus-ring; }
   html { @apply font-sans; }
   body { @apply bg-background text-foreground text-sm antialiased; }
+}
+
+/* A skeleton: nothing for 150 ms, because what is quick needs none, and then a slow fade. */
+@theme {
+  --animate-appear: appear 1ms 150ms backwards;
+  --animate-skeleton: appear 1ms 150ms backwards, skeleton 1.6s 150ms ease-in-out infinite;
+  @keyframes appear { from { opacity: 0; } }
+  @keyframes skeleton { 50% { opacity: 0.5; } }
 }
 
 @media (prefers-reduced-motion: reduce) {

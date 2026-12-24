@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { Button, type ButtonProps } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { CopyField } from "@/components/ui/copy-field";
@@ -15,7 +15,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
-import { Section } from "./parts";
+import { Grid, Row, Section, Shown, Stage, STATES } from "./parts";
 
 const ROLES = [{ value: "member", label: "Member" }, { value: "admin", label: "Admin" }, { value: "owner", label: "Owner", disabled: true }];
 const NOTIFY = [
@@ -31,27 +31,6 @@ const THEMES = [
 ] as const;
 const LINK = "https://chat.harbourbikes.example/invite#mti_4Jq8vT2nXw7LrB9kZs3YpD6h";
 const COMMAND = "claude mcp add --transport http moot https://chat.harbourbikes.example/mcp \\\n  --header \"Authorization: Bearer mtp_9sKq2VxR7bTn4WcJ\"";
-
-type State = "hover" | "active" | "focus";
-const STATES: [string, State?][] = [["At rest"], ["Hover", "hover"], ["Pressed", "active"], ["Focus", "focus"]];
-
-/** A control in one of its states, with the name of the state. `look` draws it as if the mouse or the focus were there. Of a group only the one that Tab goes to has the ring. */
-function Shown({ state, look, children }: { state: string; look?: State; children: ReactNode }) {
-  return (
-    <li className="min-w-0">
-      <div
-        data-look={look}
-        className="data-[look=focus]:[&_:is([data-slot=button],[data-slot=icon-button],[data-slot=input],[data-slot=textarea],[data-slot=select],[role=checkbox],[role=radio]:not([tabindex='-1']),[role=switch])]:focus-ring data-[look=focus]:[&_[data-slot=segmented]_[role=radio]]:outline-offset-0"
-      >
-        {children}
-      </div>
-      <p className="mt-3 text-tag text-faint">{state}</p>
-    </li>
-  );
-}
-
-const Row = ({ children }: { children: ReactNode }) => <ul className="mb-6 flex flex-wrap gap-x-6 gap-y-4">{children}</ul>;
-const Grid = ({ children }: { children: ReactNode }) => <ul className="grid gap-x-8 gap-y-6 sm:grid-cols-3 lg:grid-cols-4">{children}</ul>;
 
 const BUTTONS: [NonNullable<ButtonProps["variant"]>, string][] = [
   ["primary", "Create channel"], ["secondary", "Cancel"], ["ghost", "Try again"], ["danger", "Delete"],
@@ -153,7 +132,7 @@ export default function Controls() {
           <Shown state="Disabled"><Field label="Role"><Picked start="member" disabled /></Field></Shown>
           <Shown state="Error"><Field label="Role" error="Pick a role."><Picked /></Field></Shown>
           {/* The picture has its list open. Not modal: the scan can then still reach the rest of the page. */}
-          <li className="min-h-44 max-sm:min-h-56"><Field label="Role for new people"><Picked start="member" modal={false} /></Field></li>
+          <li><Stage className="h-44 max-sm:h-80"><Field label="Role for new people"><Picked start="member" modal={false} /></Field></Stage></li>
         </Grid>
       </Section>
 

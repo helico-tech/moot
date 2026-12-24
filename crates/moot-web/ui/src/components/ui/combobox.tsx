@@ -1,0 +1,131 @@
+import { Combobox as Base } from "@base-ui/react/combobox";
+import { use, useState } from "react";
+import { cn } from "@/lib/utils";
+import { Avatar, type Face } from "./avatar";
+import { Icon, type IconName } from "./icon";
+import { card, found, Layer } from "./layer";
+
+/** A person or a channel. */
+export type Choice = {
+  id: number;
+  name: string;
+  /** Beside the name, and found too: a handle. */
+  note?: string;
+  /** Its face, or an icon. */
+  user?: Face;
+  icon?: IconName;
+};
+
+type Props = {
+  options: Choice[];
+  placeholder?: string;
+  /** What the list says when nobody matches what was typed. */
+  empty: (typed: string) => string;
+  disabled?: boolean;
+  "aria-label"?: string;
+  className?: string;
+} & (
+  | { many?: false; value: number | null; onValueChange: (value: number | null) => void }
+  /** Several: each is a chip in the field, and leaves the list. */
+  | { many: true; value: number[]; onValueChange: (value: number[]) => void }
+);
+
+const Start = ({ user, icon }: Choice) => (user ? <Avatar user={user} size={20} /> : icon ? <Icon name={icon} className="mx-0.5 text-muted-foreground" /> : null);
+
+/** One or more people or channels, found by typing. The first match is ready for Enter. */
+export function Combobox({ options, placeholder, empty, disabled, className, "aria-label": name, ...props }: Props) {
+  const { contains } = Base.useFilter({ sensitivity: "base" });
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState("");
+  const byId = (wanted: number | null) => options.find(({ id }) => id === wanted);
+  // In the order they were chosen, so that Backspace takes out the last one.
+  const chosen = props.many ? props.value.flatMap((id) => byId(id) ?? []) : (byId(props.value) ?? null);
+  const pick = (next: Choice[] | Choice | null, details: Base.Root.ChangeEventDetails) => {
+    // Base UI empties a field on Esc. Here Esc closes the layer the field is in, and what was chosen stays.
+    if (details.reason === "escape-key") {
+      details.cancel();
+      details.allowPropagation();
+      return;
+    }
+    setOpen(false); // so that the next Enter is for the form
+    if (props.many) props.onValueChange((next as Choice[]).map(({ id }) => id));
+    else props.onValueChange((next as Choice | null)?.id ?? null);
+  };
+  const input = (
+    <Base.Input
+      aria-label={name}
+      placeholder={Array.isArray(chosen) && chosen.length > 0 ? undefined : placeholder}
+      className="h-6 min-w-16 flex-1 bg-transparent px-1 outline-none placeholder:text-faint placeholder:text-ellipsis max-sm:-my-1.5 max-sm:h-11 max-sm:px-2"
+    />
+  );
+  return (
+    <Base.Root<Choice, boolean>
+      multiple={props.many ?? false}
+      items={props.many ? options.filter(({ id }) => !props.value.includes(id)) : options}
+      itemToStringLabel={(choice) => choice.name}
+      isItemEqualToValue={(a, b) => a.id === b.id}
+      filter={(choice, text) => contains(choice.name, text) || contains(choice.note ?? "", text)}
+      value={chosen}
+      onValueChange={pick}
+      onInputValueChange={(text, details) => { if (details.reason === "escape-key") details.cancel(); else setTyped(text); }}
+      open={open}
+      onOpenChange={setOpen}
+      autoHighlight
+      disabled={disabled}
+    >
+      <Base.InputGroup
+        data-slot="combobox"
+        className={cn(
+          "flex min-h-8 w-full cursor-text items-center rounded-md border border-input bg-card px-[3px] py-[3px] text-sm transition-colors hover:bg-accent has-[input:disabled]:opacity-50 has-[input:focus-visible]:focus-ring has-[input[data-invalid]]:border-destructive max-sm:min-h-11 max-sm:py-[5px]",
+          className,
+        )}
+      >
+        {Array.isArray(chosen) ? (
+          <Base.Chips aria-label={chosen.length > 0 ? "Chosen" : undefined} className="flex min-w-0 flex-1 flex-wrap items-center gap-1 max-sm:gap-y-3">
+            {chosen.map((choice) => (
+              <Base.Chip
+                key={choice.id}
+                aria-label={choice.name}
+                className="relative flex h-6 max-w-full min-w-0 items-center gap-1 rounded-sm bg-accent pl-1 focus-visible:outline-offset-0 forced-colors:border max-sm:h-8"
+              >
+                <Start {...choice} />
+                <span title={choice.name} className="truncate">{choice.name}</span>
+                {/* On a phone all of the chip is the button, 44 px high: the ✕ alone would be too small. */}
+                <Base.ChipRemove
+                  aria-label={`Remove ${choice.name}`}
+                  className="grid size-6 shrink-0 place-items-center rounded-sm text-muted-foreground hover:bg-pressed hover:text-foreground focus-visible:outline-offset-0 max-sm:absolute max-sm:inset-x-0 max-sm:-inset-y-1.5 max-sm:size-auto max-sm:justify-items-end max-sm:pr-1.5 max-sm:hover:bg-transparent"
+                >
+                  <Icon name="close" />
+                </Base.ChipRemove>
+                <span className="w-6 sm:hidden" />
+              </Base.Chip>
+            ))}
+            {input}
+          </Base.Chips>
+        ) : (
+          <>
+            {input}
+            <Icon name="chevron-down" className="pointer-events-none mr-1 text-muted-foreground max-sm:mr-2 max-sm:size-5" />
+          </>
+        )}
+      </Base.InputGroup>
+      <Base.Portal container={use(Layer)}>
+        <Base.Positioner sideOffset={4} className="z-60">
+          <Base.Popup className={cn(card, "max-h-[min(var(--available-height),298px)] w-(--anchor-width) p-1")}>
+            <Base.Empty>{open && <p className="px-2 py-1.5 text-muted-foreground max-sm:py-3">{empty(typed)}</p>}</Base.Empty>
+            <Base.List>
+              {(choice: Choice) => (
+                <Base.Item key={choice.id} value={choice} className={found}>
+                  <Start {...choice} />
+                  <span title={choice.name} className="truncate">{choice.name}</span>
+                  {choice.note && <span className="shrink-0 text-xs text-muted-foreground">{choice.note}</span>}
+                  <Base.ItemIndicator className="ml-auto"><Icon name="check" /></Base.ItemIndicator>
+                </Base.Item>
+              )}
+            </Base.List>
+          </Base.Popup>
+        </Base.Positioner>
+      </Base.Portal>
+    </Base.Root>
+  );
+}

@@ -1,6 +1,8 @@
 import { Select as Base } from "@base-ui/react/select";
+import { use } from "react";
 import { cn } from "@/lib/utils";
 import { Icon } from "./icon";
+import { card, Grab, item, Layer, scrim } from "./layer";
 
 export type Option<T extends string> = { value: T; label: string; disabled?: boolean };
 
@@ -13,7 +15,7 @@ type Props<T extends string> = Omit<Base.Root.Props<T>, "items" | "value" | "onV
   "aria-label"?: string;
 };
 
-/** One of a list. The list is as wide as the control. */
+/** One of a list. The list is as wide as the control; on a phone it is a sheet. */
 export function Select<T extends string>({ options, value, onValueChange, placeholder, className, "aria-label": name, ...props }: Props<T>) {
   return (
     <Base.Root items={options} value={value} onValueChange={(next) => { if (next !== null) onValueChange(next); }} {...props}>
@@ -28,19 +30,16 @@ export function Select<T extends string>({ options, value, onValueChange, placeh
         <Base.Value placeholder={placeholder} className="truncate" />
         <Icon name="chevron-down" className="text-muted-foreground max-sm:size-5" />
       </Base.Trigger>
-      <Base.Portal>
-        <Base.Positioner alignItemWithTrigger={false} sideOffset={4} className="z-60">
-          <Base.Popup className="max-h-(--available-height) w-(--anchor-width) overflow-y-auto rounded-lg border bg-popover p-1 text-sm shadow-md transition-[opacity,translate] duration-(--base) data-ending-style:opacity-0 data-ending-style:duration-(--fast) data-starting-style:-translate-y-1 data-starting-style:opacity-0">
+      <Base.Portal container={use(Layer)}>
+        <Base.Backdrop className={cn(scrim, "z-60 sm:hidden")} />
+        <Base.Positioner alignItemWithTrigger={false} sideOffset={4} className="z-60 max-sm:sheet-place!">
+          <Base.Popup className={cn(card, "w-(--anchor-width) p-1 max-sm:sheet")}>
+            <Grab />
             <Base.List>
               {options.map((option) => (
-                <Base.Item
-                  key={option.value}
-                  value={option.value}
-                  disabled={option.disabled}
-                  className="flex h-8 items-center gap-2 rounded-md px-2 select-none focus-visible:outline-offset-0 data-disabled:opacity-50 data-highlighted:bg-accent max-sm:h-11"
-                >
+                <Base.Item key={option.value} value={option.value} disabled={option.disabled} className={item}>
                   <Base.ItemText className="flex-1 truncate">{option.label}</Base.ItemText>
-                  <Base.ItemIndicator><Icon name="check" /></Base.ItemIndicator>
+                  <Base.ItemIndicator><Icon name="check" className="max-sm:size-5" /></Base.ItemIndicator>
                 </Base.Item>
               ))}
             </Base.List>

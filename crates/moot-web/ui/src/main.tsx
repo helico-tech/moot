@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { Pages } from "@/app/routes";
+import { ToastProvider } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
 // A part of the app that loads late is gone after an upgrade of the server: get the new app.
@@ -17,7 +18,9 @@ createRoot(document.getElementById("root")!).render(
     <CSPProvider disableStyleElements>
       <QueryClientProvider client={queries}>
         <TooltipProvider>
-          <Pages />
+          <ToastProvider>
+            <Pages />
+          </ToastProvider>
         </TooltipProvider>
       </QueryClientProvider>
     </CSPProvider>

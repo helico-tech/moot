@@ -1,0 +1,64 @@
+import { Link } from "react-router";
+import { cn } from "@/lib/utils";
+import { Avatar, type Face } from "./avatar";
+import { CountPill } from "./count-pill";
+import { Icon, type IconName } from "./icon";
+import { Tooltip } from "./tooltip";
+
+const LOOK = {
+  read: "text-muted-foreground",
+  unread: "font-semibold text-foreground",
+  quiet: "text-faint active:text-muted-foreground",
+};
+
+type Props = {
+  name: string;
+  icon?: IconName;
+  /** A face in place of the icon. */
+  user?: Face;
+  presence?: "active" | "away";
+  /** `unread`: something is new. `quiet`: this channel never says so. */
+  state?: keyof typeof LOOK;
+  /** Messages for you. A quiet row shows none. */
+  count?: number;
+  /** This is what the main area shows. */
+  selected?: boolean;
+  /** Where it goes. A row without it is a button, for `onClick`. */
+  to?: string;
+  onClick?: () => void;
+  className?: string;
+};
+
+/** A row of the sidebar: a channel, a person or an action. */
+export function NavItem({ name, icon, user, presence, state = "read", count = 0, selected = false, to, onClick, className }: Props) {
+  const news = state === "quiet" ? 0 : count, unread = state === "unread" || news > 0;
+  // "website, 1 new for you" · "deploys, unread" · "Tom Becker, active". What one sees is hidden, or its count would run into the name.
+  const said = [name, news > 0 ? `${news} new for you` : unread ? "unread" : state === "quiet" && "quiet", presence].filter(Boolean).join(", ");
+  const row = {
+    "data-slot": "nav-item",
+    onClick,
+    className: cn(
+      "relative block w-full rounded-md text-left text-sm transition-colors select-none hover:bg-accent focus-visible:outline-offset-0 active:bg-pressed",
+      unread ? LOOK.unread : LOOK[state],
+      selected && "bg-selected text-foreground hover:bg-selected active:bg-selected active:text-foreground forced-colors:border",
+      className,
+    ),
+    children: (
+      <>
+        <span className="sr-only">{said}</span>
+        <span aria-hidden="true" className="flex h-7 items-center gap-2 px-2 max-sm:h-11">
+          <span className="grid w-5 shrink-0 place-items-center">
+            {user ? <Avatar user={user} size={20} presence={presence} /> : icon && <Icon name={icon} className="max-sm:size-5" />}
+          </span>
+          <span className="flex-1 truncate">{name}</span>
+          {state === "quiet" ? <Icon name="bell-off" className={cn(selected && "text-muted-foreground")} /> : <CountPill count={news} />}
+        </span>
+      </>
+    ),
+  };
+  return (
+    <Tooltip text={name} side="right" whenCut>
+      {to === undefined ? <button type="button" {...row} /> : <Link to={to} aria-current={selected ? "page" : undefined} {...row} />}
+    </Tooltip>
+  );
+}

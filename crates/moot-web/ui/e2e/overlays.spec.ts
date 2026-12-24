@@ -1,0 +1,302 @@
+import type { Locator, Page } from "@playwright/test";
+import { expect, test } from "./fixtures";
+
+// How lists and everything that opens behave (ui.md, sections 4 and 5), on the pages of the kit. How they look is in the pictures of `kit/lists`, `kit/overlays`, `kit/dialog` and `kit/confirm`.
+
+const button = (page: Page | Locator, name: string) => page.getByRole("button", { name, exact: true });
+const focusIsIn = (at: Locator) => at.evaluate((el) => el.contains(document.activeElement));
+
+test("a dialog keeps the focus inside, and gives it back when it closes @webkit", async ({ page, browserName }) => {
+  await page.goto("/kit/dialogs");
+  const tab = browserName === "webkit" ? "Alt+Tab" : "Tab"; // Safari's way to the buttons
+  const opens = button(page, "New channel"), dialog = page.getByRole("dialog", { name: "New channel" });
+  await opens.focus();
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("textbox", { name: "Name" })).toBeFocused();
+  for (const keys of [tab, `Shift+${tab}`]) {
+    const stops = new Set<string>();
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press(keys);
+      await expect.poll(() => focusIsIn(dialog)).toBe(true);
+      stops.add(await page.evaluate(() => document.activeElement!.id || document.activeElement!.textContent!));
+    }
+    expect(stops.size, "name, topic, private, cancel, create and the ✕").toBe(6);
+  }
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(opens).toBeFocused();
+});
+
+test("Enter sends the form of a dialog, and the error is at its field", async ({ page }) => {
+  await page.goto("/kit/dialogs");
+  await button(page, "New channel").click();
+  const name = page.getByRole("dialog").getByRole("textbox", { name: "Name" });
+  await name.press("Enter");
+  await expect(name).toHaveAccessibleDescription("There is already a channel called #website.");
+  await expect(name).toBeFocused();
+});
+
+test("after an error the wrong field has the focus, the second time too, and typing goes on where one is @webkit", async ({ page }) => {
+  await page.goto("/kit/dialogs");
+  await button(page, "New channel").click();
+  const dialog = page.getByRole("dialog"), name = dialog.getByRole("textbox", { name: "Name" }), topic = dialog.getByRole("textbox", { name: "Topic" });
+  for (let i = 0; i < 2; i++) {
+    await topic.click();
+    await button(dialog, "Create channel").click();
+    await expect(name).toBeFocused();
+  }
+  await topic.click();
+  await page.keyboard.type("Shop");
+  await expect(topic).toHaveValue("Shop");
+  await expect(topic).toBeFocused();
+});
+
+test("Esc closes the top layer only", async ({ page }) => {
+  await page.goto("/kit/dialogs");
+  await button(page, "New message").click();
+  const dialog = page.getByRole("dialog", { name: "New message" }), to = dialog.getByRole("combobox", { name: "To" });
+  await to.fill("pri");
+  await expect(page.getByRole("option", { name: "Priya Nair" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+  await expect(to).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(button(page, "New message")).toBeFocused();
+});
+
+test("Esc keeps what was chosen, and still closes the dialog", async ({ page }) => {
+  await page.goto("/kit/dialogs");
+  await button(page, "New message").click();
+  const dialog = page.getByRole("dialog"), to = dialog.getByRole("combobox", { name: "To" });
+  await to.fill("priya");
+  await to.press("Enter");
+  await expect(button(dialog, "Remove Priya Nair")).toBeVisible();
+  await to.press("Escape");
+  await expect(dialog).toHaveCount(0);
+
+  await page.goto("/kit/overlays");
+  const channel = page.locator("[data-slot=combobox] input").and(page.getByRole("combobox", { name: "Channel" })).nth(1);
+  await expect(channel).toHaveValue("general");
+  await channel.focus();
+  await channel.press("Escape");
+  await expect(channel).toHaveValue("general");
+  await channel.fill(""); // this is how one takes it out
+  await expect(channel).toHaveValue("");
+});
+
+test("a dialog that asks, opened from a menu: Cancel has the focus, and the button of the menu gets it back @webkit", async ({ page }) => {
+  await page.goto("/kit/dialogs");
+  await button(page, "More").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menuitem", { name: "Add people" })).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(page.getByRole("menuitem", { name: "Delete message" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  const asks = page.getByRole("alertdialog", { name: "Delete this message?" });
+  await expect(asks).toHaveAccessibleDescription("It goes away for everyone.");
+  await expect(button(asks, "Cancel")).toBeFocused();
+  await page.mouse.click(5, 5); // beside it: that is no answer
+  await expect(asks).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(asks).toHaveCount(0);
+  await expect(button(page, "More")).toBeFocused();
+});
+
+test("a press beside a form closes it", async ({ page }) => {
+  await page.goto("/kit/dialogs");
+  await button(page, "New channel").click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.mouse.click(5, 5);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("a menu picks with the keyboard, and a popover opens and closes", async ({ page }) => {
+  await page.goto("/kit/dialogs");
+  const keys = page.keyboard, bell = button(page, "Notifications");
+  await bell.focus();
+  await keys.press("Enter");
+  const menu = page.getByRole("menu");
+  await expect(menu.getByRole("menuitemradio", { name: "Mentions" })).toBeChecked();
+  await keys.press("End");
+  await expect(menu.getByRole("menuitemradio", { name: "Nothing" })).toBeFocused();
+  await keys.press("Enter");
+  await expect(menu).toHaveCount(0);
+  await expect(bell).toBeFocused();
+  await keys.press("Enter");
+  await expect(menu.getByRole("menuitemradio", { name: "Nothing" })).toBeChecked();
+  await keys.press("Escape");
+  await expect(bell).toBeFocused();
+
+  const who = button(page, "Who reacted");
+  await who.focus();
+  await keys.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Reactions" })).toBeVisible();
+  await keys.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(who).toBeFocused();
+});
+
+test("one person and Enter twice is enough @webkit", async ({ page }) => {
+  await page.goto("/kit/dialogs");
+  await button(page, "New message").click();
+  const dialog = page.getByRole("dialog"), to = dialog.getByRole("combobox", { name: "To" });
+  await to.pressSequentially("@pri"); // by handle; "Priya" finds her too
+  await expect(page.getByRole("option")).toHaveCount(1);
+  await to.press("Enter");
+  await expect(button(dialog, "Remove Priya Nair")).toBeVisible();
+  await expect(to).toHaveValue("");
+  await to.press("Enter");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("Opened with Priya Nair.")).toBeVisible();
+});
+
+test("people are chosen, leave the list, and can be taken out again", async ({ page }) => {
+  await page.goto("/kit/dialogs");
+  await button(page, "New message").click();
+  const dialog = page.getByRole("dialog"), to = dialog.getByRole("combobox", { name: "To" });
+  for (const name of ["Tom Becker", "Jonas Weber", "Mia Larsen"]) {
+    await to.click();
+    await page.getByRole("option", { name }).click();
+    await expect(button(dialog, `Remove ${name}`)).toBeVisible();
+  }
+  await to.fill("tom");
+  await expect(page.getByText("Nobody matches “tom”")).toBeVisible();
+  await to.fill("");
+  await to.press("Backspace"); // the last one
+  await expect(button(dialog, "Remove Mia Larsen")).toHaveCount(0);
+  await button(dialog, "Remove Tom Becker").click();
+  await expect(dialog.getByRole("button", { name: /^Remove/ })).toHaveCount(1);
+  await expect(button(dialog, "Remove Jonas Weber")).toBeVisible();
+});
+
+test("a command list: the field keeps the focus, the first row is ready, arrows move and Enter picks", async ({ page }) => {
+  await page.goto("/kit/overlays");
+  const field = page.getByRole("combobox", { name: "Jump to or search" }), list = page.getByRole("listbox", { name: "Channels, people and actions" });
+  const ready = list.locator("[data-highlighted]");
+  await expect(ready).toHaveText(/Mia Larsen/);
+  await field.press("ArrowDown");
+  await expect(ready).toHaveText(/Maximiliane/);
+  await expect(field).toHaveAttribute("aria-activedescendant", (await ready.getAttribute("id"))!);
+  await field.press("ArrowUp");
+  await expect(ready).toHaveText(/Mia Larsen/);
+  await field.press("ArrowDown");
+  await field.press("ArrowDown");
+  await field.press("Enter");
+  await expect(field).toHaveValue("money");
+  await expect(field).toBeFocused();
+});
+
+test("a toast stays 5 seconds, an error 10, and there are three at most", async ({ page }) => {
+  await page.clock.install({ time: 0 });
+  await page.goto("/kit/dialogs");
+  await page.clock.pauseAt(60_000);
+  const toasts = page.locator("[data-slot=toast]"), says = (name: string) => button(page, name).click();
+  await says("Say something");
+  await expect(toasts).toHaveText(["Saved."]);
+  await page.mouse.move(700, 700); // the mouse on a toast holds it
+  await page.clock.runFor(4900);
+  await expect(toasts).toHaveCount(1);
+  await page.clock.runFor(200);
+  await expect(toasts).toHaveCount(0);
+
+  await says("Say an error");
+  await page.clock.runFor(9900);
+  await expect(page.getByRole("alert")).toHaveText("That didn’t work. Try again.");
+  await page.clock.runFor(200);
+  await expect(toasts).toHaveCount(0);
+  await says("Say an error");
+  await button(toasts, "Close").click();
+  await page.clock.runFor(200); // it fades out
+  await expect(toasts).toHaveCount(0);
+
+  for (let i = 0; i < 4; i++) await says("Say something");
+  await expect(toasts.filter({ visible: true })).toHaveCount(3);
+});
+
+test("the button of a toast does its work and closes it", async ({ page }) => {
+  await page.goto("/kit/dialogs");
+  await button(page, "Leave #random").click();
+  await button(page, "Undo").click();
+  await expect(page.locator("[data-slot=toast]")).toHaveText(["You are back in #random."]);
+});
+
+test("a sidebar row says what one sees, and shows a name that is cut whole", async ({ page }) => {
+  await page.goto("/kit/lists");
+  for (const name of ["deploys, unread", "website, 3 new for you", "random, quiet", "Tom Becker, 1 new for you, active", "Workshop bot"]) {
+    await expect(page.getByRole("link", { name, exact: true }), name).toHaveCount(1);
+  }
+  await expect(page.getByRole("link", { name: "general", exact: true })).toHaveAttribute("aria-current", "page");
+  const tip = page.locator("[data-slot=tooltip]");
+  await page.getByRole("link", { name: "website, 3 new for you" }).hover();
+  await page.waitForFunction(() => new Promise((done) => setTimeout(() => done(true), 600))); // longer than a tooltip takes
+  await expect(tip).toHaveCount(0);
+  await page.getByRole("link", { name: /^customer-support/ }).hover();
+  await expect(tip).toHaveText("customer-support-and-warranty-claims-europe-2026");
+});
+
+test("a skeleton shows nothing for 150 ms", async ({ page }) => {
+  await page.goto("/kit/lists");
+  const at = (time: number) => page.locator("[data-slot=skeleton]").first().evaluate((el: HTMLElement, time) => {
+    el.style.animation = "none"; // from the start again: an animation that is over is not in the list
+    el.getBoundingClientRect();
+    el.style.animation = "";
+    for (const animation of el.getAnimations()) { animation.pause(); animation.currentTime = time; }
+    return getComputedStyle(el).opacity;
+  }, time);
+  for (const reducedMotion of ["reduce", "no-preference"] as const) {
+    await page.emulateMedia({ reducedMotion });
+    expect(await at(140)).toBe("0");
+    expect(Number(await at(160))).toBeGreaterThan(0.9);
+  }
+});
+
+test("with the system's own colours one still sees where one is", async ({ page }) => {
+  await page.emulateMedia({ forcedColors: "active" });
+  await page.goto("/kit/lists");
+  const border = (name: string) => page.getByRole("link", { name, exact: true }).evaluate((el) => getComputedStyle(el).borderTopWidth);
+  expect(await border("general")).toBe("1px");
+  expect(await border("money")).toBe("0px");
+  await page.goto("/kit/overlays");
+  const outline = (row: Locator) => row.evaluate((el) => { const { outlineStyle, outlineWidth } = getComputedStyle(el); return `${outlineStyle} ${outlineWidth}`; });
+  const rows = page.getByRole("listbox", { name: "Channels, people and actions" }).getByRole("option");
+  expect(await outline(rows.first())).toBe("solid 2px");
+  expect(await outline(rows.last())).toMatch(/^none/);
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("dialogs, menus, lists and popovers are sheets @webkit", async ({ page }) => {
+    /** At the bottom, as wide as the screen, with round corners at the top, over a scrim. A press on that closes it. */
+    const isSheet = async (sheet: Locator, closes = true) => {
+      await expect(sheet).toBeVisible();
+      const { width, height } = page.viewportSize()!;
+      const place = async () => { const box = (await sheet.boundingBox())!; return [box.x, box.width, Math.round(box.y + box.height)]; };
+      await expect.poll(place, "once it has slid in").toEqual([0, width, height]);
+      expect(await sheet.evaluate((el) => { const s = getComputedStyle(el); return [s.borderTopLeftRadius, s.borderBottomLeftRadius]; })).toEqual(["12px", "0px"]);
+      await page.touchscreen.tap(width / 2, 20);
+      await expect(sheet).toHaveCount(closes ? 0 : 1);
+    };
+    await page.goto("/kit/dialogs");
+    for (const [opens, slot] of [["New channel", "dialog"], ["Sheet", "sheet"], ["More", "menu"], ["Notifications", "menu"], ["Who reacted", "popover"]] as const) {
+      await button(page, opens).tap();
+      await isSheet(page.locator(`[data-slot=${slot}]`));
+    }
+    await button(page, "More").tap();
+    expect((await page.getByRole("menuitem").first().boundingBox())!.height).toBe(48);
+    await page.touchscreen.tap(200, 20);
+    await button(page, "Delete message").tap();
+    await isSheet(page.getByRole("alertdialog"), false);
+    const [first, second] = [await button(page, "Delete").boundingBox(), await button(page, "Cancel").boundingBox()];
+    expect(first!.y, "the button that does it is on top").toBeLessThan(second!.y);
+    expect([first!.width, second!.width], "both are as wide as the sheet lets them").toEqual([342, 342]);
+    await button(page, "Cancel").tap();
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+
+    await page.goto("/kit/controls");
+    await page.getByRole("combobox", { name: "Role" }).first().tap();
+    await isSheet(page.getByRole("listbox").locator(".."));
+  });
+});

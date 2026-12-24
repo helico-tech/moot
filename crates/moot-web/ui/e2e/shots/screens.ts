@@ -35,6 +35,26 @@ export const screens: Screen[] = [
       await page.getByRole("combobox", { name: "Role for new people" }).click();
     },
   },
+  { id: "kit/lists", path: "/kit/lists", busy: true },
+  {
+    id: "kit/overlays",
+    path: "/kit/overlays",
+    busy: true,
+    reach: async (page) => {
+      const people = page.getByRole("combobox", { name: "People to add" });
+      await people.evaluate((field) => field.scrollIntoView({ block: "center" })); // so that there is room for the list below it
+      await people.fill("m");
+    },
+  },
+  {
+    id: "kit/dialog",
+    path: "/kit/dialogs",
+    reach: async (page) => {
+      await page.getByRole("button", { name: "New channel" }).click();
+      await page.getByRole("button", { name: "Create channel" }).click();
+    },
+  },
+  { id: "kit/confirm", path: "/kit/dialogs", reach: (page) => page.getByRole("button", { name: "Delete message" }).click() },
 ];
 
 /** Also scanned, without a picture, at every width where the layout changes. Counts from the day the screen is in the list. */

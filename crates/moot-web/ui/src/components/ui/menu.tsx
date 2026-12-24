@@ -1,0 +1,69 @@
+import { Menu as Base } from "@base-ui/react/menu";
+import { type ReactElement, type ReactNode, use } from "react";
+import { cn } from "@/lib/utils";
+import { Icon, type IconName } from "./icon";
+import { card, Grab, item, Layer, scrim } from "./layer";
+import type { Option } from "./select";
+
+type Props = Omit<Base.Root.Props, "children"> & {
+  /** The button that opens it. */
+  trigger: ReactElement;
+  /** The edge of the button that it lines up with. */
+  align?: "start" | "end";
+  children: ReactNode;
+};
+
+/** Actions behind a button, or a choice. On a phone a sheet. */
+export function Menu({ trigger, align = "start", children, ...props }: Props) {
+  return (
+    <Base.Root {...props}>
+      <Base.Trigger render={trigger} />
+      <Base.Portal container={use(Layer)}>
+        <Base.Backdrop className={cn(scrim, "z-60 sm:hidden")} />
+        <Base.Positioner align={align} sideOffset={4} className="z-60 max-sm:sheet-place!">
+          <Base.Popup data-slot="menu" className={cn(card, "max-w-80 min-w-50 p-1 max-sm:sheet")}>
+            <Grab />
+            {children}
+          </Base.Popup>
+        </Base.Positioner>
+      </Base.Portal>
+    </Base.Root>
+  );
+}
+
+type ItemProps = Omit<Base.Item.Props, "className" | "children"> & {
+  icon?: IconName;
+  /** It deletes: red, and the last one, after a `MenuLine`. */
+  danger?: boolean;
+  children: string;
+};
+
+export function MenuItem({ icon, danger = false, children, ...props }: ItemProps) {
+  return (
+    <Base.Item className={cn(item, danger && "text-destructive")} {...props}>
+      {icon && <Icon name={icon} className={cn("max-sm:size-5", !danger && "text-muted-foreground")} />}
+      <span title={children} className="truncate">{children}</span>
+    </Base.Item>
+  );
+}
+
+export const MenuLine = () => <Base.Separator className="-mx-1 my-1 h-px bg-border forced-colors:bg-[CanvasText]" />;
+
+type RadioProps<T extends string> = { label: string; options: Option<T>[]; value: T; onValueChange: (value: T) => void };
+
+/** One of a few, with a tick at the one that holds. A press picks it and closes the menu. */
+export function MenuRadio<T extends string>({ label, options, value, onValueChange }: RadioProps<T>) {
+  return (
+    <Base.RadioGroup value={value} onValueChange={(next: T) => onValueChange(next)}>
+      <Base.Group>
+        <Base.GroupLabel className="px-2 py-1 text-xs font-medium text-faint max-sm:px-3">{label}</Base.GroupLabel>
+        {options.map((option) => (
+          <Base.RadioItem key={option.value} value={option.value} disabled={option.disabled} closeOnClick className={item}>
+            <span title={option.label} className="flex-1 truncate">{option.label}</span>
+            <Base.RadioItemIndicator><Icon name="check" className="max-sm:size-5" /></Base.RadioItemIndicator>
+          </Base.RadioItem>
+        ))}
+      </Base.Group>
+    </Base.RadioGroup>
+  );
+}
