@@ -133,7 +133,7 @@ Weights 400, 500, 600. Tabular numbers for times, counts and sizes. No capitals-
 |---|---|---|---|---|
 | `tag` | 11/16 | 12/16 | 500, pills 600 | count pill, tag, shortcut hint |
 | `small` | 12/16 | 13/18 | 400, labels 500 | times, hints, topic, section labels, day label, field labels |
-| `ui` | 14/20 | 16/22 | 400, buttons 500 | sidebar, buttons, menus, inputs, dialogs, tables |
+| `ui` | 14/20 | 16/22 | 400, buttons 500, the workspace's name and the heading of a group in a page 600 | sidebar, buttons, menus, inputs, dialogs, tables |
 | `message` | 15/22 | 16/24 | 400, author 600 | message text and composer |
 | `code` | 13/20 | 14/20 | 400 | code |
 | `title` | 17/24 | 17/24 | 600 | page, pane and dialog titles |
