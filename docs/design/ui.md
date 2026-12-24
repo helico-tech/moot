@@ -779,7 +779,8 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Already signed in | You’re signed in as {Mia Larsen}. · Open moot |
 | Reset | Choose a new password · Reset link ended: This link has ended · Ask an admin for a new one. |
 | Password changed | Your password is changed. Sign in with the new one. |
-| Field errors | Enter a name. · Enter a handle. · That handle is taken. · Use letters, numbers, dots, dashes and underscores. · Use at least {10} characters. · That’s not your current password. · There is already a channel called #{website}. · Pick at least one person. |
+| Field errors | Enter a name. · Enter a handle. · That handle is taken. · Use letters, numbers, dots, dashes and underscores. · Use at least {10} characters. · That’s not your current password. · There is already a channel called #{website}. · Pick at least one person. · Pick a channel. |
+| Channel of a webhook | Channel name (the placeholder) · Where its messages go. (the hint) |
 | Password hint | At least {10} characters. |
 | Handle hint | People use it to mention you: @{mia} |
 | Topic | Topic (optional) · What is this channel for? (the hint) |

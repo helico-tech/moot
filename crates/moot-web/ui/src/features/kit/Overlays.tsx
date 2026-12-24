@@ -53,7 +53,7 @@ function People({ start = [], ...props }: { start?: number[]; disabled?: boolean
 
 function OneChannel({ start = null }: { start?: number | null }) {
   const [value, setValue] = useState(start);
-  return <Combobox options={CHANNELS} placeholder="Pick a channel" empty={(typed) => `No channel matches “${typed}”`} value={value} onValueChange={setValue} />;
+  return <Combobox options={CHANNELS} placeholder="Channel name" empty={(typed) => `No channel matches “${typed}”`} value={value} onValueChange={setValue} />;
 }
 
 /** Three toasts that stay. */
