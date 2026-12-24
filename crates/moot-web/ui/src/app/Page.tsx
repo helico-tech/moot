@@ -22,7 +22,8 @@ export function Page({ title, back, className, children }: Props) {
     <main aria-label={title ?? name} tabIndex={-1} className={cn("flex min-h-0 flex-1 flex-col bg-background pb-[env(safe-area-inset-bottom)] outline-none", className)}>
       {back && (
         <header data-slot="page-header" className="flex h-13 shrink-0 items-center gap-1 border-b px-8 max-sm:px-(--gutter)">
-          <IconButton icon="chevron-left" label={back.label} onClick={() => navigate(back.to)} className="-ml-2 sm:hidden" />
+          {/* The arrow stands on the gutter; the 44 px that take the press begin at the edge of the screen. */}
+          <IconButton icon="chevron-left" label={back.label} onClick={() => navigate(back.to)} className="-mr-2 -ml-3 justify-start max-sm:pl-[5px] sm:hidden" />
           <h1 className="truncate text-title">{title}</h1>
         </header>
       )}
