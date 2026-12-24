@@ -1,0 +1,109 @@
+/* The tokens of docs/design/ui.md, section 2: these and no others.
+   light-dark() picks the side from color-scheme, so a theme is one property. */
+:root {
+  color-scheme: light dark;
+
+  --bg: light-dark(#ffffff, #191a1e);
+  --sidebar: light-dark(#f6f6f8, #141518); /* also in the two theme-color lines of index.html */
+  --surface: light-dark(#ffffff, #232429);
+  --code: light-dark(#f4f4f6, #232429);
+  --border: light-dark(#e6e6ea, #2e3036);
+  --border-strong: light-dark(#d2d2d8, #3d4048);
+  --control: light-dark(#7e818b, #767983);
+  --text: light-dark(#1e1f24, #e8e9ed);
+  --text-dim: light-dark(#4d5059, #b4b7c0);
+  --text-faint: light-dark(#696c77, #92959f);
+  --hover: light-dark(#f0f0f3, #2c2d33);
+  --row-hover: light-dark(#f7f7f9, #1f2025);
+  --accent: light-dark(#2f6be0, #5b8df0);
+  --accent-fill: light-dark(#2f6be0, #3a70dd);
+  --accent-fill-hover: light-dark(#2860cc, #3265ce);
+  --accent-text: light-dark(#ffffff, #ffffff);
+  --link: light-dark(#2a62d0, #7ba4f5);
+  --selected: light-dark(color-mix(in srgb, var(--accent) 12%, transparent), color-mix(in srgb, var(--accent) 22%, transparent));
+  --accent-soft: light-dark(color-mix(in srgb, var(--accent) 10%, var(--bg)), color-mix(in srgb, var(--accent) 16%, var(--bg)));
+  --danger: light-dark(#c23030, #f58585);
+  --danger-fill: light-dark(#c93636, #c93636);
+  --danger-soft: light-dark(#fcebeb, #3e2325);
+  --warn: light-dark(#8f6000, #f0c24a);
+  --warn-soft: light-dark(#fbf3df, #362d17);
+  --ok: light-dark(#1e9e6a, #4cc993);
+  --mark: light-dark(#ffe9a8, #5c4a12);
+  --shadow-color: light-dark(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.43));
+  --scrim: light-dark(rgba(0, 0, 0, 0.28), rgba(0, 0, 0, 0.5));
+  --scrim-image: light-dark(rgba(0, 0, 0, 0.9), rgba(0, 0, 0, 0.9));
+
+  --gutter: 20px;
+  --fast: 100ms; /* colour, opacity, and everything that leaves */
+  --base: 160ms; /* menus, dialogs, toasts */
+  --slow: 220ms; /* a phone's pages and sheets */
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+/* Arial with Inter's measures, so nothing moves when Inter arrives. */
+@font-face {
+  font-family: "Inter fallback";
+  src: local("Arial");
+  size-adjust: 106.7%;
+  ascent-override: 90.8%;
+  descent-override: 22.6%;
+  line-gap-override: 0%;
+}
+
+/* Only these exist: bg-red-500, text-4xl and shadow-xl make no CSS. The names are shadcn/ui's, so its components fit as they are. */
+@theme {
+  --color-*: initial; --text-*: initial; --radius-*: initial; --shadow-*: initial; --breakpoint-*: initial;
+
+  --breakpoint-sm: 43.75rem; --breakpoint-md: 43.75rem; /* 700 px. In rem: Tailwind sorts breakpoints by unit. */
+  --breakpoint-lg: 68.75rem; /* 1100 px */
+
+  --radius-sm: 4px; --radius-md: 6px; --radius-lg: 8px; --radius-xl: 12px;
+
+  --text-tag: 0.6875rem; --text-tag--line-height: 1rem; --text-tag--font-weight: 500;
+  --text-xs: 0.75rem; --text-xs--line-height: 1rem;           /* small */
+  --text-sm: 0.875rem; --text-sm--line-height: 1.25rem;       /* ui */
+  --text-base: 0.9375rem; --text-base--line-height: 1.375rem; /* message */
+  --text-code: 0.8125rem; --text-code--line-height: 1.25rem;
+  --text-title: 1.0625rem; --text-title--line-height: 1.5rem; --text-title--font-weight: 600;
+  --text-hero: 1.375rem; --text-hero--line-height: 1.75rem; --text-hero--font-weight: 600; --text-hero--letter-spacing: -0.01em;
+
+  --font-sans: "Inter Variable", "Inter fallback", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --default-transition-duration: var(--fast);
+  --default-transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+@theme inline {
+  /* shadcn/ui's names */
+  --color-background: var(--bg); --color-foreground: var(--text);
+  --color-card: var(--surface); --color-card-foreground: var(--text);
+  --color-popover: var(--surface); --color-popover-foreground: var(--text);
+  --color-primary: var(--accent-fill); --color-primary-hover: var(--accent-fill-hover); --color-primary-foreground: var(--accent-text);
+  --color-secondary: var(--hover); --color-secondary-foreground: var(--text);
+  --color-muted: var(--hover); --color-muted-foreground: var(--text-dim);
+  --color-accent: var(--hover); --color-accent-foreground: var(--text);
+  --color-destructive: var(--danger);
+  --color-border: var(--border); --color-input: var(--border-strong); --color-ring: var(--accent);
+  /* our own */
+  --background-color-code: var(--code); /* not --color-code: text-code would be that colour, and not the size */
+  --color-sidebar: var(--sidebar); --color-control: var(--control); --color-faint: var(--text-faint);
+  --color-row-hover: var(--row-hover); --color-selected: var(--selected); --color-link: var(--link);
+  --color-brand: var(--accent); --color-brand-soft: var(--accent-soft);
+  --color-danger-fill: var(--danger-fill); --color-danger-soft: var(--danger-soft);
+  --color-warn: var(--warn); --color-warn-soft: var(--warn-soft); --color-ok: var(--ok); --color-mark: var(--mark);
+  --color-scrim: var(--scrim); --color-scrim-image: var(--scrim-image);
+  --shadow-sm: 0 2px 8px var(--shadow-color); --shadow-md: 0 8px 24px var(--shadow-color); --shadow-lg: 0 18px 48px var(--shadow-color);
+}
+
+/* The phone's sizes. The classes stay the same. */
+@media (width < 43.75rem) {
+  :root {
+    --gutter: 12px;
+    --text-tag: 0.75rem;
+    --text-xs: 0.8125rem; --text-xs--line-height: 1.125rem;
+    --text-sm: 1rem; --text-sm--line-height: 1.375rem; /* under 16 px iOS zooms into a field */
+    --text-base: 1rem; --text-base--line-height: 1.5rem;
+    --text-code: 0.875rem;
+  }
+}

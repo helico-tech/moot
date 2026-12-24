@@ -1,0 +1,33 @@
+import type { components, operations } from "./schema.gen";
+
+export type Op = keyof operations;
+export type Input<O extends Op> = operations[O]["requestBody"]["content"]["application/json"];
+export type Output<O extends Op> = operations[O]["responses"][200]["content"]["application/json"];
+export type Schema<K extends keyof components["schemas"]> = components["schemas"][K];
+
+export class ApiError extends Error {
+  readonly status: number;
+  /** The server's code, or "network" when no answer of the server came back. */
+  readonly code: Schema<"ApiError">["code"] | "network";
+  readonly field: string | null;
+  readonly retryAfter: number | null;
+  constructor(status: number, error?: Schema<"ApiError">) {
+    super(error?.message ?? "The server did not answer.");
+    this.status = status;
+    this.code = error?.code ?? "network";
+    this.field = error?.field ?? null;
+    this.retryAfter = error?.retry_after ?? null;
+  }
+}
+
+export async function call<O extends Op>(op: O, input: Input<O>, signal?: AbortSignal): Promise<Output<O>> {
+  const res = await fetch(`/api/v1/${op}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(input),
+    signal: signal ?? null,
+  }).catch((e: unknown) => { throw signal?.aborted ? e : new ApiError(0); });
+  const body: unknown = await res.json().catch(() => null);
+  if (!res.ok || body === null) throw new ApiError(res.status, (body as Schema<"ErrorBody"> | null)?.error);
+  return body as Output<O>;
+}

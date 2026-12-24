@@ -30,7 +30,7 @@ Four rules hold everywhere:
 Commands: `just ci` runs everything down to "Web unit" plus the UI build. `just e2e`, `just shots`
 and `just speed` run the others. Each builds what it needs first.
 
-What the tests of `moot-server` add: `tempfile`, `tower`, `futures-util`, `tokio-tungstenite` 0.29 (the version axum
+What the tests of `moot-server` add: `moot-web`, `tempfile`, `tower`, `futures-util`, `tokio-tungstenite` 0.29 (the version axum
 already uses), and rmcp's features `client` and `transport-streamable-http-client-reqwest`. Test-only npm packages:
 `vitest`, `@playwright/test` and `@axe-core/playwright`. Nothing else.
 

@@ -235,6 +235,12 @@ async fn the_demo_is_in_memory() {
     let same = |text: &str| serde_json::from_str::<Value>(text).unwrap();
     assert_eq!(same(&stdout), same(&line));
 
+    // Every other address is the web app, or the page that says it is not in this build.
+    let page = reqwest::get(format!("{url}/nothing/here")).await.unwrap();
+    assert_eq!((page.status().as_u16(), &page.headers()["x-content-type-options"]), (200, &"nosniff".parse().unwrap()));
+    assert!(page.text().await.unwrap().contains("<title>moot</title>"));
+    assert_eq!(reqwest::get(format!("{url}/api/nothing")).await.unwrap().status(), 404);
+
     let (status, _, log) = server.end("-TERM").await;
     assert_eq!(status.code(), Some(0), "{log}");
     let made: Vec<_> = fs::read_dir(home.path()).unwrap().map(|e| e.unwrap().file_name()).collect();

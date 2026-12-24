@@ -29,6 +29,7 @@ web-push-native.workspace = true
 
 [dev-dependencies]
 futures-util.workspace = true
+moot-web.workspace = true
 rmcp = { workspace = true, features = ["client", "transport-streamable-http-client-reqwest"] }
 tempfile.workspace = true
 tokio-tungstenite.workspace = true

@@ -1525,6 +1525,7 @@ dependencies = [
  "hmac",
  "http",
  "moot-api",
+ "moot-web",
  "reqwest",
  "rmcp",
  "rusqlite",

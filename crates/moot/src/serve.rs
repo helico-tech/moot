@@ -101,7 +101,8 @@ async fn serve(data: Option<&Path>, addr: &str, url: Option<String>) -> Result<(
 
     // A small frame goes out at once and does not wait for the answer to the one before.
     let listener = listener.tap_io(|tcp| drop(tcp.set_nodelay(true)));
-    http::serve(listener, app.clone(), http::router(app), stop).await.map_err(|e| e.to_string())
+    let router = http::router(app.clone()).fallback(moot_web::asset);
+    http::serve(listener, app, router, stop).await.map_err(|e| e.to_string())
 }
 
 fn open(file: &Path, clock: Clock) -> Result<Arc<Store>, String> {

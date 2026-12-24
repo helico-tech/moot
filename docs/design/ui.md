@@ -54,8 +54,8 @@ shadcn/ui's, with our values behind them, so a component that is added needs no 
 | `secondary`, `muted`, `accent` | `--hover` | `text-xs`, `text-sm`, `text-base` | `small`, `ui`, `message` (Type, below) |
 
 `accent` is therefore the hover grey, as in every shadcn/ui component. Our blue is `brand` (`--accent`) and
-`brand-soft` (`--accent-soft`). `--text-faint` is `faint`. Every other token has its own name: `sidebar`, `code`,
-`control`, `row-hover`, `selected`, `link`, `danger-fill`, `danger-soft`, `warn`, `warn-soft`, `ok`, `mark`, `scrim`,
+`brand-soft` (`--accent-soft`). `--text-faint` is `faint`. Every other token has its own name: `sidebar`, `code` (only
+as `bg-code`: `text-code` is a size), `control`, `row-hover`, `selected`, `link`, `danger-fill`, `danger-soft`, `warn`, `warn-soft`, `ok`, `mark`, `scrim`,
 `scrim-image`; and the sizes `text-tag`, `text-code`, `text-title`, `text-hero`. Breakpoints: `sm` and `md` are both
 43.75rem (700 px), `lg` is 68.75rem (1100 px).
 

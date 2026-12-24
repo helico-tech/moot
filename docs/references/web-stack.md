@@ -395,7 +395,8 @@ The row in use is `bg-selected`, as in every `command-list` of the UI page.
   --color-destructive: var(--danger);
   --color-border: var(--border); --color-input: var(--border-strong); --color-ring: var(--accent);
   /* our own */
-  --color-sidebar: var(--sidebar); --color-code: var(--code); --color-control: var(--control); --color-faint: var(--text-faint);
+  --background-color-code: var(--code); /* not --color-code: text-code would be that colour, and not the size */
+  --color-sidebar: var(--sidebar); --color-control: var(--control); --color-faint: var(--text-faint);
   --color-row-hover: var(--row-hover); --color-selected: var(--selected); --color-link: var(--link);
   --color-brand: var(--accent); --color-brand-soft: var(--accent-soft);
   --color-danger-fill: var(--danger-fill); --color-danger-soft: var(--danger-soft);
@@ -484,8 +485,7 @@ what `npx shadcn@4.24.1 eject` writes; the rest of that file (scroll fades, acco
 - `light-dark()` follows `color-scheme`, so forcing a theme changes one property. No colour is written twice.
 - With `--color-*: initial` a wrong name makes no CSS and no error: `bg-red-500`, `bg-white`, `text-4xl`, `rounded-2xl` and
   `shadow-xl` all vanish without a word. `rounded-full`, `bg-transparent` and `text-current` still work.
-- The `Inter fallback` face of the UI page is not in this block, and was not run. Put it in the file and in `--font-sans` after
-  `"Inter Variable"`.
+- The `Inter fallback` face of the UI page is not in this block. It came with M0-04, in `styles/tokens.css`.
 - **Reduced motion: `transition-duration` must be `0s`.** The common `0.01ms` turns on a transition for every property
   of every element. It made list rows land in the wrong place and read-back colours wrong.
 - Breakpoints in `rem`. Tailwind sorts them by unit, so `700px` lands in the wrong order.

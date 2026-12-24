@@ -4,10 +4,15 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use axum::body::Body;
+use axum::http::{Method, Request};
+use axum::response::Response;
 use moot_api::{Kind, OPS, Op, Who};
 use moot_server::store::Store;
 use moot_server::{Clock, http};
+use moot_web::{Asset, answer};
 use serde_json::{Value, json};
+use tower::ServiceExt;
 
 use crate::mcp;
 use crate::samples::sample;
@@ -143,6 +148,28 @@ fn only_http_makes_routes() {
         fallbacks += here;
     }
     assert!(fallbacks <= 1, "the web app is the one fallback, but crates/moot/src has {fallbacks}");
+}
+
+/// Those of `docs/design/contract.md`, "The web app's files": one for the app, one for a binary without it.
+#[tokio::test]
+async fn pages_have_the_policy() {
+    let page = doc("design/contract.md");
+    let policy = |before: &str| page.split(before).nth(1).unwrap().split('`').nth(1).unwrap();
+    let (app, not_built) = (policy("| `Content-Security-Policy` |"), policy("says how to build it, under"));
+
+    let s = TestServer::start().await;
+    let router = http::router(s.app.clone()).fallback(moot_web::asset);
+    let built =
+        [Asset { path: "/index.html", kind: "text/html; charset=utf-8", gzip: false, bytes: b"<!doctype html>" }];
+    for path in ["/", "/c/1", "/nothing/here"] {
+        let has = |res: &Response| res.headers()["content-security-policy"].to_str().unwrap().to_string();
+        assert_eq!(has(&answer(&built, &Method::GET, path)), app, "{path}");
+        assert_eq!(has(&answer(&[], &Method::GET, path)), not_built, "{path}");
+        // And the files that this build has.
+        let request = Request::get(path).body(Body::empty()).unwrap();
+        let res = router.clone().oneshot(request).await.unwrap();
+        assert_eq!(has(&res), if moot_web::ASSETS.is_empty() { not_built } else { app }, "{path}");
+    }
 }
 
 #[test]

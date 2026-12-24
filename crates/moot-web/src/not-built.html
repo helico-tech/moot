@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>moot</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  /* The colours and sizes of ui/src/styles/tokens.css, which is not here. */
+  :root { color-scheme: light dark; }
+  body { margin: 0; padding: 20vh 24px 24px; background: light-dark(#ffffff, #191a1e); color: light-dark(#4d5059, #b4b7c0); font: 14px/20px system-ui, sans-serif; }
+  main { max-width: 480px; margin: 0 auto; }
+  svg { display: block; width: 40px; height: 40px; }
+  h1 { margin: 16px 0 8px; color: light-dark(#1e1f24, #e8e9ed); font-size: 22px; line-height: 28px; font-weight: 600; letter-spacing: -0.01em; }
+  p { margin: 0 0 8px; }
+  code { padding: 1px 4px; border-radius: 4px; background: light-dark(#f4f4f6, #232429); font: 13px/20px ui-monospace, "SF Mono", Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+  @media (width < 43.75rem) { body { padding-top: 24px; font-size: 16px; line-height: 22px; } code { font-size: 14px; } }
+</style>
+</head>
+<body>
+<main>
+  <svg viewBox="0 0 32 32" aria-hidden="true">
+    <rect width="32" height="32" rx="7" fill="#2F6BE0"/>
+    <path fill="#fff" d="M5.62 18.39A6.6 6.6 0 1 1 8.81 21.58L5 23.4z"/>
+    <path fill="#fff" stroke="#2F6BE0" stroke-width="2.6" paint-order="stroke" d="M26.38 18.39A6.6 6.6 0 1 0 23.19 21.58L27 23.4z"/>
+  </svg>
+  <h1>The web app is not in this build</h1>
+  <p>Run <code>npm ci &amp;&amp; npm run build</code> in <code>crates/moot-web/ui</code>, then build moot again.</p>
+  <p>The API and the CLI work.</p>
+</main>
+</body>
+</html>
