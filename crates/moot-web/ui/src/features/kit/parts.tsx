@@ -30,13 +30,13 @@ export function Sample({ name, use, children }: { name: string; use?: string; ch
 type State = "hover" | "active" | "focus";
 export const STATES: [string, State?][] = [["At rest"], ["Hover", "hover"], ["Pressed", "active"], ["Focus", "focus"]];
 
-/** A control in one of its states, with the name of the state. `look` draws it as if the mouse or the focus were there. Of a group only the one that Tab goes to has the ring. */
+/** A control in one of its states, with the name of the state. `look` draws it as if the mouse or the focus were there. Of a group only the one that Tab goes to has the ring, and of a password the field and not its eye. */
 export function Shown({ state, look, children }: { state: string; look?: State; children: ReactNode }) {
   return (
     <li className="min-w-0">
       <div
         data-look={look}
-        className="data-[look=focus]:[&_:is([data-slot=button],[data-slot=icon-button],[data-slot=input],[data-slot=textarea],[data-slot=select],[data-slot=nav-item],[role=checkbox],[role=radio]:not([tabindex='-1']),[role=switch])]:focus-ring data-[look=active]:[&_[data-slot=list-row]]:bg-pressed data-[look=focus]:[&_[data-slot=list-row]]:focus-ring data-[look=focus]:[&_:is([data-slot=segmented]_[role=radio],[data-slot=nav-item],[data-slot=list-row])]:outline-offset-0"
+        className="data-[look=focus]:[&_:is([data-slot=button],[data-slot=icon-button]:not([data-slot=password-input]_*),[data-slot=input],[data-slot=password-input],[data-slot=textarea],[data-slot=select],[data-slot=nav-item],[role=checkbox],[role=radio]:not([tabindex='-1']),[role=switch])]:focus-ring data-[look=active]:[&_[data-slot=list-row]]:bg-pressed data-[look=focus]:[&_[data-slot=list-row]]:focus-ring data-[look=focus]:[&_:is([data-slot=segmented]_[role=radio],[data-slot=nav-item],[data-slot=list-row])]:outline-offset-0"
       >
         {children}
       </div>

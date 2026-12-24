@@ -23,6 +23,7 @@ const NOTIFY = [
   { value: "all", label: "Every message", hint: "Also from channels where nobody writes to you." },
   { value: "none", label: "Nothing" },
 ];
+const EVERY = [{ value: "all", label: "Every message" }];
 const SORTS = [{ value: "new", label: "Newest" }, { value: "name", label: "Name" }];
 const THEMES = [
   { value: "system", label: "System", icon: "screen" },
@@ -109,6 +110,9 @@ export default function Controls() {
       <Section title="Password input">
         <Grid>
           <Shown state="md"><Field label="Current password"><PasswordInput autoComplete="current-password" defaultValue="tidewater-lamp" /></Field></Shown>
+          {STATES.filter(([, look]) => look === "hover" || look === "focus").map(([state, look]) => (
+            <Shown key={state} state={state} look={look}><Field label="Current password"><PasswordInput autoComplete="current-password" defaultValue="tidewater-lamp" /></Field></Shown>
+          ))}
           <Shown state="lg, hint"><Field label="Password" hint="At least 10 characters."><PasswordInput size="lg" autoComplete="new-password" /></Field></Shown>
           <Shown state="lg, error"><Field label="Password" error="Use at least 10 characters."><PasswordInput size="lg" autoComplete="new-password" defaultValue="lamp" /></Field></Shown>
           <Shown state="Disabled"><Field label="Password"><PasswordInput disabled autoComplete="current-password" defaultValue="tidewater-lamp" /></Field></Shown>
@@ -165,8 +169,12 @@ export default function Controls() {
 
       <Section title="Radio group">
         <Row>
-          {STATES.map(([state, look]) => <Shown key={state} state={state} look={look}><RadioGroup aria-label="Notify me about" options={[{ value: "all", label: "Every message" }]} /></Shown>)}
-          <Shown state="Disabled"><RadioGroup aria-label="Notify me about" disabled defaultValue="all" options={[{ value: "all", label: "Every message" }]} /></Shown>
+          {STATES.map(([state, look]) => <Shown key={state} state={state} look={look}><RadioGroup aria-label="Notify me about" options={EVERY} /></Shown>)}
+          <Shown state="Disabled"><RadioGroup aria-label="Notify me about" disabled options={EVERY} /></Shown>
+        </Row>
+        <Row>
+          {STATES.map(([state, look]) => <Shown key={state} state={state} look={look}><RadioGroup aria-label="Notify me about" defaultValue="all" options={EVERY} /></Shown>)}
+          <Shown state="Disabled"><RadioGroup aria-label="Notify me about" disabled defaultValue="all" options={EVERY} /></Shown>
         </Row>
         <Row>
           <Shown state="In a field"><Field label="Notify me about"><RadioGroup defaultValue="mentions" options={NOTIFY} /></Field></Shown>
