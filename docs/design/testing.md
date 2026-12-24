@@ -312,7 +312,7 @@ open page, without reloading.
 | E0-05 deep link when signed out | open a channel link; sign in | lands on that channel |
 | E0-06 keyboard only | setup, sign out, sign in with Tab, Shift+Tab, Enter | works; focus starts in the first empty field and follows the screen's order |
 | E0-07 phone | setup and sign in at 390×844 and 320×568 | no sideways scroll; the button stays in view |
-| E0-08 theme | flip the system theme with the page open; choose Dark; reload | follows live; the choice survives the reload; no light flash (the background is dark at `DOMContentLoaded`) |
+| E0-08 theme | flip the system theme with the page open; choose Dark; reload | follows live; the choice survives the reload; no light flash (the theme is there when the page has been read, before any of the app has run) |
 | E0-09 server goes away | stop the server; start it | "Reconnecting" shows, then goes, with no reload |
 | E0-10 unknown address | open `/nothing/here.there`; reload | the app's own "not found" with a way home |
 

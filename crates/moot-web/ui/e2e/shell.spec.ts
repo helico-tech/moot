@@ -25,10 +25,15 @@ test("E0-08 the theme follows the system, or the choice", async ({ page }) => {
   expect(await ground(page)).toBe(DARK);
   expect(await page.evaluate(() => localStorage.getItem("moot.theme"))).toBe("dark");
 
-  await page.addInitScript(() => addEventListener("DOMContentLoaded", () => { document.documentElement.dataset.first = getComputedStyle(document.body).backgroundColor; }));
+  // The page is read and none of the app has run: a theme that the app sets comes too late.
+  await page.addInitScript(() => document.addEventListener("readystatechange", () => {
+    const { dataset } = document.documentElement;
+    dataset.first ??= `${document.readyState}, ${dataset.theme}`;
+  }));
   await page.reload();
   await expect(choice("Dark")).toBeChecked();
-  expect(await page.locator("html").getAttribute("data-first"), "no light flash").toBe(DARK);
+  expect(await page.locator("html").getAttribute("data-first"), "no light flash").toBe("interactive, dark");
+  expect(await ground(page)).toBe(DARK);
   expect(await barColours(page)).toEqual(["#141518", "#141518"]);
 
   await choice("System").click();
