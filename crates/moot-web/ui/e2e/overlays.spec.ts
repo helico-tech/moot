@@ -294,6 +294,38 @@ test("the button of a toast does its work and closes it", async ({ page }) => {
   await expect(page.locator("[data-slot=toast]")).toHaveText(["You are back in #random."]);
 });
 
+test("F6 goes to the button of the newest toast, and back @webkit", async ({ page }) => {
+  await page.goto("/kit/dialogs");
+  const keys = page.keyboard, leave = button(page, "Leave #random"), toasts = page.locator("[data-slot=toast]"), area = page.getByRole("region", { name: "Notifications" });
+  await leave.focus();
+  await keys.press("Enter");
+  await keys.press("F6");
+  await expect(button(toasts, "Undo")).toBeFocused();
+  expect(await area.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe("none");
+  await keys.press("F6");
+  await expect(leave).toBeFocused();
+  await keys.press("F6");
+  await keys.press("Enter"); // it does its work and goes; what it says next has no button
+  await expect(toasts).toHaveText(["You are back in #random."]);
+  await expect(leave).toBeFocused();
+  await keys.press("F6");
+  await expect(toasts).toBeFocused();
+  expect(await toasts.evaluate((el) => getComputedStyle(el).outlineWidth), "a ring around the toast").toBe("2px");
+  await keys.press("Escape");
+  await expect(toasts).toHaveCount(0);
+  await expect(leave).toBeFocused();
+
+  await button(page, "Say an error").click();
+  await button(page, "New channel").click();
+  const name = page.getByRole("dialog").getByRole("textbox", { name: "Name" });
+  await expect(name).toBeFocused();
+  await keys.press("F6"); // over a dialog too
+  await expect(button(toasts, "Close")).toBeFocused();
+  await keys.press("Enter");
+  await expect(toasts).toHaveCount(0);
+  await expect(name).toBeFocused();
+});
+
 test("a sidebar row says what one sees, and shows a name that is cut whole", async ({ page }) => {
   await page.goto("/kit/lists");
   for (const name of ["deploys, unread", "website, 3 new for you", "random, quiet", "Tom Becker, 1 new for you, active", "Workshop bot"]) {

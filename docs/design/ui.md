@@ -725,14 +725,14 @@ Order never changes afterwards. "Try again" sends the same nonce, so a message c
 | Alt+Up, Alt+Down | previous, next conversation |
 | Alt+Shift+Up, Alt+Shift+Down | previous, next unread one |
 | Mod+/ | keyboard shortcuts |
-| F6, Shift+F6 | next, previous area: sidebar, conversation, composer, pane |
+| F6, Shift+F6 | next, previous area: sidebar, conversation, composer, pane. While a toast shows: the toast, and again: back to where you were |
 | Esc | closes the top layer; then an edit; then the pane; then marks the conversation read |
 | Enter, Shift+Enter | send, new line |
 | Mod+B, Mod+I | bold, italic |
 | Up (empty box) | edit your last message |
 | On a message: Up, Down · E · R · T · Delete | move · edit · react · reply in thread · delete (asks) |
 
-**Focus.** Tab order: "Skip to the conversation" link (visible on focus), sidebar, header, messages, composer, pane. The sidebar list, the message list, menus and grids are one stop each; arrows move inside. Opening a conversation or a thread focuses its composer (not on touch screens). Closing a pane focuses the message it came from. A page that does not start in a field takes the focus as a whole, without a ring: it would be lost with what was pressed. The message with focus shows its toolbar and a ring drawn 2 px inside the row. While a dialog is open the page behind it is inert, all but the toasts; a press beside a confirmation leaves the focus where it was.
+**Focus.** Tab order: "Skip to the conversation" link (visible on focus), sidebar, header, messages, composer, pane. The sidebar list, the message list, menus and grids are one stop each; arrows move inside. Opening a conversation or a thread focuses its composer (not on touch screens). Closing a pane focuses the message it came from. A page that does not start in a field takes the focus as a whole, without a ring: it would be lost with what was pressed. The message with focus shows its toolbar and a ring drawn 2 px inside the row. While a dialog is open the page behind it is inert, all but the toasts; a press beside a confirmation leaves the focus where it was. **Toasts** are not in the Tab order of the page. F6 gives the focus to the button of the newest one, or to the toast itself, with a ring around it, when it has no button; Tab goes on to the older ones. While the focus is there no toast goes away by itself. Esc closes the toast.
 
 **Names and roles.**
 

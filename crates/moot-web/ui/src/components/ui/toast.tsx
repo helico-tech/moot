@@ -1,5 +1,5 @@
 import { Toast as Base } from "@base-ui/react/toast";
-import type { ReactNode } from "react";
+import type { FocusEvent, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "./button";
 import { Icon } from "./icon";
@@ -23,11 +23,19 @@ export const ToastProvider = ({ toaster = app, children }: { toaster?: Manager; 
   <Base.Provider toastManager={toaster} limit={3}>{children}</Base.Provider>
 );
 
+/** F6 gives the focus to the area. What one can see and use is in it: the button of the newest toast, or that toast when it has none. */
+function enter({ target, currentTarget: area, relatedTarget }: FocusEvent<HTMLElement>) {
+  if (target !== area) return;
+  const newest = area.querySelector<HTMLElement>("[data-slot=toast]:not([data-limited], [data-ending-style])");
+  const to = newest?.querySelector<HTMLElement>("button") ?? newest ?? (relatedTarget as HTMLElement | null);
+  to?.focus({ preventScroll: true });
+}
+
 /** Where they show: the newest on top, three at most. `className` gives the place, 8 px under the header, in the middle of the main area. */
 export function Toasts({ className }: { className?: string }) {
   const { toasts, close } = Base.useToastManager<Data>();
   return (
-    <Base.Viewport className={cn("pointer-events-none z-80 flex flex-col items-center gap-2 px-(--gutter)", className)}>
+    <Base.Viewport onFocus={enter} className={cn("pointer-events-none z-80 flex flex-col items-center gap-2 px-(--gutter) outline-none", className)}>
       {toasts.map((toast) => {
         const error = toast.type === "error", action = toast.data?.action;
         return (
