@@ -432,6 +432,36 @@ test("F6 goes to the button of the newest toast, and back @webkit", async ({ pag
   await expect(name).toBeFocused();
 });
 
+test("Esc on a toast closes that toast and nothing else @webkit", async ({ page }) => {
+  await page.goto("/kit/dialogs");
+  const keys = page.keyboard, toasts = page.locator("[data-slot=toast]"), tip = page.locator("[data-slot=tooltip]");
+  const [dialog, asks] = [page.getByRole("dialog", { name: "New channel" }), page.getByRole("alertdialog")];
+  const name = dialog.getByRole("textbox", { name: "Name" });
+  for (const [says, first] of [["Say something", toasts], ["Leave #random", button(toasts, "Undo")], ["Say an error", button(toasts, "Close")]] as const) {
+    await button(page, says).click();
+    await button(page, "New channel").click();
+    await name.fill("bikes-of-the-shop");
+    await keys.press("F6");
+    await expect(first).toBeFocused();
+    if (says === "Say an error") await expect(tip).toHaveText("Close"); // it goes with the toast, and does not keep it
+    await keys.press("Escape");
+    await expect(toasts, says).toHaveCount(0);
+    await expect(tip).toHaveCount(0);
+    await expect(name, says).toBeFocused();
+    await expect(name).toHaveValue("bikes-of-the-shop");
+    await keys.press("Escape"); // and the next one is for the dialog
+    await expect(dialog).toHaveCount(0);
+  }
+
+  await button(page, "Leave #random").click();
+  await button(page, "Delete message").click();
+  await expect(button(asks, "Cancel")).toBeFocused();
+  await keys.press("F6");
+  await keys.press("Escape");
+  await expect(toasts).toHaveCount(0);
+  await expect(button(asks, "Cancel")).toBeFocused();
+});
+
 test("a sidebar row says what one sees, and shows a name that is cut whole", async ({ page }) => {
   await page.goto("/kit/lists");
   for (const name of ["deploys, unread", "website, 3 new for you", "random, quiet", "Tom Becker, 1 new for you, active", "Workshop bot"]) {

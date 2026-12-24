@@ -48,6 +48,12 @@ export function Toasts({ className }: { className?: string }) {
             aria-modal={undefined}
             tabIndex={-1}
             data-slot="toast"
+            // Before the tooltip of its button and the dialog behind it can take this Esc for theirs.
+            onKeyDownCapture={(event) => {
+              if (event.key !== "Escape") return;
+              event.stopPropagation();
+              close(toast.id);
+            }}
             className={cn(
               "pointer-events-auto flex max-w-120 min-w-60 items-center gap-2 rounded-lg border bg-popover px-4 py-3 text-sm shadow-md transition-[opacity,translate] duration-(--base) data-ending-style:opacity-0 data-ending-style:duration-(--fast) data-limited:hidden data-starting-style:-translate-y-1 data-starting-style:opacity-0 max-sm:max-w-full",
             )}
