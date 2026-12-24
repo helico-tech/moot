@@ -30,4 +30,8 @@ The epics decide what lands when. The design pages say what it is. Some of them 
 
 ## Issues
 
-None yet. A finding outside a story becomes a file in `issues/` and a line here, in the place where it should be picked up.
+A finding outside a story becomes a file in `issues/` and a line here, in the place where it should be picked up.
+
+| With | Issue |
+|---|---|
+| M5-04 | [Let Cargo warn about unused libraries again](issues/unused-dependencies.md) |

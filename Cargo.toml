@@ -1,0 +1,59 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/helico-tech/moot"
+
+# The crates that ADR 0001 accepts; another one needs an ADR of its own.
+[workspace.dependencies]
+moot-api = { path = "crates/moot-api" }
+moot-server = { path = "crates/moot-server" }
+moot-web = { path = "crates/moot-web" }
+argon2 = "0.6.0"
+axum = { version = "0.8.9", features = ["ws"] }
+base64 = "0.23.1"
+clap = { version = "4.6.10", features = ["env", "string"] }
+futures-util = "0.3.34"                # tests, and `moot watch`
+getrandom = "0.4.4"
+hmac = "0.13.0"                        # signs outgoing webhooks
+http = "1.6.0"                         # names the type rmcp puts the request in
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
+rmcp = { version = "3.17.0", default-features = false, features = ["server", "transport-streamable-http-server"] }
+rpassword = "7.5.5"                    # asks for the password in `moot login`
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+schemars = { version = "1.2.3", features = ["preserve_order"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+tempfile = "3.27.0"                    # tests
+tokio = { version = "1.55.0", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-tungstenite = { version = "0.29.0", features = ["rustls-tls-native-roots"] }   # not 0.30: the one axum 0.8.9 uses
+tower = "0.5.3"                        # tests: `ServiceExt::oneshot`
+web-push-native = "0.6.0"
+
+# shortcut: each crate lists its libraries before the code that uses them; delete this with M5-04, which uses the last one
+[workspace.lints.cargo]
+unused_dependencies = "allow"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+# Password hashing in tests: 29 ms instead of 217 ms.
+[profile.dev.package]
+argon2.opt-level = 3
+blake2.opt-level = 3
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = "symbols"

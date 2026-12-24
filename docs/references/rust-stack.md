@@ -1302,6 +1302,7 @@ Measured on an earlier draft of about the same size: rows 2 to 4, and the hash i
 | What | Do |
 |---|---|
 | `allow-unwrap-in-tests` does not cover helper functions in `tests/*.rs` | put `#![allow(clippy::unwrap_used, clippy::panic)]` at the top of the file |
+| Cargo 1.100 warns about each library that no code uses yet (`cargo::unused_dependencies`), and `-D warnings` does not reach it | `unused_dependencies = "allow"` under `[workspace.lints.cargo]`, until the last one is used |
 | tokio-tungstenite 0.30 is the newest | stay on 0.29 until axum moves, or two versions are compiled |
 | `rustls` needs `aws-lc-sys`, which compiles C | the build machine needs a C compiler; SQLite needs one too |
 | With the real times, the test of a silent client takes a minute | `App.times`, above |

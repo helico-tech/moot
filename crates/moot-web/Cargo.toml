@@ -1,0 +1,14 @@
+[package]
+name = "moot-web"
+description = "The web app of moot, compiled into the binary"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+axum.workspace = true
