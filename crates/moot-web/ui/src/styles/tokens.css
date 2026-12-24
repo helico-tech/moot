@@ -14,6 +14,7 @@
   --text-dim: light-dark(#4d5059, #b4b7c0);
   --text-faint: light-dark(#696c77, #92959f);
   --hover: light-dark(#f0f0f3, #2c2d33);
+  --pressed: light-dark(#e3e3e7, #37383e);
   --row-hover: light-dark(#f7f7f9, #1f2025);
   --accent: light-dark(#2f6be0, #5b8df0);
   --accent-fill: light-dark(#2f6be0, #3a70dd);
@@ -24,6 +25,7 @@
   --accent-soft: light-dark(color-mix(in srgb, var(--accent) 10%, var(--bg)), color-mix(in srgb, var(--accent) 16%, var(--bg)));
   --danger: light-dark(#c23030, #f58585);
   --danger-fill: light-dark(#c93636, #c93636);
+  --danger-fill-hover: light-dark(#b53131, #b53131);
   --danger-soft: light-dark(#fcebeb, #3e2325);
   --warn: light-dark(#8f6000, #f0c24a);
   --warn-soft: light-dark(#fbf3df, #362d17);
@@ -88,9 +90,9 @@
   /* our own */
   --background-color-code: var(--code); /* not --color-code: text-code would be that colour, and not the size */
   --color-sidebar: var(--sidebar); --color-control: var(--control); --color-faint: var(--text-faint);
-  --color-row-hover: var(--row-hover); --color-selected: var(--selected); --color-link: var(--link);
+  --color-pressed: var(--pressed); --color-row-hover: var(--row-hover); --color-selected: var(--selected); --color-link: var(--link);
   --color-brand: var(--accent); --color-brand-soft: var(--accent-soft);
-  --color-danger-fill: var(--danger-fill); --color-danger-soft: var(--danger-soft);
+  --color-danger-fill: var(--danger-fill); --color-danger-fill-hover: var(--danger-fill-hover); --color-danger-soft: var(--danger-soft);
   --color-warn: var(--warn); --color-warn-soft: var(--warn-soft); --color-ok: var(--ok); --color-mark: var(--mark);
   --color-scrim: var(--scrim); --color-scrim-image: var(--scrim-image);
   --shadow-sm: 0 2px 8px var(--shadow-color); --shadow-md: 0 8px 24px var(--shadow-color); --shadow-lg: 0 18px 48px var(--shadow-color);

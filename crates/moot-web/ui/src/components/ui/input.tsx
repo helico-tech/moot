@@ -1,0 +1,71 @@
+import { Input as Base } from "@base-ui/react/input";
+import { type ReactNode, useRef } from "react";
+import { cn } from "@/lib/utils";
+import { Icon, type IconName } from "./icon";
+import { IconButton } from "./icon-button";
+
+/** The box around a line of text: it has the border, the ground and the ring. */
+export const frame = {
+  base: "relative flex w-full rounded-md border border-input bg-card text-sm transition-colors hover:bg-accent has-[>:disabled]:opacity-50 has-[>input:focus-visible]:focus-ring has-[>input[data-invalid]]:border-destructive max-sm:h-11",
+  md: "h-8",
+  lg: "h-10",
+};
+/** The text itself. It lies over the border of the box too, so that every pixel of it can be pressed. */
+export const line = {
+  base: "-m-px min-w-0 flex-1 rounded-md border border-transparent outline-none placeholder:text-faint placeholder:text-ellipsis max-sm:px-3",
+  md: "px-2",
+  lg: "px-3",
+};
+
+export type InputProps = Omit<Base.Props, "className" | "size" | "prefix"> & {
+  size?: "md" | "lg";
+  /** Stands before what is typed and is no part of it. */
+  prefix?: "#" | "@";
+  icon?: IconName;
+  /** An `IconButton` of size `sm`, at the end. */
+  suffix?: ReactNode;
+  className?: string;
+};
+
+/** One line of text. Its name comes from the `Field` around it, or else from `aria-label`: a placeholder is no name. */
+export function Input({ size = "md", prefix, icon, suffix, className, ...props }: InputProps) {
+  const before = prefix ?? (icon && <Icon name={icon} className="max-sm:size-5" />);
+  return (
+    <div data-slot="input" className={cn(frame.base, frame[size], className)}>
+      {before && (
+        <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 grid w-8 place-items-center text-muted-foreground max-sm:w-10">
+          {before}
+        </span>
+      )}
+      <Base className={cn(line.base, line[size], before && "pl-8 max-sm:pl-10")} {...props} />
+      {suffix && <Suffix size={size}>{suffix}</Suffix>}
+    </div>
+  );
+}
+
+/** Holds the button at the end of the box. On a phone it lies over the border, so that it is 44 px high like the box. A box that is off dims it already. */
+export const Suffix = ({ size, children }: { size: "md" | "lg"; children: ReactNode }) => (
+  <span className={cn("flex items-center pr-px in-[:has(>:disabled)]:*:opacity-100 max-sm:-m-px max-sm:pr-0", size === "lg" && "pr-1")}>{children}</span>
+);
+
+type SearchProps = Omit<InputProps, "prefix" | "icon" | "suffix" | "value" | "defaultValue" | "onValueChange" | "ref"> & {
+  value: string;
+  onValueChange: (value: string) => void;
+};
+
+/** An input to search with: a magnifying glass, and a button that empties it. */
+export function SearchInput({ value, onValueChange, ...props }: SearchProps) {
+  const input = useRef<HTMLInputElement>(null);
+  const clear = () => { onValueChange(""); input.current?.focus(); };
+  return (
+    <Input
+      ref={input}
+      icon="search"
+      enterKeyHint="search"
+      value={value}
+      onValueChange={(text) => onValueChange(text)}
+      suffix={value && <IconButton icon="close" label="Clear" size="sm" onClick={clear} />}
+      {...props}
+    />
+  );
+}

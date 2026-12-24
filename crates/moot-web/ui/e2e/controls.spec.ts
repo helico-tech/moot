@@ -1,0 +1,153 @@
+import type { Page } from "@playwright/test";
+import { expect, test } from "./fixtures";
+
+// How the controls of ui.md, section 4, behave, on the page that shows them all. How they look is in the pictures of `kit/controls`.
+
+/** The sample of a control in this state, in this part of the page. */
+const sample = (page: Page, part: string, state: string) =>
+  page.locator("section", { has: page.getByRole("heading", { name: part, exact: true }) }).getByRole("listitem").filter({ hasText: new RegExp(`${state}$`) }).first();
+
+const LINK = /^https:\/\/chat\.harbourbikes\.example\/invite#\w+$/;
+const selected = (page: Page) => page.evaluate(() => String(getSelection()));
+
+test("a copy field copies, and says so for two seconds", async ({ page, server }) => {
+  for (const address of [server.url, server.lanUrl]) { // with a clipboard, and on plain HTTP, where a browser has none
+    await page.goto(`${address}/kit/controls`);
+    const field = sample(page, "Copy field", "At rest"), status = page.getByRole("textbox", { name: "Status" });
+    await status.fill("Something else"); // so that what is pasted below was copied here
+    await status.press("ControlOrMeta+a");
+    await status.press("ControlOrMeta+c");
+    await field.getByRole("button", { name: "Copy" }).click();
+    await expect(field.getByRole("button", { name: "Copied" })).toBeVisible();
+    await status.fill("");
+    await status.press("ControlOrMeta+v");
+    await expect(status).toHaveValue(LINK);
+    await expect(field.getByRole("button", { name: "Copy", exact: true })).toBeVisible();
+  }
+});
+
+test("a copy field that may not copy selects the text and says which keys to press", async ({ page, server }) => {
+  await page.goto(`${server.lanUrl}/kit/controls`);
+  await page.evaluate(() => { document.execCommand = () => false; });
+  const button = sample(page, "Copy field", "At rest").getByRole("button");
+  await button.click();
+  await expect(button).toHaveText(/^Press (⌘C|Ctrl C)$/);
+  expect(await selected(page)).toMatch(LINK);
+  await page.keyboard.press("ControlOrMeta+c");
+  await expect(button).toHaveText("Copied");
+});
+
+test("every control works with the keyboard alone", async ({ page }) => {
+  await page.goto("/kit/controls");
+  const keys = page.keyboard;
+
+  const box = sample(page, "Check box", "At rest").getByRole("checkbox");
+  await box.focus();
+  await keys.press("Space");
+  await expect(box).toBeChecked();
+
+  const privately = sample(page, "Switch", "At rest").getByRole("switch");
+  await privately.focus();
+  await keys.press("Space");
+  await expect(privately).toBeChecked();
+
+  const notify = page.getByRole("radiogroup", { name: "Notify me about" }).last();
+  await notify.getByRole("radio", { name: "Mentions, direct messages and my threads" }).focus();
+  await keys.press("ArrowDown");
+  await expect(notify.getByRole("radio", { name: "Every message" })).toBeChecked();
+  await expect(notify.getByRole("radio", { name: "Every message" })).toHaveAccessibleDescription("Also from channels where nobody writes to you.");
+
+  const theme = page.getByRole("radiogroup", { name: "Theme" });
+  await theme.getByRole("radio", { name: "System" }).focus();
+  await keys.press("ArrowRight");
+  await expect(theme.getByRole("radio", { name: "Light" })).toBeChecked();
+  await keys.press("Tab"); // the group is one stop
+  await expect(theme.getByRole("radio", { name: "Dark" })).not.toBeFocused();
+
+  const role = sample(page, "Select", "Nothing picked").getByRole("combobox", { name: "Role" });
+  await role.focus();
+  await keys.press("Enter");
+  await expect(page.getByRole("option", { name: "Owner" })).toBeDisabled();
+  await keys.press("ArrowDown");
+  await keys.press("Enter");
+  await expect(role).toHaveText("Admin");
+  await expect(role).toBeFocused();
+
+  const search = sample(page, "Input", "Search, filled").getByRole("textbox", { name: "Search" });
+  await search.focus();
+  await keys.press("Tab");
+  await keys.press("Enter"); // on "Clear"
+  await expect(search).toHaveValue("");
+  await expect(search).toBeFocused();
+});
+
+test("a press on the label of a field gives its control the focus, and changes nothing @webkit", async ({ page }) => {
+  await page.goto("/kit/controls");
+  await sample(page, "Input", "At rest").getByText("Your name").click();
+  await expect(sample(page, "Input", "At rest").getByRole("textbox")).toBeFocused();
+
+  const role = sample(page, "Select", "At rest");
+  await role.getByText("Role", { exact: true }).click();
+  await expect(role.getByRole("combobox")).toBeFocused();
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+
+  const theme = page.getByRole("radiogroup", { name: "Theme" }), dark = theme.getByRole("radio", { name: "Dark" });
+  await dark.click();
+  await page.getByText("Theme", { exact: true }).click();
+  await expect(dark).toBeFocused();
+  await expect(dark).toBeChecked();
+});
+
+test("a password can be read and hidden again @webkit", async ({ page }) => {
+  await page.goto("/kit/controls");
+  const field = sample(page, "Password input", "md"), password = field.getByRole("textbox", { name: "Current password" });
+  await expect(password).toHaveAttribute("type", "password");
+  await field.getByRole("button", { name: "Show password" }).click();
+  await expect(password).toHaveAttribute("type", "text");
+  await field.getByRole("button", { name: "Hide password" }).click();
+  await expect(password).toHaveAttribute("type", "password");
+});
+
+test("a list is as wide as its select, and picks with the mouse @webkit", async ({ page }) => {
+  await page.goto("/kit/controls");
+  const role = sample(page, "Select", "At rest").getByRole("combobox", { name: "Role" });
+  await role.click();
+  const [list, control] = [await page.getByRole("listbox").locator("..").boundingBox(), await role.boundingBox()];
+  expect(list!.width).toBeCloseTo(control!.width, 0);
+  await page.getByRole("option", { name: "Admin" }).click();
+  await expect(role).toHaveText("Admin");
+});
+
+test("a button that is disabled or busy can have the focus, so that a tooltip can say why, and does nothing", async ({ page }) => {
+  await page.goto("/kit/controls");
+  for (const state of ["At rest", "Disabled", "Loading"]) {
+    const button = sample(page, "Button", state).getByRole("button", { name: "Create channel" });
+    await button.focus();
+    await expect(button).toBeFocused();
+    await expect(button).toBeEnabled({ enabled: state === "At rest" });
+    // Whether a press goes through: a form that the button sends would be sent.
+    const through = await button.evaluate((el) => el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })));
+    expect(through).toBe(state === "At rest");
+  }
+});
+
+test("a tooltip comes with the mouse and the keyboard, and not with a finger", async ({ page, browser, server }) => {
+  await page.goto("/kit/controls");
+  const tip = page.locator("[data-slot=tooltip]").filter({ hasText: "Add an emoji" });
+  const button = page.getByRole("button", { name: "Add an emoji" });
+  await button.hover();
+  await expect(tip).toBeVisible();
+  await page.mouse.move(0, 0);
+  await expect(tip).toBeHidden();
+  await page.getByRole("textbox", { name: "Status" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(tip).toBeVisible();
+
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: "reduce" });
+  const page2 = await phone.newPage();
+  await page2.goto(`${server.url}/kit/controls`);
+  await page2.getByRole("button", { name: "Add an emoji" }).tap();
+  await expect(page2.getByRole("button", { name: "Add an emoji" })).toBeFocused();
+  await expect(page2.locator("[data-slot=tooltip]").filter({ hasText: "Add an emoji" })).toHaveCount(0);
+  await phone.close();
+});

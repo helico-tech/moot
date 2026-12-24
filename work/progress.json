@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-24T17:38:04.801Z",
+  "updated": "2026-12-24T17:52:29.716Z",
   "phase": "build",
-  "now": "M0-06: the end-to-end tests in WebKit on Linux, which CI refused",
+  "now": "M0-06: all pictures, the end-to-end tests and just ci",
   "milestones": [
     {
       "id": "M0",

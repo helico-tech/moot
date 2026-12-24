@@ -1,11 +1,12 @@
-import type { ReactNode } from "react";
 import { Icon, iconNames } from "@/components/ui/icon";
+import { Sample, Section } from "./parts";
 
 /** A ground, and every text that may stand on it (docs/design/ui.md, section 2). */
 const GROUNDS: [string, string[]][] = [
   ["--bg", ["--text", "--text-dim", "--text-faint", "--link", "--danger", "--warn"]],
   ["--sidebar", ["--text", "--text-dim", "--text-faint", "--link", "--danger", "--warn"]],
   ["--hover", ["--text", "--text-dim", "--text-faint", "--link", "--danger", "--warn"]],
+  ["--pressed", ["--text", "--text-dim"]],
   ["--surface", ["--text", "--text-dim", "--text-faint", "--link", "--danger"]],
   ["--row-hover", ["--text", "--text-dim", "--text-faint", "--link"]],
   ["--accent-soft", ["--text", "--text-dim", "--text-faint", "--link"]],
@@ -18,6 +19,7 @@ const GROUNDS: [string, string[]][] = [
   ["--accent-fill", ["--accent-text"]],
   ["--accent-fill-hover", ["--accent-text"]],
   ["--danger-fill", ["--accent-text"]],
+  ["--danger-fill-hover", ["--accent-text"]],
   ["--scrim-image", ["--accent-text"]],
 ];
 
@@ -59,28 +61,6 @@ const SHADOWS: [string, string][] = [
 ];
 
 const colour = (token: string) => `var(${token})`;
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="mt-12">
-      <h2 className="mb-4 text-title">{title}</h2>
-      {children}
-    </section>
-  );
-}
-
-/** A thing to look at, with its name and what it is for below it. */
-function Sample({ name, use, children }: { name: string; use?: string; children: ReactNode }) {
-  return (
-    <figure className="flex flex-col">
-      {children}
-      <figcaption className="mt-2 text-xs">
-        <span className="font-medium">{name}</span>
-        {use && <span className="block text-muted-foreground">{use}</span>}
-      </figcaption>
-    </figure>
-  );
-}
 
 /** `/kit/foundations`: what the components are made of. */
 export default function Foundations() {

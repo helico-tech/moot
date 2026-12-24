@@ -118,6 +118,7 @@ describe("contrast", () => {
 
   // On the grounds that the table leaves out: a menu, a field, a code block, a row under the mouse, a button under the mouse.
   test.each([
+    ["--pressed", ["--text", "--text-dim"]],
     ["--surface", ["--text", "--text-dim", "--text-faint", "--link", "--danger"]],
     ["--code", ["--text", "--text-dim", "--text-faint"]],
     ["--row-hover", ["--text", "--text-dim", "--text-faint", "--link"]],
@@ -125,6 +126,7 @@ describe("contrast", () => {
     ["--danger-soft", ["--text"]],
     ["--warn-soft", ["--text"]],
     ["--accent-fill-hover", ["--accent-text"]],
+    ["--danger-fill-hover", ["--accent-text"]],
   ])("the text on %s is 4.5:1 or more", (ground, texts) => {
     for (const side of SIDES) for (const text of texts) {
       expect(contrast(token(text, side), token(ground, side)), `${text}, ${side}`).toBeGreaterThanOrEqual(4.5);

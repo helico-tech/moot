@@ -13,8 +13,22 @@
   }
 }
 
+/* What the mouse does to a control; one that is off or busy takes no notice. Inside data-look="hover" a control looks
+   like that by itself: this is how the kit shows it. */
+@custom-variant hover {
+  &:hover:not(:disabled, [aria-disabled="true"], :has(> :is(:disabled, [aria-disabled="true"]))) { @media (hover: hover) { @slot; } }
+  [data-look="hover"] & { @slot; }
+}
+@custom-variant active {
+  &:active:not(:disabled, [aria-disabled="true"], :has(> :is(:disabled, [aria-disabled="true"]))) { @slot; }
+  [data-look="active"] & { @slot; }
+}
+
+@utility focus-ring { outline: 2px solid var(--accent); outline-offset: 2px; }
+
 @layer base {
-  * { @apply border-border outline-ring/50; }
+  * { @apply border-border; }
+  :focus-visible { @apply focus-ring; }
   html { @apply font-sans; }
   body { @apply bg-background text-foreground text-sm antialiased; }
 }

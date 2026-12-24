@@ -179,7 +179,8 @@ frame-ancestors 'none'
 ```
 
 Some Base UI parts (scroll area, select, password toggle) add a `<style>`, which this policy refuses. `<CSPProvider disableStyleElements>`
-from `@base-ui/react/csp-provider`, around the app once, stops that. It ran with the seven components below, not with those parts.
+from `@base-ui/react/csp-provider`, around the app once, stops that. It ran in Chromium and WebKit with the select, the
+password toggle and the seven components below, not with the scroll area.
 
 ## shadcn/ui on Base UI
 

@@ -55,9 +55,10 @@ shadcn/ui's, with our values behind them, so a component that is added needs no 
 
 `accent` is therefore the hover grey, as in every shadcn/ui component. Our blue is `brand` (`--accent`) and
 `brand-soft` (`--accent-soft`). `--text-faint` is `faint`. Every other token has its own name: `sidebar`, `code` (only
-as `bg-code`: `text-code` is a size), `control`, `row-hover`, `selected`, `link`, `danger-fill`, `danger-soft`, `warn`, `warn-soft`, `ok`, `mark`, `scrim`,
-`scrim-image`; and the sizes `text-tag`, `text-code`, `text-title`, `text-hero`. Breakpoints: `sm` and `md` are both
-43.75rem (700 px), `lg` is 68.75rem (1100 px).
+as `bg-code`: `text-code` is a size), `control`, `pressed`, `row-hover`, `selected`, `link`, `danger-fill`,
+`danger-fill-hover`, `danger-soft`, `warn`, `warn-soft`, `ok`, `mark`, `scrim`, `scrim-image`; and the sizes
+`text-tag`, `text-code`, `text-title`, `text-hero`. Breakpoints: `sm` and `md` are both 43.75rem (700 px), `lg` is
+68.75rem (1100 px).
 
 A class that names no token makes no CSS, and nothing warns. So a unit test reads every `.tsx` and fails on such a
 class ([testing](testing.md#3-web-unit-tests)).
@@ -77,6 +78,7 @@ class ([testing](testing.md#3-web-unit-tests)).
 | `--text-dim` | #4D5059 | #B4B7C0 | secondary text, icons in controls, read channels |
 | `--text-faint` | #696C77 | #92959F | times, hints, placeholders, section labels |
 | `--hover` | #F0F0F3 | #2C2D33 | hover on controls, list rows and menu rows, also on `--surface` |
+| `--pressed` | #E3E3E7 | #37383E | a control while it is pressed: `--hover` with 6% `--text` mixed in |
 | `--row-hover` | #F7F7F9 | #1F2025 | hover on a message |
 | `--accent` | #2F6BE0 | #5B8DF0 | focus ring, unread line, selection, checked control |
 | `--accent-fill` | #2F6BE0 | #3A70DD | primary button, count pill, `@me` |
@@ -87,6 +89,7 @@ class ([testing](testing.md#3-web-unit-tests)).
 | `--accent-soft` | accent 10% mixed into `--bg` | accent 16% | a message that mentions you, `@handle`, own reaction, notices |
 | `--danger` | #C23030 | #F58585 | error text, delete |
 | `--danger-fill` | #C93636 | #C93636 | the delete button in a confirmation |
+| `--danger-fill-hover` | #B53131 | #B53131 | its hover; active is the same colour |
 | `--danger-soft` | #FCEBEB | #3E2325 | error notice |
 | `--warn` | #8F6000 | #F0C24A | warning icon and text |
 | `--warn-soft` | #FBF3DF | #362D17 | warning notice, connection bar |
@@ -274,10 +277,10 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | State | Look |
 |---|---|
 | Hover | `--hover` behind it, `--fast` |
-| Active | the hover colour with 6% `--text` mixed in |
+| Active | `--pressed`: the hover colour with 6% `--text` mixed in |
 | Focus (keyboard only) | 2 px `--accent` ring, 2 px away; inside a list or menu 0 px away. The composer is the one exception: its border turns `--control` and there is no ring, because it has the focus nearly all day |
 | Disabled | 50% opacity, no hover, `aria-disabled`; a tooltip says why when it is not obvious |
-| Loading | a 14 px spinner in place of the icon or before the label, same width, `aria-busy`, presses ignored |
+| Loading | a 14 px spinner in place of the icon or before the label, same width, `aria-busy`, presses ignored. An `sm` button without an icon has no room for it: there it lies over the label |
 | Error | `--danger` border and a message under it |
 
 | Component | Variants and sizes | Notes |
@@ -287,7 +290,7 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `input` | text, search (icon, clear), with prefix (`#`, `@`), with suffix button; `md` `lg` | placeholder never replaces the label |
 | `password-input` | `md` `lg` | an eye button "Show password" / "Hide password" |
 | `textarea` | grows with its text | |
-| `field` | label, control, hint, error | error takes the hint's place; linked with `aria-describedby` |
+| `field` | label, control, hint, error | error takes the hint's place; linked with `aria-describedby`; a press on the label gives the control the focus and changes nothing |
 | `select` | `md` | list as wide as the trigger; phone: sheet |
 | `combobox` | one, many (chosen ones as chips) | people and channels |
 | `checkbox`, `radio-group`, `switch` | one size | unchecked in `--control`; the whole label is the target |

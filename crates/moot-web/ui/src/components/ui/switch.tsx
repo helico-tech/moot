@@ -1,0 +1,23 @@
+import { Switch as Base } from "@base-ui/react/switch";
+import { cn } from "@/lib/utils";
+import { Choice, halo } from "./choice";
+
+type Props = Omit<Base.Root.Props, "className" | "children"> & { label: string; hint?: string };
+
+/** On or off, at once: what waits for a "Save" is a check box. */
+export function Switch({ label, hint, ...props }: Props) {
+  return (
+    <Choice label={label} hint={hint} indent="pl-10 max-sm:pl-13">
+      {(names) => (
+        <Base.Root
+          data-slot="switch"
+          className={cn("flex h-5 w-8 shrink-0 items-center rounded-full bg-control p-0.5 data-checked:bg-brand max-sm:h-6 max-sm:w-10", halo)}
+          {...names}
+          {...props}
+        >
+          <Base.Thumb className="size-4 rounded-full bg-primary-foreground transition-transform data-checked:translate-x-3 max-sm:size-5 max-sm:data-checked:translate-x-4" />
+        </Base.Root>
+      )}
+    </Choice>
+  );
+}
