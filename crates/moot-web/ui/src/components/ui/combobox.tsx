@@ -74,8 +74,8 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
         event.preventBaseUIHandler(); // which closes the list, and empties the field
       }}
       placeholder={Array.isArray(chosen) && chosen.length > 0 ? undefined : placeholder}
-      // The padding below lifts the text to the line of an input and a select, 1 px higher.
-      className="h-6 min-w-16 flex-1 bg-transparent px-1 pb-0.5 outline-none placeholder:text-faint placeholder:text-ellipsis max-sm:-my-1.5 max-sm:h-11 max-sm:px-2 max-sm:pb-0"
+      // The text stands where that of an input and a select does: the padding at the left, and that below, which lifts it by 1 px.
+      className="h-6 min-w-16 flex-1 bg-transparent pr-1 pb-0.5 pl-[5px] outline-none placeholder:text-faint placeholder:text-ellipsis max-sm:-my-1.5 max-sm:h-11 max-sm:pr-2 max-sm:pb-0 max-sm:pl-[9px]"
     />
   );
   return (
