@@ -5,6 +5,9 @@ mod events;
 mod people;
 
 use std::fmt;
+use std::fs::File;
+use std::io;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::sync::{
     Arc, Mutex, MutexGuard, PoisonError,
@@ -102,6 +105,7 @@ impl Store {
     /// Opens the database, or makes it, and brings it to this version. A file from a newer moot is left as it is.
     pub fn open(path: &Path, clock: Clock) -> Result<Arc<Self>> {
         refuse_newer(path)?;
+        make_private(path)?;
         Self::connect(path, OpenFlags::empty(), clock)
     }
 
@@ -214,6 +218,18 @@ fn refuse_newer(path: &Path) -> Result<()> {
         )));
     }
     Ok(())
+}
+
+/// Makes a missing database readable by its owner alone, before SQLite makes it readable by all: the folder may be open
+/// to others. SQLite gives moot.db-wal and moot.db-shm the mode of moot.db.
+fn make_private(path: &Path) -> Result<()> {
+    // Never opens one that is there: closing it again would drop the locks SQLite holds on it in this process.
+    match File::options().write(true).create_new(true).mode(0o600).open(path) {
+        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => {
+            Err(Error::Other(format!("Cannot make {}: {e}", path.display())))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Runs the files that are new, all in one transaction.

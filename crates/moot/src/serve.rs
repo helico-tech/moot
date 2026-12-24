@@ -2,7 +2,7 @@
 
 use std::fs::{self, File, TryLockError};
 use std::io::Write;
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -119,7 +119,7 @@ const DATA: &str = if cfg!(target_os = "macos") { "Library/Application Support/m
 fn lock(data: &Path) -> Result<File, String> {
     let failed = |e| format!("Cannot use {}: {e}", data.display());
     fs::DirBuilder::new().recursive(true).mode(0o700).create(data).map_err(failed)?;
-    let file = File::options().create(true).append(true).open(data.join("moot.lock")).map_err(failed)?;
+    let file = File::options().create(true).append(true).mode(0o600).open(data.join("moot.lock")).map_err(failed)?;
     match file.try_lock() {
         Ok(()) => Ok(file),
         Err(TryLockError::WouldBlock) => Err(format!("Another moot is already using {}.", data.display())),

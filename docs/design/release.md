@@ -581,7 +581,7 @@ How it works:
 | Behaviour | Exactly |
 |---|---|
 | `moot --version` | prints `moot 0.2.0` |
-| `moot serve` | makes the data folder when it is missing, with mode 0700. One server per folder: it holds a lock on `moot.lock` ([contract.md](contract.md#2-tables)) |
+| `moot serve` | makes the data folder when it is missing, with mode 0700, and its files with 0600. One server per folder: it holds a lock on `moot.lock` ([contract.md](contract.md#2-tables)) |
 | stdout of `serve` | `Listening on http://127.0.0.1:8484` and, before setup, `Set up moot: http://…/setup#<token>`; flushed at once, because stdout is a file here. The rest of the log goes to stderr |
 | The setup link | starts with `MOOT_URL`; without it with `http://` and the address, and `localhost` in place of `0.0.0.0` |
 | `GET /healthz` | 200 and `ok`, only after the database is open and migrated |

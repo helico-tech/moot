@@ -193,7 +193,9 @@ disk; macOS needs the second one, and it costs 3 ms a write), `foreign_keys=ON` 
 
 **One server per folder.** `serve` opens `<data>/moot.lock` and calls `File::try_lock()`. When it is held it
 prints `Another moot is already using <folder>.` and exits 1. `backup`, `setup-link` and `reset-link` run beside
-the server and do not take it. `serve` makes the folder with mode 0700.
+the server and do not take it. `serve` makes the folder with mode 0700. A folder that is already there keeps
+its mode, so moot makes every file in it with mode 0600 and every folder with 0700. It makes `moot.db` before
+SQLite opens it; SQLite gives `-wal` and `-shm` the mode of the main file.
 
 ```sql
 -- 0001_start.sql

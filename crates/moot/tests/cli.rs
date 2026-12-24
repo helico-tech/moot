@@ -181,6 +181,25 @@ async fn one_server_per_folder() {
     assert_eq!(Server::start(home.path(), &[], &[]).healthz().await, "ok");
 }
 
+/// A folder that was there before, and that others may look into: what is in it is still nobody else's to read.
+#[tokio::test]
+async fn a_folder_open_to_others_has_private_files() {
+    let home = tempfile::tempdir().unwrap();
+    let data = home.path().join("data");
+    fs::create_dir(&data).unwrap();
+    fs::set_permissions(&data, fs::Permissions::from_mode(0o755)).unwrap();
+    let server = Server::start(home.path(), &["--data", data.to_str().unwrap()], &[]);
+    assert_eq!(server.healthz().await, "ok");
+
+    let mode = |entry: fs::DirEntry| {
+        (entry.file_name().into_string().unwrap(), entry.metadata().unwrap().permissions().mode() & 0o777)
+    };
+    let mut files: Vec<_> = fs::read_dir(&data).unwrap().map(|entry| mode(entry.unwrap())).collect();
+    files.sort();
+    let private = |name: &str| (name.to_string(), 0o600);
+    assert_eq!(files, ["moot.db", "moot.db-shm", "moot.db-wal", "moot.lock"].map(private));
+}
+
 #[tokio::test]
 async fn a_newer_database_is_refused() {
     let home = tempfile::tempdir().unwrap();

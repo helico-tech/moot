@@ -300,7 +300,8 @@ There is no config file. `moot serve --demo` runs a made-up team in memory, for 
 and for screenshots. TLS comes from what is in front: Caddy, `tailscale serve` or a Cloudflare
 Tunnel. SQLite needs a local disk: never a network share.
 
-The data folder is made with mode 0700. `SIGTERM` closes the streams with 1001, which tells clients to
+The data folder is made with mode 0700, and the files in it with 0600, for a folder that was there before and
+is open to others. `SIGTERM` closes the streams with 1001, which tells clients to
 come back, and the process ends with exit 0 within 10 seconds.
 
 One process, held to that by a lock on `<data>/moot.lock`. `shortcut: one process holds the broadcast and the rate limits, upgrade when someone
