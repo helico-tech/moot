@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 import { useServer } from "./server";
 
 type Props = {
-  /** What it shows, for the browser's tab and for screen readers. */
+  /** What it shows, for the browser's tab and for screen readers. Without one: the workspace's name. */
   title?: string;
   /** A header with the title, and on a phone the way back to `to`. */
   back?: { label: string; to: string };
@@ -19,7 +19,7 @@ export function Page({ title, back, className, children }: Props) {
   const { name } = useServer();
   useEffect(() => { document.title = title ? `${title} · ${name}` : name; }, [title, name]);
   return (
-    <main aria-label={title} tabIndex={-1} className={cn("flex min-h-0 flex-1 flex-col bg-background pb-[env(safe-area-inset-bottom)] outline-none", className)}>
+    <main aria-label={title ?? name} tabIndex={-1} className={cn("flex min-h-0 flex-1 flex-col bg-background pb-[env(safe-area-inset-bottom)] outline-none", className)}>
       {back && (
         <header data-slot="page-header" className="flex h-13 shrink-0 items-center gap-1 border-b px-8 max-sm:px-(--gutter)">
           <IconButton icon="chevron-left" label={back.label} onClick={() => navigate(back.to)} className="-ml-2 sm:hidden" />

@@ -8,7 +8,7 @@ export function NotFound() {
   const navigate = useNavigate(), title = "This page doesn’t exist";
   return (
     <Page title={title}>
-      <EmptyState icon="doc" title={title} action={<Button onClick={() => navigate("/")}>Go to your messages</Button>} />
+      <EmptyState as="h1" icon="doc" title={title} action={<Button onClick={() => navigate("/")}>Go to your messages</Button>} />
     </Page>
   );
 }

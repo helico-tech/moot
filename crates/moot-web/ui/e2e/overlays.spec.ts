@@ -267,6 +267,7 @@ test("a toast stays 5 seconds, an error 10, and there are three at most", async 
   const toasts = page.locator("[data-slot=toast]"), says = (name: string) => button(page, name).click();
   await says("Say something");
   await expect(toasts).toHaveText(["Saved."]);
+  await expect(page.getByRole("heading")).toHaveText(["Dialogs"]); // a toast is not one
   await page.mouse.move(700, 700); // the mouse on a toast holds it
   await page.clock.runFor(4900);
   await expect(toasts).toHaveCount(1);

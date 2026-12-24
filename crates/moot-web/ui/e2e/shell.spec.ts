@@ -7,7 +7,7 @@ const LIGHT = "rgb(255, 255, 255)", DARK = "rgb(25, 26, 30)"; // --bg
 const PHONE = { width: 390, height: 844 };
 const ground = (page: Page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
 const barColours = (page: Page) => page.locator("meta[name=theme-color]").evaluateAll((metas) => metas.map((meta) => meta.getAttribute("content")));
-const home = (page: Page) => page.getByRole("heading", { name: "moot is running" });
+const home = (page: Page) => page.getByRole("heading", { name: "moot is running", level: 1 });
 
 test("E0-08 the theme follows the system, or the choice", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" });
@@ -45,7 +45,7 @@ test("the theme can be chosen where the browser keeps nothing", async ({ page })
 });
 
 test("E0-10 an unknown address has a way home", async ({ page }) => {
-  const lost = page.getByRole("main").getByRole("heading", { name: "This page doesn’t exist" });
+  const lost = page.getByRole("main").getByRole("heading", { name: "This page doesn’t exist", level: 1 });
   expect((await page.goto("/nothing/here.there"))?.status()).toBe(200);
   await expect(lost).toBeVisible();
   await page.reload();
@@ -99,6 +99,7 @@ test.describe("with the demo team", () => {
     await page.keyboard.press("Enter");
     await expect(home(page)).toBeVisible();
     await expect(main).toBeFocused();
+    await expect(main).toHaveAccessibleName("Harbour Bikes");
   });
 
   test("a phone shows one pane at a time, and its back works @webkit", async ({ page }) => {
