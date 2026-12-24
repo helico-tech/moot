@@ -222,8 +222,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(&dir.path().join("moot.db"), Clock::default()).unwrap();
         assert_eq!(store.readers.len(), 4);
-        for conn in std::iter::once(&store.writer).chain(&store.readers) {
+        for (i, conn) in std::iter::once(&store.writer).chain(&store.readers).enumerate() {
             let conn = lock(conn);
+            // Only the first one, the writer, can write: a write in `Store::read` would send no events.
+            assert_eq!(conn.is_readonly("main").unwrap(), i > 0);
             let get = |name: &str| conn.query_row(&format!("PRAGMA {name}"), [], |r| r.get::<_, i64>(0)).unwrap();
             let journal: String = conn.query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();
             assert_eq!(journal, "wal");

@@ -19,7 +19,7 @@ this page is changed in the same commit.
   nothing to say answers `{}`.
 - `Content-Type: application/json` is required. An unknown field in the input is `invalid`: it is
   usually a typo.
-- Any other method or path under `/api/` is 404 `not_found`.
+- Any other method or path under `/api/`, and `/api` itself, is 404 `not_found`.
 - Answers carry `Cache-Control: no-store`. Every answer of the server, also a file and a page, carries
   `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`.
 - In an output every field is always there, `null` when it has no value. One exception: `Channel.me`
@@ -989,8 +989,8 @@ or token up again, and closes with 4401 when it is gone. It does the same with e
 busy is not a sign-out.
 
 `{"seq":812,"type":"ping","at":…,"data":{"version":"0.3.0"}}`: `seq` is as far as this socket has looked,
-so a quiet client's place moves on too. The server also sends a protocol ping, and drops a client that has
-not answered for 45 seconds. On `SIGTERM` it closes every socket with 1001. `seq` has gaps for a reader: the numbers between were for others.
+so a quiet client's place moves on too. The server also sends a protocol ping, and drops a client that leaves
+one without an answer for 45 seconds. On `SIGTERM` it closes every socket with 1001. `seq` has gaps for a reader: the numbers between were for others.
 
 | Close | Reason text | The client |
 |---|---|---|

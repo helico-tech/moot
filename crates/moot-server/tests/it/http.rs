@@ -22,9 +22,14 @@ async fn a_wrong_address_under_api_is_a_404_as_json() {
     let e = ada.fails("no.such", nothing()).await;
     assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (404, "not_found", "There is nothing here."));
 
-    for (method, path) in
-        [(Method::POST, "/api/v1/events"), (Method::GET, "/api/nothing"), (Method::GET, "/api/v2/x/y")]
-    {
+    let wrong = [
+        (Method::POST, "/api/v1/events"),
+        (Method::GET, "/api/nothing"),
+        (Method::GET, "/api/v2/x/y"),
+        (Method::GET, "/api/"),
+        (Method::POST, "/api"),
+    ];
+    for (method, path) in wrong {
         let res = ada.raw(ada.request(method, path)).await;
         assert_eq!(res.status(), 404, "{path}");
         assert_eq!(res.headers()["cache-control"], "no-store");

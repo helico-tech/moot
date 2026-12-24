@@ -186,7 +186,7 @@ The whole list. A test compares the router to the table plus this list.
 | `POST /hooks/{token}` | an incoming webhook; accepts Slack's `{"text": …}` shape |
 | `/mcp` | MCP's own protocol |
 | `GET /api/v1/openapi.json`, `GET /healthz` | plain reads for tools and probes |
-| `/api/*`, anything else | answers 404 as JSON, so a wrong API path never gets the web page |
+| `/api` and `/api/*`, anything else | answers 404 as JSON, so a wrong API path never gets the web page |
 | everything else | the web app's files, with `index.html` for unknown paths |
 
 ## Events

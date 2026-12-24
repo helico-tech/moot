@@ -99,8 +99,8 @@ its start, so a test of old data only has to move the clock and restart.
 **The rate limits** are off in a `TestServer` (`Options { limits: false }` is the default) and in a binary started
 with `MOOT_TEST_LIMITS=off`; the tests of limits switch them on.
 
-**The stream's times** (a ping each 15 s, gone after 45 s of silence, 10 s for one write, 8 s for a stop) are fields of `App`
-([rust-stack.md](../references/rust-stack.md#the-event-stream)), so a test sets them to milliseconds.
+**The stream's times** (a ping each 15 s, gone after a ping has no answer for 45 s, 10 s for one write, 8 s for a stop) are
+fields of `App` ([rust-stack.md](../references/rust-stack.md#the-event-stream)), so a test sets them to milliseconds.
 
 `MOOT_TEST_NOW` and `MOOT_TEST_LIMITS` are read only under `cfg(debug_assertions)`, so a released binary cannot be
 given a wrong time or run without limits.
@@ -125,7 +125,7 @@ Each is one test. The failure message says what to do.
 
 | Test | Compares |
 |---|---|
-| `routes_are_the_table_plus_the_list` | axum cannot list its routes, but its `Debug` output has every path in quotes. The test reads them out of `format!("{router:?}")` and compares them with `/api/v1/{op}`, `/api/{*rest}` and the fixed list in architecture.md. It also fails when `.route(`, `.nest(`, `.merge(` or `.route_service(` appears in `crates/` outside `crates/moot-server/src/http.rs`, or `.fallback(` anywhere but once in `crates/moot/src/`. An operation without a handler needs no test: it does not compile |
+| `routes_are_the_table_plus_the_list` | axum cannot list its routes, but its `Debug` output has every path in quotes. The test reads them out of `format!("{router:?}")` and compares them with `/api/v1/{op}`, the three of the 404 (`/api`, `/api/`, `/api/{*rest}`) and the fixed list in architecture.md. It also fails when `.route(`, `.nest(`, `.merge(` or `.route_service(` appears in `crates/` outside `crates/moot-server/src/http.rs`, or `.fallback(` anywhere but once in `crates/moot/src/`. An operation without a handler needs no test: it does not compile |
 | `pages_have_the_policy` | `/`, `/c/1` and `/nothing/here` carry the exact `Content-Security-Policy` of contract.md |
 | `every_operation_has_tests` | reads `tests/it/ops/<noun>.rs` for `mod <verb>` and the functions of 2.3; and `samples.rs` has an input for it |
 | `every_operation_is_in_the_spine` | id, kind and the MCP column against the table in `docs/architecture.md`. Until M6 the document may list more than the code; from M6 they are equal |

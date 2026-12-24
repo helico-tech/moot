@@ -37,6 +37,9 @@ pub fn router(app: App) -> Router {
     Router::new()
         .route("/healthz", get(async || "ok"))
         .route("/api/v1/events", get(events::stream))
+        // `{*rest}` is at least one character.
+        .route("/api", any(nothing))
+        .route("/api/", any(nothing))
         .route("/api/{*rest}", any(nothing))
         .method_not_allowed_fallback(nothing)
         .with_state(app)

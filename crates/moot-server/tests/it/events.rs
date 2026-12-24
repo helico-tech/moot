@@ -1,5 +1,6 @@
 //! The event stream. No operation writes yet, so these tests put their events in through the store.
 
+use std::sync::mpsc;
 use std::time::Duration;
 
 use axum::http::Method;
@@ -10,6 +11,7 @@ use moot_server::store::{self, Sent};
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio::sync::oneshot;
 use tokio::time::timeout;
 
 use crate::server::{Client, Events, Options, TestServer, names};
@@ -47,6 +49,23 @@ async fn sql(s: &TestServer, sql: String, check: Vec<i64>) {
         Ok(tx.execute_batch(&sql)?)
     });
     change.await.unwrap();
+}
+
+/// Keeps one of the store's four readers until the sender is dropped.
+async fn hold_a_reader(s: &TestServer) -> mpsc::Sender<()> {
+    let (free, freed) = mpsc::channel();
+    let (held, holds) = oneshot::channel();
+    let store = s.app.store.clone();
+    tokio::spawn(async move {
+        let hold = store.read(move |_| {
+            let _ = held.send(());
+            let _ = freed.recv();
+            Ok(())
+        });
+        hold.await
+    });
+    holds.await.unwrap();
+    free
 }
 
 /// A private channel with these people in it.
@@ -152,6 +171,16 @@ async fn live_events_go_to_those_they_are_for() {
     let now = s.clock().now().0;
     let first = &got[0][0];
     assert_eq!((&first["seq"], &first["type"], &first["at"]), (&1.into(), &"workspace.updated".into(), &now.into()));
+}
+
+#[tokio::test]
+async fn the_place_moves_on_past_live_events_for_others() {
+    let s = quick_pings().await;
+    let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+    let mut events = ada.events().await;
+    send(&s, vec![event(None, Some(ben.id), "ben")]).await;
+    let got = timeout(Duration::from_secs(2), events.until(|e| e["seq"] == 1)).await.expect("her place stays behind");
+    assert!(got.iter().all(|e| e["type"] == "ping"), "{got:?}");
 }
 
 #[tokio::test]
@@ -339,6 +368,33 @@ async fn closes_with_4401_at_once_when_the_session_or_token_ends() {
     sql(&s, gone.replace("{}", &ben.id.to_string()), vec![ben.id]).await;
     assert_eq!(names(&[other.frame().await.unwrap()]), ["after the session"]);
     assert_eq!(other.closed().await, close(4401, "deactivated"));
+}
+
+#[tokio::test]
+async fn closes_with_4401_when_only_the_account_is_deactivated() {
+    let s = TestServer::start().await;
+    let ada = s.member("ada").await;
+    let (mut session, mut token) = (ada.events().await, ada.with_token().await.events().await);
+    sql(&s, format!("UPDATE users SET deactivated_at = 1 WHERE id = {}", ada.id), vec![ada.id]).await;
+    assert_eq!(session.closed().await, close(4401, "deactivated"));
+    assert_eq!(token.closed().await, close(4401, "deactivated"));
+}
+
+#[tokio::test]
+async fn closes_with_4401_when_the_session_ends_while_the_stream_opens() {
+    let s = TestServer::start().await;
+    let ada = s.member("ada").await;
+    let mut held = Vec::new();
+    for _ in 0..4 {
+        held.push(hold_a_reader(&s).await);
+    }
+    // They take turns: the look-up before the upgrade gets the first one, and whatever comes next waits for the second.
+    held.remove(0);
+    let mut events = ada.stream("").await;
+    // Nobody says so: a `Check` would also close it.
+    sql(&s, "DELETE FROM sessions".into(), vec![]).await;
+    drop(held);
+    assert_eq!(events.closed().await, close(4401, "signed out"));
 }
 
 #[tokio::test]

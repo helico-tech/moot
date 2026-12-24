@@ -254,6 +254,7 @@ env:
 jobs:
   rust:
     runs-on: ubuntu-latest
+    timeout-minutes: 30   # a test that hangs must not run for GitHub's own 6 hours
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install   # the one in rust-toolchain.toml

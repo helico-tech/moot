@@ -6,6 +6,7 @@ use std::io::{BufRead, BufReader, Read};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, ExitStatus, Output, Stdio};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
@@ -85,6 +86,20 @@ fn text(bytes: Vec<u8>) -> String {
     String::from_utf8(bytes).unwrap()
 }
 
+/// Runs a `moot serve` that must end by itself. One that serves all the same is killed, else the test would never end.
+fn must_end(serve: &mut Command) -> Output {
+    let mut child = serve.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let start = Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if start.elapsed() > Duration::from_secs(10) {
+            child.kill().unwrap();
+            panic!("it was not refused: {:?}", child.wait_with_output().unwrap());
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    child.wait_with_output().unwrap()
+}
+
 /// It must fail with exit 1, nothing on stdout and this on stderr.
 fn refused(out: Output, why: &str) {
     assert_eq!((out.status.code(), text(out.stdout).as_str(), text(out.stderr).as_str()), (Some(1), "", why));
@@ -152,13 +167,13 @@ async fn one_server_per_folder() {
     });
     assert_eq!(fs::metadata(&data).unwrap().permissions().mode() & 0o777, 0o700);
 
-    let out = moot(home.path()).args(["serve", "--addr", "127.0.0.1:0"]).output().unwrap();
+    let out = must_end(moot(home.path()).args(["serve", "--addr", "127.0.0.1:0"]));
     refused(out, &format!("Another moot is already using {}.\n", data.display()));
     assert_eq!(first.healthz().await, "ok");
 
     // Another folder is no trouble, but the port is. The first one gone, its folder is free again.
     let other = home.path().join("other");
-    let out = moot(home.path()).args(["serve", "--addr", &first.addr, "--data"]).arg(&other).output().unwrap();
+    let out = must_end(moot(home.path()).args(["serve", "--addr", &first.addr, "--data"]).arg(&other));
     assert_eq!(out.status.code(), Some(1));
     assert!(text(out.stderr).starts_with(&format!("Cannot listen on {}: ", first.addr)));
     drop(first);
@@ -174,7 +189,7 @@ async fn a_newer_database_is_refused() {
     drop(store);
     let before = fs::read(&file).unwrap();
 
-    let out = moot(home.path()).args(["serve", "--addr", "127.0.0.1:0", "--data"]).arg(home.path()).output().unwrap();
+    let out = must_end(moot(home.path()).args(["serve", "--addr", "127.0.0.1:0", "--data"]).arg(home.path()));
     let error = text(out.stderr.clone());
     assert!(error.starts_with("This data is from a newer moot (database version 1000, this moot knows "), "{error}");
     refused(out, &error);
@@ -187,7 +202,7 @@ fn a_wrong_setting_is_a_usage_error() {
     for url in
         ["chat.example.com", "ftp://chat.example.com", "https://chat.example.com/moot", "https://a@b", "https://"]
     {
-        let out = moot(home.path()).args(["serve", "--addr", "127.0.0.1:0", "--url", url]).output().unwrap();
+        let out = must_end(moot(home.path()).args(["serve", "--addr", "127.0.0.1:0", "--url", url]));
         assert_eq!(out.status.code(), Some(2), "{url}");
         assert!(text(out.stderr).contains("write it like https://chat.example.com"), "{url}");
     }
