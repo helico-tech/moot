@@ -43,10 +43,10 @@
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
 
-/* Arial with Inter's measures, so nothing moves when Inter arrives. */
+/* Arial, or on Linux its twin, with Inter's measures: nothing moves when Inter arrives. */
 @font-face {
   font-family: "Inter fallback";
-  src: local("Arial");
+  src: local("Arial"), local("Liberation Sans");
   size-adjust: 106.7%;
   ascent-override: 90.8%;
   descent-override: 22.6%;

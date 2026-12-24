@@ -125,7 +125,7 @@ inline script), sets it before the first paint. `<meta name="theme-color">` foll
 ### Type
 
 Inter (variable, roman and italic, OFL), served by moot, `font-display: swap`. The fallback is an `@font-face`
-named `Inter fallback` with `src: local("Arial")` and Inter's metrics (`size-adjust`, `ascent-override`,
+named `Inter fallback` with `src: local("Arial"), local("Liberation Sans")` and Inter's metrics (`size-adjust`, `ascent-override`,
 `descent-override`), then `system-ui`, so nothing moves when Inter arrives. Code: `ui-monospace, "SF Mono", Menlo, Consolas, monospace`.
 Weights 400, 500, 600. Tabular numbers for times, counts and sizes. No capitals-only text.
 
