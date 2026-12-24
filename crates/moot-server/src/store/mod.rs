@@ -248,6 +248,11 @@ fn migrate(conn: &mut Connection, files: &[&str]) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::pin::pin;
+    use std::task::{Context, Wake};
+
+    use moot_api::EventBody;
+
     use super::*;
 
     #[test]
@@ -280,6 +285,34 @@ mod tests {
         let begin =
             store.write(move |_, _| Ok(other.execute_batch("BEGIN IMMEDIATE").map_err(|e| e.sqlite_error_code())));
         assert_eq!(begin.await.unwrap(), Err(Some(rusqlite::ErrorCode::DatabaseBusy)));
+    }
+
+    /// Before the commit a stream could tell of what may never be; after the writer is free, two writes could swap.
+    #[tokio::test]
+    async fn events_go_out_after_the_commit_and_before_the_next_write() {
+        /// Looks at the store in the moment a stream is woken: is the writer taken, and what is on disk?
+        struct Look(Arc<Store>, Mutex<Connection>, Mutex<Vec<(bool, i64)>>);
+        impl Wake for Look {
+            fn wake(self: Arc<Self>) {
+                let taken = self.0.writer.try_lock().is_err();
+                let seq = lock(&self.1).query_row("SELECT max(seq) FROM events", [], |r| r.get(0)).unwrap();
+                self.2.lock().unwrap().push((taken, seq));
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("moot.db");
+        let store = Store::open(&path, Clock::default()).unwrap();
+        let look = Arc::new(Look(store.clone(), Mutex::new(Connection::open(&path).unwrap()), Mutex::default()));
+        let mut live = store.subscribe();
+        let mut next = pin!(live.recv());
+        assert!(next.as_mut().poll(&mut Context::from_waker(&look.clone().into())).is_pending());
+
+        let write = store.write(|_, out| {
+            out.events.push(Sent { channel_id: None, user_id: None, body: EventBody::Reset {} });
+            Ok(())
+        });
+        write.await.unwrap();
+        assert_eq!(*look.2.lock().unwrap(), [(true, 1)]);
     }
 
     #[test]
