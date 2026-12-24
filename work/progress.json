@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-24T18:14:40.840Z",
+  "updated": "2026-12-24T18:18:05.553Z",
   "phase": "build",
   "now": "M0-06: last findings fixed",
   "milestones": [
@@ -55,7 +55,7 @@
         {
           "id": "M0-06",
           "title": "Controls",
-          "status": "review",
+          "status": "done",
           "note": "",
           "ui": true
         },
@@ -503,6 +503,10 @@
     }
   ],
   "log": [
+    {
+      "at": "2026-12-24T18:18:05.552Z",
+      "text": "M0-06 done"
+    },
     {
       "at": "2026-12-24T17:54:44.217Z",
       "text": "M0-06 review"
