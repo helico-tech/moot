@@ -134,7 +134,7 @@ Each is one test. The failure message says what to do.
 | `openapi_is_current` | the generated document against `docs/openapi.json`, byte for byte; says "run just gen". With `UPDATE_OPENAPI=1` it writes the file instead: that is what `just gen` calls |
 | `types_are_current` (in `just ci`) | generates `schema.gen.ts` into a temporary file and compares |
 | `only_store_names_rusqlite` | no `rusqlite` in any `.rs` file outside `crates/moot-server/src/store/`, nor in any other `Cargo.toml` than `moot-server`'s and the workspace's |
-| `old_databases_open` | each `tests/data/v<version>.db` (one small file added at each release) opens, migrates and answers every query in `samples.rs`; its old events still come through `event.list`. With `UPDATE_DB=1` it writes this version's file instead |
+| `old_databases_open` | each `tests/data/v<version>.db` (one small file added at each release) opens, migrates and answers every query in `samples.rs`; its old events still come through the stream, and from M5 through `event.list`. With `UPDATE_DB=1` it writes this version's file instead |
 | `a_newer_database_is_refused` | `PRAGMA user_version` one too high: a plain message, the file unchanged |
 
 ### 2.5 Hostile input

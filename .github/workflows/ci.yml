@@ -97,3 +97,18 @@ jobs:
             crates/moot-web/ui/test-results
           retention-days: 3
           if-no-files-found: ignore
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: deploy/docker/Dockerfile
+          load: true
+          tags: moot:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - run: deploy/docker/smoke.sh moot:ci

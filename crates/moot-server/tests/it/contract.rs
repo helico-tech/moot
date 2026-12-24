@@ -9,14 +9,14 @@ use axum::http::{Method, Request};
 use axum::response::Response;
 use moot_api::{Kind, OPS, Op, Who};
 use moot_server::store::Store;
-use moot_server::{Clock, http};
+use moot_server::{Clock, VERSION, http};
 use moot_web::{Asset, answer};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
-use crate::mcp;
 use crate::samples::sample;
-use crate::server::TestServer;
+use crate::server::{Options, TestServer};
+use crate::{events, mcp};
 
 fn crates() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf()
@@ -101,6 +101,41 @@ async fn a_newer_database_is_refused() {
     );
     assert_eq!(e.to_string(), text);
     assert!(read() == before, "the file changed");
+}
+
+/// 2026-01-01: where the clock stands for the databases of `tests/data/`. With today's, their events would be too old to keep.
+const THEN: i64 = 1_767_225_600_000;
+
+/// `tests/data/` has what each released version left behind, `v0.1.0.db` and up: `UPDATE_DB=1` writes this version's.
+#[tokio::test]
+async fn old_databases_open() {
+    let on = |db| Options { now: Some(THEN), db, ..Default::default() };
+
+    let s = TestServer::with(on(None)).await;
+    s.member("ada").await;
+    s.bot("bot").await;
+    events::tell(&s, "Test").await;
+    let dir = s.stop().await;
+    let this = dir.path().join("moot.db");
+    assert!(!dir.path().join("moot.db-wal").exists(), "the newest writes are not in moot.db yet");
+
+    let data = crates().join("moot-server/tests/data");
+    if std::env::var_os("UPDATE_DB").is_some() {
+        fs::create_dir_all(&data).unwrap();
+        fs::copy(&this, data.join(format!("v{VERSION}.db"))).unwrap();
+    }
+    // The first release makes the folder.
+    let old = fs::read_dir(&data).into_iter().flatten().map(|entry| entry.unwrap().path());
+    for db in old.filter(|path| path.extension().is_some_and(|e| e == "db")).chain([this]) {
+        println!("{}", db.display()); // shown when it fails
+        let s = TestServer::with(on(Some(db))).await;
+        let owner = s.user(1).await;
+        for op in OPS.iter().filter(|op| op.kind == Kind::Query) {
+            owner.call(op.id, sample(op.id)).await;
+        }
+        let heard = owner.events_since(0).await.until(|e| e["type"] == "ping").await;
+        assert_eq!(heard[0]["seq"], 1, "its events are gone");
+    }
 }
 
 /// The fixed list of the spine has these, and a later story builds them. A route that exists goes out of this list.

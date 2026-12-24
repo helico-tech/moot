@@ -5,7 +5,7 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 
 const root = path.resolve(import.meta.dirname, "../../../..");
-const BINARY = path.resolve(root, process.env.MOOT_BIN ?? "target/debug/moot");
+export const BINARY = path.resolve(root, process.env.MOOT_BIN ?? "target/debug/moot");
 /** The one that `just _no-ui` builds: moot without the web app. */
 const WITHOUT_UI = path.join(root, "target/debug/moot-no-ui");
 

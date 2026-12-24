@@ -1,5 +1,6 @@
 //! A real server on a port of its own with a temporary data folder, and what tests drive it with.
 
+use std::fs;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -34,6 +35,8 @@ pub struct Options {
     pub url: Option<String>,
     /// Nobody has set it up: no owner, no `general`.
     pub empty: bool,
+    /// It starts on a copy of this database instead of an empty one, and nobody sets it up again.
+    pub db: Option<PathBuf>,
 }
 
 pub struct TestServer {
@@ -54,6 +57,9 @@ impl TestServer {
 
     pub async fn with(options: Options) -> Self {
         let dir = tempfile::tempdir().unwrap();
+        if let Some(db) = &options.db {
+            fs::copy(db, dir.path().join("moot.db")).unwrap();
+        }
         let clock = Clock::stopped_at(options.now.map_or_else(|| Clock::default().now(), Time));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -61,7 +67,7 @@ impl TestServer {
 
         let nobody = Client::new(&app, addr, 0);
         let mut s = Self { app, addr, general: 0, options, owner: nobody, dir, stop, task };
-        if !s.options.empty {
+        if !s.options.empty && s.options.db.is_none() {
             s.set_up().await;
         }
         s
@@ -95,6 +101,11 @@ impl TestServer {
 
     pub fn owner(&self) -> Client {
         self.owner.clone()
+    }
+
+    /// Someone who is in the database already, with a token.
+    pub async fn user(&self, id: i64) -> Client {
+        Client::new(&self.app, self.addr, id).with_token().await
     }
 
     /// No session, no token.

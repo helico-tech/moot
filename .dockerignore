@@ -1,0 +1,16 @@
+# Only the sources go into the build.
+.git
+.github
+.claude
+**/.DS_Store
+**/node_modules
+target
+crates/moot-web/ui/dist
+crates/moot-web/ui/test-results
+crates/moot-web/ui/playwright-report
+docs
+!docs/openapi.json
+site
+work
+# The image already has its toolchain; this file would make rustup fetch another.
+rust-toolchain.toml

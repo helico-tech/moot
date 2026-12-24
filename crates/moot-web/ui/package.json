@@ -9,7 +9,8 @@
     "build": "tsc --noEmit && vite build && node scripts/gzip.mjs",
     "test": "vitest run",
     "e2e": "playwright test --project=chromium --project=webkit",
-    "shots": "playwright test --project=shots"
+    "shots": "playwright test --project=shots",
+    "speed": "playwright test --project=speed"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",

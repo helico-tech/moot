@@ -34,10 +34,20 @@ e2e *args: _binary _browser
 shots filter="" *args: _no-ui _binary _browser
     cd {{ui}} && npm run shots -- --grep {{quote(filter)}} {{args}}
 
+# The speed budgets, on a release binary
+speed: _npm _browser
+    cd {{ui}} && npm run build
+    cargo build --release --locked -p moot
+    MOOT_BIN={{quote(justfile_directory() / "target/release/moot")}} npm --prefix {{ui}} run speed
+
 # Rewrite docs/openapi.json and schema.gen.ts
 gen: _npm
     UPDATE_OPENAPI=1 cargo test --quiet -p moot-server --test it openapi_is_current
     cd {{ui}} && npm run gen
+
+# Release a version from main, for example `just release 0.2.0`
+release version:
+    scripts/release.sh {{version}}
 
 # npm ci, only when the lockfile is newer than what is installed
 _npm:

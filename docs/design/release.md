@@ -660,7 +660,8 @@ become public too.
 
 `just release 0.2.0` runs `scripts/release.sh 0.2.0` on the owner's Mac, from a clean `main`, after the
 milestone's designer review and security review. It is one bash script with `set -euo pipefail`. Each step
-writes `node scripts/progress.mjs now "Releasing 0.2.0: <step>"`, so the panel shows where it is.
+writes `node scripts/progress.mjs now "Releasing 0.2.0: <step>"`, so the panel shows where it is. A check that stops the
+script puts the panel's line back: nothing has changed then.
 
 **It can always be run again.** After a failure: fix the cause, run the same command. It skips what is done:
 
@@ -668,8 +669,12 @@ writes `node scripts/progress.mjs now "Releasing 0.2.0: <step>"`, so the panel s
 |---|---|
 | 1 to 7 | the tag is on `origin` |
 | 3 and 4, and in step 1 the look at the version and the changelog | `Cargo.toml` already has the version |
-| 9 | the tap's formula already has the tag |
+| 9 | the tap's formula already has the tag and its commit |
 | 11 | the running server already answers with the version |
+
+Two things are looked at every time, also when the tag is out: the branch is `main`, and no higher version is released. An
+old number typed by mistake would otherwise put the tap back. When step 3 or 4 fails, the script puts the files it changed
+back, so the next run finds a clean tree.
 
 1. **Check.** Stop with one line at the first thing that is wrong.
    - The version is `X.Y.Z` and higher than the last tag. The branch is `main`, `origin/main` is
@@ -701,8 +706,8 @@ writes `node scripts/progress.mjs now "Releasing 0.2.0: <step>"`, so the panel s
 8. **Wait for `release.yml`.** It pushes the image and makes the GitHub release.
 9. **Update the tap** as in section 5.
 10. **Upgrade this Mac.** `brew tap` when it is not tapped yet, `brew update`, then `brew upgrade` (the first
-    time `brew install`) and `brew test`, each with `helico-tech/tap/moot`. The old server keeps running
-    meanwhile.
+    time `brew install`) and `brew test`, each with `helico-tech/tap/moot`. `HOMEBREW_NO_ASK=1` is set: Homebrew else asks
+    before it upgrades anything beside moot. The old server keeps running meanwhile.
 11. **Restart.** `brew services restart moot`; the first time this starts it. The new version makes its own copy of the
     database before it changes it (section 8, Upgrades).
 12. **Smoke check.** All must hold:
@@ -714,11 +719,12 @@ writes `node scripts/progress.mjs now "Releasing 0.2.0: <step>"`, so the panel s
     curl -fsS -o /dev/null -H "Authorization: Bearer $token" -H 'Accept: application/vnd.oci.image.index.v1+json' \
       "https://ghcr.io/v2/helico-tech/moot/manifests/$version"
     ```
-    For 0.1.0 the last check fails until the owner has made the package public (section 4). The script says so.
+    For 0.1.0 the last check fails until the owner has made the package public (section 4). The script says so and goes on.
+    For any other version it stops.
 13. **Deploy the site** when `site/` changed since the last tag (section 9).
 14. **Record it.** `node scripts/progress.mjs release M1 v0.2.0 brew`, `node scripts/progress.mjs now ""`, then
-    `git commit -am "Record the release of 0.2.0 [skip ci]"` and `git push origin main`. Only `work/progress.json`
-    changes, so it needs no CI run.
+    `git commit -m "Record the release of 0.2.0 [skip ci]" -- work/progress.json` and `git push origin main`. Only that
+    file is in it, so it needs no CI run.
 
 ```sh
 wait_for() { # workflow file, commit
@@ -834,7 +840,7 @@ rust-toolchain.toml
 
 | Fact | Why |
 |---|---|
-| No build packages are installed | the Rust image has a C compiler, which SQLite and `aws-lc-sys` (TLS, through `reqwest`) need. Not proven yet: the `docker` job of the first M0 commit that has `reqwest` is the proof. If it fails, install what it names in the build stage only |
+| No build packages are installed | the Rust image has a C compiler, which SQLite and `aws-lc-sys` (TLS, through `reqwest`) need. Building the image proves it: on arm64 on the owner's Mac, on amd64 in the `docker` job |
 | `ca-certificates` | Web Push and outgoing webhooks call HTTPS addresses |
 | User 10001, `/data` with mode 0700 | the server never runs as root. A folder of the host mounted on `/data` must belong to 10001 |
 | `/data` is the only place it writes | so `--read-only --tmpfs /tmp` works, and the smoke test runs it that way |
