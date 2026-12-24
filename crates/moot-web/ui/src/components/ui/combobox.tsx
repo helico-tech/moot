@@ -31,7 +31,7 @@ type Props = {
   | { many: true; value: number[]; onValueChange: (value: number[]) => void }
 );
 
-const Start = ({ user, icon }: Choice) => (user ? <Avatar user={user} size={20} /> : icon ? <Icon name={icon} className="mx-0.5 text-muted-foreground" /> : null);
+const Start = ({ user, icon }: Choice) => (user ? <Avatar user={user} size={20} /> : icon ? <Icon name={icon} className="mx-0.5 text-muted-foreground max-sm:mx-0 max-sm:size-5" /> : null);
 
 /** One or more people or channels, found by typing. The first match is ready for Enter. Text that nobody was picked for stays, and is never sent as if it were not there. */
 export function Combobox({ options, placeholder, empty, disabled, className, "aria-label": name, ...props }: Props) {
