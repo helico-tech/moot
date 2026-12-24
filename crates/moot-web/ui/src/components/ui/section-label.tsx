@@ -6,7 +6,8 @@ export function SectionLabel({ action, className, children }: { action?: ReactNo
   return (
     <div data-slot="section-label" className={cn("mt-2 flex h-7 items-center justify-between gap-2 pl-2 max-sm:h-11", className)}>
       <h2 className="truncate text-xs font-medium text-faint">{children}</h2>
-      {action}
+      {/* On a phone the button is wider than its icon: this keeps the icon above the counts of the rows. */}
+      {action && <div className="shrink-0 max-sm:-mr-[7px]">{action}</div>}
     </div>
   );
 }

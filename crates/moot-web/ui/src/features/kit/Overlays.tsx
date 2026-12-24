@@ -6,9 +6,9 @@ import { Field } from "@/components/ui/field";
 import { FormNotice } from "@/components/ui/form-notice";
 import { PageBar } from "@/components/ui/page-bar";
 import { Sheet } from "@/components/ui/sheet";
-import { newToaster, toast, ToastProvider, Toasts } from "@/components/ui/toast";
+import { newToaster, ToastProvider, Toasts } from "@/components/ui/toast";
 import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
-import { ChannelMenu, NotifyMenu, Reactions } from "./Dialogs";
+import { MessageMenu, NotifyMenu, Reactions } from "./Dialogs";
 import { Row, Section, Shown, Stage } from "./parts";
 import { maximiliane, mia, nobody, PEOPLE, pictured, pictured2, tom } from "./people";
 
@@ -55,13 +55,13 @@ function OneChannel({ start = null }: { start?: number | null }) {
   return <Combobox options={CHANNELS} placeholder="Pick a channel" empty={(typed) => `No channel matches “${typed}”`} value={value} onValueChange={setValue} />;
 }
 
-/** Two toasts that stay. */
+/** Three toasts that stay. */
 function Said() {
   const [toaster] = useState(newToaster);
   useEffect(() => {
-    toast("Something is wrong with the disk. Ask the person who runs this server to make room.", { kind: "error", stays: true }, toaster);
-    toast("You left #random.", { stays: true, action: { label: "Undo", run: nothing } }, toaster);
-    toast("Saved.", { stays: true }, toaster);
+    toaster.add({ id: "disk", type: "error", title: "The server’s disk is full. Ask the person who runs it to make room.", timeout: 0 });
+    toaster.add({ id: "left", title: "You left #random.", timeout: 0, data: { action: { label: "Undo", run: nothing } } });
+    toaster.add({ id: "saved", title: "Saved.", timeout: 0 });
   }, [toaster]);
   return <ToastProvider toaster={toaster}><Toasts /></ToastProvider>;
 }
@@ -75,9 +75,9 @@ export default function Overlays() {
 
       <Section title="Menu and popover">
         <ul className="grid gap-x-8 gap-y-6 sm:grid-cols-3">
-          <Shown state="Actions"><Stage className="h-60 max-sm:h-100"><ChannelMenu shown /></Stage></Shown>
-          <Shown state="A choice"><Stage className="h-60 max-sm:h-80"><NotifyMenu shown /></Stage></Shown>
-          <Shown state="Popover"><Stage className="h-60 max-sm:h-52"><Reactions shown /></Stage></Shown>
+          <Shown state="Actions"><Stage className="h-52 max-sm:h-88"><MessageMenu shown /></Stage></Shown>
+          <Shown state="A choice"><Stage className="h-52 max-sm:h-80"><NotifyMenu shown /></Stage></Shown>
+          <Shown state="Popover"><Stage className="h-52"><Reactions shown /></Stage></Shown>
         </ul>
       </Section>
 
@@ -126,7 +126,7 @@ export default function Overlays() {
         <div className="flex max-w-100 flex-col gap-4">
           <FormNotice>You were signed out. Sign in to go on.</FormNotice>
           <FormNotice kind="error">That handle and password don’t match.</FormNotice>
-          <FormNotice kind="warn">This link works only on this computer. Put moot on an address others can open, then make a new link.</FormNotice>
+          <FormNotice kind="warn">This link works only on this computer. Put moot on an address others can open (see “Run it for your team” in the README), then make a new link.</FormNotice>
         </div>
       </Section>
 

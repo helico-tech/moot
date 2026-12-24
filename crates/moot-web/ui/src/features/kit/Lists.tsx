@@ -133,7 +133,7 @@ export default function Lists() {
               <span key={width} className="flex h-14 items-center gap-3 px-2"><Skeleton shape="circle" className="size-9" /><span className="grid gap-2"><Skeleton className={width} /><Skeleton className="w-16" /></span></span>
             ))}</Loading>
           </Shown>
-          <Shown state="In a form"><Loading className="grid gap-2"><Skeleton className="w-20" /><Skeleton shape="block" className="h-8 w-full" /></Loading></Shown>
+          <Shown state="In a form"><Loading className="grid gap-2"><Skeleton className="w-20" /><Skeleton shape="block" className="h-8 w-full max-sm:h-11" /></Loading></Shown>
         </Grid>
       </Section>
 

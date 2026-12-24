@@ -292,7 +292,7 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `textarea` | grows with its text | |
 | `field` | label, control, hint, error | error takes the hint's place; linked with `aria-describedby`; a press on the label gives the control the focus and changes nothing. A `Form` around the fields gives the first wrong one the focus |
 | `select` | `md` | list as wide as the trigger; phone: sheet |
-| `combobox` | one, many (chosen ones as chips) | people and channels |
+| `combobox` | one, many (chosen ones as chips) | people and channels. Enter picks the first match; while the text matches nothing it does nothing, and the list says so |
 | `checkbox`, `radio-group`, `switch` | one size | unchecked in `--control`; the whole label is the target |
 | `segmented` | 2 to 3 options | theme |
 | `form-notice` | `info`, `error`, `warn` | one line with an icon on the soft colour; top of a form or page |
@@ -306,9 +306,9 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `popover` | | 8 px from its trigger |
 | `dialog` | `form` 480, `confirm` 400 | title left, no ✕ on `confirm`; buttons right, primary last; phone: sheet, buttons fill the width, primary on top |
 | `sheet` | bottom | phone only |
-| `command-list` | palette, `@` `#` `:` completions | 36 px rows, first one highlighted with `--selected`; matched letters 600 |
+| `command-list` | palette, `@` `#` `:` completions | 36 px rows, first one highlighted with `--selected`; matched letters 600. In a narrow row, here and in a `combobox`, the handle is cut before the name |
 | `toast` | `info`, `error`; optional action | top centre of the main area, 8 px under the header (under the `page-bar` when there is one), on every size, so it never covers the composer; 5 s, errors 10 s and a ✕; at most 3 |
-| `page-bar` | `warn`, `info` | 36 px. In a conversation it lies over the top of the list, under the header, and moves nothing; on other pages it pushes content down |
+| `page-bar` | `warn`, `info` | 36 px. In a conversation it lies over the top of the list, under the header, and moves nothing; on other pages it pushes content down. Its button is in `--link` on `info`, and in `--text` on `warn` |
 | `nav-item` | channel, person, action; `selected`, `unread`, `quiet` | 28 px high, icon 16 or avatar 20 in a 20 px column, 8 px gap |
 | `section-label` | with an action button | 28 px high, 8 px above |
 | `list-row` | one line 44 (phone, with actions: 56), two lines 56; actions right | hairline between rows, hover, optional press |
@@ -343,7 +343,7 @@ Built from these in `features/`: `message`, `message-list`, `composer`, `file-ti
 | People, settings lists | 6 `list-row`s with a circle and two lines |
 | Profile | a 72 px circle and 3 lines |
 | Search, channel browser | 4 rows of their own height |
-| Settings form | a label line and a 32 px block per field |
+| Settings form | a label line and a 32 px block (phone: 44) per field |
 
 ## 5. Screens and dialogs
 

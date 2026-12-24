@@ -9,7 +9,7 @@ const COLOURS = ["bg-[#6E56B5]", "bg-[#2F7A5B]", "bg-[#4A5FA5]", "bg-[#A8563A]",
 
 /** `--dot`: how far in from the right and the bottom the middle of the presence dot is, so that it sits on the edge of the circle. */
 const SIZES = {
-  20: "size-5 text-[11px] [--dot:3px]",
+  20: "size-5 text-[11px] [--dot:2px]",
   28: "size-7 text-[11px] [--dot:4px]",
   36: "size-9 text-[13px] [--dot:5px]",
   48: "size-12 text-[16px] [--dot:7px]",
@@ -46,6 +46,7 @@ export function Avatar({ user, size = 36, presence, className }: Props) {
           "grid size-full place-items-center overflow-hidden leading-none font-semibold text-primary-foreground forced-colors:border",
           user.kind === "bot" ? "rounded-[22%]" : "rounded-full",
           picture ? "bg-accent" : COLOURS[user.id % COLOURS.length],
+          size === 20 && presence && !picture && "pr-0.5 pb-0.5", // the letter makes room for the dot
           // A gap of 2 px around the dot. Cut out and not painted, so that it is right on every ground.
           presence && "mask-[radial-gradient(circle_at_calc(100%-var(--dot))_calc(100%-var(--dot)),transparent_6px,black_6.5px)]",
         )}

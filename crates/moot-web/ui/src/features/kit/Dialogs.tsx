@@ -17,17 +17,16 @@ const LEVELS = [{ value: "all", label: "Every message" }, { value: "mentions", l
 const DELETE = { title: "Delete this message?", text: "It goes away for everyone." };
 
 /** Open in its place when `shown`; otherwise it works as in the app. */
-export function ChannelMenu({ shown = false }: { shown?: boolean }) {
+export function MessageMenu({ shown = false }: { shown?: boolean }) {
   const [asks, setAsks] = useState(false);
   return (
     <>
       <Menu {...(shown && { open: true, modal: false })} trigger={<IconButton icon="more" label="More" variant="outline" />}>
-        <MenuItem icon="users">Add people</MenuItem>
-        <MenuItem icon="edit">Edit channel</MenuItem>
+        <MenuItem icon="copy">Copy text</MenuItem>
         <MenuItem icon="link">Copy link</MenuItem>
-        <MenuItem icon="leave" disabled>Leave channel</MenuItem>
+        <MenuItem icon="edit" disabled>Edit</MenuItem>
         <MenuLine />
-        <MenuItem icon="trash" danger onClick={() => setAsks(true)}>Delete message</MenuItem>
+        <MenuItem icon="trash" danger onClick={() => setAsks(true)}>Delete</MenuItem>
       </Menu>
       <Dialog kind="confirm" {...DELETE} open={asks} onOpenChange={setAsks} buttons={<><DialogClose /><Button variant="danger" onClick={() => setAsks(false)}>Delete</Button></>} />
     </>
@@ -53,6 +52,11 @@ export const Reactions = ({ shown = false }: { shown?: boolean }) => (
 function NewChannel() {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string>();
+  const [sending, setSending] = useState(false);
+  const create = () => {
+    setSending(true);
+    setTimeout(() => { setSending(false); setError("There is already a channel called #website."); }, 300); // a server takes a moment too
+  };
   return (
     <>
       <Button onClick={() => { setError(undefined); setOpen(true); }}>New channel</Button>
@@ -60,8 +64,8 @@ function NewChannel() {
         title="New channel"
         open={open}
         onOpenChange={setOpen}
-        onSubmit={() => setError("There is already a channel called #website.")}
-        buttons={<><DialogClose /><Button type="submit" variant="primary">Create channel</Button></>}
+        onSubmit={create}
+        buttons={<><DialogClose /><Button type="submit" variant="primary" loading={sending}>Create channel</Button></>}
       >
         <Field label="Name" error={error}><Input prefix="#" defaultValue="website" /></Field>
         <Field label="Topic" hint="What is this channel for?"><Input /></Field>
@@ -106,7 +110,7 @@ export default function Dialogs() {
         </li>
       </Row>
       <Row>
-        <li><ChannelMenu /></li>
+        <li><MessageMenu /></li>
         <li><NotifyMenu /></li>
         <li><Reactions /></li>
       </Row>

@@ -3,7 +3,7 @@ import { use, useState } from "react";
 import { cn } from "@/lib/utils";
 import { Avatar, type Face } from "./avatar";
 import { Icon, type IconName } from "./icon";
-import { card, found, Layer } from "./layer";
+import { card, found, foundNote, Layer } from "./layer";
 
 /** A person or a channel. */
 export type Choice = {
@@ -32,7 +32,7 @@ type Props = {
 
 const Start = ({ user, icon }: Choice) => (user ? <Avatar user={user} size={20} /> : icon ? <Icon name={icon} className="mx-0.5 text-muted-foreground" /> : null);
 
-/** One or more people or channels, found by typing. The first match is ready for Enter. */
+/** One or more people or channels, found by typing. The first match is ready for Enter. Text that matches nothing is never sent as if it were not there. */
 export function Combobox({ options, placeholder, empty, disabled, className, "aria-label": name, ...props }: Props) {
   const { contains } = Base.useFilter({ sensitivity: "base" });
   const [open, setOpen] = useState(false);
@@ -54,8 +54,15 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
   const input = (
     <Base.Input
       aria-label={name}
+      onKeyDown={(event) => {
+        const field = event.currentTarget, shown = Array.isArray(chosen) ? "" : (chosen?.name ?? "");
+        if (event.key !== "Enter" || field.hasAttribute("aria-activedescendant") || field.value.trim() === shown) return;
+        event.preventDefault(); // the form would go without what is typed
+        event.preventBaseUIHandler(); // which closes the list, and empties the field
+      }}
       placeholder={Array.isArray(chosen) && chosen.length > 0 ? undefined : placeholder}
-      className="h-6 min-w-16 flex-1 bg-transparent px-1 outline-none placeholder:text-faint placeholder:text-ellipsis max-sm:-my-1.5 max-sm:h-11 max-sm:px-2"
+      // The padding below lifts the text to the line of an input and a select, 1 px higher.
+      className="h-6 min-w-16 flex-1 bg-transparent px-1 pb-0.5 outline-none placeholder:text-faint placeholder:text-ellipsis max-sm:-my-1.5 max-sm:h-11 max-sm:px-2 max-sm:pb-0"
     />
   );
   return (
@@ -76,7 +83,7 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
       <Base.InputGroup
         data-slot="combobox"
         className={cn(
-          "flex min-h-8 w-full cursor-text items-center rounded-md border border-input bg-card px-[3px] py-[3px] text-sm transition-colors hover:bg-accent has-[input:disabled]:opacity-50 has-[input:focus-visible]:focus-ring has-[input[data-invalid]]:border-destructive max-sm:min-h-11 max-sm:py-[5px]",
+          "flex min-h-8 w-full items-center rounded-md border border-input bg-card px-[3px] py-[3px] text-sm transition-colors not-has-[input:disabled]:cursor-text not-has-[input:disabled]:hover:bg-accent has-[input:disabled]:opacity-50 has-[input:focus-visible]:focus-ring has-[input[data-invalid]]:border-destructive max-sm:min-h-11 max-sm:py-[5px]",
           className,
         )}
       >
@@ -118,7 +125,7 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
                 <Base.Item key={choice.id} value={choice} className={found}>
                   <Start {...choice} />
                   <span title={choice.name} className="truncate">{choice.name}</span>
-                  {choice.note && <span className="shrink-0 text-xs text-muted-foreground">{choice.note}</span>}
+                  {choice.note && <span title={choice.note} className={foundNote}>{choice.note}</span>}
                   <Base.ItemIndicator className="ml-auto"><Icon name="check" /></Base.ItemIndicator>
                 </Base.Item>
               )}

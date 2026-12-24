@@ -21,7 +21,7 @@ type Props = {
 /** A row of a list, in a `<ul>`. All of it but its buttons can be pressed when it goes somewhere. */
 export function ListRow({ title, start, tags, text, actions, to, onClick, className }: Props) {
   const body = {
-    className: cn("flex h-full min-w-0 flex-1 items-center gap-3 pl-2 text-left outline-none", !actions && "pr-2"),
+    className: cn("flex h-full min-w-0 flex-1 items-center gap-3 pl-2 text-left outline-none max-sm:[&>svg]:size-5", !actions && "pr-2"),
     children: (
       <>
         {start}
@@ -37,17 +37,17 @@ export function ListRow({ title, start, tags, text, actions, to, onClick, classN
   };
   const press = { ...body, "data-press": "", onClick };
   return (
-    <li
-      data-slot="list-row"
-      className={cn(
+    // The hairline is on the `<li>`, so that it stays straight above the round corners of the row.
+    // With buttons a phone's row is higher: they are 44 px high themselves.
+    <li className={cn("not-first:border-t", text !== undefined ? "h-14" : actions ? "h-11 max-sm:h-14" : "h-11", className)}>
+      <div
+        data-slot="list-row"
         // The row wears the ring of the part that is pressed.
-        "flex items-center gap-3 text-sm transition-colors not-first:border-t hover:bg-accent has-[>[data-press]:active]:bg-pressed has-[>[data-press]:focus-visible]:focus-ring has-[>[data-press]:focus-visible]:outline-offset-0",
-        text !== undefined ? "h-14" : actions ? "h-11 max-sm:h-14" : "h-11", // a phone's button is 44 px high itself
-        className,
-      )}
-    >
-      {to !== undefined ? <Link to={to} {...press} /> : onClick ? <button type="button" {...press} /> : <div {...body} />}
-      {actions && <div className="flex shrink-0 items-center gap-1 pr-2">{actions}</div>}
+        className="flex h-full items-center gap-3 rounded-md text-sm transition-colors hover:bg-accent has-[>[data-press]:active]:bg-pressed has-[>[data-press]:focus-visible]:focus-ring has-[>[data-press]:focus-visible]:outline-offset-0"
+      >
+        {to !== undefined ? <Link to={to} {...press} /> : onClick ? <button type="button" {...press} /> : <div {...body} />}
+        {actions && <div className="flex shrink-0 items-center gap-1 pr-2">{actions}</div>}
+      </div>
     </li>
   );
 }

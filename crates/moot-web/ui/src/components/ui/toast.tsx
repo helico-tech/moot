@@ -8,18 +8,14 @@ import { IconButton } from "./icon-button";
 type Data = { action?: { label: string; run: () => void } };
 type Manager = ReturnType<typeof Base.createToastManager<Data>>;
 
-type Options = Data & {
-  kind?: "info" | "error";
-  /** Never goes by itself. Only for the kit. */
-  stays?: boolean;
-};
+type Options = Data & { kind?: "info" | "error" };
 
 export const newToaster = () => Base.createToastManager<Data>();
 const app = newToaster();
 
 /** Says that something is done, or went wrong, from anywhere in the app: `toast("Saved.")`. 5 seconds; an error 10, and it can be closed. */
-export function toast(text: string, { kind = "info", stays = false, action }: Options = {}, toaster: Manager = app) {
-  toaster.add({ id: stays ? text : undefined, title: text, type: kind, timeout: stays ? 0 : kind === "error" ? 10_000 : 5_000, data: { action } });
+export function toast(text: string, { kind = "info", action }: Options = {}) {
+  app.add({ title: text, type: kind, timeout: kind === "error" ? 10_000 : 5_000, data: { action } });
 }
 
 /** Around the app once. The shell puts `Toasts` in it. */
@@ -48,10 +44,10 @@ export function Toasts({ className }: { className?: string }) {
               "pointer-events-auto flex max-w-120 min-w-60 items-center gap-2 rounded-lg border bg-popover px-4 py-3 text-sm shadow-md transition-[opacity,translate] duration-(--base) data-ending-style:opacity-0 data-ending-style:duration-(--fast) data-limited:hidden data-starting-style:-translate-y-1 data-starting-style:opacity-0 max-sm:max-w-full",
             )}
           >
-            {error && <Icon name="warning" className="text-destructive max-sm:size-5" />}
+            {error && <Icon name="warning" className="mt-0.5 self-start text-destructive max-sm:mt-[3px]" />}
             <Base.Title className="min-w-0 flex-1 wrap-anywhere">{toast.title}</Base.Title>
-            {action && <Button variant="ghost" size="sm" className="-my-1 -mr-2 text-link max-sm:-my-3" onClick={() => { close(toast.id); action.run(); }}>{action.label}</Button>}
-            {error && <IconButton icon="close" label="Close" size="sm" className="-my-1 -mr-2 max-sm:-my-3" onClick={() => close(toast.id)} />}
+            {action && <Button variant="ghost" size="sm" className="-my-1 -mr-2 text-link max-sm:-my-3 max-sm:-mr-4" onClick={() => { close(toast.id); action.run(); }}>{action.label}</Button>}
+            {error && <IconButton icon="close" label="Close" size="sm" className="-my-1 -mr-2 max-sm:-my-3 max-sm:-mr-3.5" onClick={() => close(toast.id)} />}
           </Base.Root>
         );
       })}

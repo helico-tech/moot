@@ -49,7 +49,7 @@ export function Shown({ state, look, children }: { state: string; look?: State; 
 export function Stage({ className, children }: { className?: string; children: ReactNode }) {
   const [box, setBox] = useState<HTMLElement | null>(null);
   return (
-    <div className={cn("relative contain-layout max-sm:rounded-lg max-sm:border max-sm:p-4", className)}>
+    <div className={cn("relative contain-layout max-sm:overflow-clip max-sm:rounded-lg max-sm:border max-sm:p-4", className)}>
       <Layer value={box}>{children}</Layer>
       <div ref={setBox} />
     </div>

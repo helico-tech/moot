@@ -316,7 +316,8 @@ open page, without reloading.
 | E0-09 server goes away | stop the server; start it | "Reconnecting" shows, then goes, with no reload |
 | E0-10 unknown address | open `/nothing/here.there`; reload | the app's own "not found" with a way home |
 
-`e2e/controls.spec.ts` has no scenario: it holds how each control behaves, on the page `/kit/controls`.
+`e2e/controls.spec.ts` and `e2e/overlays.spec.ts` have no scenario: they hold how each control, and everything that opens, behaves, on the
+pages of the kit.
 
 **E1: `e2e/invites.spec.ts`, `channels.spec.ts`, `messages.spec.ts`, `live.spec.ts`**
 

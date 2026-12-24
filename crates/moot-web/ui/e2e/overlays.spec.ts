@@ -90,9 +90,9 @@ test("a dialog that asks, opened from a menu: Cancel has the focus, and the butt
   await page.goto("/kit/dialogs");
   await button(page, "More").focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("menuitem", { name: "Add people" })).toBeFocused();
+  await expect(page.getByRole("menuitem", { name: "Copy text" })).toBeFocused();
   await page.keyboard.press("End");
-  await expect(page.getByRole("menuitem", { name: "Delete message" })).toBeFocused();
+  await expect(page.getByRole("menuitem", { name: "Delete" })).toBeFocused();
   await page.keyboard.press("Enter");
   const asks = page.getByRole("alertdialog", { name: "Delete this message?" });
   await expect(asks).toHaveAccessibleDescription("It goes away for everyone.");
@@ -150,6 +150,33 @@ test("one person and Enter twice is enough @webkit", async ({ page }) => {
   await to.press("Enter");
   await expect(dialog).toHaveCount(0);
   await expect(page.getByText("Opened with Priya Nair.")).toBeVisible();
+});
+
+test("Enter sends nothing while the text matches nobody", async ({ page }) => {
+  await page.goto("/kit/dialogs");
+  await button(page, "New message").click();
+  const dialog = page.getByRole("dialog"), to = dialog.getByRole("combobox", { name: "To" });
+  await to.fill("pri");
+  await to.press("Enter");
+  await expect(button(dialog, "Remove Priya Nair")).toBeVisible();
+  await to.pressSequentially("tmo");
+  await expect(page.getByText("Nobody matches “tmo”")).toBeVisible();
+  for (let i = 0; i < 2; i++) {
+    await to.press("Enter");
+    await expect(to).toHaveValue("tmo");
+    await expect(page.getByText("Nobody matches “tmo”")).toBeVisible();
+  }
+  await expect(dialog).toBeVisible();
+  await expect(page.locator("[data-slot=toast]")).toHaveCount(0);
+  await to.fill("");
+  await to.press("Enter"); // nothing typed any more: the form goes
+  await expect(page.getByText("Opened with Priya Nair.")).toBeVisible();
+
+  await page.goto("/kit/overlays");
+  await page.locator("[data-slot=combobox] input").and(page.getByRole("combobox", { name: "Channel" })).nth(1).fill("mny"); // over "general"
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("No channel matches “mny”")).toBeVisible();
+  await expect(page.locator(":focus")).toHaveValue("mny");
 });
 
 test("people are chosen, leave the list, and can be taken out again", async ({ page }) => {

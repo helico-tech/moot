@@ -21,7 +21,7 @@ export function Menu({ trigger, align = "start", children, ...props }: Props) {
       <Base.Portal container={use(Layer)}>
         <Base.Backdrop className={cn(scrim, "z-60 sm:hidden")} />
         <Base.Positioner align={align} sideOffset={4} className="z-60 max-sm:sheet-place!">
-          <Base.Popup data-slot="menu" className={cn(card, "max-w-80 min-w-50 p-1 max-sm:sheet")}>
+          <Base.Popup data-slot="menu" className={cn(card, "max-w-80 min-w-50 p-1 max-sm:sheet max-sm:pt-0")}>
             <Grab />
             {children}
           </Base.Popup>

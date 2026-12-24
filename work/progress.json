@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-24T18:46:00.530Z",
+  "updated": "2026-12-24T19:02:52.408Z",
   "phase": "build",
-  "now": "M0-07: ready for review",
+  "now": "M0-07: fixing the review's findings",
   "milestones": [
     {
       "id": "M0",
@@ -503,6 +503,10 @@
     }
   ],
   "log": [
+    {
+      "at": "2026-12-24T19:02:52.407Z",
+      "text": "M0-07: the findings of the review are fixed"
+    },
     {
       "at": "2026-12-24T18:46:00.499Z",
       "text": "M0-07 review"

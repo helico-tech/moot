@@ -22,7 +22,7 @@ export function PageBar({ kind = "info", busy = false, action, className, childr
     >
       {busy ? <Spinner /> : <Icon name={kind === "warn" ? "warning" : "info"} />}
       <span title={children} className="truncate">{children}</span>
-      {action && <Button variant="ghost" size="sm" onClick={action.run} className="-my-1 text-foreground max-sm:px-2">{action.label}</Button>}
+      {action && <Button variant="ghost" size="sm" onClick={action.run} className={cn("-my-1 max-sm:px-2", kind === "warn" ? "text-foreground" : "text-link")}>{action.label}</Button>}
     </div>
   );
 }

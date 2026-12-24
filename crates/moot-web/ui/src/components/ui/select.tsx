@@ -33,7 +33,7 @@ export function Select<T extends string>({ options, value, onValueChange, placeh
       <Base.Portal container={use(Layer)}>
         <Base.Backdrop className={cn(scrim, "z-60 sm:hidden")} />
         <Base.Positioner alignItemWithTrigger={false} sideOffset={4} className="z-60 max-sm:sheet-place!">
-          <Base.Popup className={cn(card, "w-(--anchor-width) p-1 max-sm:sheet")}>
+          <Base.Popup className={cn(card, "w-(--anchor-width) p-1 max-sm:sheet max-sm:pt-0")}>
             <Grab />
             <Base.List>
               {options.map((option) => (

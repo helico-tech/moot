@@ -21,3 +21,6 @@ export const Grab = ({ className }: { className?: string }) => <span aria-hidden
 /** A row of a list that is moved through while a field keeps the focus: only its ground shows where one is. */
 export const found =
   "flex h-9 items-center gap-2 rounded-md px-2 select-none data-highlighted:bg-selected data-highlighted:-outline-offset-2 data-highlighted:outline-hidden max-sm:h-11";
+
+/** Beside the name in such a row: a handle. Where there is no room for both it is cut first, down to its first letters. */
+export const foundNote = "min-w-16 shrink-999 truncate text-xs text-muted-foreground";

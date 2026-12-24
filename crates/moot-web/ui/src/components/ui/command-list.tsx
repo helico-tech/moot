@@ -5,7 +5,7 @@ import { Avatar, type Face } from "./avatar";
 import { Icon, type IconName } from "./icon";
 import { Input } from "./input";
 import { Kbd } from "./kbd";
-import { found } from "./layer";
+import { found, foundNote } from "./layer";
 
 export type Command = {
   id: string;
@@ -78,7 +78,7 @@ export function CommandList({ label, groups, value, onValueChange, match = value
                   {command.user ? <Avatar user={command.user} size={20} /> : command.icon && <Icon name={command.icon} className="max-sm:size-5" />}
                 </span>
                 <span title={command.label} className="truncate"><Matched text={command.label} match={match} /></span>
-                {command.note && <span className="shrink-0 text-xs text-muted-foreground">{command.note}</span>}
+                {command.note && <span title={command.note} className={foundNote}>{command.note}</span>}
                 {command.keys && <Kbd keys={command.keys} className="ml-auto text-muted-foreground max-sm:hidden" />}
               </Base.Item>
             ))}
