@@ -5,6 +5,8 @@ import { expect, test } from "./fixtures";
 
 const button = (page: Page | Locator, name: string) => page.getByRole("button", { name, exact: true });
 const focusIsIn = (at: Locator) => at.evaluate((el) => el.contains(document.activeElement));
+/** A press on the foot of a button. On a desktop it is all that a list leaves in sight of the button below its field. */
+const pressFoot = async (page: Page, at: Locator) => { const { x, y, width, height } = (await at.boundingBox())!; await page.mouse.click(x + width / 2, y + height - 1); };
 
 test("a dialog keeps the focus inside, and gives it back when it closes @webkit", async ({ page, browserName }) => {
   await page.goto("/kit/dialogs");
@@ -280,7 +282,7 @@ test("what was typed stays when the focus leaves, and the form does not go witho
   await page.goto("/kit/dialogs");
   await button(page, "New message").click();
   const dialog = page.locator("[data-slot=dialog]"), to = page.getByRole("combobox", { name: "To" }), open = dialog.locator("button[type=submit]");
-  const press = async () => { const { x, y, width, height } = (await open.boundingBox())!; await page.mouse.click(x + width / 2, y + height - 1); }; // its foot shows below the list
+  const press = () => pressFoot(page, open);
   await to.fill("priya");
   await page.getByRole("option", { name: "Priya Nair" }).click();
   await to.pressSequentially("tmo");
@@ -314,6 +316,45 @@ test("what was typed stays when the focus leaves, and the form does not go witho
   await channel.fill("mon");
   await page.keyboard.press("Tab");
   await expect(channel).toHaveValue("money");
+});
+
+test("the button of a form takes who is highlighted along, and says so when the text matches nobody @webkit", async ({ page }) => {
+  await page.goto("/kit/dialogs");
+  const dialog = page.locator("[data-slot=dialog]"), to = page.getByRole("combobox", { name: "To" }), list = page.getByRole("listbox");
+  const press = () => pressFoot(page, dialog.locator("button[type=submit]"));
+  await button(page, "New message").click();
+  await to.fill("tom");
+  await expect(page.getByRole("option", { name: "Tom Becker" })).toHaveAttribute("data-highlighted");
+  await press();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("Opened with Tom Becker.")).toBeVisible();
+
+  await page.goto("/kit/dialogs");
+  await button(page, "New message").click();
+  const isRefused = async (typed: string, why: string) => {
+    for (const send of [press, () => to.press("Enter"), press]) {
+      await to.fill("");
+      await to.fill(typed);
+      await expect(page.getByText(`Nobody matches “${typed}”`)).toBeVisible();
+      for (let i = 0; i < 2; i++) { // and the second time too
+        await send();
+        await expect(list).toHaveCount(0);
+        await expect(to).toHaveAccessibleDescription(why);
+        await expect(to).toHaveValue(typed);
+        await expect(to).toBeFocused();
+      }
+    }
+  };
+  await isRefused("zzz", "Pick at least one person.");
+  await to.fill("priya");
+  await to.press("Enter");
+  await expect(button(dialog, "Remove Priya Nair")).toBeVisible();
+  await isRefused("tmo", "Nobody matches “tmo”"); // somebody was picked, so that is not what is wrong
+  await expect(page.locator("[data-slot=toast]")).toHaveCount(0);
+  await to.fill("jo");
+  await expect(page.getByRole("option", { name: "Jonas Weber" })).toHaveAttribute("data-highlighted");
+  await press();
+  await expect(page.getByText("Opened with Priya Nair, Jonas Weber.")).toBeVisible();
 });
 
 test("people are chosen, leave the list, and can be taken out again", async ({ page }) => {
@@ -605,5 +646,21 @@ test.describe("on a phone", () => {
       await to.pressSequentially("t");
       await expect(error).toHaveCount(0);
     }
+  });
+
+  test("one tap on the button of a form is enough while the list is open @webkit", async ({ page }) => {
+    const sheet = page.locator("[data-slot=dialog]"), open = sheet.locator("button[type=submit]"), to = page.getByRole("combobox", { name: "To" });
+    await page.goto("/kit/dialogs");
+    await button(page, "New message").tap();
+    await to.fill("zzz");
+    await expect(page.getByText("Nobody matches “zzz”")).toBeVisible();
+    await open.tap();
+    await expect(page.getByRole("listbox")).toHaveCount(0);
+    await expect(to).toHaveAccessibleDescription("Pick at least one person.");
+    await to.fill("tom");
+    await expect(page.getByRole("option", { name: "Tom Becker" })).toHaveAttribute("data-highlighted");
+    await open.tap();
+    await expect(sheet).toHaveCount(0);
+    await expect(page.getByText("Opened with Tom Becker.")).toBeVisible();
   });
 });

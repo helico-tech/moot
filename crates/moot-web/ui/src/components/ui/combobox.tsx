@@ -1,7 +1,9 @@
 import { Combobox as Base } from "@base-ui/react/combobox";
-import { use, useEffect, useRef, useState } from "react";
+import { use, useEffect, useEffectEvent, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { cn } from "@/lib/utils";
 import { Avatar, type Face } from "./avatar";
+import { SayError } from "./field";
 import { Icon, type IconName } from "./icon";
 import { card, Found, found, InDialog, Layer } from "./layer";
 import { Tag } from "./tag";
@@ -51,19 +53,37 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
     else if (details.reason === "escape-key" || text === before.current) return details.cancel();
     setTyped(text);
   };
-  // And the form does not go without it: the list says what is wrong, or has somebody ready.
-  const left = typed.trim() !== shown;
+  /** Picks the one that is highlighted, if there is one. */
+  const take = () => {
+    const ready = document.getElementById(field.current?.getAttribute("aria-activedescendant") ?? "");
+    ready?.click();
+    return !!ready;
+  };
+  // And the form does not go without it. It takes the highlighted one along. Nobody is picked who is not in sight: then the list opens first.
+  const left = typed.trim() !== shown, sayError = use(SayError);
+  const hold = useEffectEvent((event: Event) => {
+    if (flushSync(take)) return; // drawn at once: the form sends what was picked
+    const some = items.some((choice) => has(choice, wanted));
+    setOpen(some);
+    // shortcut: with nobody chosen the form goes on, and says itself what is wrong; one that may go without anybody would drop the text, and needs a prop here
+    if (!some && (Array.isArray(chosen) ? chosen.length === 0 : !chosen)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    field.current?.focus();
+    if (!some) sayError(empty(typed));
+  });
+  /** A press on the button that sends the form. It is not one beside the list, which stays open for it. */
+  const sends = ({ target }: Event) => target instanceof Element && !!field.current?.form?.contains(target.closest("[type=submit]"));
   useEffect(() => {
     const form = field.current?.form;
     if (!left || !form) return;
-    const hold = (event: Event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      field.current?.focus();
-      setOpen(true);
-    };
+    const stay = (event: Event) => { if (sends(event)) event.preventDefault(); }; // the field keeps the focus: without it the list closes
+    form.addEventListener("mousedown", stay);
     form.addEventListener("submit", hold, true);
-    return () => form.removeEventListener("submit", hold, true);
+    return () => {
+      form.removeEventListener("mousedown", stay);
+      form.removeEventListener("submit", hold, true);
+    };
   }, [left]);
   const inDialog = use(InDialog);
   // Stays when the list closes: the ✕ and the chips must not move away from the press that closes it.
@@ -80,6 +100,7 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
   }, [open]);
   // Best first: what starts with the text comes before what only has it.
   const later = ({ name, note }: Choice) => Number(!startsWith(name, wanted) && !startsWith(note ?? "", wanted));
+  const has = ({ name, note }: Choice, text: string) => contains(name, text) || contains(note ?? "", text);
   const items = options.filter(({ id }) => !props.many || !props.value.includes(id)).sort((a, b) => later(a) - later(b));
   const pick = (next: Choice[] | Choice | null, details: Base.Root.ChangeEventDetails) => {
     // Base UI empties a field on Esc. Here Esc closes the layer the field is in, and what was chosen stays.
@@ -102,11 +123,10 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
       ref={field}
       aria-label={name}
       onKeyDown={(event) => {
-        if (event.currentTarget.value.trim() === shown) return;
-        const ready = event.currentTarget.getAttribute("aria-activedescendant");
-        if (event.key === "Tab" && ready) document.getElementById(ready)?.click(); // and Tab goes on to what is next
-        if (event.key !== "Enter" || ready) return;
-        event.preventDefault(); // the form would go without what is typed
+        const { value, form } = event.currentTarget;
+        if (value.trim() === shown) return;
+        if (event.key === "Tab") take(); // and goes on to what is next
+        if (event.key !== "Enter" || form || event.currentTarget.hasAttribute("aria-activedescendant")) return; // `hold` answers for a form
         event.preventBaseUIHandler(); // which closes the list
         setOpen(true);
       }}
@@ -121,13 +141,16 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
       items={items}
       itemToStringLabel={(choice) => choice.name}
       isItemEqualToValue={(a, b) => a.id === b.id}
-      filter={(choice, text) => contains(choice.name, text) || contains(choice.note ?? "", text)}
+      filter={has}
       value={chosen}
       onValueChange={pick}
       onInputValueChange={write}
       // Its side is chosen once, so it waits for a sheet that is still on its way up: down there is no room below the field.
       open={open && inDialog !== "coming"}
-      onOpenChange={setOpen}
+      onOpenChange={(opens, details) => {
+        if (details.reason === "outside-press" && sends(details.event)) details.cancel();
+        else setOpen(opens);
+      }}
       // "always" as in its Autocomplete, which is the same code: a list that opens again with the text still there has one ready too.
       autoHighlight={(wanted ? "always" : true) as boolean}
       disabled={disabled}
