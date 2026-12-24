@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-24T16:17:37.845Z",
+  "updated": "2026-12-24T16:23:47.135Z",
   "phase": "build",
-  "now": "M0-03: just ci",
+  "now": "M0-03: waiting for the review",
   "milestones": [
     {
       "id": "M0",
@@ -34,7 +34,7 @@
         {
           "id": "M0-03",
           "title": "One operation on every surface, and the demo server",
-          "status": "doing",
+          "status": "done",
           "note": "",
           "ui": false
         },
@@ -503,6 +503,14 @@
     }
   ],
   "log": [
+    {
+      "at": "2026-12-24T16:23:47.134Z",
+      "text": "M0-03 done"
+    },
+    {
+      "at": "2026-12-24T16:18:06.560Z",
+      "text": "M0-03 review"
+    },
     {
       "at": "2026-12-24T16:05:55.387Z",
       "text": "M0-03 doing"
