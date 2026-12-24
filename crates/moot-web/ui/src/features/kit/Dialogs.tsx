@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ComponentProps, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
 import { Dialog, DialogClose } from "@/components/ui/dialog";
@@ -14,7 +14,26 @@ import { Row } from "./parts";
 import { nobody, PEOPLE } from "./people";
 
 const LEVELS = [{ value: "all", label: "Every message" }, { value: "mentions", label: "Mentions" }, { value: "none", label: "Nothing" }];
-const DELETE = { title: "Delete this message?", text: "It goes away for everyone." };
+/** A server takes a moment too. */
+const soon = (then: () => void) => setTimeout(then, 300);
+
+type Asks = Pick<ComponentProps<typeof Dialog>, "trigger" | "open" | "onOpenChange">;
+
+function DeleteMessage({ trigger, open, onOpenChange }: Asks) {
+  const [sending, setSending] = useState(false);
+  const remove = () => { setSending(true); soon(() => { setSending(false); onOpenChange?.(false); }); };
+  return (
+    <Dialog
+      kind="confirm"
+      title="Delete this message?"
+      text="It goes away for everyone."
+      trigger={trigger}
+      open={open}
+      onOpenChange={onOpenChange}
+      buttons={<><DialogClose /><Button variant="danger" loading={sending} onClick={remove}>Delete</Button></>}
+    />
+  );
+}
 
 /** Open in its place when `shown`; otherwise it works as in the app. */
 export function MessageMenu({ shown = false }: { shown?: boolean }) {
@@ -28,7 +47,7 @@ export function MessageMenu({ shown = false }: { shown?: boolean }) {
         <MenuLine />
         <MenuItem icon="trash" danger onClick={() => setAsks(true)}>Delete</MenuItem>
       </Menu>
-      <Dialog kind="confirm" {...DELETE} open={asks} onOpenChange={setAsks} buttons={<><DialogClose /><Button variant="danger" onClick={() => setAsks(false)}>Delete</Button></>} />
+      <DeleteMessage open={asks} onOpenChange={setAsks} />
     </>
   );
 }
@@ -51,15 +70,22 @@ export const Reactions = ({ shown = false }: { shown?: boolean }) => (
 
 function NewChannel() {
   const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
   const [error, setError] = useState<string>();
   const [sending, setSending] = useState(false);
+  const write = (name: string) => { setName(name); setError(undefined); };
   const create = () => {
+    if (!name.trim()) return setError("Enter a name.");
     setSending(true);
-    setTimeout(() => { setSending(false); setError("There is already a channel called #website."); }, 300); // a server takes a moment too
+    soon(() => {
+      setSending(false);
+      if (name.trim() === "website") setError("There is already a channel called #website.");
+      else setOpen(false);
+    });
   };
   return (
     <>
-      <Button onClick={() => { setError(undefined); setOpen(true); }}>New channel</Button>
+      <Button onClick={() => { write("website"); setOpen(true); }}>New channel</Button>
       <Dialog
         title="New channel"
         open={open}
@@ -67,7 +93,7 @@ function NewChannel() {
         onSubmit={create}
         buttons={<><DialogClose /><Button type="submit" variant="primary" loading={sending}>Create channel</Button></>}
       >
-        <Field label="Name" error={error}><Input prefix="#" defaultValue="website" /></Field>
+        <Field label="Name" error={error}><Input prefix="#" value={name} onValueChange={write} /></Field>
         <Field label="Topic (optional)" hint="What is this channel for?"><Input /></Field>
         <Switch label="Private" hint="Only people you add can find and read it." />
       </Dialog>
@@ -78,22 +104,30 @@ function NewChannel() {
 function NewMessage() {
   const [open, setOpen] = useState(false);
   const [people, setPeople] = useState<number[]>([]);
+  const [error, setError] = useState<string>();
+  const change = (opens: boolean) => { setOpen(opens); setPeople([]); setError(undefined); };
+  const send = () => {
+    if (people.length === 0) return setError("Pick at least one person.");
+    setOpen(false);
+    toast(`Opened with ${PEOPLE.filter(({ id }) => people.includes(id)).map(({ name }) => name).join(", ")}.`);
+  };
   return (
     <Dialog
       title="New message"
       trigger={<Button>New message</Button>}
       open={open}
-      onOpenChange={setOpen}
-      onSubmit={() => { setOpen(false); toast(`Opened with ${PEOPLE.filter(({ id }) => people.includes(id)).map(({ name }) => name).join(", ")}.`); }}
+      onOpenChange={change}
+      onSubmit={send}
       buttons={<Button type="submit" variant="primary">Open</Button>}
     >
-      <Field label="To"><Combobox many options={PEOPLE} placeholder="Name or handle" empty={nobody} value={people} onValueChange={setPeople} /></Field>
+      <Field label="To" error={error}><Combobox many options={PEOPLE} placeholder="Name or handle" empty={nobody} value={people} onValueChange={(next) => { setPeople(next); setError(undefined); }} /></Field>
     </Dialog>
   );
 }
 
 /** `/kit/dialogs`: what opens on top of the page, each behind its button, to try with the mouse, the keyboard and a finger. */
 export default function Dialogs() {
+  const [asks, setAsks] = useState(false);
   return (
     <main className="mx-auto max-w-260 px-(--gutter) py-8">
       <Toasts className="fixed inset-x-0 top-2" />
@@ -102,7 +136,7 @@ export default function Dialogs() {
       <Row>
         <li><NewChannel /></li>
         <li><NewMessage /></li>
-        <li><Dialog kind="confirm" {...DELETE} trigger={<Button>Delete message</Button>} buttons={<><DialogClose /><Button variant="danger">Delete</Button></>} /></li>
+        <li><DeleteMessage trigger={<Button>Delete message</Button>} open={asks} onOpenChange={setAsks} /></li>
         <li>
           <Sheet label="Message by Tom Becker" trigger={<Button>Sheet</Button>}>
             <p className="pb-4">The new front rack is in.</p>

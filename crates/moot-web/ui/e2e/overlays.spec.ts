@@ -36,6 +36,38 @@ test("Enter sends the form of a dialog, and the error is at its field", async ({
   await expect(name).toBeFocused();
 });
 
+test("the samples answer as the real ones will", async ({ page }) => {
+  await page.goto("/kit/dialogs");
+  const dialog = page.locator("[data-slot=dialog]"), name = dialog.getByRole("textbox", { name: "Name" });
+  await button(page, "New channel").click();
+  await name.fill("  ");
+  await name.press("Enter");
+  await expect(name).toHaveAccessibleDescription("Enter a name.");
+  await name.fill("website");
+  await expect(name).not.toHaveAccessibleDescription(/./); // not wrong any more, as far as one knows
+  await name.press("Enter");
+  await expect(name).toHaveAccessibleDescription("There is already a channel called #website.");
+  await name.fill("shop");
+  await name.press("Enter");
+  await expect(dialog).toHaveCount(0);
+
+  await button(page, "New message").click();
+  const to = dialog.getByRole("combobox", { name: "To" });
+  await button(dialog, "Open").click();
+  await expect(to).toHaveAccessibleDescription("Pick at least one person.");
+  await expect(to).toBeFocused();
+  await to.fill("tom");
+  await page.getByRole("option", { name: "Tom Becker" }).click();
+  await expect(to).not.toHaveAccessibleDescription(/./);
+  await to.press("Enter");
+  await expect(page.getByText("Opened with Tom Becker.")).toBeVisible();
+
+  await button(page, "Delete message").click();
+  await button(dialog, "Delete").click();
+  await expect(button(dialog, "Delete")).toHaveAttribute("aria-busy", "true");
+  await expect(dialog).toHaveCount(0);
+});
+
 test("after an error the wrong field has the focus, the second time too, and typing goes on where one is @webkit", async ({ page }) => {
   await page.goto("/kit/dialogs");
   await button(page, "New channel").click();
