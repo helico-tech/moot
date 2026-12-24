@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-24T16:33:50.000Z",
+  "updated": "2026-12-24T16:43:32.157Z",
   "phase": "build",
-  "now": "M0-04: just dev, just web and CI",
+  "now": "M0-04: waiting for the review",
   "milestones": [
     {
       "id": "M0",
@@ -41,7 +41,7 @@
         {
           "id": "M0-04",
           "title": "The web app in the binary",
-          "status": "doing",
+          "status": "done",
           "note": "",
           "ui": false
         },
@@ -503,6 +503,14 @@
     }
   ],
   "log": [
+    {
+      "at": "2026-12-24T16:43:32.157Z",
+      "text": "M0-04 done"
+    },
+    {
+      "at": "2026-12-24T16:38:17.369Z",
+      "text": "M0-04 review"
+    },
     {
       "at": "2026-12-24T16:24:15.197Z",
       "text": "M0-04 doing"
