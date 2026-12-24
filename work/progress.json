@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-24T17:32:00.547Z",
+  "updated": "2026-12-24T17:38:04.801Z",
   "phase": "build",
-  "now": "M0-05: fixes, the scan sees a fixed control below a page that scrolls",
+  "now": "M0-06: the end-to-end tests in WebKit on Linux, which CI refused",
   "milestones": [
     {
       "id": "M0",
@@ -55,7 +55,7 @@
         {
           "id": "M0-06",
           "title": "Controls",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": true
         },
@@ -503,6 +503,10 @@
     }
   ],
   "log": [
+    {
+      "at": "2026-12-24T17:32:10.681Z",
+      "text": "M0-06 doing"
+    },
     {
       "at": "2026-12-24T17:32:00.546Z",
       "text": "M0-05 done"

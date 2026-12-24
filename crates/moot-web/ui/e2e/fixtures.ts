@@ -4,7 +4,8 @@ import { Server, type Serve } from "./server";
 /** Hears everything that goes wrong in a browser. Whatever is left at the end fails the test. */
 export class Watch {
   #heard: string[] = [];
-  #allowed: RegExp[] = [];
+  // WebKit on Linux calls it an error that it does not know this part of the viewport line in index.html. It is for Chromium.
+  #allowed = [/^error: Viewport argument key "interactive-widget" not recognized and ignored\./];
 
   /** Every page of this context, the ones that open later too. A page that breaks our policy says so on the console. */
   listen(context: BrowserContext) {
