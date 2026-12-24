@@ -4,6 +4,9 @@ import { cn } from "@/lib/utils";
 /** Where everything that opens is put: at the end of the page, as nothing says otherwise. The kit gives it a box, to show open things side by side. */
 export const Layer = createContext<HTMLElement | null | undefined>(undefined);
 
+/** Whether this is in a dialog, which is a sheet on a phone. */
+export const InDialog = createContext(false);
+
 /** What menus, lists and popovers look like: a small card beside what opened it. With `max-sm:sheet` it is a sheet on a phone. */
 export const card =
   "max-h-(--available-height) overflow-y-auto overscroll-contain rounded-lg border bg-popover text-sm shadow-md outline-none transition-[opacity,translate] duration-(--base) data-ending-style:opacity-0 data-ending-style:duration-(--fast) data-starting-style:-translate-y-1 data-starting-style:opacity-0";

@@ -292,7 +292,7 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `textarea` | grows with its text | |
 | `field` | label, control, hint, error | error takes the hint's place; linked with `aria-describedby`; a press on the label gives the control the focus and changes nothing. A `Form` around the fields gives the first wrong one the focus |
 | `select` | `md` | list as wide as the trigger; phone: sheet |
-| `combobox` | one, many (chosen ones as chips) | people and channels. Enter picks the first match; while the text matches nothing it does nothing, and the list says so |
+| `combobox` | one, many (chosen ones as chips) | people and channels. Enter picks the first match; while the text matches nothing it does nothing, and the list says so. The list opens below the field; above it only when there is no room. In a dialog on a phone the sheet grows once to have that room, and stays so |
 | `checkbox`, `radio-group`, `switch` | one size | unchecked in `--control`; the whole label is the target |
 | `segmented` | 2 to 3 options | theme |
 | `form-notice` | `info`, `error`, `warn` | one line with an icon on the soft colour; top of a form or page |

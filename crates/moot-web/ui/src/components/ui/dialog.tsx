@@ -4,7 +4,7 @@ import { type ReactElement, type ReactNode, use, useRef } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "./button";
 import { firstControl, Form } from "./field";
-import { alone, Grab, Layer, scrim } from "./layer";
+import { alone, Grab, InDialog, Layer, scrim } from "./layer";
 import { IconButton } from "./icon-button";
 
 type Props = {
@@ -60,7 +60,7 @@ export function Dialog({ title, kind = "form", text, trigger, onSubmit, buttons,
             kind === "confirm" ? "w-100" : "w-120",
           )}
         >
-          {onSubmit ? <Form className="contents" onSubmit={onSubmit}>{content}</Form> : content}
+          <InDialog value>{onSubmit ? <Form className="contents" onSubmit={onSubmit}>{content}</Form> : content}</InDialog>
         </Base.Popup>
       </Base.Portal>
     </Root>

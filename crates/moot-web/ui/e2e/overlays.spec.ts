@@ -230,6 +230,19 @@ test("people are chosen, leave the list, and can be taken out again", async ({ p
   await expect(button(dialog, "Remove Jonas Weber")).toBeVisible();
 });
 
+test("a list that opened upwards goes below its field when the window has room for it again", async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 400 });
+  await page.goto("/kit/overlays");
+  const channel = page.locator("[data-slot=combobox] input").and(page.getByRole("combobox", { name: "Channel" })).first();
+  await channel.evaluate((el) => el.scrollIntoView({ block: "end" }));
+  await channel.fill("mon");
+  const list = page.locator("[data-side]", { has: page.getByRole("option", { name: "money" }) }).last();
+  await expect(list).toHaveAttribute("data-side", "top");
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await expect(list).toHaveAttribute("data-side", "bottom");
+  await expect(list.getByRole("option")).toHaveAttribute("data-highlighted");
+});
+
 test("a command list: the field keeps the focus, the first row is ready, arrows move and Enter picks", async ({ page }) => {
   await page.goto("/kit/overlays");
   const field = page.getByRole("combobox", { name: "Jump to or search" }), list = page.getByRole("listbox", { name: "Channels, people and actions" });
@@ -357,5 +370,27 @@ test.describe("on a phone", () => {
     await page.goto("/kit/controls");
     await page.getByRole("combobox", { name: "Role" }).first().tap();
     await isSheet(page.getByRole("listbox").locator(".."));
+  });
+
+  test("a sheet makes room for a list: it covers neither the title nor the field, and nothing moves away from a finger @webkit", async ({ page }) => {
+    const sheet = page.locator("[data-slot=dialog]"), field = sheet.locator("[data-slot=combobox]"), to = page.getByRole("combobox", { name: "To" });
+    const place = async (at: Locator) => (await at.boundingBox())!;
+    for (const height of [844, 508]) { // the second with the keyboard of the phone open
+      await page.setViewportSize({ width: 390, height });
+      await page.goto("/kit/dialogs");
+      await button(page, "New message").tap();
+      await to.fill("tom");
+      await page.getByRole("option", { name: "Tom Becker" }).tap();
+      await to.pressSequentially("a");
+      const list = page.locator("[data-side]", { has: page.getByRole("option") }).last();
+      await expect(list).toHaveAttribute("data-side", "bottom");
+      const [box, top] = [await place(list), await place(field)], send = await place(sheet.locator("button[type=submit]"));
+      expect(box.y).toBeGreaterThanOrEqual(top.y + top.height);
+      expect(box.y + box.height, "nor the button").toBeLessThanOrEqual(send.y);
+      expect((await place(sheet)).y).toBeGreaterThanOrEqual(Math.floor(height / 10));
+      const { x, y, width } = await place(sheet.locator("[aria-label=Close]"));
+      await page.touchscreen.tap(x + width / 2, y + 8); // near its edge: it must still be there when the list has closed
+      await expect(sheet).toHaveCount(0);
+    }
   });
 });

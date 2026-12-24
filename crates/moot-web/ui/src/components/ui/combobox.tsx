@@ -1,9 +1,9 @@
 import { Combobox as Base } from "@base-ui/react/combobox";
-import { use, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { Avatar, type Face } from "./avatar";
 import { Icon, type IconName } from "./icon";
-import { card, found, foundNote, Layer } from "./layer";
+import { card, found, foundNote, InDialog, Layer } from "./layer";
 
 /** A person or a channel. */
 export type Choice = {
@@ -37,6 +37,19 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
   const { contains } = Base.useFilter({ sensitivity: "base" });
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState("");
+  const inDialog = use(InDialog);
+  // Stays when the list closes: the ✕ and the chips must not move away from the press that closes it.
+  const [grown, setGrown] = useState(false);
+  if (open && !grown) setGrown(true);
+  // A list keeps the side it opened to, so that it does not jump while one types. In a window of another size it looks again.
+  const list = useRef<HTMLDivElement>(null);
+  const [sized, setSized] = useState(0);
+  useEffect(() => {
+    if (!open) return;
+    const look = () => { if (list.current?.dataset.side !== "bottom") setSized((n) => n + 1); };
+    window.addEventListener("resize", look);
+    return () => window.removeEventListener("resize", look);
+  }, [open]);
   const byId = (wanted: number | null) => options.find(({ id }) => id === wanted);
   // In the order they were chosen, so that Backspace takes out the last one.
   const chosen = props.many ? props.value.flatMap((id) => byId(id) ?? []) : (byId(props.value) ?? null);
@@ -84,6 +97,8 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
         data-slot="combobox"
         className={cn(
           "flex min-h-8 w-full items-center rounded-md border border-input bg-card px-[3px] py-[3px] text-sm transition-colors not-has-[input:disabled]:cursor-text not-has-[input:disabled]:hover:bg-accent has-[input:disabled]:opacity-50 has-[input:focus-visible]:focus-ring has-[input[data-invalid]]:border-destructive max-sm:min-h-11 max-sm:py-[5px]",
+          // A phone's sheet grows to have room for the list. 222 px of it are the title, the label, the field and the button.
+          inDialog && grown && "max-sm:mb-[min(216px,90dvh-222px)]",
           className,
         )}
       >
@@ -117,8 +132,8 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
         )}
       </Base.InputGroup>
       <Base.Portal container={use(Layer)}>
-        <Base.Positioner sideOffset={4} className="z-60">
-          <Base.Popup className={cn(card, "max-h-[min(var(--available-height),298px)] w-(--anchor-width) p-1")}>
+        <Base.Positioner key={sized} sideOffset={4} className="z-60">
+          <Base.Popup ref={list} className={cn(card, "max-h-[min(var(--available-height),298px)] w-(--anchor-width) p-1", inDialog && "max-sm:max-h-[min(var(--available-height),208px,90dvh-230px)]")}>
             <Base.Empty>{open && <p className="px-2 py-1.5 text-muted-foreground max-sm:py-3">{empty(typed)}</p>}</Base.Empty>
             <Base.List>
               {(choice: Choice) => (
