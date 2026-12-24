@@ -44,7 +44,9 @@ const says = (page: Page) => page.evaluate(() => {
 async function photograph(page: Page, screen: Screen, size: Size, theme: Theme): Promise<Picture> {
   await settled(page, screen.busy);
   const file = fileName(screen.id, size, theme);
-  const picture = await page.screenshot({ path: path.join(FOLDER, file), animations: "disabled", caret: "hide" });
+  // Chromium draws 16 384 px and then starts again at the top. A page of the kit that is higher on a phone is taken at 1×.
+  const scale = await page.evaluate(() => innerHeight * devicePixelRatio > 16_384) ? "css" : "device";
+  const picture = await page.screenshot({ path: path.join(FOLDER, file), scale, animations: "disabled", caret: "hide" });
   const sha256 = createHash("sha256").update(picture).digest("hex");
   // The page of a binary without the web app has the system's font (ui.md, 5.14).
   const findings = await uxScan(page, { inter: screen.server !== "no-ui" });

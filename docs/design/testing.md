@@ -517,7 +517,7 @@ export const screens: Screen[] = [
 | Sizes | `desktop` 1440×900 at 1× (at `SHOT_SCALE` when it is set, which only `just site` does), `phone` 390×844 at 2× with touch |
 | Themes | the state is reached once per size; light is taken, then `page.emulateMedia` flips to dark in place |
 | Settled | fonts loaded, images complete, nothing `aria-busy` (unless it is a loading state), the mouse at 0,0 |
-| Picture | the window, not the full page, except the `kit` rows; animations off, no caret. A scrolled state is its own row |
+| Picture | the window, not the full page, except the `kit` rows (at 1× where 2× is higher than the 16 384 px that Chromium can draw); animations off, no caret. A scrolled state is its own row |
 | Random text | links and tokens are the only random text. A screen that shows one replaces it in that call's answer with `demo-link-not-real` |
 | Width sweep | `signin/empty`, `conversation/long`, `conversation/thread-open`, `search/results` and `settings/profile` (each once it is built) are also scanned, without a picture, at 320, one below and at each breakpoint of ui.md, 1024 and 1920 px |
 | In between | `conversation/long` and `conversation/thread-open` are also photographed at 900×900, light and dark, as `<screen>--<state>--middle-<theme>.png`. They belong to the same row, and the visual designer reads them |
