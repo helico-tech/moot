@@ -136,12 +136,25 @@ test("a confirmation keeps the focus after a press beside it, and the page behin
   await expect(page.locator("[inert]")).toHaveCount(0);
 });
 
-test("a press beside a form closes it", async ({ page }) => {
+test("a press beside a form closes it, unless something is typed in it", async ({ page }) => {
   await page.goto("/kit/dialogs");
   await button(page, "New channel").click();
-  await expect(page.getByRole("dialog")).toBeVisible();
+  const dialog = page.getByRole("dialog"), topic = dialog.getByRole("textbox", { name: "Topic" });
+  await expect(dialog).toBeVisible();
   await page.mouse.click(5, 5);
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(dialog).toHaveCount(0);
+
+  await button(page, "New channel").click();
+  await topic.fill("Everything about the new shop");
+  await page.mouse.click(5, 5);
+  await expect(topic).toBeFocused();
+  await expect(topic).toHaveValue("Everything about the new shop");
+  await page.keyboard.press("Escape"); // that is no slip of the finger
+  await expect(dialog).toHaveCount(0);
+  await button(page, "New channel").click(); // and the next one starts afresh
+  await expect(topic).toHaveValue("");
+  await page.mouse.click(5, 5);
+  await expect(dialog).toHaveCount(0);
 });
 
 test("a menu picks with the keyboard, and a popover opens and closes", async ({ page }) => {

@@ -24,10 +24,15 @@ type Props = {
   children?: ReactNode;
 };
 
-/** On top of the page, which waits. On a phone a sheet. */
-export function Dialog({ title, kind = "form", text, trigger, onSubmit, buttons, children, ...props }: Props) {
+/** On top of the page, which waits. On a phone a sheet. A press beside it closes it, unless it asks something or was typed in. */
+export function Dialog({ title, kind = "form", text, trigger, open, onOpenChange, onSubmit, buttons, children }: Props) {
   const body = useRef<HTMLDivElement>(null);
   const Root = kind === "confirm" ? AlertDialog.Root : Base.Root;
+  // A press beside it is easily made on a phone, and must not cost what somebody typed.
+  const change = (opens: boolean, details: Base.Root.ChangeEventDetails | AlertDialog.Root.ChangeEventDetails) => {
+    if (details.reason === "outside-press" && body.current?.dataset.typed) details.cancel();
+    else onOpenChange?.(opens);
+  };
   const content = (
     <>
       <Grab className="absolute inset-x-0 top-0" />
@@ -36,7 +41,7 @@ export function Dialog({ title, kind = "form", text, trigger, onSubmit, buttons,
         {kind === "form" && <Base.Close render={<IconButton icon="close" label="Close" size="sm" className="-my-0.5 -mr-1.5 max-sm:-my-2.5 max-sm:-mr-3" />} />}
       </div>
       {(text || children) && (
-        <div ref={body} className="mt-3 flex min-h-0 flex-col gap-4 overflow-y-auto overscroll-contain px-6 py-1">
+        <div ref={body} onInput={(event) => { event.currentTarget.dataset.typed = "yes"; }} className="mt-3 flex min-h-0 flex-col gap-4 overflow-y-auto overscroll-contain px-6 py-1">
           {text && <Base.Description className="text-muted-foreground">{text}</Base.Description>}
           {children}
         </div>
@@ -45,7 +50,7 @@ export function Dialog({ title, kind = "form", text, trigger, onSubmit, buttons,
     </>
   );
   return (
-    <Root {...props}>
+    <Root open={open} onOpenChange={change}>
       {trigger && <Base.Trigger render={trigger} />}
       <Base.Portal container={use(Layer)}>
         {/* Where a press does not close it, it does not take the focus either. */}

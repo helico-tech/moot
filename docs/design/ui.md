@@ -347,7 +347,7 @@ Built from these in `features/`: `message`, `message-list`, `composer`, `file-ti
 
 ## 5. Screens and dialogs
 
-Rules for all: the first field of a dialog or page has focus; Enter submits a form; Esc closes the top layer and gives
+Rules for all: the first field of a dialog or page has focus; Enter submits a form; a press beside a dialog closes it, but not a confirmation, and not a form that was typed in; Esc closes the top layer and gives
 focus back to what opened it; a form button is enabled unless the form is sending (errors show on
 press, not while typing); after an error, focus goes to the first wrong field. An unexpected failure of an
 operation outside a form is an error toast. "Loading" means the skeleton after 150 ms. A menu item, palette action,
