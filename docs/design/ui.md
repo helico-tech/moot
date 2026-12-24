@@ -306,7 +306,7 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `popover` | | 8 px from its trigger |
 | `dialog` | `form` 480, `confirm` 400 | title left, no ✕ on `confirm`; buttons right, primary last; phone: sheet, buttons fill the width, primary on top |
 | `sheet` | bottom | phone only |
-| `command-list` | palette, `@` `#` `:` completions | 36 px rows, first one highlighted with `--selected`; matched letters 600. In a narrow row, here and in a `combobox`, the handle is cut before the name |
+| `command-list` | palette, `@` `#` `:` completions | 36 px rows, first one highlighted with `--selected`; matched letters 600. In a narrow row, here and in a `combobox`, the handle is cut before the name, and left out when less than 48 px of it would show |
 | `toast` | `info`, `error`; optional action | top centre of the main area, 8 px under the header (under the `page-bar` when there is one), on every size, so it never covers the composer; 5 s, errors 10 s and a ✕; at most 3 |
 | `page-bar` | `warn`, `info` | 36 px. In a conversation it lies over the top of the list, under the header, and moves nothing; on other pages it pushes content down. Its button is in `--link` on `info`, and in `--text` on `warn`. On a phone its text and button are `small`, so that the longest line fits |
 | `nav-item` | channel, person, action; `selected`, `unread`, `quiet` | 28 px high, icon 16 or avatar 20 in a 20 px column, 8 px gap |

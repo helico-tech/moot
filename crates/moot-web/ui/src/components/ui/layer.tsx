@@ -59,10 +59,13 @@ function Matched({ text, match }: { text: string; match: string }) {
   return <>{text.slice(0, at)}<b className="font-semibold">{text.slice(at, end)}</b>{text.slice(end)}</>;
 }
 
-/** The words in such a row: a name, and beside it a handle, which is cut first, down to its first letters. */
+/**
+ * The words in such a row: a name, and beside it a handle. Where there is no room for both the handle is cut, and with less
+ * than 48 px of it, which says nothing, it is gone: it goes to a second line, which nobody sees. Only then the name is cut.
+ */
 export const Found = ({ name, note, match }: { name: string; note?: string; match: string }) => (
-  <>
-    <span title={name} className="truncate"><Matched text={name} match={match} /></span>
-    {note && <span title={note} className="min-w-16 shrink-999 truncate text-xs text-muted-foreground"><Matched text={note} match={place(name, match) < 0 ? match : ""} /></span>}
-  </>
+  <span className="flex h-lh min-w-0 flex-1 flex-wrap items-center gap-x-2 overflow-hidden">
+    <span title={name} className="max-w-full truncate"><Matched text={name} match={match} /></span>
+    {note && <span title={note} className="max-w-max min-w-0 flex-1 basis-12 truncate text-xs text-muted-foreground"><Matched text={note} match={place(name, match) < 0 ? match : ""} /></span>}
+  </span>
 );
