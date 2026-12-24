@@ -17,7 +17,7 @@ export function Segmented<T extends string>({ options, onValueChange, className,
     <RadioGroup
       data-slot="segmented"
       onValueChange={(value: T) => onValueChange?.(value)}
-      className={cn("inline-grid h-8 auto-cols-fr grid-flow-col self-start rounded-md border border-input bg-card p-0.5 data-disabled:opacity-50 data-invalid:border-destructive max-sm:h-11", className)}
+      className={cn("inline-grid h-8 auto-cols-fr grid-flow-col self-start max-sm:self-stretch rounded-md border border-input bg-card p-0.5 data-disabled:opacity-50 data-invalid:border-destructive max-sm:h-11", className)}
       {...props}
     >
       {options.map(({ value, label, icon, disabled }) => (

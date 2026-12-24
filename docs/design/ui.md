@@ -294,7 +294,7 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `select` | `md` | list as wide as the trigger; phone: sheet |
 | `combobox` | one, many (chosen ones as chips, `--hover` with a `--border-strong` line; a bot has its tag). A single one has its icon or face before its name | people and channels. What starts with the text comes first, and matched letters are 600, as in a `command-list`. Enter picks the first match, and so does Tab, which then goes on; while the text matches nothing Enter does nothing, and the list says so. Typed text that nobody was picked for stays when the list closes, and holds the form back: the list opens again. The list opens 8 below the field, clear of its ring; above it only when there is no room. In a dialog on a phone the sheet grows once to have that room, and stays so |
 | `checkbox`, `radio-group`, `switch` | one size | unchecked in `--control`; the whole label is the target |
-| `segmented` | 2 to 3 options | theme |
+| `segmented` | 2 to 3 options | theme. On a phone as wide as a field |
 | `form-notice` | `info`, `error`, `warn` | one line with an icon on the soft colour; top of a form or page |
 | `avatar` | 20, 28, 36, 48, 72; person (round), bot and webhook (22% radius) | picture or initials: two letters, at 20 px one; presence dot: active is filled `--ok`, away (also: no page open) a ring in `--control`; dot 8 px, 2 px gap. Initials are 11, 11, 13, 16, 24 px |
 | `avatar-group` | up to 3 at 20 | side by side, 4 px apart |
