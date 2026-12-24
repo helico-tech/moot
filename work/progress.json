@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-24T19:32:26.508Z",
+  "updated": "2026-12-24T19:33:26.745Z",
   "phase": "build",
-  "now": "M0-09: just ci and just e2e",
+  "now": "M0-09: waiting for review",
   "milestones": [
     {
       "id": "M0",
@@ -76,7 +76,7 @@
         {
           "id": "M0-09",
           "title": "Docker, the release script and the speed check",
-          "status": "doing",
+          "status": "review",
           "note": "",
           "ui": false
         },
@@ -504,6 +504,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-24T19:33:26.714Z",
+      "text": "M0-09 review"
+    },
+    {
       "at": "2026-12-24T19:23:23.110Z",
       "text": "M0-09 doing"
     },
@@ -618,10 +622,6 @@
     {
       "at": "2026-12-24T13:34:53.285Z",
       "text": "M0-01 doing: public repository created"
-    },
-    {
-      "at": "2026-12-24T13:33:23.193Z",
-      "text": "M0-01 blocked: see the run report"
     }
   ]
 }
