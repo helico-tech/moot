@@ -14,6 +14,8 @@ import { Row } from "./parts";
 import { nobody, PEOPLE } from "./people";
 
 const LEVELS = [{ value: "all", label: "Every message" }, { value: "mentions", label: "Mentions" }, { value: "none", label: "Nothing" }];
+const MESSAGE = "The new front rack is in. Have a look when you can: it fits both old frames and the cargo bike. There are four more in the cellar, for whoever wants to try one this week, before we order the rest.";
+
 /** A server takes a moment too. */
 const soon = (then: () => void) => setTimeout(then, 300);
 
@@ -31,7 +33,9 @@ function DeleteMessage({ trigger, open, onOpenChange }: Asks) {
       open={open}
       onOpenChange={onOpenChange}
       buttons={<><DialogClose /><Button variant="danger" loading={sending} onClick={remove}>Delete</Button></>}
-    />
+    >
+      <p title={MESSAGE} className="line-clamp-3 border-l-3 border-input pl-3 text-base text-muted-foreground">{MESSAGE}</p>
+    </Dialog>
   );
 }
 

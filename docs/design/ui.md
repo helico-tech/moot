@@ -499,7 +499,7 @@ focused, with no ring (section 4, Focus).
 - **More:** Copy text, Copy link, Edit (author), Delete (author or admin; `danger`, last).
 - **Phone:** press for 400 ms: a sheet with six emoji (👍 ❤️ 😂 🎉 👀 ✅) and a button for the rest, then Reply in thread, Copy text, Copy link, Edit, Delete. Pressing a message does not select its text.
 - In the thread pane there is no "Reply in thread".
-- **Delete** asks: a 400 px dialog with the message (3 lines at most), "Delete" and "Cancel" → `message.delete`.
+- **Delete** asks: a 400 px dialog with "It goes away for everyone." and under it the message as a quote (3 lines at most), "Delete" and "Cancel" → `message.delete`.
 
 ### 5.6 Emoji picker
 
