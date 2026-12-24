@@ -2,8 +2,12 @@
 
 mod error;
 mod event;
+mod openapi;
+mod ops;
 mod types;
 
 pub use error::{ApiError, ErrorBody, ErrorCode};
 pub use event::{Event, EventBody};
-pub use types::{ChannelKind, Role, Time, UserKind, Workspace};
+pub use openapi::openapi;
+pub use ops::{Kind, OPS, Op, Who};
+pub use types::{ChannelKind, Nothing, Role, ServerInfo, Time, UserKind, Workspace};

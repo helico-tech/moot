@@ -1,0 +1,132 @@
+//! Junk never breaks the server. Nothing here names an operation: the table, its schemas and `samples.rs` drive it.
+
+use std::time::Duration;
+
+use axum::http::Method;
+use moot_api::{ErrorBody, OPS};
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+use tokio::time::timeout;
+
+use crate::events::tell;
+use crate::samples::sample;
+use crate::server::{Client, TestServer};
+
+const JSON: &str = "application/json";
+
+/// As the whole body.
+fn bodies() -> Vec<Vec<u8>> {
+    let mut all: Vec<Vec<u8>> = ["", "null", "[]", "1", "{"].map(|s| s.into()).into();
+    all.push(b"{\"\xff\xfe\": 1}".into());
+    all.push([b"[".repeat(10_000), b"]".repeat(10_000)].concat());
+    all.push(b"a".repeat(2_000_000));
+    all
+}
+
+/// In the place of one field, as it stands in the JSON.
+fn values() -> Vec<String> {
+    let mut all: Vec<String> = [
+        "null",
+        "true",
+        "-1",
+        "0",
+        "9223372036854775807",
+        "1e400",
+        r#""""#,
+        r#""\u0000""#,
+        r#""\ud800""#,
+        r#""\u202e""#,
+        r#""' OR 1=1 --""#,
+        r#""\" NEAR( *""#,
+        r#""../../etc/passwd""#,
+        "[]",
+        "{}",
+    ]
+    .map(String::from)
+    .into();
+    all.push(format!("\"{}\"", "a".repeat(1_000_000)));
+    all
+}
+
+/// The answer must be a 200, or a 4xx with a code of the contract. A 429 would hide what the input does.
+fn check(what: &str, status: u16, body: &[u8]) {
+    let text = String::from_utf8_lossy(body);
+    let fine = match status {
+        200 => serde_json::from_slice::<Value>(body).is_ok_and(|body| body.is_object()),
+        429 => false,
+        400..500 => serde_json::from_slice(body).is_ok_and(|ErrorBody { error }| error.code.status() == status),
+        _ => false,
+    };
+    assert!(fine, "{what}: {status} {text}");
+}
+
+async fn send(client: &Client, id: &str, kind: &str, body: impl Into<reqwest::Body>, what: &str) -> u16 {
+    let request = client.request(Method::POST, &format!("/api/v1/{id}")).header("content-type", kind).body(body);
+    let res = request.send().await.unwrap_or_else(|e| panic!("{id} with {what}: the connection broke: {e:?}"));
+    let status = res.status().as_u16();
+    check(&format!("{id} with {what}"), status, &res.bytes().await.unwrap());
+    status
+}
+
+#[tokio::test]
+async fn junk_gets_an_answer() {
+    let s = TestServer::start().await;
+    let olga = s.owner();
+    let mut stream = olga.events().await;
+    for op in OPS {
+        for body in bodies() {
+            let what = format!("the body {:?}", String::from_utf8_lossy(&body[..body.len().min(20)]));
+            send(&olga, op.id, JSON, body, &what).await;
+        }
+
+        let sample = sample(op.id);
+        let schema = op.input_schema();
+        let known = schema.get("properties").and_then(Value::as_object).into_iter().flat_map(|all| all.keys());
+        for field in known.map(String::as_str).chain(["no_such_field"]) {
+            for value in values() {
+                let mut input = sample.clone();
+                input[field] = json!("HERE");
+                let body = input.to_string().replace("\"HERE\"", &value);
+                let what = format!("{field}: {}", &value[..value.len().min(30)]);
+                let status = send(&olga, op.id, JSON, body, &what).await;
+                // `null` is a field left out.
+                assert!(status != 200 || field != "no_such_field" || value == "null", "{} took {what}", op.id);
+            }
+        }
+
+        assert_eq!(send(&olga, op.id, "text/plain", sample.to_string(), "text/plain").await, 400);
+        for length in [1, 1000] {
+            wrong_length(&olga, op.id, length).await;
+        }
+    }
+
+    // No lock and no writer died. With M1-06 this becomes a `message.send`.
+    tell(&s, "still here").await;
+    let event = stream.next("workspace.updated").await;
+    assert_eq!(event["data"]["workspace"]["name"], "still here");
+}
+
+/// The empty object with a `Content-Length` that is not its own, by hand: no client library sends that.
+async fn wrong_length(client: &Client, id: &str, length: usize) {
+    let mut tcp = TcpStream::connect(client.addr).await.unwrap();
+    let cookie = client.header("cookie");
+    let head = format!(
+        "POST /api/v1/{id} HTTP/1.1\r\nhost: {}\r\ncookie: {cookie}\r\nsec-fetch-site: same-origin\r\n\
+         content-type: {JSON}\r\ncontent-length: {length}\r\n\r\n{{}}",
+        client.addr
+    );
+    tcp.write_all(head.as_bytes()).await.unwrap();
+    tcp.shutdown().await.unwrap();
+    let mut answer = Vec::new();
+    timeout(Duration::from_secs(2), tcp.read_to_end(&mut answer)).await.expect("it waits for more").unwrap();
+
+    let answer = String::from_utf8(answer).unwrap();
+    let what = format!("{id} with content-length {length}");
+    let (head, rest) = answer.split_once("\r\n\r\n").unwrap_or_else(|| panic!("{what}: {answer:?}"));
+    let field = |name: &str| head.lines().find_map(|line| line.strip_prefix(name)).unwrap().parse::<usize>().unwrap();
+    // What stands behind the first answer is about the bytes that were too many.
+    let status = head.split(' ').nth(1).unwrap().parse().unwrap();
+    check(&what, status, &rest.as_bytes()[..field("content-length: ")]);
+    assert_eq!(status, 400, "{what}: {answer}");
+}

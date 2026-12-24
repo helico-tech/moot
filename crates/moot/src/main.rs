@@ -1,27 +1,37 @@
 //! The `moot` binary: `serve`, and the CLI made from the operation table.
 
+mod args;
+mod cli;
 mod serve;
 
 use std::process::ExitCode;
 
 use clap::Command;
 
-fn main() -> ExitCode {
-    let args = Command::new("moot")
+fn command() -> Command {
+    let root = Command::new("moot")
         .version(env!("CARGO_PKG_VERSION"))
         .about("Team chat a small team hosts for itself")
-        .arg_required_else_help(true)
-        .subcommand(serve::command())
-        .get_matches();
-    let done = match args.subcommand() {
-        Some(("serve", args)) => serve::run(args),
-        _ => Ok(()),
+        .subcommand_required(true)
+        .arg_required_else_help(true);
+    // The operations first: clap then sees when a command made by hand has the name of a noun.
+    cli::add_operations(root).subcommand(serve::command().display_order(0))
+}
+
+fn main() -> ExitCode {
+    let args = match command().try_get_matches() {
+        Ok(args) => args,
+        Err(e) => return cli::usage(&e),
     };
-    match done {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(why) => {
-            moot_server::log(why);
-            ExitCode::FAILURE
-        }
+    match args.subcommand() {
+        Some(("serve", args)) => match serve::run(args) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(why) => {
+                moot_server::log(why);
+                ExitCode::FAILURE
+            }
+        },
+        Some((noun, args)) => cli::run(noun, args),
+        None => ExitCode::SUCCESS,
     }
 }

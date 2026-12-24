@@ -1,7 +1,8 @@
 use moot_api::{Role, Time, UserKind};
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::{OptionalExtension, Row, Transaction, params};
 
 use super::Result;
+use crate::auth::Caller;
 
 /// A session that is not used for this long has ended.
 const SESSION: i64 = 90 * 86_400_000;
@@ -30,6 +31,22 @@ pub fn add_user(tx: &Transaction, user: &NewUser, now: Time) -> Result<i64> {
         params![kind, user.handle, user.name, role, user.password_hash, now.0],
     )?;
     Ok(tx.last_insert_rowid())
+}
+
+/// Whether anyone has an account: a person or a bot, deactivated or not.
+pub fn has_users(tx: &Transaction) -> Result<bool> {
+    Ok(tx.query_row("SELECT EXISTS (SELECT 1 FROM users)", [], |r| r.get(0))?)
+}
+
+pub fn set_status(tx: &Transaction, user_id: i64, status: &str) -> Result<()> {
+    tx.execute("UPDATE users SET status = ?2 WHERE id = ?1", params![user_id, status])?;
+    Ok(())
+}
+
+/// From here on they cannot sign in, and nothing they signed in with works.
+pub fn deactivate(tx: &Transaction, user_id: i64, now: Time) -> Result<()> {
+    tx.execute("UPDATE users SET deactivated_at = ?2 WHERE id = ?1", params![user_id, now.0])?;
+    Ok(())
 }
 
 pub fn is_deactivated(tx: &Transaction, user_id: i64) -> Result<bool> {
@@ -63,23 +80,33 @@ pub fn add_token(
 }
 
 /// Whose session this is, while it works.
-pub fn session_user(tx: &Transaction, hash: &[u8; 32], now: Time) -> Result<Option<i64>> {
+pub fn session_caller(tx: &Transaction, hash: &[u8; 32], now: Time) -> Result<Option<Caller>> {
     Ok(tx
         .prepare_cached(
-            "SELECT u.id FROM sessions s JOIN users u ON u.id = s.user_id
+            "SELECT u.id, u.role FROM sessions s JOIN users u ON u.id = s.user_id
              WHERE s.hash = ?1 AND s.last_used_at > ?2 AND u.deactivated_at IS NULL",
         )?
-        .query_row(params![hash, now.0 - SESSION], |r| r.get(0))
+        .query_row(params![hash, now.0 - SESSION], caller)
         .optional()?)
 }
 
 /// Whom this token acts as, while it works.
-pub fn token_user(tx: &Transaction, hash: &[u8; 32]) -> Result<Option<i64>> {
+pub fn token_caller(tx: &Transaction, hash: &[u8; 32]) -> Result<Option<Caller>> {
     Ok(tx
         .prepare_cached(
-            "SELECT u.id FROM tokens t JOIN users u ON u.id = t.user_id
+            "SELECT u.id, u.role FROM tokens t JOIN users u ON u.id = t.user_id
              WHERE t.hash = ?1 AND u.deactivated_at IS NULL",
         )?
-        .query_row([hash], |r| r.get(0))
+        .query_row([hash], caller)
         .optional()?)
+}
+
+/// From an `id` and a `role`.
+fn caller(r: &Row) -> rusqlite::Result<Caller> {
+    let role = match r.get_ref(1)?.as_str()? {
+        "owner" => Role::Owner,
+        "admin" => Role::Admin,
+        _ => Role::Member,
+    };
+    Ok(Caller { id: r.get(0)?, role })
 }

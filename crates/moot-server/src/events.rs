@@ -16,7 +16,7 @@ use tokio::time::{Instant, MissedTickBehavior, interval_at, sleep_until, timeout
 
 use crate::http::Fail;
 use crate::store::{Live, events_after, is_deactivated, newest_seq};
-use crate::{App, auth};
+use crate::{App, VERSION, auth};
 
 const PAGE: u32 = 500;
 /// The most a client may say at once; what it says is ignored.
@@ -129,7 +129,7 @@ pub async fn stream(
             (Err(_), _) => RESTARTING,
             (Ok(None), _) => SIGNED_OUT,
             (_, Err(why)) => why,
-            (Ok(Some(me)), Ok(since)) => return follow(app, headers, me, since, socket).await,
+            (Ok(Some(me)), Ok(since)) => return follow(app, headers, me.id, since, socket).await,
         };
         close(&app, &mut socket, why).await;
     }))
@@ -272,7 +272,7 @@ impl Stream<'_> {
     }
 
     async fn ping(&mut self, last: i64) -> Result<(), Gone> {
-        self.send(Some(last), EventBody::Ping { version: env!("CARGO_PKG_VERSION").into() }).await
+        self.send(Some(last), EventBody::Ping { version: VERSION.into() }).await
     }
 
     /// A frame that is not a stored event.

@@ -130,7 +130,8 @@ the same.
 
 The list is closed. The CLI uses exit 2 for its own usage errors, 3 when nobody is signed in, and 6
 when it cannot reach the server. With `--json` it prints an error as one line on stderr:
-`{"error":{"code","message","field","status","retryable"}}`, `retryable` for exit 6 only.
+`{"error":{"code","message","field","status","retryable"}}`, `retryable` for exit 6 only. `status` is the HTTP status, and
+`null` when the error is not from the server. A usage error is `invalid` then, and a server that cannot be reached `unavailable`.
 
 A handler checks in this order, and stops at the first failure: signed in (401), rate limit (429),
 role (403), input (400), the thing exists and may be seen (404), the caller may do this to it (403),
@@ -147,6 +148,9 @@ In section 4 an input in angle brackets is positional in the CLI; every other on
 | `moot log <channel>` | `message.list`; `--thread <id>` for one thread |
 | `moot channels` | `channel.list` |
 | `moot find <words>` | `search.messages` |
+
+`--server <url>` says which server a command asks, before or after the command. It is the one global flag. Its default is
+`http://127.0.0.1:8484`. From M5-04 the login that `moot login` stored comes before the default.
 
 No hand-made command has the name of a noun in the table. A test calls clap's `Command::debug_assert()` on
 the whole tree, hand-made commands included.

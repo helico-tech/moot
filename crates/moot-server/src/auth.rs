@@ -2,10 +2,20 @@
 
 use axum::http::{HeaderMap, header};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use moot_api::{ApiError, ErrorCode};
+use moot_api::{ApiError, ErrorCode, Role};
 use sha2::{Digest, Sha256};
 
 use crate::{App, store};
+
+/// How many characters a new password must have.
+pub const MIN_PASSWORD: u32 = 10;
+
+/// Who is signed in.
+#[derive(Debug, Clone)]
+pub struct Caller {
+    pub id: i64,
+    pub role: Role,
+}
 
 /// 32 random bytes from the OS, in 43 characters: what a cookie, a token or a link holds.
 pub fn secret() -> Result<String, ApiError> {
@@ -21,17 +31,27 @@ pub fn hash(secret: &str) -> [u8; 32] {
 
 /// The user behind a request; `None` when nobody is signed in, or no longer. A request that comes with a cookie must come
 /// from moot's own pages, else it is `forbidden`. One with a bearer token may come from anywhere: its cookie is ignored.
-pub async fn identify(app: &App, headers: &HeaderMap) -> Result<Option<i64>, ApiError> {
-    if let Some(token) = bearer(headers) {
-        let hash = hash(token);
-        return Ok(app.store.read(move |tx| store::token_user(tx, &hash)).await?);
+pub async fn identify(app: &App, headers: &HeaderMap) -> Result<Option<Caller>, ApiError> {
+    if bearer(headers).is_some() {
+        return token_caller(app, headers).await;
     }
     let Some(value) = cookie(headers, cookie_name(app, headers)) else { return Ok(None) };
     if !same_origin(headers) {
         return Err(ApiError::new(ErrorCode::Forbidden, "This request came from another site."));
     }
     let (hash, now) = (hash(value), app.clock.now());
-    Ok(app.store.read(move |tx| store::session_user(tx, &hash, now)).await?)
+    Ok(app.store.read(move |tx| store::session_caller(tx, &hash, now)).await?)
+}
+
+/// The user behind a bearer token, and never behind a cookie.
+pub async fn token_caller(app: &App, headers: &HeaderMap) -> Result<Option<Caller>, ApiError> {
+    let Some(token) = bearer(headers) else { return Ok(None) };
+    let hash = hash(token);
+    Ok(app.store.read(move |tx| store::token_caller(tx, &hash)).await?)
+}
+
+pub fn sign_in_first() -> ApiError {
+    ApiError::new(ErrorCode::Unauthorized, "Sign in to go on.")
 }
 
 fn text<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {

@@ -1,0 +1,290 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "moot",
+    "version": "0.0.0"
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "security": [
+    {
+      "token": []
+    },
+    {
+      "session": []
+    }
+  ],
+  "paths": {
+    "/api/v1/server.info": {
+      "post": {
+        "operationId": "server.info",
+        "summary": "Name, version and whether setup is needed.",
+        "tags": [
+          "server"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Nothing"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerInfo"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Nothing": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "An input or an output without fields."
+      },
+      "ErrorBody": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ApiError"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "description": "The body of every answer that is not a 200."
+      },
+      "ApiError": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "message": {
+            "type": "string",
+            "description": "One plain sentence that a person can act on."
+          },
+          "field": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The input at fault."
+          },
+          "retry_after": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0,
+            "description": "Whole seconds to wait, for `rate_limited` only."
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "field",
+          "retry_after"
+        ]
+      },
+      "ErrorCode": {
+        "type": "string",
+        "enum": [
+          "invalid",
+          "unauthorized",
+          "forbidden",
+          "not_found",
+          "conflict",
+          "gone",
+          "too_large",
+          "rate_limited",
+          "internal",
+          "unavailable"
+        ],
+        "description": "What went wrong. The list is closed."
+      },
+      "Event": {
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The place to resume from. Not on `reset`."
+          },
+          "at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          }
+        },
+        "required": [
+          "at"
+        ],
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "workspace.updated"
+              },
+              "data": {
+                "type": "object",
+                "properties": {
+                  "workspace": {
+                    "$ref": "#/components/schemas/Workspace"
+                  }
+                },
+                "required": [
+                  "workspace"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "data"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "ping"
+              },
+              "data": {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "version"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "data"
+            ],
+            "description": "Everything up to `seq` has been sent. Never stored."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "reset"
+              },
+              "data": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "type",
+              "data"
+            ],
+            "description": "Call `client.boot` again. Never stored."
+          }
+        ],
+        "description": "One frame of `GET /api/v1/events`."
+      },
+      "Workspace": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "general_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The channel where everyone starts."
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          }
+        },
+        "required": [
+          "name",
+          "general_id",
+          "created_at"
+        ]
+      },
+      "ServerInfo": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The workspace's name. `null` until it is set up."
+          },
+          "version": {
+            "type": "string"
+          },
+          "needs_setup": {
+            "type": "boolean",
+            "description": "Whether nobody has an account yet: the setup link makes the first one."
+          },
+          "min_password": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many characters a new password must have."
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "needs_setup",
+          "min_password"
+        ]
+      }
+    },
+    "securitySchemes": {
+      "token": {
+        "type": "http",
+        "scheme": "bearer"
+      },
+      "session": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "moot_session"
+      }
+    }
+  }
+}

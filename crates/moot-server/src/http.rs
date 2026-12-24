@@ -1,19 +1,31 @@
 //! The router: every address of the server but the web app's files, which the binary adds.
 
 use std::fmt::Debug;
+use std::future::poll_fn;
 use std::io;
 use std::pin::pin;
+use std::sync::LazyLock;
 use std::time::Duration;
 
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::body::{Body, HttpBody};
+use axum::extract::rejection::PathRejection;
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{any, get};
+use axum::routing::{any, any_service, get, post};
 use axum::serve::Listener;
 use axum::{Json, Router, middleware};
 use moot_api::{ApiError, ErrorBody, ErrorCode};
+use serde_json::{Value, json};
 use tokio::time::sleep;
 
-use crate::{App, events};
+use crate::ops::{self, Cx, invalid};
+use crate::{App, auth, events, mcp};
+
+/// The most bytes of JSON in one request.
+pub const MAX_BODY: usize = 256 * 1024;
+/// How far a longer body is read, only to be thrown away.
+const MAX_WASTE: usize = 40 * MAX_BODY;
 
 /// `ApiError` lives in another crate, so `IntoResponse` needs a type of our own.
 #[derive(Debug)]
@@ -32,11 +44,70 @@ impl IntoResponse for Fail {
     }
 }
 
+async fn nothing() -> Fail {
+    Fail(ApiError::new(ErrorCode::NotFound, "There is nothing here."))
+}
+
+/// `POST /api/v1/<noun>.<verb>`: every operation of the table.
+async fn operation(
+    State(app): State<App>,
+    id: Result<Path<String>, PathRejection>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Response, Fail> {
+    // Before any refusal: a client that is still sending when the connection closes does not see the answer.
+    let body = read(body).await;
+    let Some(row) = id.ok().and_then(|Path(id)| ops::find(&id)) else { return Err(nothing().await) };
+    let cx = Cx { caller: auth::identify(&app, &headers).await? };
+    let output = ops::call(&app, &cx, row, input(&headers, body)).await?;
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(output)).into_response())
+}
+
+async fn read(body: Body) -> Result<Vec<u8>, ApiError> {
+    let mut body = pin!(body);
+    let (mut all, mut size) = (Vec::new(), 0);
+    while let Some(frame) = poll_fn(|cx| body.as_mut().poll_frame(cx)).await {
+        let frame = frame.map_err(|_| invalid("The request broke off."))?;
+        let Some(data) = frame.data_ref() else { continue };
+        size += data.len();
+        if size <= MAX_BODY {
+            all.extend_from_slice(data);
+        } else if size > MAX_WASTE {
+            break;
+        }
+    }
+    if size > MAX_BODY {
+        return Err(ApiError::new(ErrorCode::TooLarge, "That is too much for one request."));
+    }
+    Ok(all)
+}
+
+fn input(headers: &HeaderMap, body: Result<Vec<u8>, ApiError>) -> Result<Value, ApiError> {
+    let body = body?;
+    // No form can send this type, so a form on another site cannot get past here.
+    let kind = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).and_then(|v| v.split(';').next());
+    if !kind.is_some_and(|kind| kind.trim().eq_ignore_ascii_case("application/json")) {
+        return Err(invalid("Send JSON, with Content-Type: application/json."));
+    }
+    if body.is_empty() {
+        return Ok(json!({}));
+    }
+    serde_json::from_slice(&body).map_err(|e| invalid(format!("That is not JSON: {e}.")))
+}
+
+async fn openapi() -> impl IntoResponse {
+    static DOCUMENT: LazyLock<String> = LazyLock::new(moot_api::openapi);
+    ([(header::CONTENT_TYPE, "application/json"), (header::CACHE_CONTROL, "no-store")], DOCUMENT.as_str())
+}
+
 pub fn router(app: App) -> Router {
-    let nothing = async || Fail(ApiError::new(ErrorCode::NotFound, "There is nothing here."));
+    let mcp = any_service(mcp::service(app.clone())).layer(middleware::from_fn_with_state(app.clone(), mcp::admit));
     Router::new()
         .route("/healthz", get(async || "ok"))
+        .route("/mcp", mcp)
+        .route("/api/v1/{op}", post(operation))
         .route("/api/v1/events", get(events::stream))
+        .route("/api/v1/openapi.json", get(openapi))
         // `{*rest}` is at least one character.
         .route("/api", any(nothing))
         .route("/api/", any(nothing))

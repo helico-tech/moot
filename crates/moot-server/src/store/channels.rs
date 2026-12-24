@@ -3,8 +3,13 @@ use rusqlite::{Transaction, params};
 
 use super::Result;
 
+/// `None` until it is set up.
+pub fn workspace_name(tx: &Transaction) -> Result<Option<String>> {
+    Ok(tx.query_row("SELECT nullif(name, '') FROM workspace", [], |r| r.get(0))?)
+}
+
 /// Names the workspace and says where everyone starts.
-pub fn name_workspace(tx: &Transaction, name: &str, general_id: i64) -> Result<()> {
+pub fn name_workspace(tx: &Transaction, name: &str, general_id: Option<i64>) -> Result<()> {
     tx.execute("UPDATE workspace SET name = ?1, general_id = ?2", params![name, general_id])?;
     Ok(())
 }

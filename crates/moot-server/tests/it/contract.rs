@@ -1,15 +1,38 @@
 //! The product stays on its rails.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use moot_server::Clock;
+use moot_api::{Kind, OPS, Op, Who};
 use moot_server::store::Store;
+use moot_server::{Clock, http};
+use serde_json::{Value, json};
 
+use crate::mcp;
+use crate::samples::sample;
 use crate::server::TestServer;
 
 fn crates() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf()
+}
+
+/// A page of `docs/`.
+fn doc(name: &str) -> String {
+    fs::read_to_string(crates().parent().unwrap().join("docs").join(name)).unwrap()
+}
+
+/// The rows of the table under a heading of `docs/architecture.md`, each cell without the space around it.
+fn spine(heading: &str) -> Vec<Vec<String>> {
+    let page = doc("architecture.md");
+    let section = page.split(&format!("\n## {heading}\n")).nth(1).and_then(|s| s.split("\n## ").next()).unwrap();
+    let rows = section.lines().filter(|line| line.starts_with('|')).skip(2);
+    rows.map(|row| row.trim_matches('|').split('|').map(|cell| cell.trim().to_string()).collect()).collect()
+}
+
+/// What stands between backticks.
+fn code(cell: &str) -> impl Iterator<Item = &str> {
+    cell.split('`').skip(1).step_by(2)
 }
 
 /// Every file of the crates that is ours.
@@ -73,4 +96,116 @@ async fn a_newer_database_is_refused() {
     );
     assert_eq!(e.to_string(), text);
     assert!(read() == before, "the file changed");
+}
+
+/// The fixed list of the spine has these, and a later story builds them. A route that exists goes out of this list.
+const ROUTES_TO_COME: [&str; 3] = ["/api/v1/files", "/files/{id}/{name}", "/hooks/{token}"];
+
+#[tokio::test]
+async fn routes_are_the_table_plus_the_list() {
+    // axum has no list of its routes, but its `Debug` output has every path in quotes.
+    let s = TestServer::start().await;
+    let router = format!("{:?}", http::router(s.app.clone()));
+    let ours = router.split("fallback_router").next().unwrap();
+    let ours: BTreeSet<_> = ours.split('"').skip(1).step_by(2).filter(|text| text.starts_with('/')).collect();
+
+    let rows = spine("Routes outside the table");
+    let listed = rows.iter().flat_map(|row| code(&row[0])).map(|route| route.split(' ').next_back().unwrap());
+    let mut list: BTreeSet<_> = listed.map(|path| if path == "/api/*" { "/api/{*rest}" } else { path }).collect();
+    for path in ROUTES_TO_COME {
+        assert!(list.remove(path), "docs/architecture.md does not list {path} any more");
+    }
+    list.extend(["/api/v1/{op}", "/api/"]);
+    assert_eq!(ours, list, "a user-visible action is a row in the operation table, not a route of its own");
+}
+
+#[test]
+fn only_http_makes_routes() {
+    let mut all = Vec::new();
+    files(&crates(), &mut all);
+    let binary = crates().join("moot/src");
+    let mut fallbacks = 0;
+    for path in all.iter().filter(|path| path.extension().is_some_and(|e| e == "rs")) {
+        // This file has the words in this test.
+        if path.ends_with("moot-server/src/http.rs") || path.ends_with("tests/it/contract.rs") {
+            continue;
+        }
+        let text = fs::read_to_string(path).unwrap();
+        for word in [".route(", ".nest(", ".merge(", ".route_service("] {
+            assert!(
+                !text.contains(word),
+                "{} has `{word}`: a route belongs in moot-server/src/http.rs",
+                path.display()
+            );
+        }
+        let here = text.matches(".fallback(").count();
+        assert!(here == 0 || path.starts_with(&binary), "{} has `.fallback(`", path.display());
+        fallbacks += here;
+    }
+    assert!(fallbacks <= 1, "the web app is the one fallback, but crates/moot/src has {fallbacks}");
+}
+
+#[test]
+fn every_operation_has_tests() {
+    for op in OPS {
+        let (noun, verb) = op.id.split_once('.').unwrap();
+        let input = sample(op.id);
+        assert!(input.is_object(), "samples.rs: the input of {} is an object", op.id);
+
+        let file = format!("tests/it/ops/{noun}.rs");
+        let tests = fs::read_to_string(crates().join("moot-server").join(&file));
+        let tests = tests.unwrap_or_else(|_| panic!("{} has no tests: they go into {file}", op.id));
+        let module =
+            tests.split("\nmod ").map(|s| s.trim_start_matches("mod ")).find(|s| s.starts_with(&format!("{verb} {{")));
+        let module = module.unwrap_or_else(|| panic!("{file} has no `mod {verb}` with the tests of {}", op.id));
+
+        let has_fields =
+            op.input_schema().get("properties").and_then(Value::as_object).is_some_and(|all| !all.is_empty());
+        for (name, needed) in [("works", true), ("refused", op.who != Who::Anyone), ("bad_input", has_fields)] {
+            assert!(!needed || module.contains(&format!("fn {name}(")), "{file}: `mod {verb}` needs a test `{name}`");
+        }
+    }
+}
+
+/// Until M6 the document may list more than the code.
+#[test]
+fn every_operation_is_in_the_spine() {
+    let rows = spine("Operations (v1)");
+    for op in OPS {
+        let row = rows.iter().find(|row| code(&row[0]).next() == Some(op.id));
+        let row = row.unwrap_or_else(|| panic!("docs/architecture.md does not list {}", op.id));
+        let ours = (format!("{:?}", op.kind).to_lowercase(), if op.mcp { "yes" } else { "no" });
+        assert_eq!(
+            (row[1].clone(), row[4].as_str()),
+            ours,
+            "{}: its kind and MCP, in the document and in the code",
+            op.id
+        );
+    }
+}
+
+#[tokio::test]
+async fn mcp_tools_are_the_flagged_operations() {
+    let s = TestServer::start().await;
+    let mcp = mcp::connect(&s.bot("bot").await).await;
+    let tool = |op: &Op| {
+        let hints = json!({
+            "readOnlyHint": op.kind == Kind::Query,
+            "destructiveHint": op.kind == Kind::Destructive,
+            "openWorldHint": true,
+        });
+        json!({"name": op.tool, "description": op.summary(), "inputSchema": op.input_schema(), "annotations": hints})
+    };
+    let ours: Vec<_> = OPS.iter().filter(|op| op.mcp).map(tool).collect();
+    assert_eq!(json!(mcp.list_all_tools().await.unwrap()), json!(ours));
+}
+
+#[test]
+fn openapi_is_current() {
+    let file = crates().parent().unwrap().join("docs/openapi.json");
+    if std::env::var_os("UPDATE_OPENAPI").is_some() {
+        fs::write(&file, moot_api::openapi()).unwrap();
+    }
+    let old = fs::read_to_string(&file).unwrap_or_default();
+    assert!(old == moot_api::openapi(), "docs/openapi.json is not that of the operation table: run just gen");
 }

@@ -38,7 +38,7 @@ async fn send(s: &TestServer, events: Vec<Sent>) {
 }
 
 /// An event for everyone.
-async fn tell(s: &TestServer, name: &str) {
+pub async fn tell(s: &TestServer, name: &str) {
     send(s, vec![event(None, None, name)]).await;
 }
 

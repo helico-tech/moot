@@ -12,3 +12,7 @@ rust:
     cargo fmt --all --check
     cargo clippy --workspace --all-targets --locked -- -D warnings
     cargo test --workspace --locked
+
+# Rewrite docs/openapi.json
+gen:
+    UPDATE_OPENAPI=1 cargo test --quiet -p moot-server --test it openapi_is_current

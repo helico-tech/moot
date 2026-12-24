@@ -2,7 +2,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // clippy.toml covers `#[test]` functions, not their helpers
 
 use std::fs;
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, ExitStatus, Output, Stdio};
@@ -13,7 +14,7 @@ use futures_util::StreamExt;
 use moot_api::{Role, UserKind};
 use moot_server::store::{self, NewUser, Store};
 use moot_server::{Clock, auth};
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
 
@@ -207,4 +208,94 @@ fn a_wrong_setting_is_a_usage_error() {
         assert!(text(out.stderr).contains("write it like https://chat.example.com"), "{url}");
     }
     assert_eq!(fs::read_dir(home.path()).unwrap().count(), 0, "it made something");
+}
+
+/// Runs a command to its end: the exit code, stdout and stderr.
+fn run(home: &Path, args: &[&str]) -> (Option<i32>, String, String) {
+    let out = moot(home).args(args).output().unwrap();
+    (out.status.code(), text(out.stdout), text(out.stderr))
+}
+
+#[tokio::test]
+async fn the_demo_is_in_memory() {
+    let home = tempfile::tempdir().unwrap();
+    let data = home.path().join("data");
+    let server = Server::start(home.path(), &["--demo"], &[("MOOT_DATA", data.to_str().unwrap())]);
+    let url = format!("http://{}", server.addr);
+
+    let version = env!("CARGO_PKG_VERSION");
+    let line =
+        format!("{{\"name\":\"Harbour Bikes\",\"version\":\"{version}\",\"needs_setup\":false,\"min_password\":10}}\n");
+    let compact = run(home.path(), &["server", "info", "--json", "--server", &url]);
+    assert_eq!(compact, (Some(0), line.clone(), String::new()));
+    // Without --json the same, laid out for people. The flag may also come first.
+    let (code, stdout, stderr) = run(home.path(), &["--server", &url, "server", "info"]);
+    assert_eq!((code, stderr.as_str()), (Some(0), ""));
+    assert!(stdout.starts_with("{\n") && stdout.ends_with("}\n"), "{stdout}");
+    let same = |text: &str| serde_json::from_str::<Value>(text).unwrap();
+    assert_eq!(same(&stdout), same(&line));
+
+    let (status, _, log) = server.end("-TERM").await;
+    assert_eq!(status.code(), Some(0), "{log}");
+    let made: Vec<_> = fs::read_dir(home.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert_eq!(made, ["log"], "it wrote something");
+}
+
+/// Usage 2 and a server that is away 6. The other codes come with operations that can fail so.
+#[tokio::test]
+async fn exit_codes() {
+    let home = tempfile::tempdir().unwrap();
+    // Each once for people, and once with --json: then the error is one line of JSON.
+    let fails = |args: &[&str], exit: i32, code: &str, status: Option<u16>, part: &str| {
+        let (got, stdout, stderr) = run(home.path(), args);
+        assert_eq!((got, stdout.as_str()), (Some(exit), ""), "{args:?}: {stderr}");
+        assert!(stderr.contains(part), "{args:?}: {stderr}");
+
+        let (got, stdout, stderr) = run(home.path(), &[args, &["--json"]].concat());
+        assert_eq!((got, stdout.as_str()), (Some(exit), ""), "{args:?}: {stderr}");
+        assert_eq!(stderr.lines().count(), 1, "{stderr}");
+        let mut error: Value = serde_json::from_str(&stderr).unwrap();
+        let message = error["error"]["message"].take();
+        assert!(message.as_str().unwrap().contains(part), "{message}");
+        let rest = json!({"code": code, "message": null, "field": null, "status": status, "retryable": exit == 6});
+        assert_eq!(error, json!({ "error": rest }));
+    };
+
+    fails(&["server", "info", "--nmae"], 2, "invalid", None, "unexpected argument '--nmae' found");
+    fails(&["server", "nothing"], 2, "invalid", None, "unrecognized subcommand 'nothing'");
+    let no_url = ["server", "info", "--server", "chat.example.com"];
+    fails(&no_url, 2, "invalid", None, "write it like https://chat.example.com");
+
+    let (code, _, stderr) = run(home.path(), &["server", "--server", "http://127.0.0.1:1"]);
+    assert!(code == Some(2) && stderr.contains("requires a subcommand"), "{code:?} {stderr}");
+
+    // Nobody listens on port 1.
+    let away = "Can’t reach moot at http://127.0.0.1:1: ";
+    fails(&["server", "info", "--server", "http://127.0.0.1:1"], 6, "unavailable", None, away);
+
+    // A proxy whose moot is down.
+    let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", proxy.local_addr().unwrap());
+    thread::spawn(move || {
+        for client in proxy.incoming() {
+            let mut client = client.unwrap();
+            // To the end of the request, whose body is `{}`: closing before that would break the connection.
+            let (mut asked, mut part) = (Vec::new(), [0; 1024]);
+            while !asked.ends_with(b"{}") {
+                let size = client.read(&mut part).unwrap();
+                assert!(size > 0, "it broke off after {asked:?}");
+                asked.extend_from_slice(&part[..size]);
+            }
+            let _ = client.write_all(b"HTTP/1.1 502 Bad Gateway\r\ncontent-length: 7\r\n\r\n<html/>");
+        }
+    });
+    fails(&["server", "info", "--server", &url], 6, "unavailable", None, "is not moot (status 502 Bad Gateway)");
+
+    // What the server says went wrong is passed on.
+    let data = home.path().join("data");
+    let server = Server::start(home.path(), &["--data", data.to_str().unwrap()], &[]);
+    let store = Store::open(&data.join("moot.db"), Clock::default()).unwrap();
+    store.write(|tx, _| Ok(tx.execute_batch("DROP TABLE workspace")?)).await.unwrap();
+    let url = format!("http://{}", server.addr);
+    fails(&["server", "info", "--server", &url], 1, "internal", Some(500), "That didn’t work. Try again.");
 }

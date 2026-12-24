@@ -394,7 +394,10 @@ the cookie is `__Host-moot_session` with `Secure`, and the same secret under the
 - `auth::identify(&app, &headers) -> Result<Option<User>, ApiError>`: the bearer token if there is one, else the
   cookie, which counts only when `same_origin`. `GET /files/…` must not ask for `same_origin`: a browser on plain HTTP
   sends neither header for an image. Give that route its own way in (the program had no files).
-- Take the body as `Result<Bytes, BytesRejection>`, else axum answers 413 with plain text.
+- Take the body as `Result<Bytes, BytesRejection>`, else axum answers 413 with plain text. That is not enough for a body far
+  over the limit: with 2 MB the client was still sending when the connection closed, and saw a broken pipe instead of the
+  413. moot reads such a body on, up to 10 MB, and throws it away (`read` in `http.rs`).
+- serde fills a struct from a JSON list too, so `[]` passes as an input without fields. Ask for an object first.
 - Test it without a socket: `router(app).oneshot(request).await`, with `tower::ServiceExt`.
 - axum has no list of its routes. For the test that compares them, read the quoted paths out of
   `format!("{router:?}")`, up to `fallback_router`. The router must have no web app fallback then.

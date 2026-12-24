@@ -1,0 +1,68 @@
+//! `/mcp`, as rmcp's own client sees it.
+
+use axum::http::Method;
+use moot_api::ErrorBody;
+use rmcp::model::{CallToolRequestParams, ProtocolVersion};
+use rmcp::service::{ClientLifecycleMode, RunningService, serve_client_with_lifecycle};
+use rmcp::transport::StreamableHttpClientTransport;
+use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
+use rmcp::{RoleClient, ServiceError};
+use serde_json::json;
+
+use crate::server::{Client, TestServer, nothing};
+
+/// Connects with the token of this client.
+pub async fn connect(client: &Client) -> RunningService<RoleClient, ()> {
+    connect_as(client, ClientLifecycleMode::Initialize).await
+}
+
+async fn connect_as(client: &Client, start: ClientLifecycleMode) -> RunningService<RoleClient, ()> {
+    let token = client.header("authorization").strip_prefix("Bearer ").unwrap();
+    let config =
+        StreamableHttpClientTransportConfig::with_uri(format!("http://{}/mcp", client.addr)).auth_header(token);
+    serve_client_with_lifecycle((), StreamableHttpClientTransport::from_config(config), start).await.unwrap()
+}
+
+#[tokio::test]
+async fn no_token_or_a_wrong_one_is_a_401() {
+    let s = TestServer::start().await;
+    let ada = s.member("ada").await;
+    let cookie = ada.header("cookie").split_once('=').unwrap().1;
+    let nobody = s.nobody();
+    let wrong = [
+        nobody.clone(),
+        nobody.clone().with("authorization", "Bearer moot_nothing"),
+        nobody.with("authorization", &format!("Bearer {cookie}")),
+        // A page can make a browser send this, so it counts for nothing here.
+        ada.clone(),
+    ];
+    for client in wrong {
+        for method in [Method::POST, Method::GET] {
+            let res = client.raw(client.request(method, "/mcp").json(&nothing())).await;
+            assert_eq!((res.status().as_u16(), &res.headers()["www-authenticate"]), (401, &"Bearer".parse().unwrap()));
+            assert_eq!(res.json::<ErrorBody>().await.unwrap().error.code.status(), 401);
+        }
+    }
+}
+
+#[tokio::test]
+async fn server_info_answers() {
+    let s = TestServer::start().await;
+    let bot = s.bot("bot").await;
+    let over_http = bot.call("server.info", nothing()).await;
+    let discover = ClientLifecycleMode::Discover { preferred_versions: vec![ProtocolVersion::LATEST] };
+    for start in [ClientLifecycleMode::Initialize, discover] {
+        let mcp = connect_as(&bot, start).await;
+        let answer = mcp.call_tool(CallToolRequestParams::new("server_info")).await.unwrap();
+        assert_eq!((answer.is_error, answer.structured_content.as_ref()), (Some(false), Some(&over_http)));
+
+        // What is wrong with a call is for the agent to read, with the code that HTTP gives.
+        let input = json!({"nmae": "x"}).as_object().cloned().unwrap();
+        let answer = mcp.call_tool(CallToolRequestParams::new("server_info").with_arguments(input)).await.unwrap();
+        assert_eq!(answer.is_error, Some(true));
+        assert_eq!(answer.structured_content.unwrap()["error"]["code"], "invalid");
+
+        let unknown = mcp.call_tool(CallToolRequestParams::new("server.info")).await;
+        assert!(matches!(unknown, Err(ServiceError::McpError(_))), "{unknown:?}");
+    }
+}

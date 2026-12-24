@@ -1,0 +1,127 @@
+//! The operation table. HTTP, OpenAPI, MCP, the CLI and the web app's types all come from its rows.
+
+use schemars::generate::SchemaSettings;
+use schemars::{Schema, SchemaGenerator};
+use serde_json::{Map, Value};
+
+use crate::{Nothing, ServerInfo};
+
+/// The table. Give it the name of a macro; that macro gets every row.
+///
+/// A row: what it does, an example, `noun.verb(what the CLI takes without a flag, in order)`,
+/// the kind, who may call it, whether it is an MCP tool, the input and the output.
+#[macro_export]
+macro_rules! operations {
+    ($with:ident) => {
+        $with! {
+            /// Name, version and whether setup is needed.
+            /// moot server info
+            server.info(): Query, Anyone, mcp: true, Nothing => ServerInfo;
+        }
+    };
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Query,
+    Edit,
+    Destructive,
+}
+
+/// Who may call it. The handler adds the checks on the thing itself: the channel, the author.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Who {
+    /// Also without signing in.
+    Anyone,
+    /// Everyone who is signed in, bots too.
+    Member,
+    /// An owner or an admin.
+    Admin,
+}
+
+pub struct Op {
+    /// `message.send`
+    pub id: &'static str,
+    /// `message_send`
+    pub tool: &'static str,
+    summary: &'static str,
+    example: &'static str,
+    /// Input fields that the CLI takes without a flag, in order.
+    pub positional: &'static [&'static str],
+    pub kind: Kind,
+    pub who: Who,
+    pub mcp: bool,
+    pub(crate) input: fn(&mut SchemaGenerator) -> Schema,
+    pub(crate) output: fn(&mut SchemaGenerator) -> Schema,
+}
+
+impl Op {
+    // A doc comment reaches the macro with the space after `///`.
+    pub fn summary(&self) -> &'static str {
+        self.summary.trim()
+    }
+
+    /// How to run it on a command line.
+    pub fn example(&self) -> &'static str {
+        self.example.trim()
+    }
+
+    /// The input as one JSON Schema object without references: what MCP and the CLI read.
+    pub fn input_schema(&self) -> Map<String, Value> {
+        let settings = SchemaSettings::draft2020_12().with(|s| {
+            s.inline_subschemas = true;
+            s.meta_schema = None;
+        });
+        let mut schema = (self.input)(&mut settings.into_generator());
+        std::mem::take(schema.ensure_object())
+    }
+}
+
+macro_rules! table {
+    ($(
+        #[doc = $summary:literal]
+        #[doc = $example:literal]
+        $noun:ident . $verb:ident ($($positional:ident),*): $kind:ident, $who:ident, mcp: $mcp:literal, $in:ty => $out:ty;
+    )*) => {
+        /// Every operation, in the order of the table.
+        pub static OPS: &[Op] = &[$(Op {
+            id: concat!(stringify!($noun), ".", stringify!($verb)),
+            tool: concat!(stringify!($noun), "_", stringify!($verb)),
+            summary: $summary,
+            example: $example,
+            positional: &[$(stringify!($positional)),*],
+            kind: Kind::$kind,
+            who: Who::$who,
+            mcp: $mcp,
+            input: |g| g.subschema_for::<$in>(),
+            output: |g| g.subschema_for::<$out>(),
+        }),*];
+    };
+}
+operations!(table);
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::*;
+
+    #[test]
+    fn rows_are_sound() {
+        let mut ids = HashSet::new();
+        for op in OPS {
+            let id = op.id;
+            assert!(ids.insert(id), "{id} is in the table twice");
+            assert!(op.summary().ends_with('.'), "{id}: the first line says what it does, in a sentence");
+            let command = format!("moot {}", id.replace('.', " ").replace('_', "-"));
+            assert!(op.example().starts_with(&command), "{id}: the example starts with `{command}`");
+
+            let input = op.input_schema();
+            assert_eq!(input["type"], "object", "{id}: the input is an object");
+            assert_eq!(input["additionalProperties"], false, "{id}: the input needs #[serde(deny_unknown_fields)]");
+            for name in op.positional {
+                assert!(input["properties"].get(name).is_some(), "{id}: the input has no field {name}");
+            }
+        }
+    }
+}

@@ -17,9 +17,12 @@ use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use tokio::sync::broadcast;
 
 use crate::{Clock, log};
-pub use channels::{add_channel, add_member, name_workspace};
+pub use channels::{add_channel, add_member, name_workspace, workspace_name};
 pub use events::{Frame, Live, Out, Page, Sent, events_after, newest_seq};
-pub use people::{NewUser, add_session, add_token, add_user, is_deactivated, session_user, token_user};
+pub use people::{
+    NewUser, add_session, add_token, add_user, deactivate, has_users, is_deactivated, session_caller, set_status,
+    token_caller,
+};
 
 /// File number N brings `PRAGMA user_version` to N.
 const MIGRATIONS: &[&str] = &[include_str!("../../migrations/0001_start.sql")];
@@ -99,10 +102,23 @@ impl Store {
     /// Opens the database, or makes it, and brings it to this version. A file from a newer moot is left as it is.
     pub fn open(path: &Path, clock: Clock) -> Result<Arc<Self>> {
         refuse_newer(path)?;
-        let mut writer = connect(path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE)?;
+        Self::connect(path, OpenFlags::empty(), clock)
+    }
+
+    /// A database of its own that is gone with the store.
+    pub fn in_memory(clock: Clock) -> Result<Arc<Self>> {
+        static MADE: AtomicUsize = AtomicUsize::new(0);
+        // SQLite's `memdb` shares one database between the connections that name it. The name starts with a slash,
+        // else each connection gets its own.
+        let name = format!("file:/moot-{}?vfs=memdb", MADE.fetch_add(1, Ordering::Relaxed));
+        Self::connect(Path::new(&name), OpenFlags::SQLITE_OPEN_URI, clock)
+    }
+
+    fn connect(path: &Path, uri: OpenFlags, clock: Clock) -> Result<Arc<Self>> {
+        let mut writer = connect(path, uri | OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE)?;
         migrate(&mut writer, MIGRATIONS)?;
         let readers = (0..READERS)
-            .map(|_| connect(path, OpenFlags::SQLITE_OPEN_READ_ONLY).map(Mutex::new))
+            .map(|_| connect(path, uri | OpenFlags::SQLITE_OPEN_READ_ONLY).map(Mutex::new))
             .collect::<Result<_>>()?;
         let live = broadcast::Sender::new(BEHIND);
         Ok(Arc::new(Self { readers, writer: Mutex::new(writer), next: AtomicUsize::new(0), live, clock }))
@@ -167,7 +183,8 @@ fn connect(path: &Path, mode: OpenFlags) -> Result<Connection> {
     conn.busy_timeout(Duration::from_secs(5))?;
     // Answers with the mode it got, which is another one on some network shares.
     let journal: String = conn.query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0))?;
-    if journal != "wal" {
+    // In memory it is `memory`.
+    if journal != "wal" && !mode.contains(OpenFlags::SQLITE_OPEN_URI) {
         return Err(Error::Other(format!("SQLite cannot use WAL here (it chose {journal}). Use a local disk.")));
     }
     conn.pragma_update(None, "synchronous", "FULL")?;

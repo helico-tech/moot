@@ -32,6 +32,8 @@ pub struct Options {
     pub times: Times,
     /// `MOOT_URL`
     pub url: Option<String>,
+    /// Nobody has set it up: no owner, no `general`.
+    pub empty: bool,
 }
 
 pub struct TestServer {
@@ -57,16 +59,24 @@ impl TestServer {
         let addr = listener.local_addr().unwrap();
         let (app, stop, task) = run(listener, dir.path().join("moot.db"), clock, &options);
 
-        let olga = person(&app, addr, "olga", UserKind::Human, Role::Owner, None).await;
-        let (id, now) = (olga.id, app.clock.now());
-        let general = app.store.write(move |tx, _| {
+        let nobody = Client::new(&app, addr, 0);
+        let mut s = Self { app, addr, general: 0, options, owner: nobody, dir, stop, task };
+        if !s.options.empty {
+            s.set_up().await;
+        }
+        s
+    }
+
+    async fn set_up(&mut self) {
+        self.owner = person(&self.app, self.addr, "olga", UserKind::Human, Role::Owner, None).await;
+        let (id, now) = (self.owner.id, self.clock().now());
+        let general = self.app.store.write(move |tx, _| {
             let general = store::add_channel(tx, ChannelKind::Public, "general", id, now)?;
             store::add_member(tx, general, id, now)?;
-            store::name_workspace(tx, "Test", general)?;
+            store::name_workspace(tx, "Test", Some(general))?;
             Ok(general)
         });
-        let general = general.await.unwrap();
-        Self { app, addr, general, options, owner: olga, dir, stop, task }
+        self.general = general.await.unwrap();
     }
 
     /// A person in `general`, with a session.
@@ -74,7 +84,6 @@ impl TestServer {
         person(&self.app, self.addr, handle, UserKind::Human, Role::Member, Some(self.general)).await
     }
 
-    #[expect(dead_code, reason = "the first test that needs one is access.rs, with M0-03")]
     pub async fn admin(&self, handle: &str) -> Client {
         person(&self.app, self.addr, handle, UserKind::Human, Role::Admin, Some(self.general)).await
     }
@@ -90,7 +99,7 @@ impl TestServer {
 
     /// No session, no token.
     pub fn nobody(&self) -> Client {
-        Client { headers: HeaderMap::new(), ..self.owner() }
+        Client::new(&self.app, self.addr, 0)
     }
 
     pub fn clock(&self) -> &Clock {
@@ -145,13 +154,7 @@ async fn person(app: &App, addr: SocketAddr, handle: &str, kind: UserKind, role:
         }
         Ok(id)
     });
-    let client = Client {
-        id: id.await.unwrap(),
-        addr,
-        store: app.store.clone(),
-        clock: app.clock.clone(),
-        headers: HeaderMap::new(),
-    };
+    let client = Client::new(app, addr, id.await.unwrap());
     client.with("cookie", &format!("moot_session={cookie}")).with("sec-fetch-site", "same-origin")
 }
 
@@ -159,7 +162,7 @@ async fn person(app: &App, addr: SocketAddr, handle: &str, kind: UserKind, role:
 #[derive(Clone)]
 pub struct Client {
     pub id: i64,
-    addr: SocketAddr,
+    pub addr: SocketAddr,
     store: Arc<Store>,
     clock: Clock,
     headers: HeaderMap,
@@ -173,6 +176,11 @@ pub struct ApiError {
 }
 
 impl Client {
+    /// Without any header, so not signed in.
+    fn new(app: &App, addr: SocketAddr, id: i64) -> Self {
+        Self { id, addr, store: app.store.clone(), clock: app.clock.clone(), headers: HeaderMap::new() }
+    }
+
     /// The same person with a token instead of a cookie.
     pub async fn with_token(&self) -> Self {
         let token = format!("moot_{}", auth::secret().unwrap());
@@ -197,7 +205,6 @@ impl Client {
     }
 
     /// Calls an operation that must work.
-    #[expect(dead_code, reason = "the first operation comes with M0-03")]
     pub async fn call(&self, id: &str, input: Value) -> Value {
         let res = self.raw(self.request(Method::POST, &format!("/api/v1/{id}")).json(&input)).await;
         let status = res.status();

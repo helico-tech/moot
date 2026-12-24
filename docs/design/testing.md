@@ -59,7 +59,7 @@ the end. It makes the workspace "Test" with an owner `olga` and the channel `gen
 people straight into the store with a session, and with a fixed hash that no password fits, so a test does not pay
 for argon2id. A person's client sends the session's cookie and `Sec-Fetch-Site: same-origin`, as a browser does;
 `ada.with_token()` gives a client with a token, which the test writes into the store, and a bot always has one. Tests of sign-in use the
-operations.
+operations. `Options { empty: true }` leaves all that out: a server that nobody has set up.
 
 ```rust
 let s = TestServer::start().await;

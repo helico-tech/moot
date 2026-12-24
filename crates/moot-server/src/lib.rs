@@ -2,8 +2,11 @@
 
 pub mod auth;
 mod clock;
+pub mod demo;
 pub mod events;
 pub mod http;
+mod mcp;
+mod ops;
 pub mod store;
 
 use std::fmt::Display;
@@ -13,6 +16,9 @@ use std::sync::Arc;
 use tokio::sync::watch;
 
 pub use clock::Clock;
+
+/// Of the server, and so of every surface.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// What every request needs.
 #[derive(Clone)]
