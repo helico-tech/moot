@@ -35,7 +35,7 @@ function enter({ target, currentTarget: area, relatedTarget }: FocusEvent<HTMLEl
 export function Toasts({ className }: { className?: string }) {
   const { toasts, close } = Base.useToastManager<Data>();
   return (
-    <Base.Viewport onFocus={enter} className={cn("pointer-events-none z-80 flex flex-col items-center gap-2 px-(--gutter) outline-none", className)}>
+    <Base.Viewport onFocus={enter} className={cn("pointer-events-none z-70 flex flex-col items-center gap-2 px-(--gutter) outline-none", className)}>
       {toasts.map((toast) => {
         const error = toast.type === "error", action = toast.data?.action;
         return (

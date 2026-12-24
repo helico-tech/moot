@@ -24,7 +24,7 @@ export function Tooltip({ text, keys, open, side, whenCut = false, children }: P
     <Base.Root open={open} onOpenChange={(opens, event) => { if (opens && whenCut && !isCut(event.trigger)) event.cancel(); }}>
       <Base.Trigger render={children} />
       <Base.Portal>
-        <Base.Positioner side={side} sideOffset={8} className="z-70">
+        <Base.Positioner side={side} sideOffset={8} className="z-80">
           <Base.Popup
             data-slot="tooltip"
             className="flex max-w-xs items-center gap-2 rounded-md bg-foreground px-2 py-1 text-xs text-background transition-opacity forced-colors:border data-ending-style:opacity-0 data-instant:transition-none data-starting-style:opacity-0"

@@ -155,7 +155,7 @@ No other size exists. Unread is weight 600, never a colour.
 | Motion | `--fast` 100 ms (colour, opacity), `--base` 160 ms (menus, dialogs, toasts: fade and 4 px move), `--slow` 220 ms (phone pages and sheets slide). Easing `cubic-bezier(.2,0,0,1)`; leaving takes `--fast` |
 | Reduced motion | `prefers-reduced-motion`: no movement, fades of 100 ms only; the message flash becomes a still tint for 1.6 s; spinners and skeletons stand still |
 | Never animated | new messages arriving, switching conversation, list order |
-| Order (z-index) | message toolbar 5, pane over the conversation 20, sheet scrim and sheet 40, dialog scrim and dialog 50, menu, popover, completions 60, tooltip 70, toast 80 |
+| Order (z-index) | message toolbar 5, pane over the conversation 20, sheet scrim and sheet 40, dialog scrim and dialog 50, menu, popover, completions 60, toast 70, tooltip 80 |
 
 ### Icons
 
