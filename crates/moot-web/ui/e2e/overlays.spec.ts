@@ -440,6 +440,7 @@ test("Esc on a toast closes that toast and nothing else @webkit", async ({ page 
   for (const [says, first] of [["Say something", toasts], ["Leave #random", button(toasts, "Undo")], ["Say an error", button(toasts, "Close")]] as const) {
     await button(page, says).click();
     await button(page, "New channel").click();
+    await expect(name).toBeFocused(); // by itself, before a key is for the toast
     await name.fill("bikes-of-the-shop");
     await keys.press("F6");
     await expect(first).toBeFocused();
@@ -538,6 +539,20 @@ test.describe("on a phone", () => {
     await page.goto("/kit/controls");
     await page.getByRole("combobox", { name: "Role" }).first().tap();
     await isSheet(page.getByRole("listbox").locator(".."));
+  });
+
+  test("a list opens below its field, also for one who types before the sheet has come in @webkit", async ({ page }) => {
+    const to = page.getByRole("combobox", { name: "To" }), tom = page.getByRole("option", { name: "Tom Becker" });
+    for (const reducedMotion of ["no-preference", "reduce"] as const) {
+      await page.emulateMedia({ reducedMotion });
+      await page.goto("/kit/dialogs");
+      await button(page, "New message").tap();
+      await to.fill("tom");
+      await expect(tom).toHaveAttribute("data-highlighted");
+      await expect(page.locator("[data-side]", { has: tom }).last(), reducedMotion).toHaveAttribute("data-side", "bottom");
+      await to.press("Enter");
+      await expect(button(page, "Remove Tom Becker")).toBeVisible();
+    }
   });
 
   test("a sheet makes room for a list: it covers neither the title nor the field, and nothing moves away from a finger @webkit", async ({ page }) => {

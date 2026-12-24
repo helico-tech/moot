@@ -1,6 +1,6 @@
 import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { Dialog as Base } from "@base-ui/react/dialog";
-import { type ReactElement, type ReactNode, use, useRef } from "react";
+import { type ReactElement, type ReactNode, use, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "./button";
 import { firstControl, Form } from "./field";
@@ -28,6 +28,7 @@ type Props = {
 export function Dialog({ title, kind = "form", text, trigger, open, onOpenChange, onSubmit, buttons, children }: Props) {
   const body = useRef<HTMLDivElement>(null);
   const Root = kind === "confirm" ? AlertDialog.Root : Base.Root;
+  const [here, setHere] = useState(false);
   // A press beside it is easily made on a phone, and must not cost what somebody typed.
   const change = (opens: boolean, details: Base.Root.ChangeEventDetails | AlertDialog.Root.ChangeEventDetails) => {
     if (details.reason === "outside-press" && body.current?.dataset.typed) details.cancel();
@@ -50,7 +51,7 @@ export function Dialog({ title, kind = "form", text, trigger, open, onOpenChange
     </>
   );
   return (
-    <Root open={open} onOpenChange={change}>
+    <Root open={open} onOpenChange={change} onOpenChangeComplete={setHere}>
       {trigger && <Base.Trigger render={trigger} />}
       <Base.Portal container={use(Layer)}>
         {/* Where a press does not close it, it does not take the focus either. */}
@@ -65,7 +66,7 @@ export function Dialog({ title, kind = "form", text, trigger, open, onOpenChange
             kind === "confirm" ? "w-100" : "w-120",
           )}
         >
-          <InDialog value>{onSubmit ? <Form className="contents" onSubmit={onSubmit}>{content}</Form> : content}</InDialog>
+          <InDialog value={here ? "here" : "coming"}>{onSubmit ? <Form className="contents" onSubmit={onSubmit}>{content}</Form> : content}</InDialog>
         </Base.Popup>
       </Base.Portal>
     </Root>

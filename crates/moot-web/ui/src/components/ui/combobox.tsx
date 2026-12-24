@@ -125,7 +125,8 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
       value={chosen}
       onValueChange={pick}
       onInputValueChange={write}
-      open={open}
+      // Its side is chosen once, so it waits for a sheet that is still on its way up: down there is no room below the field.
+      open={open && inDialog !== "coming"}
       onOpenChange={setOpen}
       // "always" as in its Autocomplete, which is the same code: a list that opens again with the text still there has one ready too.
       autoHighlight={(wanted ? "always" : true) as boolean}
