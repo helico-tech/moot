@@ -164,6 +164,7 @@ test("a menu picks with the keyboard, and a popover opens and closes", async ({ 
   await keys.press("Enter");
   const menu = page.getByRole("menu");
   await expect(menu.getByRole("menuitemradio", { name: "Mentions" })).toBeChecked();
+  await expect(menu.getByRole("menuitemradio").first()).toBeFocused(); // before that no key is for the menu
   await keys.press("End");
   await expect(menu.getByRole("menuitemradio", { name: "Nothing" })).toBeFocused();
   await keys.press("Enter");
