@@ -97,7 +97,7 @@ export default function Overlays() {
       <Section title="Combobox">
         <ul className="grid gap-x-8 gap-y-6 sm:grid-cols-3">
           {/* The picture has its list open. */}
-          <li className="min-h-44 max-sm:min-h-52"><Field label="People to add"><People /></Field></li>
+          <li className="min-h-44 max-sm:min-h-54"><Field label="People to add"><People /></Field></li>
           <Shown state="Many, chosen"><Field label="People"><People start={[2, 10, 12]} /></Field></Shown>
           <Shown state="Many, disabled"><Field label="People" disabled><People start={[2]} /></Field></Shown>
           <Shown state="One"><Field label="Channel"><OneChannel /></Field></Shown>
