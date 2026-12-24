@@ -21,7 +21,7 @@ const FOUND: Command[] = [
   { id: "u10", label: maximiliane.name, user: maximiliane, note: "@maximiliane-hohenberg" },
   { id: "c8", label: "money", icon: "lock" },
 ];
-const ACTIONS: Command[] = [{ id: "message", label: "New message", icon: "edit", keys: "Mod+Shift+K" }, { id: "system", label: "Use the system theme", icon: "screen" }];
+const ACTIONS: Command[] = [{ id: "message", label: "New message", icon: "comment", keys: "Mod+Shift+K" }, { id: "system", label: "Use the system theme", icon: "screen" }];
 
 function Palette() {
   const [text, setText] = useState("m");
