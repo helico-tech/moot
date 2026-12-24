@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-24T19:33:26.745Z",
+  "updated": "2026-12-24T19:40:04.755Z",
   "phase": "build",
   "now": "M0-09: waiting for review",
   "milestones": [
@@ -76,7 +76,7 @@
         {
           "id": "M0-09",
           "title": "Docker, the release script and the speed check",
-          "status": "review",
+          "status": "done",
           "note": "",
           "ui": false
         },
@@ -504,6 +504,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-24T19:40:04.754Z",
+      "text": "M0-09 done"
+    },
+    {
       "at": "2026-12-24T19:33:26.714Z",
       "text": "M0-09 review"
     },
@@ -618,10 +622,6 @@
     {
       "at": "2026-12-24T13:34:53.348Z",
       "text": "github.com/helico-tech/moot is public"
-    },
-    {
-      "at": "2026-12-24T13:34:53.285Z",
-      "text": "M0-01 doing: public repository created"
     }
   ]
 }
