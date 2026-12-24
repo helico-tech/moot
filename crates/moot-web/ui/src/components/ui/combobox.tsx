@@ -134,10 +134,10 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
     >
       <Base.InputGroup
         data-slot="combobox"
+        // A phone's sheet grows to have room for the list. `Field` makes it.
+        data-room={(inDialog && grown) || undefined}
         className={cn(
-          "flex min-h-8 w-full items-center rounded-md border border-input bg-card px-[3px] py-[3px] text-sm transition-colors not-has-[input:disabled]:cursor-text not-has-[input:disabled]:hover:bg-accent has-[input:disabled]:opacity-50 has-[input:focus-visible]:focus-ring has-[input[data-invalid]]:border-destructive max-sm:min-h-11 max-sm:py-[5px]",
-          // A phone's sheet grows to have room for the list. 222 px of it are the title, the label, the field and the button.
-          inDialog && grown && "max-sm:mb-[min(216px,90dvh-222px)]",
+          "peer flex min-h-8 w-full items-center rounded-md border border-input bg-card px-[3px] py-[3px] text-sm transition-colors not-has-[input:disabled]:cursor-text not-has-[input:disabled]:hover:bg-accent has-[input:disabled]:opacity-50 has-[input:focus-visible]:focus-ring has-[input[data-invalid]]:border-destructive max-sm:min-h-11 max-sm:py-[5px]",
           className,
         )}
       >

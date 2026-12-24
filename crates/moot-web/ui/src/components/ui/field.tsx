@@ -1,5 +1,5 @@
 import { Field as Base } from "@base-ui/react/field";
-import { type MouseEvent, type ReactNode, useEffect, useRef } from "react";
+import { createContext, type MouseEvent, type ReactNode, use, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -25,27 +25,42 @@ function focusControl(event: MouseEvent<HTMLElement>) {
   firstControl(event.currentTarget.parentElement)?.focus();
 }
 
-/** A control with its label, and a hint or an error below it. */
-export function Field({ label, hint, error, disabled, className, children }: Props) {
+/** How many times the form around it was sent. */
+const Times = createContext(0);
+
+/** A control with its label, and a hint or an error below it. The first letter that is typed takes the error away. */
+export function Field({ label, hint, error: given, disabled, className, children }: Props) {
+  // The error that a letter took away, until another one is given or the form is sent again.
+  const times = use(Times), [gone, setGone] = useState<{ given?: string; times: number }>();
+  const error = gone?.times === times && gone.given === given ? undefined : given;
   return (
-    <Base.Root data-slot="field" invalid={!!error} disabled={disabled} className={cn("flex min-w-0 flex-col gap-1", className)}>
+    <Base.Root
+      data-slot="field"
+      invalid={!!error}
+      disabled={disabled}
+      onInput={() => { if (error) setGone({ given, times }); }}
+      className={cn("flex min-w-0 flex-col gap-1", className)}
+    >
       {label && <Base.Label onClick={focusControl} className="self-start text-xs font-medium">{label}</Base.Label>}
       {children}
-      {error ? <Base.Error match className="text-xs text-destructive">{error}</Base.Error>
-        : hint && <Base.Description className="text-xs text-faint">{hint}</Base.Description>}
+      {/* What is said stands in the room that a combobox asks for on a phone, right below the control, and is gone while the list is over it. 222 px of the sheet are the title, the label, the field and the button. */}
+      <div className="-mt-1 not-empty:pt-1 peer-data-popup-open:peer-data-[popup-side=bottom]:opacity-0 max-sm:peer-data-room:min-h-[min(216px,90dvh-222px)]">
+        {error ? <Base.Error match className="text-xs text-destructive">{error}</Base.Error>
+          : hint && <Base.Description className="text-xs text-faint">{hint}</Base.Description>}
+      </div>
     </Base.Root>
   );
 }
 
 /** Around fields: what Enter and the button of `type="submit"` do. After an error the first wrong field has the focus, also when the answer takes a while. */
 export function Form({ onSubmit, className, children }: { onSubmit: () => void; className?: string; children: ReactNode }) {
-  const form = useRef<HTMLFormElement>(null), sent = useRef(false);
-  const focusWrong = () => {
-    const wrong = firstControl(form.current?.querySelector("[data-slot=field][data-invalid]"));
-    wrong?.focus();
-    return !!wrong;
-  };
-  useEffect(() => { if (sent.current && focusWrong()) sent.current = false; });
+  const form = useRef<HTMLFormElement>(null), sent = useRef(false), [times, setTimes] = useState(0);
+  useEffect(() => {
+    const wrong = sent.current && firstControl(form.current?.querySelector("[data-slot=field][data-invalid]"));
+    if (!wrong) return;
+    wrong.focus();
+    sent.current = false;
+  });
   const goesOn = () => { sent.current = false; }; // who types or presses again is not moved any more
   return (
     <form
@@ -57,11 +72,11 @@ export function Form({ onSubmit, className, children }: { onSubmit: () => void; 
       onSubmit={(event) => {
         event.preventDefault();
         sent.current = true;
+        setTimes(times + 1); // so that the same error again is drawn again, and has the focus
         onSubmit();
-        focusWrong(); // the same error again draws nothing new
       }}
     >
-      {children}
+      <Times value={times}>{children}</Times>
     </form>
   );
 }

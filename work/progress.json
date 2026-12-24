@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-24T21:28:48.463Z",
+  "updated": "2026-12-24T21:31:34.009Z",
   "phase": "build",
-  "now": "M0 review: design gate fail, two findings wait for the owner",
+  "now": "M0: fixing R3-31 and R3-32, the combobox in New message",
   "milestones": [
     {
       "id": "M0",

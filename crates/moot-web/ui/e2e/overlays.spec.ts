@@ -576,4 +576,34 @@ test.describe("on a phone", () => {
       await expect(sheet).toHaveCount(0);
     }
   });
+
+  test("an error stays right below its field in a sheet that has grown, and goes at the first letter @webkit", async ({ page }) => {
+    await page.goto("/kit/dialogs");
+    await button(page, "New message").tap();
+    const sheet = page.locator("[data-slot=dialog]"), field = sheet.locator("[data-slot=combobox]"), open = sheet.locator("button[type=submit]");
+    const to = page.getByRole("combobox", { name: "To" }), error = sheet.getByText("Pick at least one person.");
+    const top = async () => (await sheet.boundingBox())!.y;
+    const isBelow = async () => {
+      await expect(error).toBeVisible();
+      await expect(page.getByRole("listbox")).toHaveCount(0);
+      const [box, said] = [(await field.boundingBox())!, (await error.boundingBox())!];
+      expect(said.y - box.y - box.height).toBeCloseTo(4);
+    };
+    await open.tap();
+    await isBelow();
+    const before = await top();
+    await to.pressSequentially("t");
+    await expect(error).toHaveCount(0);
+    await expect(page.getByRole("option", { name: "Tom Becker" })).toBeVisible();
+    const grown = await top();
+    expect(grown, "it has grown").toBeLessThan(before - 100);
+    for (let i = 0; i < 2; i++) { // the same error again, for a form that is sent again
+      await to.fill("");
+      await open.tap();
+      await isBelow();
+      expect(await top(), "it stands in the room of the list").toBe(grown);
+      await to.pressSequentially("t");
+      await expect(error).toHaveCount(0);
+    }
+  });
 });
