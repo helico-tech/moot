@@ -11,9 +11,9 @@ export const InDialog = createContext(false);
 export const card =
   "max-h-(--available-height) overflow-y-auto overscroll-contain rounded-lg border bg-popover text-sm shadow-md outline-none transition-[opacity,translate] duration-(--base) data-ending-style:opacity-0 data-ending-style:duration-(--fast) data-starting-style:-translate-y-1 data-starting-style:opacity-0";
 
-/** A row in one of them. The highlight is the mouse, or the focus of the keyboard, which has the ring as well. */
+/** A row in one of them. The highlight is the mouse, or the focus of the keyboard, which has the ring as well. One that is off fades, its ring does not. */
 export const item =
-  "flex h-8 items-center gap-2 rounded-md px-2 select-none focus-visible:outline-offset-0 data-disabled:opacity-50 data-highlighted:bg-accent max-sm:h-12 max-sm:gap-3 max-sm:px-3";
+  "flex h-8 items-center gap-2 rounded-md px-2 select-none focus-visible:outline-offset-0 data-disabled:*:opacity-50 data-highlighted:bg-accent max-sm:h-12 max-sm:gap-3 max-sm:px-3";
 
 /** Behind a dialog or a sheet. */
 export const scrim = "fixed inset-0 bg-scrim transition-opacity duration-(--base) data-ending-style:opacity-0 data-ending-style:duration-(--fast) data-starting-style:opacity-0";
