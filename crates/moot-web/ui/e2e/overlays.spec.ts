@@ -211,6 +211,65 @@ test("Enter sends nothing while the text matches nobody", async ({ page }) => {
   await expect(page.locator(":focus")).toHaveValue("mny");
 });
 
+test("Tab picks who is ready, and goes on @webkit", async ({ page, browserName }) => {
+  await page.goto("/kit/dialogs");
+  const tab = browserName === "webkit" ? "Alt+Tab" : "Tab"; // Safari's way to the buttons
+  await button(page, "New message").click();
+  const dialog = page.getByRole("dialog"), to = dialog.getByRole("combobox", { name: "To" }), open = button(dialog, "Open");
+  await to.fill("to");
+  await expect(page.getByRole("option", { name: "Tom Becker" })).toHaveAttribute("data-highlighted");
+  await page.keyboard.press(tab);
+  await expect(button(dialog, "Remove Tom Becker")).toBeVisible();
+  await expect(to).toHaveValue("");
+  await expect(open).toBeFocused();
+  await page.keyboard.press(`Shift+${tab}`);
+  await expect(to).toBeFocused();
+  await page.keyboard.press(tab); // nothing typed: nobody picked
+  await expect(open).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Opened with Tom Becker.")).toBeVisible();
+});
+
+test("what was typed stays when the focus leaves, and the form does not go without it @webkit", async ({ page }) => {
+  await page.goto("/kit/dialogs");
+  await button(page, "New message").click();
+  const dialog = page.locator("[data-slot=dialog]"), to = page.getByRole("combobox", { name: "To" }), open = dialog.locator("button[type=submit]");
+  const press = async () => { const { x, y, width, height } = (await open.boundingBox())!; await page.mouse.click(x + width / 2, y + height - 1); }; // its foot shows below the list
+  await to.fill("priya");
+  await page.getByRole("option", { name: "Priya Nair" }).click();
+  await to.pressSequentially("tmo");
+  await expect(page.getByText("Nobody matches “tmo”")).toBeVisible();
+  await dialog.locator("h2").click(); // beside the list
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+  await expect(to).toHaveValue("tmo");
+  for (let i = 0; i < 2; i++) {
+    await press();
+    await expect(page.getByText("Nobody matches “tmo”")).toBeVisible();
+    await expect(to).toBeFocused();
+    await expect(to).toHaveValue("tmo");
+  }
+  await expect(page.locator("[data-slot=toast]")).toHaveCount(0);
+  await to.fill("jo");
+  await expect(page.getByRole("option", { name: "Jonas Weber" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+  await press(); // somebody is found: the list opens with him ready
+  await expect(page.getByRole("option", { name: "Jonas Weber" })).toHaveAttribute("data-highlighted");
+  await to.press("Enter");
+  await expect(to).toHaveValue("");
+  await press();
+  await expect(page.getByText("Opened with Priya Nair, Jonas Weber.")).toBeVisible();
+
+  await page.goto("/kit/overlays");
+  const channel = page.locator("[data-slot=combobox] input").and(page.getByRole("combobox", { name: "Channel" })).nth(1);
+  await channel.fill("mny");
+  await page.keyboard.press("Tab");
+  await expect(channel).toHaveValue("mny");
+  await channel.fill("mon");
+  await page.keyboard.press("Tab");
+  await expect(channel).toHaveValue("money");
+});
+
 test("people are chosen, leave the list, and can be taken out again", async ({ page }) => {
   await page.goto("/kit/dialogs");
   await button(page, "New message").click();

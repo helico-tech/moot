@@ -33,7 +33,7 @@ type Props = {
 
 const Start = ({ user, icon }: Choice) => (user ? <Avatar user={user} size={20} /> : icon ? <Icon name={icon} className="mx-0.5 text-muted-foreground" /> : null);
 
-/** One or more people or channels, found by typing. The first match is ready for Enter. Text that matches nothing is never sent as if it were not there. */
+/** One or more people or channels, found by typing. The first match is ready for Enter. Text that nobody was picked for stays, and is never sent as if it were not there. */
 export function Combobox({ options, placeholder, empty, disabled, className, "aria-label": name, ...props }: Props) {
   const { contains, startsWith } = Base.useFilter({ sensitivity: "base" });
   const byId = (one: number | null) => options.find(({ id }) => id === one);
@@ -44,6 +44,27 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState(shown);
   const wanted = typed === shown ? "" : typed.trim();
+  // What was typed and not picked stays, whatever closes the list. Base UI would put back what stood there before.
+  const field = useRef<HTMLInputElement>(null), before = useRef<string>(null);
+  const write = (text: string, details: Base.Root.ChangeEventDetails) => {
+    if (details.reason === "input-change") before.current = shown;
+    else if (details.reason === "escape-key" || text === before.current) return details.cancel();
+    setTyped(text);
+  };
+  // And the form does not go without it: the list says what is wrong, or has somebody ready.
+  const left = typed.trim() !== shown;
+  useEffect(() => {
+    const form = field.current?.form;
+    if (!left || !form) return;
+    const hold = (event: Event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      field.current?.focus();
+      setOpen(true);
+    };
+    form.addEventListener("submit", hold, true);
+    return () => form.removeEventListener("submit", hold, true);
+  }, [left]);
   const inDialog = use(InDialog);
   // Stays when the list closes: the ✕ and the chips must not move away from the press that closes it.
   const [grown, setGrown] = useState(false);
@@ -67,6 +88,7 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
       details.allowPropagation();
       return;
     }
+    if (details.reason === "item-press") before.current = null;
     setOpen(false); // so that the next Enter is for the form
     if (props.many) props.onValueChange((next as Choice[]).map(({ id }) => id));
     else props.onValueChange((next as Choice | null)?.id ?? null);
@@ -77,12 +99,16 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
   );
   const input = (
     <Base.Input
+      ref={field}
       aria-label={name}
       onKeyDown={(event) => {
-        const field = event.currentTarget;
-        if (event.key !== "Enter" || field.hasAttribute("aria-activedescendant") || field.value.trim() === shown) return;
+        if (event.currentTarget.value.trim() === shown) return;
+        const ready = event.currentTarget.getAttribute("aria-activedescendant");
+        if (event.key === "Tab" && ready) document.getElementById(ready)?.click(); // and Tab goes on to what is next
+        if (event.key !== "Enter" || ready) return;
         event.preventDefault(); // the form would go without what is typed
-        event.preventBaseUIHandler(); // which closes the list, and empties the field
+        event.preventBaseUIHandler(); // which closes the list
+        setOpen(true);
       }}
       placeholder={Array.isArray(chosen) && chosen.length > 0 ? undefined : placeholder}
       // The text stands where that of an input and a select does: the padding at the left, and that below, which lifts it by 1 px.
@@ -98,10 +124,11 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
       filter={(choice, text) => contains(choice.name, text) || contains(choice.note ?? "", text)}
       value={chosen}
       onValueChange={pick}
-      onInputValueChange={(text, details) => { if (details.reason === "escape-key") details.cancel(); else setTyped(text); }}
+      onInputValueChange={write}
       open={open}
       onOpenChange={setOpen}
-      autoHighlight
+      // "always" as in its Autocomplete, which is the same code: a list that opens again with the text still there has one ready too.
+      autoHighlight={(wanted ? "always" : true) as boolean}
       disabled={disabled}
     >
       <Base.InputGroup
