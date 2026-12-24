@@ -9,9 +9,9 @@ type Colour = [red: number, green: number, blue: number, alpha: number];
 type Side = "light" | "dark";
 const SIDES: Side[] = ["light", "dark"];
 
-/** Every colour of the first `:root`: those whose value has two sides. */
+/** Every colour of the first `:root`: all of it but the sizes and the times. */
 const root = css.slice(0, css.indexOf("}"));
-const tokens = new Map([...root.matchAll(/(--[\w-]+): (light-dark\(.*\));/g)].map((m) => [m[1]!, m[2]!]));
+const tokens = new Map([...root.matchAll(/(--[\w-]+): (.+?);/g)].map((m) => [m[1]!, m[2]!] as const).filter(([, value]) => !/^\d+(px|ms)$/.test(value)));
 
 /** The arguments of `name(…)`, or nothing when the value is something else. */
 function args(name: string, value: string): string[] | undefined {
@@ -87,6 +87,13 @@ test("tokens.css has the colours of ui.md in both themes, and only those", () =>
       expect(token(inTicks(name!), side), `${name}, ${side}`).toEqual(wanted);
     }
   }
+});
+
+test("a colour has two sides, and a class takes its colour from a token", () => {
+  for (const [name, value] of tokens) expect(args("light-dark", value), name).toHaveLength(2);
+  const classes = [...css.slice(css.indexOf("@theme")).matchAll(/(--(?:background-)?color-[\w*-]+): (.+?);/g)].filter(([, name]) => name !== "--color-*");
+  expect(classes.length).toBeGreaterThan(30);
+  for (const [, name, value] of classes) expect([...tokens.keys()].map((token) => `var(${token})`), name).toContain(value);
 });
 
 describe("contrast", () => {
