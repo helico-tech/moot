@@ -104,6 +104,38 @@ test("a dialog that asks, opened from a menu: Cancel has the focus, and the butt
   await expect(button(page, "More")).toBeFocused();
 });
 
+test("a confirmation keeps the focus after a press beside it, and the page behind gets none @webkit", async ({ page, browserName }) => {
+  await page.goto("/kit/dialogs");
+  const tab = browserName === "webkit" ? "Alt+Tab" : "Tab"; // Safari's way to the buttons
+  await button(page, "Say an error").click();
+  const opens = button(page, "Delete message");
+  await opens.click();
+  const asks = page.getByRole("alertdialog"), cancel = button(asks, "Cancel");
+  await expect(cancel).toBeFocused();
+  await page.mouse.click(60, 700);
+  await expect(cancel).toBeFocused();
+  for (const keys of [tab, `Shift+${tab}`]) {
+    for (let i = 0; i < 4; i++) {
+      await page.keyboard.press(keys);
+      await expect.poll(() => focusIsIn(asks)).toBe(true);
+    }
+  }
+  const toast = page.locator("[data-slot=toast]"); // what speaks can be closed, also now
+  await button(toast, "Close").click();
+  await expect(toast).toHaveCount(0);
+  await expect(asks).toBeVisible();
+  // Nor when the focus is lost all the same, as after a visit to the address bar.
+  const behind = page.locator("button", { hasText: "Delete message" }); // it has no role while it is inert
+  await behind.evaluate((el: HTMLElement) => { (document.activeElement as HTMLElement).blur(); el.focus(); });
+  await expect(behind).not.toBeFocused();
+  await page.keyboard.press(tab);
+  await expect.poll(() => focusIsIn(asks)).toBe(true);
+  await button(asks, "Cancel").click();
+  await expect(asks).toHaveCount(0);
+  await expect(opens).toBeFocused();
+  await expect(page.locator("[inert]")).toHaveCount(0);
+});
+
 test("a press beside a form closes it", async ({ page }) => {
   await page.goto("/kit/dialogs");
   await button(page, "New channel").click();

@@ -1,4 +1,4 @@
-import { createContext } from "react";
+import { type ComponentProps, createContext, useLayoutEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 
 /** Where everything that opens is put: at the end of the page, as nothing says otherwise. The kit gives it a box, to show open things side by side. */
@@ -14,6 +14,31 @@ export const item =
 
 /** Behind a dialog or a sheet. */
 export const scrim = "fixed inset-0 bg-scrim transition-opacity duration-(--base) data-ending-style:opacity-0 data-ending-style:duration-(--fast) data-starting-style:opacity-0";
+
+function Alone({ open, children, ...props }: ComponentProps<"div"> & { open: boolean }) {
+  const here = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    if (!open) return; // and not only when it is gone: what closes it may give the focus to the page
+    const stay = [here.current!.closest("[data-base-ui-portal]")!, ...document.querySelectorAll("[aria-live]:not([aria-live=off])")];
+    const still: Element[] = [];
+    const walk = (parent: Element) => {
+      for (const el of parent.children) {
+        if (stay.includes(el) || el.hasAttribute("inert")) continue;
+        if (stay.some((one) => el.contains(one))) walk(el);
+        else { el.setAttribute("inert", ""); still.push(el); }
+      }
+    };
+    walk(document.body);
+    return () => { for (const el of still) el.removeAttribute("inert"); };
+  }, [open]);
+  return <div {...props}><span ref={here} hidden />{children}</div>;
+}
+
+/**
+ * The `render` of a dialog that the page waits for. While it is open the page gets neither the focus nor a press, however one
+ * comes to it, also from the address bar. Only what speaks by itself goes on: a toast shows over a dialog, and can be closed.
+ */
+export const alone = (props: ComponentProps<"div">, { open }: { open: boolean }) => <Alone {...props} open={open} />;
 
 /** The bar at the top of a sheet. It shows that this is one; a press beside the sheet closes it. */
 export const Grab = ({ className }: { className?: string }) => <span aria-hidden="true" className={cn("mx-auto my-2 block h-1 w-9 shrink-0 rounded-full bg-input sm:hidden", className)} />;

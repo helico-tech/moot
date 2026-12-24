@@ -4,7 +4,7 @@ import { type ReactElement, type ReactNode, use, useRef } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "./button";
 import { firstControl, Form } from "./field";
-import { Grab, Layer, scrim } from "./layer";
+import { alone, Grab, Layer, scrim } from "./layer";
 import { IconButton } from "./icon-button";
 
 type Props = {
@@ -48,8 +48,10 @@ export function Dialog({ title, kind = "form", text, trigger, onSubmit, buttons,
     <Root {...props}>
       {trigger && <Base.Trigger render={trigger} />}
       <Base.Portal container={use(Layer)}>
-        <Base.Backdrop className={cn(scrim, "z-50")} />
+        {/* Where a press does not close it, it does not take the focus either. */}
+        <Base.Backdrop onMouseDown={(event) => event.preventDefault()} className={cn(scrim, "z-50")} />
         <Base.Popup
+          render={alone}
           data-slot="dialog"
           // The first field and not the ✕, which comes before it.
           initialFocus={() => firstControl(body.current) ?? true}
