@@ -22,7 +22,6 @@ The epics decide what lands when. The design pages say what it is. Some of them 
 
 | When | What |
 |---|---|
-| M0-10 | Make the image on GitHub public, once |
 | M4-06 | Try moot on an iPhone and an Android phone, with a real push, before the release |
 | M6-03 | Lend a public name and a machine for the compose test |
 | M6-06 | Sign in to Cloudflare for the first deploy of the site |

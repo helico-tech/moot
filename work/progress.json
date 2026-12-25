@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-25T07:42:31.229Z",
+  "updated": "2026-12-25T07:43:33.018Z",
   "phase": "build",
   "now": "",
   "milestones": [
@@ -86,7 +86,7 @@
         {
           "id": "M0-10",
           "title": "Release 0.1.0",
-          "status": "doing",
+          "status": "done",
           "note": "",
           "ui": false,
           "release": true
@@ -507,6 +507,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-25T07:43:32.968Z",
+      "text": "M0-10 done"
+    },
+    {
       "at": "2026-12-25T07:42:31.197Z",
       "text": "M0 released as v0.1.0, in Homebrew"
     },
@@ -621,10 +625,6 @@
     {
       "at": "2026-12-24T17:32:10.681Z",
       "text": "M0-06 doing"
-    },
-    {
-      "at": "2026-12-24T17:32:00.546Z",
-      "text": "M0-05 done"
     }
   ]
 }
