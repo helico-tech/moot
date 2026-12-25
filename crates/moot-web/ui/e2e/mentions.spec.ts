@@ -144,3 +144,55 @@ test("on a phone the list is as wide as the screen, and a press picks", async ({
   await expect(box(page)).toHaveValue("@ben ");
   await expect(box(page)).toBeFocused();
 });
+
+test("E2-07 notify levels @webkit", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await mia.api("channel.create", { name: "random" });
+  await ben.api("channel.join", { channel: "random" });
+  const his = await ben.open("/c/1"), second = await ben.open("/c/random");
+  const say = (text: string) => mia.api("message.send", { channel: 1, text });
+  const bell = (page: Page) => page.getByRole("main").getByRole("button", { name: "Notifications" });
+  const level = (page: Page, name: string) => page.getByRole("menuitemradio", { name, exact: true });
+  const choose = async (page: Page, name: string) => { await bell(page).click(); await level(page, name).click(); };
+
+  // His own level is mentions already: he hears of every message first, so that it is a change.
+  await choose(his, "Every message");
+  await choose(his, "Mentions");
+  await row(his, "random").click();
+  await say("Soup is on");
+  for (const page of [his, second]) {
+    await expect(row(page, "general, unread")).toHaveCSS("font-weight", "600");
+    await expect(page).toHaveTitle("#random · Test");
+  }
+  await say("@ben, are you coming?");
+  for (const page of [his, second]) {
+    await expect(row(page, "general, 1 new for you")).toBeVisible();
+    await expect(page).toHaveTitle("(1) #random · Test");
+  }
+
+  // With nothing it says nothing, of what is there already and of what comes: not in the sidebar, the tab or the shortcut. The server counts on.
+  await row(his, "general, 1 new for you").click();
+  await expect(message(his, "@ben, are you coming?")).toBeVisible();
+  await choose(his, "Nothing");
+  await expect(bell(his).locator("path")).toHaveCount(4); // the one with a line through it
+  await row(his, "random").click();
+  await say("@ben, last call");
+  for (const page of [his, second]) {
+    await expect(row(page, "general, quiet")).toHaveCSS("font-weight", "400");
+    await expect(page).toHaveTitle("#random · Test");
+    await expect(icon(page)).toHaveAttribute("href", "/favicon.svg");
+  }
+  expect((await ben.api("channel.show", { channel: 1 })).me).toMatchObject({ notify: "none", unread_count: 1, mention_count: 1 });
+
+  // The other tab has the new level in its menu too, and with the next one what is waiting shows again.
+  await row(second, "general, quiet").click();
+  await bell(second).click();
+  await expect(level(second, "Nothing")).toBeChecked();
+  await expect(level(second, "Nothing")).toBeFocused();
+  await second.keyboard.press("Escape");
+  await expect(row(his, "general")).toHaveCount(0); // quiet still, now that it is read
+  await row(second, "random").click();
+  await say("@ben, the pan is empty");
+  await ben.api("channel.set_notify", { channel: 1, notify: "mentions" });
+  for (const page of [his, second]) await expect(row(page, "general, 1 new for you")).toBeVisible();
+});

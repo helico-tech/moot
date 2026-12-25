@@ -12,6 +12,7 @@ import { Tag } from "@/components/ui/tag";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useChannelForm } from "@/features/channels/ChannelForm";
 import { ChannelMenu } from "@/features/channels/ChannelMenu";
+import { NotifyMenu } from "@/features/channels/NotifyMenu";
 import { useInvite } from "@/features/invites/InvitePeople";
 import { useAddPeople } from "@/features/people/AddPeople";
 import { useNews } from "@/features/thread/news";
@@ -73,7 +74,7 @@ function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
   }, []);
 
   const archived = archived_at !== null && <Tag>Archived</Tag>;
-  const people = peopleOf(channel), menu = <ChannelMenu channel={channel} boot={boot} onEdit={edit} onInvite={invite} onAdd={add} />;
+  const people = peopleOf(channel), bell = <NotifyMenu channel={channel} boot={boot} />, menu = <ChannelMenu channel={channel} boot={boot} onEdit={edit} onInvite={invite} onAdd={add} />;
   const opens = (pane: string): ButtonProps => {
     const here = pathname === `${to}/${pane}`;
     return { ref: button, variant: "ghost", "aria-expanded": here, onClick: () => here ? close() : show(pane) };
@@ -97,7 +98,7 @@ function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
               </h1>
               {archived}
             </div>
-            {menu}
+            <div className="flex shrink-0">{bell}{menu}</div>
           </div>
         ) : (
           <div className="-mr-2 flex min-w-0 flex-1 items-center gap-2">
@@ -108,6 +109,7 @@ function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
             <Tooltip text="People">
               <Button icon="users" aria-label={people} className="ml-auto px-2 text-muted-foreground tabular-nums aria-expanded:bg-accent" {...opens("people")}>{count}</Button>
             </Tooltip>
+            {bell}
             {menu}
           </div>
         )}

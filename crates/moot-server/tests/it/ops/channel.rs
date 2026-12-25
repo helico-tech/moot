@@ -929,3 +929,146 @@ mod mark_read {
         assert_eq!(ben.call("channel.show", json!({"channel": 1})).await["me"]["last_read_id"], 0);
     }
 }
+
+mod set_notify {
+    use moot_api::ChannelKind;
+    use moot_server::store;
+    use serde_json::json;
+
+    use crate::ops::{hidden_from_outsiders, is, no_such_channel, refused_without_a_session, types};
+    use crate::server::{TestServer, nothing};
+
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        ada.call("message.send", json!({"channel": "general", "text": "Hello @ben"})).await;
+        let start = ben.call("client.boot", nothing()).await["seq"].as_i64().unwrap();
+        let (mut hers, mut his, mut tab) =
+            (ada.events().await, ben.events().await, ben.with_session().await.events().await);
+
+        // Its counts go on, also of one that he hears nothing of.
+        let place = |notify: Option<&str>| {
+            json!({
+                "channel_id": s.general, "last_read_id": 0, "notify": notify, "unread_count": 1, "mention_count": 1,
+                "unread_thread_ids": [], "counted_to": 1,
+            })
+        };
+        let levels = [Some("none"), Some("all"), Some("mentions"), None];
+        for notify in levels {
+            // Left out it is the same as null: his own level.
+            let input = notify.map_or(json!({"channel": 1}), |level| json!({"channel": "#general", "notify": level}));
+            assert_eq!(ben.call("channel.set_notify", input).await, place(notify));
+            assert_eq!(ben.call("channel.show", json!({"channel": 1})).await["me"], place(notify));
+        }
+        assert_eq!(ada.call("channel.show", json!({"channel": 1})).await["me"]["notify"], json!(null));
+
+        let heard = his.up_to_now().await;
+        assert_eq!(types(&heard), ["notify.updated"; 4]);
+        for (event, notify) in heard.iter().zip(levels) {
+            assert_eq!(event["data"], json!({"notify": "mentions", "membership": place(notify)}));
+        }
+        // His other tab hears it, and nobody else, now or later.
+        assert_eq!(tab.up_to_now().await, heard);
+        assert!(hers.up_to_now().await.is_empty());
+        let missed = ada.events_since(start).await.until(|e| e["type"] == "ping").await;
+        assert!(!types(&missed).contains(&"notify.updated"));
+    }
+
+    #[tokio::test]
+    async fn twice() {
+        let s = TestServer::start().await;
+        let ben = s.member("ben").await;
+        let mut events = ben.events().await;
+        for input in [json!({"channel": 1, "notify": "none"}), json!({"channel": 1, "notify": null})] {
+            let first = ben.call("channel.set_notify", input.clone()).await;
+            assert_eq!(ben.call("channel.set_notify", input).await, first);
+        }
+        assert_eq!(types(&events.up_to_now().await), ["notify.updated"; 2]);
+    }
+
+    #[tokio::test]
+    async fn also_in_a_direct_message_and_an_archived_channel_and_gone_with_who_leaves() {
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        let dm = ada.call("dm.open", json!({"users": ["ben"]})).await["id"].clone();
+        assert_eq!(ben.call("channel.set_notify", json!({"channel": dm, "notify": "none"})).await["notify"], "none");
+        let plans = s.channel(ChannelKind::Public, "plans", &[ada.id, ben.id]).await;
+        ada.call("channel.archive", json!({"channel": plans})).await;
+        assert_eq!(ben.call("channel.set_notify", json!({"channel": plans, "notify": "all"})).await["notify"], "all");
+        ben.call("channel.leave", json!({"channel": plans})).await;
+        s.owner().call("channel.unarchive", json!({"channel": plans})).await;
+        assert_eq!(ben.call("channel.join", json!({"channel": plans})).await["me"]["notify"], json!(null));
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        refused_without_a_session("channel.set_notify", json!({"channel": "general", "notify": "none"})).await;
+        hidden_from_outsiders("channel.set_notify", json!({"notify": "none"})).await;
+
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        ada.call("channel.create", json!({"name": "plans"})).await;
+        let e = ben.fails("channel.set_notify", json!({"channel": "plans", "notify": "none"})).await;
+        is(e, 403, "Join #plans first.");
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        no_such_channel("channel.set_notify", json!({"notify": "none"})).await;
+
+        let s = TestServer::start().await;
+        let ben = s.member("ben").await;
+        let mut events = ben.events().await;
+        for input in [nothing(), json!({"channel": 1, "notify": "loud"}), json!({"channel": 1, "level": "none"})] {
+            let e = ben.fails("channel.set_notify", input).await;
+            assert_eq!((e.status, e.code.as_str(), e.field), (400, "invalid", None));
+        }
+        assert!(events.up_to_now().await.is_empty());
+    }
+
+    /// The table of contract.md, section 6, "Who is notified". Ada writes; Ben and Cara have the level of the column.
+    #[tokio::test]
+    async fn who_is_notified() {
+        let s = TestServer::start().await;
+        let (ada, ben, cara) = (s.member("ada").await, s.member("ben").await, s.member("cara").await);
+        let (gone, bot) = (s.gone("gus").await, s.bot("bot").await);
+        let plans = s.channel(ChannelKind::Public, "plans", &[ada.id, ben.id, cara.id, gone.id, bot.id]).await;
+        s.member("eve").await; // she is not in it
+        let dm = ada.call("dm.open", json!({"users": ["ben"]})).await["id"].as_i64().unwrap();
+        let say = async |channel: i64, text: &str, thread: Option<i64>| {
+            let sent = ada.call("message.send", json!({"channel": channel, "text": text, "thread": thread})).await;
+            sent["id"].as_i64().unwrap()
+        };
+        let own = say(plans, "Lunch?", None).await;
+        let his = ben.call("message.send", json!({"channel": plans, "text": "Tea?"})).await["id"].as_i64().unwrap();
+        let question = say(plans, "Coffee?", None).await;
+        let (ben, both, none) = (&[ben.id][..], &[ben.id, cara.id][..], &[][..]);
+        // What she wrote, and who is notified of it at `all`, `mentions` and `none`.
+        let table = [
+            (say(plans, "@ben, @gus, @bot and @eve", None).await, [both, ben, none]),
+            (say(plans, "@channel", None).await, [both, both, none]),
+            (say(plans, "@channel", Some(own)).await, [both, both, none]),
+            (say(dm, "Hello", None).await, [ben, ben, none]),
+            (say(plans, "Yes", Some(his)).await, [ben, ben, none]),
+            (say(plans, "Hello", None).await, [both, none, none]),
+            (say(plans, "Nobody?", Some(question)).await, [none, none, none]),
+        ];
+        for (column, level) in ["all", "mentions", "none"].into_iter().enumerate() {
+            // The channel's own level counts before the person's.
+            let other = if level == "none" { "all" } else { "none" };
+            for (of_channel, of_person) in [(None, level), (Some(level), other)] {
+                let set = s.app.store.write(move |tx, _| {
+                    tx.execute("UPDATE members SET notify = ?1", [of_channel])?;
+                    tx.execute("UPDATE users SET notify = ?1", [of_person])?;
+                    Ok(())
+                });
+                set.await.unwrap();
+                for (id, who) in table {
+                    let notified = s.app.store.read(move |tx| store::notified(tx, id)).await.unwrap();
+                    assert_eq!(notified, who[column], "message {id}, {of_channel:?} here and {of_person} everywhere");
+                }
+            }
+        }
+    }
+}

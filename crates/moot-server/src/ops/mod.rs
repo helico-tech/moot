@@ -19,8 +19,8 @@ use moot_api::{
     AcceptInvite, ApiError, Boot, Channel, CompleteSetup, CreateChannel, CreateInvite, EditMessage, ErrorCode, Invite,
     InviteShown, List, ListChannels, ListMembers, ListMessages, ListUsers, Login, MarkRead, Me, Member, Membership,
     Message, MessagePage, NewInvite, Nothing, OPS, OneChannel, OneMember, OneMessage, Op, OpenDm, ReactToMessage,
-    RevokeInvite, Role, SendMessage, ServerInfo, ShowInvite, ShowUser, UpdateChannel, UpdateWorkspace, User, Who,
-    Workspace,
+    RevokeInvite, Role, SendMessage, ServerInfo, SetNotify, ShowInvite, ShowUser, UpdateChannel, UpdateWorkspace, User,
+    Who, Workspace,
 };
 use serde_json::Value;
 

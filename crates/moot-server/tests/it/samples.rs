@@ -21,6 +21,7 @@ pub fn sample(id: &str) -> Value {
         // For `channel.remove_member` it is the wrong one too.
         "channel.add_member" | "channel.remove_member" => json!({"channel": "#general", "user": "@olga"}),
         "channel.update" => json!({"channel": "#general", "topic": "News"}),
+        "channel.set_notify" => json!({"channel": "#general", "notify": "none"}),
         "dm.open" => json!({"users": ["@olga"]}),
         "message.send" => json!({"channel": "#general", "text": "Hello"}),
         "message.list" => json!({"channel": "#general", "limit": 2}),

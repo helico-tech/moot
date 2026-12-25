@@ -342,7 +342,7 @@ test.describe("with the demo team", () => {
   test("Back closes what is open over the page first, and the page stays @webkit", async ({ page }) => {
     const website = page.getByRole("main", { name: "#website" }), ideas = page.getByRole("main", { name: "#ideas" }), row = (name: string) => page.getByRole("navigation").getByRole("link", { name, exact: true });
     await page.goto("/c/general");
-    await row("website").click();
+    await row("website, 1 new for you").click();
     await expect(website).toBeVisible();
     await row("ideas").click();
     await expect(ideas).toBeVisible();
@@ -369,7 +369,7 @@ test.describe("with the demo team", () => {
 
   test("on a phone Back closes a sheet first, and the next one leaves the page @webkit", async ({ browser, server }) => {
     const mia = new Person(browser, server, MIA), page = await mia.open("/", { size: "phone" }), menu = page.getByRole("menu");
-    await page.getByRole("link", { name: "website", exact: true }).tap();
+    await page.getByRole("link", { name: "website, 1 new for you", exact: true }).tap();
     await expect(page.getByRole("main", { name: "#website" })).toBeVisible();
     await page.getByRole("button", { name: "More", exact: true }).tap();
     await expect(menu).toBeVisible();

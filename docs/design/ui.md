@@ -426,6 +426,7 @@ Direct messages        +  new message
   | For you | `--text`, weight 600, and the pill |
   | Quiet (notify: Nothing) | `--text-faint`, weight 400, never bold; bell-off at 16 px in `--text-faint` where the pill would be |
   | Selected | on `--selected`, in `--text`; weight and pill as above. Never `--text-faint` |
+- **Quiet** is all of it: no number in the tab's title, no dot, no part in the pill of a phone's back arrow, not under "Unread" in the palette, and passed over by the keys for the next unread one. The server counts on, so with another level what is waiting shows at once.
 - **Selected** follows the route; in settings, search and the channel browser nothing is selected, except "Browse channels" on its page.
 - "Browse channels" stands 8 px below the last channel: from there on the rows do something.
 - The rows are a list, and the start of a conversation is a group with the conversation's name: "Invite people" is in both, and in the people pane, and one who hears the page must know which it is. For the same reason the rows with their "+" are the group "Channels": "New channel" is also in the header of `/channels`. "Direct messages" is one too.
@@ -467,7 +468,7 @@ Priya is typing…                                  Shift+Enter for a new line
 | Header, channel | `#` or lock, name (`title`), the tag "Archived" when it is, topic (`small`, one line, "…", full text in a tooltip); people button with the count (opens the people pane), bell (notify menu), ⋯ |
 | Header, direct message | avatar 28 with presence, name (opens the profile), status text; with more people: the first one's avatar, names, people button. The people pane has no "Add people" there, because the people never change. Bell, ⋯ (Copy link only) |
 | Channel menu ⋯ | Add people, Edit channel, Copy link, then Leave channel, Archive channel (admin or creator) or Bring it back (admin, archived). In `#general`, which everyone is in: Invite people, Edit channel, Copy link, and nothing else |
-| Bell menu | radio: Every message, Mentions, Nothing → `channel.set_notify`. The icon is bell-off for Nothing |
+| Bell menu | "Notify me about", radio: Every message, Mentions, Nothing → `channel.set_notify`. It opens at the level that holds: the channel's, or else yours. The icon is bell-off for Nothing. No bell where nobody can write: not in the channel, archived, or everyone else is deactivated |
 | Messages | `message.list`, 50 at a time. Behaviour in section 6 |
 | Start of the conversation | when no older message exists: the avatar at 48 px (a channel: its icon at 24 px in a 48 px `--hover` circle), name as `hero`, one sentence, topic, and buttons "Add people" and "Edit channel" (channels only). In `#general`: "Invite people" (primary) and "Edit channel" |
 | Under the composer | a 24 px line that is always there: who is typing on the left; on the right "Shift+Enter for a new line" while there is text. On a phone there is no such line: who is typing lies over the bottom of the list, 24 px high, on `--bg`, just above the composer, and moves nothing |
@@ -877,6 +878,7 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Person not found, or deactivated (the server, and the profile) | That person doesn’t exist. · {Noor de Vries} is deactivated. |
 | Role too low (the server) | Only an admin can do this. |
 | Not for this channel (the server) | Join #{website} first. · #{website} is archived. · Only an admin can do this, or the person who made #{website}. · Only the person who wrote it can do this. · Only an admin can do this, or the person who wrote it. · Everyone starts in #{general}. Nobody can leave it. · Everyone starts in #{general}. It stays open. · This is a direct message. |
+| Bell | Notifications · Notify me about · Every message · Mentions · Nothing · {general}, quiet (its row, for a screen reader) |
 | Back arrow of a pane, of a conversation | Back to #{general}, Back to {Tom Becker}, Back to People · Back to your conversations, {2} new for you |
 | Workspace page | Save changes · moot {1.4.2} · Documentation |
 | Push off / on | Show notifications on this device, even when moot is closed. |

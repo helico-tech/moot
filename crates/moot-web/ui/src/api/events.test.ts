@@ -41,6 +41,8 @@ const left = (channel: Schema<"Channel">, user_id: number): Event => ({ seq: 6, 
 const changed = (type: "channel.updated" | "channel.archived" | "channel.unarchived", channel: Schema<"Channel">): Event => ({ seq: 6, at: 1, type, data: { channel } });
 const read = (membership: Schema<"Membership">): Event => ({ seq: 7, at: 1, type: "read.updated", data: { membership } });
 
+const heard = (notify: Schema<"Notify">, membership: Schema<"Membership"> | null): Event => ({ seq: 7, at: 1, type: "notify.updated", data: { notify, membership } });
+
 const EVENTS: Record<string, { event: Event; boot: Partial<Boot> }> = {
   "a workspace with a new name": { event: { seq: 6, at: 1, type: "workspace.updated", data: { workspace } }, boot: { workspace } },
   "a new person": { event: { seq: 6, at: 1, type: "user.created", data: { user: ben } }, boot: { users: [mia, ben] } },
@@ -58,6 +60,10 @@ const EVENTS: Record<string, { event: Event; boot: Partial<Boot> }> = {
   "me, leaving one that I do not know": { event: left(channel(2, "plans"), 1), boot: {} },
   "my place in a channel": { event: read(place(1, 9)), boot: { channels: [{ ...channel(1, "general"), me: place(1, 9) }] } },
   "my place, overtaken by a newer one": { event: read(place(1, 4)), boot: {} },
+  "what I hear of everything": { event: heard("all", null), boot: { me: { ...start.me, notify: "all" } } },
+  "what I hear of a channel": { event: heard("mentions", { ...place(1, 5), notify: "none" }), boot: { channels: [{ ...channel(1, "general"), me: { ...place(1, 5), notify: "none" } }] } },
+  "what I hear of a channel, counted before a newer message": { event: heard("mentions", { ...place(1, 4), notify: "none" }), boot: { channels: [{ ...channel(1, "general"), me: { ...place(1, 5), notify: "none" } }] } },
+  "what I hear of a channel that I have left": { event: heard("mentions", { ...place(2, 5), notify: "none" }), boot: {} },
   "a direct message that somebody opened with me": { event: { seq: 6, at: 1, type: "channel.created", data: { channel: direct(3, [1, 2]) } }, boot: { channels: [...start.channels, direct(3, [1, 2])] } },
   "a type that nobody knows": { event: { seq: 6, at: 1, type: "moon.landed", data: {} } as unknown as Event, boot: {} },
 };
@@ -202,6 +208,18 @@ test("both counts stop at 100, and a thread is named once", () => {
   const all = Array.from({ length: 120 }, (_, n) => created(said(6 + n, { thread_id: n % 2 ? 3 : null, notifies: [1] })));
   expect(mine(after(...all))).toEqual({ ...place(1, 5), counted_to: 125, unread_count: 60, mention_count: 100, unread_thread_ids: [3] });
   expect(mine(after(...Array.from({ length: 120 }, (_, n) => created(said(6 + n)))))).toEqual({ ...place(1, 5), counted_to: 125, unread_count: 100 });
+});
+
+test("only its own event says what I hear of a channel", () => {
+  const none = { ...place(1, 5), notify: "none" as const };
+  // A read mark that was set in between, and an answer from before.
+  expect(mine(after(heard("mentions", none), read(place(1, 6))))).toEqual({ ...place(1, 6), notify: "none" });
+  expect(mine(after(heard("mentions", none), heard("mentions", place(1, 5))))).toEqual(place(1, 5));
+  const qc = new QueryClient();
+  qc.setQueryData<Boot>(BOOT, start);
+  applyEvent(qc, heard("mentions", none));
+  putChannel(qc, { ...channel(1, "lobby"), me: place(1, 6) });
+  expect(qc.getQueryData<Boot>(BOOT)!.channels[0]!.me).toEqual({ ...place(1, 6), notify: "none" });
 });
 
 test("a read mark clears what is before it, and one that is overtaken changes nothing", () => {

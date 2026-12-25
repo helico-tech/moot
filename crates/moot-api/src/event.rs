@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{Channel, Membership, Message, ThreadState, Time, User, Workspace};
+use crate::{Channel, Membership, Message, Notify, ThreadState, Time, User, Workspace};
 
 /// One frame of `GET /api/v1/events`.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -51,6 +51,9 @@ pub enum EventBody {
     /// Your own place in a channel.
     #[serde(rename = "read.updated")]
     ReadUpdated { membership: Membership },
+    /// What you hear of: your own level, and your place in the channel when it was about one.
+    #[serde(rename = "notify.updated")]
+    NotifyUpdated { notify: Notify, membership: Option<Membership> },
     /// Everything up to `seq` has been sent. Never stored.
     #[serde(rename = "ping")]
     Ping { version: String },

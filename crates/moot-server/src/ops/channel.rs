@@ -1,6 +1,6 @@
 use moot_api::{
     ApiError, Channel, ChannelKind, ChannelRef, CreateChannel, ErrorCode, EventBody, List, ListChannels, ListMembers,
-    MarkRead, Member, Membership, NewChannelKind, Nothing, OneChannel, OneMember, Role, Time, UpdateChannel,
+    MarkRead, Member, Membership, NewChannelKind, Nothing, OneChannel, OneMember, Role, SetNotify, Time, UpdateChannel,
 };
 
 use super::{Cx, Page, invalid};
@@ -182,6 +182,24 @@ pub async fn mark_read(app: &App, cx: &Cx, input: MarkRead) -> Result<Membership
         let membership = store::membership(tx, id, me)?;
         if moved {
             let body = EventBody::ReadUpdated { membership: membership.clone() };
+            out.events.push(Sent { channel_id: None, user_id: Some(me), body });
+        }
+        Ok(membership)
+    });
+    Ok(membership.await?)
+}
+
+pub async fn set_notify(app: &App, cx: &Cx, input: SetNotify) -> Result<Membership, ApiError> {
+    let me = cx.caller()?.id;
+    let membership = app.store.write(move |tx, out| {
+        let id = store::readable(tx, &input.channel, me)?;
+        // An archived one too: it can be opened again.
+        is_in(&store::door(tx, id, me)?)?;
+        let changed = store::set_notify(tx, id, me, input.notify)?;
+        let membership = store::membership(tx, id, me)?;
+        if changed {
+            let notify = store::me(tx, me)?.notify;
+            let body = EventBody::NotifyUpdated { notify, membership: Some(membership.clone()) };
             out.events.push(Sent { channel_id: None, user_id: Some(me), body });
         }
         Ok(membership)

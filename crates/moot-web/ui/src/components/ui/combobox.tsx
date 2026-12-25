@@ -2,6 +2,7 @@ import { Combobox as Base } from "@base-ui/react/combobox";
 import { use, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useFinder } from "@/lib/find";
+import { usePhone } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 import { Avatar, type Face } from "./avatar";
 import { SayError } from "./field";
@@ -90,7 +91,7 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
       form.removeEventListener("submit", hold, true);
     };
   }, [left]);
-  const inDialog = use(InDialog);
+  const inDialog = use(InDialog), phone = usePhone();
   // Stays when the list closes: the ✕ and the chips must not move away from the press that closes it.
   const [grown, setGrown] = useState(false);
   if (open && !grown) setGrown(true);
@@ -150,8 +151,8 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
       value={chosen}
       onValueChange={pick}
       onInputValueChange={write}
-      // Its side is chosen once, so it waits for a sheet that is still on its way up: down there is no room below the field.
-      open={open && inDialog !== "coming"}
+      // Its side is chosen once, so it waits for a sheet that is still on its way up: down there is no room below the field. A dialog in a wide window is in its place at once, and who types on right behind the keys that opened it has somebody ready for Enter.
+      open={open && !(phone && inDialog === "coming")}
       onOpenChange={(opens, details) => {
         if (details.reason === "outside-press" && sends(details.event)) details.cancel();
         else setOpen(opens);

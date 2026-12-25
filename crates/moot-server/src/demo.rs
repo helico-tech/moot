@@ -73,6 +73,9 @@ const DIRECT: &[(&str, &[&str], &str)] = &[
 /// How long ago Mia last read a channel in which something is new since: 3 messages, 128 and a few. Everybody has read the rest.
 const LEFT_BY_MIA: &[(&str, i64)] = &[("website", DAY), ("deploys", 110 * DAY), ("random", 3 * DAY)];
 
+/// The one that Mia hears nothing of.
+const QUIET: &str = "random";
+
 /// What everybody thinks of Noor's last message, in the order in which it came.
 const FOR_NOOR: &[(&str, &[&str])] = &[
     ("❤️", &["priya", "lucia", "mia", "tom", "aiko", "sam", "omar", "lee", "maximiliane-hohenberg"]),
@@ -189,6 +192,7 @@ pub async fn fill(app: &App) -> Result<()> {
             deeds.push((ago, handle, "channel.mark_read", json!({"channel": channel})));
         }
     }
+    deeds.push((9 * DAY, "mia", "channel.set_notify", json!({"channel": QUIET, "notify": "none"})));
     // In the order in which it happened: the ids of the messages are their order too.
     deeds.sort_by_key(|(ago, ..)| Reverse(*ago));
     let mut direct = vec![Value::Null; DIRECT.len()];

@@ -9,7 +9,7 @@ import type { Command, CommandGroup } from "@/components/ui/command-list";
 import { toast } from "@/components/ui/toast";
 import type { IconName } from "@/components/ui/icon";
 import { Palette as Box } from "@/components/ui/palette";
-import { type Channel, channelIcon, conversations, directs, nameOf, others, type Person, useChannelsWith } from "@/features/conversation/channels";
+import { type Channel, channelIcon, conversations, directs, nameOf, others, type Person, stateOf, useChannelsWith } from "@/features/conversation/channels";
 import { useOpenDirect } from "@/features/people/direct";
 import { Settings } from "@/features/settings/pages";
 import { useFinder } from "@/lib/find";
@@ -66,7 +66,7 @@ export function Palette({ open, onOpenChange, start: { boot, signOut }, onShortc
   const find = (typed: string) => {
     const text = typed.trim(), match = text.replace(/^#/, ""), here = /^\/c\/(\d+)/.exec(pathname)?.[1];
     const all = boot ? conversations(boot).filter(({ id }) => String(id) !== here).sort((a, b) => (b.last_message_id ?? 0) - (a.last_message_id ?? 0)) : [];
-    const fresh = all.filter(({ me }) => me!.unread_count > 0), recent = all.filter((one) => !fresh.includes(one)).slice(0, RECENT);
+    const fresh = all.filter((one) => stateOf(one, boot!) === "unread"), recent = all.filter((one) => !fresh.includes(one)).slice(0, RECENT);
     /** Everything with a name that has it, and first what starts with it. A person is there once: as somebody to write to, or else, once they are deactivated, as what was written. */
     const found = (boot: Boot) => {
       const row = rowOf(boot), people = text.startsWith("#") ? [] : boot.users.filter(({ id, deactivated_at }) => deactivated_at === null && id !== boot.me.user.id);

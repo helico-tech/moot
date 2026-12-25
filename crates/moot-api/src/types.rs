@@ -474,6 +474,16 @@ pub struct MarkRead {
     pub message_id: Option<i64>,
 }
 
+/// What you want to hear of a channel.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetNotify {
+    /// The channel's name, or its id
+    pub channel: ChannelRef,
+    /// Every message, only what is for you, or nothing. Without it: your level for all channels
+    pub notify: Option<Notify>,
+}
+
 /// For what needs nothing but the message.
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

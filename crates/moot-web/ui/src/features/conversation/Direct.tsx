@@ -7,6 +7,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { Menu, MenuItem, MenuTitle } from "@/components/ui/menu";
 import { Tooltip } from "@/components/ui/tooltip";
 import { copyLink } from "@/features/channels/ChannelMenu";
+import { NotifyMenu } from "@/features/channels/NotifyMenu";
 import { names } from "@/lib/format";
 import { usePaneLink } from "@/lib/pane";
 import { usePhone } from "@/lib/phone";
@@ -20,7 +21,7 @@ export function DirectHeader({ channel, boot, opens }: Props & { /** What a butt
   const all = usePaneLink(`/c/${channel.id}`, "people");
   if (!one) return null;
   const face = <Avatar user={one} size={28} />, inName = <span className="truncate">{name}</span>;
-  const menu = (
+  const bell = <NotifyMenu channel={channel} boot={boot} />, menu = (
     <Menu align="end" trigger={<IconButton icon="more" label="More" className="data-popup-open:bg-accent" />}>
       {phone && <MenuTitle title={name} text={several ? undefined : one.status} />}
       {phone && several && <MenuItem icon="users" onClick={() => navigate(all.to, all)}>{people(channel)}</MenuItem>}
@@ -33,7 +34,7 @@ export function DirectHeader({ channel, boot, opens }: Props & { /** What a butt
       <h1 className="flex min-w-0">
         <Button variant="ghost" className="min-w-0 shrink justify-start gap-2 text-title font-semibold max-sm:pr-2 max-sm:pl-0" {...opens(several ? "people" : `u/${one.id}`)}>{face}{several ? <><span className="sr-only">{`${name}, ${people(channel)}`}</span><span aria-hidden="true" className="flex min-w-0">{inName}</span></> : inName}</Button>
       </h1>
-      {menu}
+      <div className="flex shrink-0">{bell}{menu}</div>
     </div>
   );
   return (
@@ -53,6 +54,7 @@ export function DirectHeader({ channel, boot, opens }: Props & { /** What a butt
             <Button variant="ghost" icon="users" aria-label={people(channel)} className="px-2 text-muted-foreground tabular-nums aria-expanded:bg-accent" {...opens("people")}>{channel.member_count}</Button>
           </Tooltip>
         )}
+        {bell}
         {menu}
       </div>
     </div>

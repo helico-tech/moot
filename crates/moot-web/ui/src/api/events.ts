@@ -114,6 +114,12 @@ type Place = Schema<"Membership">;
 const fits = (place: Place, known: Place | null | undefined) =>
   !known || place.counted_to > known.counted_to || (place.counted_to === known.counted_to && place.last_read_id >= known.last_read_id);
 
+/** The two together. Only `notify.updated` says what I hear of a channel: another answer can have been read before I changed that. */
+const placed = (place: Place, known: Place | null | undefined): Place => {
+  const newest = known && !fits(place, known) ? known : place;
+  return known ? { ...newest, notify: known.notify } : newest;
+};
+
 /** My place in a channel once this message is there: contract.md, section 5, "Counts change in three ways only". */
 function counted(place: Place, message: Message, me: number): Place {
   const { id, thread_id: thread } = message;
@@ -163,7 +169,12 @@ export function patchBoot(boot: Boot, event: Event): Boot {
     }
     case "read.updated": {
       const { membership } = event.data;
-      return { ...boot, channels: boot.channels.map((channel) => (channel.id === membership.channel_id && fits(membership, channel.me) ? { ...channel, me: membership } : channel)) };
+      return { ...boot, channels: boot.channels.map((channel) => (channel.id === membership.channel_id ? { ...channel, me: placed(membership, channel.me) } : channel)) };
+    }
+    case "notify.updated": {
+      const { notify, membership } = event.data;
+      const channels = boot.channels.map((channel) => (membership && channel.me && channel.id === membership.channel_id ? { ...channel, me: { ...placed(membership, channel.me), notify: membership.notify } } : channel));
+      return { ...boot, me: { ...boot.me, notify }, channels };
     }
     default:
       return boot;
@@ -177,7 +188,7 @@ export const putChannel = (qc: QueryClient, channel: Schema<"Channel">) =>
     const { last_message_id = null, last_message_at = null, me: known } = boot.channels.find(({ id }) => id === channel.id) ?? {};
     // An event can have told of a newer message since the server read this.
     const newer = (last_message_id ?? 0) > (channel.last_message_id ?? 0) ? { last_message_id, last_message_at } : {};
-    const place = channel.me && known && !fits(channel.me, known) ? { me: known } : {};
+    const place = channel.me && { me: placed(channel.me, known) };
     return { ...boot, channels: put(boot.channels, { ...channel, ...newer, ...place }) };
   });
 
@@ -207,6 +218,10 @@ const placeIn = (qc: QueryClient, channel: number) => qc.getQueryData<Boot>(BOOT
 export function putPlace(qc: QueryClient, membership: Place) {
   if (placeIn(qc, membership.channel_id)) qc.setQueryData<Boot>(BOOT, (boot) => boot && patchBoot(boot, { type: "read.updated", at: 0, data: { membership } }));
 }
+
+/** What I hear of a channel, as I have just said. */
+export const putLevel = (qc: QueryClient, channel: number, notify: Place["notify"]) =>
+  qc.setQueryData<Boot>(BOOT, (boot) => boot && { ...boot, channels: boot.channels.map((one) => (one.id === channel && one.me ? { ...one, me: { ...one.me, notify } } : one)) });
 
 /** Asks how much is unread in a channel, when what happened to a message does not say it. With one answer on its way already, only the next one knows of this. */
 function recount(qc: QueryClient, channel: number) {

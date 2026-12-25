@@ -136,7 +136,8 @@ test.describe("with the demo team", () => {
     await page.getByRole("button", { name: "Find a channel, person or action" }).click();
     await expect(field).toBeFocused();
     await expect(palette(page).getByRole("group")).toHaveCount(3);
-    await expect(palette(page).getByRole("group", { name: "Unread" }).getByRole("option")).toHaveText([/website/, /Tom Becker/, /deploys/, /random/]);
+    await expect(palette(page).getByRole("group", { name: "Unread" }).getByRole("option")).toHaveText([/website/, /Tom Becker/, /deploys/]);
+    await expect(palette(page).getByRole("group", { name: "Recent" }).getByRole("option", { name: "random" })).toHaveCount(1); // of that one she hears nothing
     await expect(palette(page).getByRole("group", { name: "Recent" }).getByRole("option", { name: "general" })).toHaveCount(0); // one is there
     await expect(palette(page).getByRole("group", { name: "Actions" }).getByRole("option")).toHaveText([/New message/, /New channel/, /Browse channels/, /Invite people/, /Settings/, /Keyboard shortcuts/, /light theme/, /dark theme/, /Sign out/]);
     await keys.type("wO");
@@ -315,6 +316,8 @@ test.describe("with the demo team", () => {
     await expect(main).toBeFocused();
     await keys.press(tab);
     await expect(main.getByRole("button", { name: "11 people" })).toBeFocused();
+    await keys.press(tab);
+    await expect(main.getByRole("button", { name: "Notifications" })).toBeFocused();
     await keys.press(tab);
     await keys.press(tab);
     await expect(last).toBeFocused();

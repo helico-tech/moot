@@ -47,8 +47,8 @@ fn rule(id: &str) -> Rule {
         "channel.show" | "channel.members" | "channel.join" | "channel.leave" | "message.list" | "message.show" => {
             Rule::CanRead
         }
-        "channel.update" | "channel.add_member" | "channel.mark_read" | "message.send" | "message.react"
-        | "message.unreact" => Rule::InChannel,
+        "channel.update" | "channel.add_member" | "channel.mark_read" | "channel.set_notify" | "message.send"
+        | "message.react" | "message.unreact" => Rule::InChannel,
         "channel.archive" | "channel.remove_member" => Rule::CreatorOrAdmin,
         "message.edit" => Rule::Author,
         "message.delete" => Rule::AuthorOrAdmin,

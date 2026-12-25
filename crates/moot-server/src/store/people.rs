@@ -86,6 +86,14 @@ pub(super) fn notify_of(text: &str) -> Notify {
     }
 }
 
+pub(super) fn notify_text(notify: Notify) -> &'static str {
+    match notify {
+        Notify::All => "all",
+        Notify::Mentions => "mentions",
+        Notify::None => "none",
+    }
+}
+
 /// Whether anyone has an account: a person or a bot, deactivated or not.
 pub fn has_users(tx: &Transaction) -> Result<bool> {
     Ok(tx.query_row("SELECT EXISTS (SELECT 1 FROM users)", [], |r| r.get(0))?)

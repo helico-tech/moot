@@ -40,15 +40,22 @@ export const directs = ({ channels, me }: Boot, open?: string) => channels
 /** All of the sidebar, from top to bottom. */
 export const conversations = (boot: Boot, open?: string) => [...listed(boot), ...directs(boot, open)];
 
+/** What you hear of it: its own level, or else yours. */
+export const levelOf = ({ me }: Channel, boot: Boot) => me?.notify ?? boot.me.notify;
+
+/** How its row in the sidebar stands. One of which you hear nothing never says that something is new, though the server counts it. */
+export const stateOf = (channel: Channel, boot: Boot) => (levelOf(channel, boot) === "none" ? "quiet" : channel.me!.unread_count > 0 ? "unread" : "read");
+
 /** How many messages are for you, over all conversations, or all but one: the sum of what the sidebar shows in its pills. */
-export const forYou = ({ channels }: Boot, but?: number) => channels.reduce((sum, { id, me, archived_at }) => sum + (me && archived_at === null && id !== but ? me.mention_count : 0), 0);
+export const forYou = (boot: Boot, but?: number) =>
+  boot.channels.reduce((sum, channel) => sum + (channel.me && channel.archived_at === null && channel.id !== but && levelOf(channel, boot) !== "none" ? channel.me.mention_count : 0), 0);
 
 /** The next one with something new after this one in the sidebar, or before it. After the last one comes the first. */
-export function nextUnread(all: Channel[], open: number | undefined, step: 1 | -1) {
-  const at = all.findIndex(({ id }) => id === open), start = at < 0 && step < 0 ? all.length : at;
+export function nextUnread(boot: Boot, open: number | undefined, step: 1 | -1) {
+  const all = conversations(boot), at = all.findIndex(({ id }) => id === open), start = at < 0 && step < 0 ? all.length : at;
   for (let n = 1; n <= all.length; n++) {
     const one = all[(start + n * step + 2 * all.length) % all.length]!;
-    if (one.id !== open && one.me!.unread_count > 0) return one;
+    if (one.id !== open && stateOf(one, boot) === "unread") return one;
   }
 }
 

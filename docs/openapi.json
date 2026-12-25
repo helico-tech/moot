@@ -841,6 +841,47 @@
         }
       }
     },
+    "/api/v1/channel.set_notify": {
+      "post": {
+        "operationId": "channel.set_notify",
+        "summary": "Says which messages of a channel you hear of: all, mentions or none.",
+        "tags": [
+          "channel"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetNotify"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Membership"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/dm.open": {
       "post": {
         "operationId": "dm.open",
@@ -1664,6 +1705,40 @@
         ],
         "description": "A place in a channel: everything up to it has been read."
       },
+      "SetNotify": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "$ref": "#/components/schemas/ChannelRef",
+            "description": "The channel's name, or its id"
+          },
+          "notify": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Notify"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Every message, only what is for you, or nothing. Without it: your level for all channels"
+          }
+        },
+        "required": [
+          "channel"
+        ],
+        "description": "What you want to hear of a channel."
+      },
+      "Notify": {
+        "type": "string",
+        "enum": [
+          "all",
+          "mentions",
+          "none"
+        ],
+        "description": "Which messages somebody hears of."
+      },
       "OpenDm": {
         "type": "object",
         "additionalProperties": false,
@@ -2403,6 +2478,42 @@
             "properties": {
               "type": {
                 "type": "string",
+                "const": "notify.updated"
+              },
+              "data": {
+                "type": "object",
+                "properties": {
+                  "notify": {
+                    "$ref": "#/components/schemas/Notify"
+                  },
+                  "membership": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/Membership"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "notify",
+                  "membership"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "data"
+            ],
+            "description": "What you hear of: your own level, and your place in the channel when it was about one."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
                 "const": "ping"
               },
               "data": {
@@ -2957,15 +3068,6 @@
           "counted_to"
         ],
         "description": "Your own place in a channel. Nobody sees another person's."
-      },
-      "Notify": {
-        "type": "string",
-        "enum": [
-          "all",
-          "mentions",
-          "none"
-        ],
-        "description": "Which messages somebody hears of."
       },
       "ServerInfo": {
         "type": "object",

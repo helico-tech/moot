@@ -1,20 +1,21 @@
 import { type ComponentProps, useState } from "react";
+import type { Level } from "@/api/notify";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
 import { Dialog, DialogClose } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
-import { Menu, MenuItem, MenuLine, MenuRadio } from "@/components/ui/menu";
+import { Menu, MenuItem, MenuLine } from "@/components/ui/menu";
 import { Popover } from "@/components/ui/popover";
 import { Sheet } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import { toast, Toasts } from "@/components/ui/toast";
+import { Bell } from "@/features/channels/NotifyMenu";
 import { AskDelete } from "@/features/conversation/DeleteMessage";
 import { Row } from "./parts";
 import { nobody, PEOPLE } from "./people";
 
-const LEVELS = [{ value: "all", label: "Every message" }, { value: "mentions", label: "Mentions" }, { value: "none", label: "Nothing" }];
 const MESSAGE = "The new front rack is in. Have a look when you can: it fits both old frames and the cargo bike. There are four more in the cellar, for whoever wants to try one this week, before we order the rest.";
 
 /** A server takes a moment too. */
@@ -41,12 +42,8 @@ export function MessageMenu({ shown = false }: { shown?: boolean }) {
 }
 
 export function NotifyMenu({ shown = false }: { shown?: boolean }) {
-  const [level, setLevel] = useState("mentions");
-  return (
-    <Menu {...(shown && { open: true, modal: false })} trigger={<IconButton icon={level === "none" ? "bell-off" : "bell"} label="Notifications" variant="outline" />}>
-      <MenuRadio label="Notify me about" options={LEVELS} value={level} onValueChange={setLevel} />
-    </Menu>
-  );
+  const [level, setLevel] = useState<Level>("mentions");
+  return <Bell align="start" variant="outline" level={level} onLevel={setLevel} {...(shown && { open: true, modal: false })} />;
 }
 
 export const Reactions = ({ shown = false }: { shown?: boolean }) => (

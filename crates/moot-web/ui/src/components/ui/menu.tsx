@@ -1,5 +1,5 @@
 import { Menu as Base } from "@base-ui/react/menu";
-import { type ReactElement, type ReactNode, use } from "react";
+import { type ReactElement, type ReactNode, use, useEffect, useRef } from "react";
 import { giveBack } from "@/lib/focus";
 import { cn } from "@/lib/utils";
 import { Icon, type IconName } from "./icon";
@@ -81,8 +81,14 @@ type RadioProps<T extends string> = { label: string; options: Option<T>[]; value
 
 /** One of a few, with a tick at the one that holds. A press picks it and closes the menu. */
 export function MenuRadio<T extends string>({ label, options, value, onValueChange }: RadioProps<T>) {
+  const group = useRef<HTMLDivElement>(null);
+  // It starts at the one that holds, as a select does. Base UI has no word for that, and takes the first a moment after it opens.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => group.current?.querySelector<HTMLElement>("[aria-checked=true]")?.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(frame);
+  }, []);
   return (
-    <Base.RadioGroup value={value} onValueChange={(next: T) => onValueChange(next)}>
+    <Base.RadioGroup ref={group} value={value} onValueChange={(next: T) => onValueChange(next)}>
       <Base.Group>
         <Base.GroupLabel className="px-2 py-1 text-xs font-medium text-faint max-sm:px-3">{label}</Base.GroupLabel>
         {options.map((option) => (

@@ -2,8 +2,7 @@
 
 **Found in** the review of M0, [M0.md](../design-review/M0.md). **Pick up with** the next story that touches the file.
 
-41 problems are left. None is a blocker or major: the two majors that are open are in the record, and wait for the owner. An id names the round
-
+40 problems are left. None is a blocker or major: the two majors that are open are in the record, and wait for the owner. An id names the round
 and the finding; several ids are one problem that was found more than once. Where a line says that ui.md changes, change the page in the
 same commit. When a problem is fixed, take its line out, and delete this file with the last one.
 
@@ -29,8 +28,6 @@ same commit. When a problem is fixed, take its line out, and delete this file wi
   Two quick presses no longer go back twice.
 - **kit/dialog**, desktop and phone (minor; R2-46, R3-36). Esc throws away what was typed in a form, which a press beside it does
   not. **Do:** keep it for the next opening until it is sent or cancelled. Write it in ui.md, section 5.
-- **kit/overlays**, desktop light (minor; R2-47). A menu with a choice opens on its first row and not on the chosen one. **Do:**
-  start at the chosen row, as a select does.
 - **`/kit/dialogs`, New message**, desktop light (minor; R2-49). The list covers the error under the field only in part, and the
   field stays red while one puts it right. **Do:** clear the error at the first letter. Goes with R3-32.
 - **kit/dialog**, every size and theme (polish; R2-50). An error under a field without a hint makes the dialog grow by 20 px, and

@@ -8,7 +8,7 @@ use crate::{
     AcceptInvite, Boot, Channel, CompleteSetup, CreateChannel, CreateInvite, EditMessage, Invite, InviteShown, List,
     ListChannels, ListMembers, ListMessages, ListUsers, Login, MarkRead, Me, Member, Membership, Message, MessagePage,
     NewInvite, Nothing, OneChannel, OneMember, OneMessage, OpenDm, ReactToMessage, RevokeInvite, SendMessage,
-    ServerInfo, ShowInvite, ShowUser, UpdateChannel, UpdateWorkspace, User, Workspace,
+    ServerInfo, SetNotify, ShowInvite, ShowUser, UpdateChannel, UpdateWorkspace, User, Workspace,
 };
 
 /// The table. Give it the name of a macro; that macro gets every row.
@@ -79,6 +79,9 @@ macro_rules! operations {
             /// Marks what is in a channel as read, up to a message. It never goes back.
             /// moot channel mark-read general
             channel.mark_read(channel): Edit, Member, mcp: true, MarkRead => Membership;
+            /// Says which messages of a channel you hear of: all, mentions or none.
+            /// moot channel set-notify general mentions
+            channel.set_notify(channel, notify): Edit, Member, mcp: true, SetNotify => Membership;
             /// The direct message with these people, made if it is new.
             /// moot dm open ben cara
             dm.open(users): Edit, Member, mcp: true, OpenDm => Channel;

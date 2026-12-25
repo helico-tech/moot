@@ -344,6 +344,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/channel.set_notify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Says which messages of a channel you hear of: all, mentions or none. */
+        post: operations["channel.set_notify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/dm.open": {
         parameters: {
             query?: never;
@@ -679,6 +696,18 @@ export interface components {
              */
             message_id?: number | null;
         };
+        /** @description What you want to hear of a channel. */
+        SetNotify: {
+            /** @description The channel's name, or its id */
+            channel: components["schemas"]["ChannelRef"];
+            /** @description Every message, only what is for you, or nothing. Without it: your level for all channels */
+            notify?: components["schemas"]["Notify"] | null;
+        };
+        /**
+         * @description Which messages somebody hears of.
+         * @enum {string}
+         */
+        Notify: "all" | "mentions" | "none";
         OpenDm: {
             /** @description Their handles, or their ids: 1 to 8. You are in it anyway */
             users: components["schemas"]["UserRef"][];
@@ -930,6 +959,13 @@ export interface components {
             };
         } | {
             /** @constant */
+            type: "notify.updated";
+            data: {
+                notify: components["schemas"]["Notify"];
+                membership: components["schemas"]["Membership"] | null;
+            };
+        } | {
+            /** @constant */
             type: "ping";
             data: {
                 version: string;
@@ -1155,11 +1191,6 @@ export interface components {
              */
             counted_to: number;
         };
-        /**
-         * @description Which messages somebody hears of.
-         * @enum {string}
-         */
-        Notify: "all" | "mentions" | "none";
         ServerInfo: {
             /** @description The workspace's name. `null` until it is set up. */
             name: string | null;
@@ -1989,6 +2020,39 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["MarkRead"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Membership"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "channel.set_notify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetNotify"];
             };
         };
         responses: {

@@ -103,6 +103,12 @@ async fn the_team() {
         .map(|(id, name, n)| (id, name.to_string(), n));
     assert_eq!(unread.await.unwrap(), (new.to_vec(), 128));
 
+    // And what each hears of: `random` is quiet for her.
+    let sql = "SELECT group_concat(u.handle || ' ' || c.name || ' ' || m.notify) FROM members m
+               JOIN users u ON u.id = user_id JOIN channels c ON c.id = channel_id WHERE m.notify IS NOT NULL";
+    let levels = app.store.read(|tx| Ok(tx.query_row(sql, [], |r| r.get::<_, String>(0))?)).await.unwrap();
+    assert_eq!(levels, "mia random none");
+
     let with_bot = app.store.read(|tx| store::channels_of(tx, 12)).await.unwrap();
     let with_bot: Vec<_> = with_bot.iter().filter_map(|c| c.name.as_deref()).collect();
     assert_eq!(with_bot, ["general", "deploys", "random"]);

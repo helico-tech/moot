@@ -1,7 +1,7 @@
-use moot_api::{ApiError, Channel, ChannelKind, ChannelRef, ErrorCode, Member, Membership, Time, Workspace};
+use moot_api::{ApiError, Channel, ChannelKind, ChannelRef, ErrorCode, Member, Membership, Notify, Time, Workspace};
 use rusqlite::{OptionalExtension, Row, Transaction, params, types::Type};
 
-use super::people::notify_of;
+use super::people::{notify_of, notify_text};
 use super::{Result, id_in};
 
 /// `None` until it is set up.
@@ -97,6 +97,24 @@ pub fn remove_member(tx: &Transaction, channel_id: i64, user_id: i64) -> Result<
 pub fn mark_read(tx: &Transaction, channel_id: i64, user_id: i64, message_id: i64) -> Result<bool> {
     let sql = "UPDATE members SET last_read_id = ?3 WHERE channel_id = ?1 AND user_id = ?2 AND last_read_id < ?3";
     Ok(tx.prepare_cached(sql)?.execute([channel_id, user_id, message_id])? > 0)
+}
+
+/// What they hear of this channel; `None` is their own level. Whether that is another one than before.
+pub fn set_notify(tx: &Transaction, channel_id: i64, user_id: i64, notify: Option<Notify>) -> Result<bool> {
+    let sql = "UPDATE members SET notify = ?3 WHERE channel_id = ?1 AND user_id = ?2 AND notify IS NOT ?3";
+    Ok(tx.execute(sql, params![channel_id, user_id, notify.map(notify_text)])? > 0)
+}
+
+/// Who is notified of a new message, by id: contract.md, section 6, "Who is notified".
+pub fn notified(tx: &Transaction, message_id: i64) -> Result<Vec<i64>> {
+    let sql = "SELECT u.id FROM messages m
+                 JOIN members p ON p.channel_id = m.channel_id JOIN users u ON u.id = p.user_id
+               WHERE m.id = ?1 AND u.id <> m.user_id AND u.deactivated_at IS NULL AND u.kind = 'human'
+                 AND CASE ifnull(p.notify, u.notify) WHEN 'none' THEN FALSE
+                   WHEN 'all' THEN m.thread_id IS NULL OR u.id IN (SELECT user_id FROM mentions WHERE message_id = m.id)
+                   ELSE u.id IN (SELECT user_id FROM mentions WHERE message_id = m.id) END
+               ORDER BY u.id";
+    Ok(tx.prepare_cached(sql)?.query_map([message_id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
 }
 
 /// The channel that somebody means, when they can read it: it is public, or they are in it. Any other one does not exist for

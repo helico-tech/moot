@@ -1028,6 +1028,8 @@ What a client must do:
 - Counts change in three ways only, because an answer can overtake the stream:
   1. A `Membership`, from an answer or an event, replaces the one you have, unless its `counted_to` is lower,
      or the same with a lower `last_read_id`: two marks can be set at one count, and the one that is further is the later one.
+     Its `notify` counts only from `notify.updated`, whatever the counts say, and for a channel that you had no place in: another
+     answer can have been read before you changed the level.
   2. `message.created` with an id above `counted_to`: set `counted_to` to it. Then, when it is by someone
      else and not deleted: `unread_count` + 1 when `thread_id` is null; `mention_count` + 1 when `notifies`
      has me, and then `thread_id`, if any, joins `unread_thread_ids`. Both counts stop at 100. An id at or
