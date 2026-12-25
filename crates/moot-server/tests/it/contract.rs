@@ -112,7 +112,7 @@ async fn old_databases_open() {
     let on = |db| Options { now: Some(THEN), db, ..Default::default() };
 
     let s = TestServer::with(on(None)).await;
-    s.member("ada").await;
+    s.member("ada").await.invite(json!({})).await;
     s.bot("bot").await;
     events::tell(&s, "Test").await;
     let dir = s.stop().await;
@@ -131,7 +131,12 @@ async fn old_databases_open() {
         let s = TestServer::with(on(Some(db))).await;
         let owner = s.user(1).await;
         for op in OPS.iter().filter(|op| op.kind == Kind::Query) {
-            owner.call(op.id, sample(op.id)).await;
+            let mut input = sample(op.id);
+            // Only the right one gets an answer.
+            if op.id == "invite.show" {
+                input["token"] = json!(owner.with_session().await.invite(json!({})).await);
+            }
+            owner.call(op.id, input).await;
         }
         let heard = owner.events_since(0).await.until(|e| e["type"] == "ping").await;
         assert_eq!(heard[0]["seq"], 1, "its events are gone");

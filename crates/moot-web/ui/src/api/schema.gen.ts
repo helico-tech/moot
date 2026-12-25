@@ -157,6 +157,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/invite.create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Makes a link that lets people in. */
+        post: operations["invite.create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invite.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The invites that still work: yours, or everyone's when you are an admin. */
+        post: operations["invite.list"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invite.revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancels an invite: nobody can join with it any more. */
+        post: operations["invite.revoke"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invite.show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What an invite link is for. */
+        post: operations["invite.show"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invite.accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Makes an account with an invite link, and signs this browser in to it. */
+        post: operations["invite.accept"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -210,6 +295,39 @@ export interface components {
         };
         /** @description A channel's id, or its name. */
         ChannelRef: number | string;
+        CreateInvite: {
+            /**
+             * Format: uint32
+             * @description How many days it works, 30 at most
+             * @default 7
+             */
+            days?: number;
+            /**
+             * Format: uint32
+             * @description How many people can use it, 100 at most
+             * @default 10
+             */
+            max_uses?: number;
+        };
+        RevokeInvite: {
+            /**
+             * Format: int64
+             * @description Its id, from the list
+             */
+            invite_id: number;
+        };
+        ShowInvite: {
+            /** @description What stands behind `#` in the invite link */
+            token: string;
+        };
+        AcceptInvite: {
+            /** @description What stands behind `#` in the invite link */
+            token: string;
+            /** @description What people type after @ to mention you */
+            handle: string;
+            name: string;
+            password: string;
+        };
         /** @description The body of every answer that is not a 200. */
         ErrorBody: {
             error: components["schemas"]["ApiError"];
@@ -488,6 +606,63 @@ export interface components {
              * @description Unix milliseconds, UTC.
              */
             joined_at: number;
+        };
+        NewInvite: {
+            invite: components["schemas"]["Invite"];
+            /** @description The link to send. It is told only here. */
+            url: string;
+        };
+        /** @description A link that lets people in. The link itself is told only once, to whoever makes it. */
+        Invite: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            created_by: number | null;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            created_at: number;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            expires_at: number;
+            /** Format: uint32 */
+            max_uses: number;
+            /**
+             * Format: uint32
+             * @description How many have joined with it.
+             */
+            uses: number;
+        };
+        InviteList: {
+            items: components["schemas"]["Invite"][];
+            /**
+             * Format: uint32
+             * @description The length of `items`.
+             */
+            count: number;
+            /**
+             * Format: uint32
+             * @description The most there could be.
+             */
+            limit: number;
+            /** @description Whether more exist. */
+            truncated: boolean;
+            /** @description Send it back as `cursor` for the next page. `null` on the last one. */
+            next_cursor: string | null;
+        };
+        /** @description What an invite link is for, as whoever has the link sees it. */
+        InviteShown: {
+            workspace_name: string;
+            /** @description The name of the person who made it. */
+            invited_by: string | null;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            expires_at: number;
         };
     };
     responses: never;
@@ -782,6 +957,171 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MemberList"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "invite.create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateInvite"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewInvite"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "invite.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Nothing"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteList"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "invite.revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevokeInvite"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Nothing"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "invite.show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShowInvite"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteShown"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "invite.accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptInvite"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
                 };
             };
             /** @description Not done */

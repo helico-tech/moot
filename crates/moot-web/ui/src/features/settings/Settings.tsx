@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { ApiError, call, words } from "@/api/client";
 import { isAdmin, useBoot } from "@/app/boot";
 import { setTheme, useTheme } from "@/app/theme";
@@ -11,12 +11,13 @@ import { OutLink } from "@/components/ui/out-link";
 import { Segmented } from "@/components/ui/segmented";
 import { toast } from "@/components/ui/toast";
 import { usePhone } from "@/lib/phone";
-import { WORKSPACE } from "./pages";
+import { Content } from "./Content";
+import { INVITES, WORKSPACE } from "./pages";
+
+export { Invites } from "./Invites";
 
 const THEMES = [{ value: "system", label: "System", icon: "screen" }, { value: "light", label: "Light", icon: "sun" }, { value: "dark", label: "Dark", icon: "moon" }] as const;
 const DOCS = "https://github.com/helico-tech/moot#readme";
-
-const Content = ({ children }: { children: ReactNode }) => <div className="max-w-180 px-8 py-6 max-sm:px-(--gutter)">{children}</div>;
 
 /** What `/settings` shows: what holds for this browser alone. On a phone also the way to the other pages: there is no room for the navigation. */
 export function Settings() {
@@ -27,8 +28,11 @@ export function Settings() {
       <Field label="Theme">
         <Segmented options={[...THEMES]} value={theme} onValueChange={setTheme} />
       </Field>
-      {phone && isAdmin(boot) && (
-        <ul className="-mx-2 mt-6 border-t pt-2"><ListRow title={WORKSPACE.name} text={boot.workspace.name} to={WORKSPACE.to} onward /></ul>
+      {phone && (
+        <ul className="-mx-2 mt-6 border-t pt-2">
+          <ListRow title={INVITES.name} text="Links that let people in" to={INVITES.to} onward />
+          {isAdmin(boot) && <ListRow title={WORKSPACE.name} text={boot.workspace.name} to={WORKSPACE.to} onward />}
+        </ul>
       )}
     </Content>
   );

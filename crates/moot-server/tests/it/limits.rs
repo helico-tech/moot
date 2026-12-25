@@ -3,6 +3,7 @@
 use serde_json::{Value, json};
 
 use crate::mcp;
+use crate::samples::sample;
 use crate::server::{Client, Options, TestServer, nothing};
 
 const PASSWORD: &str = "ten or more";
@@ -111,7 +112,25 @@ async fn every_other_operation_counts_per_session_or_token() {
 
     // Nobody counts per address, and a wrong setup link apart from the rest.
     assert!((299..1000).contains(&calls(&s.nobody(), "server.info", nothing()).await));
-    assert!((120..200).contains(&calls(&s.nobody(), "setup.complete", crate::samples::sample("setup.complete")).await));
+    assert!((120..200).contains(&calls(&s.nobody(), "setup.complete", sample("setup.complete")).await));
+}
+
+/// All that ask for the secret of a link, per address: whoever guesses gets nowhere, signed in or not.
+#[tokio::test]
+async fn the_links_have_one_bucket() {
+    let s = counting(Options::default()).await;
+    let (bea, token) = (s.member("bea").await, s.owner().invite(json!({})).await);
+    let at = |address: &str| s.nobody().with("x-forwarded-for", address);
+    let guesser = at("203.0.113.9");
+    assert!((120..200).contains(&calls(&guesser, "invite.show", sample("invite.show")).await));
+    for (op, client) in [("invite.accept", &guesser), ("setup.complete", &guesser), ("invite.show", &guesser)] {
+        assert!(calls(client, op, sample(op)).await < 20, "{op} has a bucket of its own");
+    }
+    let same = bea.with("x-forwarded-for", "203.0.113.9");
+    assert!(calls(&same, "invite.show", sample("invite.show")).await < 20, "signing in helps");
+    // Nothing else is held up, and nobody elsewhere.
+    same.call("client.boot", nothing()).await;
+    at("198.51.100.1").call("invite.show", json!({"token": token})).await;
 }
 
 /// The order of contract.md, section 1: who is not signed in hears that, however often they ask.

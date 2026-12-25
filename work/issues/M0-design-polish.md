@@ -2,7 +2,7 @@
 
 **Found in** the review of M0, [M0.md](../design-review/M0.md). **Pick up with** the next story that touches the file.
 
-58 problems are left. None is a blocker or major: the two majors that are open are in the record, and wait for the owner. An id names the round
+57 problems are left. None is a blocker or major: the two majors that are open are in the record, and wait for the owner. An id names the round
 and the finding; several ids are one problem that was found more than once. Where a line says that ui.md changes, change the page in the
 same commit. When a problem is fixed, take its line out, and delete this file with the last one.
 
@@ -75,8 +75,6 @@ same commit. When a problem is fixed, take its line out, and delete this file wi
 
 - **kit/lists**, every size and theme (minor; R1-06, R3-08). At 28 px the gap around the presence dot touches the initials.
   **Do:** move the dot 2 px out, as at 20 px.
-- **kit/lists**, every size and theme (minor; R1-07, R1-34, R2-38, R3-10, R3-26). "Invite people" has the icon of a person, where
-  ui.md, 5.2, draws a plus. **Do:** the plus.
 - **kit/lists**, every size and theme (polish; R1-08). Arabic initials join into what reads as a word, and look small. **Do:** a
   zero-width non-joiner between them, and a fallback font of Inter's height.
 - **kit/lists**, light, both sizes (polish; R3-11, R3-27). The hover of a sidebar row can hardly be seen (1.05:1), and skeleton

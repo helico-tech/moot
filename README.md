@@ -13,6 +13,21 @@ With Docker, then open http://127.0.0.1:8484:
 docker run --rm -p 127.0.0.1:8484:8484 -v moot-data:/data ghcr.io/helico-tech/moot
 ```
 
+## Run it for your team
+
+Everyone opens moot at one address, and an invite link has that address in it. So pick one that the others can reach, put HTTPS in
+front of it, and tell moot:
+
+```sh
+docker run --detach --name moot --restart unless-stopped -p 127.0.0.1:8484:8484 -v moot-data:/data \
+  -e MOOT_URL=https://chat.example.com ghcr.io/helico-tech/moot
+```
+
+The first time, `docker logs moot` shows the link to set it up with.
+
+Caddy, `tailscale serve` or a Cloudflare Tunnel on the same machine gives you the HTTPS.
+[Running it for real](docs/design/release.md#8-running-it-for-real) has the few lines for each, backups, and a checklist.
+
 ## What it will be
 
 - One program and one folder of data, on a machine you pick. No other service, and no account anywhere else.

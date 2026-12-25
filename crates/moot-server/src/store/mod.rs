@@ -27,10 +27,12 @@ pub use channels::{
     workspace, workspace_name,
 };
 pub use events::{Frame, Live, Out, Page, Sent, events_after, newest_seq};
-pub use invites::{add_setup_link, is_setup_link, remove_setup_link};
+pub use invites::{
+    add_invite, add_setup_link, count_use, invite_behind, is_setup_link, open_invites, remove_setup_link, revoke_invite,
+};
 pub use people::{
     NewUser, add_session, add_token, add_user, deactivate, end_old_sessions, end_session, has_users, is_deactivated,
-    lock_of, me, session_caller, set_status, still_fits, token_caller, use_key, user, users,
+    is_taken, lock_of, me, session_caller, set_status, still_fits, token_caller, use_key, user, users,
 };
 
 /// File number N brings `PRAGMA user_version` to N.

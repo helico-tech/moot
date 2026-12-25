@@ -389,6 +389,213 @@
           }
         }
       }
+    },
+    "/api/v1/invite.create": {
+      "post": {
+        "operationId": "invite.create",
+        "summary": "Makes a link that lets people in.",
+        "tags": [
+          "invite"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateInvite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewInvite"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/invite.list": {
+      "post": {
+        "operationId": "invite.list",
+        "summary": "The invites that still work: yours, or everyone's when you are an admin.",
+        "tags": [
+          "invite"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Nothing"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/invite.revoke": {
+      "post": {
+        "operationId": "invite.revoke",
+        "summary": "Cancels an invite: nobody can join with it any more.",
+        "tags": [
+          "invite"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeInvite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Nothing"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/invite.show": {
+      "post": {
+        "operationId": "invite.show",
+        "summary": "What an invite link is for.",
+        "tags": [
+          "invite"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShowInvite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteShown"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/invite.accept": {
+      "post": {
+        "operationId": "invite.accept",
+        "summary": "Makes an account with an invite link, and signs this browser in to it.",
+        "tags": [
+          "invite"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptInvite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
     }
   },
   "components": {
@@ -540,6 +747,79 @@
           }
         ],
         "description": "A channel's id, or its name."
+      },
+      "CreateInvite": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many days it works, 30 at most",
+            "default": 7
+          },
+          "max_uses": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many people can use it, 100 at most",
+            "default": 10
+          }
+        }
+      },
+      "RevokeInvite": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "invite_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its id, from the list"
+          }
+        },
+        "required": [
+          "invite_id"
+        ]
+      },
+      "ShowInvite": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "What stands behind `#` in the invite link"
+          }
+        },
+        "required": [
+          "token"
+        ]
+      },
+      "AcceptInvite": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "What stands behind `#` in the invite link"
+          },
+          "handle": {
+            "type": "string",
+            "description": "What people type after @ to mention you"
+          },
+          "name": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "handle",
+          "name",
+          "password"
+        ]
       },
       "ErrorBody": {
         "type": "object",
@@ -1281,6 +1561,135 @@
           "joined_at"
         ],
         "description": "Somebody in a channel, as the others see it."
+      },
+      "NewInvite": {
+        "type": "object",
+        "properties": {
+          "invite": {
+            "$ref": "#/components/schemas/Invite"
+          },
+          "url": {
+            "type": "string",
+            "description": "The link to send. It is told only here."
+          }
+        },
+        "required": [
+          "invite",
+          "url"
+        ]
+      },
+      "Invite": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "created_by": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          },
+          "expires_at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          },
+          "max_uses": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "uses": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many have joined with it."
+          }
+        },
+        "required": [
+          "id",
+          "created_by",
+          "created_at",
+          "expires_at",
+          "max_uses",
+          "uses"
+        ],
+        "description": "A link that lets people in. The link itself is told only once, to whoever makes it."
+      },
+      "InviteList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Invite"
+            }
+          },
+          "count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The length of `items`."
+          },
+          "limit": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The most there could be."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "Whether more exist."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Send it back as `cursor` for the next page. `null` on the last one."
+          }
+        },
+        "required": [
+          "items",
+          "count",
+          "limit",
+          "truncated",
+          "next_cursor"
+        ]
+      },
+      "InviteShown": {
+        "type": "object",
+        "properties": {
+          "workspace_name": {
+            "type": "string"
+          },
+          "invited_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of the person who made it."
+          },
+          "expires_at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          }
+        },
+        "required": [
+          "workspace_name",
+          "invited_by",
+          "expires_at"
+        ],
+        "description": "What an invite link is for, as whoever has the link sees it."
       }
     },
     "securitySchemes": {

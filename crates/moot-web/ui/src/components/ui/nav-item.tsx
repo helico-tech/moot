@@ -1,3 +1,4 @@
+import type { MouseEvent } from "react";
 import { Link, useLocation } from "react-router";
 import { cn } from "@/lib/utils";
 import { Avatar, type Face } from "./avatar";
@@ -25,7 +26,7 @@ type Props = {
   selected?: boolean;
   /** Where it goes. A row without it is a button, for `onClick`. */
   to?: string;
-  onClick?: () => void;
+  onClick?: (event: MouseEvent) => void;
   className?: string;
 };
 

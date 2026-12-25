@@ -1,10 +1,14 @@
 import { test as base, expect } from "@playwright/test";
-import { OWNER, Person } from "./person";
+import { OWNER, Person, type Who } from "./person";
 import { Server, type Serve } from "./server";
 import { Watch } from "./watch";
 
-/** `setup()` names the workspace "Test" and gives its owner, Mia, in `#general`. */
-export type TestServer = Server & { setup: () => Promise<Person> };
+export type TestServer = Server & {
+  /** Names the workspace "Test" and gives its owner, Mia, in `#general`. */
+  setup: () => Promise<Person>;
+  /** Somebody new in `#general`, whom Mia has invited: `join("ben", "Ben Okafor")`. After `setup`. */
+  join: (handle: string, name: string) => Promise<Person>;
+};
 
 type Fixtures = {
   /** Which server the test gets: `test.use({ serve: { env: { MOOT_TEST_NOW: "1773325800000" } } })`. */
@@ -21,21 +25,28 @@ export const test = base.extend<Fixtures>({
 
   server: async ({ serve, browser }, use, info) => {
     const server = await Server.start(serve), people: Person[] = [];
-    const setup = async () => {
-      const token = new URL(await server.setupLink).hash.slice(1);
-      const answer = await fetch(`${server.url}/api/v1/setup.complete`, {
+    /** Makes an account with the token of this link. */
+    const enter = async (op: "setup.complete" | "invite.accept", link: string, who: Who, more: object) => {
+      const answer = await fetch(`${server.url}/api/v1/${op}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ token, workspace_name: "Test", name: "Mia Larsen", ...OWNER }),
+        body: JSON.stringify({ token: new URL(link).hash.slice(1), ...who, ...more }),
       });
-      if (!answer.ok) throw new Error(`setup: ${await answer.text()}`);
-      const mia = new Person(browser, server, OWNER);
-      people.push(mia);
-      return mia;
+      if (!answer.ok) throw new Error(`${op}: ${await answer.text()}`);
+      const person = new Person(browser, server, who);
+      people.push(person);
+      return person;
+    };
+    const setup = async () => enter("setup.complete", await server.setupLink, OWNER, { workspace_name: "Test", name: "Mia Larsen" });
+    const join = async (handle: string, name: string) => {
+      const [mia] = people;
+      if (!mia) throw new Error("join: nobody has set it up");
+      const { url } = await mia.api("invite.create", { max_uses: 1 });
+      return enter("invite.accept", url, { handle, password: OWNER.password }, { name });
     };
     let well = false;
     try {
-      await use(Object.assign(server, { setup }));
+      await use(Object.assign(server, { setup, join }));
       for (const { handle, watch } of people) expect(watch.take(), `what went wrong in the browser of ${handle}`).toEqual([]);
       well = info.status === info.expectedStatus;
     } finally {

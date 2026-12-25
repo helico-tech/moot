@@ -71,7 +71,7 @@ export default function Lists() {
               <NavItem user={pictured2} presence="active" name="Tom Becker" count={1} to="/kit/lists" />
               <NavItem user={maximiliane} presence="away" name="Maximiliane von Hohenberg-Lichtenstein" to="/kit/lists" />
               <NavItem user={bot} name="Workshop bot" to="/kit/lists" />
-              <NavItem icon="user" name="Invite people" onClick={nothing} />
+              <NavItem icon="plus" name="Invite people" onClick={nothing} />
             </Sidebar>
           </li>
           <li className="max-sm:w-full">

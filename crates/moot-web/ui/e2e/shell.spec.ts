@@ -187,13 +187,15 @@ test.describe("with the demo team", () => {
     await page.keyboard.press(tab);
     await expect(workspace).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(menu.getByRole("menuitem")).toHaveText(["Settings"]);
+    await expect(menu.getByRole("menuitem")).toHaveText(["Invite people", "Settings"]);
     await expect(menu).toContainText(`moot ${version}`);
     await page.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);
     await expect(workspace).toBeFocused();
 
     await page.keyboard.press("Enter");
+    await expect(menu.getByRole("menuitem", { name: "Invite people" })).toBeFocused();
+    await page.keyboard.press("ArrowDown");
     await expect(menu.getByRole("menuitem", { name: "Settings" })).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL("/settings");
@@ -204,7 +206,7 @@ test.describe("with the demo team", () => {
     await expect(system).toBeVisible(); // it loads after the frame of the page
     await page.keyboard.press(tab);
     await expect(system).toBeFocused();
-    for (const name of ["Workspace", "On this device", "Back to chat"]) {
+    for (const name of ["Workspace", "Invites", "On this device", "Back to chat"]) {
       await page.keyboard.press(`Shift+${tab}`);
       await expect(page.getByRole("link", { name })).toBeFocused();
     }
@@ -299,7 +301,7 @@ test.describe("with the demo team", () => {
   });
 
   test("the three layouts hold, and the window itself never scrolls", async ({ page }) => {
-    for (const path of ["/", "/c/general", "/settings", "/settings/workspace", "/nothing/here"]) {
+    for (const path of ["/", "/c/general", "/settings", "/settings/invites", "/settings/workspace", "/nothing/here"]) {
       for (const [width, height] of [[1920, 1080], [1100, 900], [1099, 900], [700, 900], [699, 900], [390, 844], [320, 568], [844, 200]] as const) {
         await page.setViewportSize({ width, height });
         await page.goto(path);

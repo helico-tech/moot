@@ -54,7 +54,7 @@ impl Limits {
                 let handle = input["handle"].as_str().and_then(|handle| text::handle(handle).ok()).unwrap_or_default();
                 vec![(Key::Password(from, handle), PASSWORD), (Key::Passwords(from), PASSWORDS)]
             }
-            "setup.complete" => vec![(Key::Link(from), LINK)],
+            "setup.complete" | "invite.show" | "invite.accept" => vec![(Key::Link(from), LINK)],
             _ => vec![(cx.caller.as_ref().map_or(Key::Nobody(from), |caller| Key::Caller(caller.key)), OTHER)],
         };
         let mut buckets = self.0.lock().unwrap_or_else(PoisonError::into_inner);

@@ -7,7 +7,7 @@ import { MIA, Person, PRIYA, signIn } from "./person";
 const PHONE = { width: 390, height: 844 };
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const pane = (page: Page) => page.getByRole("complementary", { name: "People in #general" });
-const names = (page: Page) => pane(page).getByRole("listitem").locator("[title]:not([title^='@'])");
+const names = (page: Page) => pane(page).getByRole("list", { name: "People" }).getByRole("listitem").locator("[title]:not([title^='@'])");
 const chat = (page: Page) => page.getByRole("main", { name: "#general" });
 
 test.use({ serve: { kind: "team" } });
@@ -193,13 +193,13 @@ test.describe("the workspace", () => {
 
   test("has no page for who is not an admin", async () => {
     const page = await priya.open("/settings");
-    await expect(page.getByRole("navigation", { name: "Settings" }).getByRole("link")).toHaveText([/Back to chat/, /On this device/]);
+    await expect(page.getByRole("navigation", { name: "Settings" }).getByRole("link")).toHaveText([/Back to chat/, /On this device/, /Invites/]);
     await page.goto("/settings/workspace");
     await expect(page.getByRole("main").getByRole("heading", { name: "This page doesn’t exist", level: 1 })).toBeVisible();
     await expect(page.getByRole("textbox")).toHaveCount(0);
     const phone = await priya.open("/settings", { size: "phone" });
     await expect(phone.getByRole("radio", { name: "System" })).toBeVisible();
-    await expect(phone.getByRole("link")).toHaveCount(0);
+    await expect(phone.getByRole("link")).toHaveText([/Invites/]);
   });
 
   test("is one step further on a phone, and back", async () => {

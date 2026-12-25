@@ -1,0 +1,333 @@
+import type { Page } from "@playwright/test";
+import { expect, test } from "./fixtures";
+import { MIA, Person, PRIYA, signIn, SIZES } from "./person";
+
+// How people get in (ui.md, 5.1, 5.9 and 5.13; docs/design/testing.md, section 4.4). E1-01 is in messages.spec.ts.
+
+const heading = (page: Page, name: string) => page.getByRole("heading", { name, level: 1 });
+const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const field = (page: Page, name: string) => page.getByRole("textbox", { name, exact: true });
+const general = (page: Page) => page.getByRole("main", { name: "#general" });
+const dialog = (page: Page) => page.getByRole("dialog", { name: "Invite people" });
+const link = (page: Page) => dialog(page).getByRole("group", { name: "Invite link" }).locator("code");
+const invites = (page: Page) => page.getByRole("list", { name: "Open invites" }).getByRole("listitem");
+/** The date there, as a browser in this suite sees it. */
+const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
+/** Fills in the form of the invite page, and sends it. */
+const join = async (page: Page, name: string, handle?: string) => {
+  await field(page, "Your name").fill(name);
+  if (handle) await field(page, "Handle").fill(handle);
+  await field(page, "Password").fill("ten or more");
+  await button(page, "Join").click();
+};
+const howMany = async (mia: Person) => (await mia.api("user.list", {})).count;
+
+test.describe("a link that has ended", () => {
+  const NOW = 1_773_325_800_000, DAY = 86_400_000; // 2026-03-12, 14:30 UTC
+  test.use({ serve: { env: { MOOT_TEST_NOW: String(NOW) } } });
+
+  test("E1-02 expired, used up, revoked invite @clock", async ({ page, server, expectErrors }) => {
+    const mia = await server.setup();
+    const { url: old } = await mia.api("invite.create", { days: 1, max_uses: 1 });
+    await page.clock.setFixedTime(NOW);
+    expectErrors(/401/, /410/);
+    await page.goto(old);
+    await expect(heading(page, "Join Test")).toBeVisible();
+    await page.goto("about:blank");
+    await server.restart({ MOOT_TEST_NOW: String(NOW + 2 * DAY) });
+    await page.clock.setFixedTime(NOW + 2 * DAY);
+
+    const { url: used } = await mia.api("invite.create", { max_uses: 1 });
+    await page.goto(used);
+    await join(page, "Ben Okafor");
+    await expect(general(page)).toBeVisible();
+    await page.context().clearCookies();
+    const { url: revoked, invite } = await mia.api("invite.create", {});
+    await mia.api("invite.revoke", { invite_id: invite.id });
+    const before = await howMany(mia);
+
+    for (const [url, how] of [[old, "has expired"], [used, "was already used"], [revoked, "was cancelled"]] as const) {
+      await page.goto("about:blank");
+      await page.goto(url);
+      await expect(heading(page, `This invite ${how}`)).toBeVisible();
+      await expect(page).toHaveTitle(`This invite ${how}`);
+      await expect(page.getByText("Ask the person who sent it for a new one.")).toBeVisible();
+      await expect(page.getByRole("textbox")).toHaveCount(0);
+      await expect(page.getByRole("button")).toHaveCount(0);
+    }
+    expect(await howMany(mia)).toBe(before);
+  });
+});
+
+test("E1-03 a handle that is taken @webkit", async ({ page, server, expectErrors }) => {
+  const mia = await server.setup(), { url } = await mia.api("invite.create", { max_uses: 1 });
+  expectErrors(/401/, /409/);
+  await page.goto(url);
+  await expect(heading(page, "Join Test")).toBeVisible();
+  await expect(page).toHaveTitle("Join Test");
+  await expect(page.getByText("Mia Larsen invited you.")).toBeVisible();
+  await expect(page).toHaveURL(`${server.url}/invite`); // without the token
+  await expect(field(page, "Your name")).toBeFocused();
+  await join(page, "Ben Okafor", "mia");
+  await expect(field(page, "Handle")).toHaveAccessibleDescription("That handle is taken.");
+  await expect(field(page, "Handle")).toBeFocused();
+  await expect(field(page, "Your name")).toHaveValue("Ben Okafor");
+  await expect(field(page, "Handle")).toHaveValue("mia");
+  await expect(field(page, "Password")).toHaveValue("ten or more");
+  expect((await mia.api("invite.list", {})).items[0]?.uses, "it cost no use").toBe(0);
+
+  await field(page, "Handle").fill("ben");
+  await page.keyboard.press("Enter");
+  await expect(general(page)).toBeFocused();
+  await page.reload();
+  await expect(button(page, "Ben Okafor")).toBeVisible();
+});
+
+test("a link from the dialog lets somebody in, and everyone sees them at once @webkit", async ({ page: ben, server, expectErrors }) => {
+  const mia = await server.setup(), page = await mia.open("/");
+  await expect(general(page)).toBeVisible();
+  await expect(button(page, "1 person")).toBeVisible();
+  await page.getByRole("navigation").getByRole("button", { name: "Invite people" }).click();
+  const days = dialog(page).getByRole("radiogroup", { name: "Expires after" }), uses = dialog(page).getByRole("radiogroup", { name: "People who can use it" });
+  await expect(days.getByRole("radio", { name: "7 days" })).toBeChecked();
+  await expect(days.getByRole("radio", { name: "7 days" })).toBeFocused();
+  await expect(uses.getByRole("radio", { name: "10", exact: true })).toBeChecked();
+  await days.getByRole("radio", { name: "30 days" }).click();
+  await uses.getByRole("radio", { name: "1", exact: true }).click();
+  await button(page, "Create link").click();
+
+  await expect(button(page, "Copy")).toBeFocused(); // what was pressed is gone
+  await expect(dialog(page)).toContainText(/^Invite peopleThis link works only on this computer\. Put moot on an address others can open \(see “Run it for your team” in the README\), then make a new link\./);
+  await expect(dialog(page)).toContainText(`Anyone with this link can join until ${inDays(30)}`);
+  await expect(dialog(page)).toContainText(", 1 person at most. It is shown only once.");
+  const url = (await link(page).textContent())!;
+  expect(url).toMatch(new RegExp(`^${server.url}/invite#[\\w-]{43}$`));
+  await page.mouse.click(5, 5); // a press beside it would lose the link
+  await expect(dialog(page)).toBeVisible();
+  await button(page, "Done").click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(page.getByRole("navigation").getByRole("button", { name: "Invite people" })).toBeFocused();
+
+  expectErrors(/401/);
+  await ben.goto(url);
+  await join(ben, "Ben Okafor");
+  await expect(general(ben)).toBeVisible();
+  await expect(ben).toHaveTitle("#general · Test");
+  await expect(button(ben, "2 people")).toBeVisible();
+  await button(page, "2 people").click();
+  await expect(page.getByRole("complementary").getByRole("list", { name: "People" }).getByRole("listitem")).toHaveText([/Ben Okafor@ben-okafor/, /Mia Larsen/]);
+
+  // The next one starts over.
+  await button(page, "Close").click();
+  await page.getByRole("navigation").getByRole("button", { name: "Invite people" }).click();
+  await expect(days.getByRole("radio", { name: "7 days" })).toBeChecked();
+  await expect(link(page)).toHaveCount(0);
+});
+
+test("a link shows the address that people open, and says when it is only here", async ({ server }) => {
+  const mia = await server.setup();
+  await server.restart({ MOOT_URL: "https://chat.example.com" });
+  const page = await mia.open("/");
+  await page.getByRole("main").getByRole("button", { name: "Invite people" }).click();
+  await button(page, "Create link").click();
+  await expect(link(page)).toHaveText(/^https:\/\/chat\.example\.com\/invite#/);
+  await expect(dialog(page)).toContainText(", 10 people at most.");
+  await expect(dialog(page)).not.toContainText("only on this computer");
+});
+
+test("a link that cannot be made says why, and it can be tried again", async ({ server }) => {
+  const mia = await server.setup();
+  for (let i = 0; i < 100; i++) await mia.api("invite.create", {});
+  const page = await mia.open("/");
+  mia.expectErrors(/409/, /500/);
+  await page.getByRole("main").getByRole("button", { name: "Invite people" }).click();
+  await button(page, "Create link").click();
+  await expect(dialog(page).getByRole("alert")).toHaveText("There are already 100 open invites. Revoke one first.");
+  await mia.api("invite.revoke", { invite_id: 1 });
+  await page.route("**/api/v1/invite.create", (route) => route.fulfill({ status: 500 }), { times: 1 });
+  await button(page, "Create link").click();
+  await expect(dialog(page).getByRole("alert")).toHaveText("That didn’t work. Try again.");
+  await button(page, "Create link").click();
+  await expect(link(page)).toBeVisible();
+  await expect(dialog(page).getByRole("alert")).toHaveCount(0);
+});
+
+test("a link that leads nowhere, and a page without one", async ({ page, server, expectErrors }) => {
+  const mia = await server.setup(), { url } = await mia.api("invite.create", {});
+  expectErrors(/401/, /404/);
+  await page.goto("/invite");
+  await expect(heading(page, "Open the invite link")).toBeVisible();
+  await expect(page.getByRole("textbox")).toHaveCount(0);
+  await page.goto("/invite#wrong");
+  await expect(heading(page, "This invite link doesn’t work")).toBeVisible();
+  await expect(page.getByText("Ask the person who sent it for a new one.")).toBeVisible();
+  // The right one, in the same tab: the browser does not load the page again for it.
+  await page.evaluate((url) => { location.href = url; }, url);
+  await expect(field(page, "Your name")).toBeFocused();
+});
+
+test("who is signed in already is told so, whatever the link", async ({ page, server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  const { url } = await mia.api("invite.create", {});
+  const his = await ben.open(url);
+  await expect(heading(his, "Test")).toBeVisible();
+  await expect(his.getByText("You’re signed in as Ben Okafor.")).toBeVisible();
+  await expect(his.getByRole("textbox")).toHaveCount(0);
+  await button(his, "Open moot").click();
+  await expect(general(his)).toBeVisible();
+  expect((await mia.api("invite.list", {})).items[0]?.uses).toBe(0);
+  await his.goto("/invite");
+  await expect(button(his, "Open moot")).toBeVisible();
+  await page.close();
+});
+
+test("an invite that ends while somebody types says so in place of the form", async ({ page, server, expectErrors }) => {
+  const mia = await server.setup(), { url, invite } = await mia.api("invite.create", {});
+  expectErrors(/401/, /410/);
+  await page.goto(url);
+  await expect(field(page, "Your name")).toBeFocused();
+  await mia.api("invite.revoke", { invite_id: invite.id });
+  await join(page, "Ben Okafor");
+  await expect(heading(page, "This invite was cancelled")).toBeVisible();
+  await expect(page.getByRole("textbox")).toHaveCount(0);
+  expect(await howMany(mia)).toBe(1);
+});
+
+test("an invite page that does not load says so, and tries again", async ({ page, server, expectErrors }) => {
+  const mia = await server.setup(), { url } = await mia.api("invite.create", {});
+  expectErrors(/401/, /500/);
+  let answer = () => {};
+  const held = new Promise<void>((then) => { answer = then; });
+  await page.route("**/api/v1/invite.show", async (route) => { await held; await route.fulfill({ status: 500 }); });
+  await page.goto(url);
+  await expect(page.getByRole("status", { name: "Loading" })).toBeVisible();
+  answer();
+  await expect(heading(page, "Can’t open this invite")).toBeVisible();
+  await expect(page.getByText("That didn’t work. Try again.")).toBeVisible();
+  await page.unroute("**/api/v1/invite.show");
+  await button(page, "Try again").click();
+  await expect(field(page, "Your name")).toBeFocused();
+});
+
+for (const [width, height] of [[390, 844], [320, 568]] as const) test.describe(`on a phone of ${width}×${height}`, () => {
+  test.use({ ...SIZES.phone, viewport: { width, height } });
+
+  test("the invite page fits, and its button stays in view", async ({ page, server, expectErrors }) => {
+    const mia = await server.setup(), { url } = await mia.api("invite.create", {});
+    expectErrors(/401/);
+    await page.goto(url);
+    await field(page, "Your name").tap();
+    await page.keyboard.type("Ben Okafor");
+    await field(page, "Password").tap();
+    await page.keyboard.type("ten or more");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await expect(button(page, "Join")).toBeInViewport({ ratio: 1 });
+    await button(page, "Join").tap();
+    await expect(general(page)).toBeVisible();
+  });
+});
+
+test.describe("with the demo team", () => {
+  test.use({ serve: { kind: "team" } });
+
+  test("Invite people stands in four places, and each has the focus again", async ({ page, context, server }) => {
+    await signIn(context, server);
+    await page.goto("/c/general");
+    const main = page.getByRole("main"), workspace = button(page, "Harbour Bikes");
+    const closes = async (opener: ReturnType<typeof button>, where: string) => {
+      await expect(dialog(page), where).toBeVisible();
+      await expect(dialog(page).getByRole("radio", { name: "7 days" }), where).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(dialog(page), where).toHaveCount(0);
+      await expect(opener, where).toBeFocused();
+    };
+    const row = page.getByRole("navigation").getByRole("button", { name: "Invite people" });
+    await row.press("Enter");
+    await closes(row, "the sidebar");
+    const start = main.getByRole("button", { name: "Invite people" });
+    await start.click();
+    await closes(start, "the start of #general");
+    await workspace.click();
+    await page.getByRole("menuitem", { name: "Invite people" }).click();
+    await closes(workspace, "the workspace menu");
+    await button(page, "11 people").click();
+    const first = page.getByRole("complementary", { name: "People in #general" }).getByRole("listitem").first().getByRole("button", { name: "Invite people" });
+    await first.click();
+    await closes(first, "the people pane"); // the Esc has closed the dialog, and not the pane
+  });
+
+  test("the open invites: an admin has all of them, the others their own", async ({ browser, server }) => {
+    const mia = new Person(browser, server, MIA), priya = new Person(browser, server, PRIYA);
+    const page = await mia.open("/settings");
+    await page.getByRole("link", { name: "Invites" }).click();
+    await expect(page).toHaveTitle("Invites · Harbour Bikes");
+    await expect(page.getByRole("link", { name: "Invites" })).toHaveAttribute("aria-current", "page");
+    await expect(invites(page)).toHaveText([/^Made by Priya Nair0 of 1 used · Ends in 21 hours/, /^Made by Tom Becker0 of 10 used · Ends in 6 days/]);
+
+    await button(page, "New invite").click();
+    await button(page, "Create link").click();
+    await expect(link(page)).toBeVisible();
+    await button(page, "Done").click();
+    await expect(invites(page)).toHaveText([/^Made by you0 of 10 used · Ends in 7 days/, /^Made by Priya Nair/, /^Made by Tom Becker/]);
+
+    // Asks first, and Cancel is Cancel.
+    const asks = page.getByRole("alertdialog", { name: "Revoke this invite?" }), revoke = invites(page).nth(1).getByRole("button", { name: "Revoke" });
+    await revoke.click();
+    await expect(asks).toHaveAccessibleDescription("Nobody can join with it any more.");
+    await asks.getByRole("button", { name: "Cancel" }).click();
+    await expect(asks).toHaveCount(0);
+    await expect(revoke).toBeFocused();
+    await expect(invites(page)).toHaveCount(3);
+
+    mia.expectErrors(/500/);
+    await page.route("**/api/v1/invite.revoke", (route) => route.fulfill({ status: 500 }), { times: 1 });
+    await revoke.click();
+    await asks.getByRole("button", { name: "Revoke" }).click();
+    await expect(page.getByRole("alert")).toHaveText("That didn’t work. Try again.");
+    await asks.getByRole("button", { name: "Revoke" }).click();
+    await expect(asks).toHaveCount(0);
+    await expect(invites(page)).toHaveText([/^Made by you/, /^Made by Tom Becker/]);
+    await expect(button(page, "New invite")).toBeFocused(); // what was pressed is gone
+
+    const hers = await priya.open("/settings/invites");
+    await expect(heading(hers, "Invites")).toBeVisible();
+    await expect(hers.getByRole("heading", { name: "No open invites" })).toBeVisible();
+    await button(hers, "New invite").click();
+    await button(hers, "Create link").click();
+    await button(hers, "Done").click();
+    await expect(invites(hers)).toHaveText([/^Made by you/]);
+    // It is read again when it is opened.
+    await page.getByRole("link", { name: "Workspace" }).click();
+    await page.getByRole("link", { name: "Invites" }).click();
+    await expect(invites(page)).toHaveCount(3);
+    for (const person of [mia, priya]) {
+      expect(person.watch.take()).toEqual([]);
+      await person.close();
+    }
+  });
+
+  test("on a phone the open invites are one step further, and Revoke is behind ⋯", async ({ browser, server }) => {
+    const priya = new Person(browser, server, PRIYA), page = await priya.open("/settings", { size: "phone" });
+    await page.getByRole("link", { name: "Invites" }).tap();
+    await invites(page).getByRole("button", { name: "More" }).tap();
+    await page.getByRole("menuitem", { name: "Revoke" }).tap();
+    await page.getByRole("alertdialog", { name: "Revoke this invite?" }).getByRole("button", { name: "Revoke" }).tap();
+    await expect(page.getByRole("heading", { name: "No open invites" })).toBeVisible();
+    await button(page, "Back to settings").tap();
+    await expect(page.getByRole("link", { name: "Invites" })).toBeVisible();
+    expect(priya.watch.take()).toEqual([]);
+    await priya.close();
+  });
+
+  test("invites that do not come: say so, and try again", async ({ page, context, server, expectErrors }) => {
+    await signIn(context, server);
+    expectErrors(/500/);
+    await page.route("**/api/v1/invite.list", (route) => route.fulfill({ status: 500 }));
+    await page.goto("/settings/invites");
+    await expect(page.getByRole("heading", { name: "Can’t load the invites" })).toBeVisible();
+    await page.unroute("**/api/v1/invite.list");
+    await button(page, "Try again").click();
+    await expect(invites(page)).toHaveCount(2);
+    await expect(page.getByRole("main")).toBeFocused();
+  });
+});

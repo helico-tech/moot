@@ -91,6 +91,11 @@ pub fn has_users(tx: &Transaction) -> Result<bool> {
     Ok(tx.query_row("SELECT EXISTS (SELECT 1 FROM users)", [], |r| r.get(0))?)
 }
 
+/// Whether somebody has this handle: a person or a bot, deactivated or not.
+pub fn is_taken(tx: &Transaction, handle: &str) -> Result<bool> {
+    Ok(tx.prepare_cached("SELECT 1 FROM users WHERE handle = ?1")?.exists([handle])?)
+}
+
 pub fn set_status(tx: &Transaction, user_id: i64, status: &str) -> Result<()> {
     tx.execute("UPDATE users SET status = ?2 WHERE id = ?1", params![user_id, status])?;
     Ok(())

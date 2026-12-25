@@ -8,10 +8,12 @@ import { RightPane } from "@/app/RightPane";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Icon } from "@/components/ui/icon";
 import { SearchInput } from "@/components/ui/input";
 import { ListRow, ListSkeleton } from "@/components/ui/list-row";
 import { Tag } from "@/components/ui/tag";
 import { channelAt } from "@/features/conversation/channels";
+import { useInvite } from "@/features/invites/InvitePeople";
 import { useFinder } from "@/lib/find";
 
 /** Up to this many one sees at a glance, without a field to look for somebody. */
@@ -25,7 +27,7 @@ export function People() {
 }
 
 function List({ channel }: { channel: number }) {
-  const { users } = useBoot(), { contains } = useFinder(), [typed, setTyped] = useState("");
+  const { users, workspace } = useBoot(), { invite, dialog } = useInvite(), { contains } = useFinder(), [typed, setTyped] = useState("");
   // shortcut: the first 1000 people of a channel, get the next page when a team is larger than that
   const { data, error, refetch } = useQuery({ queryKey: [...MEMBERS, channel], queryFn: ({ signal }) => call("channel.members", { channel, limit: 1000 }, signal) });
 
@@ -49,12 +51,22 @@ function List({ channel }: { channel: number }) {
         </div>
       )}
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2 max-sm:px-1">
+        {channel === workspace.general_id && (
+          <ul>
+            <ListRow
+              start={<span className="grid size-9 place-items-center rounded-full border text-muted-foreground"><Icon name="plus" className="max-sm:size-5" /></span>}
+              title="Invite people"
+              onClick={invite}
+            />
+          </ul>
+        )}
         {found.length > 0 ? (
           <ul aria-label="People">
             {found.map((user) => <ListRow key={user.id} start={<Avatar user={user} />} title={user.name} tags={user.kind === "bot" && <Tag>Bot</Tag>} text={`@${user.handle}`} />)}
           </ul>
         ) : wanted && <EmptyState inline icon="search" title={`Nobody matches “${wanted}”`} />}
       </div>
+      {dialog}
     </>
   );
 }

@@ -1,5 +1,5 @@
-use moot_api::Time;
-use rusqlite::{Transaction, params};
+use moot_api::{ApiError, ErrorCode, Invite, Time};
+use rusqlite::{OptionalExtension, Row, Transaction, params};
 
 use super::Result;
 
@@ -16,5 +16,80 @@ pub fn is_setup_link(tx: &Transaction, hash: &[u8; 32]) -> Result<bool> {
 
 pub fn remove_setup_link(tx: &Transaction) -> Result<()> {
     tx.execute("DELETE FROM invites WHERE kind = 'setup'", [])?;
+    Ok(())
+}
+
+/// What an `Invite` is made from, in the order `invite_of` reads it.
+const INVITE: &str = "id, created_by, created_at, expires_at, max_uses, uses";
+/// Whether an invite still lets people in, when `?1` is the time.
+const OPEN: &str = "kind = 'invite' AND revoked_at IS NULL AND uses < max_uses AND expires_at > ?1";
+
+fn invite_of(r: &Row) -> rusqlite::Result<Invite> {
+    Ok(Invite {
+        id: r.get(0)?,
+        created_by: r.get(1)?,
+        created_at: Time(r.get(2)?),
+        expires_at: Time(r.get(3)?),
+        max_uses: r.get(4)?,
+        uses: r.get(5)?,
+    })
+}
+
+/// `hash` is that of the token in the link: see [`crate::auth::hash`].
+pub fn add_invite(
+    tx: &Transaction,
+    hash: &[u8; 32],
+    created_by: i64,
+    now: Time,
+    expires_at: Time,
+    max_uses: u32,
+) -> Result<Invite> {
+    let sql = format!(
+        "INSERT INTO invites (kind, hash, created_by, created_at, expires_at, max_uses)
+         VALUES ('invite', ?1, ?2, ?3, ?4, ?5) RETURNING {INVITE}"
+    );
+    Ok(tx.query_row(&sql, params![hash, created_by, now.0, expires_at.0, max_uses], invite_of)?)
+}
+
+/// The invites that still work, newest first: those of one person, or of everyone.
+pub fn open_invites(tx: &Transaction, of: Option<i64>, now: Time) -> Result<Vec<Invite>> {
+    let sql = format!("SELECT {INVITE} FROM invites WHERE {OPEN} AND (?2 IS NULL OR created_by = ?2) ORDER BY id DESC");
+    Ok(tx.prepare_cached(&sql)?.query_map(params![now.0, of], invite_of)?.collect::<rusqlite::Result<_>>()?)
+}
+
+/// From here on nobody can join with it. One that has ended already stays as it is. With `of`, only one that this person
+/// made: any other does not exist for them.
+pub fn revoke_invite(tx: &Transaction, id: i64, of: Option<i64>, now: Time) -> Result<()> {
+    let sql = "SELECT 1 FROM invites WHERE id = ?1 AND kind = 'invite' AND (?2 IS NULL OR created_by = ?2)";
+    if !tx.prepare_cached(sql)?.exists(params![id, of])? {
+        return Err(ApiError::new(ErrorCode::NotFound, "That invite doesn’t exist.").into());
+    }
+    tx.execute(&format!("UPDATE invites SET revoked_at = ?1 WHERE id = ?2 AND {OPEN}"), params![now.0, id])?;
+    Ok(())
+}
+
+/// The invite behind the token with this hash, or why it lets nobody in.
+pub fn invite_behind(tx: &Transaction, hash: &[u8; 32], now: Time) -> Result<Invite> {
+    let sql = format!("SELECT {INVITE}, revoked_at IS NOT NULL FROM invites WHERE kind = 'invite' AND hash = ?1");
+    let found = tx.prepare_cached(&sql)?.query_row([hash], |r| Ok((invite_of(r)?, r.get(6)?))).optional()?;
+    let Some((invite, revoked)) = found else {
+        return Err(ApiError::new(ErrorCode::NotFound, "This invite link doesn’t work.").into());
+    };
+    // In this order: one that was used up or cancelled in time did not end because it was too old.
+    let why = if revoked {
+        "This invite was cancelled."
+    } else if invite.uses >= invite.max_uses {
+        "This invite was already used."
+    } else if invite.expires_at <= now {
+        "This invite has expired."
+    } else {
+        return Ok(invite);
+    };
+    Err(ApiError::new(ErrorCode::Gone, why).into())
+}
+
+/// One more has joined with it.
+pub fn count_use(tx: &Transaction, id: i64) -> Result<()> {
+    tx.execute("UPDATE invites SET uses = uses + 1 WHERE id = ?1", [id])?;
     Ok(())
 }

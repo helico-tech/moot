@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect } from "react";
 import { Button, type ButtonProps } from "@/components/ui/button";
+import { Loading, Skeleton } from "@/components/ui/skeleton";
 
 type Props = {
   title: string;
@@ -8,20 +9,45 @@ type Props = {
   children?: ReactNode;
 };
 
+const Frame = ({ name, children }: { name: string; children: ReactNode }) => (
+  <main aria-label={name} tabIndex={-1} className="h-dvh overflow-y-auto bg-background px-6 pt-[20vh] pb-6 outline-none max-sm:scroll-pb-18 max-sm:pt-[max(24px,env(safe-area-inset-top))]">
+    <div className="mx-auto max-w-100">
+      <img src="/favicon.svg" alt="" className="size-10" />
+      {children}
+    </div>
+  </main>
+);
+
 /** Every page for people who are not signed in: the mark, a title, a line, and what there is to do. */
 export function Card({ title, text, children }: Props) {
   useEffect(() => { document.title = title; }, [title]);
   return (
-    <main aria-label={title} tabIndex={-1} className="h-dvh overflow-y-auto bg-background px-6 pt-[20vh] pb-6 outline-none max-sm:scroll-pb-18 max-sm:pt-[max(24px,env(safe-area-inset-top))]">
-      <div className="mx-auto max-w-100">
-        <img src="/favicon.svg" alt="" className="size-10" />
-        <h1 className="mt-4 text-hero text-balance">{title}</h1>
-        {text && <p className="mt-1 text-sm text-pretty text-muted-foreground">{text}</p>}
-        {children && <div className="mt-6">{children}</div>}
-      </div>
-    </main>
+    <Frame name={title}>
+      <h1 className="mt-4 text-hero text-balance wrap-anywhere">{title}</h1>
+      {text && <p className="mt-1 text-sm text-pretty wrap-anywhere text-muted-foreground">{text}</p>}
+      {children && <div className="mt-6">{children}</div>}
+    </Frame>
   );
 }
+
+/** Such a page before it is known what it says: a title, a line, and the fields of a new account. */
+export const CardSkeleton = () => (
+  <Frame name="moot">
+    <Loading className="mt-4">
+      <div className="flex h-8 items-center"><Skeleton shape="block" className="h-6 w-3/4" /></div>
+      <div className="mt-1 flex h-5 items-center"><Skeleton className="w-1/2" /></div>
+      <div className="mt-6 flex flex-col gap-4">
+        {["w-16", "w-12", "w-14"].map((width) => (
+          <div key={width} className="flex flex-col gap-1">
+            <div className="flex h-4 items-center"><Skeleton className={width} /></div>
+            <Skeleton shape="block" className="h-10 max-sm:h-11" />
+          </div>
+        ))}
+        <Skeleton shape="block" className="mt-2 h-10 max-sm:h-11" />
+      </div>
+    </Loading>
+  </Frame>
+);
 
 /** The button of the form on such a page. On a phone that is too small for all of it the fields go past below it, and it stays. */
 export const Submit = (props: Pick<ButtonProps, "loading" | "disabled" | "children">) => (

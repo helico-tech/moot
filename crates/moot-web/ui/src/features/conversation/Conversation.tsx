@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import { Navigate, useLocation, useNavigate, useOutlet, useParams } from "react-router";
 import type { Schema } from "@/api/client";
 import type { Boot } from "@/api/events";
@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Icon } from "@/components/ui/icon";
 import { Tooltip } from "@/components/ui/tooltip";
+import { useInvite } from "@/features/invites/InvitePeople";
 import { usePhone } from "@/lib/phone";
 import { channelAt, channelIcon, setLast } from "./channels";
 
@@ -27,6 +28,7 @@ export function Conversation() {
 
 function Channel({ channel, boot }: { channel: Schema<"Channel">; boot: Boot }) {
   const { name, topic, member_count: count } = channel, icon = channelIcon(channel), to = `/c/${channel.id}`;
+  const { invite, dialog } = useInvite(), start = useId();
   const navigate = useNavigate(), phone = usePhone(), pane = useOutlet(boot), open = pane !== null, close = useLeave(to);
 
   // What opened the pane has the focus again when it closes.
@@ -63,14 +65,17 @@ function Channel({ channel, boot }: { channel: Schema<"Channel">; boot: Boot }) 
           </div>
         )}
       >
-        <div className="flex min-h-full flex-col justify-end px-(--gutter) py-4">
+        {/* A group: its buttons are also in the sidebar and in the pane. */}
+        <div role="group" aria-labelledby={start} className="flex min-h-full flex-col justify-end px-(--gutter) py-4">
           <span className="grid size-12 place-items-center rounded-full bg-accent text-muted-foreground"><Icon name={icon} size={24} /></span>
-          <h2 className="mt-3 text-hero wrap-anywhere">#{name}</h2>
+          <h2 id={start} className="mt-3 text-hero wrap-anywhere">#{name}</h2>
           <p className="mt-1 max-w-170 text-base wrap-anywhere">This is the start of #{name}.</p>
           {topic && <p className="mt-1 max-w-170 text-sm wrap-anywhere text-muted-foreground">{topic}</p>}
+          {channel.id === boot.workspace.general_id && <Button variant="primary" onClick={invite} className="mt-4 self-start">Invite people</Button>}
         </div>
       </Page>
       {pane}
+      {dialog}
     </div>
   );
 }

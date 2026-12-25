@@ -3,6 +3,7 @@ import { late } from "@/app/Pane";
 /* The pages of settings: where they are, and what they show. They come in one file, which the menus with Settings in them fetch when they open. */
 
 export const DEVICE = { name: "On this device", to: "/settings" };
+export const INVITES = { name: "Invites", to: "/settings/invites" };
 export const WORKSPACE = { name: "Workspace", to: "/settings/workspace" };
 
 /** The way back from each of them on a phone. */
@@ -10,4 +11,5 @@ export const SETTINGS = { label: "Back to settings", to: DEVICE.to };
 
 const load = () => import("./Settings");
 export const Settings = late(async () => ({ default: (await load()).Settings }));
+export const Invites = late(async () => ({ default: (await load()).Invites }));
 export const Workspace = late(async () => ({ default: (await load()).Workspace }));

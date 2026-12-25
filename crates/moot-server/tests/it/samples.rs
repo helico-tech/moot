@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 pub fn sample(id: &str) -> Value {
     match id {
-        "server.info" | "auth.logout" | "client.boot" => json!({}),
+        "server.info" | "auth.logout" | "client.boot" | "invite.list" => json!({}),
         "setup.complete" => json!({
             "token": "nothing", "workspace_name": "Test", "handle": "olga", "name": "Olga", "password": "ten or more",
         }),
@@ -14,6 +14,13 @@ pub fn sample(id: &str) -> Value {
         "user.list" => json!({"limit": 2}),
         "user.show" => json!({"user": "@olga"}),
         "channel.members" => json!({"channel": "#general"}),
+        "invite.create" => json!({"days": 1, "max_uses": 1}),
+        // The first one that is made.
+        "invite.revoke" => json!({"invite_id": 1}),
+        "invite.show" => json!({"token": "nothing"}),
+        "invite.accept" => json!({
+            "token": "nothing", "handle": "ben", "name": "Ben Okafor", "password": "ten or more",
+        }),
         _ => panic!("samples.rs has no input for {id}: add one"),
     }
 }

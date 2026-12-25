@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 import { cn } from "@/lib/utils";
 import { Icon } from "./icon";
@@ -18,7 +18,7 @@ type Props = {
   to?: string;
   /** It leads one step further into the settings: a chevron says so. */
   onward?: boolean;
-  onClick?: () => void;
+  onClick?: (event: MouseEvent) => void;
   className?: string;
 };
 

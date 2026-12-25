@@ -17,6 +17,10 @@ type Props = {
   trigger?: ReactElement;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** What it shows now is never shown again: a press beside it does not close it. */
+  once?: boolean;
+  /** What has the focus when it closes, or the first control in there. `null`: what had it before, which it also is without this. Safari gives a button that is pressed no focus. */
+  back?: () => Element | null;
   /** Makes it a form: what Enter and the button of `type="submit"` do. */
   onSubmit?: OnSubmit;
   /** The primary one last. To leave without doing it: `DialogClose`. */
@@ -24,14 +28,14 @@ type Props = {
   children?: ReactNode;
 };
 
-/** On top of the page, which waits. On a phone a sheet. A press beside it closes it, unless it asks something or was typed in. */
-export function Dialog({ title, kind = "form", text, trigger, open, onOpenChange, onSubmit, buttons, children }: Props) {
+/** On top of the page, which waits. On a phone a sheet. A press beside it closes it, unless it asks something, was typed in, or shows what is shown once. */
+export function Dialog({ title, kind = "form", text, trigger, open, onOpenChange, once = false, back, onSubmit, buttons, children }: Props) {
   const body = useRef<HTMLDivElement>(null);
   const Root = kind === "confirm" ? AlertDialog.Root : Base.Root;
   const [here, setHere] = useState(false);
-  // A press beside it is easily made on a phone, and must not cost what somebody typed.
+  // A press beside it is easily made on a phone, and must not cost what somebody typed, or has not copied yet.
   const change = (opens: boolean, details: Base.Root.ChangeEventDetails | AlertDialog.Root.ChangeEventDetails) => {
-    if (details.reason === "outside-press" && body.current?.dataset.typed) details.cancel();
+    if (details.reason === "outside-press" && (once || body.current?.dataset.typed)) details.cancel();
     else onOpenChange?.(opens);
   };
   const content = (
@@ -61,6 +65,7 @@ export function Dialog({ title, kind = "form", text, trigger, open, onOpenChange
           data-slot="dialog"
           // The first field and not the ✕, which comes before it.
           initialFocus={() => firstControl(body.current) ?? true}
+          finalFocus={back && (() => back() as HTMLElement | null)}
           className={cn(
             "fixed inset-x-0 top-[12vh] z-50 mx-auto flex max-h-[76vh] flex-col rounded-xl border bg-popover py-6 text-sm shadow-lg outline-none transition-[opacity,translate] duration-(--base) data-ending-style:opacity-0 data-ending-style:duration-(--fast) data-starting-style:-translate-y-1 data-starting-style:opacity-0 max-sm:top-auto max-sm:bottom-0 max-sm:sheet max-sm:pb-[max(24px,env(safe-area-inset-bottom))]",
             kind === "confirm" ? "w-100" : "w-120",

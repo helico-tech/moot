@@ -84,6 +84,7 @@ let s = s.restart().await;                    // same folder, same port, same cl
 |---|---|
 | `Client::call(id, input)` | `POST /api/v1/<id>`; returns the JSON body; fails the test with the error body unless the status is 200 |
 | `Client::fails(id, input)` | returns `ApiError {status, code, message}`; fails the test on a 200 |
+| `Client::invite(input)` | makes an invite with `invite.create`; returns the token of its link |
 | `Client::raw(request)` | any request, for headers, cookies and broken bodies |
 | `Client::upload(name, type, bytes)` | `POST /api/v1/files`; returns the file id. It comes with that route in M3-01, and so does `Options { max_upload }` |
 | `Events::up_to_now()` | the owner renames the workspace; everyone gets `workspace.updated`; returns all events before it, without pings and without such renames for other readers |
@@ -236,7 +237,7 @@ process on a temporary folder.
 
 ```ts
 const mia = await server.setup();                       // API: workspace "Test", owner Mia, #general
-const ben = await server.join("ben", "Ben Okafor");     // API: invite.create, then invite.accept
+const ben = await server.join("ben", "Ben Okafor");     // API: invite.create as Mia, then invite.accept
 const page = await ben.open("/");                       // a page in Ben's browser context
 const tab  = await ben.open("/");                       // a second tab of the same browser
 const phone = await ben.open("/", { size: "phone" });   // 390×844, touch, another device, signed in

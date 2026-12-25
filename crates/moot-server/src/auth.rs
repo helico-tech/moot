@@ -39,10 +39,12 @@ pub enum Key {
     Token(i64),
 }
 
-/// What signing in needs to know of the browser that asks, and the cookie that it gets with the answer.
+/// What signing in and links need to know of the browser that asks, and the cookie that it gets with the answer.
 #[derive(Debug, Default)]
 pub struct Browser {
     https: bool,
+    /// Where people open moot, for a link that somebody sends: `MOOT_URL`, or else where this browser opened it.
+    pub address: Option<String>,
     /// The value of its session cookie.
     session: Option<String>,
     /// The first 300 characters.
@@ -53,8 +55,11 @@ pub struct Browser {
 impl Browser {
     pub fn of(app: &App, headers: &HeaderMap) -> Self {
         let user_agent = headers.get(header::USER_AGENT).map(|v| String::from_utf8_lossy(v.as_bytes()));
+        let https = is_https(app, headers);
+        let opened = text(headers, "host").map(|host| format!("{}://{host}", if https { "https" } else { "http" }));
         Self {
-            https: is_https(app, headers),
+            https,
+            address: app.url.clone().or(opened),
             session: cookie(headers, cookie_name(app, headers)).map(str::to_string),
             user_agent: user_agent.unwrap_or_default().chars().take(300).collect(),
             cookie: OnceLock::new(),

@@ -280,7 +280,7 @@ impl Client {
         let cookie = auth::secret().unwrap();
         let (id, hash, now) = (self.id, auth::hash(&cookie), self.clock.now());
         self.store.write(move |tx, _| store::add_session(tx, id, &hash, "a test", now)).await.unwrap();
-        self.clone().in_browser(&cookie)
+        self.clone().without("authorization").in_browser(&cookie)
     }
 
     fn in_browser(self, cookie: &str) -> Self {
@@ -340,6 +340,12 @@ impl Client {
         let mut client = self.clone().with("cookie", cookie.split(';').next().unwrap());
         client.id = body["user"]["id"].as_i64().unwrap();
         (body, cookie, client.with("sec-fetch-site", "same-origin"))
+    }
+
+    /// Makes an invite, and tells the token of its link.
+    pub async fn invite(&self, input: Value) -> String {
+        let made = self.call("invite.create", input).await;
+        made["url"].as_str().unwrap().split_once("/invite#").unwrap().1.to_string()
     }
 
     /// The start of any request, with this client's headers.

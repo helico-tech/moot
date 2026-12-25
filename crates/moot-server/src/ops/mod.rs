@@ -4,6 +4,7 @@
 mod auth;
 mod channel;
 mod client;
+mod invite;
 mod server;
 mod setup;
 mod user;
@@ -13,8 +14,9 @@ use std::net::IpAddr;
 use std::pin::Pin;
 
 use moot_api::{
-    ApiError, Boot, CompleteSetup, ErrorCode, List, ListMembers, ListUsers, Login, Me, Member, Nothing, OPS, Op, Role,
-    ServerInfo, ShowUser, UpdateWorkspace, User, Who, Workspace,
+    AcceptInvite, ApiError, Boot, CompleteSetup, CreateInvite, ErrorCode, Invite, InviteShown, List, ListMembers,
+    ListUsers, Login, Me, Member, NewInvite, Nothing, OPS, Op, RevokeInvite, Role, ServerInfo, ShowInvite, ShowUser,
+    UpdateWorkspace, User, Who, Workspace,
 };
 use serde_json::Value;
 

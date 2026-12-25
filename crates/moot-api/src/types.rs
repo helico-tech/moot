@@ -133,6 +133,34 @@ pub struct Member {
     pub joined_at: Time,
 }
 
+/// A link that lets people in. The link itself is told only once, to whoever makes it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Invite {
+    pub id: i64,
+    pub created_by: Option<i64>,
+    pub created_at: Time,
+    pub expires_at: Time,
+    pub max_uses: u32,
+    /// How many have joined with it.
+    pub uses: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct NewInvite {
+    pub invite: Invite,
+    /// The link to send. It is told only here.
+    pub url: String,
+}
+
+/// What an invite link is for, as whoever has the link sees it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct InviteShown {
+    pub workspace_name: String,
+    /// The name of the person who made it.
+    pub invited_by: Option<String>,
+    pub expires_at: Time,
+}
+
 // One page of a list. Not `///`: schemars would copy it for every list as it is.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[schemars(rename = "{T}List")]
@@ -243,4 +271,50 @@ pub struct ListMembers {
     pub limit: u32,
     /// The next_cursor of the page before
     pub cursor: Option<String>,
+}
+
+/// How many days an invite works when nobody says so.
+fn week() -> u32 {
+    7
+}
+
+/// How many people can use an invite when nobody says so.
+fn ten() -> u32 {
+    10
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreateInvite {
+    /// How many days it works, 30 at most
+    #[serde(default = "week")]
+    pub days: u32,
+    /// How many people can use it, 100 at most
+    #[serde(default = "ten")]
+    pub max_uses: u32,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RevokeInvite {
+    /// Its id, from the list
+    pub invite_id: i64,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ShowInvite {
+    /// What stands behind `#` in the invite link
+    pub token: String,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AcceptInvite {
+    /// What stands behind `#` in the invite link
+    pub token: String,
+    /// What people type after @ to mention you
+    pub handle: String,
+    pub name: String,
+    pub password: String,
 }

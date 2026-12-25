@@ -5,12 +5,15 @@ What changed for people who use or host moot. Newest first.
 ## Unreleased
 
 - Open the setup link that `moot serve` prints: name your workspace and make your account. `moot setup-link` makes a new link.
+- Invite people with a link: "Invite people" is in the sidebar, in the workspace menu and in `#general`. You choose how long the link works, 1, 7 or 30 days, and for how many people, 1, 10 or 100. Whoever opens it picks a name, a handle and a password, and is in.
+- See the invites that are still open, and revoke them, in Settings, Invites. You see your own, an admin sees all of them.
+- An invite link has the address in `MOOT_URL`, or else the one you opened moot at. The dialog warns when that works only on this computer. The README says how to run moot for your team.
 - Sign in with your handle and password, and sign out from your menu at the bottom of the sidebar. Signing out also ends it in your other tabs.
 - Too many wrong passwords, or too many requests, have to wait. The answer says how long.
 - `moot serve --demo` says how to sign in: as `mia`, with the password `demo-team`.
 - See who is in a channel: press the number of people at its top, or on a phone its name.
 - An admin can change the workspace's name, in Settings. Everyone sees the new name at once.
-- For scripts: `moot workspace update`, `moot user list`, `moot user show` and `moot channel members`.
+- For scripts: `moot workspace update`, `moot user list`, `moot user show`, `moot channel members`, `moot invite list` and `moot invite revoke`.
 - The web app opens in `#general` and shows your channels. It keeps itself up to date.
 - A request that is never finished no longer keeps others out.
 

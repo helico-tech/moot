@@ -12,6 +12,7 @@ import { SectionLabel } from "@/components/ui/section-label";
 import { Loading, Skeleton } from "@/components/ui/skeleton";
 import { Tooltip } from "@/components/ui/tooltip";
 import { channelIcon, listed } from "@/features/conversation/channels";
+import { useInvite } from "@/features/invites/InvitePeople";
 import { Settings } from "@/features/settings/pages";
 import { cn } from "@/lib/utils";
 import { usePhone } from "@/lib/phone";
@@ -59,6 +60,7 @@ function You({ user, faceOnly, className, ...props }: YouProps) {
 /** The left column; on a phone the home page. */
 export function Sidebar({ start: { boot, failed, signOut } }: { start: Start }) {
   const navigate = useNavigate(), { pathname } = useLocation(), { version } = useServer(), phone = usePhone();
+  const { invite, dialog } = useInvite();
   const toSettings = () => navigate("/settings", { state: { from: pathname } });
   const ahead = (open: boolean) => { if (open) Settings.fetch(); }; // it is there before the press on it
   const yours = boot && (
@@ -72,6 +74,7 @@ export function Sidebar({ start: { boot, failed, signOut } }: { start: Start }) 
     <nav aria-label="Channels and direct messages" className="flex h-full flex-col">
       <div className="flex h-13 shrink-0 items-center justify-between gap-2 px-2">
         <Menu onOpenChange={ahead} trigger={<Workspace />}>
+          {boot && <MenuItem icon="plus" onClick={invite}>Invite people</MenuItem>}
           <MenuItem icon="settings" onClick={toSettings}>Settings</MenuItem>
           {version && <><MenuLine /><MenuNote>{`moot ${version}`}</MenuNote></>}
         </Menu>
@@ -81,9 +84,12 @@ export function Sidebar({ start: { boot, failed, signOut } }: { start: Start }) 
         {boot ? (
           <>
             <SectionLabel>Channels</SectionLabel>
-            {listed(boot).map((channel) => (
-              <NavItem key={channel.id} name={channel.name ?? ""} icon={channelIcon(channel)} to={`/c/${channel.id}`} selected={open === String(channel.id)} />
-            ))}
+            <ul>
+              {listed(boot).map((channel) => (
+                <li key={channel.id}><NavItem name={channel.name ?? ""} icon={channelIcon(channel)} to={`/c/${channel.id}`} selected={open === String(channel.id)} /></li>
+              ))}
+              <li><NavItem icon="plus" name="Invite people" onClick={invite} /></li>
+            </ul>
           </>
         ) : !failed && (
           <Loading className="mt-2 px-2">
@@ -102,6 +108,7 @@ export function Sidebar({ start: { boot, failed, signOut } }: { start: Start }) 
           </div>
         </div>
       )}
+      {dialog}
     </nav>
   );
 }

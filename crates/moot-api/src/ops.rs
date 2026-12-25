@@ -5,8 +5,8 @@ use schemars::{Schema, SchemaGenerator};
 use serde_json::{Map, Value};
 
 use crate::{
-    Boot, CompleteSetup, List, ListMembers, ListUsers, Login, Me, Member, Nothing, ServerInfo, ShowUser,
-    UpdateWorkspace, User, Workspace,
+    AcceptInvite, Boot, CompleteSetup, CreateInvite, Invite, InviteShown, List, ListMembers, ListUsers, Login, Me,
+    Member, NewInvite, Nothing, RevokeInvite, ServerInfo, ShowInvite, ShowUser, UpdateWorkspace, User, Workspace,
 };
 
 /// The table. Give it the name of a macro; that macro gets every row.
@@ -44,6 +44,21 @@ macro_rules! operations {
             /// Who is in a channel.
             /// moot channel members general
             channel.members(channel): Query, Member, mcp: true, ListMembers => List<Member>;
+            /// Makes a link that lets people in.
+            /// moot invite create --days 7 --max-uses 10
+            invite.create(): Edit, Member, mcp: false, CreateInvite => NewInvite;
+            /// The invites that still work: yours, or everyone's when you are an admin.
+            /// moot invite list
+            invite.list(): Query, Member, mcp: true, Nothing => List<Invite>;
+            /// Cancels an invite: nobody can join with it any more.
+            /// moot invite revoke 12
+            invite.revoke(invite_id): Destructive, Member, mcp: true, RevokeInvite => Nothing;
+            /// What an invite link is for.
+            /// moot invite show --token 6Yx…
+            invite.show(): Query, Anyone, mcp: false, ShowInvite => InviteShown;
+            /// Makes an account with an invite link, and signs this browser in to it.
+            /// moot invite accept --token 6Yx… --handle ben --name "Ben Okafor" --password "ten or more"
+            invite.accept(): Edit, Anyone, mcp: false, AcceptInvite => Me;
         }
     };
 }

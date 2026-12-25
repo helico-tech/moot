@@ -347,10 +347,11 @@ Built from these in `features/`: `message`, `message-list`, `composer`, `file-ti
 | Profile | a 72 px circle and 3 lines |
 | Search, channel browser | 4 rows of their own height |
 | Settings form | a label line and a 32 px block (phone: 44) per field |
+| Invite page | the mark, a title, a line, 3 fields and the button |
 
 ## 5. Screens and dialogs
 
-Rules for all: the first field of a dialog or page has focus; Enter submits a form; a press beside a dialog closes it, but not a confirmation, and not a form that was typed in; Esc closes the top layer and gives
+Rules for all: the first field of a dialog or page has focus; Enter submits a form; a press beside a dialog closes it, but not a confirmation, not a form that was typed in, and not what is shown only once; Esc closes the top layer and gives
 focus back to what opened it; a form button is enabled unless the form is sending (errors show on
 press, not while typing); after an error, focus goes to the first wrong field. An unexpected failure of an
 operation outside a form is an error toast. "Loading" means the skeleton after 150 ms. A menu item, palette action,
@@ -377,10 +378,10 @@ The mark (40 px), a `hero` title, one line in `--text-dim`, fields 16 px apart, 
 |---|---|---|
 | Setup | `server.info`, then `setup.complete` → `#general` | no token in the link: says where to find it, no form. Token refused on submit: the same, in place of the form. Already set up: says so, with "Sign in". Field errors |
 | Sign in | `server.info` for the name, `auth.login` → where you were going, else `/` | wrong pair: notice, password emptied and focused. Too many tries: notice with the wait, button disabled until then, and what was typed stays. "You were signed out" and "Password changed" as an info notice. Not set up yet: says so instead of a form |
-| Invite | `invite.show`, then `invite.accept` → `#general` | loading. Ended: a title that says how (expired, used, cancelled) and a sentence, no form. Handle taken: field error. Already signed in: says as whom, with "Open moot" |
+| Invite | `invite.show`, then `invite.accept` → `#general` | loading. No token in the link: says where the link is, no form. Ended: a title that says how (expired, used, cancelled) and a sentence, no form; the same for a link that never worked, and when it ends while somebody types. Handle taken: field error. Already signed in, whatever the link: the workspace's name, as whom, and "Open moot". Not loaded: says so, with "Try again" |
 | Reset password | `auth.reset_password` → `/login`, with the handle from the answer filled in | one field: new password. A link that has ended is noticed on submit: it is said in place of the form |
 
-On a phone the button of Setup and Sign in sticks to the bottom of the screen while the form is longer than that, so it
+On a phone the button of Setup, Invite and Sign in sticks to the bottom of the screen while the form is longer than that, so it
 is in view beside a keyboard too.
 
 The handle is suggested from the name while the person has not typed one: lower case, spaces to `-`, only allowed
@@ -421,6 +422,7 @@ Direct messages        +  new message
   | Quiet (notify: Nothing) | `--text-faint`, weight 400, never bold; bell-off at 16 px in `--text-faint` where the pill would be |
   | Selected | on `--selected`, in `--text`; weight and pill as above. Never `--text-faint` |
 - **Selected** follows the route; in settings, search and the channel browser nothing is selected, except "Browse channels" on its page.
+- The rows are a list, and the start of a conversation is a group with the conversation's name: "Invite people" is in both, and in the people pane, and one who hears the page must know which it is.
 - **Workspace menu:** Invite people, People, Browse channels, Settings, Keyboard shortcuts, then "moot 1.4.2" as plain text. **Your menu:** Set a status (profile settings with that field focused), Settings, Sign out (`auth.logout`).
 - **Browser tab:** `(3) #general · Harbour Bikes`, the number being all pills together; on other pages their title, `Settings · Harbour Bikes`. The favicon gets a red dot (`--danger-fill`, 10 of 32 units, top right) while it is above 0.
 
@@ -624,7 +626,7 @@ Workspace
 | Password and sessions | Current password, New password, "Change password"; then rows: "Firefox on Linux", "Active now" or "Last used 2 March", the "This device" tag, "Sign out" | `auth.change_password`, `auth.sessions`, `auth.revoke_session` | wrong password, only this one |
 | Access tokens | what they are for; rows: name, "Last used today", "Revoke" (asks); "New token" → name → shown once in a `copy-field`, with "`moot login <address> --token`, then paste the token" and the MCP address `<address>/mcp` below | `token.list`, `token.create`, `token.revoke` | none yet, just made |
 | People | search; rows: avatar, name, handle, role tag, "Message" (`dm.open`); "Invite people". Admins also get ⋯: Make admin or Make member, Password reset link (shown once), Deactivate (asks), and a "Deactivated" group with Reactivate. An owner also gets Make owner, and ⋯ on other owners | `user.list`, `user.set_role`, `user.reset_link`, `user.deactivate`, `user.reactivate` | as a member, as an admin, very many. Your own row has no ⋯; for an admin an owner's row has none |
-| Invites | for everyone; an admin sees all, others their own. Rows: "Made by Tom", "3 of 10 used", "Ends in 6 days", "Revoke" (asks); "New invite" | `invite.list`, `invite.create`, `invite.revoke` | none open |
+| Invites | for everyone; an admin sees all, others their own. "New invite" above the rows. A row: "Made by Tom Becker" or "Made by you", below it "3 of 10 used · Ends in 6 days" (on the last day in hours, in the last hour in minutes), and "Revoke" (asks). After it the first control of the page has the focus | `invite.list`, `invite.create`, `invite.revoke` | none open |
 | Bots | one card per bot: avatar, name, handle, its tokens (name, last used, Revoke), "New token", ⋯ Edit (Name, Handle, Picture), Deactivate; "New bot" (Name, Handle) then its first token, shown once | `user.list`, `user.create_bot`, `user.update`, `token.*`, `user.deactivate` | none yet, just made |
 | Webhooks | two groups. "Incoming": name, channel. "Outgoing": address, "Made by Tom"; when its maker is no longer an active admin, in `--danger`: "Stopped, because Tom is no longer an admin. Make a new one." Delete (asks). "New incoming webhook": Name, Channel → its address, shown once, with a `curl` line. "New outgoing webhook": Address, with the hint "It gets everything that happens in public channels." → its signing secret, shown once | `webhook.list`, `webhook.create`, `webhook.delete` | none yet, just made, stopped |
 | Workspace | Name, "Save changes"; version and a link to the docs | `workspace.update` | saved |
@@ -632,7 +634,7 @@ Workspace
 On a phone a table row keeps its first two facts and puts actions behind ⋯.
 
 Until Profile is there (M4), `/settings` itself is the page "On this device", under "You" in the navigation. On a phone, which has no
-navigation, a row below it leads an admin to Workspace.
+navigation, rows below it lead to Invites and, for an admin, to Workspace.
 
 ### 5.14 When something is wrong
 
@@ -785,7 +787,9 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Signed out | You were signed out. Sign in to go on. |
 | Not set up | This server isn’t set up yet. Open the setup link it printed, or run `moot setup-link`. |
 | Invite | Join {workspace} · {Tom Becker} invited you. |
-| Invite ended | This invite has expired · This invite was already used · This invite was cancelled · Ask the person who sent it for a new one. |
+| Invite, no token | Open the invite link · It is in the message that somebody sent you. Ask them for a new one if it is gone. |
+| Invite ended | This invite has expired · This invite was already used · This invite was cancelled · This invite link doesn’t work (it never was one) · Ask the person who sent it for a new one. |
+| Invite, not loaded | Can’t open this invite · That didn’t work. Try again. (the button: Try again) |
 | Deactivated | This account is deactivated. Ask an admin. |
 | Already signed in | You’re signed in as {Mia Larsen}. · Open moot |
 | Reset | Choose a new password · Reset link ended: This link has ended · Ask an admin for a new one. |
@@ -793,7 +797,7 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Field errors | Enter a name. · Enter a handle. · Enter a password. (Sign in) · That handle is taken. · Use letters, numbers, dots, dashes and underscores. · Start with a letter, and end with a letter or a number. · Use at least {10} characters. · Use at most {300} characters. · That’s not your current password. · There is already a channel called #{website}. · Pick at least one person. · Pick a channel. |
 | Channel of a webhook | Channel name (the placeholder) · Where its messages go. (the hint) |
 | Password hint | At least {10} characters. |
-| Handle hint | People use it to mention you: @{mia} |
+| Handle hint | People use it to mention you: @{mia} (while the field is empty: People use it to mention you.) |
 | Topic | Topic (optional) · What is this channel for? (the hint) |
 | Private hint | Only people you add can find and read it. |
 | Composer | Message #{general} · Message {Tom Becker} · Reply… |
@@ -816,6 +820,9 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Under the composer | {Priya} is typing… · {Priya} and {Tom} are typing… · Several people are typing… · Shift+Enter for a new line · {120} characters left · {35} characters too long |
 | Presence, tags | Active · Away · Bot · Admin · Owner · Private · Archived · Deactivated |
 | Deactivated person’s messages | {Noor de Vries} can’t read messages any more. |
+| Invite people | Expires after · 1 day, 7 days, 30 days · People who can use it · 1, 10, 100 · Create link |
+| Invite made | Anyone with this link can join until {31 December}, {10 people} at most. It is shown only once. (one: 1 person at most) · Done |
+| Invite, too many or not found (the server) | There are already 100 open invites. Revoke one first. · That invite doesn’t exist. · Choose 1 to 30 days. · Choose 1 to 100 people. |
 | Invite on this computer only | This link works only on this computer. Put moot on an address others can open (see “Run it for your team” in the README), then make a new link. |
 | Upload | {photo.png} is too big. The limit is {50 MB}. · Upload failed. · You can add 10 files at a time. · The server’s disk is full. Ask the person who runs it to make room. |
 | Deleted | This message was deleted. |
@@ -851,6 +858,8 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Bots none | No bots yet · A bot is an account for a program. It posts with a token. |
 | Webhooks none | No webhooks yet · Let another tool post into a channel, or send moot’s events to an address. |
 | Invites none | No open invites · Create a link and send it to someone. |
+| Invites failed | Can’t load the invites · Check your connection and try again. |
+| Invites, on a phone in Settings | Links that let people in |
 | Deactivate | Deactivate {Noor de Vries}? · They are signed out everywhere and can’t come back until you reactivate them. Their messages stay. Bots whose token they made, and outgoing webhooks they made, stop until an admin makes new ones. |
 | Webhook stopped | Stopped, because {Tom} is no longer an admin. Make a new one. |
 | Push title | {Tom} in #{website} · {Tom} |

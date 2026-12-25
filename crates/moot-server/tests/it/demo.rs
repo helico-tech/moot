@@ -55,6 +55,11 @@ async fn the_team() {
     assert_eq!((general.name.as_deref(), general.kind, general.created_by), (Some("general"), ChannelKind::Public, 1));
     // Everyone is in it. Noor is not counted, because she is deactivated.
     assert_eq!((general.member_count, of_noor), (11, 1));
+
+    let hours = |n: i64| Time(NOW + n * 3_600_000);
+    let invites = app.store.read(|tx| store::open_invites(tx, None, Time(NOW))).await.unwrap();
+    let invites: Vec<_> = invites.iter().map(|i| (i.created_by, i.created_at, i.expires_at, i.max_uses)).collect();
+    assert_eq!(invites, [(Some(3), hours(-3), hours(21), 1), (Some(2), hours(-24), hours(6 * 24), 10)]);
 }
 
 /// The database in memory has no write-ahead log, so readers and the writer wait for each other. None may give up.

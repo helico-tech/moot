@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
+import type { Output } from "../../src/api/client";
 import type { TestServer } from "../fixtures";
-import { OWNER, PRIYA, signIn, type Who } from "../person";
+import { callerOf, MIA, OWNER, PRIYA, signIn, type Who } from "../person";
 import type { Serve } from "../server";
 
 /**
@@ -32,6 +33,29 @@ const wrongPassword = async (page: Page) => {
   await page.getByRole("textbox", { name: "Handle" }).fill("mia");
   await page.getByRole("textbox", { name: "Password" }).fill("not the right one");
   await page.getByRole("button", { name: "Sign in" }).click();
+};
+
+/** An invite link, for somebody who is signed out. `ended`: Mia has cancelled it since. */
+const inviteLink = (ended = false) => async (server: TestServer) => {
+  const api = callerOf(server, MIA), { url, invite } = await api("invite.create", {});
+  if (ended) await api("invite.revoke", { invite_id: invite.id });
+  return url;
+};
+/** Two runs give the same picture: the link has a token that is not random, and for this computer a port that is not either. */
+const sameLink = (page: Page) => page.route("**/api/v1/invite.create", async (route) => {
+  const response = await route.fetch(), made = (await response.json()) as Output<"invite.create">, { protocol, origin } = new URL(made.url);
+  await route.fulfill({ response, json: { ...made, url: `${protocol === "https:" ? origin : "http://localhost:8484"}/invite#demo-link-not-real` } });
+});
+/** A server that Mia has just set up, on which she is alone. */
+const ownServer = async (page: Page, server: TestServer) => { await server.setup(); await signIn(page.context(), server, OWNER); };
+const invitePeople = async (page: Page) => {
+  await page.getByRole("button", { name: "Invite people" }).first().click();
+  await page.getByRole("dialog", { name: "Invite people" }).waitFor();
+};
+const createLink = async (page: Page) => {
+  await invitePeople(page);
+  await page.getByRole("button", { name: "Create link" }).click();
+  await page.getByRole("group", { name: "Invite link" }).waitFor();
 };
 
 export const screens: Screen[] = [
@@ -87,6 +111,22 @@ export const screens: Screen[] = [
       await tab.close();
     },
   },
+  { id: "invite/empty", path: inviteLink(), as: "nobody", allow: [/401/] },
+  {
+    id: "invite/handle-taken",
+    path: inviteLink(),
+    as: "nobody",
+    reach: async (page) => {
+      for (const [name, text] of [["Your name", "Tom Berger"], ["Handle", "tom"], ["Password", "ten or more"]] as const) {
+        await page.getByRole("textbox", { name, exact: true }).fill(text);
+      }
+      await page.getByRole("button", { name: "Join" }).click();
+      await page.getByText("That handle is taken.").waitFor();
+    },
+    allow: [/401/, /409/],
+  },
+  { id: "invite/ended", path: inviteLink(true), as: "nobody", allow: [/401/, /410/] },
+  { id: "invite/signed-in", path: inviteLink() },
   { id: "home/default", path: "/" },
   { id: "home/loading", path: "/", busy: true, before: (page) => page.route("**/api/v1/client.boot", () => {}) },
   {
@@ -100,7 +140,7 @@ export const screens: Screen[] = [
     id: "home/first-day",
     path: "/",
     server: "empty",
-    before: async (page, server) => { await server.setup(); await signIn(page.context(), server, OWNER); },
+    before: ownServer,
   },
   { id: "home/workspace-menu", path: "/", reach: (page) => page.getByRole("button", { name: "Harbour Bikes" }).click() },
   { id: "home/user-menu", path: "/", reach: (page) => page.getByRole("button", { name: "Mia Larsen" }).click() },
@@ -114,7 +154,13 @@ export const screens: Screen[] = [
       await page.getByRole("complementary", { name: "People in #general" }).getByRole("listitem").first().waitFor();
     },
   },
+  { id: "invite-people/empty", path: "/", reach: invitePeople },
+  { id: "invite-people/created", path: "/", env: { MOOT_URL: "https://chat.example.com" }, before: sameLink, reach: createLink },
+  { id: "invite-people/local", path: "/", before: sameLink, reach: createLink },
   { id: "settings/list", path: "/settings" },
+  { id: "settings/invites", path: "/settings/invites" },
+  { id: "settings/invites-member", path: "/settings/invites", as: PRIYA },
+  { id: "settings/invites-empty", path: "/settings/invites", server: "empty", before: ownServer },
   { id: "settings/workspace", path: "/settings/workspace" },
   { id: "not-found/page", path: "/nothing/here" },
   { id: "no-ui/page", path: "/", server: "no-ui" },

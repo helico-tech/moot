@@ -23,6 +23,22 @@ export async function signIn(context: BrowserContext, server: Server, who = MIA)
   if (!answer.ok()) throw new Error(`${who.handle} cannot sign in: ${await answer.text()}`);
 }
 
+/** Calls operations as this person, without a browser. */
+export function callerOf(server: Server, who: Who) {
+  const { url } = server;
+  const post = async (op: Op, input: unknown, cookie = "") => {
+    const answer = await fetch(`${url}/api/v1/${op}`, { method: "POST", headers: { "content-type": "application/json", origin: url, cookie }, body: JSON.stringify(input) });
+    if (!answer.ok) throw new Error(`${op} as ${who.handle}: ${await answer.text()}`);
+    return answer;
+  };
+  let cookie: Promise<string> | undefined;
+  return async <O extends Op>(op: O, input: Input<O>): Promise<Output<O>> => {
+    cookie ??= post("auth.login", who).then((answer) => answer.headers.getSetCookie()[0]!.split(";")[0]!);
+    const answer = await post(op, input, await cookie);
+    return (await answer.json()) as Output<O>;
+  };
+}
+
 /** Somebody on a server, with browsers of their own. */
 export class Person {
   readonly handle: string;
@@ -32,13 +48,15 @@ export class Person {
   #server: Server;
   #browser: Browser;
   #devices = new Map<Size, Promise<BrowserContext>>();
-  #cookie?: Promise<string>;
+  /** Calls an operation as this person, without a browser. */
+  readonly api: ReturnType<typeof callerOf>;
 
   constructor(browser: Browser, server: Server, who: Who) {
     this.handle = who.handle;
     this.#who = who;
     this.#server = server;
     this.#browser = browser;
+    this.api = callerOf(server, who);
   }
 
   /** A page of their own, signed in. A second one is another tab of the same browser; a phone is another device. */
@@ -58,20 +76,6 @@ export class Person {
 
   /** Allows the faults that match in their browsers, in a test of failure. */
   expectErrors(...patterns: RegExp[]) { this.watch.allow(...patterns); }
-
-  /** Calls an operation as this person, without a browser. */
-  async api<O extends Op>(op: O, input: Input<O>): Promise<Output<O>> {
-    this.#cookie ??= this.#post("auth.login", this.#who).then((answer) => answer.headers.getSetCookie()[0]!.split(";")[0]!);
-    const answer = await this.#post(op, input, await this.#cookie);
-    return (await answer.json()) as Output<O>;
-  }
-
-  async #post(op: Op, input: unknown, cookie = "") {
-    const { url } = this.#server;
-    const answer = await fetch(`${url}/api/v1/${op}`, { method: "POST", headers: { "content-type": "application/json", origin: url, cookie }, body: JSON.stringify(input) });
-    if (!answer.ok) throw new Error(`${op} as ${this.handle}: ${await answer.text()}`);
-    return answer;
-  }
 
   async close() {
     for (const context of this.#devices.values()) await (await context).close();

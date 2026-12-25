@@ -1,10 +1,12 @@
 import { BrowserRouter, Route, Routes } from "react-router";
+import { Invite } from "@/features/auth/Invite";
 import { Login } from "@/features/auth/Login";
 import { Setup } from "@/features/auth/Setup";
 import { Conversation } from "@/features/conversation/Conversation";
 import { People } from "@/features/people/People";
 import { FormSkeleton } from "@/features/settings/FormSkeleton";
-import { DEVICE, Settings, SETTINGS, WORKSPACE, Workspace } from "@/features/settings/pages";
+import { InvitesSkeleton } from "@/features/settings/InvitesSkeleton";
+import { DEVICE, Invites, INVITES, Settings, SETTINGS, WORKSPACE, Workspace } from "@/features/settings/pages";
 import { Home } from "./Home";
 import { NotFound } from "./NotFound";
 import { HOME, Page } from "./Page";
@@ -29,6 +31,7 @@ export function Pages() {
           <Route path="/kit/dialogs" element={<Dialogs />} />
           <Route path="/setup" element={<Setup />} />
           <Route path="/login" element={<Login />} />
+          <Route path="/invite" element={<Invite />} />
           <Route element={<Shell />}>
             <Route element={<Booted />}>
               <Route path="/" element={<Home />} />
@@ -36,6 +39,7 @@ export function Pages() {
                 <Route path="people" element={<People />} />
               </Route>
               <Route path={DEVICE.to} element={<Page title="Settings" back={HOME} loading={<FormSkeleton heading />}><Settings /></Page>} />
+              <Route path={INVITES.to} element={<Page title={INVITES.name} back={SETTINGS} loading={<InvitesSkeleton />}><Invites /></Page>} />
               <Route element={<Admins />}>
                 <Route path={WORKSPACE.to} element={<Page title={WORKSPACE.name} back={SETTINGS} loading={<FormSkeleton />}><Workspace /></Page>} />
               </Route>

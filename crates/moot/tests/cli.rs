@@ -328,6 +328,12 @@ async fn no_secret_is_written_down() {
 
     let first = cookie(&open_setup_link(&server, &link).await);
     assert_eq!(open_setup_link(&server, &link).await.status(), 409);
+    let made: Value = post(&server, "invite.create", &first, "{}".into()).await.json().await.unwrap();
+    let invite = made["url"].as_str().unwrap().split_once("/invite#").unwrap().1;
+    let join = json!({"token": invite, "handle": "ben", "name": "Ben Okafor", "password": "his own password"});
+    let ben = cookie(&post(&server, "invite.accept", "", join.to_string()).await);
+    assert_eq!(post(&server, "invite.show", &ben, json!({"token": invite}).to_string()).await.status(), 200);
+    assert_eq!(post(&server, "invite.accept", "", join.to_string()).await.status(), 409);
     // Also where they do not belong, and in what cannot be read.
     let (wrong, broken) = ("a wrong password", "{\"password\": \"a broken password\"");
     let bearer = format!("Bearer {}", first.split_once('=').unwrap().1);
@@ -338,6 +344,7 @@ async fn no_secret_is_written_down() {
         ("auth.login", &first, sign_in(wrong), 401),
         ("auth.login", &first, broken.into(), 400),
         ("ten or more", &first, "{}".into(), 404),
+        (invite, &first, "{}".into(), 404),
         ("client.boot", &first, "{}".into(), 200),
         ("client.boot", &bearer, "{}".into(), 401),
         ("auth.logout", &first, "{}".into(), 200),
@@ -351,8 +358,9 @@ async fn no_secret_is_written_down() {
     store.write(|tx, _| Ok(tx.execute_batch("ALTER TABLE users RENAME COLUMN password_hash TO x")?)).await.unwrap();
     assert_eq!(post(&server, "auth.login", &second, sign_in("ten or more")).await.status(), 500);
 
-    let secrets = [link.split_once('#').unwrap().1, "ten or more", wrong, "a broken password"];
-    let cookies = [&first, &second].map(|cookie| cookie.split_once('=').unwrap().1);
+    let setup = link.split_once('#').unwrap().1;
+    let secrets = [setup, invite, "ten or more", "his own password", wrong, "a broken password"];
+    let cookies = [&first, &second, &ben].map(|cookie| cookie.split_once('=').unwrap().1);
     // While it runs, what is new is in the second file. The end moves it into the first.
     drop(store);
     let wal = fs::read(data.join("moot.db-wal")).unwrap();
