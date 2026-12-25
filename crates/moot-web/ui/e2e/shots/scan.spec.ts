@@ -20,6 +20,8 @@ const LIST = `${GUARD}<div role="listbox" aria-label="Role" tabindex="0" style="
 const LONG = "customer-support-and-warranty-claims-europe-2026";
 /** A page that does not scroll: what is below the window cannot be reached. */
 const STILL = "<style>body{height:100vh;overflow:hidden}</style>";
+/** What a dialog lies over cannot be reached before that is closed, also what is below the window. */
+const BEHIND = `${STILL}<div aria-hidden="true"><h1>Channels</h1><div style="height:1200px"></div><h2>Archived</h2><p>summer-fair-2025</p></div>`;
 const DOTS = "width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
 const PIXEL = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 /** A conversation with every part whose left edge counts. `text` moves the text, `line` the day line. */
@@ -59,12 +61,14 @@ const SAMPLES: Record<Exclude<Check, "console">, Sample> = {
       button("Send", "position:fixed;left:-9px;top:80px"),
       button("Send", "position:fixed;left:40px;bottom:-9px"),
       `<h2 style="position:fixed;left:-300px;top:80px">Threads</h2>`,
+      BEHIND, // hidden from a screen reader alone: everybody else still looks for it
       `${STILL}<div style="height:1200px"></div>${button("Send")}`,
       `<div style="height:1200px"></div>${button("Send", "position:fixed;left:40px;bottom:-9px")}`,
     ],
     good: [
       `<div style="height:1200px"></div>${button("Send")}`,
       `<p>Rows</p><div tabindex="0" style="height:60px;width:300px;padding:8px;overflow:auto"><div style="height:2000px"></div>${button("Send")}</div>`,
+      `${BEHIND}${dialog("New channel")}`,
     ],
   },
   sideways: {
@@ -89,11 +93,14 @@ const SAMPLES: Record<Exclude<Check, "console">, Sample> = {
       `<input aria-label="Find" placeholder="${LONG}" style="width:120px">`,
       `${STILL}<div style="height:1200px"></div><p>Below the window</p>`,
       `<p style="position:fixed;left:1400px;top:80px;white-space:nowrap">Past the right edge</p>`,
+      BEHIND,
+      `${dialog("New channel")}<p style="position:fixed;left:1400px;top:400px;white-space:nowrap">Past the right edge</p>`,
       `<nav aria-hidden="true"><a href="/c/1" tabindex="-1" style="display:block"><span aria-hidden="true" style="display:block;${DOTS}">${LONG}</span></a></nav>${dialog("New channel")}`,
     ],
     good: [
       `<p title="${LONG}" style="${DOTS}">${LONG}</p>`,
       `<a href="/c/1" style="display:block;padding:6px 0;${DOTS}">${LONG}</a>`,
+      `${BEHIND}${dialog("New channel")}`,
       // A row of the sidebar while a dialog is open.
       `<nav aria-hidden="true"><a href="/c/1" tabindex="-1" style="display:block"><span style="position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap">${LONG}</span><span aria-hidden="true" style="display:block;${DOTS}">${LONG}</span></a></nav>${dialog("New channel")}`,
       `<pre tabindex="0" style="width:120px;overflow-x:auto;font:400 13px/20px ui-monospace,monospace">${LONG}</pre>`,

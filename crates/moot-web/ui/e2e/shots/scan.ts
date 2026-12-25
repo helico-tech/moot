@@ -350,8 +350,13 @@ function look({ part, theme, inter, unsure, TOKENS, TYPE, CODE, AVATARS, MARK, R
       }
     }));
 
+    /** Whether a dialog lies over it, and holds its page still. What is past the window there is not lost: it can be reached once that is closed. */
+    const open = all(DIALOG).at(-1);
+    const behind = (el: Element) => !!open && !open.contains(el) && !!el.closest("[aria-hidden=true], [inert]");
+
     // ---- offscreen, sideways
     for (const el of [...controls, ...all(`h1, h2, h3, h4, h5, h6, [role=heading], ${POPUP}`)]) {
+      if (behind(el)) continue;
       const b = box(el), parents = [...around(el)], { top, bottom } = view(el);
       const past = [
         !parents.some((p) => scrolls(p.x)) && Math.max(-b.left, b.right - screen.right),
@@ -392,7 +397,7 @@ function look({ part, theme, inter, unsure, TOKENS, TYPE, CODE, AVATARS, MARK, R
     for (const { el, boxes } of texts) {
       const control = el.closest(CONTROL);
       let freeX = false, freeY = false; // from a parent that scrolls outwards one can get to the text
-      for (const edge of [...edges(el, "static"), { el: root, inside: view(el), x: "visible", y: "visible" }]) {
+      for (const edge of [...edges(el, "static"), ...(behind(el) ? [] : [{ el: root, inside: view(el), x: "visible", y: "visible" }])]) {
         freeX ||= scrolls(edge.x);
         freeY ||= scrolls(edge.y);
         const { left, right, top, bottom } = edge.inside;

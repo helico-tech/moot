@@ -2,7 +2,7 @@
 
 **Found in** the review of M0, [M0.md](../design-review/M0.md). **Pick up with** the next story that touches the file.
 
-56 problems are left. None is a blocker or major: the two majors that are open are in the record, and wait for the owner. An id names the round
+55 problems are left. None is a blocker or major: the two majors that are open are in the record, and wait for the owner. An id names the round
 and the finding; several ids are one problem that was found more than once. Where a line says that ui.md changes, change the page in the
 same commit. When a problem is fixed, take its line out, and delete this file with the last one.
 
@@ -10,9 +10,6 @@ same commit. When a problem is fixed, take its line out, and delete this file wi
 
 - **`styles/classes.test.ts`** (minor; R1-67, R2-58). Raw values pass: `bg-[#ff0000]`, `text-[13px]`, `bg-(--nope)`. **Do:**
   report a value in square brackets and an unknown `(--name)` too, and allow the few that are meant by name.
-- **`e2e/shots/scan.ts`** (minor; R1-70). With a dialog open, `offscreen` and `cut` report what lies below the window behind it.
-  **Do:** leave out what is inside `[aria-hidden=true]` or `[inert]`, with that page as a good sample. In a commit of its own
-  (testing 7).
 - **`e2e/overlays.spec.ts`, "a sidebar row says what one sees"** (minor; R3-43). The test sleeps for 600 ms. **Do:** use
   `page.clock.install()` and `page.clock.runFor(600)`.
 

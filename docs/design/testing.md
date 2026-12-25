@@ -554,10 +554,10 @@ me" — its label is cut off`.
 |---|---|---|
 | `covered` | a control with a corner under something else | any of four points, in from the corners by 4 px, or by 0.3 × the corner radius and 1 px, whichever is more. A round button is one of the good pages |
 | `overlap` | two controls on top of each other | more than 2×2 px |
-| `offscreen` | a control, heading, dialog or menu past the window's edge, outside anything that scrolls | more than 1 px |
+| `offscreen` | a control, heading, dialog or menu past the window's edge, outside anything that scrolls. Not on the page behind an open dialog: that is held still, and moves again once the dialog is closed | more than 1 px |
 | `sideways` (new) | the page itself scrolls sideways | `scrollWidth` > `innerWidth` |
 | `icon` | an SVG with no drawing, or a speck | smaller than 3×3 px on a 16 px grid |
-| `cut` | a control's label cut off; text cut with no ellipsis; an ellipsis whose full text is not in `title` or the accessible name. The window cuts too, where the page does not scroll | more than 1 px |
+| `cut` | a control's label cut off; text cut with no ellipsis; an ellipsis whose full text is not in `title` or the accessible name. The window cuts too, where the page does not scroll, but not behind an open dialog | more than 1 px |
 | `unnamed` | a control or image with no accessible name, and axe's other findings. The invisible stops that Base UI puts around an open list are excepted: they hand the focus on | any |
 | `twins` | two controls with one name that are not each in their own row, list item or group | any |
 | `clipped` | a menu, list or dialog cut off by its container | less than 95 % visible |
