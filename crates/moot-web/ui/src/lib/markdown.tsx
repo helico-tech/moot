@@ -33,7 +33,12 @@ const LONG_END = /(?:[!"'),.:;?\]_*~]|&[a-z]+;){100}/i;
  * is none, which it finds at the end of it. Then the next one starts within it, where "www." comes after a "_".
  */
 const VAIN = /\\``|_www\./gi;
-const tooMuch = (text: string) => TOO_DEEP.test(text) || LONG_END.test(text) || (text.match(VAIN)?.length ?? 0) > 50;
+/** The start or the end of a code block. Each block has a frame and a button of its own: a thousand of them hold up the page of whoever reads there. */
+const FENCE = /^[^`~\n]{0,20}(?:```|~~~)/gm;
+/** After "> " or "- " it asks of each line that follows whether it still belongs there, and looks through all that came before. */
+const LINE = /\n/g;
+const many = (text: string, what: RegExp, most: number) => (text.match(what)?.length ?? 0) > most;
+const tooMuch = (text: string) => TOO_DEEP.test(text) || LONG_END.test(text) || many(text, VAIN, 50) || many(text, FENCE, 100) || many(text, LINE, 1000);
 
 /** `:tada:` is the character. A name that is none stays as it is. */
 const withEmoji = (text: string) => text.replace(EMOJI, (typed, name: string) => (Object.hasOwn(nameToEmoji, name) ? nameToEmoji[name]! : typed));

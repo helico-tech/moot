@@ -120,9 +120,9 @@ test("the list of all channels is read again when one of them changes", () => {
   }
 });
 
-test("an answer that was read before the workspace got its new name does not bring the old one back", async () => {
+test.each([info, undefined])("an answer that was read before the workspace got its new name does not bring the old one back: %j", async (before) => {
   const qc = new QueryClient(), answers: ((name: string) => void)[] = [];
-  qc.setQueryData(INFO, info);
+  if (before) qc.setQueryData(INFO, before);
   const queryFn = () => new Promise((then) => answers.push((name) => then({ ...info, name })));
   const stop = new QueryObserver(qc, { queryKey: INFO, queryFn }).subscribe(() => {});
   applyEvent(qc, EVENTS["a workspace with a new name"]!.event);
