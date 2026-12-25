@@ -44,8 +44,7 @@ pub async fn update(app: &App, cx: &Cx, input: UpdateChannel) -> Result<Channel,
     let topic = input.topic.map(|topic| text::topic(&topic)).transpose().map_err(|e| e.at("topic"))?;
     let channel = app.store.write(move |tx, out| {
         let (before, old) = named(tx, &input.channel, me)?;
-        is_in(&before)?;
-        open(&before)?;
+        can_write(tx, before.id, me)?;
         let (name, topic) = (name.unwrap_or_else(|| old.clone()), topic.unwrap_or_else(|| before.topic.clone()));
         if name == old && topic == before.topic {
             return Ok(before);
@@ -101,7 +100,7 @@ pub async fn join(app: &App, cx: &Cx, input: OneChannel) -> Result<Channel, ApiE
     let (me, now) = (cx.caller()?.id, app.clock.now());
     let channel = app.store.write(move |tx, out| {
         let channel = seen(tx, &input.channel, me)?;
-        open(&channel)?;
+        open(channel.name.as_deref(), channel.archived_at.is_some())?;
         if channel.me.is_some() {
             return Ok(channel);
         }
@@ -174,7 +173,7 @@ fn tell(tx: &Transaction, out: &mut Out, id: i64, body: fn(Channel) -> EventBody
 }
 
 /// The channel that the caller means, as they see it.
-pub fn seen(tx: &Transaction, channel: &ChannelRef, me: i64) -> store::Result<Channel> {
+fn seen(tx: &Transaction, channel: &ChannelRef, me: i64) -> store::Result<Channel> {
     store::channel_for(tx, store::readable(tx, channel, me)?, me)
 }
 
@@ -185,19 +184,20 @@ fn named(tx: &Transaction, channel: &ChannelRef, me: i64) -> store::Result<(Chan
     Ok((channel, name))
 }
 
-/// Fails when the caller only looks at it. Nobody can look at a direct message that they are not in.
-pub fn is_in(channel: &Channel) -> Result<(), ApiError> {
-    if channel.me.is_none() {
-        let name = channel.name.as_deref().unwrap_or_default();
-        return Err(ApiError::new(ErrorCode::Forbidden, format!("Join #{name} first.")));
+/// Fails when the caller only looks at it, or when it is archived. Nobody can look at a direct message that they are not in.
+pub fn can_write(tx: &Transaction, channel_id: i64, me: i64) -> store::Result<()> {
+    let door = store::door(tx, channel_id, me)?;
+    if !door.is_in {
+        let name = door.name.unwrap_or_default();
+        return Err(ApiError::new(ErrorCode::Forbidden, format!("Join #{name} first.")).into());
     }
-    Ok(())
+    Ok(open(door.name.as_deref(), door.is_archived)?)
 }
 
-/// Fails when it is archived.
-pub fn open(channel: &Channel) -> Result<(), ApiError> {
-    match (channel.archived_at, &channel.name) {
-        (Some(_), Some(name)) => Err(ApiError::new(ErrorCode::Conflict, format!("#{name} is archived."))),
+/// Fails when it is archived. A direct message never is.
+fn open(name: Option<&str>, is_archived: bool) -> Result<(), ApiError> {
+    match name {
+        Some(name) if is_archived => Err(ApiError::new(ErrorCode::Conflict, format!("#{name} is archived."))),
         _ => Ok(()),
     }
 }

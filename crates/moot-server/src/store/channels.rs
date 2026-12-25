@@ -99,6 +99,21 @@ pub fn can_read(tx: &Transaction, channel_id: i64, user_id: i64) -> Result<bool>
     Ok(find(tx, Some(channel_id), None, user_id)?.is_some())
 }
 
+/// What decides whether somebody can write in a channel.
+pub struct Door {
+    pub name: Option<String>,
+    pub is_in: bool,
+    pub is_archived: bool,
+}
+
+/// Without the counts of a `Channel`: those take longer the more there is in it.
+pub fn door(tx: &Transaction, channel_id: i64, user_id: i64) -> Result<Door> {
+    let sql = "SELECT name, archived_at IS NOT NULL,
+                 EXISTS (SELECT 1 FROM members WHERE channel_id = ?1 AND user_id = ?2) FROM channels WHERE id = ?1";
+    let door = |r: &Row| Ok(Door { name: r.get(0)?, is_archived: r.get(1)?, is_in: r.get(2)? });
+    Ok(tx.prepare_cached(sql)?.query_row([channel_id, user_id], door)?)
+}
+
 fn find(tx: &Transaction, id: Option<i64>, name: Option<&str>, user_id: i64) -> Result<Option<i64>> {
     let sql = "SELECT c.id FROM channels c WHERE (c.id = ?1 OR c.name = ?2) AND (
                  c.kind = 'public' OR EXISTS (SELECT 1 FROM members m WHERE m.channel_id = c.id AND m.user_id = ?3))";

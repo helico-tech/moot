@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-25T11:34:09.874Z",
+  "updated": "2026-12-25T11:48:38.136Z",
   "phase": "build",
-  "now": "M1-06: commit",
+  "now": "M1-06: review fixes are in",
   "milestones": [
     {
       "id": "M0",
@@ -507,6 +507,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-25T11:48:38.111Z",
+      "text": "M1-06: the review's findings are fixed"
+    },
+    {
       "at": "2026-12-25T11:34:09.873Z",
       "text": "M1-06 review"
     },
@@ -621,10 +625,6 @@
     {
       "at": "2026-12-24T21:06:16.583Z",
       "text": "M0 e2e pass"
-    },
-    {
-      "at": "2026-12-24T21:05:42.527Z",
-      "text": "M0 ci pass"
     }
   ]
 }

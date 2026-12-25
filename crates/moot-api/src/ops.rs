@@ -71,11 +71,11 @@ macro_rules! operations {
             /// moot channel members general
             channel.members(channel): Query, Member, mcp: true, ListMembers => List<Member>;
             /// Writes a message in a channel that you are in.
-            /// moot message send plans "The new rack is in."
-            message.send(channel, text): Edit, Member, mcp: true, SendMessage => Message;
+            /// moot message send --channel plans "The new rack is in."
+            message.send(text): Edit, Member, mcp: true, SendMessage => Message;
             /// The newest messages of a channel, or those around, before or after one of them.
-            /// moot message list plans --limit 20
-            message.list(channel): Query, Member, mcp: true, ListMessages => MessagePage;
+            /// moot message list --channel plans --limit 20
+            message.list(): Query, Member, mcp: true, ListMessages => MessagePage;
             /// One message.
             /// moot message show 4210
             message.show(message_id): Query, Member, mcp: true, OneMessage => Message;

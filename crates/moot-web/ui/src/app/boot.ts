@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useOutletContext } from "react-router";
 import { ApiError, call, onSignedOut, words } from "@/api/client";
-import { applyEvent, BOOT, type Boot, connect } from "@/api/events";
+import { applyEvent, BOOT, type Boot, connect, startOver } from "@/api/events";
 import { toast } from "@/components/ui/toast";
 import { forget, inUse } from "@/lib/kept";
 
@@ -39,11 +39,7 @@ export function useStart(): Start {
     return connect(from, {
       event: (event) => applyEvent(qc, event),
       signedOut: (reason) => over(reason === "deactivated" ? reason : "signed out"),
-      // Boot first, the lists after it: a list read before boot's seq can miss a message for good.
-      reset: () => void qc.refetchQueries({ queryKey: BOOT }).then(() => {
-        void qc.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] !== BOOT[0] });
-        setRound((n) => n + 1);
-      }),
+      reset: () => void startOver(qc).then(() => setRound((n) => n + 1)),
     });
   }, [qc, ready, round]);
 

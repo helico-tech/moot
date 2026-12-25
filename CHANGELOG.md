@@ -16,12 +16,12 @@ What changed for people who use or host moot. Newest first.
 - Find channels: "Browse channels" lists all of them, with their topic and how many people are in each. Join one there, or have a look first. Leave one from the "⋯" at its top, with "Undo" if you did not mean it.
 - "Copy link" in the same menu copies the address of a channel. An address with the name, such as `/c/general`, works too.
 - An admin can change the workspace's name, in Settings. Everyone sees the new name at once.
-- For scripts: `moot workspace update`, `moot user list`, `moot user show`, `moot invite list`, `moot invite revoke`, and `moot channel` with `create`, `list`, `show`, `update`, `archive`, `unarchive`, `join`, `leave` and `members`. `--kind private` makes a channel that only the people in it know of; the web app does not make those yet.
+- For scripts: all of this is there over HTTP too, for a session that is signed in, such as `POST /api/v1/channel.create`. `"kind": "private"` makes a channel that only the people in it know of; the web app does not make those yet. The commands, such as `moot channel create`, and MCP need an access token, and nobody can make one yet: that comes in a later version.
 - The web app opens in `#general` and shows your channels. It keeps itself up to date.
-- Read a channel: its messages are there, the newest at the bottom, and new ones come in by themselves. Scroll up and the older ones load while you read, without a jump. "Jump to latest" brings you back, and says how many are new. The box to write in comes next: until then messages come from scripts.
+- Read a channel: its messages are there, the newest at the bottom, and new ones come in by themselves. Scroll up and the older ones load while you read, without a jump. "Jump to latest" brings you back, and says how many are new. The box to write in comes next: until then messages come in over HTTP.
 - Look at a public channel before you join it: you see its messages, and "Join channel". An archived channel says that it is archived, and an admin can bring it back there.
 - An address such as `/c/general?m=42` opens a channel at one message.
-- For scripts and agents: `moot message send general "Hello"`, `moot message list general` and `moot message show 42`. The same over HTTP and MCP. 30 messages at once are fine, after that one a second.
+- Over HTTP, for a session that is signed in: `message.send`, `message.list` and `message.show`. 30 messages at once are fine, after that one a second.
 - The made-up team of `moot serve --demo` has written in its channels.
 - A request that is never finished no longer keeps others out.
 

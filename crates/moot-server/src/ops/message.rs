@@ -1,6 +1,6 @@
 use moot_api::{ApiError, ErrorCode, EventBody, ListMessages, Message, MessagePage, OneMessage, SendMessage};
 
-use super::channel::{is_in, open, seen};
+use super::channel::can_write;
 use super::{Cx, invalid};
 use crate::store::{self, Part, Sent};
 use crate::{App, text};
@@ -14,19 +14,18 @@ pub async fn send(app: &App, cx: &Cx, input: SendMessage) -> Result<Message, Api
     input.nonce.as_deref().map_or(Ok(()), text::nonce).map_err(|e| e.at("nonce"))?;
     let now = app.clock.now();
     let message = app.store.write(move |tx, out| {
-        let channel = seen(tx, &input.channel, me)?;
+        let channel = store::readable(tx, &input.channel, me)?;
         // Before the rest: whoever tries again gets the answer that was lost, also when the channel has been archived since.
         if let Some(nonce) = &input.nonce
             && let Some(first) = store::message_with_nonce(tx, me, nonce)?
         {
             return Ok(first);
         }
-        is_in(&channel)?;
-        open(&channel)?;
-        let id = store::add_message(tx, channel.id, me, &text, input.nonce.as_deref(), now)?;
+        can_write(tx, channel, me)?;
+        let id = store::add_message(tx, channel, me, &text, input.nonce.as_deref(), now)?;
         let message = store::message(tx, id)?;
         out.events.push(Sent {
-            channel_id: Some(channel.id),
+            channel_id: Some(channel),
             user_id: None,
             body: EventBody::MessageCreated { message: message.clone(), thread: None },
         });

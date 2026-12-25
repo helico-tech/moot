@@ -1,4 +1,4 @@
-import type { QueryClient } from "@tanstack/react-query";
+import type { QueryClient, QueryFilters } from "@tanstack/react-query";
 import { call, type Schema } from "./client";
 import type { Event } from "./events";
 
@@ -81,11 +81,17 @@ export async function loadNewer(qc: QueryClient, channel: number) {
   });
 }
 
+/** Reads lists again that can be out of date. One that is on its way starts over: TanStack alone does that only when there is an older answer. */
+export function readAgain(qc: QueryClient, which: QueryFilters) {
+  void qc.cancelQueries(which);
+  void qc.invalidateQueries(which);
+}
+
 /** For when there can be messages that no event has told of: reads on after the last one that is there. */
 export function lookAgain(qc: QueryClient, channel: number) {
   const queryKey = listKey(channel);
   const page = qc.getQueryData<Page>(queryKey);
-  if (!page) return void qc.invalidateQueries({ queryKey }); // one that is on its way starts over
+  if (!page || qc.isFetching({ queryKey })) return readAgain(qc, { queryKey });
   if (page.has_newer) return; // it does so anyway
   // When that fails the list does it, as soon as somebody reads there.
   loadNewer(qc, channel).catch(() => qc.setQueryData<Page>(queryKey, (page) => page && { ...page, has_newer: true }));

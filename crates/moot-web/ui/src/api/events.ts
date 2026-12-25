@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { Schema } from "./client";
-import { lookAgain, patchLists } from "./messages";
+import { lookAgain, patchLists, readAgain } from "./messages";
 
 export type Event = Schema<"Event">;
 export type Boot = Schema<"Boot">;
@@ -134,7 +134,13 @@ export function patchBoot(boot: Boot, event: Event): Boot {
 
 /** A channel as an answer has it, with your own place in it. For your own changes: their event says the same, before or after. */
 export const putChannel = (qc: QueryClient, channel: Schema<"Channel">) =>
-  qc.setQueryData<Boot>(BOOT, (boot) => boot && { ...boot, channels: put(boot.channels, channel) });
+  qc.setQueryData<Boot>(BOOT, (boot) => {
+    if (!boot) return;
+    const { last_message_id = null, last_message_at = null } = boot.channels.find(({ id }) => id === channel.id) ?? {};
+    // An event can have told of a newer message since the server read this.
+    const newer = (last_message_id ?? 0) > (channel.last_message_id ?? 0) ? { last_message_id, last_message_at } : {};
+    return { ...boot, channels: put(boot.channels, { ...channel, ...newer }) };
+  });
 
 /** Every change of server data that somebody else can make goes through here. */
 export function applyEvent(qc: QueryClient, event: Event) {
@@ -146,8 +152,14 @@ export function applyEvent(qc: QueryClient, event: Event) {
   }
   // Read again, and not written into it: a list that is on its way may have been read before this happened.
   if (!("channel" in event.data)) return;
-  void qc.invalidateQueries({ queryKey: CHANNELS });
-  if (event.type === "member.joined" || event.type === "member.left") void qc.invalidateQueries({ queryKey: [...MEMBERS, event.data.channel.id] });
+  readAgain(qc, { queryKey: CHANNELS });
+  if (event.type === "member.joined" || event.type === "member.left") readAgain(qc, { queryKey: [...MEMBERS, event.data.channel.id] });
   // From now on the events tell you of each message there, and not of those since you read the list.
   if (event.type === "member.joined" && event.data.user_id === qc.getQueryData<Boot>(BOOT)?.me.user.id) lookAgain(qc, event.data.channel.id);
+}
+
+/** After a `reset` events can be missing. Boot first, the lists after it: a list read before boot's seq can miss a message for good. */
+export async function startOver(qc: QueryClient) {
+  await qc.refetchQueries({ queryKey: BOOT });
+  readAgain(qc, { predicate: ({ queryKey }) => queryKey[0] !== BOOT[0] });
 }

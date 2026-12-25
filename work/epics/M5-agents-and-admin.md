@@ -113,12 +113,13 @@ Every story also meets "Done means" in [AGENTS.md](../../AGENTS.md).
       direct message.
 - [ ] Output follows contract 1: data only on stdout, notes on stderr, tables for people, one compact line with `--json`, lists in their
       envelope, times as `2026-03-12 14:30Z`. Control characters in text from others show as escapes: `\u{1b}` (testing 9.2).
+- [ ] An operation whose text can be long reads it from stdin when it is `-` (contract 1): `message.send`, `message.edit` and `moot send`.
 - [ ] The demo has 2 tokens of Mia.
 
 **Test**
 
 - Operations: `token.create`, `token.list`, `token.revoke`
-- `cli.rs`: `login_and_send`, `output`, `exit_codes` in full, `closed_pipe`. `events.rs`: `token.revoke` in `ends_with_its_session`.
+- `cli.rs`: `login_and_send`, also with `-` and the text on stdin, `output`, `exit_codes` in full, `closed_pipe`. `events.rs`: `token.revoke` in `ends_with_its_session`.
 - `crates/moot`, a unit test of the function that prints text: ESC comes out as `\u{1b}`. The server removes such characters from a message
   (contract 1), so a test through the server would prove nothing.
 - Rust: a cookie as a bearer token and the other way round; a token after it was revoked (testing 9.5). A token joins the test of the bytes and

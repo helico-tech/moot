@@ -1,6 +1,6 @@
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, expect, test, vi } from "vitest";
-import { applyEvent, BOOT, type Boot, type Event } from "./events";
+import { applyEvent, BOOT, type Boot, type Event, startOver } from "./events";
 import { listKey, loadNewer, loadOlder, lookAgain, type Message, type Page, patchPage, put, readPage } from "./messages";
 
 const message = (id: number, more: Partial<Message> = {}): Message => ({
@@ -89,6 +89,17 @@ test("older messages come on top of what is there when they arrive", async () =>
   expect(ids(now())).toEqual([8, 9, 10, 11, 12]);
 });
 
+test("a page that comes when the list was replaced meanwhile is dropped", async () => {
+  for (const load of [loadOlder, loadNewer]) {
+    const { qc, now } = cache(page([10, 11], { has_older: true, has_newer: true })), { answer } = server(page([8, 9]));
+    const loading = load(qc, 1), jumped = page([50, 51], { has_older: true });
+    qc.setQueryData<Page>(listKey(1), jumped);
+    answer();
+    await loading;
+    expect(now(), load.name).toEqual(jumped);
+  }
+});
+
 test("newer messages come below, and with the last of them those that events have told of", async () => {
   const { qc, now } = cache(page([10, 11], { has_newer: true })), { asked, answer } = server(page([12, 13], { has_older: true, has_newer: true }), page([14, 15], { has_older: true }));
   applyEvent(qc, created(message(15)));
@@ -140,4 +151,21 @@ test("the messages that came between reading and joining a channel are looked fo
   applyEvent(qc, { seq: 2, at: 1, type: "member.joined", data: { channel, user_id: 1, by_id: 1 } });
   answer();
   await vi.waitFor(() => expect(ids(now())).toEqual([1, 2]));
+});
+
+test("a list that is on its way starts over when events can have told of too little", async () => {
+  const ways = { "joining a channel": (qc: QueryClient) => lookAgain(qc, 1), "a reset": startOver };
+  for (const [name, again] of Object.entries(ways)) for (const before of [undefined, page([1])]) {
+    const { qc, now } = cache(before), { asked, answer } = server(page([1]), page([1, 2]));
+    const stop = new QueryObserver(qc, { queryKey: listKey(1), queryFn: ({ signal }) => readPage(1, {}, signal) }).subscribe(() => {});
+    expect(asked.length).toBe(1); // and the server has read it, before number 2
+    void again(qc);
+    await vi.waitFor(() => expect(asked.length, name).toBe(2));
+    answer();
+    answer();
+    await vi.waitFor(() => expect(ids(now()), name).toEqual([1, 2]));
+    applyEvent(qc, created(message(3)));
+    expect(ids(now()), name).toEqual([1, 2, 3]);
+    stop();
+  }
 });

@@ -82,6 +82,19 @@ test("what I do myself shows the same by the answer and by the event, in either 
   expect(plans()).toEqual(answer);
 });
 
+test("an answer that was read before a message does not take it back", () => {
+  const qc = new QueryClient(), answer = { ...channel(1, "general"), me: place(1, 5), last_message_id: 5, last_message_at: 50 };
+  qc.setQueryData<Boot>(BOOT, start);
+  const last = () => { const { name, last_message_id, last_message_at } = qc.getQueryData<Boot>(BOOT)!.channels[0]!; return [name, last_message_id, last_message_at]; };
+  putChannel(qc, answer);
+  expect(last()).toEqual(["general", 5, 50]);
+  applyEvent(qc, { seq: 6, at: 1, type: "message.created", data: { message: { id: 6, channel_id: 1, thread_id: null, created_at: 60 }, thread: null } } as Event);
+  putChannel(qc, { ...answer, name: "lobby" });
+  expect(last()).toEqual(["lobby", 6, 60]);
+  putChannel(qc, { ...answer, last_message_id: 7, last_message_at: 70 });
+  expect(last()).toEqual(["general", 7, 70]);
+});
+
 test("the pages for everybody have the new name too", () => {
   expect(after(EVENTS["a workspace with a new name"]!.event).info).toEqual({ ...info, name: "Harbour Bikes" });
 });

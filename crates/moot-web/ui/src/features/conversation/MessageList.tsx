@@ -153,7 +153,7 @@ export function MessageList<T extends Row>({ label, messages, row, top, start, h
   };
   useImperativeHandle(ref, () => ({ jumpTo, toEnd }));
 
-  // Tab comes to the one that had the focus last, or else to the lowest one on the screen.
+  // While the focus is in the list, Tab leaves it. From outside Tab comes to the lowest one on the screen.
   const stop = kept >= 0 ? kept : list.range?.endIndex;
 
   return (

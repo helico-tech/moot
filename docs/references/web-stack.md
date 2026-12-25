@@ -953,7 +953,7 @@ export function useBoot(onSignedOut: (reason: string) => void) {
       lost: setRetryAt,
       signedOut: onSignedOut,
       // Boot first, the lists after it: a list read before boot's seq can miss a message for good.
-      reset: () => void qc.refetchQueries({ queryKey: ["client.boot"] }).then(() => qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "client.boot" })),
+      reset: () => void qc.refetchQueries({ queryKey: ["client.boot"] }).then(() => readAgain(qc, { predicate: (q) => q.queryKey[0] !== "client.boot" })),
     }));
     return s.stop;
   }, [qc, data, dataUpdatedAt, onSignedOut]);
@@ -974,13 +974,14 @@ const { data } = useQuery({
 
 `new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } })`.
 
-Five ways to lose or misplace a message. A test covers each. The ones marked * were also seen to go wrong without
+Six ways to lose or misplace a message. A test covers each. The ones marked * were also seen to go wrong without
 the rule:
 
 | What happens | Rule |
 |---|---|
 | A list is read before `client.boot`. A message written between the two is in neither the list nor the stream | * `enabled: !!boot`; after a reset, boot first and then the rest |
 | The server reads a page, an event overtakes the answer | `readPage` lays the events that came in meanwhile on the page |
+| A list is on its way for the first time when it has to be read again. `invalidateQueries` cancels a running read only when the query has data, and else keeps its old answer | * `readAgain`: `cancelQueries`, then `invalidateQueries` |
 | `useInfiniteQuery.fetchNextPage` writes back the pages it started with, so an event during the load is gone | * no infinite query; `loadOlder` adds to what is cached at the end |
 | My answer (id 10) overtakes someone's event (id 9) | `put` sorts by id |
 | A dead connection stays "open": no `close`, no error | * 35 s without a frame; `online` and `offline` |
@@ -992,7 +993,7 @@ the rule:
   that `client.boot` failed: the server then says `reset` again.
 - The app's own is in `api/messages.ts`. It has no `thread` yet: that is an unknown field until M2. `loadNewer` puts the pages after the last
   message under it, and with the last of them what events have told of meanwhile. `lookAgain` reads on after the last message where events can
-  have told of too little: in a channel that one only looks at, and when one joins it.
+  have told of too little: in a channel that one only looks at, and when one joins it. A list that is on its way then starts over.
 - `send` has no failure path: when `call` throws, the pending row stays as it is. Add what the UI page asks for.
 
 ## Markdown

@@ -252,6 +252,29 @@ test("a channel that one only looks at is read again on the way back to it, and 
   await expect(texts(page)).toHaveText(["first", "second", "third", "fourth", "fifth"]);
 });
 
+test("joining a channel while its messages are still on their way misses none of them", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await mia.api("channel.create", { name: "plans" });
+  const says = (text: string) => mia.api("message.send", { channel: id, text });
+  await says("first");
+  const page = await ben.open("/channels"), read = Promise.withResolvers<void>(), late = Promise.withResolvers<void>();
+  await page.route(LIST, async (route) => {
+    const response = await route.fetch();
+    read.resolve();
+    await late.promise;
+    await route.fulfill({ response }).catch(() => {}); // by then nobody waits for it
+  }, { times: 1 });
+  await page.getByRole("main").getByRole("link", { name: "plans" }).click();
+  await read.promise;
+  await says("second");
+  const again = page.waitForRequest(LIST);
+  await button(page, "Join channel").click();
+  await again;
+  late.resolve();
+  await expect(texts(page)).toHaveText(["first", "second"]);
+  await says("third");
+  await expect(texts(page)).toHaveText(["first", "second", "third"]);
+});
+
 test("messages of one person close together are one group, and a text is what was typed", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
   const all: [Person, string][] = [
