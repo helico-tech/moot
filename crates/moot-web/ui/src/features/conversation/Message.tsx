@@ -83,7 +83,7 @@ export const Message = memo(function Message({ message, author, joined, stop, li
       {joined ? (
         // The name of the message says it, so this is for the eye alone.
         <span aria-hidden="true" className="flex h-[22px] w-9 shrink-0 items-center justify-end max-sm:h-6">
-          <time {...clock} className={cn("text-xs text-faint tabular-nums opacity-0 group-hover/message:opacity-100 group-focus-visible/message:opacity-100", open && "opacity-100")}>{shortTime(created_at)}</time>
+          <time {...clock} className={cn("text-xs text-faint tabular-nums opacity-0 group-hover/message:opacity-100 group-focus-visible/message:opacity-100", open && "sm:opacity-100") /* a sheet says when it was */}>{shortTime(created_at)}</time>
         </span>
       ) : gone ? <span className="mt-0.5 size-9 shrink-0 rounded-full bg-accent" /> : <Avatar user={author} className="mt-0.5" />}
       <div className="min-w-0 max-w-200 flex-1">
