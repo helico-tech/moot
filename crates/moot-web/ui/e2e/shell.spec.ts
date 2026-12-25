@@ -437,6 +437,7 @@ test.describe("with the demo team", () => {
   });
 
   test("the three layouts hold, and the window itself never scrolls", async ({ page }) => {
+    test.slow(); // 56 pages: on GitHub that takes about 30 seconds
     for (const path of ["/", "/c/general", "/channels", "/settings", "/settings/invites", "/settings/workspace", "/nothing/here"]) {
       for (const [width, height] of [[1920, 1080], [1100, 900], [1099, 900], [700, 900], [699, 900], [390, 844], [320, 568], [844, 200]] as const) {
         await page.setViewportSize({ width, height });
