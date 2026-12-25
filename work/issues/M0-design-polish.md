@@ -2,7 +2,7 @@
 
 **Found in** the review of M0, [M0.md](../design-review/M0.md). **Pick up with** the next story that touches the file.
 
-47 problems are left. None is a blocker or major: the two majors that are open are in the record, and wait for the owner. An id names the round
+46 problems are left. None is a blocker or major: the two majors that are open are in the record, and wait for the owner. An id names the round
 and the finding; several ids are one problem that was found more than once. Where a line says that ui.md changes, change the page in the
 same commit. When a problem is fixed, take its line out, and delete this file with the last one.
 
@@ -21,9 +21,6 @@ same commit. When a problem is fixed, take its line out, and delete this file wi
 
 ## What the app does
 
-- **home/workspace-menu and every dialog**, desktop and phone (minor; R1-48, R2-44, R3-33). Back does not close an open menu,
-  sheet or dialog. It changes the page under it, or leaves moot, and typed text is lost. **Do:** close them when the route
-  changes; on a phone Back closes the sheet first. Write the rule in ui.md, section 3.
 - **kit/dialog and every menu**, desktop and phone (minor; R2-42, R3-34). A double click opens a dialog or a menu and closes it
   again. **Do:** ignore a press beside it, or on its opener, for about 500 ms after it opens.
 - **settings/list**, phone, both themes (minor; R3-35). A double tap on the back arrow also opens the workspace menu. **Do:** take

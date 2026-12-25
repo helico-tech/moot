@@ -17,6 +17,7 @@ import { pressed } from "@/lib/keys";
 import { useNarrow, usePhone } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 import { goToArea } from "./areas";
+import { useBackCloses } from "./back";
 import { type End, isAdmin, type Start, useBoot, useStart, type Way } from "./boot";
 import { ConnectionContext, hasBar } from "./connection";
 import { NotFound } from "./NotFound";
@@ -47,6 +48,8 @@ export function Shell() {
 
   /** What is in front: a right pane, or the page. */
   const front = () => frame.current?.querySelector("aside") ?? frame.current?.querySelector("main");
+
+  useBackCloses();
 
   // A new page takes the focus with it, or it would be lost with what was pressed. Unless the page has put it somewhere itself.
   const at = useRef<string>(undefined), moved = useRef(false);

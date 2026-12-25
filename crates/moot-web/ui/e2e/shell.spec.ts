@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { box, tabBack } from "./chat";
 import { expect, test } from "./fixtures";
-import { signIn } from "./person";
+import { MIA, Person, signIn } from "./person";
 
 // The frame around every screen (ui.md, sections 3 and 5.2). How it looks is in the pictures of `home`, `settings` and `not-found`.
 
@@ -323,6 +323,48 @@ test.describe("with the demo team", () => {
     await page.setViewportSize(PHONE);
     await expect(arrow).toBeVisible();
     await expect(page.getByRole("radio", { name: "System" })).toBeFocused();
+  });
+
+  test("Back closes what is open over the page first, and the page stays @webkit", async ({ page }) => {
+    const website = page.getByRole("main", { name: "#website" }), ideas = page.getByRole("main", { name: "#ideas" }), row = (name: string) => page.getByRole("navigation").getByRole("link", { name, exact: true });
+    await page.goto("/c/general");
+    await row("website").click();
+    await expect(website).toBeVisible();
+    await row("ideas").click();
+    await expect(ideas).toBeVisible();
+    const form = page.getByRole("dialog", { name: "New channel" }), address = page.url();
+    await page.getByRole("navigation").getByRole("button", { name: "New channel" }).click();
+    await page.keyboard.type("plans");
+    await page.evaluate(() => history.back());
+    await expect(form).toHaveCount(0);
+    await expect(page).toHaveURL(address);
+    await expect(ideas).toBeVisible();
+    await expect(page.getByRole("navigation").getByRole("button", { name: "New channel" })).toBeFocused();
+
+    // The palette, and then nothing: each takes one Back.
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(page.getByRole("combobox")).toBeFocused();
+    await page.evaluate(() => history.back());
+    await expect(page.getByRole("combobox")).toHaveCount(0);
+    await expect(page).toHaveURL(address);
+    await page.goBack();
+    await expect(website).toBeVisible();
+    await page.goForward();
+    await expect(ideas).toBeVisible();
+  });
+
+  test("on a phone Back closes a sheet first, and the next one leaves the page @webkit", async ({ browser, server }) => {
+    const mia = new Person(browser, server, MIA), page = await mia.open("/", { size: "phone" }), menu = page.getByRole("menu");
+    await page.getByRole("link", { name: "website", exact: true }).tap();
+    await expect(page.getByRole("main", { name: "#website" })).toBeVisible();
+    await page.getByRole("button", { name: "More", exact: true }).tap();
+    await expect(menu).toBeVisible();
+    await page.evaluate(() => history.back());
+    await expect(menu).toHaveCount(0);
+    await expect(page.getByRole("main", { name: "#website" })).toBeVisible();
+    await page.goBack();
+    await expect(page.getByRole("navigation")).toBeVisible();
+    await mia.close();
   });
 
   test("a dialog stays, with what is typed in it, when the window crosses to the other layout @webkit", async ({ page }) => {
