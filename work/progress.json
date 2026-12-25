@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-25T13:57:08.754Z",
+  "updated": "2026-12-25T14:02:57.016Z",
   "phase": "build",
   "now": "M1-07: fixes committed, ready to be looked at again",
   "milestones": [
@@ -151,7 +151,7 @@
         {
           "id": "M1-07",
           "title": "Write and send",
-          "status": "review",
+          "status": "done",
           "note": "",
           "ui": true
         },
@@ -507,6 +507,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-25T14:02:57.015Z",
+      "text": "M1-07 done"
+    },
+    {
       "at": "2026-12-25T13:00:50.647Z",
       "text": "M1-07 review"
     },
@@ -621,10 +625,6 @@
     {
       "at": "2026-12-25T07:29:44.013Z",
       "text": "M0-10 doing"
-    },
-    {
-      "at": "2026-12-25T07:29:43.987Z",
-      "text": "M0 design pass"
     }
   ]
 }
