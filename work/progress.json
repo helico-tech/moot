@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-25T10:44:47.559Z",
+  "updated": "2026-12-25T10:48:07.720Z",
   "phase": "build",
   "now": "M1-05: the review findings are fixed",
   "milestones": [
@@ -137,7 +137,7 @@
         {
           "id": "M1-05",
           "title": "Public channels",
-          "status": "review",
+          "status": "done",
           "note": "",
           "ui": true
         },
@@ -507,6 +507,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-25T10:48:07.719Z",
+      "text": "M1-05 done"
+    },
+    {
       "at": "2026-12-25T10:32:40.804Z",
       "text": "M1-05 review"
     },
@@ -621,10 +625,6 @@
     {
       "at": "2026-12-24T20:29:09.527Z",
       "text": "M0 ci pass"
-    },
-    {
-      "at": "2026-12-24T19:40:58.630Z",
-      "text": "M0 e2e pass"
     }
   ]
 }
