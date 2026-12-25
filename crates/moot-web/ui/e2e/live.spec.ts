@@ -303,7 +303,7 @@ test("the keys of the box, and its size @webkit", async ({ server, browserName }
   const { x, y } = (await composer(page).boundingBox())!;
   await page.mouse.click(x + 200, y + 60);
   await expect(box(page)).toBeFocused();
-  for (const name of ["Mention someone", "Send"]) {
+  for (const name of ["Mention someone", "Add an emoji", "Send"]) {
     await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
     await expect(button(page, name)).toBeFocused();
   }

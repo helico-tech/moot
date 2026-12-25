@@ -292,7 +292,7 @@ test.describe("with the demo team", () => {
     await workspace.click();
     await page.getByRole("menuitem", { name: "Keyboard shortcuts" }).click();
     await expect(dialog.getByRole("heading", { level: 3 })).toHaveText(["Everywhere", "In the message box", "On a message"]);
-    for (const later of ["Search messages", "New message", "React", "Reply in thread", "unread"]) await expect(dialog).not.toContainText(later); // from M2 and M3
+    for (const later of ["Search messages", "New message", "Reply in thread", "unread"]) await expect(dialog).not.toContainText(later); // from M2 and M3
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
     await expect(workspace).toBeFocused();

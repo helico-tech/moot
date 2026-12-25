@@ -305,14 +305,15 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `tag` | `neutral` | "Bot", "Admin", "Owner", "Deactivated", "Archived", "Private" |
 | `count-pill` | `accent` | 18 px high; "99+" above 99 |
 | `kbd` | | the shortcut, for this system: ⌘K or Ctrl K |
+| `reaction` | yours, others'; `add-reaction` | the chips of section 6 |
 | `tooltip` | text, text and `kbd` | after 400 ms, at once when moving between; `--text` behind, `--bg` text; not on touch |
-| `menu` | the button that opened it keeps `--hover` behind it while it is open; actions, with icons, `danger` item last after a line, radio group, a note of plain text (the version), submenu-free | 32 px rows, 4 px padding, at least 200 px wide; phone: sheet with 48 px rows. A sheet that is about one thing starts with its name (`title`) and a line about it |
+| `menu` | the button that opened it keeps `--hover` behind it while it is open; actions, with icons, `danger` item last after a line, radio group, a note of plain text (the version), submenu-free | 32 px rows, 4 px padding, at least 200 px wide; phone: sheet with 48 px rows. A sheet that is about one thing starts with its name (`title`) and a line about it. Under that there can be a row of `menu-faces`: single emoji to press, 48 px high |
 | `popover` | | 8 px from its trigger |
 | `dialog` | `form` 480, `confirm` 400 | title left, no ✕ on `confirm`; buttons right, primary last; phone: sheet, buttons fill the width, primary on top |
 | `sheet` | bottom | phone only |
 | `palette` | | a field with a `command-list` below it, on top of the page; on a phone a page of its own, with an arrow that closes it. The field has the focus at once, so nothing is lost of what is typed right behind the keys |
 | `skip-link` | | "Skip to the conversation": the first stop of Tab, and seen only while it has the focus |
-| `command-list` | palette, `@` `#` `:` completions | 36 px rows, first one highlighted with `--selected`; matched letters 600, in the handle 500. In a narrow row, here and in a `combobox`, the handle is cut before the name, and left out when less than 48 px of it would show |
+| `command-list` | palette, `@` `#` `:` completions | 36 px rows, first one highlighted with `--selected`; matched letters 600, in the handle 500. In a narrow row, here and in a `combobox`, the handle is cut before the name, and left out when less than 48 px of it would show. For `:` a row is the character and its short name |
 | `toast` | `info`, `error`; optional action | top centre of the main area, 8 px under the header (under the `page-bar` when there is one, and on the home page of a phone under the search box), on every size, so it never covers the composer; 5 s, errors 10 s and a ✕; at most 3 |
 | `page-bar` | `warn`, `info` | 36 px. In a conversation it lies over the top of the list, under the header, and moves nothing; on other pages it pushes content down. Its button is in `--link` on `info`, and in `--text` on `warn`. On a phone its text and button are `small`, so that the longest line fits |
 | `nav-item` | channel, person, action; `selected`, `unread`, `quiet` | 28 px high, icon 16 or avatar 20 in a 20 px column, 8 px gap |
@@ -496,7 +497,7 @@ lines break where they will once the message is sent.
 | Send button | disabled while there is neither text nor a file. `message.send` |
 | `@` | at the start or after a space: people in the channel first, then the others (marked "not in this channel"); matches name and handle; inserts `@handle `. Last row, not in a direct message: `@channel`, "Everyone in #general". You and the deactivated are not offered. The button "Mention someone" writes the `@` |
 | `#` | at the start or after a space: channels you are in and public ones, not the archived; inserts `#name ` |
-| `:` | after two letters: emoji by short name; inserts the character. `:tada:` typed in full becomes the character |
+| `:` | after two letters: emoji by short name; inserts the character. `:tada:` typed in full becomes the character. The first of them is a letter, "+" or "-", so ":30" opens nothing, and in code nothing changes |
 | Completion list | above the box, up to 8 rows, box width up to 400 px. Up, Down, Enter or Tab, Esc, which closes it for this name. Closes when nothing matches. Opens only for who types, and not in a block of code. What starts with the text comes first. It is there in the box of an edit too. Phone: the full width of the screen |
 | Files | button, paste, or drop anywhere on the conversation (a `--accent` dashed frame, "Drop files to add them to #general"). Up to 10. Each uploads at once (`POST /api/v1/files`) and shows as a 56 px tile: small picture or type icon, name, size, ✕, a progress line. Failed: `--danger` text and "Try again". Too big: never uploaded, says the limit |
 | Send during an upload | remembered: the button spins, the box is read-only, and the message goes when the last file is in. Esc takes it back |
@@ -527,7 +528,7 @@ lines break where they will once the message is sent.
 
 Opened from the toolbar, the "add" chip or the composer. Recent holds 16, starting with the six above. Groups in Unicode's
 order; the whole set is `lib/emoji`, loaded when first needed. Arrow keys move, Enter picks, typing searches short names and
-keywords. Name of the highlighted emoji under the grid. Picking closes it: `message.react`, or inserts the character. States: loading, none found.
+keywords. Name and short name of the highlighted emoji under the grid. Picking closes it: `message.react`, or inserts the character. One of yours that you pick again stays: a chip takes it off. States: loading, failed (the recent ones can still be picked), none found.
 
 ### 5.7 Thread pane
 
@@ -860,6 +861,9 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Channels none | No channel matches “{x}” |
 | Channels failed | Can’t load the channels · Check your connection and try again. |
 | Emoji none | No emoji for “{x}” |
+| Emoji failed | Can’t load the emoji · Try again |
+| Reactions | {Tom}, {Priya} and you reacted with {🎉} · and {3} others (tooltip, after ten names) · Search emoji · Recent · Another emoji (phone) |
+| Reaction refused (the server) | Use one emoji. · A message can have 20 different emoji. |
 | People none | Nobody matches “{x}” · Everyone is already in #{general}. |
 | People failed | Can’t load these people · Check your connection and try again. |
 | Filter of people | Find someone (the placeholder) |
@@ -875,7 +879,7 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Tokens none | No tokens yet · A token lets the CLI, a script or an agent act as you. |
 | Copying failed | Press ⌘C, Press Ctrl C, on a touch screen: Hold to copy |
 | Palette | Jump to or search · Recent · Channels · Actions · Use the {light} theme · Nothing found for “{zzz}” |
-| Keyboard shortcuts | Everywhere: Jump to a conversation or an action · Previous, next conversation · Next, previous area · Close, or go to the newest message · Keyboard shortcuts. In the message box: Send · New line · Bold · Italic · Edit your last message (empty box). On a message: Previous, next message · Edit · Delete |
+| Keyboard shortcuts | Everywhere: Jump to a conversation or an action · Previous, next conversation · Next, previous area · Close, or go to the newest message · Keyboard shortcuts. In the message box: Send · New line · Bold · Italic · Edit your last message (empty box). On a message: Previous, next message · React · Edit · Delete |
 | For screen readers | {Tom Becker}: {the text} · {5} new messages · Message not sent · Connection lost · Connected |
 | Shown once | Copy it now. You won’t see it again. |
 | Revoke token | Revoke “{laptop}”? · Anything using it stops working at once. |
@@ -1014,7 +1018,7 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `composer/drop` | a file dragged over the conversation | M3 |
 | `emoji/open` | React on a message | M2 |
 | `emoji/found` | then `heart` | M2 |
-| `emoji/none` | then `zzz` | M2 |
+| `emoji/none` | then `zzzz` | M2 |
 | `profile/other` | press Priya | M2 |
 | `profile/me` | press Mia | M2 |
 | `profile/long-name` | press Maximiliane | M2 |

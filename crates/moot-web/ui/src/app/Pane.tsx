@@ -33,7 +33,7 @@ export function late(load: Load) {
  * After an upgrade of the server the parts of this app are gone: get the new app. Once for each app, or a part that never comes
  * reloads the page without end. And only when the server answers, or the browser's own error page takes the place of the app.
  */
-async function renew() {
+export async function renew() {
   const app = import.meta.url; // its name changes with what is in it
   try {
     if (sessionStorage.getItem("moot.renewed") === app) return false;

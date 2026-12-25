@@ -8,7 +8,8 @@ import type { Person } from "./person";
 const editor = (page: Page) => page.getByRole("textbox", { name: "Edit message" });
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const more = (row: Locator) => row.getByRole("button", { name: /^More about / });
-const items = (page: Page) => page.getByRole("menuitem");
+/** The actions of the menu. The emoji above them on a phone are in reactions.spec.ts. */
+const items = (page: Page) => page.locator("[role=menuitem]:not([role=group] *)");
 const sure = (page: Page) => page.getByRole("alertdialog", { name: "Delete this message?" });
 /** Opens the menu of a message with the mouse. */
 async function menu(page: Page, text: string) {
@@ -136,8 +137,10 @@ test("the keys on a message @webkit", async ({ server, browserName }) => {
   // The focus shows what one can do with it, and Tab goes there.
   await expect(more(message(page, "three"))).toBeVisible();
   await expect(more(message(page, "four"))).toHaveCount(0);
-  await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
-  await expect(more(message(page, "three"))).toBeFocused();
+  for (const name of [/^React to /, /^More about /]) {
+    await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
+    await expect(message(page, "three").getByRole("button", { name })).toBeFocused();
+  }
   await page.keyboard.press("Enter");
   await expect(items(page).first()).toBeFocused();
   await page.keyboard.press("Escape");
@@ -304,7 +307,7 @@ test("on a phone a message that is held has a sheet", async ({ server, browserNa
   await hold(page, first.getByRole("link"), 400); // the browser itself sees a short one, so a click would follow
   await expect(sheet).toBeVisible();
   await expect(items(page)).toHaveText(["Copy text", "Copy link", "Edit", "Delete"]);
-  await expect(sheet).toContainText(/^Mia Larsen\w+day, .+ [AP]MCopy text/);
+  await expect(sheet).toContainText(/^Mia Larsen\w+day, .+ [AP]M👍❤️😂🎉👀✅Copy text/);
   expect(await sheet.evaluate((el) => Math.round(el.getBoundingClientRect().bottom))).toBe(844);
   expect(page.context().pages()).toHaveLength(1);
   expect(await page.evaluate(() => getSelection()?.toString())).toBe("");
@@ -327,7 +330,7 @@ test("on a phone a message that is held has a sheet", async ({ server, browserNa
   await sure(page).getByRole("button", { name: "Delete" }).tap();
   await expect(texts(page)).toHaveText(["see\nthis (edited)"]);
   await hold(page, first, 400);
-  await expect(sheet).toContainText(/^Mia Larsen\w+day, .+ [AP]MEdited \d+:\d\d [AP]MCopy text/);
+  await expect(sheet).toContainText(/^Mia Larsen\w+day, .+ [AP]MEdited \d+:\d\d [AP]M👍❤️😂🎉👀✅Copy text/);
 });
 
 test("on a phone code has its button without a hover, and all of a long line can be read", async ({ server, browserName }) => {

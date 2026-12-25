@@ -347,7 +347,7 @@ pages of the kit.
 | E1-19 fast typing | 20 messages with Enter, as fast as Playwright types | all 20, in order, once each, on both pages |
 | E1-20 plain HTTP on a network | on `server.lanUrl`: join by invite, send, copy an invite link, upload (from M3) | all work; Copy puts the link on the clipboard, or shows it selected and says to copy it |
 
-**E2: `e2e/threads.spec.ts`, `people.spec.ts`, `mentions.spec.ts`**
+**E2: `e2e/threads.spec.ts`, `reactions.spec.ts`, `people.spec.ts`, `mentions.spec.ts`**
 
 | Id | Steps | Asserts |
 |---|---|---|

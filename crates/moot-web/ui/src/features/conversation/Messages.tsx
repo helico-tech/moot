@@ -4,6 +4,7 @@ import { useLocation } from "react-router";
 import { words } from "@/api/client";
 import type { Boot } from "@/api/events";
 import { listKey, loadNewer, loadOlder, lookAgain, type Message as Of, type Page, readPage, readRun } from "@/api/messages";
+import { react } from "@/api/reactions";
 import { firstNew, markRead, nothingNew } from "@/api/read";
 import { drop, inOrder, listed, sendAgain, type Unsent, useUnsent } from "@/api/unsent";
 import { isAdmin } from "@/app/boot";
@@ -24,6 +25,7 @@ import { Editor } from "./Editor";
 import { type Act, joins, Message } from "./Message";
 import { MessageList, type MessageListHandle, type Place } from "./MessageList";
 import { useNames } from "./names";
+import type { Reacting } from "./Reactions";
 
 const LIT = 1600; // ms
 const AGAIN = 3000; // ms until a page that did not come is asked for once more
@@ -235,6 +237,7 @@ function Shown({ ref, channel, boot, top, covered, page, unsent, view, setView, 
   const [asks, setAsks] = useState<{ message: Of; open: boolean }>();
   const edit = useCallback<Act>(({ id }, keyed) => setEditing({ id, keyed }), []);
   const open = !!place && archived_at === null, admin = isAdmin(boot), box = useRef<HTMLDivElement>(null);
+  const reacting = useMemo((): Reacting => ({ me, people: users, onReact: (message, emoji, on) => void react(qc, message, emoji, me, on) }), [qc, me, users]);
   // Read is what has been on the screen of somebody who is there, up to the newest message. It can be a reply, or deleted.
   const present = usePresent(), last = last_message_id ?? 0, readTo = useRef(0), sees = present && !covered && !again && atEnd && !page.has_newer;
   const markAll = () => {
@@ -331,6 +334,8 @@ function Shown({ ref, channel, boot, top, covered, page, unsent, view, setView, 
               live={!("failed" in message)}
               mine={message.user_id === me}
               forYou={message.mentions.includes(me)}
+              reacting={"failed" in message ? undefined : reacting}
+              writes={open}
               onEdit={open && message.user_id === me ? edit : undefined}
               onDelete={admin || message.user_id === me ? ask : undefined}
               editor={editing?.id === message.id && open && <Editor key={message.id} message={message} channel={channel} boot={boot} keyed={editing.keyed} onDone={stop} onEmpty={() => ask(message, false)} />}
