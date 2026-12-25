@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { IconButton } from "@/components/ui/icon-button";
 import { cn } from "@/lib/utils";
@@ -11,8 +11,14 @@ export const HOME = { label: "Back to chat", to: "/" };
 
 /** The way back to `to`. In the browser's history when this page was opened from there, or the browser's own Back would open it again. */
 export function useLeave(to: string) {
-  const navigate = useNavigate(), { state } = useLocation();
-  return () => state?.from === to ? navigate(-1) : navigate(to, { replace: true });
+  const navigate = useNavigate(), { state, key } = useLocation(), left = useRef(false);
+  useEffect(() => { left.current = false; }, [key]);
+  return () => {
+    if (left.current) return; // the browser takes a moment to go back, and two quick presses would go twice
+    left.current = true;
+    if (state?.from === to) navigate(-1);
+    else navigate(to, { replace: true });
+  };
 }
 
 type Props = {

@@ -297,6 +297,17 @@ test("who is signed out elsewhere hears it, and comes back to the same page", as
   await expect(notice(page)).toHaveText("This account is deactivated. Ask an admin.");
 });
 
+test("an address that starts with two slashes does not stop who signs in again", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open(`${server.url}//example.com/c/1`);
+  mia.expectErrors(/401/);
+  await expect(heading(page, "This page doesn’t exist")).toBeVisible();
+  const out = await page.context().request.post("/api/v1/auth.logout", { data: {}, headers: { origin: server.url } });
+  expect(out.ok()).toBe(true);
+  await expect(heading(page, "Sign in to Test")).toBeVisible();
+  await signInAs(page, "mia", OWNER.password);
+  await expect(heading(page, "This page doesn’t exist")).toBeVisible();
+});
+
 test("a sign-out that does not get through says so, and nothing is lost", async ({ server }) => {
   const mia = await server.setup(), page = await mia.open("/");
   mia.expectErrors(/503/);

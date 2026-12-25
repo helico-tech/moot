@@ -66,7 +66,7 @@ export default function Lists() {
               <NavItem icon="hash" name="random" state="quiet" to="/kit/lists" />
               <NavItem icon="hash" name="website" count={3} to="/kit/lists" />
               <NavItem icon="hash" name="customer-support-and-warranty-claims-europe-2026" count={128} to="/kit/lists" />
-              <NavItem icon="plus" name="Browse channels" onClick={nothing} />
+              <NavItem icon="search" name="Browse channels" onClick={nothing} />
               <SectionLabel action={<IconButton icon="plus" label="New message" size="sm" />}>Direct messages</SectionLabel>
               <NavItem user={pictured2} presence="active" name="Tom Becker" count={1} to="/kit/lists" />
               <NavItem user={maximiliane} presence="away" name="Maximiliane von Hohenberg-Lichtenstein" to="/kit/lists" />

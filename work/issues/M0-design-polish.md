@@ -23,8 +23,9 @@ same commit. When a problem is fixed, take its line out, and delete this file wi
 
 - **kit/dialog and every menu**, desktop and phone (minor; R2-42, R3-34). A double click opens a dialog or a menu and closes it
   again. **Do:** ignore a press beside it, or on its opener, for about 500 ms after it opens.
-- **settings/list**, phone, both themes (minor; R3-35). A double tap on the back arrow also opens the workspace menu. **Do:** take
-  no press on the new page for about 300 ms.
+- **settings/list**, phone, both themes (minor; R3-35, and M1 R1-108). A double tap on the back arrow also opens the workspace
+  menu, and a double click on the cross of the people pane opens it again. **Do:** take no press on the new page for about 300 ms.
+  Two quick presses no longer go back twice.
 - **kit/dialog**, desktop and phone (minor; R2-46, R3-36). Esc throws away what was typed in a form, which a press beside it does
   not. **Do:** keep it for the next opening until it is sent or cancelled. Write it in ui.md, section 5.
 - **kit/overlays**, desktop light (minor; R2-47). A menu with a choice opens on its first row and not on the chosen one. **Do:**

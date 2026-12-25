@@ -100,7 +100,7 @@ export function Sidebar({ start: { boot, failed, again, signOut }, open: show, i
               {listed(boot).map((channel) => (
                 <li key={channel.id}><NavItem name={channel.name ?? ""} icon={channelIcon(channel)} to={`/c/${channel.id}`} selected={open === String(channel.id)} /></li>
               ))}
-              <li><NavItem icon="search" name="Browse channels" to="/channels" selected={pathname === "/channels"} /></li>
+              <li className="mt-2"><NavItem icon="search" name="Browse channels" to="/channels" selected={pathname === "/channels"} /></li>
               <li><NavItem icon="plus" name="Invite people" onClick={invite} /></li>
             </NavList>
           </div>

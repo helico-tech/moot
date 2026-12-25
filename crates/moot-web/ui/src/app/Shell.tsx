@@ -142,8 +142,8 @@ function Makes({ ref }: { ref: Ref<Make> }) {
 
 /** To the sign-in page, and from there back to this one. Who chose to sign out was going nowhere. */
 function ToLogin({ why }: { why: End }) {
-  const { pathname, search, hash } = useLocation();
-  return <Navigate to="/login" replace state={why === "left" ? null : { from: pathname + search + hash, why } satisfies Way} />;
+  const { pathname, search, hash } = useLocation(), from = pathname.replace(/^\/+/, "/") + search + hash; // with two in front it is the address of another server
+  return <Navigate to="/login" replace state={why === "left" ? null : { from, why } satisfies Way} />;
 }
 
 /** Around the pages that need a sign-in and what the server says at the start: `useBoot` has it for them. */
