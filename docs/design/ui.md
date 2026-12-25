@@ -381,7 +381,7 @@ The mark (40 px), a `hero` title, one line in `--text-dim`, fields 16 px apart, 
 |---|---|---|
 | Setup | `server.info`, then `setup.complete` → `#general` | no token in the link: says where to find it, no form. Token refused on submit: the same, in place of the form. Already set up: says so, with "Sign in". Field errors |
 | Sign in | `server.info` for the name, `auth.login` → where you were going, else `/` | wrong pair: notice, password emptied and focused. Too many tries: notice with the wait, button disabled until then, and what was typed stays. "You were signed out" and "Password changed" as an info notice. Not set up yet: says so instead of a form |
-| Invite | `invite.show`, then `invite.accept` → `#general` | loading. No token in the link: says where the link is, no form. Ended: a title that says how (expired, used, cancelled) and a sentence, no form; the same for a link that never worked, and when it ends while somebody types. Handle taken: field error. Already signed in, whatever the link: where, as whom, and "Open moot". Not loaded: says so, with "Try again" |
+| Invite | `invite.show`, then `invite.accept` → `#general` | loading. No token in the link: says where the link is, no form. Ended: a title that says how (expired, used, cancelled) and a sentence, no form; the same for a link that never worked, and when it ends while somebody types. Handle taken: field error, which also says to sign in when it is yours. Below the form: the way to Sign in. Already signed in, whatever the link: where, as whom, and "Open moot". Not loaded: says so, with "Try again" |
 | Reset password | `auth.reset_password` → `/login`, with the handle from the answer filled in | one field: new password. A link that has ended is noticed on submit: it is said in place of the form |
 
 On a phone the button of Setup, Invite and Sign in sticks to the bottom of the screen while the form is longer than that, so it
@@ -803,6 +803,7 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Setup, bad token | This setup link doesn’t work · Run `moot setup-link` on the server for a new one. |
 | Setup, already done | moot is already set up · Sign in |
 | Sign in, below the form | Forgot your password? Ask an admin for a reset link. If you run this server: `moot reset-link <handle>`. (both from M5) New here? Ask for an invite. |
+| Invite, below the form | Already have an account? Sign in |
 | Sign in, wrong | That handle and password don’t match. |
 | Too many tries | Too many tries. Wait {2 minutes} and try again. |
 | Signed out | You were signed out. Sign in to go on. |
@@ -815,7 +816,7 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Already signed in | You’re already in {Harbour Bikes} · You’re signed in as {Mia Larsen}. · Open moot |
 | Reset | Choose a new password · Reset link ended: This link has ended · Ask an admin for a new one. |
 | Password changed | Your password is changed. Sign in with the new one. |
-| Field errors | Enter a name. · Enter a name for the workspace. (Setup) · Enter a handle. · Enter a password. (Sign in) · That handle is taken. · Use letters, numbers, dots, dashes and underscores. · Start with a letter, and end with a letter or a number. · Use at least {10} characters. · Use at most {300} characters. · That’s not your current password. · There is already a channel called #{website}. · Use letters, numbers, dashes and underscores. · Start with a letter or a number. · Use at least one letter. · Pick at least one person. · Pick a channel. |
+| Field errors | Enter a name. · Enter a name for the workspace. (Setup) · Enter a handle. · Enter a password. (Sign in) · That handle is taken. (on Invite also: If it is yours, sign in.) · Use letters, numbers, dots, dashes and underscores. · Start with a letter, and end with a letter or a number. · Use at least {10} characters. · Use at most {300} characters. · That’s not your current password. · There is already a channel called #{website}. · Use letters, numbers, dashes and underscores. · Start with a letter or a number. · Use at least one letter. · Pick at least one person. · Pick a channel. |
 | Channel of a webhook | Channel name (the placeholder) · Where its messages go. (the hint) |
 | Password hint | At least {10} characters. |
 | Handle hint | You sign in with it: @{mia} (while the field is empty: You sign in with it.) From M2, when mentions work: You sign in with it, and people use it to mention you: @{mia} |

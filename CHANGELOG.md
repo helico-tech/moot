@@ -5,7 +5,7 @@ What changed for people who use or host moot. Newest first.
 ## Unreleased
 
 - Open the setup link that `moot serve` prints: name your workspace and make your account. `moot setup-link` makes a new link.
-- Invite people with a link: "Invite people" is in the sidebar, in the workspace menu and in `#general`. You choose how long the link works, 1, 7 or 30 days, and for how many people, 1, 10 or 100. Whoever opens it picks a name, a handle and a password, and is in.
+- Invite people with a link: "Invite people" is in the sidebar, in the workspace menu and in `#general`. You choose how long the link works, 1, 7 or 30 days, and for how many people, 1, 10 or 100. Whoever opens it picks a name, a handle and a password, and is in. Who has an account already can sign in from there.
 - See the invites that are still open, and revoke them, in Settings, Invites. You see your own, an admin sees all of them.
 - An invite link has the address in `MOOT_URL`, or else the one you opened moot at. The dialog warns when that works only on this computer. The README says how to run moot for your team.
 - Sign in with your handle and password, and sign out from your menu at the bottom of the sidebar. Signing out also ends it in your other tabs.
@@ -20,6 +20,8 @@ What changed for people who use or host moot. Newest first.
 - The web app opens in `#general` and shows your channels. It keeps itself up to date.
 - Read a channel: its messages are there, the newest at the bottom, and new ones come in by themselves. Scroll up and the older ones load while you read, without a jump. "Jump to latest" brings you back, and says how many are new.
 - Write a message: press Enter and it is there. Shift+Enter is a new line, and on a phone Enter is, where the button sends. What does not get through says "Not sent.", with "Try again" and "Delete", also after a reload. What you were writing is kept for each channel until you sign out, and nobody else who signs in on the same browser sees it.
+- Edit, delete and copy a message: its buttons are there when you point at it, or press it long on a phone. An edited message says so.
+- Write with Markdown: bold, italic, lists, quotes, links, tables and code.
 - Look at a public channel before you join it: you see its messages, and "Join channel". An archived channel says that it is archived, and an admin can bring it back there.
 - Jump anywhere with ⌘K, or Ctrl K: type a few letters of a channel or an action and press Enter. The box at the top of the sidebar opens it too, also on a phone.
 - Everything works without a mouse. "Keyboard shortcuts" in the workspace menu, or ⌘/ (Ctrl /), lists the keys: from channel to channel, from one part of the page to the next, and to the newest message. A screen reader is told of new messages, of one that was not sent, and of the connection.
@@ -29,7 +31,7 @@ What changed for people who use or host moot. Newest first.
 - `moot serve` copies the data before an upgrade changes it, to `moot.db.v1` in the same folder, so that you can go back. If the copy fails nothing is changed. The copy stays there: remove it when you no longer need it.
 - What is no longer needed goes every hour: events after 30 days, sessions that nobody has used for 90 days, and invites 30 days after they ended.
 - An address such as `/c/general?m=42` opens a channel at one message.
-- Over HTTP, for a session that is signed in: `message.send`, `message.list` and `message.show`. 30 messages at once are fine, after that one a second.
+- Over HTTP, for a session that is signed in: `message.send`, `message.list`, `message.show`, `message.edit` and `message.delete`. 30 messages at once are fine, after that one a second.
 - The made-up team of `moot serve --demo` has written in its channels.
 - A request that is never finished no longer keeps others out.
 

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { ApiError, call, words } from "@/api/client";
 import { useServer } from "@/app/server";
 import { Button } from "@/components/ui/button";
@@ -49,6 +49,10 @@ export function Invite() {
   return (
     <Card title={`Join ${invite.workspace_name}`} text={invite.invited_by && `${invite.invited_by} invited you to the team chat.`}>
       <AccountForm key={token} page="/invite" button="Join" send={({ name, handle, password }) => call("invite.accept", { token, name, handle, password })} stopped={stopped} />
+      <p className="mt-6 flex items-center gap-1 text-sm text-muted-foreground max-sm:mt-3">
+        Already have an account?
+        <Link to="/login" className="flex min-h-6 items-center rounded-sm text-link underline underline-offset-2 max-sm:min-h-11">Sign in</Link>
+      </p>
     </Card>
   );
 }

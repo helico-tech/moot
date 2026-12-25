@@ -2,12 +2,12 @@
 
 **Found in** the review of M1, [M1.md](../design-review/M1.md). **Pick up with** the next story that touches the file.
 
-136 problems are left. None is a blocker or major: the three majors that are open are in the record, and wait for the owner.
+135 problems are left. None is a blocker or major: the three majors of round 4 are fixed, see the record.
 An id names the round and the finding; several ids are one problem that was found more than once. Where a line says that
 ui.md changes, or the words are those of ui.md, section 8, change the page in the same commit. When a problem is fixed, take
 its line out, and delete this file with the last one.
 
-Three have a time: R1-118 and R2-81 before the release of 0.2.0, and R1-99 before replies and reactions (M2) come into a message.
+Two have a time: R2-81 before the release of 0.2.0, and R1-99 before replies and reactions (M2) come into a message.
 
 ## Server
 
@@ -38,9 +38,6 @@ Three have a time: R1-118 and R2-81 before the release of 0.2.0, and R1-99 befor
 
 ## Pages and the release
 
-- **CHANGELOG.md** (minor; R1-118, R2-82). Nothing says that one can edit, delete and copy a message, or that Markdown works,
-  and `message.edit` and `message.delete` are not named. **Do:** Two lines, and the two names. **Before the release**: the
-  release notes are made from it.
 - **GitHub Actions, ci** (minor; R2-81). No run on GitHub has the fixes of this review yet. The last one, on 936c318, failed
   on R1-100 and R1-101. **Do:** Look at the run of the push that brings this record. **Before the release**:
   `scripts/release.sh` stops without a green one.

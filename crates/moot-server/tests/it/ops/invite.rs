@@ -389,7 +389,7 @@ mod accept {
         for handle in ["olga", "@OLGA", "gus", "bot"] {
             let e = s.nobody().fails("invite.accept", input(&token, handle)).await;
             let got = (e.status, e.code.as_str(), e.message.as_str(), e.field.as_deref());
-            assert_eq!(got, (409, "conflict", "That handle is taken.", Some("handle")));
+            assert_eq!(got, (409, "conflict", "That handle is taken. If it is yours, sign in.", Some("handle")));
         }
         assert!(hers.up_to_now().await.is_empty());
         s.nobody().sign_in("invite.accept", input(&token, "ben")).await;
