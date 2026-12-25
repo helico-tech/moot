@@ -1,15 +1,18 @@
 {
   "project": "moot",
-  "updated": "2026-12-25T07:34:27.133Z",
+  "updated": "2026-12-25T07:42:31.229Z",
   "phase": "build",
-  "now": "Releasing 0.1.0: pushing the commit",
+  "now": "",
   "milestones": [
     {
       "id": "M0",
       "title": "Skeleton",
       "version": "0.1.0",
-      "status": "review",
-      "release": null,
+      "status": "released",
+      "release": {
+        "tag": "v0.1.0",
+        "brew": true
+      },
       "gates": {
         "ci": "pass",
         "e2e": "pass",
@@ -504,6 +507,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-25T07:42:31.197Z",
+      "text": "M0 released as v0.1.0, in Homebrew"
+    },
+    {
       "at": "2026-12-25T07:34:20.170Z",
       "text": "M0 e2e pass"
     },
@@ -618,10 +625,6 @@
     {
       "at": "2026-12-24T17:32:00.546Z",
       "text": "M0-05 done"
-    },
-    {
-      "at": "2026-12-24T17:06:44.485Z",
-      "text": "M0-05 review"
     }
   ]
 }
