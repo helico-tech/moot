@@ -29,6 +29,8 @@ const PASSWORD: Rate = rate(10, Duration::from_secs(60));
 const PASSWORDS: Rate = rate(30, Duration::from_secs(20));
 /// What asks for the secret of a link.
 const LINK: Rate = rate(120, Duration::from_secs(1));
+/// What one person writes, from all their browsers and tokens.
+const MESSAGES: Rate = rate(30, Duration::from_secs(1));
 const OTHER: Rate = rate(300, Duration::from_millis(50));
 
 /// Whose bucket it is.
@@ -37,6 +39,7 @@ enum Key {
     Password(IpAddr, String),
     Passwords(IpAddr),
     Link(IpAddr),
+    Writer(i64),
     Caller(auth::Key),
     Nobody(IpAddr),
 }
@@ -55,6 +58,7 @@ impl Limits {
                 vec![(Key::Password(from, handle), PASSWORD), (Key::Passwords(from), PASSWORDS)]
             }
             "setup.complete" | "invite.show" | "invite.accept" => vec![(Key::Link(from), LINK)],
+            "message.send" if let Some(caller) = &cx.caller => vec![(Key::Writer(caller.id), MESSAGES)],
             _ => vec![(cx.caller.as_ref().map_or(Key::Nobody(from), |caller| Key::Caller(caller.key)), OTHER)],
         };
         let mut buckets = self.0.lock().unwrap_or_else(PoisonError::into_inner);

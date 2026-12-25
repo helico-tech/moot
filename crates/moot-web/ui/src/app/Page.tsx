@@ -25,12 +25,14 @@ type Props = {
   header?: ReactNode;
   /** What stands there until the rest of it has loaded. */
   loading?: ReactNode;
+  /** What is in it fills the page, and scrolls by itself. */
+  fill?: boolean;
   className?: string;
   children: ReactNode;
 };
 
 /** The main area. What is in it scrolls, and its header stays. */
-export function Page({ title, back, action, header, loading, className, children }: Props) {
+export function Page({ title, back, action, header, loading, fill = false, className, children }: Props) {
   const { pathname } = useLocation();
   const { name, isPending } = useServer();
   const { label, to } = back ?? HOME, leave = useLeave(to);
@@ -45,7 +47,7 @@ export function Page({ title, back, action, header, loading, className, children
           {header ?? (back && action ? <div role="group" aria-label={title} className="flex min-w-0 flex-1 items-center justify-between gap-4"><h1 className="truncate text-title">{title}</h1>{action}</div> : back ? <h1 className="truncate text-title">{title}</h1> : <p title={name} className="truncate text-title">{!isPending && name}</p>)}
         </header>
       )}
-      <div className="min-h-0 flex-1 overflow-y-auto"><Pane as={back ? "h2" : "h1"} loading={loading}>{children}</Pane></div>
+      <div className={cn("min-h-0 flex-1", fill ? "flex flex-col" : "overflow-y-auto")}><Pane as={back ? "h2" : "h1"} loading={loading}>{children}</Pane></div>
     </main>
   );
 }

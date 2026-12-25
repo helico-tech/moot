@@ -10,6 +10,8 @@ const MAX_NAME: usize = 80;
 const MAX_HANDLE: usize = 32;
 const MAX_PASSWORD: usize = 200;
 const MAX_TOPIC: usize = 300;
+pub const MAX_MESSAGE: usize = 8_000;
+const MAX_NONCE: usize = 64;
 
 fn too_long(max: usize) -> ApiError {
     invalid(format!("Use at most {max} characters."))
@@ -23,6 +25,34 @@ fn line(text: &str) -> String {
     // White space first: a tab and a line break are control characters too.
     let shown: String = text.chars().filter(|c| c.is_whitespace() || !hidden(*c)).collect();
     shown.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// What somebody writes, with its lines. Spaces at the start of the first line stay: they can be code.
+fn block(text: &str) -> String {
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    let shown: String = text.chars().filter(|c| matches!(c, '\n' | '\t') || !c.is_control()).collect();
+    let shown = shown.trim_end();
+    let first = shown.find(|c: char| !c.is_whitespace()).unwrap_or(0);
+    let start = shown[..first].rfind('\n').map_or(0, |line| line + 1);
+    shown[start..].into()
+}
+
+/// The text of a message.
+pub fn message(text: &str) -> Result<String, ApiError> {
+    let text = block(text);
+    match text.chars().count() {
+        0 => Err(invalid("Write something first.")),
+        1..=MAX_MESSAGE => Ok(text),
+        _ => Err(too_long(MAX_MESSAGE)),
+    }
+}
+
+/// What a client marks its own message with. It is taken as it is.
+pub fn nonce(text: &str) -> Result<(), ApiError> {
+    if text.is_empty() || text.len() > MAX_NONCE || !text.bytes().all(|b| b.is_ascii_graphic() || b == b' ') {
+        return Err(invalid(format!("Use 1 to {MAX_NONCE} letters, numbers and signs.")));
+    }
+    Ok(())
 }
 
 /// The name of a person, a bot or the workspace.
@@ -115,6 +145,20 @@ mod tests {
             ("\u{202d}\u{200b} \u{2069}", ""),
         ] {
             assert_eq!(super::line(typed), line);
+        }
+    }
+
+    #[test]
+    fn a_block_keeps_its_lines() {
+        for (typed, block) in [
+            ("one\r\ntwo\rthree\n\nfour", "one\ntwo\nthree\n\nfour"),
+            ("\n \t\n    code\n  more \n\n ", "    code\n  more"),
+            ("a\tb\u{0}c\u{7f}\u{9b}d", "a\tbcd"),
+            ("👩‍🔧 مرحبا\u{200f}!", "👩‍🔧 مرحبا\u{200f}!"),
+            (" \n\t\r\n\u{0}", ""),
+            ("", ""),
+        ] {
+            assert_eq!(super::block(typed), block, "{typed:?}");
         }
     }
 

@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { MIA, Person, PRIYA, signIn, SIZES } from "./person";
+import { toStart } from "./scroll";
 
 // How people get in (ui.md, 5.1, 5.9 and 5.13; docs/design/testing.md, section 4.4). E1-01 is in messages.spec.ts.
 
@@ -254,6 +255,7 @@ test.describe("with the demo team", () => {
     await row.press("Enter");
     await closes(row, "the sidebar");
     const start = main.getByRole("button", { name: "Invite people" });
+    await toStart(page);
     await start.click();
     await closes(start, "the start of #general");
     await workspace.click();

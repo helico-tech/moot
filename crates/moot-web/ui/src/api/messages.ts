@@ -1,0 +1,92 @@
+import type { QueryClient } from "@tanstack/react-query";
+import { call, type Schema } from "./client";
+import type { Event } from "./events";
+
+export type Message = Schema<"Message">;
+/** One run of the messages of a channel, oldest first. */
+export type Page = Schema<"MessagePage"> & {
+  /** What came in while newer messages are missing between it and this run. */
+  beyond?: Message[];
+};
+
+/** Where the cache keeps the messages of a channel. */
+export const listKey = (channel: number) => ["message.list", channel] as const;
+
+const shown = (m: Message) => m.deleted_at === null || m.reply_count > 0;
+
+/** Makes the page hold this message: in place of the one with its id, or of the pending one with its nonce. */
+export function put(page: Page, message: Message): Page {
+  const same = (m: Message) => m.id === message.id || (m.nonce !== null && m.nonce === message.nonce && m.user_id === message.user_id);
+  const rest = page.items.filter((m) => !same(m)), known = rest.length < page.items.length;
+  const first = page.items[0], last = page.items.at(-1);
+  // A message outside what is loaded arrives when the reader scrolls there.
+  if (!known && page.has_older && first && message.id < first.id) return page;
+  if (!known && page.has_newer && (!last || message.id > last.id)) {
+    return { ...page, beyond: [...(page.beyond ?? []).filter((m) => !same(m)), ...(shown(message) ? [message] : [])] };
+  }
+  if (!shown(message)) return known ? { ...page, items: rest } : page;
+  // By id, not at the end: the answer to my own message can overtake somebody else's event.
+  return { ...page, items: rest.toSpliced(rest.findLastIndex((m) => m.id < message.id) + 1, 0, message) };
+}
+
+// The last events. A page that the server read before an event can arrive after it.
+const recent: Event[] = [];
+
+/** One event on one page. Pure, and the same event twice changes nothing the second time. */
+export function patchPage(page: Page, event: Event): Page {
+  if (event.type !== "message.created" || event.data.message.thread_id !== null) return page;
+  return put(page, event.data.message);
+}
+
+/** An event about messages, on every list that it is for. */
+export function patchLists(qc: QueryClient, event: Event) {
+  recent.push(event);
+  if (recent.length > 1000) recent.shift();
+  if (event.type === "message.created") {
+    qc.setQueryData<Page>(listKey(event.data.message.channel_id), (page) => page && patchPage(page, event));
+  }
+}
+
+/** Reads a page, and lays the events on it that came in while it was on its way. */
+export async function readPage(channel: number, where: { before?: number; after?: number; around?: number } = {}, signal?: AbortSignal): Promise<Page> {
+  const last = recent.at(-1);
+  let page: Page = await call("message.list", { channel, limit: 50, ...where }, signal);
+  for (const event of recent.slice(last ? recent.indexOf(last) + 1 : 0)) {
+    if (event.type === "message.created" && event.data.message.channel_id === channel) page = patchPage(page, event);
+  }
+  return page;
+}
+
+/** Puts the messages before the first one on top of what is cached when they arrive, not when they were asked for. */
+export async function loadOlder(qc: QueryClient, channel: number) {
+  const key = listKey(channel), first = qc.getQueryData<Page>(key)?.items[0];
+  if (!first) return;
+  const older = await readPage(channel, { before: first.id }), before = older.items.filter((m) => m.id < first.id);
+  qc.setQueryData<Page>(key, (page) => page && (page.items[0]?.id === first.id ? { ...page, items: [...before, ...page.items], has_older: older.has_older } : page));
+}
+
+/** The same with the messages after the last one, at the end. */
+export async function loadNewer(qc: QueryClient, channel: number) {
+  const key = listKey(channel), known = qc.getQueryData<Page>(key);
+  if (!known) return;
+  const last = known.items.at(-1)?.id ?? 0, newer = await readPage(channel, { after: last });
+  // Up to here nothing is missing. What events have told of after that waits until the messages before it are there.
+  const end = newer.has_newer ? (newer.items.at(-1)?.id ?? last) : Infinity;
+  qc.setQueryData<Page>(key, (page) => {
+    if (!page || (last > 0 && !page.items.some((m) => m.id === last))) return page;
+    const read = new Set(newer.items.map((m) => m.id));
+    const told = [...page.items, ...(page.beyond ?? [])].filter((m) => m.id > last && !read.has(m.id));
+    const items = [...page.items.filter((m) => m.id <= last), ...newer.items, ...told.filter((m) => m.id < end)].sort((a, b) => a.id - b.id);
+    return { ...page, items, has_newer: newer.has_newer, beyond: told.filter((m) => m.id > end) };
+  });
+}
+
+/** For when there can be messages that no event has told of: reads on after the last one that is there. */
+export function lookAgain(qc: QueryClient, channel: number) {
+  const queryKey = listKey(channel);
+  const page = qc.getQueryData<Page>(queryKey);
+  if (!page) return void qc.invalidateQueries({ queryKey }); // one that is on its way starts over
+  if (page.has_newer) return; // it does so anyway
+  // When that fails the list does it, as soon as somebody reads there.
+  loadNewer(qc, channel).catch(() => qc.setQueryData<Page>(queryKey, (page) => page && { ...page, has_newer: true }));
+}

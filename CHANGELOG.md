@@ -18,6 +18,11 @@ What changed for people who use or host moot. Newest first.
 - An admin can change the workspace's name, in Settings. Everyone sees the new name at once.
 - For scripts: `moot workspace update`, `moot user list`, `moot user show`, `moot invite list`, `moot invite revoke`, and `moot channel` with `create`, `list`, `show`, `update`, `archive`, `unarchive`, `join`, `leave` and `members`. `--kind private` makes a channel that only the people in it know of; the web app does not make those yet.
 - The web app opens in `#general` and shows your channels. It keeps itself up to date.
+- Read a channel: its messages are there, the newest at the bottom, and new ones come in by themselves. Scroll up and the older ones load while you read, without a jump. "Jump to latest" brings you back, and says how many are new. The box to write in comes next: until then messages come from scripts.
+- Look at a public channel before you join it: you see its messages, and "Join channel". An archived channel says that it is archived, and an admin can bring it back there.
+- An address such as `/c/general?m=42` opens a channel at one message.
+- For scripts and agents: `moot message send general "Hello"`, `moot message list general` and `moot message show 42`. The same over HTTP and MCP. 30 messages at once are fine, after that one a second.
+- The made-up team of `moot serve --demo` has written in its channels.
 - A request that is never finished no longer keeps others out.
 
 ## 0.1.0 (2026-12-25)

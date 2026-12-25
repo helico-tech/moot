@@ -660,14 +660,23 @@ What it took:
 - A jump aims at an index. Rows added on top while it runs make it load page after page. `still` holds loading back.
 - `scrollToIndex` needs the row to be loaded. For a message that is not, load the page around it first.
 
-**To build first in M1, not proven here.** The [UI page](../design/ui.md#6-conversation-behaviour) needs more than this list does:
+**What the app's own list does more.** It is this one with the parts below, built in M1-06 and tested in `e2e/messages.spec.ts`:
 
 | What | How |
 |---|---|
-| Open at the unread line or at a linked message | a prop `start: { at: "end" } \| { id: number, at: "quarter" \| "middle" }` in place of the first `toEnd()` |
-| Read downward after a jump | `hasNewer` and `loadNewer`, the mirror of the older ones |
-| New messages while newer pages are missing | `followOnAppend` only when `hasNewer` is false; `toLatest` reads the newest page when it is true |
-| Moving between messages with the keyboard | the focused message's index goes into `rangeExtractor`, so its row stays in the page |
+| Opens at a linked message | the prop `start`: `"end"`, or the id of a loaded message, which is then in the middle. Another run of messages gets another `key`, so that it opens anew |
+| Nothing changes above the reader when older pages come | whether a message joins the one before it, or starts a day, is known once that one is loaded. While there are older ones the first loaded message is not shown |
+| The start of the conversation | the first row, with the key `start`, once there is no older message |
+| Reads downward after a jump | `hasNewer` and `loadNewer`, the mirror of the older ones. Both load by distance, 400 px, and ask the virtualizer for it: in Safari the element is behind while a wheel turns |
+| New messages while newer pages are missing | `followOnAppend` only when `hasNewer` is false, and was so before this render: the page with the newest message comes to a reader who may be at the end of what was loaded, and must not take them past 50 messages. They wait in `Page.beyond`, which is what "3 new messages" counts |
+| Moves between messages with the keyboard | the index of the focused message goes into `rangeExtractor`, so its row stays in the page. One message has `tabIndex` 0: the focused one, or the lowest on the screen |
+| A list shorter than its box | `mt-auto` on the inner box. The offsets stay right, because such a list does not scroll |
+
+**To build in M2:**
+
+| What | How |
+|---|---|
+| Open at the unread line | `start` with a place: a quarter from the top |
 | Back from a thread on a phone | the first visible message and its offset are kept while the list is gone, and used as `start` |
 
 ## Types and calls
@@ -981,6 +990,9 @@ the rule:
 - Events patch the answer of `client.boot` too, so its `data` changes with every one. The effect in `app/boot.ts` must not depend
   on it, or each event opens a new connection. The app's own reads `seq` once and connects again only after a `reset`, also when
   that `client.boot` failed: the server then says `reset` again.
+- The app's own is in `api/messages.ts`. It has no `thread` yet: that is an unknown field until M2. `loadNewer` puts the pages after the last
+  message under it, and with the last of them what events have told of meanwhile. `lookAgain` reads on after the last message where events can
+  have told of too little: in a channel that one only looks at, and when one joins it.
 - `send` has no failure path: when `call` throws, the pending row stays as it is. Add what the UI page asks for.
 
 ## Markdown

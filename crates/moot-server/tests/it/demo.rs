@@ -1,8 +1,8 @@
 //! The made-up team of `moot serve --demo`.
 
 use argon2::{Argon2, PasswordVerifier};
-use moot_api::{ChannelKind, EventBody, Time, Workspace};
-use moot_server::store::{self, Sent, Store, newest_seq};
+use moot_api::{ChannelKind, ChannelRef, EventBody, Message, Time, Workspace};
+use moot_server::store::{self, Part, Sent, Store, newest_seq};
 use moot_server::{App, Clock, demo};
 
 /// 2026-03-12 14:30 UTC, as for the screenshots.
@@ -64,16 +64,17 @@ async fn the_team() {
         .map(|c| (c.name.as_deref().unwrap(), c.member_count, c.me.is_some(), c.archived_at.is_some()))
         .collect();
     let long = "customer-support-and-warranty-claims-europe-2026";
+    // In the order in which they were made.
     let expected = [
         ("general", 11, true, false),
         ("workshop", 7, true, false),
         ("website", 5, true, false),
+        ("summer-fair-2025", 4, true, true),
         ("deploys", 5, true, false),
         ("random", 11, true, false),
+        ("photography", 3, false, false),
         (long, 4, true, false),
         ("ideas", 3, true, false),
-        ("summer-fair-2025", 4, true, true),
-        ("photography", 3, false, false),
     ];
     assert_eq!(channels, expected);
     let with_bot = app.store.read(|tx| store::channels_of(tx, 12)).await.unwrap();
@@ -84,6 +85,68 @@ async fn the_team() {
     let invites = app.store.read(|tx| store::open_invites(tx, None, Time(NOW))).await.unwrap();
     let invites: Vec<_> = invites.iter().map(|i| (i.created_by, i.created_at, i.expires_at, i.max_uses)).collect();
     assert_eq!(invites, [(Some(3), hours(-3), hours(21), 1), (Some(2), hours(-24), hours(6 * 24), 10)]);
+}
+
+/// testing.md, section 5: what the screens and later stories count on.
+#[tokio::test]
+async fn the_messages() {
+    let app = filled().await;
+    let of = async |name: &str| {
+        let channel = ChannelRef::Name(name.into());
+        let read = app.store.read(move |tx| {
+            let id = store::readable(tx, &channel, 1)?;
+            store::messages(tx, id, Part::Newest, 1000)
+        });
+        read.await.unwrap().items
+    };
+    let general = of("general").await;
+    assert_eq!(general.len(), 240);
+    assert!((8 * 86_400_000..9 * 86_400_000).contains(&(NOW - general[0].created_at.0)), "over nine days");
+
+    let newest = &general[180..];
+    let has = |what: &str, fits: &dyn Fn(&Message) -> bool| assert!(newest.iter().any(fits), "{what}");
+    has("a link", &|m| m.text.split_whitespace().any(|word| word.starts_with("https://") && word.len() == 300));
+    has("only emoji", &|m| !m.text.is_empty() && m.text.chars().all(|c| c > '\u{2000}'));
+    has("a long one", &|m| (3000..3100).contains(&m.text.chars().count()));
+    has("Japanese", &|m| m.text.contains('の'));
+    has("Arabic", &|m| m.text.contains('ا'));
+    has("a script", &|m| m.text.contains("<script>alert(1)</script>"));
+    has("a mention of Mia", &|m| m.text.contains("@mia"));
+    has("a mention of Tom", &|m| m.text.contains("@tom"));
+    has("one of Noor’s", &|m| m.user_id == 11);
+    let marks =
+        ["\n# ", "**", "*almost*", "~~", "`HB-200`", "\n```\n", "\n> ", "\n- ", "\n1. ", "](https://", "\n|---"];
+    has("every mark", &|m| marks.iter().all(|mark| format!("\n{}", m.text).contains(mark)));
+    let five = 300_000;
+    let row = newest
+        .windows(2)
+        .filter(|two| two[0].user_id == two[1].user_id && two[1].created_at.0 - two[0].created_at.0 < five);
+    assert!(row.count() >= 3, "several in a row by one person");
+
+    let code = of("website").await.into_iter().map(|m| m.text).find(|text| text.contains("```")).unwrap();
+    let code: Vec<_> = code.lines().filter(|line| !line.contains("```")).collect();
+    assert_eq!(
+        (code.len(), code.iter().map(|line| line.chars().count()).max()),
+        (20 + 1, Some(140)),
+        "with the line above it"
+    );
+    assert!(of("deploys").await.iter().filter(|m| m.user_id == 12).count() >= 128);
+    assert!(of("ideas").await.is_empty());
+    assert_eq!(of("summer-fair-2025").await.len(), 12);
+    let mut frames = Vec::new();
+    for name in ["general", "website", "workshop", "photography"] {
+        frames.extend(of(name).await.into_iter().filter(|m| m.text.contains("frame")));
+    }
+    assert!(frames.len() >= 5);
+    assert!(frames.iter().any(|m| m.user_id == 2 && NOW - m.created_at.0 < 30 * 86_400_000));
+
+    // The ids are in the order of time, over all channels.
+    let order = app.store.read(|tx| {
+        let sql =
+            "SELECT count(*) FROM messages a JOIN messages b ON b.id = a.id + 1 WHERE b.created_at < a.created_at";
+        Ok(tx.query_row(sql, [], |r| r.get::<_, i64>(0))?)
+    });
+    assert_eq!(order.await.unwrap(), 0);
 }
 
 /// The database in memory has no write-ahead log, so readers and the writer wait for each other. None may give up.

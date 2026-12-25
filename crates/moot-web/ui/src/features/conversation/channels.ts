@@ -60,6 +60,11 @@ export async function join(qc: QueryClient, channel: Channel) {
   }
 }
 
+/** Opens an archived channel again. */
+export async function bringBack(qc: QueryClient, channel: number) {
+  try { putChannel(qc, await call("channel.unarchive", { channel })); } catch (error) { toast(words(error), { kind: "error" }); }
+}
+
 export const setLast = (id: number) => keep("last", String(id));
 
 /** Where `/` leads: the conversation that was open last in this browser, or else `#general`, or else the first one. */

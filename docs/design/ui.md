@@ -672,7 +672,7 @@ two become one: `Today · New`.
 
 **Read mark.** `channel.mark_read` goes out when the newest message is on screen in a visible, focused window; at most once a second. The mark is the newest message of the channel, replies included. Esc in a conversation marks it read and goes to the bottom.
 
-**Scrolling.** At the bottom (within 40 px) new messages keep you there. Anywhere else nothing moves: older pages load 400 px before the top and keep what you read in place. More than 400 px up, the pill "Jump to latest" floats 16 px above the composer; with new messages it says "3 new messages". Sending always goes to the bottom. After jumping to an old message newer pages load downward the same way.
+**Scrolling.** At the bottom (within 40 px) new messages keep you there. Anywhere else nothing moves: older pages load 400 px before the top and keep what you read in place. More than 400 px up, the pill "Jump to latest" floats 16 px above the composer; with new messages it says "3 new messages". It is also there closer to the bottom when a new message came in below, and as long as newer pages are missing. Sending always goes to the bottom. After jumping to an old message newer pages load downward the same way. The last of them does not take you to the bottom. A page that does not come is asked for again after 3 seconds while you are near that end. The first loaded message shows once the one before it is there: only then is it known whether it joins that one or starts a day.
 
 **Threads.** A root shows `◍◍ 4 replies  Last reply at 09:41` (up to 3 avatars; a full-width button, 28 px high, 44 on a phone). Replies are not in the channel. A thread with replies you have not seen that notify you: the text is 600 with an 8 px `--accent` dot, until you open the thread or reload. When you open a channel that has such threads, a pill at the top of the list says "New replies in a thread" (or "in 3 threads"); pressing it opens the first and goes on to the next.
 
@@ -828,7 +828,8 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Invite on this computer only | This link works only on this computer. Put moot on an address others can open (see “Run it for your team” in the README), then make a new link. |
 | Upload | {photo.png} is too big. The limit is {50 MB}. · Upload failed. · You can add 10 files at a time. · The server’s disk is full. Ask the person who runs it to make room. |
 | Deleted | This message was deleted. |
-| Message link gone | That message is gone. |
+| Message link gone (and the server) | That message is gone. |
+| Message refused (the server) | Write something first. · Use at most {8000} characters. |
 | Delete message | Delete this message? · It goes away for everyone. |
 | Delete file | Delete {frame-plan.pdf}? · It goes away for everyone. |
 | Remove a person | Remove {Lee} from #{money}? · They can come back only when someone adds them. |

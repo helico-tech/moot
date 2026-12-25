@@ -1,0 +1,46 @@
+279d 04:50 tom This is where we talk about the site. Everything that is wrong on it, please.
+279d 04:38 jonas That will be a long list.
+279d 04:37 priya The phone number is wrong.
+279d 04:35 jonas A short start to a long list.
+240d 03:15 jonas The site updates itself now when I change something. What went live is in #deploys.
+212d 00:28 lucia Can we show whether a bike is in the shop today? Half of all calls are about that.
+212d 00:10 jonas Yes, if somebody keeps the stock list right.
+212d 00:09 mia Omar does. Go ahead.
+197d 21:59 jonas “In the shop today” is live. Green means yes.
+197d 21:55 lucia The phone is quiet. It’s a little scary.
+131d 04:25 mia The prices for the winter check are up. Thank you, Jonas!
+96d 01:18 priya The page about frame sizes still has the old drawing. A 54 is not a 56!
+96d 01:00 jonas Fixed. I had it the wrong way round.
+45d 05:02 lucia People don’t find the opening hours. They’re at the very bottom.
+45d 04:49 jonas Moved to the top, next to the phone number.
+15d 23:27 mia Can the front page load faster? On my phone I can count to four.
+15d 23:20 jonas It’s the pictures. I’ll look at it next week.
+8d 03:04 jonas Smaller pictures are live. Count again, please.
+8d 03:01 mia One and a half!
+1d 04:18 jonas This is how the stock gets on the page now. The long line in the middle is the one that broke on Monday:
+```js
+import { stock } from "./stock.js";
+
+const page = document.querySelector("#bikes");
+const today = await stock({ shop: "harbour" });
+
+for (const bike of today) {
+  const row = document.createElement("li");
+  row.textContent = bike.name;
+
+  if (bike.count > 0) {
+    row.className = "here";
+    row.title = `${bike.count} in this shop, ${bike.ordered} on order, last counted by Omar on ${bike.counted.toLocaleDateString("en-GB")}`;
+  } else {
+    row.className = "gone";
+  }
+
+  page.append(row);
+}
+page.hidden = false;
+// Green means yes.
+```
+1d 04:15 mia I understand the first and the last line. Thank you for the rest.
+0d 00:32 jonas The rack has its own page. The price is right, the picture is number 3.
+0d 00:25 lucia @mia is it 15 kilos with the child seat or without? A customer asks.
+0d 00:14 priya The rack page is missing the frame it doesn’t fit, the small folding one.

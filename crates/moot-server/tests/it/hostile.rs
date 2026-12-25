@@ -9,7 +9,6 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::time::timeout;
 
-use crate::events::tell;
 use crate::samples::sample;
 use crate::server::{Client, TestServer};
 
@@ -107,9 +106,9 @@ async fn junk_gets_an_answer() {
         }
     }
 
-    // No lock and no writer died. With M1-06 this becomes a `message.send`.
-    tell(&s, "still here").await;
-    stream.until(|e| e["data"]["workspace"]["name"] == "still here").await;
+    // No lock and no writer died.
+    olga.call("message.send", json!({"channel": "general", "text": "still here"})).await;
+    stream.until(|e| e["data"]["message"]["text"] == "still here").await;
 }
 
 /// The empty object with a `Content-Length` that is not its own, by hand: no client library sends that.

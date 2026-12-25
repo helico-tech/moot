@@ -64,9 +64,11 @@ pub fn archive(tx: &Transaction, channel_id: i64, at: Option<Time>) -> Result<()
     Ok(())
 }
 
+/// They have read all that is there.
 pub fn add_member(tx: &Transaction, channel_id: i64, user_id: i64, now: Time) -> Result<()> {
     tx.execute(
-        "INSERT INTO members (channel_id, user_id, joined_at) VALUES (?1, ?2, ?3)",
+        "INSERT INTO members (channel_id, user_id, joined_at, last_read_id)
+         VALUES (?1, ?2, ?3, (SELECT ifnull(max(id), 0) FROM messages WHERE channel_id = ?1))",
         params![channel_id, user_id, now.0],
     )?;
     Ok(())
@@ -88,11 +90,19 @@ pub fn readable(tx: &Transaction, channel: &ChannelRef, user_id: i64) -> Result<
             (id_in(text), Some(name.strip_prefix('#').map(str::to_string).unwrap_or(name)))
         }
     };
+    let nothing = || ApiError::new(ErrorCode::NotFound, "This conversation doesn’t exist, or you’re not in it.");
+    find(tx, id, name.as_deref(), user_id)?.ok_or_else(|| nothing().into())
+}
+
+/// Whether somebody can read a channel: the rule of `readable`.
+pub fn can_read(tx: &Transaction, channel_id: i64, user_id: i64) -> Result<bool> {
+    Ok(find(tx, Some(channel_id), None, user_id)?.is_some())
+}
+
+fn find(tx: &Transaction, id: Option<i64>, name: Option<&str>, user_id: i64) -> Result<Option<i64>> {
     let sql = "SELECT c.id FROM channels c WHERE (c.id = ?1 OR c.name = ?2) AND (
                  c.kind = 'public' OR EXISTS (SELECT 1 FROM members m WHERE m.channel_id = c.id AND m.user_id = ?3))";
-    let id = tx.prepare_cached(sql)?.query_row(params![id, name, user_id], |r| r.get(0)).optional()?;
-    let nothing = || ApiError::new(ErrorCode::NotFound, "This conversation doesn’t exist, or you’re not in it.");
-    id.ok_or_else(|| nothing().into())
+    Ok(tx.prepare_cached(sql)?.query_row(params![id, name, user_id], |r| r.get(0)).optional()?)
 }
 
 /// Who is in a channel and has an id above `after`, the first `most` of them. The deactivated are left out.
@@ -106,10 +116,18 @@ pub fn members(tx: &Transaction, channel_id: i64, after: i64, most: u32) -> Resu
 }
 
 /// What a `Channel` is made from, in the order `channel_of` reads it.
-// There is no table of messages yet: nothing has a newest message, and nothing is unread.
 const CHANNEL: &str = "c.id, c.kind, c.name, c.topic, c.created_by, c.created_at, c.archived_at,
     (SELECT count(*) FROM members m JOIN users u ON u.id = m.user_id
-     WHERE m.channel_id = c.id AND u.deactivated_at IS NULL)";
+     WHERE m.channel_id = c.id AND u.deactivated_at IS NULL),
+    (SELECT max(id) FROM messages WHERE channel_id = c.id),
+    (SELECT created_at FROM messages WHERE channel_id = c.id ORDER BY id DESC LIMIT 1)";
+/// What a `Membership` is made from, after its channel: contract.md, section 6, "Unread and mention counts". There are no
+/// mentions yet.
+const PLACE: &str = "me.last_read_id, me.notify,
+    (SELECT count(*) FROM (SELECT 1 FROM messages
+       WHERE channel_id = me.channel_id AND id > me.last_read_id AND thread_id IS NULL
+         AND deleted_at IS NULL AND user_id <> me.user_id LIMIT 100)),
+    (SELECT ifnull(max(id), 0) FROM messages WHERE channel_id = me.channel_id)";
 
 fn channel_of(r: &Row) -> rusqlite::Result<Channel> {
     let kind = match r.get_ref(1)?.as_str()? {
@@ -127,8 +145,8 @@ fn channel_of(r: &Row) -> rusqlite::Result<Channel> {
         archived_at: r.get::<_, Option<i64>>(6)?.map(Time),
         member_count: r.get(7)?,
         member_ids: None,
-        last_message_id: None,
-        last_message_at: None,
+        last_message_id: r.get(8)?,
+        last_message_at: r.get::<_, Option<i64>>(9)?.map(Time),
         me: None,
     })
 }
@@ -142,7 +160,7 @@ pub fn channel(tx: &Transaction, channel_id: i64) -> Result<Channel> {
 /// The channels that somebody is in, archived ones too, each with their own place in it.
 pub fn channels_of(tx: &Transaction, user_id: i64) -> Result<Vec<Channel>> {
     let sql = format!(
-        "SELECT {CHANNEL}, me.last_read_id, me.notify FROM members me JOIN channels c ON c.id = me.channel_id
+        "SELECT {CHANNEL}, {PLACE} FROM members me JOIN channels c ON c.id = me.channel_id
          WHERE me.user_id = ?1 ORDER BY c.id"
     );
     Ok(tx.prepare_cached(&sql)?.query_map([user_id], channel_and_place)?.collect::<rusqlite::Result<_>>()?)
@@ -151,7 +169,7 @@ pub fn channels_of(tx: &Transaction, user_id: i64) -> Result<Vec<Channel>> {
 /// The channels that somebody can read and that have an id above `after`, the first `most` of them: those of `readable`.
 pub fn channels(tx: &Transaction, user_id: i64, archived: bool, after: i64, most: u32) -> Result<Vec<Channel>> {
     let sql = format!(
-        "SELECT {CHANNEL}, me.last_read_id, me.notify
+        "SELECT {CHANNEL}, {PLACE}
          FROM channels c LEFT JOIN members me ON me.channel_id = c.id AND me.user_id = ?1
          WHERE (c.kind = 'public' OR me.user_id IS NOT NULL) AND (?2 OR c.archived_at IS NULL) AND c.id > ?3
          ORDER BY c.id LIMIT ?4"
@@ -164,36 +182,35 @@ pub fn channels(tx: &Transaction, user_id: i64, archived: bool, after: i64, most
 /// A channel as one person sees it: with their own place, when they are in it.
 pub fn channel_for(tx: &Transaction, channel_id: i64, user_id: i64) -> Result<Channel> {
     let sql = format!(
-        "SELECT {CHANNEL}, me.last_read_id, me.notify
+        "SELECT {CHANNEL}, {PLACE}
          FROM channels c LEFT JOIN members me ON me.channel_id = c.id AND me.user_id = ?2 WHERE c.id = ?1"
     );
     Ok(tx.prepare_cached(&sql)?.query_row([channel_id, user_id], channel_and_place)?)
 }
 
-/// What `CHANNEL` and the read mark and the notify level of a member make. Without a read mark they are not a member.
+/// What `CHANNEL` and `PLACE` make. Without a read mark they are not a member.
 fn channel_and_place(r: &Row) -> rusqlite::Result<Channel> {
     let channel = channel_of(r)?;
-    let notify = r.get_ref(9)?.as_str_or_null()?;
-    let me = r.get::<_, Option<i64>>(8)?.map(|last_read_id| membership_of(channel.id, last_read_id, notify));
+    let is_in = r.get::<_, Option<i64>>(10)?.is_some();
+    let me = is_in.then(|| place_of(channel.id, r, 10)).transpose()?;
     Ok(Channel { me, ..channel })
 }
 
 /// Somebody's own place in a channel they are in.
 pub fn membership(tx: &Transaction, channel_id: i64, user_id: i64) -> Result<Membership> {
-    let sql = "SELECT last_read_id, notify FROM members WHERE channel_id = ?1 AND user_id = ?2";
-    Ok(tx.prepare_cached(sql)?.query_row([channel_id, user_id], |r| {
-        Ok(membership_of(channel_id, r.get(0)?, r.get_ref(1)?.as_str_or_null()?))
-    })?)
+    let sql = format!("SELECT {PLACE} FROM members me WHERE me.channel_id = ?1 AND me.user_id = ?2");
+    Ok(tx.prepare_cached(&sql)?.query_row([channel_id, user_id], |r| place_of(channel_id, r, 0))?)
 }
 
-fn membership_of(channel_id: i64, last_read_id: i64, notify: Option<&str>) -> Membership {
-    Membership {
+/// `PLACE`, from this column on.
+fn place_of(channel_id: i64, r: &Row, at: usize) -> rusqlite::Result<Membership> {
+    Ok(Membership {
         channel_id,
-        last_read_id,
-        notify: notify.map(notify_of),
-        unread_count: 0,
+        last_read_id: r.get(at)?,
+        notify: r.get_ref(at + 1)?.as_str_or_null()?.map(notify_of),
+        unread_count: r.get(at + 2)?,
         mention_count: 0,
         unread_thread_ids: Vec::new(),
-        counted_to: 0,
-    }
+        counted_to: r.get(at + 3)?,
+    })
 }

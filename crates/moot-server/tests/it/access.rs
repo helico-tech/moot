@@ -38,8 +38,10 @@ fn rule(id: &str) -> Rule {
         "auth.logout" | "invite.create" => Rule::WithASession,
         "client.boot" | "user.list" | "user.show" | "channel.create" | "channel.list" => Rule::SignedIn,
         "workspace.update" => Rule::Admin,
-        "channel.show" | "channel.members" | "channel.join" | "channel.leave" => Rule::CanRead,
-        "channel.update" => Rule::InChannel,
+        "channel.show" | "channel.members" | "channel.join" | "channel.leave" | "message.list" | "message.show" => {
+            Rule::CanRead
+        }
+        "channel.update" | "message.send" => Rule::InChannel,
         "channel.archive" => Rule::CreatorOrAdmin,
         "channel.unarchive" => Rule::AdminWhoCanRead,
         "invite.list" | "invite.revoke" => Rule::Own,
@@ -71,6 +73,13 @@ async fn every_operation_lets_in_who_may_call_it() {
         // New ones for each operation: what it does to them lasts. The author made both.
         let public = s.channel(ChannelKind::Public, &format!("open-{}", op.tool), &ids).await;
         let secret = s.private(&format!("secret-{}", op.tool), &ids).await;
+        // What asks for a message gets one in each of them. The author wrote both.
+        let mut messages = Vec::new();
+        let of_message = sample(op.id).get("message_id").is_some();
+        for channel in [public, secret].into_iter().filter(|_| of_message) {
+            let sent = callers[2].1.call("message.send", json!({"channel": channel, "text": "Hello"})).await;
+            messages.push((channel, sent["id"].as_i64().unwrap()));
+        }
         let before = s.app.store.read(newest_seq).await.unwrap();
         for (name, caller) in &callers {
             println!("{} as {name}", op.id); // shown when the call below fails
@@ -78,7 +87,11 @@ async fn every_operation_lets_in_who_may_call_it() {
             let admin = ["admin", "owner"].contains(name);
             let about = |channel: i64| {
                 let mut input = sample(op.id);
-                input["channel"] = json!(channel);
+                if of_message {
+                    input["message_id"] = json!(messages.iter().find(|m| m.0 == channel).map_or(999, |m| m.1));
+                } else {
+                    input["channel"] = json!(channel);
+                }
                 input
             };
             match rule {
@@ -197,11 +210,13 @@ async fn a_private_channel_leaves_no_trace() {
     let made = json!({"name": "takeover", "kind": "private", "topic": "Nobody may know"});
     let id = ada.call("channel.create", made).await["id"].clone();
     ada.call("channel.update", json!({"channel": id, "name": "merger", "topic": "Still nobody"})).await;
+    let said = ada.call("message.send", json!({"channel": id, "text": "Nobody hears this"})).await["id"].clone();
     ada.call("channel.archive", json!({"channel": id})).await;
 
     let told = hers.up_to_now().await;
     let told: Vec<_> = told.iter().map(|e| e["type"].as_str().unwrap()).collect();
-    let all = ["channel.created", "member.joined", "read.updated", "channel.updated", "channel.archived"];
+    let all =
+        ["channel.created", "member.joined", "read.updated", "channel.updated", "message.created", "channel.archived"];
     assert_eq!(told, all);
     for (outsider, mut live) in outsiders.iter().zip(heard) {
         assert_eq!(json!(live.up_to_now().await), json!([]));
@@ -221,7 +236,10 @@ async fn a_private_channel_leaves_no_trace() {
     assert_eq!((none.status, none.code.as_str()), (404, "not_found"));
     for channel in [id, json!("merger")] {
         assert_eq!(ada.fails("channel.show", json!({"channel": channel})).await, none);
+        assert_eq!(ada.fails("message.list", json!({"channel": channel})).await, none);
     }
+    let gone = ada.fails("message.show", json!({"message_id": said})).await;
+    assert_eq!(gone, ada.fails("message.show", json!({"message_id": 999})).await);
     assert_eq!(ada.call("channel.list", json!({"archived": true})).await["count"], 1);
 }
 

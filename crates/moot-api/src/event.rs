@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{Channel, Membership, Time, User, Workspace};
+use crate::{Channel, Membership, Message, ThreadState, Time, User, Workspace};
 
 /// One frame of `GET /api/v1/events`.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -22,6 +22,9 @@ pub enum EventBody {
     WorkspaceUpdated { workspace: Workspace },
     #[serde(rename = "user.created")]
     UserCreated { user: User },
+    /// `thread` is there when it is a reply: what the thread is now.
+    #[serde(rename = "message.created")]
+    MessageCreated { message: Message, thread: Option<ThreadState> },
     #[serde(rename = "channel.created")]
     ChannelCreated { channel: Channel },
     #[serde(rename = "channel.updated")]

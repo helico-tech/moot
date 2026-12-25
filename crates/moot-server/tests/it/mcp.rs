@@ -66,3 +66,24 @@ async fn server_info_answers() {
         assert!(matches!(unknown, Err(ServiceError::McpError(_))), "{unknown:?}");
     }
 }
+
+#[tokio::test]
+async fn message_send_posts() {
+    let s = TestServer::start().await;
+    let (ada, bot) = (s.member("ada").await, s.bot("bot").await);
+    let mut events = ada.events().await;
+    let mcp = connect(&bot).await;
+    let send = async |channel: &str| {
+        let input = json!({"channel": channel, "text": "The rack is in."}).as_object().cloned().unwrap();
+        mcp.call_tool(CallToolRequestParams::new("message_send").with_arguments(input)).await.unwrap()
+    };
+    // Refused as over HTTP, and nobody hears of it.
+    let no = send("general").await;
+    assert_eq!((no.is_error, &no.structured_content.unwrap()["error"]["code"]), (Some(true), &json!("forbidden")));
+    bot.call("channel.join", json!({"channel": "general"})).await;
+    let sent = send("general").await;
+    assert_eq!(sent.is_error, Some(false));
+    let heard = events.up_to_now().await;
+    assert_eq!(heard.last().unwrap()["data"]["message"], sent.structured_content.unwrap());
+    assert_eq!(heard.iter().filter(|e| e["type"] == "message.created").count(), 1);
+}

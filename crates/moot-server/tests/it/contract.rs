@@ -112,9 +112,12 @@ async fn old_databases_open() {
     let on = |db| Options { now: Some(THEN), db, ..Default::default() };
 
     let s = TestServer::with(on(None)).await;
-    s.member("ada").await.invite(json!({})).await;
+    let ada = s.member("ada").await;
+    ada.invite(json!({})).await;
+    ada.call("message.send", sample("message.send")).await;
     s.bot("bot").await;
     events::tell(&s, "Test").await;
+    drop(ada); // she holds the store open
     let dir = s.stop().await;
     let this = dir.path().join("moot.db");
     assert!(!dir.path().join("moot.db-wal").exists(), "the newest writes are not in moot.db yet");
@@ -135,6 +138,10 @@ async fn old_databases_open() {
             // Only the right one gets an answer.
             if op.id == "invite.show" {
                 input["token"] = json!(owner.with_session().await.invite(json!({})).await);
+            }
+            // An old one may have no message.
+            if op.id == "message.show" {
+                input["message_id"] = owner.call("message.send", sample("message.send")).await["id"].clone();
             }
             owner.call(op.id, input).await;
         }

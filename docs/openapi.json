@@ -718,6 +718,129 @@
         }
       }
     },
+    "/api/v1/message.send": {
+      "post": {
+        "operationId": "message.send",
+        "summary": "Writes a message in a channel that you are in.",
+        "tags": [
+          "message"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendMessage"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/message.list": {
+      "post": {
+        "operationId": "message.list",
+        "summary": "The newest messages of a channel, or those around, before or after one of them.",
+        "tags": [
+          "message"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListMessages"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessagePage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/message.show": {
+      "post": {
+        "operationId": "message.show",
+        "summary": "One message.",
+        "tags": [
+          "message"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OneMessage"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/invite.create": {
       "post": {
         "operationId": "invite.create",
@@ -1172,6 +1295,90 @@
           "channel"
         ]
       },
+      "SendMessage": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "$ref": "#/components/schemas/ChannelRef",
+            "description": "The channel's name, or its id"
+          },
+          "text": {
+            "type": "string",
+            "description": "What it says, in Markdown",
+            "default": ""
+          },
+          "nonce": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Any text of your own, up to 64 characters. The same one again sends nothing, and answers with the first message"
+          }
+        },
+        "required": [
+          "channel"
+        ]
+      },
+      "ListMessages": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "$ref": "#/components/schemas/ChannelRef",
+            "description": "The channel's name, or its id"
+          },
+          "before": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "A message's id: the newest ones before it"
+          },
+          "after": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "A message's id: the oldest ones after it"
+          },
+          "around": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "A message's id: that one, with those before and after it"
+          },
+          "limit": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many at once, 200 at most",
+            "default": 50
+          }
+        },
+        "required": [
+          "channel"
+        ]
+      },
+      "OneMessage": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "message_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its id"
+          }
+        },
+        "required": [
+          "message_id"
+        ],
+        "description": "For what needs nothing but the message."
+      },
       "CreateInvite": {
         "type": "object",
         "additionalProperties": false,
@@ -1375,6 +1582,42 @@
               "type",
               "data"
             ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "message.created"
+              },
+              "data": {
+                "type": "object",
+                "properties": {
+                  "message": {
+                    "$ref": "#/components/schemas/Message"
+                  },
+                  "thread": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/ThreadState"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "message",
+                  "thread"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "data"
+            ],
+            "description": "`thread` is there when it is a reply: what the thread is now."
           },
           {
             "type": "object",
@@ -1706,6 +1949,263 @@
           "admin",
           "member"
         ]
+      },
+      "Message": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Also the order of messages."
+          },
+          "channel_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "user_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "text": {
+            "type": "string",
+            "description": "Markdown. Empty when it was deleted, or when it is only files."
+          },
+          "thread_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The root message, when this is a reply."
+          },
+          "nonce": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the sender gave, to know its own message by."
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          },
+          "edited_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          },
+          "deleted_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "unix-ms",
+            "description": "Set: it shows only because it has replies."
+          },
+          "reply_count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The replies that are not deleted."
+          },
+          "last_reply_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          },
+          "reply_user_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Up to 3 people who replied, latest first."
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/File"
+            },
+            "description": "In the order they were uploaded."
+          },
+          "reactions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Reaction"
+            },
+            "description": "In the order each emoji was first used."
+          },
+          "mentions": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Members named in the text, `@channel` written out."
+          },
+          "notifies": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Everyone this message is for."
+          }
+        },
+        "required": [
+          "id",
+          "channel_id",
+          "user_id",
+          "text",
+          "thread_id",
+          "nonce",
+          "created_at",
+          "edited_at",
+          "deleted_at",
+          "reply_count",
+          "last_reply_at",
+          "reply_user_ids",
+          "files",
+          "reactions",
+          "mentions",
+          "notifies"
+        ]
+      },
+      "File": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "user_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "message_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "`null` until it is sent."
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "In bytes."
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0,
+            "description": "Of an image, as it is shown."
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0
+          },
+          "url": {
+            "type": "string",
+            "description": "From the server's root: `/files/12/plan.pdf`."
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          }
+        },
+        "required": [
+          "id",
+          "user_id",
+          "message_id",
+          "name",
+          "type",
+          "size",
+          "width",
+          "height",
+          "url",
+          "created_at"
+        ]
+      },
+      "Reaction": {
+        "type": "object",
+        "properties": {
+          "emoji": {
+            "type": "string"
+          },
+          "user_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "In the order they reacted."
+          }
+        },
+        "required": [
+          "emoji",
+          "user_ids"
+        ]
+      },
+      "ThreadState": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The root message."
+          },
+          "reply_count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "last_reply_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          },
+          "reply_user_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Up to 3 people who replied, latest first."
+          }
+        },
+        "required": [
+          "id",
+          "reply_count",
+          "last_reply_at",
+          "reply_user_ids"
+        ],
+        "description": "What a root message shows of its thread."
       },
       "Channel": {
         "type": "object",
@@ -2133,6 +2633,60 @@
           "joined_at"
         ],
         "description": "Somebody in a channel, as the others see it."
+      },
+      "MessagePage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Message"
+            }
+          },
+          "count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The length of `items`."
+          },
+          "limit": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The most there could be."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "Whether more exist, before or after these."
+          },
+          "has_older": {
+            "type": "boolean"
+          },
+          "has_newer": {
+            "type": "boolean"
+          },
+          "root": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Message"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The message that a thread hangs on. `null` for a channel."
+          }
+        },
+        "required": [
+          "items",
+          "count",
+          "limit",
+          "truncated",
+          "has_older",
+          "has_newer",
+          "root"
+        ],
+        "description": "A part of a conversation, oldest first."
       },
       "NewInvite": {
         "type": "object",

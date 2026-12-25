@@ -203,6 +203,60 @@ async fn nothing_falls_between_the_stored_and_the_live_events() {
     tokio::join!(join_all((0..20).map(|_| write())), join_all((0..20).map(|i| read(2000 + i * 9))));
 }
 
+/// As the web app starts: `client.boot`, then the stream from its `seq`, then what there was before.
+#[tokio::test(flavor = "multi_thread")]
+async fn boot_then_stream_misses_nothing() {
+    let s = TestServer::start().await;
+    let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+    let write = async || {
+        for _ in 0..20 {
+            ben.call("message.send", json!({"channel": s.general, "text": "one of many"})).await;
+        }
+    };
+    let read = async |start: i64| {
+        while s.app.store.read(store::newest_seq).await.unwrap() < start {
+            tokio::task::yield_now().await;
+        }
+        let boot = ada.call("client.boot", nothing()).await;
+        let mut stream = ada.events_since(boot["seq"].as_i64().unwrap()).await;
+        let general = &boot["channels"][0];
+        let newest = general["last_message_id"].as_i64().unwrap_or(0);
+        assert_eq!(general["me"]["counted_to"], newest);
+        assert_eq!(general["me"]["unread_count"], newest.min(100));
+
+        let page = ada.call("message.list", json!({"channel": s.general, "before": newest + 1, "limit": 200})).await;
+        let mut ids: Vec<_> = page["items"].as_array().unwrap().iter().map(|m| m["id"].as_i64().unwrap()).collect();
+        if newest < 200 {
+            let live = stream.until(|e| e["data"]["message"]["id"] == 200).await;
+            ids.extend(
+                live.iter().filter(|e| e["type"] != "ping").map(|e| e["data"]["message"]["id"].as_i64().unwrap()),
+            );
+        }
+        assert_eq!(ids, (1..=200).collect::<Vec<_>>(), "it started at event {start}");
+    };
+    tokio::join!(join_all((0..10).map(|_| write())), join_all((0..20).map(|i| read(i * 9))));
+}
+
+/// The message is written before its event: an error between the two takes both back.
+#[tokio::test]
+async fn a_failed_operation_writes_nothing() {
+    let s = TestServer::start().await;
+    let ada = s.member("ada").await;
+    let mut events = ada.events().await;
+    let hello = json!({"channel": "general", "text": "Hello", "nonce": "1"});
+    let breaks = "CREATE TRIGGER breaks BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'on purpose'); END";
+    sql(&s, breaks.into(), vec![]).await;
+    let e = ada.fails("message.send", hello.clone()).await;
+    assert_eq!((e.status, e.message.as_str()), (500, "That didn’t work. Try again."));
+    assert_eq!(ada.call("message.list", json!({"channel": "general"})).await["items"], json!([]));
+
+    // The same one again: nothing of the first try is in its way.
+    sql(&s, "DROP TRIGGER breaks".into(), vec![]).await;
+    let sent = ada.call("message.send", hello).await;
+    let heard = events.up_to_now().await;
+    assert_eq!((heard.len(), &heard[0]["seq"], &heard[0]["data"]["message"]), (1, &json!(1), &sent));
+}
+
 #[tokio::test]
 async fn a_failed_write_leaves_no_event() {
     let s = TestServer::start().await;

@@ -115,6 +115,31 @@ async fn every_other_operation_counts_per_session_or_token() {
     assert!((120..200).contains(&calls(&s.nobody(), "setup.complete", sample("setup.complete")).await));
 }
 
+/// What somebody writes, per person: from every browser, with a token and over MCP.
+#[tokio::test]
+async fn messages_have_a_bucket_per_person() {
+    let s = counting(Options::default()).await;
+    let (bea, cem) = (s.member("bea").await, s.member("cem").await);
+    let (other, token) = (bea.with_session().await, bea.with_token().await);
+    let hello = json!({"channel": "general", "text": "Hello"});
+    assert!((30..60).contains(&calls(&bea, "message.send", hello.clone()).await), "one comes back each second");
+    for client in [&other, &token] {
+        assert!(calls(client, "message.send", hello.clone()).await < 5, "a bucket of its own");
+    }
+    let mcp = mcp::connect(&token).await;
+    let send =
+        rmcp::model::CallToolRequestParams::new("message_send").with_arguments(hello.as_object().cloned().unwrap());
+    let mut answer = mcp.call_tool(send.clone()).await.unwrap();
+    for _ in 0..5 {
+        answer = mcp.call_tool(send.clone()).await.unwrap();
+    }
+    assert_eq!(answer.structured_content.unwrap()["error"]["code"], "rate_limited");
+
+    // She can still read, and others can write.
+    bea.call("message.list", json!({"channel": "general"})).await;
+    cem.call("message.send", hello).await;
+}
+
 /// All that ask for the secret of a link, per address: whoever guesses gets nowhere, signed in or not.
 #[tokio::test]
 async fn the_links_have_one_bucket() {

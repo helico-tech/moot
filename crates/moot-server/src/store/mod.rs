@@ -3,6 +3,7 @@
 mod channels;
 mod events;
 mod invites;
+mod messages;
 mod people;
 
 use std::fmt;
@@ -30,13 +31,15 @@ pub use events::{Frame, Live, Out, Page, Sent, events_after, newest_seq};
 pub use invites::{
     add_invite, add_setup_link, count_use, invite_behind, is_setup_link, open_invites, remove_setup_link, revoke_invite,
 };
+pub use messages::{Part, add_message, message, message_for, message_with_nonce, messages};
 pub use people::{
     NewUser, add_session, add_token, add_user, deactivate, end_old_sessions, end_session, has_users, is_deactivated,
     is_taken, lock_of, me, session_caller, set_status, still_fits, token_caller, use_key, user, users,
 };
 
 /// File number N brings `PRAGMA user_version` to N.
-const MIGRATIONS: &[&str] = &[include_str!("../../migrations/0001_start.sql")];
+const MIGRATIONS: &[&str] =
+    &[include_str!("../../migrations/0001_start.sql"), include_str!("../../migrations/0002_messages.sql")];
 const READERS: usize = 4;
 /// How far a stream may fall behind before it is cut off.
 const BEHIND: usize = 1024;

@@ -1,5 +1,6 @@
 //! `moot serve --demo`: a made-up team, to look at moot with. Nothing is random and nothing leaves the server.
 
+use std::cmp::Reverse;
 use std::net::Ipv4Addr;
 
 use moot_api::{ChannelKind, Role, Time, UserKind, UserRef};
@@ -14,7 +15,8 @@ use crate::{App, Clock};
 const PASSWORD: &str =
     "$argon2id$v=19$m=19456,t=2,p=1$tnqkM8AytjJL64k4KeGIkw$7WmrJt4miDLpFdr6ElfjB95xw/MnDgpEEhigSzdS6H8";
 
-const HOUR: i64 = 3_600_000;
+const MINUTE: i64 = 60_000;
+const HOUR: i64 = 60 * MINUTE;
 const DAY: i64 = 24 * HOUR;
 /// When the team started, before now.
 const TEAM_AGE: i64 = 300 * DAY;
@@ -39,6 +41,21 @@ const CHANNELS: &[(i64, &str, &str, &[&str])] = &[
     (90, "photography", "Pictures of bikes, and how to take them", &["aiko", "sam", "priya"]),
 ];
 
+/// What was written in each channel. [`start_of`] says how a message starts.
+const TALK: &[(&str, &str)] = &[
+    ("general", include_str!("../demo/general.txt")),
+    ("workshop", include_str!("../demo/workshop.txt")),
+    ("website", include_str!("../demo/website.txt")),
+    ("deploys", include_str!("../demo/deploys.txt")),
+    ("random", include_str!("../demo/random.txt")),
+    (
+        "customer-support-and-warranty-claims-europe-2026",
+        include_str!("../demo/customer-support-and-warranty-claims-europe-2026.txt"),
+    ),
+    ("summer-fair-2025", include_str!("../demo/summer-fair-2025.txt")),
+    ("photography", include_str!("../demo/photography.txt")),
+];
+
 /// Fills an empty store. The people and `#general` are written straight into it, and everything they do comes from calling
 /// operations.
 pub async fn fill(app: &App) -> Result<()> {
@@ -61,7 +78,6 @@ pub async fn fill(app: &App) -> Result<()> {
         add("lee", "Lee", Role::Member)?;
         add("maximiliane-hohenberg", "Maximiliane von Hohenberg-Lichtenstein", Role::Member)?;
         let noor = add("noor", "Noor de Vries", Role::Member)?;
-        store::deactivate(tx, noor, now)?;
         let bot = NewUser {
             kind: UserKind::Bot,
             handle: "workshop-bot",
@@ -76,26 +92,63 @@ pub async fn fill(app: &App) -> Result<()> {
         for user in store::users(tx, 0, u32::MAX)? {
             store::add_member(tx, general, user.id, start)?;
         }
-        Ok(())
+        Ok(noor)
     });
-    people.await?;
+    let noor = people.await?;
 
+    let mut deeds: Vec<(i64, &str, &str, Value)> = Vec::new();
     let topic = "Who is where, deliveries and visitors. News for everyone at Harbour Bikes.";
-    did(app, 299 * DAY, "mia", "channel.update", json!({"channel": "general", "topic": topic})).await?;
+    deeds.push((299 * DAY, "mia", "channel.update", json!({"channel": "general", "topic": topic})));
     for &(days, name, topic, people) in CHANNELS {
         for (i, handle) in people.iter().enumerate() {
-            if i == 0 {
-                did(app, days * DAY, handle, "channel.create", json!({"name": name, "topic": topic})).await?;
+            let (op, input) = if i == 0 {
+                ("channel.create", json!({"name": name, "topic": topic}))
             } else {
-                did(app, days * DAY, handle, "channel.join", json!({"channel": name})).await?;
-            }
+                ("channel.join", json!({"channel": name}))
+            };
+            deeds.push((days * DAY, handle, op, input));
         }
     }
-    did(app, 200 * DAY, "tom", "channel.archive", json!({"channel": "summer-fair-2025"})).await?;
+    deeds.push((200 * DAY, "tom", "channel.archive", json!({"channel": "summer-fair-2025"})));
+    for &(channel, talk) in TALK {
+        for (ago, handle, text) in messages(talk) {
+            deeds.push((ago, handle, "message.send", json!({"channel": channel, "text": text})));
+        }
+    }
+    deeds.push((DAY, "tom", "invite.create", json!({})));
+    deeds.push((3 * HOUR, "priya", "invite.create", json!({"days": 1, "max_uses": 1})));
+    // In the order in which it happened: the ids of the messages are their order too.
+    deeds.sort_by_key(|(ago, ..)| Reverse(*ago));
+    for (ago, handle, op, input) in deeds {
+        did(app, ago, handle, op, input).await?;
+    }
 
-    did(app, DAY, "tom", "invite.create", json!({})).await?;
-    did(app, 3 * HOUR, "priya", "invite.create", json!({"days": 1, "max_uses": 1})).await?;
-    Ok(())
+    // There is no operation for it yet. It was the evening of her last day.
+    app.store.write(move |tx, _| store::deactivate(tx, noor, Time(now.0 - 21 * HOUR))).await
+}
+
+/// The messages of a file: how long ago, who, and what.
+fn messages(talk: &str) -> Vec<(i64, &str, String)> {
+    let mut all: Vec<(i64, &str, String)> = Vec::new();
+    for line in talk.lines() {
+        if let Some((ago, handle, text)) = start_of(line) {
+            all.push((ago, handle, text.into()));
+        } else if let Some((_, _, text)) = all.last_mut() {
+            text.push('\n');
+            text.push_str(line);
+        }
+    }
+    all
+}
+
+/// A message starts with a line such as `8d 05:18 tom Morning everyone.`: 8 days, 5 hours and 18 minutes ago. Any other line
+/// is the next one of the same message.
+fn start_of(line: &str) -> Option<(i64, &str, &str)> {
+    let mut parts = line.splitn(4, ' ');
+    let days: i64 = parts.next()?.strip_suffix('d')?.parse().ok()?;
+    let (hours, minutes) = parts.next()?.split_once(':')?;
+    let ago = days * DAY + hours.parse::<i64>().ok()? * HOUR + minutes.parse::<i64>().ok()? * MINUTE;
+    Some((ago, parts.next()?, parts.next()?))
 }
 
 /// One of them called this operation, so long ago.

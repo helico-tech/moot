@@ -56,9 +56,11 @@ pub(super) fn add_event(tx: &Transaction, sent: &Sent, at: Time) -> Result<Frame
     let body = serde_json::to_value(&sent.body)?;
     let kind = body["type"].as_str().unwrap_or_default();
     let payload = body["data"].to_string();
+    // An edit and a delete find the older events of their message by it.
+    let message_id = if let EventBody::MessageCreated { message, .. } = &sent.body { Some(message.id) } else { None };
     tx.execute(
-        "INSERT INTO events (at, type, channel_id, user_id, payload) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![at.0, kind, sent.channel_id, sent.user_id, payload],
+        "INSERT INTO events (at, type, channel_id, user_id, message_id, payload) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![at.0, kind, sent.channel_id, sent.user_id, message_id, payload],
     )?;
     let seq = tx.last_insert_rowid();
     let to = match (sent.channel_id, sent.user_id) {

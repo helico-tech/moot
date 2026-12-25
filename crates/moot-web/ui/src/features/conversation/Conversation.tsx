@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type MouseEvent, useEffect, useId, useRef, useState } from "react";
 import { Navigate, useLocation, useNavigate, useOutlet, useParams } from "react-router";
 import type { Boot } from "@/api/events";
-import { useBoot } from "@/app/boot";
+import { isAdmin, useBoot } from "@/app/boot";
 import { Page, useLeave } from "@/app/Page";
 import { BEHIND } from "@/app/RightPane";
 import { Button } from "@/components/ui/button";
@@ -13,25 +13,26 @@ import { useChannelForm } from "@/features/channels/ChannelForm";
 import { ChannelMenu } from "@/features/channels/ChannelMenu";
 import { useInvite } from "@/features/invites/InvitePeople";
 import { usePhone } from "@/lib/phone";
-import { type Channel as Of, channelIcon, join, people as peopleOf, setLast, useChannel } from "./channels";
+import { bringBack, type Channel as Of, channelIcon, join, people as peopleOf, setLast, useChannel } from "./channels";
 import { ConversationSkeleton } from "./ConversationSkeleton";
+import { CantLoad, Messages } from "./Messages";
 
 const BACK = { label: "Back to your conversations", to: "/" };
 
 /** `/c/<channel>`: the id, or the name, which gives way to the id. What the address has after that is in the right pane. */
 export function Conversation() {
-  const boot = useBoot(), { channel: at } = useParams(), { pathname } = useLocation();
+  const boot = useBoot(), { channel: at } = useParams(), { pathname, search } = useLocation();
   const { channel, ...list } = useChannel(at), mine = channel?.me ? channel.id : undefined;
   useEffect(() => { if (mine !== undefined) setLast(mine); }, [mine]);
 
   if (!channel) return <Missing key={at} {...list} />;
-  if (String(channel.id) !== at) return <Navigate to={pathname.replace(/^\/c\/[^/]+/, `/c/${channel.id}`)} replace />;
+  if (String(channel.id) !== at) return <Navigate to={{ pathname: pathname.replace(/^\/c\/[^/]+/, `/c/${channel.id}`), search }} replace />;
   return <Channel key={channel.id} channel={channel} boot={boot} />;
 }
 
 function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
   const { name, topic, member_count: count } = channel, icon = channelIcon(channel), to = `/c/${channel.id}`;
-  const { invite, dialog } = useInvite(), { ask: edit, dialog: editor } = useChannelForm(channel), start = useId();
+  const { invite, dialog } = useInvite(), { ask: edit, dialog: editor } = useChannelForm(channel);
   const navigate = useNavigate(), phone = usePhone(), pane = useOutlet(boot), open = pane !== null, close = useLeave(to);
 
   // What opened the pane has the focus again when it closes.
@@ -46,6 +47,7 @@ function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
   return (
     <div className="relative flex min-h-0 flex-1">
       <Page
+        fill
         title={`#${name}`}
         back={BACK}
         className={open ? BEHIND : undefined}
@@ -72,14 +74,8 @@ function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
           </div>
         )}
       >
-        {/* A group: its buttons are also in the sidebar and in the pane. */}
-        <div role="group" aria-labelledby={start} className="flex min-h-full flex-col justify-end px-(--gutter) py-4">
-          <span className="grid size-12 place-items-center rounded-full bg-accent text-muted-foreground"><Icon name={icon} size={24} /></span>
-          <h2 id={start} className="mt-3 text-hero wrap-anywhere">#{name}</h2>
-          <p className="mt-1 max-w-170 text-base wrap-anywhere">This is the start of #{name}.</p>
-          {topic && <p className="mt-1 max-w-170 text-sm wrap-anywhere text-muted-foreground">{topic}</p>}
-          <Start channel={channel} boot={boot} onEdit={edit} onInvite={invite} />
-        </div>
+        <Messages channel={channel} boot={boot} top={<Top channel={channel} boot={boot} onEdit={edit} onInvite={invite} />} />
+        <Closed channel={channel} boot={boot} />
       </Page>
       {pane}
       {dialog}
@@ -88,17 +84,43 @@ function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
   );
 }
 
-type StartProps = { channel: Of; boot: Boot; onEdit: (event: MouseEvent) => void; onInvite: (event: MouseEvent) => void };
+type TopProps = { channel: Of; boot: Boot; onEdit: (event: MouseEvent) => void; onInvite: (event: MouseEvent) => void };
 
-/** What one can do with a channel, at its start. What stands in the place of the composer (ui.md, 5.3) is here until M1-06 has messages above it. */
-function Start({ channel, boot, onEdit, onInvite }: StartProps) {
-  const qc = useQueryClient(), { me, archived_at, id } = channel;
-  if (archived_at !== null) return <p className="mt-4 text-sm">This channel is archived. Nobody can write here.</p>;
+/** Above the first message: what the channel is, and what one can do with it. */
+function Top({ channel, boot, onEdit, onInvite }: TopProps) {
+  const { id, name, topic, me, archived_at } = channel, title = useId();
   return (
-    <div className="mt-4 flex gap-2">
-      {!me && <Button variant="primary" onClick={(event) => { event.currentTarget.closest("main")?.focus(); void join(qc, channel); }}>Join channel</Button>}
-      {me && id === boot.workspace.general_id && <Button variant="primary" onClick={onInvite}>Invite people</Button>}
-      {me && <Button onClick={onEdit}>Edit channel</Button>}
+    // A group: its buttons are also in the sidebar and in the pane.
+    <div role="group" aria-labelledby={title} className="px-(--gutter) pt-4 pb-2">
+      <span className="grid size-12 place-items-center rounded-full bg-accent text-muted-foreground"><Icon name={channelIcon(channel)} size={24} /></span>
+      <h2 id={title} className="mt-3 text-hero wrap-anywhere">#{name}</h2>
+      <p className="mt-1 max-w-170 text-base wrap-anywhere">This is the start of #{name}.</p>
+      {topic && <p className="mt-1 max-w-170 text-sm wrap-anywhere text-muted-foreground">{topic}</p>}
+      {me && archived_at === null && (
+        <div className="mt-4 flex gap-2">
+          {id === boot.workspace.general_id && <Button variant="primary" onClick={onInvite}>Invite people</Button>}
+          <Button onClick={onEdit}>Edit channel</Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** In place of the composer, where one cannot write: why, and what to do about it. */
+function Closed({ channel, boot }: { channel: Of; boot: Boot }) {
+  const qc = useQueryClient(), [sending, setSending] = useState(false), { id, name, me, archived_at } = channel;
+  if (me && archived_at === null) return null;
+  const press = (run: () => Promise<void>) => async (event: MouseEvent) => {
+    event.currentTarget.closest("main")?.focus(); // the button goes, and the focus would go with it
+    setSending(true);
+    await run();
+    setSending(false);
+  };
+  return (
+    <div className="mx-(--gutter) mb-4 flex min-h-13 items-center justify-between gap-4 rounded-lg border bg-card py-2 pr-2 pl-4 text-sm">
+      <p className="min-w-0 text-balance wrap-anywhere">{archived_at === null ? `You’re looking at #${name}.` : "This channel is archived. Nobody can write here."}</p>
+      {archived_at === null ? <Button variant="primary" onClick={press(() => join(qc, channel))}>Join channel</Button>
+        : isAdmin(boot) && <Button loading={sending} onClick={press(() => bringBack(qc, id))}>Bring it back</Button>}
     </div>
   );
 }
@@ -107,21 +129,7 @@ function Start({ channel, boot, onEdit, onInvite }: StartProps) {
 function Missing({ loading, failed, again }: { loading: boolean; failed: boolean; again: () => void }) {
   const [sure, setSure] = useState(false), none = sure || !(loading || failed);
   if (none && !sure) setSure(true);
-  return none ? <Nothing /> : loading ? <Page><ConversationSkeleton /></Page> : <Failed again={again} />;
-}
-
-function Failed({ again }: { again: () => void }) {
-  return (
-    <Page>
-      <EmptyState
-        as="h1"
-        icon="warning"
-        title="Can’t load these messages"
-        text="Check your connection and try again."
-        action={<Button onClick={(event) => { event.currentTarget.closest("main")?.focus(); again(); }}>Try again</Button>}
-      />
-    </Page>
-  );
+  return none ? <Nothing /> : loading ? <Page><ConversationSkeleton /></Page> : <Page><CantLoad as="h1" again={again} /></Page>;
 }
 
 /** One text for what does not exist and for what is not yours: nobody learns which it is. */

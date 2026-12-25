@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-25T10:48:07.720Z",
+  "updated": "2026-12-25T11:34:09.756Z",
   "phase": "build",
-  "now": "M1-05: the review findings are fixed",
+  "now": "M1-06: commit",
   "milestones": [
     {
       "id": "M0",
@@ -144,7 +144,7 @@
         {
           "id": "M1-06",
           "title": "Messages and the list",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": true
         },
@@ -507,6 +507,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-25T10:48:30.199Z",
+      "text": "M1-06 doing"
+    },
+    {
       "at": "2026-12-25T10:48:07.719Z",
       "text": "M1-05 done"
     },
@@ -621,10 +625,6 @@
     {
       "at": "2026-12-24T20:29:40.038Z",
       "text": "M0 e2e pass"
-    },
-    {
-      "at": "2026-12-24T20:29:09.527Z",
-      "text": "M0 ci pass"
     }
   ]
 }

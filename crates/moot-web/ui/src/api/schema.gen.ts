@@ -293,6 +293,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/message.send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Writes a message in a channel that you are in. */
+        post: operations["message.send"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/message.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The newest messages of a channel, or those around, before or after one of them. */
+        post: operations["message.list"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/message.show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** One message. */
+        post: operations["message.show"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/invite.create": {
         parameters: {
             query?: never;
@@ -475,6 +526,50 @@ export interface components {
             /** @description The next_cursor of the page before */
             cursor?: string | null;
         };
+        SendMessage: {
+            /** @description The channel's name, or its id */
+            channel: components["schemas"]["ChannelRef"];
+            /**
+             * @description What it says, in Markdown
+             * @default
+             */
+            text?: string;
+            /** @description Any text of your own, up to 64 characters. The same one again sends nothing, and answers with the first message */
+            nonce?: string | null;
+        };
+        ListMessages: {
+            /** @description The channel's name, or its id */
+            channel: components["schemas"]["ChannelRef"];
+            /**
+             * Format: int64
+             * @description A message's id: the newest ones before it
+             */
+            before?: number | null;
+            /**
+             * Format: int64
+             * @description A message's id: the oldest ones after it
+             */
+            after?: number | null;
+            /**
+             * Format: int64
+             * @description A message's id: that one, with those before and after it
+             */
+            around?: number | null;
+            /**
+             * Format: uint32
+             * @description How many at once, 200 at most
+             * @default 50
+             */
+            limit?: number;
+        };
+        /** @description For what needs nothing but the message. */
+        OneMessage: {
+            /**
+             * Format: int64
+             * @description Its id
+             */
+            message_id: number;
+        };
         CreateInvite: {
             /**
              * Format: uint32
@@ -552,6 +647,13 @@ export interface components {
             type: "user.created";
             data: {
                 user: components["schemas"]["User"];
+            };
+        } | {
+            /** @constant */
+            type: "message.created";
+            data: {
+                message: components["schemas"]["Message"];
+                thread: components["schemas"]["ThreadState"] | null;
             };
         } | {
             /** @constant */
@@ -654,6 +756,115 @@ export interface components {
         UserKind: "human" | "bot";
         /** @enum {string} */
         Role: "owner" | "admin" | "member";
+        Message: {
+            /**
+             * Format: int64
+             * @description Also the order of messages.
+             */
+            id: number;
+            /** Format: int64 */
+            channel_id: number;
+            /** Format: int64 */
+            user_id: number;
+            /** @description Markdown. Empty when it was deleted, or when it is only files. */
+            text: string;
+            /**
+             * Format: int64
+             * @description The root message, when this is a reply.
+             */
+            thread_id: number | null;
+            /** @description What the sender gave, to know its own message by. */
+            nonce: string | null;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            created_at: number;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            edited_at: number | null;
+            /**
+             * Format: unix-ms
+             * @description Set: it shows only because it has replies.
+             */
+            deleted_at: number | null;
+            /**
+             * Format: uint32
+             * @description The replies that are not deleted.
+             */
+            reply_count: number;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            last_reply_at: number | null;
+            /** @description Up to 3 people who replied, latest first. */
+            reply_user_ids: number[];
+            /** @description In the order they were uploaded. */
+            files: components["schemas"]["File"][];
+            /** @description In the order each emoji was first used. */
+            reactions: components["schemas"]["Reaction"][];
+            /** @description Members named in the text, `@channel` written out. */
+            mentions: number[];
+            /** @description Everyone this message is for. */
+            notifies: number[];
+        };
+        File: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            user_id: number;
+            /**
+             * Format: int64
+             * @description `null` until it is sent.
+             */
+            message_id: number | null;
+            name: string;
+            type: string;
+            /**
+             * Format: uint64
+             * @description In bytes.
+             */
+            size: number;
+            /**
+             * Format: uint32
+             * @description Of an image, as it is shown.
+             */
+            width: number | null;
+            /** Format: uint32 */
+            height: number | null;
+            /** @description From the server's root: `/files/12/plan.pdf`. */
+            url: string;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            created_at: number;
+        };
+        Reaction: {
+            emoji: string;
+            /** @description In the order they reacted. */
+            user_ids: number[];
+        };
+        /** @description What a root message shows of its thread. */
+        ThreadState: {
+            /**
+             * Format: int64
+             * @description The root message.
+             */
+            id: number;
+            /** Format: uint32 */
+            reply_count: number;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            last_reply_at: number | null;
+            /** @description Up to 3 people who replied, latest first. */
+            reply_user_ids: number[];
+        };
         Channel: {
             /** Format: int64 */
             id: number;
@@ -831,6 +1042,26 @@ export interface components {
              * @description Unix milliseconds, UTC.
              */
             joined_at: number;
+        };
+        /** @description A part of a conversation, oldest first. */
+        MessagePage: {
+            items: components["schemas"]["Message"][];
+            /**
+             * Format: uint32
+             * @description The length of `items`.
+             */
+            count: number;
+            /**
+             * Format: uint32
+             * @description The most there could be.
+             */
+            limit: number;
+            /** @description Whether more exist, before or after these. */
+            truncated: boolean;
+            has_older: boolean;
+            has_newer: boolean;
+            /** @description The message that a thread hangs on. `null` for a channel. */
+            root: components["schemas"]["Message"] | null;
         };
         NewInvite: {
             invite: components["schemas"]["Invite"];
@@ -1446,6 +1677,105 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MemberList"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "message.send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SendMessage"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "message.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListMessages"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessagePage"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "message.show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OneMessage"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
                 };
             };
             /** @description Not done */

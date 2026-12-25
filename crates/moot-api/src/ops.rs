@@ -6,8 +6,9 @@ use serde_json::{Map, Value};
 
 use crate::{
     AcceptInvite, Boot, Channel, CompleteSetup, CreateChannel, CreateInvite, Invite, InviteShown, List, ListChannels,
-    ListMembers, ListUsers, Login, Me, Member, NewInvite, Nothing, OneChannel, RevokeInvite, ServerInfo, ShowInvite,
-    ShowUser, UpdateChannel, UpdateWorkspace, User, Workspace,
+    ListMembers, ListMessages, ListUsers, Login, Me, Member, Message, MessagePage, NewInvite, Nothing, OneChannel,
+    OneMessage, RevokeInvite, SendMessage, ServerInfo, ShowInvite, ShowUser, UpdateChannel, UpdateWorkspace, User,
+    Workspace,
 };
 
 /// The table. Give it the name of a macro; that macro gets every row.
@@ -69,6 +70,15 @@ macro_rules! operations {
             /// Who is in a channel.
             /// moot channel members general
             channel.members(channel): Query, Member, mcp: true, ListMembers => List<Member>;
+            /// Writes a message in a channel that you are in.
+            /// moot message send plans "The new rack is in."
+            message.send(channel, text): Edit, Member, mcp: true, SendMessage => Message;
+            /// The newest messages of a channel, or those around, before or after one of them.
+            /// moot message list plans --limit 20
+            message.list(channel): Query, Member, mcp: true, ListMessages => MessagePage;
+            /// One message.
+            /// moot message show 4210
+            message.show(message_id): Query, Member, mcp: true, OneMessage => Message;
             /// Makes a link that lets people in.
             /// moot invite create --days 7 --max-uses 10
             invite.create(): Edit, Member, mcp: false, CreateInvite => NewInvite;

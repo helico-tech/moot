@@ -14,6 +14,8 @@ export type Who = { handle: string; password: string };
 export const MIA: Who = { handle: "mia", password: "demo-team" };
 /** One of its members, who runs nothing. */
 export const PRIYA: Who = { handle: "priya", password: "demo-team" };
+/** Another one. */
+export const TOM: Who = { handle: "tom", password: "demo-team" };
 /** The one of a server that `server.setup()` has set up. */
 export const OWNER: Who = { handle: "mia", password: "a password for tests" };
 

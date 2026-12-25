@@ -1,70 +1,7 @@
-use serde_json::{Value, json};
-
-use crate::server::{ApiError, TestServer};
-
-/// The type of each event.
-fn types(events: &[Value]) -> Vec<&str> {
-    events.iter().map(|e| e["type"].as_str().unwrap()).collect()
-}
-
-fn is(e: ApiError, status: u16, message: &str) {
-    assert_eq!((e.status, e.message.as_str(), e.field), (status, message, None));
-}
-
-/// Nobody, and somebody who was deactivated.
-async fn refused_without_a_session(id: &str, input: Value) {
-    let s = TestServer::start().await;
-    for client in [s.nobody(), s.gone("gus").await] {
-        let e = client.fails(id, input.clone()).await;
-        assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (401, "unauthorized", "Sign in to go on."));
-    }
-}
-
-/// A private channel is not there for those who are not in it, the owner too: the same answer as for one that never was. The
-/// input gets the channel.
-async fn hidden_from_outsiders(id: &str, mut input: Value) {
-    let s = TestServer::start().await;
-    let ben = s.member("ben").await;
-    let secret = s.private("secret", &[ben.id]).await;
-    let mut events = ben.events().await;
-    for client in [s.member("ada").await, s.bot("bot").await, s.admin("cleo").await, s.owner()] {
-        input["channel"] = json!(999);
-        let none = client.fails(id, input.clone()).await;
-        assert_eq!((none.status, none.code.as_str()), (404, "not_found"));
-        for channel in [json!(secret), json!(secret.to_string()), json!("secret"), json!("#secret")] {
-            input["channel"] = channel;
-            assert_eq!(client.fails(id, input.clone()).await, none, "{input}");
-        }
-    }
-    assert!(events.up_to_now().await.is_empty());
-}
-
-/// Ids and names that lead nowhere, and what is no channel at all. The input gets the channel.
-async fn no_such_channel(id: &str, mut input: Value) {
-    let s = TestServer::start().await;
-    let olga = s.owner();
-    for channel in
-        [json!(0), json!(999), json!("999"), json!(""), json!("#"), json!("##general"), json!("gener"), json!("%")]
-    {
-        input["channel"] = channel;
-        let e = olga.fails(id, input.clone()).await;
-        assert_eq!(e.code, "not_found", "{input}");
-        is(e, 404, "This conversation doesn’t exist, or you’re not in it.");
-    }
-    for channel in [json!(null), json!([1]), json!({"id": 1}), json!(1.5)] {
-        input["channel"] = channel;
-        let e = olga.fails(id, input.clone()).await;
-        assert_eq!((e.status, e.code.as_str(), e.field), (400, "invalid", None), "{input}");
-    }
-    input["channel"] = json!("general");
-    input["user"] = json!(1);
-    assert_eq!(olga.fails(id, input).await.status, 400);
-}
-
 mod create {
     use serde_json::json;
 
-    use super::{refused_without_a_session, types};
+    use crate::ops::{refused_without_a_session, types};
     use crate::server::{TestServer, nothing};
 
     #[tokio::test]
@@ -154,7 +91,7 @@ mod create {
 mod list {
     use serde_json::{Value, json};
 
-    use super::refused_without_a_session;
+    use crate::ops::refused_without_a_session;
     use crate::server::{TestServer, nothing};
 
     /// The name of each, and whether the caller is in it.
@@ -223,7 +160,7 @@ mod list {
 mod show {
     use serde_json::json;
 
-    use super::{hidden_from_outsiders, no_such_channel, refused_without_a_session};
+    use crate::ops::{hidden_from_outsiders, no_such_channel, refused_without_a_session};
     use crate::server::TestServer;
 
     #[tokio::test]
@@ -255,7 +192,7 @@ mod show {
 mod update {
     use serde_json::json;
 
-    use super::{hidden_from_outsiders, is, no_such_channel, refused_without_a_session, types};
+    use crate::ops::{hidden_from_outsiders, is, no_such_channel, refused_without_a_session, types};
     use crate::server::TestServer;
 
     #[tokio::test]
@@ -340,7 +277,7 @@ mod archive {
 
     use serde_json::json;
 
-    use super::{hidden_from_outsiders, is, no_such_channel, refused_without_a_session, types};
+    use crate::ops::{hidden_from_outsiders, is, no_such_channel, refused_without_a_session, types};
     use crate::server::TestServer;
 
     #[tokio::test]
@@ -398,7 +335,7 @@ mod archive {
 mod unarchive {
     use serde_json::json;
 
-    use super::{is, no_such_channel, refused_without_a_session, types};
+    use crate::ops::{is, no_such_channel, refused_without_a_session, types};
     use crate::server::TestServer;
 
     #[tokio::test]
@@ -456,7 +393,7 @@ mod join {
 
     use serde_json::json;
 
-    use super::{hidden_from_outsiders, is, no_such_channel, refused_without_a_session, types};
+    use crate::ops::{hidden_from_outsiders, is, no_such_channel, refused_without_a_session, types};
     use crate::server::{TestServer, nothing};
 
     #[tokio::test]
@@ -515,7 +452,7 @@ mod join {
 mod leave {
     use serde_json::json;
 
-    use super::{hidden_from_outsiders, is, no_such_channel, refused_without_a_session, types};
+    use crate::ops::{hidden_from_outsiders, is, no_such_channel, refused_without_a_session, types};
     use crate::server::{TestServer, nothing};
 
     #[tokio::test]
@@ -590,7 +527,7 @@ mod members {
     use moot_server::store::newest_seq;
     use serde_json::{Value, json};
 
-    use super::{hidden_from_outsiders, no_such_channel, refused_without_a_session};
+    use crate::ops::{hidden_from_outsiders, no_such_channel, refused_without_a_session};
     use crate::server::{TestServer, nothing};
 
     fn ids(list: &Value) -> Vec<i64> {

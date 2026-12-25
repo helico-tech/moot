@@ -1,5 +1,5 @@
-import { expect, test } from "vitest";
-import { date, until } from "./format";
+import { afterEach, describe, expect, test } from "vitest";
+import { count, date, day, moment, names, sameDay, shortTime, size, time, until } from "./format";
 
 const now = new Date(2026, 2, 12, 14, 30).getTime(), MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 
@@ -15,4 +15,50 @@ test("how long until then", () => {
     [23 * HOUR, "in 23 hours"], [HOUR, "in 1 hour"], [59 * MINUTE, "in 59 minutes"], [MINUTE, "in 1 minute"], [1, "in 1 minute"], [-DAY, "in 1 minute"],
   ];
   for (const [left, words] of all) expect(until(now + left, now), `${left} ms`).toBe(words);
+});
+
+test("a time has the browser's own form, and without AM or PM where there is no room", () => {
+  const at = new Date(2026, 2, 12, 9, 5).getTime(), late = new Date(2026, 2, 12, 22, 24).getTime();
+  expect([time(at, "en-GB"), time(late, "en-GB"), time(at, "nl-NL")]).toEqual(["09:05", "22:24", "09:05"]);
+  expect([time(at, "en-US"), time(late, "en-US")].map((text) => text.replace(/\s/, " "))).toEqual(["9:05 AM", "10:24 PM"]); // which space it is differs
+  expect([shortTime(late, "en-GB"), shortTime(late, "en-US"), shortTime(late, "ko-KR")]).toEqual(["22:24", "10:24", "10:24"]);
+});
+
+describe("in the zone of the browser", () => {
+  const home = process.env.TZ;
+  afterEach(() => { if (home === undefined) delete process.env.TZ; else process.env.TZ = home; });
+
+  // One moment, half past eleven at night on a Thursday in London, seen from three places.
+  const at = Date.UTC(2026, 2, 12, 23, 30);
+  test.each([
+    ["UTC", "23:30", "Thursday, 12 March 2026, 23:30", Date.UTC(2026, 2, 13, 0, 0)],
+    ["Asia/Tokyo", "08:30", "Friday, 13 March 2026, 08:30", Date.UTC(2026, 2, 13, 15, 0)],
+    ["America/New_York", "19:30", "Thursday, 12 March 2026, 19:30", Date.UTC(2026, 2, 13, 4, 0)],
+  ])("%s", (zone, clock, whole, midnight) => {
+    process.env.TZ = zone;
+    expect(time(at, "en-GB")).toBe(clock);
+    expect(moment(at, "en-GB").replaceAll("\u00a0", " ")).toBe(whole);
+    // The next midnight there is what makes it yesterday.
+    expect([sameDay(at, midnight - 1), sameDay(at, midnight)]).toEqual([true, false]);
+    expect([day(at, at), day(at, midnight - 1), day(at, midnight), day(at, midnight + DAY - 1)]).toEqual(["Today", "Today", "Yesterday", "Yesterday"]);
+    expect(day(at, midnight + DAY)).toBe(whole.slice(0, whole.indexOf(" 2026")).replace(/ (?=March)/, "\u00a0"));
+    expect(day(at, midnight + 365 * DAY)).toMatch(/ 2026$|\u00a02026$/);
+  });
+
+  test("on the days when the clock changes", () => {
+    process.env.TZ = "America/New_York";
+    const saturday = new Date(2026, 2, 7, 12).getTime(), sunday = new Date(2026, 2, 8).getTime(), monday = new Date(2026, 2, 9).getTime();
+    expect(monday - sunday).toBe(23 * HOUR);
+    expect([day(saturday, sunday), day(sunday, monday), day(saturday, monday)]).toEqual(["Yesterday", "Yesterday", "Saturday, 7\u00a0March"]);
+  });
+});
+
+test("counts, sizes and lists of names", () => {
+  expect([0, 1, 99, 100, 5000].map(count)).toEqual(["0", "1", "99", "99+", "99+"]);
+  const sizes: [number, string][] = [
+    [0, "0 bytes"], [1, "1 byte"], [999, "999 bytes"], [1000, "1 KB"], [12_345, "12 KB"], [999_499, "999 KB"], [999_999, "1 MB"],
+    [1_440_000, "1.4 MB"], [2_000_000, "2 MB"], [9_990_000, "10 MB"], [52_428_800, "52 MB"], [5e9, "5 GB"], [5e12, "5000 GB"],
+  ];
+  for (const [bytes, words] of sizes) expect(size(bytes), `${bytes}`).toBe(words);
+  expect([names([]), names(["Tom"]), names(["Priya", "Tom"]), names(["Tom", "Priya", "you"])]).toEqual(["", "Tom", "Priya and Tom", "Tom, Priya and you"]);
 });

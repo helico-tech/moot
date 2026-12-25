@@ -19,6 +19,10 @@ pub fn sample(id: &str) -> Value {
         "channel.show" | "channel.members" | "channel.archive" | "channel.unarchive" | "channel.join"
         | "channel.leave" => json!({"channel": "#general"}),
         "channel.update" => json!({"channel": "#general", "topic": "News"}),
+        "message.send" => json!({"channel": "#general", "text": "Hello"}),
+        "message.list" => json!({"channel": "#general", "limit": 2}),
+        // The first one that is sent.
+        "message.show" => json!({"message_id": 1}),
         "invite.create" => json!({"days": 1, "max_uses": 1}),
         // The first one that is made.
         "invite.revoke" => json!({"invite_id": 1}),

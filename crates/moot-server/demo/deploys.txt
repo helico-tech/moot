@@ -1,0 +1,152 @@
+239d 03:00 jonas From now on a bot says here what went live, and when.
+239d 02:56 tom Does it also say when it’s broken?
+239d 02:55 jonas Then I say it. Loudly.
+238d 05:23 workshop-bot Website 101 is live: smaller pictures on the front page
+231d 00:06 workshop-bot Website 102 is live: a page for the summer fair
+225d 02:49 workshop-bot Website 103 is live: frame sizes with a new drawing
+218d 21:32 workshop-bot Website 104 is live: the test ride form asks for a height
+214d 01:15 workshop-bot Website 105 is live: a repair can be booked for a day
+208d 03:58 workshop-bot Website 106 is live: the basket keeps what is in it for a week
+202d 22:41 workshop-bot Website 107 is live: faster search
+198d 02:24 workshop-bot Website 108 is live: bigger buttons on a phone
+191d 05:07 workshop-bot Website 109 is live: colours of the city model
+183d 23:50 workshop-bot Website 110 is live: gift cards
+178d 02:33 workshop-bot Website 111 is live: the map shows both doors
+170d 22:16 workshop-bot Website 112 is live: the contact form sends a copy
+164d 00:59 workshop-bot Website 113 is live: new pictures of the cargo bikes
+157d 03:42 workshop-bot Website 114 is live: the page for rentals
+148d 23:25 workshop-bot Website 115 is live: a new page about the winter check
+142d 02:08 workshop-bot Website 116 is live: the blue bike is back in the list
+136d 04:51 workshop-bot Website 117 is live: the receipt has the address on it
+128d 23:34 workshop-bot Website 118 is live: the footer has the right year
+121d 03:17 workshop-bot Website 119 is live: helmets have sizes
+112d 22:00 workshop-bot Website 120 is live: the order form says what is missing
+111d 22:10 mia That’s a lot of small steps. I like it.
+109d 21:32 workshop-bot Website 121 is live: the test ride form asks for a height
+109d 01:15 workshop-bot Website 122 is live: a repair can be booked for a day
+108d 03:58 workshop-bot Website 123 is live: the basket keeps what is in it for a week
+107d 02:24 workshop-bot Website 124 is live: faster search
+106d 22:41 workshop-bot Website 125 is live: bigger buttons on a phone
+106d 05:07 workshop-bot Website 126 is live: colours of the city model
+104d 23:50 workshop-bot Website 127 is live: gift cards
+104d 02:33 workshop-bot Website 128 is live: the map shows both doors
+102d 22:16 workshop-bot Website 129 is live: the contact form sends a copy
+102d 00:59 workshop-bot Website 130 is live: new pictures of the cargo bikes
+101d 03:42 workshop-bot Website 131 is live: the page for rentals
+100d 02:08 workshop-bot Website 132 is live: a new page about the winter check
+99d 23:25 workshop-bot Website 133 is live: the blue bike is back in the list
+99d 04:51 workshop-bot Website 134 is live: the receipt has the address on it
+97d 23:34 workshop-bot Website 135 is live: the footer has the right year
+97d 03:17 workshop-bot Website 136 is live: helmets have sizes
+95d 22:00 workshop-bot Website 137 is live: the order form says what is missing
+95d 00:43 workshop-bot Website 138 is live: stock counts from this morning
+94d 04:26 workshop-bot Website 139 is live: two broken links are gone
+93d 23:09 workshop-bot Website 140 is live: the video no longer plays by itself
+93d 01:52 workshop-bot Website 141 is live: the phone number is a link now
+92d 04:35 workshop-bot Website 142 is live: opening hours at the top
+91d 00:18 workshop-bot Website 143 is live: a warning when a bike is out of stock
+90d 03:01 workshop-bot Website 144 is live: a shorter text about delivery
+88d 21:44 workshop-bot Website 145 is live: the total is right when the number of locks changes
+88d 01:27 workshop-bot Website 146 is live: prices with and without the lock
+87d 04:10 workshop-bot Website 147 is live: the search finds words with a typo
+86d 22:53 workshop-bot Website 148 is live: the menu closes when it should
+86d 01:36 workshop-bot Website 149 is live: the list of brands is sorted
+85d 05:19 workshop-bot Website 150 is live: smaller pictures on the front page
+84d 00:02 workshop-bot Website 151 is live: a page for the summer fair
+83d 02:45 workshop-bot Website 152 is live: frame sizes with a new drawing
+81d 22:28 workshop-bot Website 153 is live: the test ride form asks for a height
+81d 03:54 workshop-bot Website 154 is live: a repair can be booked for a day
+81d 01:11 workshop-bot Website 155 is live: the basket keeps what is in it for a week
+79d 22:37 workshop-bot Website 156 is live: faster search
+79d 02:20 workshop-bot Website 157 is live: bigger buttons on a phone
+78d 05:03 workshop-bot Website 158 is live: colours of the city model
+76d 23:46 workshop-bot Website 159 is live: gift cards
+76d 03:29 workshop-bot Website 160 is live: the map shows both doors
+74d 22:12 workshop-bot Website 161 is live: the contact form sends a copy
+74d 03:38 workshop-bot Website 162 is live: new pictures of the cargo bikes
+74d 00:55 workshop-bot Website 163 is live: the page for rentals
+72d 23:21 workshop-bot Website 164 is live: a new page about the winter check
+72d 02:04 workshop-bot Website 165 is live: the blue bike is back in the list
+71d 04:47 workshop-bot Website 166 is live: the receipt has the address on it
+70d 00:30 workshop-bot Website 167 is live: the footer has the right year
+69d 03:13 workshop-bot Website 168 is live: helmets have sizes
+68d 00:39 workshop-bot Website 169 is live: the order form says what is missing
+67d 21:56 workshop-bot Website 170 is live: stock counts from this morning
+67d 04:22 workshop-bot Website 171 is live: two broken links are gone
+65d 23:05 workshop-bot Website 172 is live: the video no longer plays by itself
+65d 01:48 workshop-bot Website 173 is live: the phone number is a link now
+64d 04:31 workshop-bot Website 174 is live: opening hours at the top
+63d 00:14 workshop-bot Website 175 is live: a warning when a bike is out of stock
+62d 02:57 workshop-bot Website 176 is live: a shorter text about delivery
+61d 01:23 workshop-bot Website 177 is live: the total is right when the number of locks changes
+60d 21:40 workshop-bot Website 178 is live: prices with and without the lock
+60d 04:06 workshop-bot Website 179 is live: the search finds words with a typo
+58d 22:49 workshop-bot Website 180 is live: the menu closes when it should
+58d 01:32 workshop-bot Website 181 is live: the list of brands is sorted
+57d 05:15 workshop-bot Website 182 is live: smaller pictures on the front page
+55d 23:58 workshop-bot Website 183 is live: a page for the summer fair
+55d 02:41 workshop-bot Website 184 is live: frame sizes with a new drawing
+54d 22:24 workshop-bot Website 185 is live: the test ride form asks for a height
+54d 01:07 workshop-bot Website 186 is live: a repair can be booked for a day
+53d 03:50 workshop-bot Website 187 is live: the basket keeps what is in it for a week
+51d 22:33 workshop-bot Website 188 is live: faster search
+51d 02:16 workshop-bot Website 189 is live: bigger buttons on a phone
+50d 04:59 workshop-bot Website 190 is live: colours of the city model
+49d 03:25 workshop-bot Website 191 is live: gift cards
+48d 23:42 workshop-bot Website 192 is live: the map shows both doors
+47d 22:08 workshop-bot Website 193 is live: the contact form sends a copy
+47d 00:51 workshop-bot Website 194 is live: new pictures of the cargo bikes
+46d 03:34 workshop-bot Website 195 is live: the page for rentals
+44d 23:17 workshop-bot Website 196 is live: a new page about the winter check
+44d 02:00 workshop-bot Website 197 is live: the blue bike is back in the list
+43d 04:43 workshop-bot Website 198 is live: the receipt has the address on it
+42d 03:09 workshop-bot Website 199 is live: the footer has the right year
+42d 00:26 workshop-bot Website 200 is live: helmets have sizes
+40d 21:52 workshop-bot Website 201 is live: the order form says what is missing
+40d 00:35 workshop-bot Website 202 is live: stock counts from this morning
+39d 04:18 workshop-bot Website 203 is live: two broken links are gone
+37d 23:01 workshop-bot Website 204 is live: the video no longer plays by itself
+37d 01:44 workshop-bot Website 205 is live: the phone number is a link now
+36d 05:27 workshop-bot Website 206 is live: opening hours at the top
+36d 00:10 workshop-bot Website 207 is live: a warning when a bike is out of stock
+35d 02:53 workshop-bot Website 208 is live: a shorter text about delivery
+33d 21:36 workshop-bot Website 209 is live: the total is right when the number of locks changes
+33d 01:19 workshop-bot Website 210 is live: prices with and without the lock
+32d 04:02 workshop-bot Website 211 is live: the search finds words with a typo
+30d 22:45 workshop-bot Website 212 is live: the menu closes when it should
+30d 02:28 workshop-bot Website 213 is live: the list of brands is sorted
+29d 05:11 workshop-bot Website 214 is live: smaller pictures on the front page
+28d 23:54 workshop-bot Website 215 is live: a page for the summer fair
+28d 02:37 workshop-bot Website 216 is live: frame sizes with a new drawing
+26d 22:20 workshop-bot Website 217 is live: the test ride form asks for a height
+26d 01:03 workshop-bot Website 218 is live: a repair can be booked for a day
+25d 03:46 workshop-bot Website 219 is live: the basket keeps what is in it for a week
+23d 23:29 workshop-bot Website 220 is live: faster search
+23d 04:55 workshop-bot Website 221 is live: bigger buttons on a phone
+23d 02:12 workshop-bot Website 222 is live: colours of the city model
+21d 23:38 workshop-bot Website 223 is live: gift cards
+21d 03:21 workshop-bot Website 224 is live: the map shows both doors
+19d 22:04 workshop-bot Website 225 is live: the contact form sends a copy
+19d 00:47 workshop-bot Website 226 is live: new pictures of the cargo bikes
+18d 04:30 workshop-bot Website 227 is live: the page for rentals
+16d 23:13 workshop-bot Website 228 is live: a new page about the winter check
+16d 04:39 workshop-bot Website 229 is live: the blue bike is back in the list
+16d 01:56 workshop-bot Website 230 is live: the receipt has the address on it
+15d 00:22 workshop-bot Website 231 is live: the footer has the right year
+14d 03:05 workshop-bot Website 232 is live: helmets have sizes
+12d 21:48 workshop-bot Website 233 is live: the order form says what is missing
+12d 00:31 workshop-bot Website 234 is live: stock counts from this morning
+11d 04:14 workshop-bot Website 235 is live: two broken links are gone
+10d 01:40 workshop-bot Website 236 is live: the video no longer plays by itself
+9d 22:57 workshop-bot Website 237 is live: the phone number is a link now
+9d 05:23 workshop-bot Website 238 is live: opening hours at the top
+8d 00:06 workshop-bot Website 239 is live: a warning when a bike is out of stock
+7d 02:49 workshop-bot Website 240 is live: a shorter text about delivery
+5d 21:32 workshop-bot Website 241 is live: the total is right when the number of locks changes
+5d 01:15 workshop-bot Website 242 is live: prices with and without the lock
+4d 03:58 workshop-bot Website 243 is live: the search finds words with a typo
+3d 02:24 workshop-bot Website 244 is live: the menu closes when it should
+2d 22:41 workshop-bot Website 245 is live: the list of brands is sorted
+2d 05:07 workshop-bot Website 246 is live: smaller pictures on the front page
+0d 23:50 workshop-bot Website 247 is live: a page for the summer fair
+0d 00:39 workshop-bot Website 248 is live: a page for the front rack

@@ -1,0 +1,316 @@
+import type { Page } from "@playwright/test";
+import { expect, test } from "./fixtures";
+import type { Person } from "./person";
+import { toStart } from "./scroll";
+
+// The messages of a channel: their order and place, scrolling, jumping and what comes in meanwhile (ui.md, 5.3 and section 6).
+
+const LIST = "**/api/v1/message.list";
+const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: true });
+const log = (page: Page) => page.getByRole("log", { name: "Messages in #general" });
+const said = (page: Page, text: string) => page.getByRole("article").filter({ has: page.locator("[data-slot=message-text]").getByText(text, { exact: true }) });
+const texts = (page: Page) => page.locator("[data-slot=message-text]");
+/** How far the end is below what one sees. */
+const below = (page: Page) => log(page).evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+const scrollTo = (page: Page, top: number) => log(page).evaluate((el, to) => { el.scrollTop = to; }, top);
+/** Two frames later: what React and the list had to do is done. */
+const drawn = (page: Page) => page.evaluate(async () => { for (let n = 0; n < 2; n++) await new Promise(requestAnimationFrame); });
+
+/** The first message that one sees, and where it is. */
+const firstSeen = (page: Page) => log(page).evaluate((el) => {
+  const top = el.getBoundingClientRect().top;
+  for (const text of el.querySelectorAll("[data-slot=message-text]")) {
+    const box = text.getBoundingClientRect();
+    if (box.bottom > top) return { text: text.textContent!, at: box.top - top };
+  }
+  throw new Error("no message shows");
+});
+const placeOf = async (page: Page, text: string) => {
+  const [box, list] = [await said(page, text).locator("[data-slot=message-text]").boundingBox(), await log(page).boundingBox()];
+  return box!.y - list!.y;
+};
+
+/** `number 1` to `number n`, some long and some short, by two people. */
+async function fill(people: Person[], n: number, channel = 1) {
+  const ids: number[] = [];
+  for (let i = 1; i <= n; i++) {
+    const more = i % 7 === 0 ? `\n${"and there is more to say about it ".repeat(i % 5 * 4 + 3)}` : "";
+    ids.push((await people[Math.floor(i / 3) % people.length]!.api("message.send", { channel, text: `number ${i}${more}` })).id);
+  }
+  return ids;
+}
+const number = (text: string) => Number(/^number (\d+)/.exec(text)?.[1]);
+
+test("E1-12 three hundred messages: it opens at the newest, and nothing moves while older ones load @webkit", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await fill([mia, ben], 300);
+  const page = await mia.open("/c/1");
+  await expect(said(page, "number 300")).toBeInViewport({ ratio: 1 });
+  expect(await below(page)).toBeLessThanOrEqual(1);
+  await expect(page.getByRole("article").nth(80)).toHaveCount(0); // only what is on the screen is in the page
+
+  // Each page of older ones is held back, until it is known where the first message is that one sees.
+  let answer = Promise.withResolvers<void>();
+  await page.route(LIST, async (route) => { await answer.promise; await route.continue(); });
+  for (const [round, top] of [300, 0, 120, 0, 390].entries()) {
+    const asked = page.waitForRequest(LIST), arrived = page.waitForResponse(LIST);
+    await scrollTo(page, top);
+    await asked;
+    await drawn(page);
+    const before = await firstSeen(page), high = await log(page).evaluate((el) => el.scrollHeight);
+    answer.resolve();
+    await arrived;
+    answer = Promise.withResolvers();
+    await expect.poll(() => log(page).evaluate((el) => el.scrollHeight)).toBeGreaterThan(high + 1000);
+    await drawn(page);
+    expect(Math.abs((await placeOf(page, before.text)) - before.at), `round ${round + 1}: ${before.text.slice(0, 20)} moves`).toBeLessThan(2);
+  }
+  answer.resolve();
+  await toStart(page);
+  await expect(page.getByRole("heading", { name: "#general", level: 2 })).toBeInViewport();
+  await expect(said(page, "number 1")).toBeInViewport();
+  await expect(button(page, "Jump to latest")).toBeVisible();
+
+  // Somebody writes while one reads the old ones.
+  await scrollTo(page, 900);
+  await drawn(page);
+  const before = await firstSeen(page);
+  await ben.api("message.send", { channel: 1, text: "Are you there?" });
+  await expect(button(page, "1 new message")).toBeVisible();
+  await ben.api("message.send", { channel: 1, text: "Hello?" });
+  await expect(button(page, "2 new messages")).toBeVisible();
+  expect(await firstSeen(page)).toEqual(before);
+  await button(page, "2 new messages").click();
+  await expect(said(page, "Hello?")).toBeInViewport({ ratio: 1 });
+  await expect(button(page, /new message|Jump to latest/)).toHaveCount(0);
+  expect(await below(page)).toBeLessThanOrEqual(1);
+});
+
+test("older messages come while the wheel turns, all of them and in order @webkit", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await fill([mia, ben], 170);
+  const page = await mia.open("/c/1");
+  await expect(said(page, "number 170")).toBeInViewport();
+  const seen = new Set([170]);
+  await log(page).hover();
+  await expect(async () => {
+    await page.mouse.wheel(0, -500);
+    await drawn(page);
+    const now = (await texts(page).allTextContents()).map(number);
+    expect(now).toEqual(now.toSorted((a, b) => a - b));
+    for (const n of now) seen.add(n);
+    expect(Array.from({ length: 170 }, (_, i) => i + 1).filter((n) => !seen.has(n))).toEqual([]);
+  }).toPass({ intervals: [0], timeout: 20_000 });
+});
+
+test("at the end new messages keep one there, also when the window gets smaller", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await fill([mia, ben], 40);
+  const page = await mia.open("/c/1");
+  await expect(said(page, "number 40")).toBeInViewport();
+  await scrollTo(page, 1e6);
+  await log(page).evaluate((el) => { el.scrollTop -= 30; }); // that still counts
+  for (const text of ["one", "two", `three\n${"and a lot more ".repeat(200)}`, "four"]) {
+    await ben.api("message.send", { channel: 1, text });
+    await expect(texts(page).last()).toHaveText(text);
+    await expect.poll(() => below(page), text.slice(0, 5)).toBeLessThanOrEqual(1);
+  }
+  await page.setViewportSize({ width: 1440, height: 500 });
+  await expect.poll(() => below(page)).toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width: 720, height: 700 });
+  await expect.poll(() => below(page)).toBeLessThanOrEqual(1);
+  await expect(button(page, /new message|Jump to latest/)).toHaveCount(0);
+});
+
+test("a link to an old message shows it in the middle, and one reads on from there @webkit", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), ids = await fill([mia, ben], 260), old = ids[79]!;
+  const page = await mia.open(`/c/1?m=${old}`), message = said(page, "number 80");
+  await expect(message).toBeInViewport({ ratio: 1 });
+  const off = async () => {
+    const [box, list] = [(await message.boundingBox())!, (await log(page).boundingBox())!];
+    return Math.abs(box.y + box.height / 2 - list.y - list.height / 2);
+  };
+  await expect.poll(off).toBeLessThan(8);
+  await expect(message).toHaveClass(/bg-selected/);
+  await expect(message).not.toHaveClass(/bg-selected/);
+
+  // New ones do not come below what one reads: there are others in between.
+  const before = await firstSeen(page);
+  await ben.api("message.send", { channel: 1, text: "news" });
+  await expect(button(page, "1 new message")).toBeVisible();
+  await expect(said(page, "news")).toHaveCount(0);
+  expect(await firstSeen(page)).toEqual(before);
+
+  // Down through all that follows. Nothing is left out, nothing moves by itself.
+  await log(page).hover();
+  const seen = new Set<number>();
+  await expect(async () => {
+    await page.mouse.wheel(0, 500);
+    await drawn(page);
+    const now = (await texts(page).allTextContents()).map(number).filter((n) => !Number.isNaN(n));
+    expect(now).toEqual(now.toSorted((a, b) => a - b));
+    for (const n of now) seen.add(n);
+    await expect(said(page, "news")).toBeInViewport({ timeout: 1 });
+  }).toPass({ intervals: [0], timeout: 20_000 });
+  for (let n = 80; n <= 260; n++) expect(seen.has(n), `number ${n}`).toBe(true);
+  await expect(button(page, /new message|Jump to latest/)).toHaveCount(0);
+  await ben.api("message.send", { channel: 1, text: "and more" }); // now it follows again
+  await expect(said(page, "and more")).toBeInViewport({ ratio: 1 });
+});
+
+test("from an old message one jumps to the newest, and back again", async ({ server }) => {
+  const mia = await server.setup(), ids = await fill([mia], 200), page = await mia.open(`/c/1?m=${ids[19]}`);
+  await expect(said(page, "number 20")).toBeInViewport();
+  await button(page, "Jump to latest").click();
+  await expect(said(page, "number 200")).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("main", { name: "#general" })).toBeFocused();
+  await expect(said(page, "number 20")).toHaveCount(0);
+  await expect(button(page, "Jump to latest")).toHaveCount(0);
+
+  // A pane has an address of its own. On the way back from it nobody is sent to the message again.
+  await button(page, "1 person").click();
+  await expect(page).toHaveURL("/c/1/people");
+  await expect(page.getByRole("complementary", { name: "People in #general" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(`/c/1?m=${ids[19]}`);
+  await drawn(page);
+  await expect(said(page, "number 200")).toBeInViewport({ ratio: 1 });
+
+  // Away in the middle of the old ones: it opens at the newest again. An address can have the name of the channel too.
+  await page.goto(`/c/general?m=${ids[19]}`);
+  await expect(said(page, "number 20")).toBeInViewport();
+  await page.getByRole("link", { name: "Browse channels" }).click();
+  await page.getByRole("navigation").getByRole("link", { name: "general" }).click();
+  await expect(said(page, "number 200")).toBeInViewport({ ratio: 1 });
+
+  // One that nobody ever wrote.
+  await page.goto("/c/1?m=999999");
+  await expect(page.getByText("That message is gone.")).toBeVisible();
+  await expect(said(page, "number 200")).toBeInViewport({ ratio: 1 });
+});
+
+test("the arrows go from message to message, and the one with the focus stays @webkit", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await fill([mia, ben], 120);
+  const page = await mia.open("/c/1"), focus = () => page.evaluate(() => document.activeElement?.querySelector("[data-slot=message-text]")?.textContent ?? "").then(number);
+  await expect(said(page, "number 120")).toBeInViewport();
+  await expect(page.getByRole("log").locator("[tabindex='0']")).toHaveCount(1); // one stop
+  await button(page, "More").focus();
+  await page.keyboard.press("Tab");
+  expect(await focus()).toBe(120);
+  await page.keyboard.press("ArrowDown");
+  expect(await focus()).toBe(120);
+  // Past the first page, which starts at 71. There it waits until the messages before that are here.
+  const been = [120];
+  while (been.at(-1)! > 60) {
+    await page.keyboard.press("ArrowUp");
+    await drawn(page);
+    const now = await focus();
+    if (now !== been.at(-1)) been.push(now);
+  }
+  expect(been).toEqual(Array.from({ length: 61 }, (_, i) => 120 - i));
+  await expect(page.locator("article:focus")).toBeInViewport({ ratio: 0.9 });
+  await expect(page.locator("article:focus")).toHaveAccessibleName(/^(Mia Larsen|Ben Okafor), \d+:\d\d (AM|PM)$/);
+
+  // Scrolled out of sight it still has the focus, and the arrows go on from there.
+  await scrollTo(page, 1e6);
+  await expect(said(page, "number 120")).toBeInViewport();
+  expect(await focus()).toBe(60);
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(focus).toBe(61);
+  await expect(page.locator("article:focus")).toBeInViewport({ ratio: 0.9 });
+});
+
+test("a channel that one only looks at is read again on the way back to it, and is live once one joins", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await mia.api("channel.create", { name: "plans" });
+  await mia.api("message.send", { channel: id, text: "first" });
+  const page = await ben.open(`/c/${id}`), main = page.getByRole("main", { name: "#plans" });
+  await expect(texts(page)).toHaveText(["first"]);
+  await expect(main).toContainText("You’re looking at #plans.");
+
+  // Another tab, and back.
+  const says = (text: string) => mia.api("message.send", { channel: id, text });
+  await says("second");
+  await drawn(page);
+  await expect(texts(page)).toHaveText(["first"]);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(texts(page)).toHaveText(["first", "second"]);
+
+  // Another page, and back.
+  await page.getByRole("link", { name: "Browse channels" }).click();
+  await says("third");
+  await page.getByRole("main").getByRole("link", { name: "plans" }).click();
+  await expect(texts(page)).toHaveText(["first", "second", "third"]);
+
+  // What was written before he joined is there, and what comes after it too.
+  await says("fourth");
+  await button(page, "Join channel").click();
+  await expect(main).toBeFocused();
+  await expect(main).not.toContainText("You’re looking at");
+  await expect(texts(page)).toHaveText(["first", "second", "third", "fourth"]);
+  await says("fifth");
+  await expect(texts(page)).toHaveText(["first", "second", "third", "fourth", "fifth"]);
+});
+
+test("messages of one person close together are one group, and a text is what was typed", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  const all: [Person, string][] = [
+    [mia, "one"], [mia, "two\n\n  lines"], [ben, "<img src=x onerror=alert(1)> **not bold yet**"], [mia, "مرحبا بالجميع"], [mia, `https://example.com/${"a".repeat(300)}`],
+  ];
+  for (const [who, text] of all) await who.api("message.send", { channel: 1, text });
+  const page = await mia.open("/c/1");
+  await expect(texts(page)).toHaveCount(all.length);
+  expect(await texts(page).evaluateAll((all) => all.map((el) => (el as HTMLElement).innerText))).toEqual(all.map(([, text]) => text));
+  await expect(page.locator("[data-slot=message-author]")).toHaveText(["Mia Larsen", "Ben Okafor", "Mia Larsen"]);
+  await expect(page.getByRole("separator")).toHaveText(["Today"]);
+  await expect(texts(page).nth(3)).toHaveCSS("direction", "rtl");
+  // The start is above them, and all of it stands at the bottom.
+  await expect(page.getByRole("heading", { name: "#general", level: 2 })).toBeVisible();
+  const [last, list] = [(await page.getByRole("article").last().boundingBox())!, (await log(page).boundingBox())!];
+  expect(list.y + list.height - last.y - last.height).toBeCloseTo(16, 0);
+  expect(await log(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  // The time of a joined one shows when it is asked for.
+  const time = page.getByRole("article").nth(1).locator("time");
+  await expect(time).toHaveCSS("opacity", "0");
+  await page.getByRole("article").nth(1).hover();
+  await expect(time).toHaveCSS("opacity", "1");
+  await expect(time).toHaveText(/^\d+:\d\d$/);
+  await expect(time).toHaveAttribute("title", /^\w+day, \d+\s\w+\s\d{4}, \d+:\d\d\s[AP]M$/);
+});
+
+test.describe("late at night", () => {
+  const late = Date.UTC(2026, 2, 12, 23, 59, 30);
+  test.use({ serve: { env: { MOOT_TEST_NOW: String(late) } } });
+  test("Today is Yesterday after midnight", async ({ server }) => {
+    const mia = await server.setup();
+    await mia.api("message.send", { channel: 1, text: "good night" });
+    const page = await mia.open("/login");
+    await page.clock.install({ time: late });
+    await page.goto("/c/1");
+    await expect(page.getByRole("separator")).toHaveText("Today");
+    await page.clock.runFor(60_000);
+    await expect(page.getByRole("separator")).toHaveText("Yesterday");
+  });
+});
+
+test("messages that do not come say so, and older ones are asked for again", async ({ server }) => {
+  const mia = await server.setup();
+  await fill([mia], 80);
+  mia.expectErrors(/500/);
+  const page = await mia.open("/login");
+  await page.route(LIST, (route) => route.fulfill({ status: 500 }));
+  await page.goto("/c/1");
+  await expect(page.getByRole("heading", { name: "Can’t load these messages", level: 2 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "general", level: 1 })).toBeVisible(); // its header stays
+  await page.unroute(LIST);
+  await button(page, "Try again").click();
+  await expect(page.getByRole("main", { name: "#general" })).toBeFocused();
+  await expect(said(page, "number 80")).toBeInViewport();
+
+  await page.route(LIST, (route) => route.fulfill({ status: 500 }), { times: 1 });
+  const failed = page.waitForResponse(LIST);
+  await scrollTo(page, 0);
+  await failed;
+  await toStart(page);
+  await expect(said(page, "number 1")).toBeInViewport();
+});

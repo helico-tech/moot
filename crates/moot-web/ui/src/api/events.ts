@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { Schema } from "./client";
+import { lookAgain, patchLists } from "./messages";
 
 export type Event = Schema<"Event">;
 export type Boot = Schema<"Boot">;
@@ -115,6 +116,11 @@ export function patchBoot(boot: Boot, event: Event): Boot {
       }
       return known || (me && type === "member.joined") ? { ...boot, channels: put(boot.channels, channel) } : boot;
     }
+    case "message.created": {
+      const { channel_id, id, created_at } = event.data.message;
+      const older = (channel: Schema<"Channel">) => channel.id === channel_id && (channel.last_message_id ?? 0) < id;
+      return !boot.channels.some(older) ? boot : { ...boot, channels: boot.channels.map((channel) => (older(channel) ? { ...channel, last_message_id: id, last_message_at: created_at } : channel)) };
+    }
     case "read.updated": {
       const { membership } = event.data;
       // An answer that was read later than this event can be there already: it has counted further.
@@ -133,6 +139,7 @@ export const putChannel = (qc: QueryClient, channel: Schema<"Channel">) =>
 /** Every change of server data that somebody else can make goes through here. */
 export function applyEvent(qc: QueryClient, event: Event) {
   qc.setQueryData<Boot>(BOOT, (boot) => boot && patchBoot(boot, event));
+  patchLists(qc, event);
   if (event.type === "workspace.updated") {
     const { name } = event.data.workspace;
     qc.setQueryData<Schema<"ServerInfo">>(INFO, (info) => info && { ...info, name });
@@ -141,4 +148,6 @@ export function applyEvent(qc: QueryClient, event: Event) {
   if (!("channel" in event.data)) return;
   void qc.invalidateQueries({ queryKey: CHANNELS });
   if (event.type === "member.joined" || event.type === "member.left") void qc.invalidateQueries({ queryKey: [...MEMBERS, event.data.channel.id] });
+  // From now on the events tell you of each message there, and not of those since you read the list.
+  if (event.type === "member.joined" && event.data.user_id === qc.getQueryData<Boot>(BOOT)?.me.user.id) lookAgain(qc, event.data.channel.id);
 }

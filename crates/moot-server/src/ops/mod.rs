@@ -5,6 +5,7 @@ mod auth;
 mod channel;
 mod client;
 mod invite;
+mod message;
 mod server;
 mod setup;
 mod user;
@@ -15,8 +16,9 @@ use std::pin::Pin;
 
 use moot_api::{
     AcceptInvite, ApiError, Boot, Channel, CompleteSetup, CreateChannel, CreateInvite, ErrorCode, Invite, InviteShown,
-    List, ListChannels, ListMembers, ListUsers, Login, Me, Member, NewInvite, Nothing, OPS, OneChannel, Op,
-    RevokeInvite, Role, ServerInfo, ShowInvite, ShowUser, UpdateChannel, UpdateWorkspace, User, Who, Workspace,
+    List, ListChannels, ListMembers, ListMessages, ListUsers, Login, Me, Member, Message, MessagePage, NewInvite,
+    Nothing, OPS, OneChannel, OneMessage, Op, RevokeInvite, Role, SendMessage, ServerInfo, ShowInvite, ShowUser,
+    UpdateChannel, UpdateWorkspace, User, Who, Workspace,
 };
 use serde_json::Value;
 

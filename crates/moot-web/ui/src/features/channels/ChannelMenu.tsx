@@ -10,7 +10,7 @@ import { Dialog, DialogClose } from "@/components/ui/dialog";
 import { IconButton } from "@/components/ui/icon-button";
 import { Menu, MenuItem, MenuLine, MenuTitle } from "@/components/ui/menu";
 import { toast } from "@/components/ui/toast";
-import { join, people } from "@/features/conversation/channels";
+import { bringBack, join, people } from "@/features/conversation/channels";
 import { copy } from "@/lib/copy";
 import { usePhone } from "@/lib/phone";
 
@@ -36,15 +36,12 @@ export function ChannelMenu({ channel, boot, onEdit, onInvite }: Props) {
     away();
     toast(`You left #${name}.`, { action: { label: "Undo", run: () => void join(qc, left) } });
   };
-  const bringBack = async () => {
-    try { putChannel(qc, await call("channel.unarchive", { channel: id })); } catch (error) { sorry(error); }
-  };
 
   const last = general ? [] : [
     // A private one asks first, and has no way back. That comes with its people (M2-02).
     me && channel.kind === "public" && <MenuItem key="leave" icon="leave" onClick={() => void leave()}>Leave channel</MenuItem>,
     open && (admin || channel.created_by === boot.me.user.id) && <MenuItem key="archive" icon="archive" onClick={() => setAsks(true)}>Archive channel</MenuItem>,
-    !open && admin && <MenuItem key="back" icon="archive" onClick={() => void bringBack()}>Bring it back</MenuItem>,
+    !open && admin && <MenuItem key="back" icon="archive" onClick={() => void bringBack(qc, id)}>Bring it back</MenuItem>,
   ].filter(Boolean);
   return (
     <>

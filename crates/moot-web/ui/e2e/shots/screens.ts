@@ -1,7 +1,8 @@
 import type { Page } from "@playwright/test";
 import type { Output } from "../../src/api/client";
 import type { TestServer } from "../fixtures";
-import { callerOf, MIA, OWNER, PRIYA, signIn, type Who } from "../person";
+import { callerOf, MIA, OWNER, PRIYA, signIn, TOM, type Who } from "../person";
+import { toStart } from "../scroll";
 import type { Serve } from "../server";
 
 /**
@@ -66,6 +67,15 @@ const newChannel = async (page: Page) => {
 const inMenu = (item: string) => async (page: Page) => {
   await page.getByRole("main").getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("menuitem", { name: item }).click();
+};
+
+/** One page up in `#general`, and then Tom writes. */
+const scrolledUp = async (page: Page, server: TestServer) => {
+  await page.getByRole("log").evaluate((el) => { el.scrollTop -= el.clientHeight; });
+  await page.getByRole("button", { name: "Jump to latest" }).waitFor();
+  const api = callerOf(server, TOM), { channels } = await api("client.boot", {}), channel = channels.find(({ name }) => name === "general")!.id;
+  for (const text of ["Van is loaded.", "Leaving in ten minutes.", "Anyone need something from town?"]) await api("message.send", { channel, text });
+  await page.getByRole("button", { name: "3 new messages" }).waitFor();
 };
 
 export const screens: Screen[] = [
@@ -155,6 +165,22 @@ export const screens: Screen[] = [
   { id: "home/workspace-menu", path: "/", reach: (page) => page.getByRole("button", { name: "Harbour Bikes" }).click() },
   { id: "home/user-menu", path: "/", reach: (page) => page.getByRole("button", { name: "Mia Larsen" }).click() },
   { id: "home/member", path: "/", as: PRIYA },
+  { id: "conversation/long", path: "/c/general" },
+  { id: "conversation/first-message", path: "/c/general", reach: toStart },
+  { id: "conversation/scrolled-up", path: "/c/general", reach: scrolledUp },
+  { id: "conversation/empty", path: "/c/ideas" },
+  { id: "conversation/long-name", path: "/c/customer-support-and-warranty-claims-europe-2026" },
+  { id: "conversation/not-joined", path: "/c/photography" },
+  { id: "conversation/archived", path: "/c/summer-fair-2025" },
+  { id: "conversation/archived-member", path: "/c/summer-fair-2025", as: PRIYA },
+  { id: "conversation/loading", path: "/c/general", busy: true, before: (page) => page.route("**/api/v1/message.list", () => {}) },
+  {
+    id: "conversation/failed",
+    path: "/c/general",
+    before: (page) => page.route("**/api/v1/message.list", (route) => route.fulfill({ status: 500 })),
+    reach: (page) => page.getByRole("button", { name: "Try again" }).waitFor(), // it asks twice, a second apart
+    allow: [/500/],
+  },
   {
     id: "conversation/people",
     path: "/c/general",

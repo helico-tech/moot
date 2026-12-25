@@ -1,0 +1,109 @@
+use moot_api::{Message, MessagePage, Time};
+use rusqlite::{OptionalExtension, Row, Transaction, params};
+
+use super::{Result, channels::can_read};
+
+/// What a `Message` is made from, in the order `message_of` reads it.
+const MESSAGE: &str =
+    "m.id, m.channel_id, m.user_id, m.text, m.thread_id, m.nonce, m.created_at, m.edited_at, m.deleted_at,
+    m.reply_count, m.last_reply_at";
+/// A deleted one still shows when it has replies.
+const SHOWN: &str = "(m.deleted_at IS NULL OR m.reply_count > 0)";
+
+// shortcut: nothing writes replies, files, reactions and mentions yet, upgrade when M2 and M3 bring their tables
+fn message_of(r: &Row) -> rusqlite::Result<Message> {
+    let time = |column| Ok::<_, rusqlite::Error>(r.get::<_, Option<i64>>(column)?.map(Time));
+    Ok(Message {
+        id: r.get(0)?,
+        channel_id: r.get(1)?,
+        user_id: r.get(2)?,
+        text: r.get(3)?,
+        thread_id: r.get(4)?,
+        nonce: r.get(5)?,
+        created_at: Time(r.get(6)?),
+        edited_at: time(7)?,
+        deleted_at: time(8)?,
+        reply_count: r.get(9)?,
+        last_reply_at: time(10)?,
+        reply_user_ids: Vec::new(),
+        files: Vec::new(),
+        reactions: Vec::new(),
+        mentions: Vec::new(),
+        notifies: Vec::new(),
+    })
+}
+
+/// Its id.
+pub fn add_message(
+    tx: &Transaction,
+    channel_id: i64,
+    user_id: i64,
+    text: &str,
+    nonce: Option<&str>,
+    now: Time,
+) -> Result<i64> {
+    tx.execute(
+        "INSERT INTO messages (channel_id, user_id, text, nonce, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![channel_id, user_id, text, nonce, now.0],
+    )?;
+    Ok(tx.last_insert_rowid())
+}
+
+/// The one that somebody sent with this nonce.
+pub fn message_with_nonce(tx: &Transaction, user_id: i64, nonce: &str) -> Result<Option<Message>> {
+    let sql = format!("SELECT {MESSAGE} FROM messages m WHERE m.user_id = ?1 AND m.nonce = ?2");
+    Ok(tx.prepare_cached(&sql)?.query_row(params![user_id, nonce], message_of).optional()?)
+}
+
+/// One message as everybody sees it.
+pub fn message(tx: &Transaction, id: i64) -> Result<Message> {
+    let sql = format!("SELECT {MESSAGE} FROM messages m WHERE m.id = ?1");
+    Ok(tx.prepare_cached(&sql)?.query_row([id], message_of)?)
+}
+
+/// The same, when it still shows and this person can read its channel.
+pub fn message_for(tx: &Transaction, id: i64, user_id: i64) -> Result<Option<Message>> {
+    let sql = format!("SELECT {MESSAGE} FROM messages m WHERE m.id = ?1 AND {SHOWN}");
+    let found = tx.prepare_cached(&sql)?.query_row([id], message_of).optional()?;
+    let Some(message) = found else { return Ok(None) };
+    Ok(can_read(tx, message.channel_id, user_id)?.then_some(message))
+}
+
+/// Which messages of a channel: contract.md, section 6, "message.list". The id is a place; there need not be a message.
+#[derive(Debug, Clone, Copy)]
+pub enum Part {
+    Newest,
+    Before(i64),
+    After(i64),
+    Around(i64),
+}
+
+/// The messages that stand in the channel itself, and not in a thread.
+pub fn messages(tx: &Transaction, channel_id: i64, part: Part, limit: u32) -> Result<MessagePage> {
+    // So many up to a place, and so many after it.
+    let (place, older, newer) = match part {
+        Part::Newest => (i64::MAX, limit, 0),
+        Part::Before(id) => (id.saturating_sub(1), limit, 0),
+        Part::After(id) => (id, 0, limit),
+        Part::Around(id) => (id, limit.div_ceil(2), limit / 2),
+    };
+    let from = format!("FROM messages m WHERE m.channel_id = ?1 AND m.thread_id IS NULL AND {SHOWN}");
+    let read = |sql: &str, count: u32| -> Result<Vec<Message>> {
+        let mut found = tx.prepare_cached(&format!("SELECT {MESSAGE} {from} {sql} LIMIT ?3"))?;
+        Ok(found.query_map(params![channel_id, place, count], message_of)?.collect::<rusqlite::Result<_>>()?)
+    };
+    let mut items = read("AND m.id <= ?2 ORDER BY m.id DESC", older)?;
+    items.reverse();
+    items.extend(read("AND m.id > ?2 ORDER BY m.id", newer)?);
+
+    let there_is = |sql: &str, id: i64| -> Result<bool> {
+        Ok(tx.prepare_cached(&format!("SELECT 1 {from} {sql}"))?.exists([channel_id, id])?)
+    };
+    let has_older = match items.first() {
+        Some(first) => there_is("AND m.id < ?2", first.id)?,
+        None => there_is("AND m.id <= ?2", place)?,
+    };
+    let has_newer = there_is("AND m.id > ?2", items.last().map_or(place, |last| last.id))?;
+    let count = items.len() as u32;
+    Ok(MessagePage { items, count, limit, truncated: has_older || has_newer, has_older, has_newer, root: None })
+}

@@ -133,6 +133,89 @@ pub struct Member {
     pub joined_at: Time,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Message {
+    /// Also the order of messages.
+    pub id: i64,
+    pub channel_id: i64,
+    pub user_id: i64,
+    /// Markdown. Empty when it was deleted, or when it is only files.
+    pub text: String,
+    /// The root message, when this is a reply.
+    pub thread_id: Option<i64>,
+    /// What the sender gave, to know its own message by.
+    pub nonce: Option<String>,
+    pub created_at: Time,
+    pub edited_at: Option<Time>,
+    /// Set: it shows only because it has replies.
+    pub deleted_at: Option<Time>,
+    /// The replies that are not deleted.
+    pub reply_count: u32,
+    pub last_reply_at: Option<Time>,
+    /// Up to 3 people who replied, latest first.
+    pub reply_user_ids: Vec<i64>,
+    /// In the order they were uploaded.
+    pub files: Vec<File>,
+    /// In the order each emoji was first used.
+    pub reactions: Vec<Reaction>,
+    /// Members named in the text, `@channel` written out.
+    pub mentions: Vec<i64>,
+    /// Everyone this message is for.
+    pub notifies: Vec<i64>,
+}
+
+/// What a root message shows of its thread.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ThreadState {
+    /// The root message.
+    pub id: i64,
+    pub reply_count: u32,
+    pub last_reply_at: Option<Time>,
+    /// Up to 3 people who replied, latest first.
+    pub reply_user_ids: Vec<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Reaction {
+    pub emoji: String,
+    /// In the order they reacted.
+    pub user_ids: Vec<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct File {
+    pub id: i64,
+    pub user_id: i64,
+    /// `null` until it is sent.
+    pub message_id: Option<i64>,
+    pub name: String,
+    pub r#type: String,
+    /// In bytes.
+    pub size: u64,
+    /// Of an image, as it is shown.
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    /// From the server's root: `/files/12/plan.pdf`.
+    pub url: String,
+    pub created_at: Time,
+}
+
+/// A part of a conversation, oldest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MessagePage {
+    pub items: Vec<Message>,
+    /// The length of `items`.
+    pub count: u32,
+    /// The most there could be.
+    pub limit: u32,
+    /// Whether more exist, before or after these.
+    pub truncated: bool,
+    pub has_older: bool,
+    pub has_newer: bool,
+    /// The message that a thread hangs on. `null` for a channel.
+    pub root: Option<Message>,
+}
+
 /// A link that lets people in. The link itself is told only once, to whoever makes it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Invite {
@@ -325,6 +408,47 @@ pub struct ListMembers {
     pub limit: u32,
     /// The next_cursor of the page before
     pub cursor: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SendMessage {
+    /// The channel's name, or its id
+    pub channel: ChannelRef,
+    /// What it says, in Markdown
+    #[serde(default)]
+    pub text: String,
+    /// Any text of your own, up to 64 characters. The same one again sends nothing, and answers with the first message
+    pub nonce: Option<String>,
+}
+
+/// How many messages are read when nobody says so.
+fn fifty() -> u32 {
+    50
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListMessages {
+    /// The channel's name, or its id
+    pub channel: ChannelRef,
+    /// A message's id: the newest ones before it
+    pub before: Option<i64>,
+    /// A message's id: the oldest ones after it
+    pub after: Option<i64>,
+    /// A message's id: that one, with those before and after it
+    pub around: Option<i64>,
+    /// How many at once, 200 at most
+    #[serde(default = "fifty")]
+    pub limit: u32,
+}
+
+/// For what needs nothing but the message.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OneMessage {
+    /// Its id
+    pub message_id: i64,
 }
 
 /// How many days an invite works when nobody says so.

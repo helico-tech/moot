@@ -44,9 +44,7 @@ pub async fn update(app: &App, cx: &Cx, input: UpdateChannel) -> Result<Channel,
     let topic = input.topic.map(|topic| text::topic(&topic)).transpose().map_err(|e| e.at("topic"))?;
     let channel = app.store.write(move |tx, out| {
         let (before, old) = named(tx, &input.channel, me)?;
-        if before.me.is_none() {
-            return Err(ApiError::new(ErrorCode::Forbidden, format!("Join #{old} first.")).into());
-        }
+        is_in(&before)?;
         open(&before)?;
         let (name, topic) = (name.unwrap_or_else(|| old.clone()), topic.unwrap_or_else(|| before.topic.clone()));
         if name == old && topic == before.topic {
@@ -176,7 +174,7 @@ fn tell(tx: &Transaction, out: &mut Out, id: i64, body: fn(Channel) -> EventBody
 }
 
 /// The channel that the caller means, as they see it.
-fn seen(tx: &Transaction, channel: &ChannelRef, me: i64) -> store::Result<Channel> {
+pub fn seen(tx: &Transaction, channel: &ChannelRef, me: i64) -> store::Result<Channel> {
     store::channel_for(tx, store::readable(tx, channel, me)?, me)
 }
 
@@ -187,8 +185,17 @@ fn named(tx: &Transaction, channel: &ChannelRef, me: i64) -> store::Result<(Chan
     Ok((channel, name))
 }
 
+/// Fails when the caller only looks at it. Nobody can look at a direct message that they are not in.
+pub fn is_in(channel: &Channel) -> Result<(), ApiError> {
+    if channel.me.is_none() {
+        let name = channel.name.as_deref().unwrap_or_default();
+        return Err(ApiError::new(ErrorCode::Forbidden, format!("Join #{name} first.")));
+    }
+    Ok(())
+}
+
 /// Fails when it is archived.
-fn open(channel: &Channel) -> Result<(), ApiError> {
+pub fn open(channel: &Channel) -> Result<(), ApiError> {
     match (channel.archived_at, &channel.name) {
         (Some(_), Some(name)) => Err(ApiError::new(ErrorCode::Conflict, format!("#{name} is archived."))),
         _ => Ok(()),
