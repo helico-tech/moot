@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-24T21:31:34.009Z",
+  "updated": "2026-12-25T07:29:50.609Z",
   "phase": "build",
-  "now": "M0: fixing R3-31 and R3-32, the combobox in New message",
+  "now": "Releasing 0.1.0: Homebrew builds it for the first time",
   "milestones": [
     {
       "id": "M0",
@@ -13,7 +13,7 @@
       "gates": {
         "ci": "pass",
         "e2e": "pass",
-        "design": "fail",
+        "design": "pass",
         "security": "pass"
       },
       "stories": [
@@ -83,7 +83,7 @@
         {
           "id": "M0-10",
           "title": "Release 0.1.0",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": false,
           "release": true
@@ -504,6 +504,14 @@
   ],
   "log": [
     {
+      "at": "2026-12-25T07:29:44.013Z",
+      "text": "M0-10 doing"
+    },
+    {
+      "at": "2026-12-25T07:29:43.987Z",
+      "text": "M0 design pass"
+    },
+    {
       "at": "2026-12-24T21:28:48.435Z",
       "text": "M0 security pass"
     },
@@ -614,14 +622,6 @@
     {
       "at": "2026-12-24T16:24:15.197Z",
       "text": "M0-04 doing"
-    },
-    {
-      "at": "2026-12-24T16:23:47.134Z",
-      "text": "M0-03 done"
-    },
-    {
-      "at": "2026-12-24T16:18:06.560Z",
-      "text": "M0-03 review"
     }
   ]
 }

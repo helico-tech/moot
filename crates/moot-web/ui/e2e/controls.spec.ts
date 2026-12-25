@@ -7,7 +7,7 @@ import { expect, test } from "./fixtures";
 const sample = (page: Page, part: string, state: string) =>
   page.locator("section", { has: page.getByRole("heading", { name: part, exact: true }) }).getByRole("listitem").filter({ hasText: new RegExp(`${state}$`) }).first();
 
-const LINK = /^https:\/\/chat\.harbourbikes\.example\/invite#\w+$/;
+const LINK = /^https:\/\/chat\.harbourbikes\.example\/invite#[\w-]+$/;
 const selected = (page: Page) => page.evaluate(() => String(getSelection()));
 
 test("a copy field copies, and says so for two seconds", async ({ page, server }) => {

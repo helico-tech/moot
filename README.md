@@ -2,7 +2,16 @@
 
 Team chat a small team hosts for itself.
 
-**Nothing to install yet.** This repository holds the finished design; the code is being written now.
+**You cannot chat with it yet.** 0.1.0 is the first version: the server, and the empty app with its settings, light and dark.
+Channels and messages come with 0.2.0.
+
+## Look at it
+
+With Docker, then open http://127.0.0.1:8484:
+
+```sh
+docker run --rm -p 127.0.0.1:8484:8484 -v moot-data:/data ghcr.io/helico-tech/moot
+```
 
 ## What it will be
 
@@ -14,7 +23,7 @@ Team chat a small team hosts for itself.
 ## Read more
 
 - [Vision](docs/vision.md) and [architecture](docs/architecture.md)
-- [What comes when](work/queue.md): the first version, 0.1.0, shows the empty app; 0.2.0 is the first one you can chat with
+- [What comes when](work/queue.md): 0.2.0 is the first version you can chat with
 - [How to work on it](AGENTS.md)
 
 ## Security

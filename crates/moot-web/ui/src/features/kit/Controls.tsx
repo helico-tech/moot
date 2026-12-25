@@ -30,8 +30,8 @@ const THEMES = [
   { value: "light", label: "Light", icon: "sun" },
   { value: "dark", label: "Dark", icon: "moon" },
 ] as const;
-const LINK = "https://chat.harbourbikes.example/invite#mti_4Jq8vT2nXw7LrB9kZs3YpD6h";
-const COMMAND = "claude mcp add --transport http moot https://chat.harbourbikes.example/mcp \\\n  --header \"Authorization: Bearer mtp_9sKq2VxR7bTn4WcJ\"";
+const LINK = "https://chat.harbourbikes.example/invite#mti_not-a-real-invite-code";
+const COMMAND = "claude mcp add --transport http moot https://chat.harbourbikes.example/mcp \\\n  --header \"Authorization: Bearer mtp_not-a-real-token\"";
 
 const TOO_LONG = "The new shop on the website: what goes where, who writes the texts, and when each page goes live. Pictures go to Priya first. Prices come from the list in the workshop, and only from there. Whoever changes one says so here on the same day, so that the shop, the website and the invoices never say three different things about one bike.";
 

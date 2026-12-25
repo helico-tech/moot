@@ -53,6 +53,7 @@ no service to start.
   `components/ui/`; colours, type and spacing come from tokens. A missing piece goes into
   `components/ui/`, not into a feature.
 - **Generated files are never edited by hand:** `docs/openapi.json`, `schema.gen.ts`. Run `just gen`.
+- **A made-up key looks made up:** `mtp_not-a-real-token`, never random letters. Scanners read every push and warn the owner.
 - **Times are UTC, Unix milliseconds. Ids are integers.**
 - **No new dependency without an ADR.** The lists in `docs/references/` are accepted by ADR 0001.
   Rust versions live in the workspace manifest, web ones in the one `package.json`.
