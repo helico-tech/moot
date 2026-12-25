@@ -15,7 +15,8 @@ const RECENT = 8;
 // shortcut: no more rows than anyone reads, draw only those on the screen when somebody has to scroll to a channel here
 const MOST = 50;
 const THEMES = [["light", "sun"], ["dark", "moon"], ["system", "screen"]] as const;
-export const JUMP = "Jump to or search";
+/** What it finds. Messages come with the search (M3-04). */
+export const JUMP = "Find a channel or action";
 
 type Action = Command & { icon: IconName; run: () => void };
 type Props = Make & {
@@ -85,7 +86,7 @@ export function Palette({ open, onOpenChange, start: { boot, signOut }, onShortc
       label={JUMP}
       list="Channels and actions"
       find={find}
-      none={(typed) => `Nothing found for “${typed}”`}
+      none={(typed) => `No channel or action called “${typed}”`}
       onPick={pick}
       back={back}
     />

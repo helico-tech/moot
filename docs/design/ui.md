@@ -203,7 +203,7 @@ smile, device, sun, moon, play. `more` is drawn with a 2 px stroke. New ones:
 ```
 ┌ sidebar 256 ───┬ conversation, at least 400 ──────────────┬ right pane 400 ───┐
 │ ▣ Workspace  ▾ │ # general  topic…            ⚇ 12  ♢  ⋯ │ Thread  #general ✕│ 52 header
-│ [⌕ Jump to… ⌘K]├──────────────────────────────────────────┼───────────────────┤
+│ [⌕ Find…    ⌘K]├──────────────────────────────────────────┼───────────────────┤
 │ Channels     + │                                          │                   │
 │ # general      │  messages                                │  replies          │ scrolls
 │ Direct mess. + │                                          │                   │
@@ -237,7 +237,7 @@ One pane at a time. Each pane is a route, so the browser's back works. The arrow
  /                         /c/7                      /c/7/t/42
 ┌─────────────────────┐  ┌─────────────────────┐  ┌─────────────────────┐
 │ ▣ Workspace ▾     ◍ │  │ ‹ (# general)  ♢  ⋯ │  │ ‹ Thread  #general  │
-│[⌕ Jump to or search]│  ├─────────────────────┤  ├─────────────────────┤
+│[⌕ Find a channel…  ]│  ├─────────────────────┤  ├─────────────────────┤
 │ Channels          + │  │ messages            │  │ replies             │
 │ # general           │─▶│                     │─▶│                     │
 │ Direct messages   + │  ├─────────────────────┤  ├─────────────────────┤
@@ -397,7 +397,7 @@ and Change password.
 
 ```
 ▣ Harbour Bikes ▾         workspace menu
-[⌕ Jump to or search ⌘K]  opens the palette
+[⌕ Find a channel…   ⌘K]  opens the palette
 Channels               +  new channel
 # deploys                 unread: bold
 # general                 selected
@@ -597,7 +597,8 @@ thread. Up, Down and Enter work from the field; back returns to the same results
 
 ### 5.12 Command palette, Mod+K
 
-560 px at 12vh; phone: a full page. One field, then groups:
+560 px at 12vh; phone: a full page. Its header is 60 px high where that of other pages is 52, because the ring of the field needs 4 px
+above and below; its arrow stands on the gutter as theirs. One field, with "Clear" once there is text in it, then groups:
 
 | Field | Groups |
 |---|---|
@@ -611,7 +612,7 @@ A person opens with `dm.open`. The first row is selected; Enter opens it. Nothin
 - **Channels** are yours and the public ones, but not the archived ones. What starts with the text comes before what has it further on. With `#` in front there are channels only.
 - **The theme that it has** is not offered.
 - Mod+K again closes it, and so does going to another page. It does not open over a dialog or a menu. An action that opens a dialog gives the focus back to what had it before the palette.
-- Until people are in it (M2-06) the group is called "Channels". Until it can search (M3-04) it says "Nothing found for “zzz”" when nothing matches.
+- Until people are in it (M2-06) the group is called "Channels". Until it can search (M3-04) its box says what it does find, and "No channel or action called “zzz”" when nothing matches.
 
 ### 5.13 Settings
 
@@ -875,7 +876,7 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Push on iPhone | Add moot to your Home Screen first: Share, then Add to Home Screen. |
 | Tokens none | No tokens yet · A token lets the CLI, a script or an agent act as you. |
 | Copying failed | Press ⌘C, Press Ctrl C, on a touch screen: Hold to copy |
-| Palette | Jump to or search · Recent · Channels · Actions · Use the {light} theme · Nothing found for “{zzz}” |
+| Palette | Find a channel or action · Recent · Channels · Actions · Use the {light} theme · No channel or action called “{zzz}” · Try fewer or other words. (with people, from M2-06: Find a channel, person or action. With the search, from M3-04: Jump to or search) |
 | Keyboard shortcuts | Everywhere: Jump to a conversation or an action · Previous, next conversation · Next, previous area · Close, or go to the newest message · Keyboard shortcuts. In the message box: Send · New line · Bold · Italic · Edit your last message (empty box). On a message: Previous, next message · Edit · Delete |
 | For screen readers | {Tom Becker}: {the text} · {5} new messages · Message not sent · Connection lost · Connected |
 | Shown once | Copy it now. You won’t see it again. |

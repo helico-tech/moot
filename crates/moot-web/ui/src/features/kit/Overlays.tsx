@@ -29,7 +29,7 @@ function Palette() {
   return (
     <div className="w-140 max-w-full rounded-xl border bg-popover p-2 shadow-lg">
       <CommandList label="Channels, people and actions" groups={[{ label: "Channels and people", items: FOUND }, { label: "Actions", items: ACTIONS }]} value={text} onValueChange={setText} onPick={({ label }) => setText(label)}>
-        <CommandInput label="Jump to or search" placeholder="Jump to or search" />
+        <CommandInput label="Find a channel or action" placeholder="Find a channel or action" />
       </CommandList>
     </div>
   );

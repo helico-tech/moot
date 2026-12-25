@@ -65,10 +65,10 @@ const createLink = async (page: Page) => {
 
 /** The palette with this in its field. A phone has no keys, but the box at the top of the list. */
 const jump = (text = "") => async (page: Page) => {
-  await page.getByRole("button", { name: "Jump to or search" }).click();
+  await page.getByRole("button", { name: "Find a channel or action" }).click();
   await page.getByRole("option").first().waitFor();
   await page.waitForLoadState("networkidle"); // the channels that one is not in
-  if (text) await page.getByRole("combobox", { name: "Jump to or search" }).fill(text);
+  if (text) await page.getByRole("combobox", { name: "Find a channel or action" }).fill(text);
 };
 const newChannel = async (page: Page) => {
   await page.getByRole("button", { name: "New channel" }).click();

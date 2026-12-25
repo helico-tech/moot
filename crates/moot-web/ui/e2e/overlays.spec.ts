@@ -402,7 +402,7 @@ test("a list that opened upwards goes below its field when the window has room f
 
 test("a command list: the field keeps the focus, the first row is ready, arrows move and Enter picks", async ({ page }) => {
   await page.goto("/kit/overlays");
-  const field = page.getByRole("combobox", { name: "Jump to or search" }), list = page.getByRole("listbox", { name: "Channels, people and actions" });
+  const field = page.getByRole("combobox", { name: "Find a channel or action" }), list = page.getByRole("listbox", { name: "Channels, people and actions" });
   const ready = list.locator("[data-highlighted]");
   await expect(ready).toHaveText(/Mia Larsen/);
   await field.press("ArrowDown");
