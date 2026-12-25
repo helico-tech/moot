@@ -260,7 +260,8 @@ await mia.api("message.send", { channel: general, text: "hi" });   // as Mia, ov
   `Listening on http://127.0.0.1:<port>` and, before setup, `Set up moot: http://…/setup#<token>`.
 - **Every page fails its test** on a console error, an uncaught error, a content-security-policy
   report or a 5xx answer, unless `expectErrors` allows it.
-- `send(page, text)` and `message(page, text)` are the only page helpers. Elements are found by role
+- `e2e/chat.ts` has the page helpers, and there are no others: `send(page, text)`, `message(page, text)`, `box(page, channel?)`, `texts(page)`,
+  and for the way through a page `toStart(page)` and `tabBack(page, to)`. Elements are found by role
   and name, never by class or test id. A control that cannot be found that way has no name, which is
   a bug.
 - To prove that something is *not* shown, first wait for a later thing that is.
@@ -883,6 +884,9 @@ Two data sets: the demo, and "large", filled through the store in a few seconds:
 | the longest task while typing 100 characters, and while scrolling `general` to its first message | demo, processor slowed 4× | 50 ms, 100 ms |
 | JavaScript and CSS for the first screen, as sent (gzip) | the build | 340 KB, 20 KB |
 | the release binary | the build | 20 MB |
+
+The longest task is the longest one over 50 ms: a browser reports no shorter ones, and then the table says 0. "Shown" is after the frame is drawn.
+The slowed page opens in a browser that has nothing of moot yet.
 
 Settings, search, the emoji set, the image viewer and `/kit` are not in the first screen: they load when first opened.
 Times are for an Apple silicon laptop. A budget changes only with a line in the commit that says why.

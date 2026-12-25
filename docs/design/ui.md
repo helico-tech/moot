@@ -269,7 +269,7 @@ One pane at a time. Each pane is a route, so the browser's back works. The arrow
 | `/kit/<part>` | every component, in six parts; not linked, loaded on its own, needs no sign-in |
 | anything else | not found |
 
-Kept in the browser (`localStorage`, prefix `moot.`): `theme`, `last` (conversation), `draft.<channel>` and `draft.<channel>.<root>`, `unsent` (messages the server has not taken), `emoji` (recent). Signing out clears all but
+Kept in the browser (`localStorage`, prefix `moot.`): `theme`, `user` (the id of the person whose all the rest is), `last` (conversation), `draft.<channel>` and `draft.<channel>.<root>`, `unsent` (messages the server has not taken), `emoji` (recent). Signing out clears all but
 `theme`.
 
 ## 4. Components
@@ -497,11 +497,11 @@ focused, with no ring (section 4, Focus).
 | Completion list | above the box, up to 8 rows, box width up to 400 px. Up, Down, Enter or Tab, Esc. Closes when nothing matches. Phone: the full width of the screen |
 | Files | button, paste, or drop anywhere on the conversation (a `--accent` dashed frame, "Drop files to add them to #general"). Up to 10. Each uploads at once (`POST /api/v1/files`) and shows as a 56 px tile: small picture or type icon, name, size, ✕, a progress line. Failed: `--danger` text and "Try again". Too big: never uploaded, says the limit |
 | Send during an upload | remembered: the button spins, the box is read-only, and the message goes when the last file is in. Esc takes it back |
-| Too long | from 500 characters before the limit a counter appears on the line below; past it the counter is `--danger` and send is disabled |
-| Draft | kept per conversation and thread, saved 300 ms after typing, restored with its text (not its files) |
+| Too long | from 500 characters before the limit a counter appears on the line below; past it the counter is `--danger` and send is disabled. It counts as the server does: a face is one character, and spaces at the end do not count |
+| Draft | kept per conversation and thread with every letter, restored with its text (not its files) and the caret after it |
 | Not sent | see "Sending" in section 6 |
 | Edit | the message's text becomes this box in place, with "Cancel" and "Save" (`sm`); Enter saves (`message.edit`), Esc cancels. No files. Emptying the text and saving asks to delete |
-| Phone | one row, a 22 px radius: attach, text, emoji, send. No `@` button, no line below |
+| Phone | one row, 44 px high, a 22 px radius: attach, text, emoji, send (a circle of 36 px in its 44). No `@` button, and no line below but the one with the counter |
 
 ### 5.5 Message actions
 
@@ -727,6 +727,8 @@ Title: "Tom in #website" or "Tom"; body: the text without Markdown, 140 characte
 
 Order never changes afterwards. "Try again" sends the same nonce, so a message cannot arrive twice. Unsent messages (text, file ids, nonce) are kept in the browser and are back as "Not sent." after a reload.
 
+Messages go out one after the other, so that none overtakes another. When one gets no answer, those that wait behind it say "Not sent." too; when one is refused, the next goes on. Those that are not sent stand below all others. "Delete" does not ask. Where the messages could not be loaded, sending one loads them again.
+
 **Other optimistic changes.** Reactions, read marks, notify level, joining. Everything else waits for the server with a loading button.
 
 ## 7. Keyboard and accessibility
@@ -748,7 +750,7 @@ Order never changes afterwards. "Try again" sends the same nonce, so a message c
 | Up (empty box) | edit your last message |
 | On a message: Up, Down · E · R · T · Delete | move · edit · react · reply in thread · delete (asks) |
 
-**Focus.** Tab order: "Skip to the conversation" link (visible on focus), sidebar, header, messages, composer, pane. The sidebar list, the message list, menus and grids are one stop each; arrows move inside. Opening a conversation or a thread focuses its composer (not on touch screens). Closing a pane focuses the message it came from, or the button that opened it. When the window crosses to another layout and what had the focus is gone, the page gets it. Every page has one first-level heading, or the title of its empty state is it; without a title of its own its `main` has the workspace's name. A toast is no heading. A page that does not start in a field takes the focus as a whole, without a ring: it would be lost with what was pressed. The message with focus shows its toolbar and a ring drawn 2 px inside the row. While a dialog is open the page behind it is inert, all but the toasts; a press beside a confirmation leaves the focus where it was. **Toasts** are not in the Tab order of the page. F6 gives the focus to the button of the newest one, or to the toast itself, with a ring around it, when it has no button; Tab goes on to the older ones. While the focus is there no toast goes away by itself. Esc closes the toast, and nothing behind it.
+**Focus.** Tab order: "Skip to the conversation" link (visible on focus), sidebar, header, messages, composer, pane. The sidebar list, the message list, menus and grids are one stop each; arrows move inside. Opening a conversation or a thread focuses its composer (not on touch screens), and so do "Join channel" and the buttons of a message that was not sent. An address that gives way to another, as a channel's name does to its id, takes the focus from nothing. Closing a pane focuses the message it came from, or the button that opened it. When the window crosses to another layout and what had the focus is gone, the page gets it. Every page has one first-level heading, or the title of its empty state is it; without a title of its own its `main` has the workspace's name. A toast is no heading. A page that does not start in a field takes the focus as a whole, without a ring: it would be lost with what was pressed. The message with focus shows its toolbar and a ring drawn 2 px inside the row. While a dialog is open the page behind it is inert, all but the toasts; a press beside a confirmation leaves the focus where it was. **Toasts** are not in the Tab order of the page. F6 gives the focus to the button of the newest one, or to the toast itself, with a ring around it, when it has no button; Tab goes on to the older ones. While the focus is there no toast goes away by itself. Esc closes the toast, and nothing behind it.
 
 **Names and roles.**
 

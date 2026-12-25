@@ -995,7 +995,9 @@ the rule:
 - The app's own is in `api/messages.ts`. It has no `thread` yet: that is an unknown field until M2. `loadNewer` puts the pages after the last
   message under it, and with the last of them what events have told of meanwhile. `lookAgain` reads on after the last message where events can
   have told of too little: in a channel that one only looks at, and when one joins it. Whatever is on its way then is read once more.
-- `send` has no failure path: when `call` throws, the pending row stays as it is. Add what the UI page asks for.
+- `send` above has no failure path. The app's own is in `api/unsent.ts`: what the server has not taken is a list of its own, `["unsent"]`, and in
+  `localStorage`, so no page of messages ever has a pending row. The list shows it after the page. It goes when the answer or the event has its
+  nonce, or when a page that is read has it.
 
 ## Markdown
 

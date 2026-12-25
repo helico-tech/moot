@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { Schema } from "./client";
 import { lookAgain, patchLists, readAgain } from "./messages";
+import { drop } from "./unsent";
 
 export type Event = Schema<"Event">;
 export type Boot = Schema<"Boot">;
@@ -146,6 +147,7 @@ export const putChannel = (qc: QueryClient, channel: Schema<"Channel">) =>
 export function applyEvent(qc: QueryClient, event: Event) {
   qc.setQueryData<Boot>(BOOT, (boot) => boot && patchBoot(boot, event));
   patchLists(qc, event);
+  if (event.type === "message.created") drop(qc, [event.data.message.nonce]); // my own, before its answer
   if (event.type === "workspace.updated") {
     const { name } = event.data.workspace;
     qc.setQueryData<Schema<"ServerInfo">>(INFO, (info) => info && { ...info, name });

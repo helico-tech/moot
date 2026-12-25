@@ -16,3 +16,6 @@ function watch(media: string) {
 export const usePhone = watch("(width < 43.75rem)");
 /** Whether the right pane lies over the conversation: there is no room beside it. On a phone too. */
 export const useNarrow = watch("(width < 68.75rem)");
+
+/** Whether fingers do the pressing. A field that takes the focus by itself would open the keyboard there, over half of the page. */
+export const onTouch = () => matchMedia("(pointer: coarse)").matches;

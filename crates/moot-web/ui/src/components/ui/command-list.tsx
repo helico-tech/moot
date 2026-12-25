@@ -1,5 +1,5 @@
 import { Autocomplete as Base } from "@base-ui/react/autocomplete";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { Avatar, type Face } from "./avatar";
 import { Icon, type IconName } from "./icon";
@@ -81,7 +81,7 @@ export function CommandList({ label, groups, value, onValueChange, match = value
   );
 }
 
-/** The field of the palette. */
-export const CommandInput = ({ label, placeholder }: { label: string; placeholder?: string }) => (
-  <Base.Input aria-label={label} placeholder={placeholder} render={<Input icon="search" size="lg" enterKeyHint="go" />} />
+/** The field of the palette, or another one that is given. */
+export const CommandInput = ({ label, placeholder, render = <Input icon="search" enterKeyHint="go" /> }: { label: string; placeholder?: string; render?: ReactElement }) => (
+  <Base.Input aria-label={label} placeholder={placeholder} render={render} />
 );

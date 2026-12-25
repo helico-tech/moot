@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, type ReactNode } from "react";
 import type { Message as Of } from "@/api/messages";
 import { Avatar, type Face } from "@/components/ui/avatar";
 import { Tag } from "@/components/ui/tag";
@@ -19,9 +19,13 @@ type Props = {
   stop: boolean;
   /** Somebody was sent to it. */
   lit: boolean;
+  /** It is on its way to the server. That shows only when it takes a while. */
+  sending?: boolean;
+  /** Below the text. */
+  children?: ReactNode;
 };
 
-export const Message = memo(function Message({ message: { text, created_at }, author, joined, stop, lit }: Props) {
+export const Message = memo(function Message({ message: { text, created_at }, author, joined, stop, lit, sending = false, children }: Props) {
   const at = time(created_at), clock = { dateTime: new Date(created_at).toISOString(), title: moment(created_at) };
   return (
     <article
@@ -44,7 +48,8 @@ export const Message = memo(function Message({ message: { text, created_at }, au
             <time {...clock} className="shrink-0 text-xs text-faint tabular-nums">{at}</time>
           </div>
         )}
-        <p data-slot="message-text" dir="auto" className="text-base wrap-anywhere whitespace-pre-wrap">{text}</p>
+        <p data-slot="message-text" dir="auto" className={cn("text-base wrap-anywhere whitespace-pre-wrap", sending && "animate-sending text-muted-foreground")}>{text}</p>
+        {children}
       </div>
     </article>
   );

@@ -1,8 +1,8 @@
 import type { Page } from "@playwright/test";
 import type { Output } from "../../src/api/client";
+import { box, message, send, toStart } from "../chat";
 import type { TestServer } from "../fixtures";
 import { callerOf, MIA, OWNER, PRIYA, signIn, TOM, type Who } from "../person";
-import { toStart } from "../scroll";
 import type { Serve } from "../server";
 
 /**
@@ -68,6 +68,8 @@ const inMenu = (item: string) => async (page: Page) => {
   await page.getByRole("main").getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("menuitem", { name: item }).click();
 };
+
+const SENT = "I’ll bring the spare battery.";
 
 /** One page up in `#general`, and then Tom writes. */
 const scrolledUp = async (page: Page, server: TestServer) => {
@@ -190,7 +192,23 @@ export const screens: Screen[] = [
       await page.getByRole("complementary", { name: "People in #general" }).getByRole("listitem").first().waitFor();
     },
   },
+  {
+    id: "conversation/sending",
+    path: "/c/general",
+    before: (page) => page.route("**/api/v1/message.send", () => {}),
+    // Dim after 400 ms, which the clock of the page does not know of.
+    reach: async (page) => { await send(page, SENT); await message(page, SENT).waitFor(); await page.evaluate(() => Promise.all(document.getAnimations().map(({ finished }) => finished))); },
+  },
+  {
+    id: "conversation/not-sent",
+    path: "/c/general",
+    before: (page) => page.route("**/api/v1/message.send", (route) => route.fulfill({ status: 500 })),
+    reach: async (page) => { await send(page, SENT); await message(page, SENT).getByText("Not sent.").waitFor(); },
+    allow: [/500/],
+  },
   { id: "conversation/channel-menu", path: "/c/website", reach: (page) => page.getByRole("main").getByRole("button", { name: "More", exact: true }).click() },
+  { id: "composer/text", path: "/c/general", reach: (page) => box(page).fill("The van leaves at eight.\nFirst stop is the harbour office, then the school.\nWho comes along?\nI need two people for the cargo bikes.") },
+  { id: "composer/too-long", path: "/c/general", reach: async (page) => { await box(page).fill(`${"The van leaves at eight. ".repeat(320)}!`); await page.reload(); await page.getByText("1 character too long").waitFor(); } }, // it is a draft
   { id: "channel-new/empty", path: "/", reach: newChannel },
   {
     id: "channel-new/taken",

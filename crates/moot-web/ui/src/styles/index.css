@@ -44,8 +44,11 @@
   ::selection { background-color: var(--selected); color: var(--text); } /* or each system brings a blue of its own */
 }
 
-/* A skeleton: nothing for 150 ms, because what is quick needs none, and then a slow fade. */
+/* A skeleton: nothing for 150 ms, because what is quick needs none, and then a slow fade. The text of a message on its way
+   to the server: as any other for 400 ms, and then dim. */
 @theme {
+  --animate-sending: sending 1ms 400ms backwards;
+  @keyframes sending { from { color: var(--text); } }
   --animate-appear: appear 1ms 150ms backwards;
   --animate-skeleton: appear 1ms 150ms backwards, skeleton 1.6s 150ms ease-in-out infinite;
   @keyframes appear { from { opacity: 0; } }

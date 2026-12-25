@@ -18,7 +18,8 @@ What changed for people who use or host moot. Newest first.
 - An admin can change the workspace's name, in Settings. Everyone sees the new name at once.
 - For scripts: all of this is there over HTTP too, for a session that is signed in, such as `POST /api/v1/channel.create`. `"kind": "private"` makes a channel that only the people in it know of; the web app does not make those yet. The commands, such as `moot channel create`, and MCP need an access token, and nobody can make one yet: that comes in a later version.
 - The web app opens in `#general` and shows your channels. It keeps itself up to date.
-- Read a channel: its messages are there, the newest at the bottom, and new ones come in by themselves. Scroll up and the older ones load while you read, without a jump. "Jump to latest" brings you back, and says how many are new. The box to write in comes next: until then messages come in over HTTP.
+- Read a channel: its messages are there, the newest at the bottom, and new ones come in by themselves. Scroll up and the older ones load while you read, without a jump. "Jump to latest" brings you back, and says how many are new.
+- Write a message: press Enter and it is there. Shift+Enter is a new line, and on a phone Enter is, where the button sends. What does not get through says "Not sent.", with "Try again" and "Delete", also after a reload. What you were writing is kept for each channel until you sign out, and nobody else who signs in on the same browser sees it.
 - Look at a public channel before you join it: you see its messages, and "Join channel". An archived channel says that it is archived, and an admin can bring it back there.
 - An address such as `/c/general?m=42` opens a channel at one message.
 - Over HTTP, for a session that is signed in: `message.send`, `message.list` and `message.show`. 30 messages at once are fine, after that one a second.

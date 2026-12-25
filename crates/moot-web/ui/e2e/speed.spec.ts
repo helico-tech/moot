@@ -1,6 +1,9 @@
 import { stat } from "node:fs/promises";
+import type { Page } from "@playwright/test";
+import { box, texts } from "./chat";
 import { expect, test } from "./fixtures";
-import { signIn } from "./person";
+import { signIn, TOM } from "./person";
+import type { Output } from "../src/api/client";
 import { BINARY, Server } from "./server";
 
 /*
@@ -11,9 +14,39 @@ import { BINARY, Server } from "./server";
 /** A KB is 1000 bytes. */
 const KB = 1000;
 
+/** Every page tells when it was pressed last, and its tasks of more than 50 ms: a shorter one is not reported. Times are in ms since 1970, so those of two browsers compare. */
+type Told = { pressed: number; tasks: number[] };
+const tell = () => {
+  const told: Told = { pressed: 0, tasks: [] };
+  Object.assign(window, { told });
+  for (const kind of ["keydown", "click"]) document.addEventListener(kind, (event) => { told.pressed = performance.timeOrigin + event.timeStamp; }, true);
+  new PerformanceObserver((list) => { for (const { duration } of list.getEntries()) told.tasks.push(duration); }).observe({ type: "longtask" });
+};
+const told = (page: Page) => page.evaluate(() => (window as unknown as { told: Told }).told);
+const forget = (page: Page) => page.evaluate(() => { (window as unknown as { told: Told }).told.tasks.length = 0; });
+
+/** Looks out for a last message like this, or for any. What it gives says when that was on the screen. */
+async function lookOut(page: Page, last = "") {
+  const seen = await page.evaluateHandle((last) => ({
+    at: new Promise<number>((then) => {
+      const look = () => {
+        const text = [...document.querySelectorAll("[data-slot=message-text]")].at(-1)?.textContent;
+        if (!text?.includes(last)) return;
+        watch.disconnect();
+        requestAnimationFrame(() => setTimeout(() => then(performance.timeOrigin + performance.now()))); // after it is drawn
+      };
+      const watch = new MutationObserver(look);
+      watch.observe(document, { childList: true, subtree: true });
+      look();
+    }),
+  }), last);
+  return () => seen.evaluate(({ at }) => at);
+}
+
 test.use({ serve: { kind: "team" } });
 
-test("the budgets hold", async ({ page, context, server }) => {
+test("the budgets hold", async ({ page, context, server, browser }) => {
+  test.setTimeout(60_000);
   await signIn(context, server);
   const rows: { what: string; measured: number; budget: number; unit: "ms" | "KB" | "MB" }[] = [];
 
@@ -42,7 +75,73 @@ test("the budgets hold", async ({ page, context, server }) => {
 
   rows.push({ what: "the release binary", measured: (await stat(BINARY)).size / KB / KB, budget: 20, unit: "MB" });
 
-  const line = (what: string, measured: string, budget: string) => `${what.padEnd(42)}${measured.padStart(12)}${budget.padStart(12)}`;
+  // Mia writes, and Tom has the same channel open.
+  await context.addInitScript(tell);
+  const other = await browser.newContext({ baseURL: server.url });
+  await signIn(other, server, TOM);
+  const his = await other.newPage(), mine: number[] = [], others: number[] = [];
+  for (const where of [page, his]) await where.goto("/c/general");
+  for (const where of [page, his]) await expect(texts(where).last()).toBeVisible();
+  for (let i = 1; i <= 20; i++) {
+    const text = `On my way, stop ${i} of 20.`, [here, there] = [await lookOut(page, text), await lookOut(his, text)];
+    await box(page).fill(text);
+    await box(page).press("Enter");
+    const [me, him] = await Promise.all([here(), there()]), { pressed } = await told(page);
+    mine.push(me - pressed);
+    others.push(him - pressed);
+  }
+  await other.close();
+  const p95 = (all: number[]) => all.toSorted((a, b) => a - b)[Math.ceil(all.length * 0.95) - 1]!;
+  rows.push({ what: "Enter to shown in another browser, p95 of 20", measured: p95(others), budget: 150, unit: "ms" });
+  rows.push({ what: "Enter to my own message shown, p95 of 20", measured: p95(mine), budget: 50, unit: "ms" });
+
+  const boot = (await (await context.request.post("/api/v1/client.boot", { data: {}, headers: { origin: server.url } })).json()) as Output<"client.boot">;
+  const channels = new Map(boot.channels.map(({ name, id }) => [name, id]));
+  // From one channel to the next in the sidebar, first those that have not been open yet.
+  for (const [what, budget] of [["not seen before", 200], ["seen before", 100]] as const) {
+    const times: number[] = [];
+    for (const name of ["random", "website", "workshop", "deploys", "general"]) {
+      if (what === "not seen before" && name === "general") continue;
+      const last = (await context.request.post("/api/v1/message.list", { data: { channel: channels.get(name)!, limit: 1 }, headers: { origin: server.url } }).then((answer) => answer.json()) as Output<"message.list">).items[0]!.text;
+      const shown = await lookOut(page, last.split("\n")[0]);
+      await page.getByRole("navigation").getByRole("link", { name }).click();
+      times.push(await shown() - (await told(page)).pressed);
+    }
+    rows.push({ what: `switch to a channel ${what}, slowest`, measured: Math.max(...times), budget, unit: "ms" });
+  }
+
+  // A slow machine that has never been here: nothing is in its cache.
+  const opened: number[] = [];
+  for (let i = 0; i < 3; i++) {
+    const fresh = await browser.newContext({ baseURL: server.url });
+    await fresh.addInitScript(tell);
+    await signIn(fresh, server);
+    const slow = await fresh.newPage();
+    await (await fresh.newCDPSession(slow)).send("Emulation.setCPUThrottlingRate", { rate: 4 });
+    await slow.goto("/c/general", { waitUntil: "commit" });
+    const shown = await lookOut(slow);
+    opened.push(await shown() - await slow.evaluate(() => performance.timeOrigin));
+    if (i < 2) { await fresh.close(); continue; }
+
+    await expect(box(slow)).toBeFocused();
+    await slow.waitForLoadState("networkidle");
+    expect((await told(slow)).tasks.length, "a page that opens has long tasks: are they told?").toBeGreaterThan(0);
+    await forget(slow);
+    await slow.keyboard.type("The van leaves at eight, and there is room for two more people and one cargo bike. Who would like to come?".slice(0, 100));
+    rows.push({ what: "longest task over 50 ms while typing, 4x slower", measured: Math.max(0, ...(await told(slow)).tasks), budget: 50, unit: "ms" });
+
+    await forget(slow);
+    await slow.getByRole("log").hover();
+    await expect(async () => {
+      await slow.mouse.wheel(0, -600);
+      await expect(slow.getByRole("log").getByRole("heading", { level: 2 })).toBeInViewport({ timeout: 50 });
+    }).toPass({ intervals: [0], timeout: 30_000 });
+    rows.push({ what: "the same while scrolling to the first message", measured: Math.max(0, ...(await told(slow)).tasks), budget: 100, unit: "ms" });
+    await fresh.close();
+  }
+  rows.push({ what: "address to messages, 4x slower, slowest of 3", measured: Math.max(...opened), budget: 1500, unit: "ms" });
+
+  const line = (what: string, measured: string, budget: string) => `${what.padEnd(50)}${measured.padStart(12)}${budget.padStart(12)}`;
   const over = rows.filter(({ measured, budget }) => measured > budget);
   console.log(["", line("", "measured", "budget"), ...rows.map((row) =>
     line(row.what, `${row.measured.toFixed(1)} ${row.unit}`, `${row.budget} ${row.unit}`) + (over.includes(row) ? "  too much" : ""))].join("\n"));

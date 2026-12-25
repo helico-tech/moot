@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-25T12:30:43.850Z",
+  "updated": "2026-12-25T12:57:27.979Z",
   "phase": "build",
-  "now": "M1-06: second round of review fixes is in",
+  "now": "M1-07: all the tests and pictures once more",
   "milestones": [
     {
       "id": "M0",
@@ -151,7 +151,7 @@
         {
           "id": "M1-07",
           "title": "Write and send",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": true
         },
@@ -507,6 +507,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-25T12:31:01.022Z",
+      "text": "M1-07 doing"
+    },
+    {
       "at": "2026-12-25T12:30:43.849Z",
       "text": "M1-06 done: 1 findings carried to the gate"
     },
@@ -621,10 +625,6 @@
     {
       "at": "2026-12-24T21:28:48.435Z",
       "text": "M0 security pass"
-    },
-    {
-      "at": "2026-12-24T21:28:48.409Z",
-      "text": "M0 design fail"
     }
   ]
 }

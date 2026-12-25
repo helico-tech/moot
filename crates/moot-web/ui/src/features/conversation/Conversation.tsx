@@ -14,6 +14,7 @@ import { ChannelMenu } from "@/features/channels/ChannelMenu";
 import { useInvite } from "@/features/invites/InvitePeople";
 import { usePhone } from "@/lib/phone";
 import { bringBack, type Channel as Of, channelIcon, join, people as peopleOf, setLast, useChannel } from "./channels";
+import { Composer } from "./Composer";
 import { ConversationSkeleton } from "./ConversationSkeleton";
 import { CantLoad, Messages } from "./Messages";
 
@@ -31,7 +32,7 @@ export function Conversation() {
 }
 
 function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
-  const { name, topic, member_count: count } = channel, icon = channelIcon(channel), to = `/c/${channel.id}`;
+  const { name, topic, member_count: count, me, archived_at } = channel, icon = channelIcon(channel), to = `/c/${channel.id}`;
   const { invite, dialog } = useInvite(), { ask: edit, dialog: editor } = useChannelForm(channel);
   const navigate = useNavigate(), phone = usePhone(), pane = useOutlet(boot), open = pane !== null, close = useLeave(to);
 
@@ -75,7 +76,7 @@ function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
         )}
       >
         <Messages channel={channel} boot={boot} top={<Top channel={channel} boot={boot} onEdit={edit} onInvite={invite} />} />
-        <Closed channel={channel} boot={boot} />
+        {me && archived_at === null ? <Composer channel={channel} boot={boot} /> : <Closed channel={channel} boot={boot} />}
       </Page>
       {pane}
       {dialog}
@@ -108,8 +109,7 @@ function Top({ channel, boot, onEdit, onInvite }: TopProps) {
 
 /** In place of the composer, where one cannot write: why, and what to do about it. */
 function Closed({ channel, boot }: { channel: Of; boot: Boot }) {
-  const qc = useQueryClient(), [sending, setSending] = useState(false), { id, name, me, archived_at } = channel;
-  if (me && archived_at === null) return null;
+  const qc = useQueryClient(), [sending, setSending] = useState(false), { id, name, archived_at } = channel;
   const press = (run: () => Promise<void>) => async (event: MouseEvent) => {
     event.currentTarget.closest("main")?.focus(); // the button goes, and the focus would go with it
     setSending(true);

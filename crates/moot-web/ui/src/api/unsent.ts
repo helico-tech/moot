@@ -1,0 +1,96 @@
+import { type QueryClient, queryOptions, useQuery } from "@tanstack/react-query";
+import { keep, kept } from "@/lib/kept";
+import { ApiError, call } from "./client";
+import { type Message, patchLists } from "./messages";
+
+/* My own messages until the server has them: ui.md, section 6, "Sending". The browser keeps them too, so a reload loses none. */
+
+/** Stands after every message that the server has. `failed`: it says "Not sent.", and waits for a person. */
+export type Unsent = Message & { failed: boolean };
+/** What the browser keeps of one. */
+type Kept = { nonce: string; channel: number; text: string; at: number };
+
+const UNSENT = ["unsent"];
+const ANSWER = 15_000; // ms until a message counts as not sent
+
+let count = 0;
+const unsent = (me: number, { nonce, channel, text, at }: Kept, failed: boolean): Unsent => ({
+  id: Number.MAX_SAFE_INTEGER - 1_000_000 + ++count,
+  channel_id: channel, user_id: me, text, nonce, created_at: at, failed,
+  thread_id: null, edited_at: null, deleted_at: null, reply_count: 0, last_reply_at: null, reply_user_ids: [], reactions: [], mentions: [], notifies: [], files: [],
+});
+
+/** Anybody can write into the browser's storage, also a time that no date has. */
+function stored(): Kept[] {
+  try {
+    const all: unknown = JSON.parse(kept("unsent") ?? "[]");
+    return (Array.isArray(all) ? all as Partial<Kept>[] : []).filter((one): one is Kept =>
+      typeof one?.nonce === "string" && typeof one.text === "string" && Number.isSafeInteger(one.channel) && Number.isSafeInteger(one.at) && Math.abs(one.at!) < 8e15);
+  } catch { return []; }
+}
+/** Another tab writes there too: only this one message is touched. */
+const store = (nonce: string, now?: Kept) => {
+  const all = [...stored().filter((one) => one.nonce !== nonce), ...(now ? [now] : [])];
+  keep("unsent", all.length ? JSON.stringify(all) : "");
+};
+
+const read = (qc: QueryClient) => qc.getQueryData<Unsent[]>(UNSENT) ?? [];
+/** Nothing once it is gone from the cache: then somebody else can be signed in. */
+const change = (qc: QueryClient, to: (all: Unsent[]) => Unsent[]) => { qc.setQueryData<Unsent[]>(UNSENT, (all) => all && to(all)); };
+
+/** All of them, in the order in which they were written. */
+export const unsentQuery = (me: number) => queryOptions({
+  queryKey: UNSENT,
+  enabled: false, // nobody else has them to read
+  initialData: () => stored().map((one) => unsent(me, one, true)),
+  gcTime: Infinity,
+});
+/** Those of a channel. */
+export const useUnsent = (channel: number, me: number) => useQuery({ ...unsentQuery(me), select: (all) => all.filter((message) => message.channel_id === channel) }).data;
+
+/** Puts a message at the end of its channel, and sends it. */
+export function send(qc: QueryClient, me: number, channel: number, text: string) {
+  // Not randomUUID: over plain HTTP there is none.
+  const nonce = Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const one = { nonce, channel, text, at: Date.now() };
+  store(nonce, one);
+  change(qc, (all) => [...all, unsent(me, one, false)]);
+  void work(qc);
+}
+
+/** Sends one that failed once more. Its nonce is the same, so it cannot arrive twice. */
+export function sendAgain(qc: QueryClient, nonce: string) {
+  change(qc, (all) => all.map((one) => (one.nonce === nonce ? { ...one, failed: false, created_at: Date.now() } : one)));
+  void work(qc);
+}
+
+/** The server has it, or nobody wants it any more. */
+export function drop(qc: QueryClient, nonces: (string | null)[]) {
+  const known = read(qc).filter(({ nonce }) => nonces.includes(nonce));
+  if (!known.length) return;
+  for (const { nonce } of known) store(nonce!);
+  change(qc, (all) => all.filter((one) => !known.includes(one)));
+}
+
+const working = new WeakSet<QueryClient>();
+
+/** One at a time, or a later one could overtake an earlier one. */
+async function work(qc: QueryClient) {
+  if (working.has(qc)) return;
+  working.add(qc);
+  for (let next; (next = read(qc).find(({ failed }) => !failed)); ) {
+    const { nonce, channel_id: channel, text } = next, late = new AbortController(), timer = setTimeout(() => late.abort(), ANSWER);
+    try {
+      const message = await call("message.send", { channel, text, nonce }, late.signal);
+      patchLists(qc, { type: "message.created", at: message.created_at, data: { message, thread: null } });
+      drop(qc, [nonce]);
+    } catch (error) {
+      // Without an answer the ones behind it would not get through either.
+      const refused = error instanceof ApiError && error.code !== "network";
+      change(qc, (all) => all.map((one) => (one.nonce === nonce || !refused ? { ...one, failed: true } : one)));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  working.delete(qc);
+}

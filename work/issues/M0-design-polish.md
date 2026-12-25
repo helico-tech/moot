@@ -2,7 +2,7 @@
 
 **Found in** the review of M0, [M0.md](../design-review/M0.md). **Pick up with** the next story that touches the file.
 
-55 problems are left. None is a blocker or major: the two majors that are open are in the record, and wait for the owner. An id names the round
+52 problems are left. None is a blocker or major: the two majors that are open are in the record, and wait for the owner. An id names the round
 and the finding; several ids are one problem that was found more than once. Where a line says that ui.md changes, change the page in the
 same commit. When a problem is fixed, take its line out, and delete this file with the last one.
 
@@ -81,12 +81,6 @@ same commit. When a problem is fixed, take its line out, and delete this file wi
   px for all.
 - **kit/overlays**, every size and theme (minor; R1-20, R2-04, R3-12). A page bar with a button is 4 px left of the middle.
   **Do:** a negative right margin as wide as the button's padding.
-- **kit/overlays**, desktop, both themes (minor; R1-21). The caption "Actions" is closer to the next example than to its own.
-  **Do:** 12 px below its own, 32 px above the next.
-- **kit/overlays**, every size and theme (polish; R1-27, R1-42, R2-08). The completions hang on a search field, which the app
-  never does. **Do:** a plain field, and the composer once it is there (M1-07).
-- **kit/overlays**, desktop, both themes (minor; R2-33). The field of the palette is 40 px high, which ui.md keeps for sign-in
-  pages. **Do:** 32 px, or name the palette there.
 - **home/workspace-menu, kit/dialog**, phone, both themes (polish; R1-40, R2-35, R3-29). Sheets start at 16 px for menus and at 24
   px for dialogs, over a page at 12 px. **Do:** one inset for all sheets, in Anatomy (ui.md, section 4).
 - **kit/dialog**, phone, both themes (minor; R2-09, R3-07). 26 px above the switch "Private", where the other fields are 16 px

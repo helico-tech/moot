@@ -1,20 +1,27 @@
 import { useEffect, useRef } from "react";
-import { Navigate, Outlet, useLocation, useMatch, useOutletContext } from "react-router";
+import { Navigate, Outlet, useLocation, useMatch, useNavigationType, useOutletContext } from "react-router";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Toasts } from "@/components/ui/toast";
 import { ConversationSkeleton } from "@/features/conversation/ConversationSkeleton";
 import { SettingsNav } from "@/features/settings/SettingsNav";
 import { Sidebar } from "@/features/sidebar/Sidebar";
+import { focusPage } from "@/lib/focus";
 import { useNarrow, usePhone } from "@/lib/phone";
 import { type End, isAdmin, type Start, useBoot, useStart, type Way } from "./boot";
 import { NotFound } from "./NotFound";
 import { Page } from "./Page";
 import { useServer } from "./server";
 
+/** Whether what had the focus is gone. */
+function lost() {
+  const { activeElement: on, body } = document;
+  return on === body || !on?.checkVisibility({ visibilityProperty: true });
+}
+
 /** The frame of every page: the sidebar and the main area. A phone shows one of them at a time, and its home page is the sidebar. The window itself never scrolls. */
 export function Shell() {
-  const { pathname } = useLocation(), phone = usePhone(), narrow = useNarrow(), { name } = useServer();
+  const { pathname } = useLocation(), how = useNavigationType(), phone = usePhone(), narrow = useNarrow(), { name } = useServer();
   const inSettings = useMatch("/settings/*") !== null;
   const start = useStart(), { boot, failed, end } = start;
   const list = phone && pathname === "/" && !failed && !end;
@@ -24,22 +31,27 @@ export function Shell() {
   const front = () => frame.current?.querySelector("aside") ?? frame.current?.querySelector("main");
 
   // A new page takes the focus with it, or it would be lost with what was pressed. Unless the page has put it somewhere itself.
-  const at = useRef<string>(undefined);
+  const at = useRef<string>(undefined), pressed = useRef(false);
   useEffect(() => {
     if (at.current === pathname) return;
     const first = at.current === undefined;
     if (first && pathname === "/" && !phone) return; // it goes on to a conversation, and nobody has pressed anything
     at.current = pathname;
-    if (!first && !front()?.contains(document.activeElement)) front()?.focus();
-  }, [pathname, phone]);
+    if (!first && how !== "REPLACE") pressed.current = true;
+    const page = front();
+    if (first || !page) return;
+    // When an address gives way to another one, as a channel's name does to its id, nobody has gone anywhere.
+    const takes = pressed.current || lost();
+    pressed.current = false;
+    if (takes && !page.contains(document.activeElement)) focusPage(page);
+  }, [pathname, how, phone]);
 
   // What had the focus can be gone when the window crosses to another layout, such as the way back. The other way back is the first thing in front.
   const layout = `${phone} ${narrow}`, was = useRef(layout);
   useEffect(() => {
     if (was.current === layout) return;
     was.current = layout;
-    const { activeElement: on, body } = document;
-    if (on === body || !on?.checkVisibility({ visibilityProperty: true })) front()?.focus();
+    if (lost()) front()?.focus();
   }, [layout]);
 
   useEffect(() => { if (list) document.title = name; }, [list, name]);

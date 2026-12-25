@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { box, tabBack } from "./chat";
 import { expect, test } from "./fixtures";
 import { signIn } from "./person";
 
@@ -104,8 +105,25 @@ test("`/` leads to the conversation that was open last, and a name to its channe
   await page.goto("/");
   await expect(page).toHaveURL(general);
   await expect(page.getByRole("link", { name: "general" })).toHaveAttribute("aria-current", "page");
-  await page.keyboard.press("Tab");
-  await expect(button(page, "Test")).toBeFocused(); // nobody has pressed anything, so the page starts at its top
+  await expect(box(page)).toBeFocused(); // one can write at once
+});
+
+test("the way from a channel's name to its id takes the focus from nothing", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/kit/lists");
+  // Somebody is on a row of the sidebar as soon as it is there, which is just before the address changes.
+  await page.addInitScript(() => {
+    const look = new MutationObserver(() => {
+      const row = [...document.querySelectorAll<HTMLElement>("nav button")].find((el) => el.textContent!.includes("Invite people"));
+      if (!row) return;
+      look.disconnect();
+      row.focus();
+    });
+    look.observe(document, { childList: true, subtree: true });
+  });
+  await page.goto("/c/general");
+  await expect(home(page)).toBeVisible();
+  await expect(page).toHaveURL(/\/c\/\d+$/);
+  await expect(page.getByRole("navigation").getByRole("button", { name: "Invite people" })).toBeFocused();
 });
 
 test("a part of the app that does not load says so in its pane, and the rest works on @webkit", async ({ server }) => {
@@ -184,8 +202,8 @@ test.describe("with the demo team", () => {
     const workspace = page.getByRole("button", { name: "Harbour Bikes" }), menu = page.getByRole("menu"), main = page.getByRole("main");
     await expect(home(page)).toBeVisible();
     await expect(page).toHaveTitle("#general · Harbour Bikes");
-    await page.keyboard.press(tab);
-    await expect(workspace).toBeFocused();
+    await expect(box(page)).toBeFocused();
+    await tabBack(page, workspace, tab);
     await page.keyboard.press("Enter");
     await expect(menu.getByRole("menuitem")).toHaveText(["Invite people", "Browse channels", "Settings"]);
     await expect(menu).toContainText(`moot ${version}`);
@@ -213,7 +231,7 @@ test.describe("with the demo team", () => {
     }
     await page.keyboard.press("Enter");
     await expect(home(page)).toBeVisible();
-    await expect(main).toBeFocused();
+    await expect(box(page)).toBeFocused();
     await expect(main).toHaveAccessibleName("#general");
   });
 
@@ -226,7 +244,7 @@ test.describe("with the demo team", () => {
     await expect(page).toHaveURL("/");
     await expect(page).toHaveTitle("Harbour Bikes");
     await general.click();
-    await expect(channel).toBeFocused();
+    await expect(box(page)).toBeFocused();
     await expect(page.getByRole("navigation")).toHaveCount(0);
     await back("Back to your conversations");
     await expect(general).toBeVisible();

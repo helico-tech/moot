@@ -4,6 +4,7 @@ import { type Choice, Combobox } from "@/components/ui/combobox";
 import { type Command, CommandInput, CommandList } from "@/components/ui/command-list";
 import { Field } from "@/components/ui/field";
 import { FormNotice } from "@/components/ui/form-notice";
+import { Input } from "@/components/ui/input";
 import { Menu, MenuItem, MenuLine, MenuNote } from "@/components/ui/menu";
 import { PageBar } from "@/components/ui/page-bar";
 import { Sheet } from "@/components/ui/sheet";
@@ -40,7 +41,7 @@ function Completions() {
   return (
     <div className="flex w-100 max-w-full flex-col-reverse gap-1">
       <CommandList label="People" floating groups={[{ items: people }]} value={text} match={text.slice(1)} onValueChange={setText} onPick={({ label }) => setText(label)}>
-        <CommandInput label="Message #general" />
+        <CommandInput label="Message #general" render={<Input />} />
       </CommandList>
     </div>
   );
@@ -75,12 +76,12 @@ export default function Overlays() {
       <p className="mt-1 text-muted-foreground">What opens beside a control or says something. On a phone menus and popovers are sheets.</p>
 
       <Section title="Menu and popover">
-        <ul className="grid gap-x-8 gap-y-6 sm:grid-cols-3">
-          <Shown state="Actions"><Stage className="h-52 max-sm:h-88"><MessageMenu shown /></Stage></Shown>
-          <Shown state="A choice"><Stage className="h-52 max-sm:h-80"><NotifyMenu shown /></Stage></Shown>
-          <Shown state="Popover"><Stage className="h-52"><Reactions shown /></Stage></Shown>
+        <ul className="grid gap-x-8 gap-y-8 sm:grid-cols-3">
+          <Shown state="Actions"><Stage className="h-46 max-sm:h-88"><MessageMenu shown /></Stage></Shown>
+          <Shown state="A choice"><Stage className="h-42 max-sm:h-80"><NotifyMenu shown /></Stage></Shown>
+          <Shown state="Popover"><Stage className="h-30 max-sm:h-52"><Reactions shown /></Stage></Shown>
           <Shown state="With a note">
-            <Stage className="h-36 max-sm:h-60">
+            <Stage className="h-28 max-sm:h-60">
               <Menu open modal={false} trigger={<Button>Harbour Bikes</Button>}><MenuItem icon="settings">Settings</MenuItem><MenuLine /><MenuNote>moot 1.4.2</MenuNote></Menu>
             </Stage>
           </Shown>

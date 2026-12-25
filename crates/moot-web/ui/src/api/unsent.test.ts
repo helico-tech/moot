@@ -1,0 +1,140 @@
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { belongTo } from "@/lib/kept";
+import { applyEvent, type Event } from "./events";
+import { listKey, type Message, type Page } from "./messages";
+import { drop, send, sendAgain, type Unsent, unsentQuery } from "./unsent";
+
+const ME = 1;
+/** What the browser has kept, as `localStorage`. */
+const disk = new Map<string, string>();
+beforeEach(() => {
+  disk.clear();
+  vi.stubGlobal("localStorage", { getItem: (key: string) => disk.get(key) ?? null, setItem: (key: string, value: string) => disk.set(key, value), removeItem: (key: string) => disk.delete(key) });
+  belongTo(ME);
+  vi.useFakeTimers();
+});
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+/** A browser with an empty `#general` open. */
+function browser() {
+  const qc = new QueryClient();
+  qc.setQueryData<Page>(listKey(1), { items: [] as Message[], has_older: false, has_newer: false, root: null } as unknown as Page);
+  const query = new QueryObserver(qc, unsentQuery(ME)), stop = query.subscribe(() => {});
+  return {
+    qc,
+    stop,
+    unsent: () => qc.getQueryData<Unsent[]>(["unsent"])!.map(({ text, failed }) => (failed ? `${text}: not sent` : text)),
+    sent: () => qc.getQueryData<Page>(listKey(1))!.items.map(({ id, text }) => `${id} ${text}`),
+    kept: () => (JSON.parse(disk.get("moot.unsent") ?? "[]") as { text: string }[]).map(({ text }) => text),
+  };
+}
+type Asked = { channel: number; text: string; nonce: string };
+type Held = Asked & { answer: () => void; refuse: (status: number, code?: string) => void; lose: () => void; message: Message };
+/** The server's side: what it was asked, each until it gets its answer. */
+function server() {
+  const asked: Held[] = [];
+  vi.stubGlobal("fetch", (_: string, { body, signal }: { body: string; signal: AbortSignal }) => new Promise((resolve, reject) => {
+    const it = JSON.parse(body) as Asked, id = asked.length + 1;
+    const message = { id, channel_id: it.channel, user_id: ME, text: it.text, nonce: it.nonce, thread_id: null, created_at: id, deleted_at: null, reply_count: 0 } as Message;
+    signal.addEventListener("abort", () => reject(new DOMException("", "AbortError")));
+    asked.push({
+      ...it, message,
+      answer: () => resolve(Response.json(message)),
+      refuse: (status, code) => resolve(code ? Response.json({ error: { code, message: "No." } }, { status }) : new Response("Bad gateway", { status })),
+      lose: () => reject(new TypeError("Failed to fetch")),
+    });
+  }));
+  return asked;
+}
+const created = (message: Message): Event => ({ seq: message.id, at: 1, type: "message.created", data: { message, thread: null } });
+/** What was started by now has gone on. */
+const settle = () => vi.advanceTimersByTimeAsync(0);
+
+test("my own message shows once, whichever comes first: its event or its answer", async () => {
+  for (const event of ["first", "last"]) {
+    disk.delete("moot.unsent");
+    const { qc, unsent, sent, kept } = browser(), asked = server();
+    send(qc, ME, 1, "hello");
+    expect([unsent(), kept(), sent()], event).toEqual([["hello"], ["hello"], []]);
+    const come = [() => applyEvent(qc, created(asked[0]!.message)), () => asked[0]!.answer()];
+    for (const next of event === "first" ? come : come.toReversed()) {
+      next();
+      await settle();
+      expect([unsent(), kept(), sent()], event).toEqual([[], [], ["1 hello"]]);
+    }
+  }
+});
+
+test("messages go one after the other, in the order in which they were written", async () => {
+  const { qc, unsent, sent } = browser(), asked = server();
+  for (const text of ["one", "two", "three"]) send(qc, ME, 1, text);
+  for (const n of [1, 2, 3]) {
+    expect(asked.length).toBe(n);
+    asked[n - 1]!.answer();
+    await settle();
+  }
+  expect([sent(), unsent()]).toEqual([["1 one", "2 two", "3 three"], []]);
+  expect(new Set(asked.map(({ nonce }) => nonce)).size).toBe(3);
+});
+
+test("one that is refused waits, and the next one goes on; without an answer all of them wait", async () => {
+  const { qc, unsent, sent, kept } = browser(), asked = server();
+  for (const text of ["one", "two", "three"]) send(qc, ME, 1, text);
+  asked[0]!.refuse(403, "forbidden");
+  await settle();
+  expect(unsent()).toEqual(["one: not sent", "two", "three"]);
+  asked[1]!.refuse(502); // a proxy, and not moot
+  await settle();
+  expect(unsent()).toEqual(["one: not sent", "two: not sent", "three: not sent"]);
+  expect(asked.length).toBe(2);
+
+  // Again, with the same nonce.
+  sendAgain(qc, asked[1]!.nonce);
+  expect(unsent()).toEqual(["one: not sent", "two", "three: not sent"]);
+  expect(asked[2]!.nonce).toBe(asked[1]!.nonce);
+  asked[2]!.lose();
+  await settle();
+  sendAgain(qc, asked[1]!.nonce);
+  asked[3]!.answer();
+  await settle();
+  drop(qc, [asked[0]!.nonce]);
+  expect([unsent(), kept(), sent()]).toEqual([["three: not sent"], ["three"], ["4 two"]]);
+});
+
+test("fifteen seconds without an answer is not sent, and an event that comes after all has the last word", async () => {
+  const { qc, unsent, sent, kept } = browser(), asked = server();
+  send(qc, ME, 1, "hello");
+  await vi.advanceTimersByTimeAsync(14_999);
+  expect(unsent()).toEqual(["hello"]);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(unsent()).toEqual(["hello: not sent"]);
+  applyEvent(qc, created(asked[0]!.message));
+  expect([unsent(), kept(), sent()]).toEqual([[], [], ["1 hello"]]);
+});
+
+test("after a reload they are back as not sent, and nonsense in the storage is not", async () => {
+  const before = browser();
+  server();
+  send(before.qc, ME, 1, "hello");
+  const after = browser(), asked = server();
+  expect(after.unsent()).toEqual(["hello: not sent"]);
+  expect(asked.length).toBe(0); // a person says when
+
+  for (const junk of ["{", "null", "7", '[null,{"nonce":1},{"nonce":"a","text":"x","channel":"1","at":1}]', `[{"nonce":"a","text":"x","channel":1,"at":${Number.MAX_SAFE_INTEGER}}]`]) {
+    disk.set("moot.unsent", junk);
+    expect(browser().unsent()).toEqual([]);
+  }
+});
+
+test("nothing comes back when somebody has signed out meanwhile", async () => {
+  const { qc, stop, unsent } = browser(), asked = server();
+  send(qc, ME, 1, "hello");
+  expect(unsent()).toEqual(["hello"]);
+  stop();
+  qc.removeQueries({ queryKey: ["unsent"] });
+  disk.clear(); // as `forget` does
+  asked[0]!.lose();
+  await settle();
+  expect([qc.getQueryData(["unsent"]), [...disk]]).toEqual([undefined, []]);
+});

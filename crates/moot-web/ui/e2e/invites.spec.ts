@@ -1,9 +1,9 @@
 import type { Locator, Page } from "@playwright/test";
+import { box, message, send, toStart } from "./chat";
 import { expect, test } from "./fixtures";
 import { MIA, Person, PRIYA, signIn, SIZES } from "./person";
-import { toStart } from "./scroll";
 
-// How people get in (ui.md, 5.1, 5.9 and 5.13; docs/design/testing.md, section 4.4). E1-01 is in messages.spec.ts.
+// How people get in (ui.md, 5.1, 5.9 and 5.13; docs/design/testing.md, section 4.4).
 
 const heading = (page: Page, name: string) => page.getByRole("heading", { name, level: 1 });
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
@@ -69,6 +69,32 @@ test.describe("a link that has ended", () => {
   });
 });
 
+test("E1-01 invite to first message", async ({ page: ben, server, expectErrors }) => {
+  const mia = await server.setup(), page = await mia.open("/"), opener = page.getByRole("navigation").getByRole("button", { name: "Invite people" });
+  await opener.click();
+  await button(page, "Create link").click();
+  const url = (await link(page).textContent())!;
+  await button(page, "Copy").click();
+  await expect(button(page, "Copied")).toBeVisible();
+  await button(page, "Done").click();
+  await expect(opener).toBeFocused(); // the dialog is done with the focus
+  await box(page).press("ControlOrMeta+v"); // what was copied, as a paste shows it
+  await expect(box(page)).toHaveValue(url);
+  await box(page).fill("");
+
+  expectErrors(/401/);
+  await ben.goto(url);
+  await expect(heading(ben, "Join Test")).toBeVisible();
+  await expect(ben.getByText("Mia Larsen invited you.")).toBeVisible();
+  await join(ben, "Ben Okafor", "ben");
+  await expect(box(ben)).toBeFocused();
+  await send(ben, "Hello everyone!");
+  await expect(message(ben, "Hello everyone!")).toBeVisible();
+  await expect(message(page, "Hello everyone!")).toHaveAccessibleName(/^Ben Okafor, /);
+  await button(page, "2 people").click();
+  await expect(page.getByRole("complementary").getByRole("list", { name: "People" }).getByRole("listitem")).toHaveText([/Ben Okafor@ben/, /Mia Larsen/]);
+});
+
 test("E1-03 a handle that is taken @webkit", async ({ page, server, expectErrors }) => {
   const mia = await server.setup(), { url } = await mia.api("invite.create", { max_uses: 1 });
   expectErrors(/401/, /409/);
@@ -88,7 +114,7 @@ test("E1-03 a handle that is taken @webkit", async ({ page, server, expectErrors
 
   await field(page, "Handle").fill("ben");
   await page.keyboard.press("Enter");
-  await expect(general(page)).toBeFocused();
+  await expect(box(page)).toBeFocused();
   await page.reload();
   await expect(button(page, "Ben Okafor")).toBeVisible();
 });

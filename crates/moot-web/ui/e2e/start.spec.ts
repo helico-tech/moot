@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { box, tabBack } from "./chat";
 import { expect, test } from "./fixtures";
 import { OWNER, signIn, SIZES } from "./person";
 
@@ -45,7 +46,7 @@ test("E0-01 first start @webkit", async ({ page, server, expectErrors }) => {
     await expect(channel).toHaveAttribute("aria-current", "page");
     await expect(main.getByText("This is the start of #general.")).toBeVisible();
     await expect(page).toHaveTitle("#general · Harbour Bikes");
-    if (!reload) await expect(main).toBeFocused(); // what was pressed is gone
+    await expect(box(page)).toBeFocused();
   }
 
   await page.goto(link);
@@ -91,7 +92,7 @@ test("E0-03 sign in and out @webkit", async ({ page, context, server, browserNam
   await page.getByRole("link", { name: "Back to chat" }).click();
   await expect(general(page)).toBeVisible();
   expect(await page.evaluate(() => document.cookie), "no script reads the cookie").toBe("");
-  expect(await kept(page)).toEqual(["moot.last", "moot.theme"]);
+  expect(await kept(page)).toEqual(["moot.last", "moot.theme", "moot.user"]);
 
   await signOut(page);
   await expect(heading(page, "Sign in to Test")).toBeVisible();
@@ -158,11 +159,9 @@ test("E0-06 keyboard only", async ({ page, server }) => {
   await press("Tab");
   await expect(start(page)).toBeFocused();
   await press("Enter");
-  await expect(general(page)).toBeFocused();
+  await expect(box(page)).toBeFocused();
 
-  // Backwards from the page: the gear, then you.
-  await press("Shift+Tab", "Shift+Tab");
-  await expect(page.getByRole("button", { name: "Mia Larsen" })).toBeFocused();
+  await tabBack(page, page.getByRole("button", { name: "Mia Larsen" }));
   await press("Enter");
   await expect(page.getByRole("menuitem", { name: "Settings" })).toBeFocused();
   await press("ArrowDown", "Enter");
@@ -291,7 +290,7 @@ test("a sign-out that does not get through says so, and nothing is lost", async 
   await signOut(page);
   await expect(page.getByRole("alert")).toHaveText("That didn’t work. Try again.");
   await expect(general(page)).toBeVisible();
-  expect(await kept(page)).toEqual(["moot.last"]);
+  expect(await kept(page)).toEqual(["moot.last", "moot.user"]);
   await page.unroute("**/api/v1/auth.logout");
   await page.goto("/nothing/here"); // also from a page that needs no sign-in
   await signOut(page);

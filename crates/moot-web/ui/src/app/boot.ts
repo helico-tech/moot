@@ -4,7 +4,7 @@ import { useOutletContext } from "react-router";
 import { ApiError, call, onSignedOut, words } from "@/api/client";
 import { applyEvent, BOOT, type Boot, connect, startOver } from "@/api/events";
 import { toast } from "@/components/ui/toast";
-import { forget, inUse } from "@/lib/kept";
+import { belongTo, forget, inUse } from "@/lib/kept";
 
 /** How it came that nobody is signed in: they chose to, nobody ever was, or it was done to them. */
 export type End = "left" | "nobody" | "signed out" | "deactivated";
@@ -20,11 +20,17 @@ export type Start = {
   signOut: () => void;
 };
 
+async function read(signal: AbortSignal) {
+  const boot = await call("client.boot", {}, signal);
+  belongTo(boot.me.user.id);
+  return boot;
+}
+
 /** client.boot, then the stream from its seq. Called once, above every screen that reads. */
 export function useStart(): Start {
   const qc = useQueryClient();
   // Nobody keeps it up to date once the app's frame is gone, so it goes with it.
-  const { data: boot, error, refetch } = useQuery({ queryKey: BOOT, queryFn: ({ signal }) => call("client.boot", {}, signal), staleTime: Infinity, gcTime: 0 });
+  const { data: boot, error, refetch } = useQuery({ queryKey: BOOT, queryFn: ({ signal }) => read(signal), staleTime: Infinity, gcTime: 0 });
   const [end, setEnd] = useState<End>(), [round, setRound] = useState(0), leaving = useRef(false);
   const ready = boot !== undefined && !end;
   const over = (why: End) => {

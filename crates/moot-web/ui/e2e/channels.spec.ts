@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { box, send, texts } from "./chat";
 import { expect, test } from "./fixtures";
 import { MIA, Person, PRIYA } from "./person";
 
@@ -33,7 +34,7 @@ test("E1-07 a channel that somebody makes, and somebody else finds @webkit", asy
   await field(page, "Name").fill("plans");
   await field(page, "Topic (optional)").fill("What we do next");
   await page.keyboard.press("Enter");
-  await expect(chat(page, "plans")).toBeFocused();
+  await expect(box(page, "plans")).toBeFocused();
   await expect(page).toHaveURL(/\/c\/\d+$/);
   await expect(page).toHaveTitle("#plans · Test");
   await expect(header(page)).toContainText("What we do next");
@@ -69,6 +70,35 @@ test("E1-07 a channel that somebody makes, and somebody else finds @webkit", asy
   await expect(chat(his, "big-plans")).toBeVisible();
   await expect(his.getByText("What we do next")).toHaveCount(0);
   await expect(mine(tab)).toHaveText(["big-plans", "general", "Browse channels", "Invite people"]);
+});
+
+test("E1-09 rename, topic, archive", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await mia.api("channel.create", { name: "plans" });
+  await ben.api("channel.join", { channel: id });
+  const page = await mia.open(`/c/${id}`), his = await ben.open(`/c/${id}`), archived = his.getByText("This channel is archived. Nobody can write here.");
+  await expect(box(his, "plans")).toBeFocused();
+  await his.keyboard.type("Before I forget");
+  await inMenu(page, "Edit channel");
+  await field(page, "Name").fill("ideas");
+  await field(page, "Topic (optional)").fill("What we could do");
+  await button(page, "Save").click();
+  await expect(chat(his, "ideas")).toBeVisible();
+  await expect(header(his)).toContainText("What we could do");
+  await expect(box(his, "ideas")).toBeFocused();
+
+  await inMenu(page, "Archive channel");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Archive" }).click();
+  for (const where of [page, his]) await expect(chat(where, "ideas")).toContainText("This channel is archived. Nobody can write here.");
+  for (const where of [page, his]) await expect(where.getByRole("textbox")).toHaveCount(0);
+
+  // The box returns, with what he was writing.
+  await button(page, "Bring it back").click();
+  await expect(box(page, "ideas")).toBeFocused();
+  await expect(archived).toHaveCount(0);
+  await expect(box(his, "ideas")).toHaveValue("Before I forget");
+  await box(his, "ideas").focus();
+  await send(his, ": the summer fair");
+  for (const where of [page, his]) await expect(texts(where)).toHaveText(["Before I forget: the summer fair"]);
 });
 
 test("the page of all channels is live, also of those one is not in", async ({ server }) => {
@@ -206,7 +236,7 @@ test.describe("with the demo team", () => {
     await expect(field(page, "Topic (optional)")).toHaveAccessibleDescription(/^Use at most 300 characters\./);
     await field(page, "Topic (optional)").fill("");
     await create.click();
-    await expect(chat(page, "straße_1")).toBeFocused();
+    await expect(box(page, "straße_1")).toBeFocused();
 
     // A dash that was a space goes when nobody types on, and one that was typed stays.
     await newChannel(page);
@@ -222,7 +252,7 @@ test.describe("with the demo team", () => {
     await page.keyboard.type("Bike tours ");
     await expect(name).toHaveValue("bike-tours-");
     await page.keyboard.press("Enter");
-    await expect(chat(page, "bike-tours")).toBeFocused();
+    await expect(box(page, "bike-tours")).toBeFocused();
 
     // The next one starts over, and Cancel leads back to what was pressed.
     await newChannel(page);
@@ -266,7 +296,7 @@ test.describe("with the demo team", () => {
     await expect(mine(page).filter({ hasText: "photography" })).toHaveCount(0);
     await expect(button(page, "Edit channel")).toHaveCount(0);
     await button(page, "Join channel").click();
-    await expect(chat(page, "photography")).toBeFocused();
+    await expect(box(page, "photography")).toBeFocused();
     await expect(mine(page).filter({ hasText: "photography" })).toHaveCount(1);
     await expect(button(page, "Join channel")).toHaveCount(0);
     await expect(button(page, "4 people")).toBeVisible();

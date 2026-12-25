@@ -1,12 +1,14 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, type RefObject, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, type RefObject, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { words } from "@/api/client";
 import type { Boot } from "@/api/events";
 import { listKey, loadNewer, loadOlder, lookAgain, type Message as Of, type Page, readPage } from "@/api/messages";
+import { drop, sendAgain, type Unsent, useUnsent } from "@/api/unsent";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { toast } from "@/components/ui/toast";
+import { focusPage } from "@/lib/focus";
 import { count, day, sameDay } from "@/lib/format";
 import { useToday } from "@/lib/today";
 import type { Channel } from "./channels";
@@ -71,6 +73,10 @@ export function Messages(props: Props) {
     refetchOnMount: live || "always",
   });
 
+  // What is written while the list is missing would not be seen anywhere: that is a reason to ask again.
+  const unsent = useUnsent(id, props.boot.me.user.id), written = unsent.at(-1)?.id;
+  useEffect(() => { if (isError && written !== undefined) void refetch(); }, [written]);
+
   // Of a channel that one only looks at no event tells.
   useEffect(() => {
     if (live) return;
@@ -85,13 +91,13 @@ export function Messages(props: Props) {
 
   return (
     <div className="relative min-h-0 flex-1">
-      {page ? <Shown page={page} around={around} {...props} />
+      {page ? <Shown page={page} unsent={unsent} around={around} {...props} />
         : <div className="h-full overflow-y-auto">{isError ? <CantLoad as="h2" again={() => void refetch()} /> : <ConversationSkeleton />}</div>}
     </div>
   );
 }
 
-function Shown({ channel: { id, name, last_message_id }, boot, top, page, around }: Props & { page: Page; around: RefObject<number | undefined> }) {
+function Shown({ channel: { id, name, last_message_id }, boot, top, page, unsent, around }: Props & { page: Page; unsent: Unsent[]; around: RefObject<number | undefined> }) {
   const qc = useQueryClient(), wanted = useWanted(), today = useToday(), list = useRef<MessageListHandle>(null);
   const users = useMemo(() => new Map(boot.users.map((user) => [user.id, user])), [boot.users]);
   const older = useLoad(useCallback(() => loadOlder(qc, id), [qc, id])), newer = useLoad(useCallback(() => loadNewer(qc, id), [qc, id]));
@@ -125,6 +131,22 @@ function Shown({ channel: { id, name, last_message_id }, boot, top, page, around
     go(wanted.id);
   }, [wanted.id, wanted.key]);
 
+  // My own that the server has not said yes to stand last, and none of them while messages before them are missing.
+  const messages = useMemo<(Of | Unsent)[]>(() => {
+    if (page.has_newer) return page.items;
+    const there = new Set(page.items.map(({ nonce }) => nonce)), last = page.items.at(-1)?.created_at ?? 0;
+    return [...page.items, ...unsent.filter(({ nonce }) => !there.has(nonce)).map((message) => ({ ...message, created_at: Math.max(message.created_at, last) }))];
+  }, [page, unsent]);
+  // One can have arrived although its answer did not.
+  useEffect(() => drop(qc, page.items.map(({ nonce }) => nonce)), [qc, page.items]);
+  // Who writes sees it, wherever they were reading.
+  const written = unsent.at(-1)?.id ?? 0, known = useRef(written);
+  const toEnd = useEffectEvent(() => { if (page.has_newer) void show(); else list.current?.toEnd(); });
+  useLayoutEffect(() => {
+    if (written > known.current) toEnd();
+    known.current = Math.max(known.current, written);
+  }, [written]);
+
   // What came in while the end was not on the screen.
   const newest = (page.beyond?.at(-1) ?? page.items.at(-1))?.id ?? 0;
   const [{ atEnd, far }, setPlace] = useState<Place>({ atEnd: view.start === "end", far: false }), [seen, setSeen] = useState(() => Math.max(newest, last_message_id ?? 0));
@@ -137,7 +159,7 @@ function Shown({ channel: { id, name, last_message_id }, boot, top, page, around
         key={view.round}
         ref={list}
         label={`Messages in #${name}`}
-        messages={page.items}
+        messages={messages}
         top={top}
         start={view.start}
         hasOlder={page.has_older}
@@ -145,10 +167,12 @@ function Shown({ channel: { id, name, last_message_id }, boot, top, page, around
         hasNewer={page.has_newer}
         loadNewer={newer}
         onPlace={setPlace}
-        row={(message: Of, before, stop) => (
+        row={(message, before, stop) => (
           <>
             {(!before || !sameDay(message.created_at, before.created_at)) && <DayLine label={day(message.created_at, today)} />}
-            <Message message={message} author={users.get(message.user_id) ?? { id: message.user_id, name: "Somebody" }} joined={joins(message, before)} stop={stop} lit={message.id === lit} />
+            <Message message={message} author={users.get(message.user_id) ?? { id: message.user_id, name: "Somebody" }} joined={joins(message, before)} stop={stop} lit={message.id === lit} sending={"failed" in message && !message.failed}>
+              {"failed" in message && message.failed && <NotSent message={message} />}
+            </Message>
           </>
         )}
       />
@@ -164,6 +188,22 @@ function Shown({ channel: { id, name, last_message_id }, boot, top, page, around
         </div>
       )}
     </>
+  );
+}
+
+/** Below a message that did not get through. */
+function NotSent({ message: { nonce } }: { message: Unsent }) {
+  const qc = useQueryClient();
+  const press = (run: (nonce: string) => void) => (event: MouseEvent) => {
+    focusPage(event.currentTarget.closest("main")); // the button goes, and the focus would go with it
+    run(nonce!);
+  };
+  return (
+    <div className="flex items-center gap-2 pt-1 pb-0.5 text-sm">
+      <p className="text-destructive">Not sent.</p>
+      <Button size="sm" onClick={press((nonce) => sendAgain(qc, nonce))}>Try again</Button>
+      <Button size="sm" variant="ghost" onClick={press((nonce) => drop(qc, [nonce]))}>Delete</Button>
+    </div>
   );
 }
 
