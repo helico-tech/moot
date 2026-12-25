@@ -194,7 +194,7 @@ test("a link from the dialog lets somebody in, and everyone sees them at once @w
   await expect(uses.getByRole("radio", { name: "10", exact: true })).toBeChecked();
   await days.getByRole("radio", { name: "30 days" }).click();
   await uses.getByRole("radio", { name: "1", exact: true }).click();
-  await button(page, "Create link").click();
+  await page.keyboard.press("Enter"); // as in every form
 
   await expect(button(page, "Copy")).toBeFocused(); // what was pressed is gone
   await expect(dialog(page)).toContainText(/^Invite peopleThis link works only on this computer\. Put moot on an address others can open, then make a new link\./);

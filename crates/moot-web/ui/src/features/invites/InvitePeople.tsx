@@ -78,10 +78,11 @@ export function useInvite() {
           <p className="text-balance">Anyone with this link can join until {date(made.invite.expires_at)}, {made.invite.max_uses} {made.invite.max_uses === 1 ? "person" : "people"} at most. It is shown only once.</p>
         </div>
       ) : (
-        <>
+        // Enter sends a form, and a radio takes it for itself.
+        <div className="contents" onKeyDown={({ key, target }) => { if (key === "Enter") (target as Element).closest("form")?.requestSubmit(); }}>
           <Field label="Expires after"><Segmented options={DAYS} value={days} onValueChange={setDays} /></Field>
           <Field label="People who can use it"><Segmented options={USES} value={uses} onValueChange={setUses} /></Field>
-        </>
+        </div>
       )}
     </Dialog>
   );
