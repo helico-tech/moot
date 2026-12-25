@@ -1,7 +1,7 @@
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, expect, test, vi } from "vitest";
 import { applyEvent, BOOT, type Boot, type Event, startOver } from "./events";
-import { listKey, loadNewer, loadOlder, lookAgain, type Message, type Page, patchPage, put, readPage } from "./messages";
+import { changed, listKey, loadNewer, loadOlder, lookAgain, type Message, type Page, patchPage, put, readPage } from "./messages";
 
 const message = (id: number, more: Partial<Message> = {}): Message => ({
   id, channel_id: 1, user_id: 2, text: `number ${id}`, thread_id: null, nonce: null, created_at: id * 1000, edited_at: null, deleted_at: null,
@@ -148,15 +148,19 @@ test("looking again that fails is done by the list", async () => {
   await vi.waitFor(() => expect(now()!.has_newer).toBe(true));
 });
 
-test("the messages that came between reading and joining a channel are looked for", async () => {
-  const { qc, now } = cache(page([1])), { asked, answer } = server(page([2], { has_older: true }));
+test("what happened between reading and joining a channel is looked for: messages, and replies", async () => {
+  const { qc, now } = cache(page([1])), { asked, answer } = server({ ...page([1, 2]), items: [message(1, { reply_count: 2 }), message(2)] });
+  const stop = new QueryObserver(qc, { queryKey: listKey(1), queryFn: ({ signal }) => readPage(1, {}, signal), staleTime: Infinity }).subscribe(() => {});
   const channel = { id: 1, kind: "public", name: "photography" } as never;
   qc.setQueryData<Boot>(BOOT, { me: { user: { id: 1 } }, channels: [] } as unknown as Boot);
   applyEvent(qc, { seq: 1, at: 1, type: "member.joined", data: { channel, user_id: 7, by_id: 7 } });
   expect(asked).toEqual([]);
   applyEvent(qc, { seq: 2, at: 1, type: "member.joined", data: { channel, user_id: 1, by_id: 1 } });
+  await vi.waitFor(() => expect(asked.length).toBe(1));
+  applyEvent(qc, created(message(3)));
   answer();
-  await vi.waitFor(() => expect(ids(now())).toEqual([1, 2]));
+  await vi.waitFor(() => expect(counts(now())).toEqual([[1, 2], [2, 0], [3, 0]]));
+  stop();
 });
 
 test("a list that is on its way starts over when events can have told of too little", async () => {
@@ -291,6 +295,33 @@ test("a deleted root stays as long as it has replies, also when it is beyond wha
   expect([thread.root, ids(thread)]).toEqual([root, [4]]);
   // An older change of it that comes late.
   expect(patchPage(thread, edited(message(2, { edited_at: 1 })))).toBe(thread);
+});
+
+test("the answer to my own change leaves the thread as it is, when a reply was faster", () => {
+  const { qc, now } = cache(page([1, 2, 3])), thread = () => qc.getQueryData<Page>(listKey(1, 2))!, two = message(2, { text: "new", edited_at: 50_000 });
+  qc.setQueryData<Page>(listKey(1, 2), page([], { root: message(2) }));
+  applyEvent(qc, edited(two));
+  applyEvent(qc, reply("message.created", message(4), 1, [2]));
+  changed(qc, two);
+  for (const root of [now()!.items[1], thread().root]) expect(root).toEqual({ ...two, reply_count: 1, last_reply_at: 9000, reply_user_ids: [2] });
+  // The question whether to delete it was asked before the reply.
+  changed(qc, { ...two, text: "", deleted_at: 60_000 });
+  for (const root of [now()!.items[1], thread().root]) expect(root).toMatchObject({ text: "", deleted_at: 60_000, reply_count: 1 });
+  changed(qc, { ...message(4, { thread_id: 2 }), text: "", deleted_at: 60_000 }); // a reply of mine
+  expect(ids(thread())).toEqual([]);
+});
+
+test("a root of mine that went with the answer is back when a reply was there before that", () => {
+  const root = message(2, { reply_count: 1, last_reply_at: 9000, reply_user_ids: [2] });
+  const { qc, now } = cache(page([1, 2, 3]));
+  changed(qc, { ...message(2), text: "", deleted_at: 60_000 });
+  expect(ids(now())).toEqual([1, 3]);
+  applyEvent(qc, reply("message.created", message(4), 1, [2]));
+  applyEvent(qc, deleted(root));
+  expect(now()!.items.map(({ id, deleted_at, reply_count }) => [id, deleted_at, reply_count])).toEqual([[1, null, 0], [2, 90_000, 1], [3, null, 0]]);
+  // Outside what is loaded the reader gets there.
+  const middle = page([10, 11], { has_older: true, has_newer: true });
+  for (const id of [2, 30]) expect(patchPage(middle, deleted({ ...root, id }))).toBe(middle);
 });
 
 test("a reply that overtakes the answer of the server is on both pages", async () => {

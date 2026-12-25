@@ -577,6 +577,7 @@ test.describe(() => {
     const old = message(page, "number 10"); // not among the newest 50
     await expect(async () => { // up until it is on the screen
       if (!(await old.count())) await log(page).evaluate((el) => { el.scrollTop -= el.clientHeight / 2; });
+      else await old.evaluate((el) => el.scrollIntoView({ block: "nearest" })); // it can be there just above the edge
       await expect(old).toBeInViewport({ ratio: 1, timeout: 100 });
     }).toPass({ intervals: [0] });
     await expect(message(page, "number 11")).toBeInViewport();

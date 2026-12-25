@@ -98,6 +98,8 @@ test("the button writes the sign, and Tab picks", async ({ server }) => {
   // While a message is changed too. That Esc is not for the edit.
   await field.press("Enter");
   await expect(chips(page)).toHaveText("@ben");
+  await expect.poll(async () => (await mia.api("message.list", { channel: 1 })).items.length).toBe(1);
+  await page.waitForLoadState("networkidle"); // one that is still on its way cannot be changed
   await field.press("ArrowUp");
   const edit = page.getByRole("textbox", { name: "Edit message" });
   await edit.pressSequentially(" @ch");

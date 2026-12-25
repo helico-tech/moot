@@ -45,9 +45,6 @@ export function change(page: Page, message: Message): Page {
   return { ...page, items: now(page.items), ...(page.beyond && { beyond: now(page.beyond) }) };
 }
 
-/** What the server has answered to my own change. Its event says the same, but not in a channel that I only look at. */
-export const changed = (qc: QueryClient, message: Message) => onLists(qc, { type: "message.updated", at: 0, data: { message, thread: null } });
-
 /** What a root shows of its thread. */
 const withThread = (root: Message, { reply_count, last_reply_at, reply_user_ids }: State): Message =>
   root.reply_count === reply_count && root.last_reply_at === last_reply_at && String(root.reply_user_ids) === String(reply_user_ids) ? root : { ...root, reply_count, last_reply_at, reply_user_ids };
@@ -66,7 +63,10 @@ const recent: Event[] = [];
 /** One event on one page. Pure, and the same event twice changes nothing the second time. */
 export function patchPage(page: Page, event: Event): Page {
   if (!aboutMessage(event)) return page;
-  const { root } = page, { message, thread } = event.data, lay = event.type === "message.created" ? put : change;
+  const { root } = page, { message, thread } = event.data;
+  // One of mine can have gone with the answer, while the reply that keeps it was still on its way. What is after the end the reader gets there.
+  const stays = event.type === "message.deleted" && shown(message) && !(page.has_newer && message.id > (page.items.at(-1)?.id ?? 0));
+  const lay = event.type === "message.created" || stays ? put : change;
   if (!root) return message.thread_id === null ? lay(page, message) : thread ? count(page, thread) : page;
   if (message.id === root.id) return isLate(message, root) ? page : { ...page, root: message };
   if (message.thread_id !== root.id) return page;
@@ -78,16 +78,21 @@ type AboutMessage = Extract<Event, { type: "message.created" | "message.updated"
 const aboutMessage = (event: Event): event is AboutMessage => event.type === "message.created" || event.type === "message.updated" || event.type === "message.deleted";
 
 /** The channel, and the thread that the message is in or starts. */
-function onLists(qc: QueryClient, event: AboutMessage) {
-  const { channel_id, id, thread_id } = event.data.message;
-  for (const queryKey of [listKey(channel_id), listKey(channel_id, thread_id ?? id)]) qc.setQueryData<Page>(queryKey, (page) => page && patchPage(page, event));
+function onLists(qc: QueryClient, { channel_id, id, thread_id }: Message, patch: (page: Page) => Page) {
+  for (const queryKey of [listKey(channel_id), listKey(channel_id, thread_id ?? id)]) qc.setQueryData<Page>(queryKey, (page) => page && patch(page));
 }
+
+/** What the server has answered to my own change. Its event says the same, but not in a channel that I only look at. The thread stays as it is known here: a reply can have overtaken the answer. */
+export const changed = (qc: QueryClient, message: Message) => onLists(qc, message, (page) => {
+  const known = page.root?.id === message.id ? page.root : find(page, message.id);
+  return known ? patchPage(page, { type: "message.updated", at: 0, data: { message: withThread(message, known), thread: null } }) : page;
+});
 
 /** An event about messages, on every list that it is for. */
 export function patchLists(qc: QueryClient, event: Event) {
   recent.push(event);
   if (recent.length > 1000) recent.shift();
-  if (aboutMessage(event)) onLists(qc, event);
+  if (aboutMessage(event)) onLists(qc, event.data.message, (page) => patchPage(page, event));
 }
 
 /** Events can have told of too little before this one: in the channel that somebody joins, and anywhere after a reset. */

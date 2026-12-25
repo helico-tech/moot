@@ -1,7 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { isOthers } from "@/lib/kept";
 import { call, type Schema } from "./client";
-import { lookAgain, type Message, patchLists, readAgain } from "./messages";
+import { listKey, type Message, patchLists, readAgain } from "./messages";
 import { arrived } from "./unsent";
 
 export type Event = Schema<"Event">;
@@ -215,12 +215,8 @@ export function applyEvent(qc: QueryClient, event: Event) {
   if (!("channel" in event.data)) return;
   readAgain(qc, { queryKey: CHANNELS });
   if (event.type === "member.joined" || event.type === "member.left") readAgain(qc, { queryKey: [...MEMBERS, event.data.channel.id] });
-  // From now on the events tell you of each message there, and not of those since you read the list.
-  if (event.type === "member.joined" && event.data.user_id === qc.getQueryData<Boot>(BOOT)?.me.user.id) {
-    const { id } = event.data.channel;
-    lookAgain(qc, id);
-    readAgain(qc, { predicate: ({ queryKey }) => queryKey[0] === "message.list" && queryKey[1] === id && queryKey.length > 2 }); // its threads
-  }
+  // From now on the events tell you of each message there, and not of what happened since you read the list and its threads.
+  if (event.type === "member.joined" && event.data.user_id === qc.getQueryData<Boot>(BOOT)?.me.user.id) readAgain(qc, { queryKey: listKey(event.data.channel.id) });
 }
 
 /** After a `reset` events can be missing. Boot first, the lists after it: a list read before boot's seq can miss a message for good. */
