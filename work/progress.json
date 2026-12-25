@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-25T15:41:28.875Z",
+  "updated": "2026-12-25T15:46:23.836Z",
   "phase": "build",
   "now": "M1-09: ready for review",
   "milestones": [
@@ -165,7 +165,7 @@
         {
           "id": "M1-09",
           "title": "A connection that breaks",
-          "status": "review",
+          "status": "done",
           "note": "",
           "ui": true
         },
@@ -507,6 +507,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-25T15:46:23.835Z",
+      "text": "M1-09 done"
+    },
+    {
       "at": "2026-12-25T15:41:28.848Z",
       "text": "M1-09 review"
     },
@@ -621,10 +625,6 @@
     {
       "at": "2026-12-25T07:43:32.968Z",
       "text": "M0-10 done"
-    },
-    {
-      "at": "2026-12-25T07:42:31.197Z",
-      "text": "M0 released as v0.1.0, in Homebrew"
     }
   ]
 }
