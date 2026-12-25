@@ -565,6 +565,37 @@ test.describe(() => {
     expect(opened.times).toBe(0);
   });
 
+  test("@clock what a page has missed is not read before it is there", async ({ server }) => {
+    const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/"), context = page.context();
+    ben.expectErrors(REFUSED, /ERR_INTERNET_DISCONNECTED/, /500/);
+    await page.clock.setFixedTime(NOW);
+    const unread = async () => (await ben.api("channel.show", { channel: 1 })).me!.unread_count;
+    await mia.api("message.send", { channel: 1, text: "before" });
+    await expect(message(page, "before")).toBeInViewport();
+    await expect.poll(unread).toBe(0);
+    await page.waitForLoadState("networkidle");
+    await context.setOffline(true);
+    const three = ["one", "two", "three"];
+    for (const text of three) await mia.api("message.send", { channel: 1, text });
+    await server.stop();
+    await server.start({ MOOT_TEST_NOW: String(NOW + MONTH) });
+    let marks = 0, asked = 0;
+    page.on("request", (request) => { if (request.url().endsWith("/channel.mark_read")) marks++; });
+    await page.route(LIST, (route) => { asked++; return route.fulfill(SAY_NO); });
+    await context.setOffline(false);
+    await expect.poll(() => asked).toBeGreaterThan(1);
+    // One that the stream brings stands right after the old ones, and is no reason to think that all is there.
+    await mia.api("message.send", { channel: 1, text: "four" });
+    await expect(message(page, "four")).toBeInViewport();
+    const before = asked;
+    await expect.poll(() => asked, { timeout: 10_000 }).toBeGreaterThan(before + 1);
+    expect([marks, await unread()]).toEqual([0, 4]);
+
+    await page.unroute(LIST);
+    await expect(texts(page)).toHaveText(["before", ...three, "four"], { timeout: 10_000 });
+    await expect.poll(unread).toBe(0);
+  });
+
   test("@clock who reads old messages keeps their place when the stream starts over", async ({ server }) => {
     const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/"), context = page.context();
     ben.expectErrors(REFUSED, /ERR_INTERNET_DISCONNECTED/);

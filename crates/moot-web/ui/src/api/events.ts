@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { isOthers } from "@/lib/kept";
-import { call, type Schema } from "./client";
+import { againIn, call, type Schema } from "./client";
 import { lookAgain, type Message, patchLists, readAgain } from "./messages";
 import { arrived } from "./unsent";
 
@@ -195,7 +195,10 @@ function recount(qc: QueryClient, channel: number) {
     if (!me || !known) return;
     if (fits(me, known)) putPlace(qc, me);
     else recount(qc, channel); // a message has come in since it was counted
-  }, () => {}); // the next message or read mark has the count again
+  }, (error) => { // of one that a later one has cancelled too: then there is nothing to wait for
+    const wait = againIn(error);
+    if (wait !== undefined) setTimeout(() => { if (placeIn(qc, channel)) recount(qc, channel); }, wait);
+  });
 }
 
 /** Every change of server data that somebody else can make goes through here. */

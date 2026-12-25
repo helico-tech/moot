@@ -92,14 +92,14 @@ export function Messages(props: Props) {
   // The read mark that the line "New" stands after. It stays while the mark moves on, so that the line does not move under their eyes.
   const [line, setLine] = useState(me && me.unread_count > 0 ? me.last_read_id : undefined);
   const [view, setView] = useState<View>(wanted === undefined ? { round: 0, mark: line, wrote: false } : { round: 0, at: wanted, wrote: false });
-  // Events keep what is cached up to date, but it can end in the middle, after a jump, or begin after what is new.
+  // Events keep what is cached up to date, but it can end in the middle, after a jump, begin after what is new, or miss some after a `reset`.
   useState(() => {
     const page = qc.getQueryData<Page>(listKey(id));
-    if (page && !(wanted !== undefined ? has(page, wanted) : line !== undefined ? firstNew(page, line, user) : !page.has_newer)) qc.removeQueries({ queryKey: listKey(id) });
+    if (page && (page.behind || !(wanted !== undefined ? has(page, wanted) : line !== undefined ? firstNew(page, line, user) : !page.has_newer))) qc.removeQueries({ queryKey: listKey(id) });
   });
   // After a `reset` it is read again. Who is not at the end keeps what is loaded, and so their place in it.
   const reading = useRef(false);
-  const { data: page, isError, refetch } = useQuery({
+  const { data: page, isError, isFetching, refetch } = useQuery({
     queryKey: listKey(id),
     queryFn: ({ signal }) => {
       const loaded = qc.getQueryData<Page>(listKey(id));
@@ -118,6 +118,13 @@ export function Messages(props: Props) {
   }
   const again = () => void refetch();
   useEffect(() => { if (isError) again(); }, [written]);
+  // Messages are missing in it, and nobody else asks for them.
+  const behind = !!page?.behind && !isFetching;
+  useEffect(() => {
+    if (!behind) return;
+    const timer = setTimeout(again, AGAIN);
+    return () => clearTimeout(timer);
+  }, [behind]);
   useEffect(() => { if (page) listed(qc, id, page); }, [qc, id, page]);
 
   // Of a channel that one only looks at no event tells.
@@ -223,7 +230,7 @@ function Shown({ ref, channel: { id, name, last_message_id, me: place, archived_
   const edit = useCallback<Act>(({ id }, keyed) => setEditing({ id, keyed }), []);
   const open = !!place && archived_at === null, admin = isAdmin(boot), box = useRef<HTMLDivElement>(null);
   // Read is what has been on the screen of somebody who is there, up to the newest message. It can be a reply, or deleted.
-  const present = usePresent(), last = last_message_id ?? 0, readTo = useRef(0), sees = present && !covered && !again && atEnd && !page.has_newer;
+  const present = usePresent(), last = last_message_id ?? 0, readTo = useRef(0), sees = present && !covered && !again && atEnd && !page.has_newer && !page.behind;
   const markAll = () => {
     readTo.current = last;
     if (place && place.last_read_id < last) markRead(qc, id, last);

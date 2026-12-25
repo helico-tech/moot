@@ -252,3 +252,14 @@ test("an older page that comes after a change has it too", async () => {
   await loading;
   expect(ids(now())).toEqual([8, 10]);
 });
+
+test("after a reset a list is behind until it is read again, whatever events come in meanwhile", async () => {
+  const { qc, now } = cache(page([1])), { answer } = server(page([1, 2, 3]));
+  await startOver(qc);
+  applyEvent(qc, created(message(3)));
+  expect([ids(now()), now()!.behind]).toEqual([[1, 3], true]);
+  const read = qc.fetchQuery({ queryKey: listKey(1), queryFn: () => readPage(1) });
+  await vi.waitFor(answer);
+  await read;
+  expect([ids(now()), now()!.behind]).toEqual([[1, 2, 3], undefined]);
+});

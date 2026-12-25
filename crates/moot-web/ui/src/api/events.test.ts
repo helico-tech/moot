@@ -206,3 +206,21 @@ test("a change to an unread message has the channel counted again, until the cou
   await vi.waitFor(() => expect(unread()).toBe(2));
   vi.unstubAllGlobals();
 });
+
+test("a count that does not come is asked for again, and one that is refused is not", async () => {
+  vi.useFakeTimers();
+  const statuses = [503, 429, 403];
+  let asked = 0;
+  vi.stubGlobal("fetch", async () => Response.json({}, { status: statuses[asked++]! }));
+  const qc = new QueryClient();
+  qc.setQueryData<Boot>(BOOT, start);
+  applyEvent(qc, created(said(6)));
+  applyEvent(qc, { seq: 206, at: 1, type: "message.deleted", data: { message: said(6, { deleted_at: 9 }), thread: null } });
+  for (const times of [1, 2, 3, 3]) {
+    await vi.advanceTimersByTimeAsync(100);
+    expect(asked).toBe(times);
+    await vi.advanceTimersByTimeAsync(3000);
+  }
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
