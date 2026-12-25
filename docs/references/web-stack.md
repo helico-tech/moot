@@ -274,7 +274,8 @@ which the completions of the composer share. What there is comes from `features/
 - Base UI gives a dialog the focus a frame after it opens. Who types on right behind Mod+K would lose a letter (seen in WebKit), so the field takes it
   in a layout effect. Base UI then takes the field for what had the focus before, so `finalFocus` has to say what really had it.
 - `Autocomplete.Empty` shows only when `items` has no group at all: leave out the empty ones.
-- `Combobox.useFilter({ sensitivity: "base" })` does not see punctuation: every label "contains" `#`.
+- `Combobox.useFilter({ sensitivity: "base" })` does not see punctuation: every label "contains" `#`. `lib/find.ts` compares a text of nothing else as it is.
+- `finalFocus` goes on to the first control inside of what it is given. For a page, `giveBack` in `lib/focus.ts` gives the focus to all of it.
 
 The row in use is `bg-selected`, as in every `command-list` of the UI page.
 

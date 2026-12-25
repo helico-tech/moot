@@ -170,6 +170,8 @@ function Shown({ ref, channel: { id, name, last_message_id, me: place, archived_
   const show = useCallback(async (message?: number, signal?: AbortSignal) => {
     const before = latest.current, next = await read(id, message, signal), at = message !== undefined && has(next, message) ? message : undefined;
     if (at !== undefined && latest.current !== before) return;
+    // Another list comes, and a message or a button in this one would take the focus along.
+    if (box.current?.nextElementSibling?.contains(document.activeElement)) box.current.closest("main")?.focus();
     qc.setQueryData<Page>(listKey(id), next);
     setView(({ round }) => ({ round: round + 1, at, wrote: false }));
     setLit(at);
@@ -245,18 +247,19 @@ function Shown({ ref, channel: { id, name, last_message_id, me: place, archived_
   const fresh = useMemo(() => [...page.items, ...(page.beyond ?? [])].filter((message) => message.id > seen && message.user_id !== me).length, [page, seen, me]);
 
   // Who hears the page is told what others write here, and not what was there before.
-  const told = useRef(seen), names = useRef(users);
-  useEffect(() => { names.current = users; }, [users]);
+  const [told, setTold] = useState(seen), untold = newest > told;
+  const tell = useEffectEvent(() => {
+    const news = [...page.items, ...(page.beyond ?? [])].filter((message) => message.id > told && message.user_id !== me && message.deleted_at === null);
+    setTold(newest);
+    if (news.length > 2) say(`${count(news.length)} new messages`);
+    else for (const { user_id, text } of news) say(`${users.get(user_id)?.name ?? "Somebody"}: ${text.length > READ ? `${text.slice(0, READ)}…` : text}`);
+  });
+  // The first one starts the wait, and those after it do not start it again: else nothing is said for as long as they keep coming.
   useEffect(() => {
-    if (newest <= told.current) return;
-    const timer = setTimeout(() => {
-      const news = [...page.items, ...(page.beyond ?? [])].filter((message) => message.id > told.current && message.user_id !== me && message.deleted_at === null);
-      told.current = newest;
-      if (news.length > 2) say(`${count(news.length)} new messages`);
-      else for (const { user_id, text } of news) say(`${names.current.get(user_id)?.name ?? "Somebody"}: ${text.length > READ ? `${text.slice(0, READ)}…` : text}`);
-    }, TOGETHER);
+    if (!untold) return;
+    const timer = setTimeout(() => tell(), TOGETHER);
     return () => clearTimeout(timer);
-  }, [page, newest, me]);
+  }, [untold, told]);
 
   return (
     <>

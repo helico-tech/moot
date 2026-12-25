@@ -4,5 +4,12 @@ import { onTouch } from "./phone";
 export const front = (page: Element | null | undefined) =>
   ((!onTouch() && [...page?.querySelectorAll<HTMLElement>("[data-slot=composer] textarea") ?? []].at(-1)) || page || null) as HTMLElement | null;
 
+/** For the `finalFocus` of a menu and of the palette. Base UI goes on to the first control inside of what it is given, and a page takes the focus as a whole. */
+export function giveBack<T>(to: T) {
+  if (!(to instanceof HTMLElement && to.matches("main"))) return to;
+  queueMicrotask(() => to.focus({ preventScroll: true })); // until it has closed the page takes none
+  return false;
+}
+
 /** Gives the focus to a page. */
 export const focusPage = (page: Element | null | undefined) => front(page)?.focus();

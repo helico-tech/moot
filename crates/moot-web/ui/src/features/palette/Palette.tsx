@@ -35,12 +35,12 @@ export function Palette({ open, onOpenChange, start: { boot, signOut }, onShortc
   const navigate = useNavigate(), { pathname } = useLocation(), theme = useTheme(), { contains, startsWith } = useFinder();
   const { invite, dialog } = useInvite(), { ask: newChannel, dialog: channelDialog } = useChannelForm();
   const { channels } = useChannelsWith(boot?.channels ?? [], open && boot !== undefined);
-  const went = useRef<string>(undefined);
+  const went = useRef<"here" | "away">(undefined);
 
   useEffect(() => { if (open) Settings.fetch(); }, [open]); // it is there before one picks it
 
   const go = (to: string) => {
-    went.current = to;
+    went.current = to === pathname ? "here" : "away"; // now: when the palette has closed, the address is the new one already
     if (to !== pathname) navigate(to, { state: { from: pathname } });
   };
   const actions: Action[] = [
@@ -77,7 +77,7 @@ export function Palette({ open, onOpenChange, start: { boot, signOut }, onShortc
     const to = went.current;
     went.current = undefined;
     if (to === undefined) return opener.current?.isConnected ? opener.current : null;
-    return to === pathname && front(document.querySelector("main")); // another page takes it itself
+    return to === "here" && front(document.querySelector("main")); // another page takes it itself
   };
 
   return (

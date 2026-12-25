@@ -87,7 +87,10 @@ export function CommandList({ label, groups, value, onValueChange, match = value
   );
 }
 
+/** Its icon and its text stand right above those of the rows. */
+const IN_LINE = "sm:[&>input]:pl-[35px] sm:[&>span]:left-px";
+
 /** The field of the palette, or another one that is given. */
-export const CommandInput = ({ label, placeholder, render = <Input icon="search" enterKeyHint="go" /> }: { label: string; placeholder?: string; render?: ReactElement }) => (
+export const CommandInput = ({ label, placeholder, render = <Input icon="search" enterKeyHint="go" className={IN_LINE} /> }: { label: string; placeholder?: string; render?: ReactElement }) => (
   <Base.Input aria-label={label} placeholder={placeholder} render={render} />
 );

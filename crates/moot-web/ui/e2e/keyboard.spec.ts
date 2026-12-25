@@ -100,6 +100,16 @@ test("new messages, a failure and the connection are said to who hears the page"
   await expect(voice(page, "assertive")).toContainText("Connected", { timeout: 15_000 });
 });
 
+test("while messages keep coming, who hears the page is told in between", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/");
+  await expect(box(page)).toBeFocused();
+  // Never as much as half a second without another one.
+  await expect(async () => {
+    await mia.api("message.send", { channel: 1, text: "one more" });
+    expect(await voice(page, "polite").textContent()).toMatch(/new messages|Mia Larsen: one more/);
+  }).toPass({ intervals: [200], timeout: 10_000 });
+});
+
 test.describe("with the demo team", () => {
   test.use({ serve: { kind: "team" } });
   test.beforeEach(({ context, server }) => signIn(context, server));
@@ -124,6 +134,10 @@ test.describe("with the demo team", () => {
     await expect(palette(page)).toContainText("Nothing found for “summer”");
     await keys.press("Enter"); // does nothing
     await expect(field).toBeFocused();
+    await field.fill("?"); // punctuation counts when there is nothing else
+    await expect(palette(page)).toContainText("Nothing found for “?”");
+    await field.fill("-");
+    await expect(rows(page)).toHaveText([/^customer-support/]);
     await field.fill("#");
     await expect(palette(page).getByRole("group")).toHaveCount(1);
 
@@ -142,6 +156,14 @@ test.describe("with the demo team", () => {
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     await does("Settings");
     await expect(heading(page, "On this device")).toBeVisible();
+    await expect(page.getByRole("main")).toBeFocused(); // and not its first control
+    await does("Browse channels");
+    await expect(page).toHaveURL("/channels");
+    await expect(page.getByRole("main")).toBeFocused();
+    await does("Browse channels"); // from itself
+    await expect(page.getByRole("main")).toBeFocused();
+    await does("photography"); // no box to write in
+    await expect(page.getByRole("main", { name: "#photography" })).toBeFocused();
     await does("Invite people");
     await expect(page.getByRole("dialog", { name: "Invite people" })).toBeVisible();
     await keys.press("ControlOrMeta+k"); // nothing opens over a dialog
@@ -153,7 +175,7 @@ test.describe("with the demo team", () => {
     await does("general"); // and from itself
     await expect(box(page)).toBeFocused();
     await does("shortcuts");
-    await expect(heading(page, "Keyboard shortcuts")).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeFocused(); // nothing in it to type in, and the ✕ would show its tooltip
     await page.goBack();
     await expect(heading(page, "Keyboard shortcuts")).toHaveCount(0);
     await does("Sign out");
@@ -194,6 +216,17 @@ test.describe("with the demo team", () => {
     await expect(latest).toBeVisible();
     await keys.press("Escape");
     await expect(latest).toHaveCount(0);
+  });
+
+  test("Esc on an old message goes to the newest, and the focus is not lost with the list", async ({ page }) => {
+    await page.goto("/c/1?m=217");
+    const old = page.locator("article:has([data-message='217']), article[data-message='217']"), latest = page.getByRole("button", { name: "Jump to latest" });
+    await expect(latest).toBeVisible();
+    await old.focus();
+    await page.keyboard.press("Escape");
+    await expect(latest).toHaveCount(0);
+    await expect(old).toHaveCount(0);
+    await expect(page.getByRole("main")).toBeFocused();
   });
 
   test("F6 goes from area to area, and Tab in the order of the screen @webkit", async ({ page, browserName }) => {
@@ -275,7 +308,7 @@ test.describe("with the demo team", () => {
     await page.getByRole("button", { name: "Jump to or search" }).tap();
     await page.getByRole("combobox", { name: "Jump to or search" }).fill("web");
     await rows(page).first().tap();
-    await expect(page.getByRole("main")).toHaveAccessibleName("#website");
+    await expect(page.getByRole("main", { name: "#website" })).toBeFocused();
     await page.goBack();
     await expect(page.getByRole("button", { name: "Jump to or search" })).toBeVisible();
     await mia.close();

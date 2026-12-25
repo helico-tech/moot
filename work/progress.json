@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-25T16:17:17.750Z",
+  "updated": "2026-12-25T16:30:47.107Z",
   "phase": "build",
-  "now": "M2-03: the server works out who a message is for",
+  "now": "M1-10: review findings fixed",
   "milestones": [
     {
       "id": "M0",
