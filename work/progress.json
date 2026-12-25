@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-25T16:16:53.795Z",
+  "updated": "2026-12-25T16:17:17.750Z",
   "phase": "build",
   "now": "M2-03: the server works out who a message is for",
   "milestones": [
@@ -172,7 +172,7 @@
         {
           "id": "M1-10",
           "title": "Command palette, keyboard and plain HTTP",
-          "status": "doing",
+          "status": "review",
           "note": "",
           "ui": true
         },
@@ -507,6 +507,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-25T16:17:17.749Z",
+      "text": "M1-10 review"
+    },
+    {
       "at": "2026-12-25T16:12:32.666Z",
       "text": "M2-02 doing"
     },
@@ -621,10 +625,6 @@
     {
       "at": "2026-12-25T08:47:40.129Z",
       "text": "M1-02 review"
-    },
-    {
-      "at": "2026-12-25T08:25:31.159Z",
-      "text": "M1-02 doing"
     }
   ]
 }
