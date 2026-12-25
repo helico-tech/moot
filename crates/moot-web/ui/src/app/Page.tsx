@@ -19,6 +19,8 @@ type Props = {
   title?: string;
   /** A header with the title, and on a phone the way back to `to`. Without one only a phone has a header: the workspace's name and the way home. */
   back?: { label: string; to: string };
+  /** One button in the header, beside the title. */
+  action?: ReactNode;
   /** In place of the title in the header, for a page of the conversations. It has the first-level heading. */
   header?: ReactNode;
   /** What stands there until the rest of it has loaded. */
@@ -28,7 +30,7 @@ type Props = {
 };
 
 /** The main area. What is in it scrolls, and its header stays. */
-export function Page({ title, back, header, loading, className, children }: Props) {
+export function Page({ title, back, action, header, loading, className, children }: Props) {
   const { pathname } = useLocation();
   const { name, isPending } = useServer();
   const { label, to } = back ?? HOME, leave = useLeave(to);
@@ -39,7 +41,8 @@ export function Page({ title, back, header, loading, className, children }: Prop
         <header data-slot="page-header" className={cn("flex h-13 shrink-0 items-center gap-1 border-b max-sm:px-(--gutter)", header ? "px-(--gutter)" : "px-8", !back && "sm:hidden")}>
           {/* The arrow stands on the gutter; the 44 px that take the press begin at the edge of the screen. The title starts where the workspace's name does at home. */}
           <IconButton icon="chevron-left" label={label} onClick={leave} className="-mr-1 -ml-3 justify-start max-sm:pl-[5px] sm:hidden" />
-          {header ?? (back ? <h1 className="truncate text-title">{title}</h1> : <p title={name} className="truncate text-title">{!isPending && name}</p>)}
+          {/* A group: a button with the same name can be in the sidebar and on the page. */}
+          {header ?? (back && action ? <div role="group" aria-label={title} className="flex min-w-0 flex-1 items-center justify-between gap-4"><h1 className="truncate text-title">{title}</h1>{action}</div> : back ? <h1 className="truncate text-title">{title}</h1> : <p title={name} className="truncate text-title">{!isPending && name}</p>)}
         </header>
       )}
       <div className="min-h-0 flex-1 overflow-y-auto"><Pane as={back ? "h2" : "h1"} loading={loading}>{children}</Pane></div>

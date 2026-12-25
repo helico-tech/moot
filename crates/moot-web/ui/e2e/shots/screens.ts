@@ -58,6 +58,16 @@ const createLink = async (page: Page) => {
   await page.getByRole("group", { name: "Invite link" }).waitFor();
 };
 
+const newChannel = async (page: Page) => {
+  await page.getByRole("button", { name: "New channel" }).click();
+  await page.getByRole("dialog", { name: "New channel" }).waitFor();
+};
+/** An item of the menu ⋯ in the header of a channel. */
+const inMenu = (item: string) => async (page: Page) => {
+  await page.getByRole("main").getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: item }).click();
+};
+
 export const screens: Screen[] = [
   { id: "setup/empty", path: (server) => server.setupLink, server: "empty" },
   { id: "setup/errors", path: (server) => server.setupLink, server: "empty", reach: start },
@@ -154,14 +164,35 @@ export const screens: Screen[] = [
       await page.getByRole("complementary", { name: "People in #general" }).getByRole("listitem").first().waitFor();
     },
   },
+  { id: "conversation/channel-menu", path: "/c/website", reach: (page) => page.getByRole("main").getByRole("button", { name: "More", exact: true }).click() },
+  { id: "channel-new/empty", path: "/", reach: newChannel },
+  {
+    id: "channel-new/taken",
+    path: "/",
+    reach: async (page) => {
+      await newChannel(page);
+      await page.getByRole("textbox", { name: "Name" }).fill("website");
+      await page.getByRole("button", { name: "Create channel" }).click();
+      await page.getByText("There is already a channel called #website.").waitFor();
+    },
+    allow: [/409/],
+  },
+  { id: "channel-edit/default", path: "/c/general", reach: inMenu("Edit channel") },
+  { id: "channel-leave/undo", path: "/c/random", reach: async (page) => { await inMenu("Leave channel")(page); await page.getByText("You left #random.").waitFor(); } },
+  { id: "channel-archive/confirm", path: "/c/website", reach: inMenu("Archive channel") },
   { id: "invite-people/empty", path: "/", reach: invitePeople },
   { id: "invite-people/created", path: "/", env: { MOOT_URL: "https://chat.example.com" }, before: sameLink, reach: createLink },
   { id: "invite-people/local", path: "/", before: sameLink, reach: createLink },
+  { id: "channels/default", path: "/channels" },
+  { id: "channels/archived", path: "/channels", reach: (page) => page.getByRole("checkbox", { name: "Show archived" }).click() },
+  { id: "channels/none", path: "/channels", reach: (page) => page.getByRole("textbox", { name: "Find a channel" }).fill("zzz") },
+  { id: "channels/loading", path: "/channels", busy: true, before: (page) => page.route("**/api/v1/channel.list", () => {}) },
   { id: "settings/list", path: "/settings" },
   { id: "settings/invites", path: "/settings/invites" },
   { id: "settings/invites-member", path: "/settings/invites", as: PRIYA },
   { id: "settings/invites-empty", path: "/settings/invites", server: "empty", before: ownServer },
   { id: "settings/workspace", path: "/settings/workspace" },
+  { id: "not-found/conversation", path: "/c/99999" },
   { id: "not-found/page", path: "/nothing/here" },
   { id: "no-ui/page", path: "/", server: "no-ui" },
   { id: "kit/foundations", path: "/kit/foundations" },

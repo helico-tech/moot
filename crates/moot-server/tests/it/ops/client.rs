@@ -12,14 +12,14 @@ mod boot {
         let (ada, bot, gone) = (s.member("ada").await, s.bot("bot").await, s.gone("gus").await);
         let (id, now) = (ada.id, s.clock().now());
         let other = s.app.store.write(move |tx, _| {
-            let secret = store::add_channel(tx, ChannelKind::Private, "secret", 1, now)?;
+            let secret = store::add_channel(tx, ChannelKind::Private, "secret", "", 1, now)?;
             store::add_member(tx, secret, 1, now)?;
-            let plans = store::add_channel(tx, ChannelKind::Private, "plans", id, now)?;
+            let plans = store::add_channel(tx, ChannelKind::Private, "plans", "", id, now)?;
             store::add_member(tx, plans, id, now)?;
             tx.execute("UPDATE channels SET archived_at = 5 WHERE id = ?1", [plans])?;
             tx.execute("UPDATE members SET notify = 'none', last_read_id = 7 WHERE channel_id = ?1", [plans])?;
             tx.execute("UPDATE users SET notify = 'all', status = 'At sea' WHERE id = ?1", [id])?;
-            store::add_channel(tx, ChannelKind::Public, "not-joined", 1, now)
+            store::add_channel(tx, ChannelKind::Public, "not-joined", "", 1, now)
         });
         other.await.unwrap();
         tell(&s, "an event").await;

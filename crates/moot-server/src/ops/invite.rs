@@ -94,7 +94,7 @@ pub async fn accept(app: &App, cx: &Cx, input: AcceptInvite) -> Result<Me, ApiEr
         store::add_session(tx, id, &hash, &user_agent, now)?;
         let me = store::me(tx, id)?;
         out.events.push(Sent::to_everyone(EventBody::UserCreated { user: me.user.clone() }));
-        channel::join(tx, out, store::workspace(tx)?.general_id, id, id, now)?;
+        channel::enter(tx, out, store::workspace(tx)?.general_id, id, id, now)?;
         Ok(me)
     });
     let me = me.await?;

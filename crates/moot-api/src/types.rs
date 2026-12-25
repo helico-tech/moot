@@ -261,6 +261,60 @@ pub struct ShowUser {
     pub user: UserRef,
 }
 
+/// Who can read a new channel: everyone, or only the people in it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum NewChannelKind {
+    #[default]
+    Public,
+    Private,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreateChannel {
+    /// Letters, numbers, dashes and underscores
+    pub name: String,
+    /// Whether everyone can find and read it, or only the people in it
+    #[serde(default)]
+    pub kind: NewChannelKind,
+    /// What it is for
+    #[serde(default)]
+    pub topic: String,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListChannels {
+    /// Also the archived ones
+    #[serde(default)]
+    pub archived: bool,
+    /// How many at once, 1000 at most
+    #[serde(default = "page")]
+    pub limit: u32,
+    /// The next_cursor of the page before
+    pub cursor: Option<String>,
+}
+
+/// For what needs nothing but the channel.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OneChannel {
+    /// The channel's name, or its id
+    pub channel: ChannelRef,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateChannel {
+    /// The channel's name, or its id
+    pub channel: ChannelRef,
+    /// The new name
+    pub name: Option<String>,
+    /// What it is for. An empty one takes the topic away
+    pub topic: Option<String>,
+}
+
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListMembers {

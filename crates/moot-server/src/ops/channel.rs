@@ -1,8 +1,140 @@
-use moot_api::{ApiError, EventBody, List, ListMembers, Member, Time};
+use moot_api::{
+    ApiError, Channel, ChannelKind, ChannelRef, CreateChannel, ErrorCode, EventBody, List, ListChannels, ListMembers,
+    Member, NewChannelKind, Nothing, OneChannel, Role, Time, UpdateChannel,
+};
 
-use super::{Cx, Page};
-use crate::App;
+use super::{Cx, Page, invalid};
 use crate::store::{self, Out, Sent, Transaction};
+use crate::{App, text};
+
+pub async fn create(app: &App, cx: &Cx, input: CreateChannel) -> Result<Channel, ApiError> {
+    let me = cx.caller()?.id;
+    let name = text::channel_name(&input.name).map_err(|e| e.at("name"))?;
+    let topic = text::topic(&input.topic).map_err(|e| e.at("topic"))?;
+    let kind = match input.kind {
+        NewChannelKind::Public => ChannelKind::Public,
+        NewChannelKind::Private => ChannelKind::Private,
+    };
+    let now = app.clock.now();
+    let channel = app.store.write(move |tx, out| {
+        free(tx, &name)?;
+        let id = store::add_channel(tx, kind, &name, &topic, me, now)?;
+        tell(tx, out, id, |channel| EventBody::ChannelCreated { channel })?;
+        enter(tx, out, id, me, me, now)?;
+        store::channel_for(tx, id, me)
+    });
+    Ok(channel.await?)
+}
+
+pub async fn list(app: &App, cx: &Cx, input: ListChannels) -> Result<List<Channel>, ApiError> {
+    let me = cx.caller()?.id;
+    let page = Page::of(input.limit, input.cursor.as_deref())?;
+    let channels = app.store.read(move |tx| store::channels(tx, me, input.archived, page.after, page.most()));
+    Ok(page.list(channels.await?, |channel| channel.id))
+}
+
+pub async fn show(app: &App, cx: &Cx, input: OneChannel) -> Result<Channel, ApiError> {
+    let me = cx.caller()?.id;
+    Ok(app.store.read(move |tx| seen(tx, &input.channel, me)).await?)
+}
+
+pub async fn update(app: &App, cx: &Cx, input: UpdateChannel) -> Result<Channel, ApiError> {
+    let me = cx.caller()?.id;
+    let name = input.name.map(|name| text::channel_name(&name)).transpose().map_err(|e| e.at("name"))?;
+    let topic = input.topic.map(|topic| text::topic(&topic)).transpose().map_err(|e| e.at("topic"))?;
+    let channel = app.store.write(move |tx, out| {
+        let (before, old) = named(tx, &input.channel, me)?;
+        if before.me.is_none() {
+            return Err(ApiError::new(ErrorCode::Forbidden, format!("Join #{old} first.")).into());
+        }
+        open(&before)?;
+        let (name, topic) = (name.unwrap_or_else(|| old.clone()), topic.unwrap_or_else(|| before.topic.clone()));
+        if name == old && topic == before.topic {
+            return Ok(before);
+        }
+        if name != old {
+            free(tx, &name)?;
+        }
+        store::update_channel(tx, before.id, &name, &topic)?;
+        tell(tx, out, before.id, |channel| EventBody::ChannelUpdated { channel })?;
+        store::channel_for(tx, before.id, me)
+    });
+    Ok(channel.await?)
+}
+
+pub async fn archive(app: &App, cx: &Cx, input: OneChannel) -> Result<Channel, ApiError> {
+    let (me, role) = (cx.caller()?.id, cx.caller()?.role);
+    let now = app.clock.now();
+    let channel = app.store.write(move |tx, out| {
+        let (channel, name) = named(tx, &input.channel, me)?;
+        if role == Role::Member && channel.created_by != me {
+            let text = format!("Only an admin can do this, or the person who made #{name}.");
+            return Err(ApiError::new(ErrorCode::Forbidden, text).into());
+        }
+        if channel.id == store::workspace(tx)?.general_id {
+            let text = format!("Everyone starts in #{name}. It stays open.");
+            return Err(ApiError::new(ErrorCode::Conflict, text).into());
+        }
+        if channel.archived_at.is_some() {
+            return Ok(channel);
+        }
+        store::archive(tx, channel.id, Some(now))?;
+        tell(tx, out, channel.id, |channel| EventBody::ChannelArchived { channel })?;
+        store::channel_for(tx, channel.id, me)
+    });
+    Ok(channel.await?)
+}
+
+pub async fn unarchive(app: &App, cx: &Cx, input: OneChannel) -> Result<Channel, ApiError> {
+    let me = cx.caller()?.id;
+    let channel = app.store.write(move |tx, out| {
+        let channel = seen(tx, &input.channel, me)?;
+        if channel.archived_at.is_none() {
+            return Ok(channel);
+        }
+        store::archive(tx, channel.id, None)?;
+        tell(tx, out, channel.id, |channel| EventBody::ChannelUnarchived { channel })?;
+        store::channel_for(tx, channel.id, me)
+    });
+    Ok(channel.await?)
+}
+
+pub async fn join(app: &App, cx: &Cx, input: OneChannel) -> Result<Channel, ApiError> {
+    let (me, now) = (cx.caller()?.id, app.clock.now());
+    let channel = app.store.write(move |tx, out| {
+        let channel = seen(tx, &input.channel, me)?;
+        open(&channel)?;
+        if channel.me.is_some() {
+            return Ok(channel);
+        }
+        enter(tx, out, channel.id, me, me, now)?;
+        store::channel_for(tx, channel.id, me)
+    });
+    Ok(channel.await?)
+}
+
+pub async fn leave(app: &App, cx: &Cx, input: OneChannel) -> Result<Nothing, ApiError> {
+    let me = cx.caller()?.id;
+    let left = app.store.write(move |tx, out| {
+        let (channel, name) = named(tx, &input.channel, me)?;
+        if channel.id == store::workspace(tx)?.general_id {
+            let text = format!("Everyone starts in #{name}. Nobody can leave it.");
+            return Err(ApiError::new(ErrorCode::Conflict, text).into());
+        }
+        if channel.me.is_none() {
+            return Ok(());
+        }
+        store::remove_member(tx, channel.id, me)?;
+        out.events.push(Sent {
+            channel_id: Some(channel.id),
+            user_id: Some(me),
+            body: EventBody::MemberLeft { channel: store::channel(tx, channel.id)?, user_id: me, by_id: me },
+        });
+        Ok(())
+    });
+    left.await?;
+    Ok(Nothing {})
+}
 
 pub async fn members(app: &App, cx: &Cx, input: ListMembers) -> Result<List<Member>, ApiError> {
     let me = cx.caller()?.id;
@@ -15,7 +147,7 @@ pub async fn members(app: &App, cx: &Cx, input: ListMembers) -> Result<List<Memb
 }
 
 /// Puts somebody in a channel. The past is not unread for them.
-pub fn join(
+pub fn enter(
     tx: &Transaction,
     out: &mut Out,
     channel_id: i64,
@@ -32,5 +164,42 @@ pub fn join(
     });
     let membership = store::membership(tx, channel_id, user_id)?;
     out.events.push(Sent { channel_id: None, user_id: Some(user_id), body: EventBody::ReadUpdated { membership } });
+    Ok(())
+}
+
+/// Tells everyone who can read a channel what it is now.
+fn tell(tx: &Transaction, out: &mut Out, id: i64, body: fn(Channel) -> EventBody) -> store::Result<()> {
+    let channel = store::channel(tx, id)?;
+    let channel_id = (channel.kind != ChannelKind::Public).then_some(id);
+    out.events.push(Sent { channel_id, user_id: None, body: body(channel) });
+    Ok(())
+}
+
+/// The channel that the caller means, as they see it.
+fn seen(tx: &Transaction, channel: &ChannelRef, me: i64) -> store::Result<Channel> {
+    store::channel_for(tx, store::readable(tx, channel, me)?, me)
+}
+
+/// The same with its name, for what cannot be done to a direct message.
+fn named(tx: &Transaction, channel: &ChannelRef, me: i64) -> store::Result<(Channel, String)> {
+    let channel = seen(tx, channel, me)?;
+    let name = channel.name.clone().ok_or_else(|| invalid("This is a direct message."))?;
+    Ok((channel, name))
+}
+
+/// Fails when it is archived.
+fn open(channel: &Channel) -> Result<(), ApiError> {
+    match (channel.archived_at, &channel.name) {
+        (Some(_), Some(name)) => Err(ApiError::new(ErrorCode::Conflict, format!("#{name} is archived."))),
+        _ => Ok(()),
+    }
+}
+
+/// Fails when a channel has this name, whether the caller may know of it or not: contract.md, section 4, `channel.create`.
+fn free(tx: &Transaction, name: &str) -> store::Result<()> {
+    if store::is_channel(tx, name)? {
+        let text = format!("There is already a channel called #{name}.");
+        return Err(ApiError::new(ErrorCode::Conflict, text).at("name").into());
+    }
     Ok(())
 }

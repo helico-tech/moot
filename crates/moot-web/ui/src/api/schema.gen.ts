@@ -140,6 +140,142 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/channel.create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Makes a channel, with you in it. */
+        post: operations["channel.create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Every public channel, and the private ones you are in. */
+        post: operations["channel.list"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel.show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** One channel. */
+        post: operations["channel.show"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel.update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Changes the name of a channel, or its topic. */
+        post: operations["channel.update"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel.archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Closes a channel: nobody can write in it, and everyone who could read it still can. */
+        post: operations["channel.archive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel.unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Opens an archived channel again. */
+        post: operations["channel.unarchive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel.join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Puts you in a public channel. */
+        post: operations["channel.join"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel.leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Takes you out of a channel. */
+        post: operations["channel.leave"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/channel.members": {
         parameters: {
             query?: never;
@@ -281,6 +417,52 @@ export interface components {
         };
         /** @description A person's or a bot's id, or their handle. */
         UserRef: number | string;
+        CreateChannel: {
+            /** @description Letters, numbers, dashes and underscores */
+            name: string;
+            /** @description Whether everyone can find and read it, or only the people in it */
+            kind?: components["schemas"]["NewChannelKind"];
+            /**
+             * @description What it is for
+             * @default
+             */
+            topic?: string;
+        };
+        /**
+         * @description Who can read a new channel: everyone, or only the people in it.
+         * @enum {string}
+         */
+        NewChannelKind: "public" | "private";
+        ListChannels: {
+            /**
+             * @description Also the archived ones
+             * @default false
+             */
+            archived?: boolean;
+            /**
+             * Format: uint32
+             * @description How many at once, 1000 at most
+             * @default 200
+             */
+            limit?: number;
+            /** @description The next_cursor of the page before */
+            cursor?: string | null;
+        };
+        /** @description For what needs nothing but the channel. */
+        OneChannel: {
+            /** @description The channel's name, or its id */
+            channel: components["schemas"]["ChannelRef"];
+        };
+        /** @description A channel's id, or its name. */
+        ChannelRef: number | string;
+        UpdateChannel: {
+            /** @description The channel's name, or its id */
+            channel: components["schemas"]["ChannelRef"];
+            /** @description The new name */
+            name?: string | null;
+            /** @description What it is for. An empty one takes the topic away */
+            topic?: string | null;
+        };
         ListMembers: {
             /** @description The channel's name, or its id */
             channel: components["schemas"]["ChannelRef"];
@@ -293,8 +475,6 @@ export interface components {
             /** @description The next_cursor of the page before */
             cursor?: string | null;
         };
-        /** @description A channel's id, or its name. */
-        ChannelRef: number | string;
         CreateInvite: {
             /**
              * Format: uint32
@@ -381,7 +561,35 @@ export interface components {
             };
         } | {
             /** @constant */
+            type: "channel.updated";
+            data: {
+                channel: components["schemas"]["Channel"];
+            };
+        } | {
+            /** @constant */
+            type: "channel.archived";
+            data: {
+                channel: components["schemas"]["Channel"];
+            };
+        } | {
+            /** @constant */
+            type: "channel.unarchived";
+            data: {
+                channel: components["schemas"]["Channel"];
+            };
+        } | {
+            /** @constant */
             type: "member.joined";
+            data: {
+                channel: components["schemas"]["Channel"];
+                /** Format: int64 */
+                user_id: number;
+                /** Format: int64 */
+                by_id: number;
+            };
+        } | {
+            /** @constant */
+            type: "member.left";
             data: {
                 channel: components["schemas"]["Channel"];
                 /** Format: int64 */
@@ -565,6 +773,23 @@ export interface components {
         };
         UserList: {
             items: components["schemas"]["User"][];
+            /**
+             * Format: uint32
+             * @description The length of `items`.
+             */
+            count: number;
+            /**
+             * Format: uint32
+             * @description The most there could be.
+             */
+            limit: number;
+            /** @description Whether more exist. */
+            truncated: boolean;
+            /** @description Send it back as `cursor` for the next page. `null` on the last one. */
+            next_cursor: string | null;
+        };
+        ChannelList: {
+            items: components["schemas"]["Channel"][];
             /**
              * Format: uint32
              * @description The length of `items`.
@@ -924,6 +1149,270 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["User"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "channel.create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateChannel"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Channel"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "channel.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListChannels"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelList"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "channel.show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OneChannel"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Channel"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "channel.update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateChannel"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Channel"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "channel.archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OneChannel"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Channel"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "channel.unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OneChannel"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Channel"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "channel.join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OneChannel"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Channel"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "channel.leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OneChannel"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Nothing"];
                 };
             };
             /** @description Not done */

@@ -24,9 +24,18 @@ pub enum EventBody {
     UserCreated { user: User },
     #[serde(rename = "channel.created")]
     ChannelCreated { channel: Channel },
+    #[serde(rename = "channel.updated")]
+    ChannelUpdated { channel: Channel },
+    #[serde(rename = "channel.archived")]
+    ChannelArchived { channel: Channel },
+    #[serde(rename = "channel.unarchived")]
+    ChannelUnarchived { channel: Channel },
     /// `by_id` is who did it: the person who joined, or who added them.
     #[serde(rename = "member.joined")]
     MemberJoined { channel: Channel, user_id: i64, by_id: i64 },
+    /// `by_id` is who did it: the person who left, or who took them out.
+    #[serde(rename = "member.left")]
+    MemberLeft { channel: Channel, user_id: i64, by_id: i64 },
     /// Your own place in a channel.
     #[serde(rename = "read.updated")]
     ReadUpdated { membership: Membership },

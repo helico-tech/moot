@@ -28,17 +28,40 @@ pub fn rename_workspace(tx: &Transaction, name: &str) -> Result<()> {
 }
 
 /// A public or a private channel, with nobody in it yet.
-pub fn add_channel(tx: &Transaction, kind: ChannelKind, name: &str, created_by: i64, now: Time) -> Result<i64> {
+pub fn add_channel(
+    tx: &Transaction,
+    kind: ChannelKind,
+    name: &str,
+    topic: &str,
+    created_by: i64,
+    now: Time,
+) -> Result<i64> {
     let kind = match kind {
         ChannelKind::Public => "public",
         ChannelKind::Private => "private",
         ChannelKind::Dm => "dm",
     };
     tx.execute(
-        "INSERT INTO channels (kind, name, created_by, created_at) VALUES (?1, ?2, ?3, ?4)",
-        params![kind, name, created_by, now.0],
+        "INSERT INTO channels (kind, name, topic, created_by, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![kind, name, topic, created_by, now.0],
     )?;
     Ok(tx.last_insert_rowid())
+}
+
+/// Whether a channel has this name: an archived one too, and one that is not for whoever asks.
+pub fn is_channel(tx: &Transaction, name: &str) -> Result<bool> {
+    Ok(tx.prepare_cached("SELECT 1 FROM channels WHERE name = ?1")?.exists([name])?)
+}
+
+pub fn update_channel(tx: &Transaction, channel_id: i64, name: &str, topic: &str) -> Result<()> {
+    tx.execute("UPDATE channels SET name = ?2, topic = ?3 WHERE id = ?1", params![channel_id, name, topic])?;
+    Ok(())
+}
+
+/// `None` opens it again.
+pub fn archive(tx: &Transaction, channel_id: i64, at: Option<Time>) -> Result<()> {
+    tx.execute("UPDATE channels SET archived_at = ?2 WHERE id = ?1", params![channel_id, at.map(|at| at.0)])?;
+    Ok(())
 }
 
 pub fn add_member(tx: &Transaction, channel_id: i64, user_id: i64, now: Time) -> Result<()> {
@@ -46,6 +69,12 @@ pub fn add_member(tx: &Transaction, channel_id: i64, user_id: i64, now: Time) ->
         "INSERT INTO members (channel_id, user_id, joined_at) VALUES (?1, ?2, ?3)",
         params![channel_id, user_id, now.0],
     )?;
+    Ok(())
+}
+
+/// Their read mark and their notify level go too.
+pub fn remove_member(tx: &Transaction, channel_id: i64, user_id: i64) -> Result<()> {
+    tx.execute("DELETE FROM members WHERE channel_id = ?1 AND user_id = ?2", [channel_id, user_id])?;
     Ok(())
 }
 
@@ -116,13 +145,37 @@ pub fn channels_of(tx: &Transaction, user_id: i64) -> Result<Vec<Channel>> {
         "SELECT {CHANNEL}, me.last_read_id, me.notify FROM members me JOIN channels c ON c.id = me.channel_id
          WHERE me.user_id = ?1 ORDER BY c.id"
     );
+    Ok(tx.prepare_cached(&sql)?.query_map([user_id], channel_and_place)?.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The channels that somebody can read and that have an id above `after`, the first `most` of them: those of `readable`.
+pub fn channels(tx: &Transaction, user_id: i64, archived: bool, after: i64, most: u32) -> Result<Vec<Channel>> {
+    let sql = format!(
+        "SELECT {CHANNEL}, me.last_read_id, me.notify
+         FROM channels c LEFT JOIN members me ON me.channel_id = c.id AND me.user_id = ?1
+         WHERE (c.kind = 'public' OR me.user_id IS NOT NULL) AND (?2 OR c.archived_at IS NULL) AND c.id > ?3
+         ORDER BY c.id LIMIT ?4"
+    );
     let mut all = tx.prepare_cached(&sql)?;
-    let all = all.query_map([user_id], |r| {
-        let channel = channel_of(r)?;
-        let me = membership_of(channel.id, r.get(8)?, r.get_ref(9)?.as_str_or_null()?);
-        Ok(Channel { me: Some(me), ..channel })
-    })?;
+    let all = all.query_map(params![user_id, archived, after, most], channel_and_place)?;
     Ok(all.collect::<rusqlite::Result<_>>()?)
+}
+
+/// A channel as one person sees it: with their own place, when they are in it.
+pub fn channel_for(tx: &Transaction, channel_id: i64, user_id: i64) -> Result<Channel> {
+    let sql = format!(
+        "SELECT {CHANNEL}, me.last_read_id, me.notify
+         FROM channels c LEFT JOIN members me ON me.channel_id = c.id AND me.user_id = ?2 WHERE c.id = ?1"
+    );
+    Ok(tx.prepare_cached(&sql)?.query_row([channel_id, user_id], channel_and_place)?)
+}
+
+/// What `CHANNEL` and the read mark and the notify level of a member make. Without a read mark they are not a member.
+fn channel_and_place(r: &Row) -> rusqlite::Result<Channel> {
+    let channel = channel_of(r)?;
+    let notify = r.get_ref(9)?.as_str_or_null()?;
+    let me = r.get::<_, Option<i64>>(8)?.map(|last_read_id| membership_of(channel.id, last_read_id, notify));
+    Ok(Channel { me, ..channel })
 }
 
 /// Somebody's own place in a channel they are in.

@@ -12,7 +12,7 @@ import { Icon } from "@/components/ui/icon";
 import { SearchInput } from "@/components/ui/input";
 import { ListRow, ListSkeleton } from "@/components/ui/list-row";
 import { Tag } from "@/components/ui/tag";
-import { channelAt } from "@/features/conversation/channels";
+import { useChannel } from "@/features/conversation/channels";
 import { useInvite } from "@/features/invites/InvitePeople";
 import { useFinder } from "@/lib/find";
 
@@ -21,7 +21,7 @@ const FEW = 10;
 
 /** `/c/<channel>/people`: who is in it. */
 export function People() {
-  const boot = useBoot(), channel = channelAt(boot, useParams().channel);
+  const { channel } = useChannel(useParams().channel);
   if (!channel) return null; // `Conversation` has said so
   return <RightPane title="People" of={`#${channel.name}`} to={`/c/${channel.id}`}><List channel={channel} /></RightPane>;
 }

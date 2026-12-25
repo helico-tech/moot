@@ -17,6 +17,8 @@ export const line = {
   lg: "px-3",
 };
 
+const PREFIX = { "#": "hash", "@": "at" } as const;
+
 export type InputProps = Omit<Base.Props, "className" | "size" | "prefix" | "render"> & {
   size?: "md" | "lg";
   /** Stands before what is typed and is no part of it. */
@@ -29,7 +31,7 @@ export type InputProps = Omit<Base.Props, "className" | "size" | "prefix" | "ren
 
 /** One line of text. Its name comes from the `Field` around it, or else from `aria-label`: a placeholder is no name. */
 export function Input({ size = "md", prefix, icon, suffix, className, ...props }: InputProps) {
-  const before = prefix ?? (icon && <Icon name={icon} className="max-sm:size-5" />);
+  const drawn = prefix ? PREFIX[prefix] : icon, before = drawn && <Icon name={drawn} className="max-sm:size-5" />;
   return (
     <Base
       {...props}

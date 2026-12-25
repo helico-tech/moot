@@ -1,11 +1,11 @@
 //! Who may call what: every operation, called by every kind of caller.
 
-use moot_api::{OPS, Who};
+use moot_api::{ChannelKind, Kind, OPS, Who};
 use moot_server::store::newest_seq;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::samples::sample;
-use crate::server::{Client, TestServer};
+use crate::server::{ApiError, Client, TestServer, nothing};
 
 /// Who may call an operation: testing.md, section 9.1.
 #[derive(Debug, PartialEq)]
@@ -17,6 +17,12 @@ enum Rule {
     Admin,
     /// In a public channel everyone who is signed in. In a private one those who are in it, and no admin more.
     CanRead,
+    /// Who is in the channel.
+    InChannel,
+    /// An admin. In a private channel only one who is in it.
+    AdminWhoCanRead,
+    /// Who made the channel, and an admin who can read it.
+    CreatorOrAdmin,
     /// Who is signed in with a browser. A token gets nowhere, and so a bot does not either.
     WithASession,
     /// Everyone who is signed in, about what they made themselves. An admin about everybody's.
@@ -30,9 +36,12 @@ fn rule(id: &str) -> Rule {
         "setup.complete" => Rule::AnyoneWith("moot is already set up."),
         "auth.login" => Rule::AnyoneWith("That handle and password don’t match."),
         "auth.logout" | "invite.create" => Rule::WithASession,
-        "client.boot" | "user.list" | "user.show" => Rule::SignedIn,
+        "client.boot" | "user.list" | "user.show" | "channel.create" | "channel.list" => Rule::SignedIn,
         "workspace.update" => Rule::Admin,
-        "channel.members" => Rule::CanRead,
+        "channel.show" | "channel.members" | "channel.join" | "channel.leave" => Rule::CanRead,
+        "channel.update" => Rule::InChannel,
+        "channel.archive" => Rule::CreatorOrAdmin,
+        "channel.unarchive" => Rule::AdminWhoCanRead,
         "invite.list" | "invite.revoke" => Rule::Own,
         "invite.show" | "invite.accept" => Rule::AnyoneWith("This invite link doesn’t work."),
         _ => panic!("access.rs has no rule for {id}: add its line, from contract.md, section 9"),
@@ -45,55 +54,78 @@ async fn every_operation_lets_in_who_may_call_it() {
     let callers = [
         ("nobody", s.nobody()),
         ("gone", s.gone("gus").await),
-        ("member", s.member("ada").await),
+        ("author", s.member("dan").await),
+        ("inside", s.member("ada").await),
         ("bot", s.bot("bot").await),
+        ("outsider", s.member("eve").await),
         ("admin", s.admin("ben").await),
         ("owner", s.owner()),
     ];
-    let inside = ["member", "bot"];
+    let inside = ["author", "inside", "bot"];
     let ids: Vec<_> = callers.iter().filter(|(name, _)| inside.contains(name)).map(|(_, caller)| caller.id).collect();
-    let secret = s.private("secret", &ids).await;
     let other = s.member("cara").await;
     for op in OPS {
         let rule = rule(op.id);
         let anyone = matches!(rule, Rule::Anyone | Rule::AnyoneWith(_));
         assert_eq!(anyone, op.who == Who::Anyone, "{}: the table says {:?}", op.id, op.who);
+        // New ones for each operation: what it does to them lasts. The author made both.
+        let public = s.channel(ChannelKind::Public, &format!("open-{}", op.tool), &ids).await;
+        let secret = s.private(&format!("secret-{}", op.tool), &ids).await;
+        let before = s.app.store.read(newest_seq).await.unwrap();
         for (name, caller) in &callers {
             println!("{} as {name}", op.id); // shown when the call below fails
             let signed_in = !["nobody", "gone"].contains(name);
-            // The sample is about a public channel.
+            let admin = ["admin", "owner"].contains(name);
             let about = |channel: i64| {
                 let mut input = sample(op.id);
                 input["channel"] = json!(channel);
                 input
             };
             match rule {
-                Rule::AnyoneWith(refusal) => assert_eq!(caller.fails(op.id, sample(op.id)).await.message, refusal),
-                Rule::SignedIn | Rule::Admin | Rule::CanRead | Rule::WithASession | Rule::Own if !signed_in => {
-                    let e = caller.fails(op.id, sample(op.id)).await;
+                Rule::AnyoneWith(refusal) => {
+                    assert_eq!(refused(&s, caller, op.id, sample(op.id)).await.message, refusal)
+                }
+                Rule::Anyone => drop(caller.call(op.id, sample(op.id)).await),
+                _ if !signed_in => {
+                    let e = refused(&s, caller, op.id, sample(op.id)).await;
                     assert_eq!(
                         (e.status, e.code.as_str(), e.message.as_str()),
                         (401, "unauthorized", "Sign in to go on.")
                     );
                 }
-                Rule::Admin if !["admin", "owner"].contains(name) => {
-                    let e = caller.fails(op.id, sample(op.id)).await;
+                Rule::Admin if !admin => {
+                    let e = refused(&s, caller, op.id, sample(op.id)).await;
                     let admins = "Only an admin can do this.";
                     assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (403, "forbidden", admins));
                 }
-                Rule::CanRead => {
-                    caller.call(op.id, sample(op.id)).await;
-                    if inside.contains(name) {
-                        caller.call(op.id, about(secret)).await;
-                    } else {
-                        let (hidden, none) = (caller.fails(op.id, about(secret)), caller.fails(op.id, about(999)));
-                        let (hidden, none) = (hidden.await, none.await);
-                        assert_eq!((hidden.status, hidden.code.as_str()), (404, "not_found"));
-                        assert_eq!(hidden, none, "it says that the channel exists");
+                Rule::CanRead | Rule::InChannel | Rule::AdminWhoCanRead | Rule::CreatorOrAdmin => {
+                    let is_in = inside.contains(name);
+                    let (may, why) = match rule {
+                        Rule::InChannel => (is_in, "Join #"),
+                        Rule::AdminWhoCanRead => (admin, "Only an admin can do this."),
+                        Rule::CreatorOrAdmin => {
+                            (admin || *name == "author", "Only an admin can do this, or the person")
+                        }
+                        _ => (true, ""),
+                    };
+                    for channel in [public, secret] {
+                        // The role comes first, and it is the same whatever the channel is.
+                        if channel == secret && !is_in && (may || rule != Rule::AdminWhoCanRead) {
+                            let hidden = refused(&s, caller, op.id, about(secret)).await;
+                            assert_eq!((hidden.status, hidden.code.as_str()), (404, "not_found"));
+                            let none = refused(&s, caller, op.id, about(999)).await;
+                            assert_eq!(hidden, none, "it says that the channel exists");
+                        } else if may {
+                            caller.call(op.id, about(channel)).await;
+                        } else {
+                            let e = refused(&s, caller, op.id, about(channel)).await;
+                            assert_eq!((e.status, e.code.as_str()), (403, "forbidden"));
+                            assert!(e.message.starts_with(why), "{}", e.message);
+                        }
                     }
                 }
                 Rule::WithASession => {
-                    let e = caller.with_token().await.fails(op.id, sample(op.id)).await;
+                    let e = refused(&s, &caller.with_token().await, op.id, sample(op.id)).await;
                     let browser = "Sign in with a browser to do this.";
                     assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (403, "forbidden", browser));
                     if *name != "bot" {
@@ -102,7 +134,6 @@ async fn every_operation_lets_in_who_may_call_it() {
                     }
                 }
                 Rule::Own => {
-                    let admin = ["admin", "owner"].contains(name);
                     let theirs = made(&other).await;
                     // A bot makes none.
                     let own = if *name == "bot" { None } else { Some(made(caller).await) };
@@ -118,7 +149,7 @@ async fn every_operation_lets_in_who_may_call_it() {
                     if admin {
                         caller.call(op.id, json!({"invite_id": theirs})).await;
                     } else {
-                        let hidden = caller.fails(op.id, json!({"invite_id": theirs})).await;
+                        let hidden = refused(&s, caller, op.id, json!({"invite_id": theirs})).await;
                         assert_eq!((hidden.status, hidden.code.as_str()), (404, "not_found"));
                         assert_eq!(
                             hidden,
@@ -127,11 +158,71 @@ async fn every_operation_lets_in_who_may_call_it() {
                         );
                     }
                 }
-                Rule::Anyone | Rule::SignedIn | Rule::Admin => drop(caller.call(op.id, sample(op.id)).await),
+                Rule::SignedIn | Rule::Admin => {
+                    let mut input = sample(op.id);
+                    // Two channels cannot have one name.
+                    if op.id == "channel.create" {
+                        input["name"] = json!(format!("by-{name}"));
+                    }
+                    caller.call(op.id, input).await;
+                }
+            }
+        }
+        if op.kind == Kind::Query {
+            assert_eq!(s.app.store.read(newest_seq).await.unwrap(), before, "{} writes an event", op.id);
+        }
+    }
+}
+
+/// What a refusal says. It changes nothing.
+async fn refused(s: &TestServer, caller: &Client, id: &str, input: Value) -> ApiError {
+    let before = s.app.store.read(newest_seq).await.unwrap();
+    let e = caller.fails(id, input).await;
+    assert_eq!(s.app.store.read(newest_seq).await.unwrap(), before, "{id} says no, and still changes something");
+    e
+}
+
+/// It is not there for anyone who is not in it, whatever their role is: not in a list, not at the start and not in the stream.
+#[tokio::test]
+async fn a_private_channel_leaves_no_trace() {
+    let s = TestServer::start().await;
+    let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+    let outsiders = [ben.clone(), s.admin("cleo").await, s.owner(), s.bot("bot").await];
+    let mut heard = Vec::new();
+    for outsider in &outsiders {
+        heard.push(outsider.events().await);
+    }
+    let mut hers = ada.events().await;
+
+    let made = json!({"name": "takeover", "kind": "private", "topic": "Nobody may know"});
+    let id = ada.call("channel.create", made).await["id"].clone();
+    ada.call("channel.update", json!({"channel": id, "name": "merger", "topic": "Still nobody"})).await;
+    ada.call("channel.archive", json!({"channel": id})).await;
+
+    let told = hers.up_to_now().await;
+    let told: Vec<_> = told.iter().map(|e| e["type"].as_str().unwrap()).collect();
+    let all = ["channel.created", "member.joined", "read.updated", "channel.updated", "channel.archived"];
+    assert_eq!(told, all);
+    for (outsider, mut live) in outsiders.iter().zip(heard) {
+        assert_eq!(json!(live.up_to_now().await), json!([]));
+        let missed = outsider.events_since(0).await.until(|e| e["type"] == "ping").await;
+        let boot = outsider.call("client.boot", nothing()).await;
+        let list = outsider.call("channel.list", json!({"archived": true})).await;
+        for text in [json!(missed), boot, list].map(|json| json.to_string()) {
+            for word in ["takeover", "merger", "nobody"] {
+                assert!(!text.to_lowercase().contains(word), "{word} is in {text}");
             }
         }
     }
-    assert_eq!(s.app.store.read(newest_seq).await.unwrap(), 0, "something was changed");
+
+    // And when she has left it, it is gone for her too: nobody can reach it any more.
+    ada.call("channel.leave", json!({"channel": id})).await;
+    let none = ada.fails("channel.show", json!({"channel": 999})).await;
+    assert_eq!((none.status, none.code.as_str()), (404, "not_found"));
+    for channel in [id, json!("merger")] {
+        assert_eq!(ada.fails("channel.show", json!({"channel": channel})).await, none);
+    }
+    assert_eq!(ada.call("channel.list", json!({"archived": true})).await["count"], 1);
 }
 
 /// The id of a new invite by this person.

@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { expect, test } from "vitest";
 import type { Schema } from "./client";
-import { applyEvent, backoff, BOOT, type Boot, type Event, INFO, MEMBERS } from "./events";
+import { applyEvent, backoff, BOOT, type Boot, CHANNELS, type Event, INFO, MEMBERS, putChannel } from "./events";
 
 const user = (id: number, name: string): Schema<"User"> => ({
   id, kind: "human", handle: name.toLowerCase(), name, role: "member", status: "", avatar_url: null, created_at: 1, deactivated_at: null,
@@ -35,6 +35,8 @@ function after(...events: Event[]) {
 
 const workspace = { ...start.workspace, name: "Harbour Bikes" };
 const joined = (channel: Schema<"Channel">, user_id: number): Event => ({ seq: 6, at: 1, type: "member.joined", data: { channel, user_id, by_id: user_id } });
+const left = (channel: Schema<"Channel">, user_id: number): Event => ({ seq: 6, at: 1, type: "member.left", data: { channel, user_id, by_id: user_id } });
+const changed = (type: "channel.updated" | "channel.archived" | "channel.unarchived", channel: Schema<"Channel">): Event => ({ seq: 6, at: 1, type, data: { channel } });
 const read = (membership: Schema<"Membership">): Event => ({ seq: 7, at: 1, type: "read.updated", data: { membership } });
 
 const EVENTS: Record<string, { event: Event; boot: Partial<Boot> }> = {
@@ -44,6 +46,14 @@ const EVENTS: Record<string, { event: Event; boot: Partial<Boot> }> = {
   "somebody who joins my channel": { event: joined(channel(1, "general", 2), 2), boot: { channels: [{ ...channel(1, "general", 2), me: place(1, 5) }] } },
   "somebody who joins another one": { event: joined(channel(2, "random", 2), 2), boot: {} },
   "me, joining": { event: joined(channel(2, "random", 2), 1), boot: { channels: [...start.channels, channel(2, "random", 2)] } },
+  "my channel, with another name": { event: changed("channel.updated", channel(1, "lobby")), boot: { channels: [{ ...channel(1, "lobby"), me: place(1, 5) }] } },
+  "my channel, archived": { event: changed("channel.archived", { ...channel(1, "general"), archived_at: 9 }), boot: { channels: [{ ...channel(1, "general"), archived_at: 9, me: place(1, 5) }] } },
+  "my channel, brought back": { event: changed("channel.unarchived", channel(1, "general", 3)), boot: { channels: [{ ...channel(1, "general", 3), me: place(1, 5) }] } },
+  "another channel, with another name": { event: changed("channel.updated", channel(2, "plans")), boot: {} },
+  "somebody who leaves my channel": { event: left(channel(1, "general", 0), 2), boot: { channels: [{ ...channel(1, "general", 0), me: place(1, 5) }] } },
+  "me, leaving a public one": { event: left(channel(1, "general", 0), 1), boot: { channels: [{ ...channel(1, "general", 0), me: null }] } },
+  "me, leaving a private one": { event: left({ ...channel(1, "general", 0), kind: "private" }, 1), boot: { channels: [] } },
+  "me, leaving one that I do not know": { event: left(channel(2, "plans"), 1), boot: {} },
   "my place in a channel": { event: read(place(1, 9)), boot: { channels: [{ ...channel(1, "general"), me: place(1, 9) }] } },
   "my place, overtaken by a newer one": { event: read(place(1, 4)), boot: {} },
   "a type that nobody knows": { event: { seq: 6, at: 1, type: "moon.landed", data: {} } as unknown as Event, boot: {} },
@@ -59,6 +69,19 @@ test("a channel is mine with its place once both events are there", () => {
   expect(boot.channels[1]).toEqual({ ...channel(2, "random", 2), me: place(2) });
 });
 
+test("what I do myself shows the same by the answer and by the event, in either order", () => {
+  const answer = { ...channel(2, "plans"), me: place(2) }, events = [joined(channel(2, "plans"), 1), read(place(2))];
+  const qc = new QueryClient();
+  qc.setQueryData<Boot>(BOOT, start);
+  const plans = () => qc.getQueryData<Boot>(BOOT)!.channels[1];
+  putChannel(qc, answer);
+  expect(plans()).toEqual(answer);
+  for (const event of events) applyEvent(qc, event);
+  expect(plans()).toEqual(answer);
+  putChannel(qc, answer);
+  expect(plans()).toEqual(answer);
+});
+
 test("the pages for everybody have the new name too", () => {
   expect(after(EVENTS["a workspace with a new name"]!.event).info).toEqual({ ...info, name: "Harbour Bikes" });
 });
@@ -71,6 +94,17 @@ test("who joins a channel has the list of its people read again, and no other li
   expect(old()).toEqual([false, false]);
   applyEvent(qc, EVENTS["somebody who joins my channel"]!.event);
   expect(old()).toEqual([true, false]);
+  applyEvent(qc, left(channel(2, "random"), 2));
+  expect(old()).toEqual([true, true]);
+});
+
+test("the list of all channels is read again when one of them changes", () => {
+  for (const [name, again] of [["a channel that somebody made", true], ["another channel, with another name", true], ["somebody who joins my channel", true], ["a new person", false]] as const) {
+    const qc = new QueryClient();
+    qc.setQueryData(CHANNELS, []);
+    applyEvent(qc, EVENTS[name]!.event);
+    expect(qc.getQueryState(CHANNELS)?.isInvalidated, name).toBe(again);
+  }
 });
 
 test("an event before anything is loaded is no fault", () => {

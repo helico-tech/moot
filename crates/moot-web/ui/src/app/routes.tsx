@@ -2,6 +2,7 @@ import { BrowserRouter, Route, Routes } from "react-router";
 import { Invite } from "@/features/auth/Invite";
 import { Login } from "@/features/auth/Login";
 import { Setup } from "@/features/auth/Setup";
+import { Channels } from "@/features/channels/Channels";
 import { Conversation } from "@/features/conversation/Conversation";
 import { People } from "@/features/people/People";
 import { FormSkeleton } from "@/features/settings/FormSkeleton";
@@ -38,6 +39,7 @@ export function Pages() {
               <Route path="/c/:channel" element={<Conversation />}>
                 <Route path="people" element={<People />} />
               </Route>
+              <Route path="/channels" element={<Channels />} />
               <Route path={DEVICE.to} element={<Page title="Settings" back={HOME} loading={<FormSkeleton heading />}><Settings /></Page>} />
               <Route path={INVITES.to} element={<Page title={INVITES.name} back={SETTINGS} loading={<InvitesSkeleton />}><Invites /></Page>} />
               <Route element={<Admins />}>

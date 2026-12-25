@@ -14,9 +14,9 @@ use std::net::IpAddr;
 use std::pin::Pin;
 
 use moot_api::{
-    AcceptInvite, ApiError, Boot, CompleteSetup, CreateInvite, ErrorCode, Invite, InviteShown, List, ListMembers,
-    ListUsers, Login, Me, Member, NewInvite, Nothing, OPS, Op, RevokeInvite, Role, ServerInfo, ShowInvite, ShowUser,
-    UpdateWorkspace, User, Who, Workspace,
+    AcceptInvite, ApiError, Boot, Channel, CompleteSetup, CreateChannel, CreateInvite, ErrorCode, Invite, InviteShown,
+    List, ListChannels, ListMembers, ListUsers, Login, Me, Member, NewInvite, Nothing, OPS, OneChannel, Op,
+    RevokeInvite, Role, ServerInfo, ShowInvite, ShowUser, UpdateChannel, UpdateWorkspace, User, Who, Workspace,
 };
 use serde_json::Value;
 

@@ -12,8 +12,11 @@ What changed for people who use or host moot. Newest first.
 - Too many wrong passwords, or too many requests, have to wait. The answer says how long.
 - `moot serve --demo` says how to sign in: as `mia`, with the password `demo-team`.
 - See who is in a channel: press the number of people at its top, or on a phone its name.
+- Make a channel with the "+" beside "Channels", give it another name or topic, and archive it when it is done. An archived channel can still be read, and an admin can bring it back.
+- Find channels: "Browse channels" lists all of them, with their topic and how many people are in each. Join one there, or have a look first. Leave one from the "⋯" at its top, with "Undo" if you did not mean it.
+- "Copy link" in the same menu copies the address of a channel. An address with the name, such as `/c/general`, works too.
 - An admin can change the workspace's name, in Settings. Everyone sees the new name at once.
-- For scripts: `moot workspace update`, `moot user list`, `moot user show`, `moot channel members`, `moot invite list` and `moot invite revoke`.
+- For scripts: `moot workspace update`, `moot user list`, `moot user show`, `moot invite list`, `moot invite revoke`, and `moot channel` with `create`, `list`, `show`, `update`, `archive`, `unarchive`, `join`, `leave` and `members`. `--kind private` makes a channel that only the people in it know of; the web app does not make those yet.
 - The web app opens in `#general` and shows your channels. It keeps itself up to date.
 - A request that is never finished no longer keeps others out.
 

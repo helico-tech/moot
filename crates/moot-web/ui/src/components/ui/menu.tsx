@@ -49,6 +49,14 @@ export function MenuItem({ icon, danger = false, children, ...props }: ItemProps
 
 export const MenuLine = () => <Base.Separator className="-mx-1 my-1 h-px bg-border forced-colors:bg-[CanvasText]" />;
 
+/** What a sheet is about, at its top: a name, and a text that has no room on the page. */
+export const MenuTitle = ({ title, text }: { title: string; text?: string }) => (
+  <div className="grid gap-1 px-3 pb-3">
+    <p className="text-title wrap-anywhere">{title}</p>
+    {text && <p className="text-sm wrap-anywhere text-muted-foreground">{text}</p>}
+  </div>
+);
+
 /** Words in a menu that nobody can press, such as the version. */
 export const MenuNote = ({ children }: { children: string }) => <div className="px-2 py-1 text-xs text-faint max-sm:px-3 max-sm:py-2">{children}</div>;
 

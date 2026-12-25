@@ -55,6 +55,30 @@ async fn the_team() {
     assert_eq!((general.name.as_deref(), general.kind, general.created_by), (Some("general"), ChannelKind::Public, 1));
     // Everyone is in it. Noor is not counted, because she is deactivated.
     assert_eq!((general.member_count, of_noor), (11, 1));
+    assert!(!general.topic.is_empty());
+
+    // The public ones as Mia sees them: how many are in each, whether she is, and whether it is archived.
+    let channels = app.store.read(|tx| store::channels(tx, 1, true, 0, 100)).await.unwrap();
+    let channels: Vec<_> = channels
+        .iter()
+        .map(|c| (c.name.as_deref().unwrap(), c.member_count, c.me.is_some(), c.archived_at.is_some()))
+        .collect();
+    let long = "customer-support-and-warranty-claims-europe-2026";
+    let expected = [
+        ("general", 11, true, false),
+        ("workshop", 7, true, false),
+        ("website", 5, true, false),
+        ("deploys", 5, true, false),
+        ("random", 11, true, false),
+        (long, 4, true, false),
+        ("ideas", 3, true, false),
+        ("summer-fair-2025", 4, true, true),
+        ("photography", 3, false, false),
+    ];
+    assert_eq!(channels, expected);
+    let with_bot = app.store.read(|tx| store::channels_of(tx, 12)).await.unwrap();
+    let with_bot: Vec<_> = with_bot.iter().filter_map(|c| c.name.as_deref()).collect();
+    assert_eq!(with_bot, ["general", "deploys", "random"]);
 
     let hours = |n: i64| Time(NOW + n * 3_600_000);
     let invites = app.store.read(|tx| store::open_invites(tx, None, Time(NOW))).await.unwrap();
@@ -66,6 +90,7 @@ async fn the_team() {
 #[tokio::test(flavor = "multi_thread")]
 async fn many_at_once() {
     let app = filled().await;
+    let before = app.store.read(newest_seq).await.unwrap();
     let write = |i: i64| {
         let store = app.store.clone();
         tokio::spawn(async move {
@@ -86,5 +111,5 @@ async fn many_at_once() {
     for one in all {
         one.await.unwrap();
     }
-    assert_eq!(app.store.read(newest_seq).await.unwrap(), 200);
+    assert_eq!(app.store.read(newest_seq).await.unwrap(), before + 200);
 }

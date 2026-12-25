@@ -13,7 +13,12 @@ pub fn sample(id: &str) -> Value {
         "workspace.update" => json!({"name": "Test"}),
         "user.list" => json!({"limit": 2}),
         "user.show" => json!({"user": "@olga"}),
-        "channel.members" => json!({"channel": "#general"}),
+        "channel.create" => json!({"name": "plans"}),
+        "channel.list" => json!({"archived": true, "limit": 2}),
+        // For `channel.archive` and `channel.leave` this is the wrong one: whoever wants to see them work makes another.
+        "channel.show" | "channel.members" | "channel.archive" | "channel.unarchive" | "channel.join"
+        | "channel.leave" => json!({"channel": "#general"}),
+        "channel.update" => json!({"channel": "#general", "topic": "News"}),
         "invite.create" => json!({"days": 1, "max_uses": 1}),
         // The first one that is made.
         "invite.revoke" => json!({"invite_id": 1}),

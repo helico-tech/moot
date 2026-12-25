@@ -1,7 +1,580 @@
+use serde_json::{Value, json};
+
+use crate::server::{ApiError, TestServer};
+
+/// The type of each event.
+fn types(events: &[Value]) -> Vec<&str> {
+    events.iter().map(|e| e["type"].as_str().unwrap()).collect()
+}
+
+fn is(e: ApiError, status: u16, message: &str) {
+    assert_eq!((e.status, e.message.as_str(), e.field), (status, message, None));
+}
+
+/// Nobody, and somebody who was deactivated.
+async fn refused_without_a_session(id: &str, input: Value) {
+    let s = TestServer::start().await;
+    for client in [s.nobody(), s.gone("gus").await] {
+        let e = client.fails(id, input.clone()).await;
+        assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (401, "unauthorized", "Sign in to go on."));
+    }
+}
+
+/// A private channel is not there for those who are not in it, the owner too: the same answer as for one that never was. The
+/// input gets the channel.
+async fn hidden_from_outsiders(id: &str, mut input: Value) {
+    let s = TestServer::start().await;
+    let ben = s.member("ben").await;
+    let secret = s.private("secret", &[ben.id]).await;
+    let mut events = ben.events().await;
+    for client in [s.member("ada").await, s.bot("bot").await, s.admin("cleo").await, s.owner()] {
+        input["channel"] = json!(999);
+        let none = client.fails(id, input.clone()).await;
+        assert_eq!((none.status, none.code.as_str()), (404, "not_found"));
+        for channel in [json!(secret), json!(secret.to_string()), json!("secret"), json!("#secret")] {
+            input["channel"] = channel;
+            assert_eq!(client.fails(id, input.clone()).await, none, "{input}");
+        }
+    }
+    assert!(events.up_to_now().await.is_empty());
+}
+
+/// Ids and names that lead nowhere, and what is no channel at all. The input gets the channel.
+async fn no_such_channel(id: &str, mut input: Value) {
+    let s = TestServer::start().await;
+    let olga = s.owner();
+    for channel in
+        [json!(0), json!(999), json!("999"), json!(""), json!("#"), json!("##general"), json!("gener"), json!("%")]
+    {
+        input["channel"] = channel;
+        let e = olga.fails(id, input.clone()).await;
+        assert_eq!(e.code, "not_found", "{input}");
+        is(e, 404, "This conversation doesn’t exist, or you’re not in it.");
+    }
+    for channel in [json!(null), json!([1]), json!({"id": 1}), json!(1.5)] {
+        input["channel"] = channel;
+        let e = olga.fails(id, input.clone()).await;
+        assert_eq!((e.status, e.code.as_str(), e.field), (400, "invalid", None), "{input}");
+    }
+    input["channel"] = json!("general");
+    input["user"] = json!(1);
+    assert_eq!(olga.fails(id, input).await.status, 400);
+}
+
+mod create {
+    use serde_json::json;
+
+    use super::{refused_without_a_session, types};
+    use crate::server::{TestServer, nothing};
+
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let (ada, ben, bot) = (s.member("ada").await, s.member("ben").await, s.bot("bot").await);
+        let (mut hers, mut his) = (ada.events().await, ben.events().await);
+
+        let plans = ada.call("channel.create", json!({"name": " #Next  Plans", "topic": " What we\n build "})).await;
+        let me = json!({
+            "channel_id": 2, "last_read_id": 0, "notify": null, "unread_count": 0, "mention_count": 0,
+            "unread_thread_ids": [], "counted_to": 0,
+        });
+        let mut public = json!({
+            "id": 2, "kind": "public", "name": "next-plans", "topic": "What we build", "created_by": ada.id,
+            "created_at": s.clock().now(), "archived_at": null, "member_count": 1, "member_ids": null,
+            "last_message_id": null, "last_message_at": null, "me": me,
+        });
+        assert_eq!(plans, public);
+        assert_eq!(ada.call("client.boot", nothing()).await["channels"][1], plans);
+
+        // Everyone hears that it is there. Only who is in it hears who joined, and only she of her own place.
+        public.as_object_mut().unwrap().remove("me");
+        let mut empty = public.clone();
+        empty["member_count"] = json!(0);
+        let data = |events: Vec<serde_json::Value>| -> Vec<_> { events.iter().map(|e| e["data"].clone()).collect() };
+        let created = json!({"channel": empty});
+        let joined = json!({"channel": public, "user_id": ada.id, "by_id": ada.id});
+        let (heard, told) = (hers.up_to_now().await, his.up_to_now().await);
+        assert_eq!(types(&heard), ["channel.created", "member.joined", "read.updated"]);
+        assert_eq!(data(heard), [created.clone(), joined, json!({"membership": me})]);
+        assert_eq!(types(&told), ["channel.created"]);
+        assert_eq!(data(told), [created]);
+
+        // One for the people in it. Nobody else hears of it.
+        let money = bot.call("channel.create", json!({"name": "money", "kind": "private"})).await;
+        assert_eq!(
+            (&money["kind"], &money["topic"], &money["created_by"]),
+            (&json!("private"), &json!(""), &json!(bot.id))
+        );
+        assert_eq!(bot.call("channel.show", json!({"channel": "money"})).await, money);
+        assert!(his.up_to_now().await.is_empty() && hers.up_to_now().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        refused_without_a_session("channel.create", json!({"name": "plans"})).await;
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        ada.call("channel.create", json!({"name": "old"})).await;
+        ada.call("channel.archive", json!({"channel": "old"})).await;
+        ada.call("channel.create", json!({"name": "money", "kind": "private"})).await;
+        let mut events = ben.events().await;
+        for (input, message, field) in [
+            (json!({"name": " # "}), "Enter a name.", "name"),
+            (json!({"name": "a/b"}), "Use letters, numbers, dashes and underscores.", "name"),
+            (json!({"name": "é".repeat(81)}), "Use at most 80 characters.", "name"),
+            (json!({"name": "42"}), "Use at least one letter.", "name"),
+            (json!({"name": "plans", "topic": "é".repeat(301)}), "Use at most 300 characters.", "topic"),
+        ] {
+            let e = ben.fails("channel.create", input).await;
+            assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (400, "invalid", message));
+            assert_eq!(e.field.as_deref(), Some(field));
+        }
+        for input in [nothing(), json!({"name": "plans", "kind": "dm"}), json!({"name": "plans", "members": [1]})] {
+            let e = ben.fails("channel.create", input).await;
+            assert_eq!((e.status, e.code.as_str(), e.field), (400, "invalid", None));
+        }
+        // Of an archived one, and of one that he cannot see: the name is all that he learns.
+        for (name, taken) in [("#General", "general"), ("old", "old"), ("money", "money")] {
+            let e = ben.fails("channel.create", json!({"name": name})).await;
+            let message = format!("There is already a channel called #{taken}.");
+            assert_eq!((e.status, e.code.as_str(), e.message), (409, "conflict", message));
+            assert_eq!(e.field.as_deref(), Some("name"));
+        }
+        assert!(events.up_to_now().await.is_empty());
+
+        let topic = "é".repeat(300);
+        assert_eq!(ben.call("channel.create", json!({"name": "plans", "topic": topic})).await["topic"], topic);
+    }
+}
+
+mod list {
+    use serde_json::{Value, json};
+
+    use super::refused_without_a_session;
+    use crate::server::{TestServer, nothing};
+
+    /// The name of each, and whether the caller is in it.
+    fn rows(list: &Value) -> Value {
+        let row = |channel: &Value| json!([channel["name"], channel.get("me").is_some()]);
+        list["items"].as_array().unwrap().iter().map(row).collect()
+    }
+
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        for (client, name, kind) in
+            [(&ada, "old", "public"), (&ada, "plans", "public"), (&ada, "money", "private"), (&ben, "his", "private")]
+        {
+            client.call("channel.create", json!({"name": name, "kind": kind})).await;
+        }
+        ada.call("channel.archive", json!({"channel": "old"})).await;
+
+        // Every public one, and his own private one. Hers is not there, and nothing says that it is.
+        let list = ben.call("channel.list", nothing()).await;
+        assert_eq!(rows(&list), json!([["general", true], ["plans", false], ["his", true]]));
+        let envelope = json!([list["count"], list["limit"], list["truncated"], list["next_cursor"]]);
+        assert_eq!(envelope, json!([3, 200, false, null]));
+        for channel in list["items"].as_array().unwrap() {
+            assert_eq!(&ben.call("channel.show", json!({"channel": channel["id"]})).await, channel);
+        }
+        let all = ben.call("channel.list", json!({"archived": true})).await;
+        assert_eq!(rows(&all), json!([["general", true], ["old", false], ["plans", false], ["his", true]]));
+        assert_eq!(all["items"][1]["archived_at"], s.clock().now().0);
+
+        let page = async |cursor: &Value| ben.call("channel.list", json!({"limit": 2, "cursor": cursor})).await;
+        let first = page(&Value::Null).await;
+        assert_eq!((rows(&first), &first["truncated"]), (json!([["general", true], ["plans", false]]), &json!(true)));
+        let last = page(&first["next_cursor"]).await;
+        assert_eq!((rows(&last), &last["next_cursor"]), (json!([["his", true]]), &Value::Null));
+        // Admins see no more than anyone else.
+        assert_eq!(
+            rows(&s.owner().call("channel.list", nothing()).await),
+            json!([["general", true], ["plans", false]])
+        );
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        refused_without_a_session("channel.list", nothing()).await;
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        let s = TestServer::start().await;
+        let ada = s.member("ada").await;
+        for (input, field) in [
+            (json!({"limit": 0}), Some("limit")),
+            (json!({"cursor": "x"}), Some("cursor")),
+            (json!({"archived": "yes"}), None),
+            (json!({"kind": "private"}), None),
+        ] {
+            let e = ada.fails("channel.list", input.clone()).await;
+            assert_eq!((e.status, e.code.as_str(), e.field.as_deref()), (400, "invalid", field), "{input}");
+        }
+        assert_eq!(ada.call("channel.list", json!({"limit": 1001})).await["limit"], 1000);
+    }
+}
+
+mod show {
+    use serde_json::json;
+
+    use super::{hidden_from_outsiders, no_such_channel, refused_without_a_session};
+    use crate::server::TestServer;
+
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        let plans = ada.call("channel.create", json!({"name": "plans"})).await;
+        for channel in [plans["id"].clone(), json!("plans"), json!("#Plans"), json!(plans["id"].to_string())] {
+            assert_eq!(ada.call("channel.show", json!({"channel": channel})).await, plans);
+        }
+        // Who is not in it reads the same, without a place of their own.
+        let mut his = plans;
+        his.as_object_mut().unwrap().remove("me");
+        assert_eq!(ben.call("channel.show", json!({"channel": "plans"})).await, his);
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        refused_without_a_session("channel.show", json!({"channel": "general"})).await;
+        hidden_from_outsiders("channel.show", json!({})).await;
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        no_such_channel("channel.show", json!({})).await;
+    }
+}
+
+mod update {
+    use serde_json::json;
+
+    use super::{hidden_from_outsiders, is, no_such_channel, refused_without_a_session, types};
+    use crate::server::TestServer;
+
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let (ada, ben, bot) = (s.member("ada").await, s.member("ben").await, s.bot("bot").await);
+        let mut plans = ada.call("channel.create", json!({"name": "plans", "topic": "What we build"})).await;
+        let mut events = ben.events().await;
+        let update = async |client: &crate::server::Client, input| client.call("channel.update", input).await;
+
+        // Whoever is in it, a bot too.
+        bot.call("channel.join", json!({"channel": "plans"})).await;
+        plans["member_count"] = json!(2);
+        plans["name"] = json!("road-map");
+        let answer = update(&bot, json!({"channel": "plans", "name": "Road map"})).await;
+        assert_eq!((&answer["name"], &answer["topic"]), (&json!("road-map"), &json!("What we build")));
+        assert_eq!(ada.call("channel.show", json!({"channel": "road-map"})).await, plans);
+        plans["topic"] = json!("Next year");
+        assert_eq!(update(&ada, json!({"channel": "road-map", "topic": " Next  year"})).await, plans);
+        // What it is already: that works, and there is nothing to tell.
+        for input in [json!({}), json!({"name": "#Road  Map"}), json!({"topic": "Next year", "name": "road-map"})] {
+            let mut input = input;
+            input["channel"] = plans["id"].clone();
+            assert_eq!(update(&ada, input).await, plans);
+        }
+        plans["topic"] = json!("");
+        assert_eq!(update(&ada, json!({"channel": "road-map", "topic": ""})).await, plans);
+
+        // Also those who are not in it are told: a public channel is in everyone's list.
+        let told = events.up_to_now().await;
+        assert_eq!(types(&told), ["channel.updated"; 3]);
+        plans.as_object_mut().unwrap().remove("me");
+        assert_eq!(told[2]["data"], json!({"channel": plans}));
+        // The name is free again.
+        ben.call("channel.create", json!({"name": "plans"})).await;
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        refused_without_a_session("channel.update", json!({"channel": "general", "topic": "x"})).await;
+        hidden_from_outsiders("channel.update", json!({"topic": "x"})).await;
+
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        let plans = ada.call("channel.create", json!({"name": "plans"})).await;
+        let mut events = ben.events().await;
+        // An admin has to join like everyone else.
+        for client in [&ben, &s.admin("cleo").await] {
+            let e = client.fails("channel.update", json!({"channel": "plans", "name": "general"})).await;
+            is(e, 403, "Join #plans first.");
+        }
+        assert_eq!(ada.call("channel.show", json!({"channel": "plans"})).await, plans);
+        assert!(events.up_to_now().await.is_empty());
+
+        ada.call("channel.archive", json!({"channel": "plans"})).await;
+        is(ada.fails("channel.update", json!({"channel": "plans", "topic": "x"})).await, 409, "#plans is archived.");
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        no_such_channel("channel.update", json!({"topic": "x"})).await;
+
+        let s = TestServer::start().await;
+        let ada = s.member("ada").await;
+        s.private("money", &[1]).await;
+        for (input, message, field) in [
+            (json!({"channel": 999, "name": ""}), "Enter a name.", "name"),
+            (json!({"channel": 999, "topic": "é".repeat(301)}), "Use at most 300 characters.", "topic"),
+        ] {
+            let e = ada.fails("channel.update", input).await;
+            assert_eq!((e.status, e.message.as_str(), e.field.as_deref()), (400, message, Some(field)));
+        }
+        let e = ada.fails("channel.update", json!({"channel": "general", "name": "Money"})).await;
+        assert_eq!((e.status, e.field.as_deref()), (409, Some("name")));
+        assert_eq!(e.message, "There is already a channel called #money.");
+        assert_eq!(ada.call("channel.show", json!({"channel": s.general})).await["name"], "general");
+    }
+}
+
+mod archive {
+    use std::time::Duration;
+
+    use serde_json::json;
+
+    use super::{hidden_from_outsiders, is, no_such_channel, refused_without_a_session, types};
+    use crate::server::TestServer;
+
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let (ada, ben, cleo) = (s.member("ada").await, s.member("ben").await, s.admin("cleo").await);
+        let mut plans = ada.call("channel.create", json!({"name": "plans"})).await;
+        ada.call("channel.create", json!({"name": "fair"})).await;
+        let mut events = ben.events().await;
+
+        // Whoever made it. Its people stay in it.
+        plans["archived_at"] = json!(s.clock().now());
+        assert_eq!(ada.call("channel.archive", json!({"channel": "plans"})).await, plans);
+        // An admin too, who need not be in it. The second time nothing changes, and nobody is told.
+        let fair = cleo.call("channel.archive", json!({"channel": "fair"})).await;
+        assert_eq!((&fair["archived_at"], fair.get("me")), (&plans["archived_at"], None));
+        s.clock().advance(Duration::from_secs(60));
+        assert_eq!(ada.call("channel.archive", json!({"channel": "plans"})).await, plans);
+
+        let told = events.up_to_now().await;
+        assert_eq!(types(&told), ["channel.archived"; 2]);
+        plans.as_object_mut().unwrap().remove("me");
+        assert_eq!(told[0]["data"], json!({"channel": plans}));
+        // It can still be read.
+        assert_eq!(ben.call("channel.show", json!({"channel": "plans"})).await, plans);
+        assert_eq!(ben.call("channel.members", json!({"channel": "plans"})).await["count"], 1);
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        refused_without_a_session("channel.archive", json!({"channel": "general"})).await;
+        hidden_from_outsiders("channel.archive", json!({})).await;
+
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        ada.call("channel.create", json!({"name": "plans"})).await;
+        ben.call("channel.join", json!({"channel": "plans"})).await;
+        let mut events = ada.events().await;
+        let e = ben.fails("channel.archive", json!({"channel": "plans"})).await;
+        is(e, 403, "Only an admin can do this, or the person who made #plans.");
+        // Where everyone starts, whatever it is called.
+        ada.call("channel.update", json!({"channel": "general", "name": "lobby"})).await;
+        assert_eq!(events.up_to_now().await.len(), 1);
+        let e = s.owner().fails("channel.archive", json!({"channel": "lobby"})).await;
+        is(e, 409, "Everyone starts in #lobby. It stays open.");
+        assert!(events.up_to_now().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        no_such_channel("channel.archive", json!({})).await;
+    }
+}
+
+mod unarchive {
+    use serde_json::json;
+
+    use super::{is, no_such_channel, refused_without_a_session, types};
+    use crate::server::TestServer;
+
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let (ada, ben, cleo) = (s.member("ada").await, s.member("ben").await, s.admin("cleo").await);
+        let plans = ada.call("channel.create", json!({"name": "plans"})).await;
+        ada.call("channel.archive", json!({"channel": "plans"})).await;
+        let mut events = ben.events().await;
+
+        let mut open = plans.clone();
+        open.as_object_mut().unwrap().remove("me");
+        for _ in 0..2 {
+            assert_eq!(cleo.call("channel.unarchive", json!({"channel": "plans"})).await, open);
+        }
+        let told = events.up_to_now().await;
+        assert_eq!(types(&told), ["channel.unarchived"], "once");
+        assert_eq!(told[0]["data"], json!({"channel": open}));
+        assert_eq!(ada.call("channel.show", json!({"channel": "plans"})).await, plans);
+
+        // A private one, by an admin who is in it.
+        let money = s.private("money", &[cleo.id]).await;
+        cleo.call("channel.archive", json!({"channel": money})).await;
+        assert_eq!(cleo.call("channel.unarchive", json!({"channel": money})).await["archived_at"], json!(null));
+        assert!(events.up_to_now().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        refused_without_a_session("channel.unarchive", json!({"channel": "general"})).await;
+
+        let s = TestServer::start().await;
+        let ada = s.member("ada").await;
+        ada.call("channel.create", json!({"name": "plans"})).await;
+        ada.call("channel.archive", json!({"channel": "plans"})).await;
+        // Who made it can close it, and only an admin opens it again.
+        for channel in ["plans", "nothing"] {
+            is(ada.fails("channel.unarchive", json!({"channel": channel})).await, 403, "Only an admin can do this.");
+        }
+        let money = s.private("money", &[ada.id]).await;
+        ada.call("channel.archive", json!({"channel": money})).await;
+        let none = s.owner().fails("channel.unarchive", json!({"channel": 999})).await;
+        assert_eq!(s.owner().fails("channel.unarchive", json!({"channel": money})).await, none);
+        assert_eq!(none.status, 404);
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        no_such_channel("channel.unarchive", json!({})).await;
+    }
+}
+
+mod join {
+    use std::time::Duration;
+
+    use serde_json::json;
+
+    use super::{hidden_from_outsiders, is, no_such_channel, refused_without_a_session, types};
+    use crate::server::{TestServer, nothing};
+
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        let mut plans = ada.call("channel.create", json!({"name": "plans"})).await;
+        let (mut hers, mut his, mut other) = (ada.events().await, ben.events().await, s.owner().events().await);
+
+        plans["member_count"] = json!(2);
+        assert_eq!(ben.call("channel.join", json!({"channel": "#plans"})).await, plans);
+        assert_eq!(ben.call("client.boot", nothing()).await["channels"][1], plans);
+        // The others in it hear that he came, and he hears of his place.
+        let me = plans.as_object_mut().unwrap().remove("me");
+        let heard = his.up_to_now().await;
+        assert_eq!(types(&heard), ["member.joined", "read.updated"]);
+        assert_eq!(heard[0]["data"], json!({"channel": plans, "user_id": ben.id, "by_id": ben.id}));
+        assert_eq!(heard[1]["data"], json!({"membership": me}));
+        assert_eq!(hers.up_to_now().await, heard[..1]);
+        assert!(other.up_to_now().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn twice() {
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        ada.call("channel.create", json!({"name": "plans"})).await;
+        let first = ben.call("channel.join", json!({"channel": "plans"})).await;
+        let mut events = ben.events().await;
+        s.clock().advance(Duration::from_secs(60));
+        assert_eq!(ben.call("channel.join", json!({"channel": "plans"})).await, first);
+        assert!(events.up_to_now().await.is_empty());
+        let since = &ben.call("channel.members", json!({"channel": "plans"})).await["items"][1]["joined_at"];
+        assert_ne!(since, &json!(s.clock().now()), "it is as if he had joined only now");
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        refused_without_a_session("channel.join", json!({"channel": "general"})).await;
+        hidden_from_outsiders("channel.join", json!({})).await;
+
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        ada.call("channel.create", json!({"name": "plans"})).await;
+        ada.call("channel.archive", json!({"channel": "plans"})).await;
+        is(ben.fails("channel.join", json!({"channel": "plans"})).await, 409, "#plans is archived.");
+        assert_eq!(ben.call("channel.show", json!({"channel": "plans"})).await["member_count"], 1);
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        no_such_channel("channel.join", json!({})).await;
+    }
+}
+
+mod leave {
+    use serde_json::json;
+
+    use super::{hidden_from_outsiders, is, no_such_channel, refused_without_a_session, types};
+    use crate::server::{TestServer, nothing};
+
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        let mut plans = ada.call("channel.create", json!({"name": "plans"})).await;
+        ben.call("channel.join", json!({"channel": "plans"})).await;
+        let start = ben.call("client.boot", nothing()).await["seq"].as_i64().unwrap();
+        let (mut hers, mut his, mut other) = (ada.events().await, ben.events().await, s.owner().events().await);
+
+        // The second time he is not in it, and nothing changes.
+        for _ in 0..2 {
+            assert_eq!(ben.call("channel.leave", json!({"channel": "plans"})).await, nothing());
+        }
+        plans.as_object_mut().unwrap().remove("me");
+        let heard = his.up_to_now().await;
+        assert_eq!(types(&heard), ["member.left"]);
+        assert_eq!(heard[0]["data"], json!({"channel": plans, "user_id": ben.id, "by_id": ben.id}));
+        assert_eq!(hers.up_to_now().await, heard);
+        assert!(other.up_to_now().await.is_empty());
+        // Also when his connection was gone in that moment.
+        let missed = ben.events_since(start).await.until(|e| e["type"] == "ping").await;
+        assert_eq!(types(&missed)[0], "member.left");
+
+        assert_eq!(ben.call("channel.show", json!({"channel": "plans"})).await, plans);
+        assert_eq!(ben.call("client.boot", nothing()).await["channels"].as_array().unwrap().len(), 1);
+        // One that is archived can be left.
+        ada.call("channel.archive", json!({"channel": "plans"})).await;
+        ada.call("channel.leave", json!({"channel": "plans"})).await;
+        assert_eq!(ada.call("channel.show", json!({"channel": "plans"})).await["member_count"], 0);
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        refused_without_a_session("channel.leave", json!({"channel": "general"})).await;
+        hidden_from_outsiders("channel.leave", json!({})).await;
+
+        let s = TestServer::start().await;
+        let mut events = s.owner().events().await;
+        for client in [s.member("ada").await, s.owner()] {
+            let e = client.fails("channel.leave", json!({"channel": "general"})).await;
+            is(e, 409, "Everyone starts in #general. Nobody can leave it.");
+        }
+        assert_eq!(s.owner().call("channel.show", json!({"channel": 1})).await["member_count"], 2);
+        assert!(events.up_to_now().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        no_such_channel("channel.leave", json!({})).await;
+    }
+}
+
 mod members {
     use moot_server::store::newest_seq;
     use serde_json::{Value, json};
 
+    use super::{hidden_from_outsiders, no_such_channel, refused_without_a_session};
     use crate::server::{TestServer, nothing};
 
     fn ids(list: &Value) -> Vec<i64> {
@@ -43,41 +616,21 @@ mod members {
 
     #[tokio::test]
     async fn refused() {
-        let s = TestServer::start().await;
-        let ben = s.member("ben").await;
-        let secret = s.private("secret", &[ben.id]).await;
-        for client in [s.nobody(), s.gone("gus").await] {
-            let e = client.fails("channel.members", json!({"channel": "general"})).await;
-            assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (401, "unauthorized", "Sign in to go on."));
-        }
-        // A private channel is not there for those who are not in it, the owner too: the same answer as for one that never was.
-        for client in [s.member("ada").await, s.bot("bot").await, s.admin("cleo").await, s.owner()] {
-            let none = client.fails("channel.members", json!({"channel": 999})).await;
-            assert_eq!((none.status, none.code.as_str()), (404, "not_found"));
-            for channel in [json!(secret), json!(secret.to_string()), json!("secret"), json!("#secret")] {
-                assert_eq!(client.fails("channel.members", json!({"channel": channel})).await, none, "{channel}");
-            }
-        }
+        refused_without_a_session("channel.members", json!({"channel": "general"})).await;
+        hidden_from_outsiders("channel.members", json!({})).await;
     }
 
     #[tokio::test]
     async fn bad_input() {
+        no_such_channel("channel.members", json!({})).await;
+
         let s = TestServer::start().await;
         let ada = s.member("ada").await;
-        for channel in
-            [json!(0), json!(999), json!("999"), json!(""), json!("#"), json!("##general"), json!("gener"), json!("%")]
-        {
-            let e = ada.fails("channel.members", json!({"channel": channel})).await;
-            let message = "This conversation doesn’t exist, or you’re not in it.";
-            assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (404, "not_found", message), "{channel}");
-        }
         for (input, field) in [
             // Said before anything about the channel.
             (json!({"channel": 999, "limit": 0}), Some("limit")),
             (json!({"channel": 999, "cursor": "x"}), Some("cursor")),
             (nothing(), None),
-            (json!({"channel": null}), None),
-            (json!({"channel": 1, "user": 1}), None),
         ] {
             let e = ada.fails("channel.members", input.clone()).await;
             assert_eq!((e.status, e.code.as_str(), e.field.as_deref()), (400, "invalid", field), "{input}");

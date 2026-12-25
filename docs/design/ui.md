@@ -177,6 +177,7 @@ smile, device, sun, moon, play. `more` is drawn with a 2 px stroke. New ones:
 | webhook | `M10.5 5.6A2.8 2.8 0 1 0 6.6 7.8L4.5 11.5` · `M4.6 9a2.8 2.8 0 1 0 2.8 3.2h4.1` · `M8 5l2.3 4a2.8 2.8 0 1 1-.4 4.5` |
 | key | `M5 7.5a2.8 2.8 0 1 1 0 5.6a2.8 2.8 0 0 1 0-5.6z` · `M7 8.3l5.8-5.8` · `M10 5.3l2.2 2.2` |
 | download | `M8 2.5v7.5` · `M4.5 6.5L8 10l3.5-3.5` · `M3 13.5h10` |
+| archive | `M2 3h12v3H2z` · `M3.2 6v7.2h9.6V6` · `M6.5 8.8h3` |
 
 ### Changes from the house look
 
@@ -288,7 +289,7 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 |---|---|---|
 | `button` | `primary`, `secondary` (border), `ghost`, `danger`; `sm` `md` `lg`; optional icon left | padding 12 (`sm` 8, `lg` 16); at most one primary per view |
 | `icon-button` | `ghost`, `outline`, `primary` (send); 28, 32, phone 44 | always a name and a tooltip |
-| `input` | text, search (icon, clear), with prefix (`#`, `@`), with suffix button; `md` `lg` | placeholder never replaces the label |
+| `input` | text, search (icon, clear), with prefix (`#`, `@`: their icons, not typed letters), with suffix button; `md` `lg` | placeholder never replaces the label |
 | `password-input` | `md` `lg` | an eye button "Show password" / "Hide password" |
 | `textarea` | grows with its text | |
 | `field` | label, control, hint, error | error takes the hint's place, and goes away at the first letter that is typed; linked with `aria-describedby`; a press on the label gives the control the focus and changes nothing. A `Form` around the fields gives the first wrong one the focus. It is sent once: until there is an answer, and after a good one, it takes no other press. An answer that is late says nothing about a field that was typed in since |
@@ -305,7 +306,7 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `count-pill` | `accent` | 18 px high; "99+" above 99 |
 | `kbd` | | the shortcut, for this system: ⌘K or Ctrl K |
 | `tooltip` | text, text and `kbd` | after 400 ms, at once when moving between; `--text` behind, `--bg` text; not on touch |
-| `menu` | the button that opened it keeps `--hover` behind it while it is open; actions, with icons, `danger` item last after a line, radio group, a note of plain text (the version), submenu-free | 32 px rows, 4 px padding, at least 200 px wide; phone: sheet with 48 px rows |
+| `menu` | the button that opened it keeps `--hover` behind it while it is open; actions, with icons, `danger` item last after a line, radio group, a note of plain text (the version), submenu-free | 32 px rows, 4 px padding, at least 200 px wide; phone: sheet with 48 px rows. A sheet that is about one thing starts with its name (`title`) and a line about it |
 | `popover` | | 8 px from its trigger |
 | `dialog` | `form` 480, `confirm` 400 | title left, no ✕ on `confirm`; buttons right, primary last; phone: sheet, buttons fill the width, primary on top |
 | `sheet` | bottom | phone only |
@@ -422,7 +423,7 @@ Direct messages        +  new message
   | Quiet (notify: Nothing) | `--text-faint`, weight 400, never bold; bell-off at 16 px in `--text-faint` where the pill would be |
   | Selected | on `--selected`, in `--text`; weight and pill as above. Never `--text-faint` |
 - **Selected** follows the route; in settings, search and the channel browser nothing is selected, except "Browse channels" on its page.
-- The rows are a list, and the start of a conversation is a group with the conversation's name: "Invite people" is in both, and in the people pane, and one who hears the page must know which it is.
+- The rows are a list, and the start of a conversation is a group with the conversation's name: "Invite people" is in both, and in the people pane, and one who hears the page must know which it is. For the same reason the rows with their "+" are the group "Channels": "New channel" is also in the header of `/channels`.
 - **Workspace menu:** Invite people, People, Browse channels, Settings, Keyboard shortcuts, then "moot 1.4.2" as plain text. **Your menu:** Set a status (profile settings with that field focused), Settings, Sign out (`auth.logout`).
 - **Browser tab:** `(3) #general · Harbour Bikes`, the number being all pills together; on other pages their title, `Settings · Harbour Bikes`. The favicon gets a red dot (`--danger-fill`, 10 of 32 units, top right) while it is above 0.
 
@@ -478,7 +479,8 @@ Priya is typing…                                  Shift+Enter for a new line
 | Removed from it while open | goes to `/` with a toast |
 
 Leaving a public channel happens at once (`channel.leave`) with a toast and "Undo" (`channel.join`); leaving a private one asks first.
-Archiving asks first (`channel.archive`).
+Archiving asks first (`channel.archive`). Who leaves goes to `/`: the conversation that was open last, and on a phone the list.
+Until M2-02 a private channel has no "Leave channel", because the question that it needs comes with its people.
 
 ### 5.4 Composer
 
@@ -558,7 +560,7 @@ avatar anywhere (message, reaction list, mention) opens this pane. Long names wr
 
 | Dialog | Contents | Calls |
 |---|---|---|
-| New channel | Name (prefix `#`; becomes lower case with `-` for spaces as you type), Topic (optional), switch "Private" with its hint, "Create channel" | `channel.create`, opens it. Name taken: field error |
+| New channel | Name (prefix `#`; becomes lower case with `-` for spaces as you type, and drops a `#` in front), Topic (optional), switch "Private" with its hint, "Create channel" | `channel.create`, opens it. Name taken: field error |
 | Edit channel | Name, Topic, "Save" | `channel.update` |
 | Add people | combobox of people and bots who are not in it, chips, "Add". With a bot picked for a private channel, a line: "Admins can read what a bot can read." | `channel.add_member` for each. Everyone is in it: says so, with "Invite people" |
 | New message | combobox of people and bots, chips; "Open" | `dm.open`, opens it. Mod+Shift+K. One person and Enter twice is enough |
@@ -568,8 +570,8 @@ avatar anywhere (message, reaction list, mention) opens this pane. Long names wr
 
 ### 5.10 Channel browser, `/channels`
 
-Header "Channels" and "New channel". A search field (filters what is loaded), a check box "Show archived". Rows (56 px): `#` or lock, name, "Joined" with a tick; under it "12 people · topic"; right: "Join" (`channel.join`).
-A row opens the channel, joined or not. Data: `channel.list`. States: loading, failed, nothing matches (with "New channel"), only `#general`.
+Header "Channels" and "New channel". A search field (filters what is loaded), a check box "Show archived". Rows (56 px): `#` or lock, name, "Joined" with a tick; under it "12 people · topic"; right: "Join" (`channel.join`). An archived one has the tag "Archived", and no "Join".
+The field looks in names and topics. A row opens the channel, joined or not. Data: `channel.list`. States: loading, failed, nothing matches (with "New channel"), only `#general`.
 
 ### 5.11 Search, `/search`
 
@@ -794,7 +796,7 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Already signed in | You’re signed in as {Mia Larsen}. · Open moot |
 | Reset | Choose a new password · Reset link ended: This link has ended · Ask an admin for a new one. |
 | Password changed | Your password is changed. Sign in with the new one. |
-| Field errors | Enter a name. · Enter a handle. · Enter a password. (Sign in) · That handle is taken. · Use letters, numbers, dots, dashes and underscores. · Start with a letter, and end with a letter or a number. · Use at least {10} characters. · Use at most {300} characters. · That’s not your current password. · There is already a channel called #{website}. · Pick at least one person. · Pick a channel. |
+| Field errors | Enter a name. · Enter a handle. · Enter a password. (Sign in) · That handle is taken. · Use letters, numbers, dots, dashes and underscores. · Start with a letter, and end with a letter or a number. · Use at least {10} characters. · Use at most {300} characters. · That’s not your current password. · There is already a channel called #{website}. · Use letters, numbers, dashes and underscores. · Start with a letter or a number. · Use at least one letter. · Pick at least one person. · Pick a channel. |
 | Channel of a webhook | Channel name (the placeholder) · Where its messages go. (the hint) |
 | Password hint | At least {10} characters. |
 | Handle hint | People use it to mention you: @{mia} (while the field is empty: People use it to mention you.) |
@@ -836,13 +838,16 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Archive | Archive #{website}? · Nobody can write in it any more. Everyone can still read and search it. |
 | Search start | Search messages · Words in any channel you can read. Results are newest first. |
 | Search none | Nothing found for “{invoice}” · Try fewer or other words. · Search everywhere |
+| Channels | Channels · New channel · Find a channel (the placeholder) · Show archived · Joined · {12 people} |
 | Channels none | No channel matches “{x}” |
+| Channels failed | Can’t load the channels · Check your connection and try again. |
 | Emoji none | No emoji for “{x}” |
 | People none | Nobody matches “{x}” · Everyone is already in #{general}. |
 | People failed | Can’t load these people · Check your connection and try again. |
 | Filter of people | Find someone (the placeholder) |
 | Person not found (the server) | That person doesn’t exist. |
 | Role too low (the server) | Only an admin can do this. |
+| Not for this channel (the server) | Join #{website} first. · #{website} is archived. · Only an admin can do this, or the person who made #{website}. · Everyone starts in #{general}. Nobody can leave it. · Everyone starts in #{general}. It stays open. · This is a direct message. |
 | Back arrow of a pane | Back to #{general} |
 | Workspace page | Save changes · moot {1.4.2} · Documentation |
 | Push off / on | Show notifications on this device, even when moot is closed. |
@@ -864,6 +869,7 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Webhook stopped | Stopped, because {Tom} is no longer an admin. Make a new one. |
 | Push title | {Tom} in #{website} · {Tom} |
 | Saved | Saved. |
+| Link of a channel or a message | Copy link · Link copied. |
 | Any other failure | That didn’t work. Try again. (with the server’s message when it has one) |
 
 ## 9. Identity

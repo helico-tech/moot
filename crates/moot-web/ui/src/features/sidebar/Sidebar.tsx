@@ -11,6 +11,7 @@ import { NavItem } from "@/components/ui/nav-item";
 import { SectionLabel } from "@/components/ui/section-label";
 import { Loading, Skeleton } from "@/components/ui/skeleton";
 import { Tooltip } from "@/components/ui/tooltip";
+import { useChannelForm } from "@/features/channels/ChannelForm";
 import { channelIcon, listed } from "@/features/conversation/channels";
 import { useInvite } from "@/features/invites/InvitePeople";
 import { Settings } from "@/features/settings/pages";
@@ -60,7 +61,8 @@ function You({ user, faceOnly, className, ...props }: YouProps) {
 /** The left column; on a phone the home page. */
 export function Sidebar({ start: { boot, failed, signOut } }: { start: Start }) {
   const navigate = useNavigate(), { pathname } = useLocation(), { version } = useServer(), phone = usePhone();
-  const { invite, dialog } = useInvite();
+  const { invite, dialog } = useInvite(), { ask: newChannel, dialog: channelDialog } = useChannelForm();
+  const toChannels = () => navigate("/channels", { state: { from: pathname } });
   const toSettings = () => navigate("/settings", { state: { from: pathname } });
   const ahead = (open: boolean) => { if (open) Settings.fetch(); }; // it is there before the press on it
   const yours = boot && (
@@ -75,24 +77,27 @@ export function Sidebar({ start: { boot, failed, signOut } }: { start: Start }) 
       <div className="flex h-13 shrink-0 items-center justify-between gap-2 px-2">
         <Menu onOpenChange={ahead} trigger={<Workspace />}>
           {boot && <MenuItem icon="plus" onClick={invite}>Invite people</MenuItem>}
+          {boot && <MenuItem icon="hash" onClick={toChannels}>Browse channels</MenuItem>}
           <MenuItem icon="settings" onClick={toSettings}>Settings</MenuItem>
           {version && <><MenuLine /><MenuNote>{`moot ${version}`}</MenuNote></>}
         </Menu>
         {phone && yours}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-[max(8px,env(safe-area-inset-bottom))]">
+      <div className="min-h-0 flex-1 overflow-y-auto pb-[max(8px,env(safe-area-inset-bottom))]">
         {boot ? (
-          <>
-            <SectionLabel>Channels</SectionLabel>
+          // A group: its button is also on the page of all channels.
+          <div role="group" aria-label="Channels" className="px-2">
+            <SectionLabel action={<IconButton icon="plus" label="New channel" size="sm" onClick={newChannel} />}>Channels</SectionLabel>
             <ul>
               {listed(boot).map((channel) => (
                 <li key={channel.id}><NavItem name={channel.name ?? ""} icon={channelIcon(channel)} to={`/c/${channel.id}`} selected={open === String(channel.id)} /></li>
               ))}
+              <li><NavItem icon="plus" name="Browse channels" to="/channels" selected={pathname === "/channels"} /></li>
               <li><NavItem icon="plus" name="Invite people" onClick={invite} /></li>
             </ul>
-          </>
+          </div>
         ) : !failed && (
-          <Loading className="mt-2 px-2">
+          <Loading className="mt-2 px-4">
             {["w-1/2", "w-3/5", "w-4/5", "w-2/3", "w-1/2", "w-3/4", "w-3/5", "w-2/3"].map((width, i) => (
               <div key={i} className="flex h-7 items-center max-sm:h-11"><Skeleton className={width} /></div>
             ))}
@@ -109,6 +114,7 @@ export function Sidebar({ start: { boot, failed, signOut } }: { start: Start }) 
         </div>
       )}
       {dialog}
+      {channelDialog}
     </nav>
   );
 }

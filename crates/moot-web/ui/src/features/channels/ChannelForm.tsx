@@ -1,0 +1,95 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { type MouseEvent, useRef, useState } from "react";
+import { useNavigate } from "react-router";
+import { ApiError, call, words } from "@/api/client";
+import { putChannel } from "@/api/events";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogClose } from "@/components/ui/dialog";
+import { Field } from "@/components/ui/field";
+import { FormNotice } from "@/components/ui/form-notice";
+import { Input } from "@/components/ui/input";
+import type { Channel } from "@/features/conversation/channels";
+
+/** What the server makes of a name (contract.md, section 6), as far as one can say it while somebody types. */
+export const asName = (typed: string) => typed.replace(/^[\s#]+/, "").toLowerCase().replace(/\s+/g, "-");
+
+/** Puts the name right in the field itself, so that the caret stays where it is. */
+function putRight(field: HTMLInputElement) {
+  const { value, selectionStart } = field, name = asName(value);
+  if (name === value) return;
+  const at = asName(value.slice(0, selectionStart ?? value.length)).length;
+  field.value = name;
+  field.setSelectionRange(at, at);
+}
+
+/** The dialog for the name and the topic of a new channel, or of the one that is given: `dialog` stands beside what opens it, and `ask` opens it. */
+export function useChannelForm(channel?: Channel) {
+  const qc = useQueryClient(), navigate = useNavigate(), [open, setOpen] = useState(false), [sending, setSending] = useState(false);
+  const [name, setName] = useState(""), [topic, setTopic] = useState(""), [wrong, setWrong] = useState<{ field: string | null; text: string }>();
+  // What was there when it opened, and what was pressed to open it: an item of a menu is gone by the time it closes.
+  const before = useRef({ name: "", topic: "" }), opener = useRef<Element>(null), made = useRef(false);
+  const back = () => made.current ? false : opener.current?.isConnected ? opener.current : null;
+
+  const ask = (event: MouseEvent) => {
+    opener.current = event.currentTarget;
+    made.current = false;
+    before.current = { name: channel?.name ?? "", topic: channel?.topic ?? "" };
+    setName(before.current.name);
+    setTopic(before.current.topic);
+    setWrong(undefined);
+    setOpen(true);
+  };
+  const send = async () => {
+    if (!name) { setWrong({ field: "name", text: "Enter a name." }); return false; }
+    setWrong(undefined);
+    setSending(true);
+    let done = false;
+    try {
+      // Only what was changed here: somebody else can have changed the rest meanwhile.
+      const { name: oldName, topic: oldTopic } = before.current;
+      const saved = channel
+        ? await call("channel.update", { channel: channel.id, name: name === oldName ? null : name, topic: topic === oldTopic ? null : topic })
+        : await call("channel.create", { name, topic });
+      putChannel(qc, saved);
+      made.current = !channel;
+      done = true;
+      setOpen(false);
+      if (!channel) navigate(`/c/${saved.id}`);
+    } catch (error) {
+      setWrong({ field: error instanceof ApiError ? error.field : null, text: words(error) });
+    }
+    setSending(false);
+    return done;
+  };
+
+  const of = (field: string) => (wrong?.field === field ? wrong.text : undefined);
+  const dialog = (
+    <Dialog
+      title={channel ? "Edit channel" : "New channel"}
+      open={open}
+      onOpenChange={setOpen}
+      onSubmit={send}
+      back={back}
+      buttons={<><DialogClose /><Button type="submit" variant="primary" loading={sending}>{channel ? "Save" : "Create channel"}</Button></>}
+    >
+      {wrong && !of("name") && !of("topic") && <FormNotice kind="error">{wrong.text}</FormNotice>}
+      <Field label="Name" error={of("name")}>
+        <Input
+          prefix="#"
+          autoCapitalize="none"
+          autoComplete="off"
+          spellCheck={false}
+          value={name}
+          onChange={({ target, nativeEvent }) => {
+            // An input method still works on what is there: that is put right when it is done.
+            if (!(nativeEvent as InputEvent).isComposing) putRight(target);
+            setName(target.value);
+          }}
+          onCompositionEnd={({ currentTarget }) => { putRight(currentTarget); setName(currentTarget.value); }}
+        />
+      </Field>
+      <Field label="Topic (optional)" hint="What is this channel for?" error={of("topic")}><Input value={topic} onValueChange={setTopic} /></Field>
+    </Dialog>
+  );
+  return { ask, dialog };
+}

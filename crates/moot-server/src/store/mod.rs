@@ -23,8 +23,8 @@ use tokio::sync::broadcast;
 
 use crate::{Clock, log};
 pub use channels::{
-    add_channel, add_member, channel, channels_of, members, membership, name_workspace, readable, rename_workspace,
-    workspace, workspace_name,
+    add_channel, add_member, archive, channel, channel_for, channels, channels_of, is_channel, members, membership,
+    name_workspace, readable, remove_member, rename_workspace, update_channel, workspace, workspace_name,
 };
 pub use events::{Frame, Live, Out, Page, Sent, events_after, newest_seq};
 pub use invites::{

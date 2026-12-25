@@ -19,6 +19,26 @@ const DAY: i64 = 24 * HOUR;
 /// When the team started, before now.
 const TEAM_AGE: i64 = 300 * DAY;
 
+/// Everyone who can still sign in, and the bot.
+const EVERYONE: &[&str] =
+    &["mia", "tom", "priya", "jonas", "aiko", "sam", "lucia", "omar", "lee", "maximiliane-hohenberg", "workshop-bot"];
+/// How many days ago a channel was made, its name, its topic, and who is in it. The first of them made it.
+const CHANNELS: &[(i64, &str, &str, &[&str])] = &[
+    (290, "workshop", "What is on the stand, and photos of it", &["tom", "mia", "priya", "sam", "aiko", "omar", "lee"]),
+    (280, "website", "The shop’s pages, prices and texts", &["tom", "mia", "priya", "jonas", "lucia"]),
+    (240, "deploys", "What went live, and when", &["jonas", "mia", "tom", "priya", "workshop-bot"]),
+    (230, "random", "Anything that has nothing to do with bikes", EVERYONE),
+    (
+        70,
+        "customer-support-and-warranty-claims-europe-2026",
+        "Claims, returns and spare parts",
+        &["lucia", "mia", "maximiliane-hohenberg", "omar"],
+    ),
+    (12, "ideas", "", &["priya", "mia", "lee"]),
+    (270, "summer-fair-2025", "Our stand at the summer fair", &["priya", "mia", "tom", "sam"]),
+    (90, "photography", "Pictures of bikes, and how to take them", &["aiko", "sam", "priya"]),
+];
+
 /// Fills an empty store. The people and `#general` are written straight into it, and everything they do comes from calling
 /// operations.
 pub async fn fill(app: &App) -> Result<()> {
@@ -51,7 +71,7 @@ pub async fn fill(app: &App) -> Result<()> {
         };
         store::add_user(tx, &bot, start)?;
 
-        let general = store::add_channel(tx, ChannelKind::Public, "general", mia, start)?;
+        let general = store::add_channel(tx, ChannelKind::Public, "general", "", mia, start)?;
         store::name_workspace(tx, "Harbour Bikes", general)?;
         for user in store::users(tx, 0, u32::MAX)? {
             store::add_member(tx, general, user.id, start)?;
@@ -59,6 +79,19 @@ pub async fn fill(app: &App) -> Result<()> {
         Ok(())
     });
     people.await?;
+
+    let topic = "Who is where, deliveries and visitors. News for everyone at Harbour Bikes.";
+    did(app, 299 * DAY, "mia", "channel.update", json!({"channel": "general", "topic": topic})).await?;
+    for &(days, name, topic, people) in CHANNELS {
+        for (i, handle) in people.iter().enumerate() {
+            if i == 0 {
+                did(app, days * DAY, handle, "channel.create", json!({"name": name, "topic": topic})).await?;
+            } else {
+                did(app, days * DAY, handle, "channel.join", json!({"channel": name})).await?;
+            }
+        }
+    }
+    did(app, 200 * DAY, "tom", "channel.archive", json!({"channel": "summer-fair-2025"})).await?;
 
     did(app, DAY, "tom", "invite.create", json!({})).await?;
     did(app, 3 * HOUR, "priya", "invite.create", json!({"days": 1, "max_uses": 1})).await?;

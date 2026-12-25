@@ -11,7 +11,8 @@ pub use event::{Event, EventBody};
 pub use openapi::openapi;
 pub use ops::{Kind, OPS, Op, Who};
 pub use types::{
-    AcceptInvite, Boot, Channel, ChannelKind, ChannelRef, CompleteSetup, CreateInvite, Invite, InviteShown, List,
-    ListMembers, ListUsers, Login, Me, Member, Membership, NewInvite, Nothing, Notify, RevokeInvite, Role, ServerInfo,
-    ShowInvite, ShowUser, Time, UpdateWorkspace, User, UserKind, UserRef, Workspace,
+    AcceptInvite, Boot, Channel, ChannelKind, ChannelRef, CompleteSetup, CreateChannel, CreateInvite, Invite,
+    InviteShown, List, ListChannels, ListMembers, ListUsers, Login, Me, Member, Membership, NewChannelKind, NewInvite,
+    Nothing, Notify, OneChannel, RevokeInvite, Role, ServerInfo, ShowInvite, ShowUser, Time, UpdateChannel,
+    UpdateWorkspace, User, UserKind, UserRef, Workspace,
 };

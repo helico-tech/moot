@@ -10,6 +10,8 @@ export const BOOT = ["client.boot"] as const;
 export const INFO = ["server.info"] as const;
 /** And who is in a channel, with its id behind it. */
 export const MEMBERS = ["channel.members"] as const;
+/** And the public channels, to look for one that you are not in. */
+export const CHANNELS = ["channel.list"] as const;
 
 const SILENCE = 35_000; // the server sends a ping every 15 s
 const SETTLED = 30_000;
@@ -98,11 +100,20 @@ export function patchBoot(boot: Boot, event: Event): Boot {
     case "user.created":
       return { ...boot, users: put(boot.users, event.data.user) };
     case "channel.created":
-    case "member.joined": {
-      // Only your own channels are in there. Events say of every public one what happens to it.
-      const { channel } = event.data;
-      const mine = (event.type === "member.joined" && event.data.user_id === boot.me.user.id) || boot.channels.some(({ id }) => id === channel.id);
-      return mine ? { ...boot, channels: put(boot.channels, channel) } : boot;
+    case "channel.updated":
+    case "channel.archived":
+    case "channel.unarchived":
+    case "member.joined":
+    case "member.left": {
+      // Only your own channels are in there, and public ones that you have left since. Events say of every public one what happens to it.
+      const { data: { channel }, type } = event, known = boot.channels.some(({ id }) => id === channel.id);
+      const me = "user_id" in event.data && event.data.user_id === boot.me.user.id;
+      if (me && type === "member.left") {
+        // Nobody may still read the name of a private one here.
+        if (channel.kind !== "public") return { ...boot, channels: boot.channels.filter(({ id }) => id !== channel.id) };
+        return known ? { ...boot, channels: put(boot.channels, { ...channel, me: null }) } : boot;
+      }
+      return known || (me && type === "member.joined") ? { ...boot, channels: put(boot.channels, channel) } : boot;
     }
     case "read.updated": {
       const { membership } = event.data;
@@ -115,7 +126,11 @@ export function patchBoot(boot: Boot, event: Event): Boot {
   }
 }
 
-/** Every change of server data in the cache goes through here. */
+/** A channel as an answer has it, with your own place in it. For your own changes: their event says the same, before or after. */
+export const putChannel = (qc: QueryClient, channel: Schema<"Channel">) =>
+  qc.setQueryData<Boot>(BOOT, (boot) => boot && { ...boot, channels: put(boot.channels, channel) });
+
+/** Every change of server data that somebody else can make goes through here. */
 export function applyEvent(qc: QueryClient, event: Event) {
   qc.setQueryData<Boot>(BOOT, (boot) => boot && patchBoot(boot, event));
   if (event.type === "workspace.updated") {
@@ -123,5 +138,7 @@ export function applyEvent(qc: QueryClient, event: Event) {
     qc.setQueryData<Schema<"ServerInfo">>(INFO, (info) => info && { ...info, name });
   }
   // Read again, and not written into it: a list that is on its way may have been read before this happened.
-  if (event.type === "member.joined") void qc.invalidateQueries({ queryKey: [...MEMBERS, event.data.channel.id] });
+  if (!("channel" in event.data)) return;
+  void qc.invalidateQueries({ queryKey: CHANNELS });
+  if (event.type === "member.joined" || event.type === "member.left") void qc.invalidateQueries({ queryKey: [...MEMBERS, event.data.channel.id] });
 }

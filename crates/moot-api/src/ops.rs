@@ -5,8 +5,9 @@ use schemars::{Schema, SchemaGenerator};
 use serde_json::{Map, Value};
 
 use crate::{
-    AcceptInvite, Boot, CompleteSetup, CreateInvite, Invite, InviteShown, List, ListMembers, ListUsers, Login, Me,
-    Member, NewInvite, Nothing, RevokeInvite, ServerInfo, ShowInvite, ShowUser, UpdateWorkspace, User, Workspace,
+    AcceptInvite, Boot, Channel, CompleteSetup, CreateChannel, CreateInvite, Invite, InviteShown, List, ListChannels,
+    ListMembers, ListUsers, Login, Me, Member, NewInvite, Nothing, OneChannel, RevokeInvite, ServerInfo, ShowInvite,
+    ShowUser, UpdateChannel, UpdateWorkspace, User, Workspace,
 };
 
 /// The table. Give it the name of a macro; that macro gets every row.
@@ -41,6 +42,30 @@ macro_rules! operations {
             /// One person or bot.
             /// moot user show mia
             user.show(user): Query, Member, mcp: true, ShowUser => User;
+            /// Makes a channel, with you in it.
+            /// moot channel create plans --topic "What we build next"
+            channel.create(name): Edit, Member, mcp: true, CreateChannel => Channel;
+            /// Every public channel, and the private ones you are in.
+            /// moot channel list
+            channel.list(): Query, Member, mcp: true, ListChannels => List<Channel>;
+            /// One channel.
+            /// moot channel show plans
+            channel.show(channel): Query, Member, mcp: true, OneChannel => Channel;
+            /// Changes the name of a channel, or its topic.
+            /// moot channel update plans --name roadmap
+            channel.update(channel): Edit, Member, mcp: true, UpdateChannel => Channel;
+            /// Closes a channel: nobody can write in it, and everyone who could read it still can.
+            /// moot channel archive plans
+            channel.archive(channel): Destructive, Member, mcp: true, OneChannel => Channel;
+            /// Opens an archived channel again.
+            /// moot channel unarchive plans
+            channel.unarchive(channel): Edit, Admin, mcp: true, OneChannel => Channel;
+            /// Puts you in a public channel.
+            /// moot channel join plans
+            channel.join(channel): Edit, Member, mcp: true, OneChannel => Channel;
+            /// Takes you out of a channel.
+            /// moot channel leave plans
+            channel.leave(channel): Edit, Member, mcp: true, OneChannel => Nothing;
             /// Who is in a channel.
             /// moot channel members general
             channel.members(channel): Query, Member, mcp: true, ListMembers => List<Member>;

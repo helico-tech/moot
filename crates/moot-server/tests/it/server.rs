@@ -82,7 +82,7 @@ impl TestServer {
         self.owner = person(&self.app, self.addr, "olga", UserKind::Human, Role::Owner, None).await;
         let (id, now) = (self.owner.id, self.clock().now());
         let general = self.app.store.write(move |tx, _| {
-            let general = store::add_channel(tx, ChannelKind::Public, "general", id, now)?;
+            let general = store::add_channel(tx, ChannelKind::Public, "general", "", id, now)?;
             store::add_member(tx, general, id, now)?;
             store::name_workspace(tx, "Test", general)?;
             Ok(general)
@@ -122,10 +122,15 @@ impl TestServer {
     }
 
     /// A private channel with these people in it. The first one made it.
-    pub async fn private(&self, name: &'static str, people: &[i64]) -> i64 {
-        let (people, now) = (people.to_vec(), self.clock().now());
+    pub async fn private(&self, name: &str, people: &[i64]) -> i64 {
+        self.channel(ChannelKind::Private, name, people).await
+    }
+
+    /// The same, of any kind but a direct message.
+    pub async fn channel(&self, kind: ChannelKind, name: &str, people: &[i64]) -> i64 {
+        let (name, people, now) = (name.to_string(), people.to_vec(), self.clock().now());
         let add = self.app.store.write(move |tx, _| {
-            let id = store::add_channel(tx, ChannelKind::Private, name, people[0], now)?;
+            let id = store::add_channel(tx, kind, &name, "", people[0], now)?;
             for user in people {
                 store::add_member(tx, id, user, now)?;
             }

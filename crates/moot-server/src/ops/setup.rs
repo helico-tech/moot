@@ -27,7 +27,7 @@ pub async fn complete(app: &App, cx: &Cx, input: CompleteSetup) -> Result<Me, Ap
         };
         let id = store::add_user(tx, &owner, now)?;
         let me = store::me(tx, id)?;
-        let general = store::add_channel(tx, ChannelKind::Public, "general", id, now)?;
+        let general = store::add_channel(tx, ChannelKind::Public, "general", "", id, now)?;
         store::name_workspace(tx, &workspace_name, general)?;
         store::remove_setup_link(tx)?;
         store::add_session(tx, id, &hash, &user_agent, now)?;
@@ -38,7 +38,7 @@ pub async fn complete(app: &App, cx: &Cx, input: CompleteSetup) -> Result<Me, Ap
             EventBody::ChannelCreated { channel: store::channel(tx, general)? },
         ];
         out.events.extend(bodies.map(Sent::to_everyone));
-        channel::join(tx, out, general, id, id, now)?;
+        channel::enter(tx, out, general, id, id, now)?;
         Ok(me)
     });
     let me = me.await?;

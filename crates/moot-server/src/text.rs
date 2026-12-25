@@ -9,6 +9,7 @@ use crate::ops::invalid;
 const MAX_NAME: usize = 80;
 const MAX_HANDLE: usize = 32;
 const MAX_PASSWORD: usize = 200;
+const MAX_TOPIC: usize = 300;
 
 fn too_long(max: usize) -> ApiError {
     invalid(format!("Use at most {max} characters."))
@@ -32,6 +33,36 @@ pub fn name(text: &str) -> Result<String, ApiError> {
         1..=MAX_NAME => Ok(name),
         _ => Err(too_long(MAX_NAME)),
     }
+}
+
+/// What a channel is for. It may be empty.
+pub fn topic(text: &str) -> Result<String, ApiError> {
+    let topic = line(text);
+    if topic.chars().count() > MAX_TOPIC { Err(too_long(MAX_TOPIC)) } else { Ok(topic) }
+}
+
+/// The name of a channel, without its `#`: contract.md, section 6, "Channel names".
+pub fn channel_name(text: &str) -> Result<String, ApiError> {
+    let name = text.trim();
+    let name = name.strip_prefix('#').unwrap_or(name).to_lowercase();
+    let name = name.split_whitespace().collect::<Vec<_>>().join("-");
+    if name.is_empty() {
+        return Err(invalid("Enter a name."));
+    }
+    if !name.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_')) {
+        return Err(invalid("Use letters, numbers, dashes and underscores."));
+    }
+    if name.chars().count() > MAX_NAME {
+        return Err(too_long(MAX_NAME));
+    }
+    if !name.starts_with(char::is_alphanumeric) {
+        return Err(invalid("Start with a letter or a number."));
+    }
+    // Digits alone are the id of a channel.
+    if !name.contains(char::is_alphabetic) {
+        return Err(invalid("Use at least one letter."));
+    }
+    Ok(name)
 }
 
 /// `@Mia` and `mia` are the same one.
@@ -84,6 +115,41 @@ mod tests {
             ("\u{202d}\u{200b} \u{2069}", ""),
         ] {
             assert_eq!(super::line(typed), line);
+        }
+    }
+
+    #[test]
+    fn a_channel_name_has_one_form() {
+        let of = |typed: &str| channel_name(typed).map_err(|e| e.message);
+        for (typed, name) in [
+            ("plans", "plans"),
+            ("  #Summer \t Fair\u{3000}2025 ", "summer-fair-2025"),
+            ("# plans", "plans"),
+            ("2nd_floor-", "2nd_floor-"),
+            ("ÉTÉ", "été"),
+            ("田中", "田中"),
+            ("أفكار", "أفكار"),
+            (&"é".repeat(80), &"é".repeat(80)),
+        ] {
+            assert_eq!(of(typed), Ok(name.to_string()));
+        }
+        let (letters, start) = ("Use letters, numbers, dashes and underscores.", "Start with a letter or a number.");
+        for (typed, why) in [
+            (" ", "Enter a name."),
+            ("#", "Enter a name."),
+            ("##plans", letters),
+            ("plans!", letters),
+            ("a.b", letters),
+            ("<b>", letters),
+            ("a\u{200b}b", letters),
+            ("🚲", letters),
+            (&"é".repeat(81), "Use at most 80 characters."),
+            ("-plans", start),
+            ("_", start),
+            ("2025", "Use at least one letter."),
+            ("20-25", "Use at least one letter."),
+        ] {
+            assert_eq!(of(typed), Err(why.to_string()), "{typed}");
         }
     }
 

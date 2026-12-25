@@ -1190,7 +1190,8 @@ that root once its last reply is deleted. There is no undo.
 
 ### Channel names
 
-The server trims, drops one leading `#`, lower-cases, and turns each run of white space into one `-`. Then
+The server trims, drops one leading `#` and white space behind it, lower-cases, and turns each run of white
+space into one `-`. Then
 the name must be 1 to 80 characters, only letters and digits of any script (`char::is_alphanumeric`), `-` and
 `_`, starting with a letter or digit, with at least one letter. Anything else is `invalid`, field `name`. A
 name is unique among public, private and archived channels.
