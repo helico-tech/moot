@@ -56,7 +56,7 @@ function useWanted() {
 }
 
 /** One page at a time. With another `load` nobody waits any more for what the old one is loading. */
-function useLoad(load: (signal: AbortSignal) => Promise<void>) {
+function useLoad(load: (signal: AbortSignal) => Promise<unknown>) {
   const busy = useRef<AbortController>(undefined), [round, setRound] = useState(0);
   useEffect(() => () => { busy.current?.abort(); busy.current = undefined; }, [load]);
   return useCallback(() => {

@@ -142,20 +142,20 @@ export async function loadOlder(qc: QueryClient, channel: number, signal?: Abort
   qc.setQueryData<Page>(key, (page) => page && (page.items[0]?.id === first.id ? { ...page, items: [...before, ...page.items], has_older: older.has_older } : page));
 }
 
-/** The same with the messages after the last one, at the end. */
+/** The same with the messages after the last one, at the end. False when that one is gone meanwhile: then they have no place, and nothing is put. */
 export async function loadNewer(qc: QueryClient, channel: number, signal?: AbortSignal) {
   const key = listKey(channel), known = qc.getQueryData<Page>(key);
-  if (!known) return;
+  if (!known) return false;
   const last = known.items.at(-1)?.id ?? 0, newer = await readPage(channel, { after: last }, signal);
   // Up to here nothing is missing. What events have told of after that waits until the messages before it are there.
   const end = newer.has_newer ? (newer.items.at(-1)?.id ?? last) : Infinity;
-  qc.setQueryData<Page>(key, (page) => {
-    if (!page || (last > 0 && !page.items.some((m) => m.id === last))) return page;
-    const read = new Set(newer.items.map((m) => m.id));
-    const told = [...page.items, ...(page.beyond ?? [])].filter((m) => m.id > last && !read.has(m.id));
-    const items = [...page.items.filter((m) => m.id <= last), ...newer.items, ...told.filter((m) => m.id < end)].sort((a, b) => a.id - b.id);
-    return { ...page, items, has_newer: newer.has_newer, beyond: told.filter((m) => m.id > end) };
-  });
+  const page = qc.getQueryData<Page>(key);
+  if (!page || (last > 0 && !page.items.some((m) => m.id === last))) return false;
+  const read = new Set(newer.items.map((m) => m.id));
+  const told = [...page.items, ...(page.beyond ?? [])].filter((m) => m.id > last && !read.has(m.id));
+  const items = [...page.items.filter((m) => m.id <= last), ...newer.items, ...told.filter((m) => m.id < end)].sort((a, b) => a.id - b.id);
+  qc.setQueryData<Page>(key, { ...page, items, has_newer: newer.has_newer, beyond: told.filter((m) => m.id > end) });
+  return true;
 }
 
 /** Reads lists again that can be out of date. One that is on its way starts over: TanStack alone does that only when there is an older answer. */
@@ -179,13 +179,24 @@ async function refresh(qc: QueryClient, channel: number, loaded: Page) {
 }
 
 /** For when something can have happened that no event has told of: reads what is loaded again, and on after the last one that is there. */
-export function lookAgain(qc: QueryClient, channel: number) {
+export async function lookAgain(qc: QueryClient, channel: number) {
   const queryKey = listKey(channel);
   const page = qc.getQueryData<Page>(queryKey);
   if (!page || qc.isFetching({ queryKey })) return readAgain(qc, { queryKey });
-  // With newer ones missing the reader gets there by loadNewer or a jump, and readPage sees to one that is on its way.
-  // When this fails the list does it, as soon as somebody reads there.
-  if (!page.has_newer) loadNewer(qc, channel).catch(() => qc.setQueryData<Page>(queryKey, (page) => page && { ...page, has_newer: true }));
-  // And when this fails the list does it now, or once there is a connection.
-  refresh(qc, channel, page).catch(() => readAgain(qc, { queryKey }));
+  try {
+    // With newer ones missing the reader gets there by loadNewer or a jump, and readPage sees to one that is on its way.
+    if (!page.has_newer) {
+      const found = await loadNewer(qc, channel).catch(() => {
+        // The list does it, as soon as somebody reads there.
+        qc.setQueryData<Page>(queryKey, (page) => page && { ...page, has_newer: true });
+        return true;
+      });
+      if (!found) return readAgain(qc, { queryKey });
+    }
+    // After it and not beside it: this can take away the last message, which loadNewer reads on from.
+    await refresh(qc, channel, page);
+  } catch {
+    // The list does it now, or once there is a connection.
+    readAgain(qc, { queryKey });
+  }
 }

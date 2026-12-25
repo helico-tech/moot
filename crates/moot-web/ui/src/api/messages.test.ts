@@ -11,19 +11,24 @@ const page = (ids: number[], more: Partial<Page> = {}): Page => ({ items: ids.ma
 const created = (m: Message, seq = m.id): Event => ({ seq, at: 1, type: "message.created", data: { message: m, thread: null } });
 const ids = (from: Page | undefined) => from?.items.map(({ id }) => id);
 
-/** The server's side: what `message.list` answers, once it does. What is loaded and read again, 200 at a time, waits in `again`. */
+/** The server's side: what `message.list` answers, once it does. What is loaded and read again, 200 at a time, is in `again`: `reread` says what that gets, at once, and without it there is no answer. */
 function server(...answers: (Page | Error)[]) {
   const asked: unknown[] = [], again: unknown[] = [], held: (() => void)[] = [];
+  let loaded: Page | Error | undefined;
   vi.stubGlobal("fetch", async (_: string, { body }: { body: string }) => {
     const input = JSON.parse(body) as { limit?: number };
-    if (input.limit === 200) { again.push(input); return new Promise(() => {}); }
+    if (input.limit === 200) {
+      again.push(input);
+      if (loaded instanceof Error) throw loaded;
+      return loaded ? Response.json(loaded) : new Promise(() => {});
+    }
     asked.push(input);
     const answer = answers.shift()!;
     await new Promise<void>((go) => held.push(go));
     if (answer instanceof Error) throw answer;
     return Response.json(answer);
   });
-  return { asked, again, answer: () => held.shift()!() };
+  return { asked, again, answer: () => held.shift()!(), reread: (now: Page | Error) => { loaded = now; } };
 }
 afterEach(() => vi.unstubAllGlobals());
 
@@ -150,6 +155,39 @@ test("looking again that fails is done by the list", async () => {
   await vi.waitFor(() => expect(now()!.has_newer).toBe(true));
 });
 
+/** Somebody who has the list on the screen. */
+const reader = (qc: QueryClient) => new QueryObserver(qc, { queryKey: listKey(1), queryFn: ({ signal }) => readPage(1, {}, signal), staleTime: Infinity }).subscribe(() => {});
+
+test("looking again when the last message is gone finds what came after it, however fast the server answers", async () => {
+  const { qc, now } = cache(page([1, 2, 3])), { answer, reread } = server(page([4, 5], { has_older: true }));
+  reread(page([1, 2, 4, 5]));
+  lookAgain(qc, 1);
+  await new Promise((then) => setTimeout(then));
+  answer();
+  await vi.waitFor(() => expect(ids(now())).toEqual([1, 2, 4, 5]));
+});
+
+test("what came is not lost when the last message goes while it is looked for", async () => {
+  const { qc, now } = cache(page([1, 2, 3])), { asked, answer } = server(page([4, 5], { has_older: true }), page([1, 2, 4, 5])), stop = reader(qc);
+  lookAgain(qc, 1);
+  applyEvent(qc, deleted(message(3)));
+  answer();
+  await vi.waitFor(() => expect(asked).toEqual([{ channel: 1, limit: 50, after: 3 }, { channel: 1, limit: 50 }]));
+  answer();
+  await vi.waitFor(() => expect(ids(now())).toEqual([1, 2, 4, 5]));
+  stop();
+});
+
+test("what is loaded and cannot be read again is read by the list", async () => {
+  const { qc, now } = cache(page([1, 2], { has_newer: true })), { asked, answer, reread } = server(page([1, 2, 3])), stop = reader(qc);
+  reread(new Error("no network"));
+  lookAgain(qc, 1);
+  await vi.waitFor(() => expect(asked).toEqual([{ channel: 1, limit: 50 }]));
+  answer();
+  await vi.waitFor(() => expect(ids(now())).toEqual([1, 2, 3]));
+  stop();
+});
+
 test("the messages that came between reading and joining a channel are looked for", async () => {
   const { qc, now } = cache(page([1])), { asked, again, answer } = server(page([2], { has_older: true }));
   const channel = { id: 1, kind: "public", name: "photography" } as never;
@@ -157,9 +195,9 @@ test("the messages that came between reading and joining a channel are looked fo
   applyEvent(qc, { seq: 1, at: 1, type: "member.joined", data: { channel, user_id: 7, by_id: 7 } });
   expect(asked).toEqual([]);
   applyEvent(qc, { seq: 2, at: 1, type: "member.joined", data: { channel, user_id: 1, by_id: 1 } });
-  expect(again).toEqual([{ channel: 1, limit: 200, after: 0 }]);
   answer();
   await vi.waitFor(() => expect(ids(now())).toEqual([1, 2]));
+  await vi.waitFor(() => expect(again).toEqual([{ channel: 1, limit: 200, after: 0 }]));
 });
 
 test("a list that is on its way starts over when events can have told of too little", async () => {
