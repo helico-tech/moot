@@ -52,6 +52,8 @@ const SIZES = [
 const RULES = { TOKENS, TYPE, CODE, AVATARS, MARK, RADII, SIZES };
 type Rules = typeof RULES & {
   part: "page" | "focus";
+  /** The theme to look in. Without one: as the page stands. */
+  theme?: "light" | "dark";
   inter: boolean;
   /** Selectors of the texts whose contrast axe could not tell. */
   unsure: string[];
@@ -95,7 +97,7 @@ export async function uxScan(page: Page, { inter = true }: Options = {}): Promis
 export async function focusScan(page: Page): Promise<Record<"light" | "dark", Finding[]>> {
   const found = { light: new Map<string, Finding>(), dark: new Map<string, Finding>() };
   await page.evaluate(() => { (window as { mootStops?: Set<Element> }).mootStops = new Set(); });
-  let ends = 0, on = "";
+  let ends = 0;
   for (let stop = 0; stop < 60; stop++) {
     await page.keyboard.press("Tab");
     const at = await page.evaluate(() => {
@@ -109,16 +111,16 @@ export async function focusScan(page: Page): Promise<Record<"light" | "dark", Fi
     if (at === "end" && ++ends < 2) continue;
     if (at !== "new") break;
     // Each stop starts in the theme that the last one ended in: on a long page the change takes longer than the look.
+    // The page changes it itself, as in the settings: Playwright's own way took a third of the time of a long page.
     for (const theme of stop % 2 ? ["dark", "light"] as const : ["light", "dark"] as const) {
-      if (theme !== on) await page.emulateMedia({ colorScheme: (on = theme) });
-      for (const f of await page.evaluate(look, { ...RULES, part: "focus" as const, inter: true, unsure: [] })) found[theme].set(inWords(f), f);
+      for (const f of await page.evaluate(look, { ...RULES, part: "focus" as const, theme, inter: true, unsure: [] })) found[theme].set(inWords(f), f);
     }
   }
   return { light: [...found.light.values()], dark: [...found.dark.values()] };
 }
 
 /** Runs in the page, so it can use nothing from outside but its argument. */
-function look({ part, inter, unsure, TOKENS, TYPE, CODE, AVATARS, MARK, RADII, SIZES }: Rules): Finding[] {
+function look({ part, theme, inter, unsure, TOKENS, TYPE, CODE, AVATARS, MARK, RADII, SIZES }: Rules): Finding[] {
   const out = new Map<string, Finding>();
   const found = (check: Check, on: Element | string, detail: string) => {
     const what = typeof on === "string" ? on : called(on);
@@ -129,6 +131,7 @@ function look({ part, inter, unsure, TOKENS, TYPE, CODE, AVATARS, MARK, RADII, S
 
   type Box = { left: number; top: number; right: number; bottom: number };
   const root = document.documentElement;
+  if (theme) root.dataset.theme = theme;
   const screen: Box = { left: 0, top: 0, right: root.clientWidth, bottom: root.clientHeight };
   const phone = root.clientWidth < 700;
   const size = phone ? "phone" : "desktop";

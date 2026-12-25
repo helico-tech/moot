@@ -198,6 +198,8 @@ const SAMPLES: Record<Exclude<Check, "console">, Sample> = {
       `<style>button:focus-visible{outline:none}</style>${button("Send")}`,
       `<style>button:focus-visible{outline-width:1px}</style>${button("Send")}`,
       `<style>button:focus-visible{outline-color:var(--border)}</style>${button("Send")}`,
+      `<style>button:focus-visible{outline-color:light-dark(var(--accent),#26272c)}</style>${button("Send")}`,
+      `<style>button:focus-visible{outline-color:light-dark(#eeeeee,var(--accent))}</style>${button("Send")}`,
       `<p>Send</p>${button("Send", "position:absolute;opacity:0")}`,
       `<div style="display:inline-block;overflow:hidden">${button("Send", "display:block")}</div>`,
       `<div style="overflow:hidden;padding:0 8px 8px">${button("Send")}</div>`,

@@ -6,7 +6,7 @@ import { IconButton } from "./icon-button";
 
 /** The box around a line of text: it has the border, the ground and the ring. */
 export const frame = {
-  base: "relative flex w-full rounded-md border border-input bg-card text-sm transition-colors hover:bg-accent has-[>:disabled]:opacity-50 has-[>input:focus-visible]:focus-ring has-[>input[data-invalid]]:border-destructive max-sm:h-11",
+  base: "relative flex w-full min-w-0 rounded-md border border-input bg-card text-sm transition-colors hover:bg-accent has-[>:disabled]:opacity-50 has-[>input:focus-visible]:focus-ring has-[>input[data-invalid]]:border-destructive max-sm:h-11",
   md: "h-8",
   lg: "h-10",
 };
