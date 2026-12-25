@@ -2,20 +2,24 @@
 
 let owner: string | undefined; // who is signed in on this page
 
-/** Keeps it until somebody signs out, and an empty text not at all. What is about a person only as long as it is all theirs: not after a sign-out, nor when another tab has somebody else. */
+/** What is about a person is read and written only as long as it is all theirs: not after a sign-out, nor when another tab has somebody else. */
+const ours = () => owner !== undefined && localStorage.getItem("moot.user") === owner;
+
+/** Keeps it until somebody signs out, and an empty text not at all. The theme is about the browser, and always kept. */
 export function keep(key: string, value: string) {
   try {
-    if (key !== "theme" && (!owner || localStorage.getItem("moot.user") !== owner)) return;
+    if (key !== "theme" && !ours()) return;
     if (value) localStorage.setItem(`moot.${key}`, value);
     else localStorage.removeItem(`moot.${key}`);
   } catch { /* blocked, or full */ }
 }
 
+/** What is kept about the person who is signed in. The theme is read by public/theme.js. */
 export function kept(key: string) {
-  try { return localStorage.getItem(`moot.${key}`); } catch { return null; }
+  try { return ours() ? localStorage.getItem(`moot.${key}`) : null; } catch { return null; }
 }
 
-/** All of it that is about a person. The theme is about the browser. */
+/** All of it that is about a person. */
 function personal() {
   try { return Object.keys(localStorage).filter((key) => key.startsWith("moot.") && key !== "moot.theme"); } catch { return []; }
 }
@@ -31,7 +35,9 @@ export function forget() {
 /** From here on it is about this person. What somebody else has left goes, before anybody reads it. */
 export function belongTo(user: number) {
   owner = String(user);
-  if (kept("user") === owner) return;
-  forget();
-  try { localStorage.setItem("moot.user", owner); } catch { /* blocked */ }
+  try {
+    if (ours()) return;
+    forget();
+    localStorage.setItem("moot.user", owner);
+  } catch { /* blocked */ }
 }

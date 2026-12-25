@@ -470,7 +470,7 @@ Priya is typing…                                  Shift+Enter for a new line
 | State | Look |
 |---|---|
 | Loading | 6 skeleton messages at the bottom of the list |
-| Failed | empty state in the list with "Try again"; the composer stays |
+| Failed | empty state in the list with "Try again"; the composer stays, and what is written then stands below the empty state |
 | Empty | only the start block |
 | A public channel you are not in | messages, no composer; in its place a bar: "You're looking at #photography." and "Join channel" (`channel.join`). It is not live: the list is read again when you open it or come back to the window |
 | Archived | in its place: "This channel is archived." and, for admins, "Bring it back" (`channel.unarchive`) |
@@ -485,7 +485,8 @@ Until M2-02 a private channel has no "Leave channel", because the question that 
 ### 5.4 Composer
 
 A Markdown text box. Grows from one line to 40% of the window, then scrolls. Border `--border-strong`; `--control` while
-focused, with no ring (section 4, Focus).
+focused, with no ring (section 4, Focus). The box goes edge to edge. Its text is at most 680 px wide, as in the list, so the
+lines break where they will once the message is sent.
 
 | Thing | Behaviour |
 |---|---|
@@ -727,7 +728,7 @@ Title: "Tom in #website" or "Tom"; body: the text without Markdown, 140 characte
 
 Order never changes afterwards. "Try again" sends the same nonce, so a message cannot arrive twice. Unsent messages (text, file ids, nonce) are kept in the browser and are back as "Not sent." after a reload.
 
-Messages go out one after the other, so that none overtakes another. When one gets no answer, those that wait behind it say "Not sent." too; when one is refused, the next goes on. Those that are not sent stand below all others. "Delete" does not ask. Where the messages could not be loaded, sending one loads them again.
+Messages go out one after the other, so that none overtakes another. When one gets no answer, those that wait behind it say "Not sent." too; when one is refused, the next goes on. "Delete" does not ask. Those that are not sent stand below all others, also where the list is missing: then they are below the skeleton, or below "Can't load these messages", and sending one asks for the list again. Who writes while reading old messages sees it at once, after those that are loaded, and then the newest ones come in place of the old ones. When those do not come, they are asked for again every 3 seconds while one is at the end.
 
 **Other optimistic changes.** Reactions, read marks, notify level, joining. Everything else waits for the server with a loading button.
 
@@ -946,6 +947,7 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `conversation/archived-member` | the same as Priya | M1 |
 | `conversation/loading` | `#general`, `message.list` held back | M1 |
 | `conversation/failed` | `message.list` answers 500 | M1 |
+| `conversation/failed-unsent` | the same, and a message that was not sent | M1 |
 | `conversation/hover` | the mouse on a message of Tom (desktop only) | M1 |
 | `conversation/hover-joined` | the mouse on a joined message: its time shows (desktop only) | M1 |
 | `conversation/message-menu` | your own message: More (phone: press and hold) | M1 |

@@ -48,6 +48,9 @@ export const unsentQuery = (me: number) => queryOptions({
 /** Those of a channel. */
 export const useUnsent = (channel: number, me: number) => useQuery({ ...unsentQuery(me), select: (all) => all.filter((message) => message.channel_id === channel) }).data;
 
+/** As they stand below a message of that time. One that was tried again has a later time than when it was written, and none below it an earlier one. */
+export const inOrder = (unsent: Unsent[], time: number) => unsent.map((one) => ({ ...one, created_at: (time = Math.max(time, one.created_at)) }));
+
 /** Puts a message at the end of its channel, and sends it. */
 export function send(qc: QueryClient, me: number, channel: number, text: string) {
   // Not randomUUID: over plain HTTP there is none.

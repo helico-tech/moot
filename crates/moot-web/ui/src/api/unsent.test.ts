@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { belongTo } from "@/lib/kept";
 import { applyEvent, type Event } from "./events";
 import { listKey, type Message, type Page } from "./messages";
-import { drop, send, sendAgain, type Unsent, unsentQuery } from "./unsent";
+import { drop, inOrder, send, sendAgain, type Unsent, unsentQuery } from "./unsent";
 
 const ME = 1;
 /** What the browser has kept, as `localStorage`. */
@@ -137,4 +137,33 @@ test("nothing comes back when somebody has signed out meanwhile", async () => {
   asked[0]!.lose();
   await settle();
   expect([qc.getQueryData(["unsent"]), [...disk]]).toEqual([undefined, []]);
+});
+
+test("what another tab has not sent stays kept, whatever this one does", async () => {
+  const { qc, unsent, kept } = browser(), asked = server();
+  disk.set("moot.unsent", JSON.stringify([{ nonce: "from another tab", channel: 1, text: "theirs", at: 1 }]));
+  send(qc, ME, 1, "one");
+  expect(kept()).toEqual(["theirs", "one"]);
+  asked[0]!.answer();
+  await settle();
+  expect(kept()).toEqual(["theirs"]);
+  send(qc, ME, 1, "two");
+  asked[1]!.lose();
+  await settle();
+  expect([unsent(), kept()]).toEqual([["two: not sent"], ["theirs", "two"]]);
+  drop(qc, [asked[1]!.nonce]);
+  expect([unsent(), kept()]).toEqual([[], ["theirs"]]);
+});
+
+test("one that was tried again is not later than those below it", async () => {
+  const { qc } = browser(), asked = server(), read = () => qc.getQueryData<Unsent[]>(["unsent"])!, day = 86_400_000;
+  vi.setSystemTime(10 * day);
+  for (const text of ["one", "two", "three"]) send(qc, ME, 1, text);
+  asked[0]!.lose();
+  await settle();
+  vi.setSystemTime(11 * day);
+  sendAgain(qc, asked[0]!.nonce);
+  const times = (after: number) => inOrder(read(), after).map(({ text, created_at }) => `${text} ${created_at / day}`);
+  expect(times(0)).toEqual(["one 11", "two 11", "three 11"]);
+  expect(times(12 * day)).toEqual(["one 12", "two 12", "three 12"]);
 });

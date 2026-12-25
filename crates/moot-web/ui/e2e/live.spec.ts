@@ -5,7 +5,7 @@ import { OWNER } from "./person";
 
 // Writing and sending, and how it gets to the others (ui.md, 5.4 and section 6, "Sending").
 
-const SEND = "**/api/v1/message.send", SAY_NO = { status: 500 };
+const SEND = "**/api/v1/message.send", LIST = "**/api/v1/message.list", SAY_NO = { status: 500 };
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const composer = (page: Page) => page.getByRole("group", { name: "Message #general" });
 const log = (page: Page) => page.getByRole("log", { name: "Messages in #general" });
@@ -321,13 +321,75 @@ test("sending goes to the newest message, wherever one was reading", async ({ se
 });
 
 test("while the messages cannot be loaded one can write, and then they come", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/kit/lists"), list = "**/api/v1/message.list";
+  const mia = await server.setup(), page = await mia.open("/kit/lists");
   mia.expectErrors(/500/);
   await mia.api("message.send", { channel: 1, text: "before" });
-  await page.route(list, (route) => route.fulfill(SAY_NO));
+  await page.route(LIST, (route) => route.fulfill(SAY_NO));
   await page.goto("/c/1");
   await expect(page.getByRole("heading", { name: "Can’t load these messages" })).toBeVisible();
-  await page.unroute(list);
+  await page.unroute(LIST);
   await send(page, "after");
   await expect(texts(page)).toHaveText(["before", "after"]);
+});
+
+test("without a connection one sees what one wrote, also where the messages could not be loaded @webkit", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/kit/lists"), cantLoad = page.getByRole("heading", { name: "Can’t load these messages" });
+  mia.expectErrors(/message\.(send|list)/, /Failed to load resource|access control/);
+  const first = (await mia.api("message.send", { channel: 1, text: "before" })).id;
+  for (const what of [LIST, SEND]) await page.route(what, (route) => route.abort());
+  await page.goto(`/c/1?m=${first}`);
+  await expect(cantLoad).toBeVisible();
+  for (const text of ["one", "two"]) {
+    await send(page, text);
+    await expect(message(page, text)).toContainText("Not sent.");
+    await expect(message(page, text)).toBeInViewport({ ratio: 1 });
+    await expect(cantLoad).toBeVisible();
+  }
+  await expect(texts(page)).toHaveText(["one", "two"]);
+  await page.reload();
+  await expect(cantLoad).toBeVisible();
+  await expect(texts(page)).toHaveText(["one", "two"]);
+  await message(page, "two").getByRole("button", { name: "Delete" }).click();
+  await expect(texts(page)).toHaveText(["one"]);
+  await expect(message(page, "one")).toContainText("Not sent.");
+
+  for (const what of [LIST, SEND]) await page.unroute(what);
+  await message(page, "one").getByRole("button", { name: "Try again" }).click();
+  await expect(texts(page)).toHaveText(["before", "one"]);
+  await expect(page.getByText("Not sent.")).toHaveCount(0);
+  await expect(cantLoad).toHaveCount(0);
+  expect(await drafts(page)).toEqual([]);
+});
+
+test("without a connection one sees what one wrote among old messages, and the newest come when it is back @webkit", async ({ server }) => {
+  const mia = await server.setup(), ids: number[] = [];
+  for (let n = 1; n <= 120; n++) ids.push((await mia.api("message.send", { channel: 1, text: `number ${n}` })).id);
+  mia.expectErrors(/api\/v1\//, /Failed to load resource|access control/);
+  const page = await mia.open(`/c/1?m=${ids[9]}`), all = "**/api/v1/*", last = (n: number) => texts(page).allTextContents().then((all) => all.slice(-n));
+  await expect(message(page, "number 10")).toBeInViewport();
+  await page.route(all, (route) => route.abort());
+  for (const text of ["one", "two"]) {
+    await send(page, text);
+    await expect(message(page, text)).toContainText("Not sent.");
+    await expect(message(page, text)).toBeInViewport({ ratio: 1 });
+  }
+  expect((await last(3)).slice(1)).toEqual(["one", "two"]);
+  await expect(message(page, "number 120")).toHaveCount(0);
+  await expect(button(page, "Jump to latest")).toHaveCount(0); // it would lie on them
+  await expect(page.getByText("That didn’t work.")).toHaveCount(0);
+
+  // It gets through before the newest messages come: it stays where it is.
+  await page.route(SEND, (route) => route.continue());
+  await message(page, "one").getByRole("button", { name: "Try again" }).click();
+  await expect(message(page, "one")).not.toContainText("Not sent.");
+  expect((await last(3)).slice(1)).toEqual(["one", "two"]);
+  await page.unroute(all);
+  await expect.poll(() => last(4)).toEqual(["number 119", "number 120", "one", "two"]);
+  await expect(message(page, "two")).toContainText("Not sent.");
+  await expect(message(page, "two")).toBeInViewport({ ratio: 1 });
+  await message(page, "two").getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByText("Not sent.")).toHaveCount(0);
+  expect(await last(4)).toEqual(["number 119", "number 120", "one", "two"]);
+  await expect.poll(() => below(page)).toBeLessThanOrEqual(1);
+  expect(await drafts(page)).toEqual([]);
 });

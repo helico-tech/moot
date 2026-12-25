@@ -4,7 +4,7 @@
 
 Mia's tab is asleep when her session ends. Ben signs in to the same browser, in another tab. Her tab wakes up and connects again, now with
 Ben's cookie: the server takes it, and nobody tells the tab. It still shows what Mia could read, and what is typed there goes out as Ben.
-What M1-07 keeps in the browser is safe: a tab writes there only while the kept `user` is its own.
+What M1-07 keeps in the browser is safe: a tab reads and writes there only while the kept `user` is its own.
 
 **Do:** a tab looks at the kept `user` of `lib/kept.ts` (the `storage` event tells of a change, and `connect` can look before it opens). When
 it is somebody else, the tab loads the page again. The same when `client.boot` after a `reset` answers with another id.

@@ -184,6 +184,19 @@ export const screens: Screen[] = [
     allow: [/500/],
   },
   {
+    id: "conversation/failed-unsent",
+    path: "/c/general",
+    before: async (page) => { for (const op of ["list", "send"]) await page.route(`**/api/v1/message.${op}`, (route) => route.fulfill({ status: 500 })); },
+    reach: async (page) => {
+      await page.getByRole("button", { name: "Try again" }).waitFor(); // it asks twice, a second apart
+      const again = page.waitForResponse("**/api/v1/message.list"); // and so it does once more for the message
+      await send(page, SENT);
+      await again;
+      await message(page, SENT).getByText("Not sent.").waitFor();
+    },
+    allow: [/500/],
+  },
+  {
     id: "conversation/people",
     path: "/c/general",
     // On a phone the name is that button, and has the count in its own name.

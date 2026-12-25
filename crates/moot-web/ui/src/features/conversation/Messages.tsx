@@ -1,10 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type MouseEvent, type ReactNode, type RefObject, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type Dispatch, type MouseEvent, type ReactNode, type SetStateAction, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { words } from "@/api/client";
 import type { Boot } from "@/api/events";
 import { listKey, loadNewer, loadOlder, lookAgain, type Message as Of, type Page, readPage } from "@/api/messages";
-import { drop, sendAgain, type Unsent, useUnsent } from "@/api/unsent";
+import { drop, inOrder, sendAgain, type Unsent, useUnsent } from "@/api/unsent";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { toast } from "@/components/ui/toast";
@@ -15,7 +15,7 @@ import type { Channel } from "./channels";
 import { ConversationSkeleton } from "./ConversationSkeleton";
 import { DayLine } from "./DayLine";
 import { joins, Message } from "./Message";
-import { MessageList, type MessageListHandle, type Place, type Start } from "./MessageList";
+import { MessageList, type MessageListHandle, type Place } from "./MessageList";
 
 const LIT = 1600; // ms
 const AGAIN = 3000; // ms until a page that did not come is asked for once more
@@ -57,10 +57,16 @@ type Props = {
   top: ReactNode;
 };
 
+/** Another `round` is another run of messages, and another list. It opens `at` a message that somebody was sent to, or at the end. */
+type View = { round: number; at: number | undefined };
+
+/** Until there are some. */
+const NONE: Page = { items: [], count: 0, limit: 0, truncated: false, has_older: false, has_newer: false, root: null };
+
 /** The messages of a channel, or why there are none. */
 export function Messages(props: Props) {
   const { id, me } = props.channel, qc = useQueryClient(), { id: wanted } = useWanted(), live = !!me;
-  const around = useRef(wanted);
+  const [view, setView] = useState<View>({ round: 0, at: wanted });
   // Events keep what is cached up to date, but it can end in the middle, after a jump.
   useState(() => {
     const page = qc.getQueryData<Page>(listKey(id));
@@ -68,14 +74,19 @@ export function Messages(props: Props) {
   });
   const { data: page, isError, refetch } = useQuery({
     queryKey: listKey(id),
-    queryFn: ({ signal }) => read(id, around.current, signal),
+    queryFn: ({ signal }) => read(id, view.at, signal),
     staleTime: Infinity,
     refetchOnMount: live || "always",
   });
 
-  // What is written while the list is missing would not be seen anywhere: that is a reason to ask again.
-  const unsent = useUnsent(id, props.boot.me.user.id), written = unsent.at(-1)?.id;
-  useEffect(() => { if (isError && written !== undefined) void refetch(); }, [written]);
+  // Who writes goes to the end, wherever they were reading. Where the list is missing that is a reason to ask for it again.
+  const unsent = useUnsent(id, props.boot.me.user.id), last = unsent.at(-1)?.id ?? 0, [written, setWritten] = useState(last);
+  if (last > written) {
+    setWritten(last);
+    setView({ ...view, at: undefined });
+  }
+  const again = () => void refetch();
+  useEffect(() => { if (isError) again(); }, [written]);
 
   // Of a channel that one only looks at no event tells.
   useEffect(() => {
@@ -89,69 +100,81 @@ export function Messages(props: Props) {
     };
   }, [live, qc, id]);
 
+  // Above what I wrote it stays while the list is asked for again, or everything would move with each message.
+  const [failed, setFailed] = useState(false);
+  if (isError && !failed) setFailed(true);
+  const instead = isError || (failed && unsent.length > 0) ? <CantLoad as="h2" again={again} loading={!isError} /> : <ConversationSkeleton />, shared = { ...props, unsent, view, setView, written };
   return (
     <div className="relative min-h-0 flex-1">
-      {page ? <Shown page={page} unsent={unsent} around={around} {...props} />
-        : <div className="h-full overflow-y-auto">{isError ? <CantLoad as="h2" again={() => void refetch()} /> : <ConversationSkeleton />}</div>}
+      {page ? <Shown key="list" {...shared} page={page} />
+        : unsent.length > 0 ? <Shown key="none" {...shared} page={NONE} top={instead} again={again} />
+        : <div className="h-full overflow-y-auto">{instead}</div>}
     </div>
   );
 }
 
-function Shown({ channel: { id, name, last_message_id }, boot, top, page, unsent, around }: Props & { page: Page; unsent: Unsent[]; around: RefObject<number | undefined> }) {
-  const qc = useQueryClient(), wanted = useWanted(), today = useToday(), list = useRef<MessageListHandle>(null);
-  const users = useMemo(() => new Map(boot.users.map((user) => [user.id, user])), [boot.users]);
-  const older = useLoad(useCallback(() => loadOlder(qc, id), [qc, id])), newer = useLoad(useCallback(() => loadNewer(qc, id), [qc, id]));
+type ShownProps = Props & {
+  page: Page;
+  unsent: Unsent[];
+  view: View;
+  setView: Dispatch<SetStateAction<View>>;
+  /** Another one each time that somebody writes here. */
+  written: number;
+  /** Where the page is missing: asks for it once more. */
+  again?: () => void;
+};
 
-  // Another run of messages is another list, which opens at its own place.
-  const [view, setView] = useState<{ round: number; start: Start }>(() => ({ round: 0, start: wanted.id !== undefined && has(page, wanted.id) ? { id: wanted.id } : "end" }));
-  const [lit, setLit] = useState(view.start === "end" ? undefined : view.start.id);
+function Shown({ channel: { id, name, last_message_id }, boot, top, page, unsent, view, setView, written, again }: ShownProps) {
+  const qc = useQueryClient(), wanted = useWanted(), today = useToday(), list = useRef<MessageListHandle>(null), me = boot.me.user.id;
+  const users = useMemo(() => new Map(boot.users.map((user) => [user.id, user])), [boot.users]);
+  const start = view.at !== undefined && has(page, view.at) ? { id: view.at } : "end";
+  const [{ atEnd, far }, setPlace] = useState<Place>({ atEnd: start === "end", far: false });
+
+  const [lit, setLit] = useState(start === "end" ? undefined : start.id);
   useEffect(() => {
     if (lit === undefined) return;
     const timer = setTimeout(() => setLit(undefined), LIT);
     return () => clearTimeout(timer);
   }, [lit]);
-  const show = async (message?: number) => {
-    try {
-      const next = await read(id, message), start = message !== undefined && has(next, message) ? { id: message } : "end";
-      around.current = start === "end" ? undefined : message;
-      qc.setQueryData<Page>(listKey(id), next);
-      setView(({ round }) => ({ round: round + 1, start }));
-      setLit(start === "end" ? undefined : start.id);
-    } catch (error) {
-      toast(words(error), { kind: "error" });
-    }
-  };
+  /** Goes to a message that is not loaded, or to the newest ones. */
+  const show = useCallback(async (message?: number) => {
+    const next = await read(id, message), at = message !== undefined && has(next, message) ? message : undefined;
+    qc.setQueryData<Page>(listKey(id), next);
+    setView(({ round }) => ({ round: round + 1, at }));
+    setLit(at);
+  }, [qc, id, setView]);
+  const jump = (message?: number) => void show(message).catch((error) => toast(words(error), { kind: "error" }));
 
   // Not again on the way back from a pane, which has an address of its own.
   const been = useRef(wanted.key);
-  const go = useEffectEvent((message: number) => { if (list.current?.jumpTo(message)) setLit(message); else void show(message); });
+  const go = useEffectEvent((message: number) => { if (list.current?.jumpTo(message)) setLit(message); else jump(message); });
   useEffect(() => {
     if (wanted.id === undefined || been.current === wanted.key) return;
     been.current = wanted.key;
     go(wanted.id);
   }, [wanted.id, wanted.key]);
 
-  // My own that the server has not said yes to stand last, and none of them while messages before them are missing.
-  const messages = useMemo<(Of | Unsent)[]>(() => {
-    if (page.has_newer) return page.items;
-    const there = new Set(page.items.map(({ nonce }) => nonce)), last = page.items.at(-1)?.created_at ?? 0;
-    return [...page.items, ...unsent.filter(({ nonce }) => !there.has(nonce)).map((message) => ({ ...message, created_at: Math.max(message.created_at, last) }))];
-  }, [page, unsent]);
+  // At the end, as after writing among old ones, it is the newest messages that are missing, and not page after page up to them.
+  const toNewest = view.at === undefined && atEnd;
+  const older = useLoad(useCallback(() => loadOlder(qc, id), [qc, id])), newer = useLoad(useCallback(() => (toNewest ? show() : loadNewer(qc, id)), [toNewest, show, qc, id]));
+
+  // My own that the server has not said yes to stand last. Among old ones, with others missing in between, they show once I write there, and so does what has got through since.
+  const mine = useMemo<(Of | Unsent)[]>(() => {
+    if (page.has_newer && view.at !== undefined) return [];
+    const sent = (page.beyond ?? []).filter(({ user_id }) => user_id === me), all = [...page.items, ...sent], there = new Set(all.map(({ nonce }) => nonce));
+    return [...sent, ...inOrder(unsent.filter(({ nonce }) => !there.has(nonce)), all.at(-1)?.created_at ?? 0)];
+  }, [page, unsent, view.at, me]);
+  const messages = useMemo<(Of | Unsent)[]>(() => [...page.items, ...mine], [page.items, mine]);
   // One can have arrived although its answer did not.
   useEffect(() => drop(qc, page.items.map(({ nonce }) => nonce)), [qc, page.items]);
-  // Who writes sees it, wherever they were reading.
-  const written = unsent.at(-1)?.id ?? 0, known = useRef(written);
-  const toEnd = useEffectEvent(() => { if (page.has_newer) void show(); else list.current?.toEnd(); });
-  useLayoutEffect(() => {
-    if (written > known.current) toEnd();
-    known.current = Math.max(known.current, written);
-  }, [written]);
+  // Who writes sees it.
+  useLayoutEffect(() => { if (view.at === undefined) list.current?.toEnd(); }, [written]);
 
   // What came in while the end was not on the screen.
   const newest = (page.beyond?.at(-1) ?? page.items.at(-1))?.id ?? 0;
-  const [{ atEnd, far }, setPlace] = useState<Place>({ atEnd: view.start === "end", far: false }), [seen, setSeen] = useState(() => Math.max(newest, last_message_id ?? 0));
+  const [seen, setSeen] = useState(() => Math.max(newest, last_message_id ?? 0));
   useEffect(() => { if (atEnd && !page.has_newer) setSeen(newest); }, [atEnd, page.has_newer, newest]);
-  const fresh = useMemo(() => [...page.items, ...(page.beyond ?? [])].filter((message) => message.id > seen && message.user_id !== boot.me.user.id).length, [page, seen, boot.me.user.id]);
+  const fresh = useMemo(() => [...page.items, ...(page.beyond ?? [])].filter((message) => message.id > seen && message.user_id !== me).length, [page, seen, me]);
 
   return (
     <>
@@ -161,7 +184,7 @@ function Shown({ channel: { id, name, last_message_id }, boot, top, page, unsent
         label={`Messages in #${name}`}
         messages={messages}
         top={top}
-        start={view.start}
+        start={start}
         hasOlder={page.has_older}
         loadOlder={older}
         hasNewer={page.has_newer}
@@ -171,17 +194,17 @@ function Shown({ channel: { id, name, last_message_id }, boot, top, page, unsent
           <>
             {(!before || !sameDay(message.created_at, before.created_at)) && <DayLine label={day(message.created_at, today)} />}
             <Message message={message} author={users.get(message.user_id) ?? { id: message.user_id, name: "Somebody" }} joined={joins(message, before)} stop={stop} lit={message.id === lit} sending={"failed" in message && !message.failed}>
-              {"failed" in message && message.failed && <NotSent message={message} />}
+              {"failed" in message && message.failed && <NotSent message={message} again={again} />}
             </Message>
           </>
         )}
       />
-      {(page.has_newer || far || (fresh > 0 && !atEnd)) && (
+      {((page.has_newer && !(mine.length > 0 && atEnd)) || far || (fresh > 0 && !atEnd)) && (
         <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center">
           <Button
             icon="arrow-down"
             className="pointer-events-auto rounded-full shadow-sm"
-            onClick={(event) => { event.currentTarget.closest("main")?.focus(); if (page.has_newer) void show(); else list.current?.toEnd(); }}
+            onClick={(event) => { event.currentTarget.closest("main")?.focus(); if (page.has_newer) jump(); else list.current?.toEnd(); }}
           >
             {fresh > 0 ? `${count(fresh)} new ${fresh === 1 ? "message" : "messages"}` : "Jump to latest"}
           </Button>
@@ -192,7 +215,7 @@ function Shown({ channel: { id, name, last_message_id }, boot, top, page, unsent
 }
 
 /** Below a message that did not get through. */
-function NotSent({ message: { nonce } }: { message: Unsent }) {
+function NotSent({ message: { nonce }, again }: { message: Unsent; again: (() => void) | undefined }) {
   const qc = useQueryClient();
   const press = (run: (nonce: string) => void) => (event: MouseEvent) => {
     focusPage(event.currentTarget.closest("main")); // the button goes, and the focus would go with it
@@ -201,19 +224,23 @@ function NotSent({ message: { nonce } }: { message: Unsent }) {
   return (
     <div className="flex items-center gap-2 pt-1 pb-0.5 text-sm">
       <p className="text-destructive">Not sent.</p>
-      <Button size="sm" onClick={press((nonce) => sendAgain(qc, nonce))}>Try again</Button>
+      <Button size="sm" onClick={press((nonce) => { sendAgain(qc, nonce); again?.(); })}>Try again</Button>
       <Button size="sm" variant="ghost" onClick={press((nonce) => drop(qc, [nonce]))}>Delete</Button>
     </div>
   );
 }
 
+const FAILED = "Can’t load these messages";
 /** In place of the messages. `h1` where the page has no other title. */
-export const CantLoad = ({ as, again }: { as: "h1" | "h2"; again: () => void }) => (
-  <EmptyState
-    as={as}
-    icon="warning"
-    title="Can’t load these messages"
-    text="Check your connection and try again."
-    action={<Button onClick={(event) => { event.currentTarget.closest("main")?.focus(); again(); }}>Try again</Button>}
-  />
+export const CantLoad = ({ as, again, loading = false }: { as: "h1" | "h2"; again: () => void; loading?: boolean }) => (
+  // A group: a message below it that was not sent has a button of the same name.
+  <div role="group" aria-label={FAILED} className="h-full">
+    <EmptyState
+      as={as}
+      icon="warning"
+      title={FAILED}
+      text="Check your connection and try again."
+      action={<Button loading={loading} onClick={(event) => { event.currentTarget.closest("main")?.focus(); again(); }}>Try again</Button>}
+    />
+  </div>
 );
