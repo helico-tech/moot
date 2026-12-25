@@ -76,13 +76,24 @@ test("after an error the wrong field has the focus, the second time too, and typ
   const dialog = page.getByRole("dialog"), name = dialog.getByRole("textbox", { name: "Name" }), topic = dialog.getByRole("textbox", { name: "Topic" });
   for (let i = 0; i < 2; i++) {
     await topic.click();
-    await button(dialog, "Create channel").click();
+    await button(dialog, "Create channel").click({ clickCount: i + 1 }); // a second press while it works goes nowhere
     await expect(name).toBeFocused();
   }
   await topic.click();
   await page.keyboard.type("Shop");
   await expect(topic).toHaveValue("Shop");
   await expect(topic).toBeFocused();
+});
+
+test("a double click sends a form once", async ({ page }) => {
+  await page.goto("/kit/dialogs");
+  await button(page, "New message").click();
+  const dialog = page.getByRole("dialog"), to = dialog.getByRole("combobox", { name: "To" });
+  await to.fill("tom");
+  await page.getByRole("option", { name: "Tom Becker" }).click();
+  await button(dialog, "Open").dblclick();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("Opened with Tom Becker.")).toHaveCount(1);
 });
 
 test("Esc closes the top layer only", async ({ page }) => {

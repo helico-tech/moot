@@ -2,6 +2,7 @@
 
 mod channels;
 mod events;
+mod invites;
 mod people;
 
 use std::fmt;
@@ -16,15 +17,19 @@ use std::sync::{
 use std::time::Duration;
 
 use moot_api::{ApiError, ErrorCode};
-use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
+pub use rusqlite::Transaction;
+use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use tokio::sync::broadcast;
 
 use crate::{Clock, log};
-pub use channels::{add_channel, add_member, name_workspace, workspace_name};
+pub use channels::{
+    add_channel, add_member, channel, channels_of, membership, name_workspace, workspace, workspace_name,
+};
 pub use events::{Frame, Live, Out, Page, Sent, events_after, newest_seq};
+pub use invites::{add_setup_link, is_setup_link, remove_setup_link};
 pub use people::{
-    NewUser, add_session, add_token, add_user, deactivate, has_users, is_deactivated, session_caller, set_status,
-    token_caller,
+    NewUser, add_session, add_token, add_user, deactivate, end_old_sessions, has_users, is_deactivated, lock_of, me,
+    session_caller, set_status, still_fits, token_caller, use_key, users,
 };
 
 /// File number N brings `PRAGMA user_version` to N.
@@ -106,6 +111,16 @@ impl Store {
     pub fn open(path: &Path, clock: Clock) -> Result<Arc<Self>> {
         refuse_newer(path)?;
         make_private(path)?;
+        Self::connect(path, OpenFlags::empty(), clock)
+    }
+
+    /// Opens the database of a server that may be running, and that this program leaves in its version.
+    pub fn beside(path: &Path, clock: Clock) -> Result<Arc<Self>> {
+        refuse_newer(path)?;
+        if version(&Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?)? != MIGRATIONS.len() {
+            let text = "This data is from an older moot. Start the server with this version first.";
+            return Err(Error::Other(text.into()));
+        }
         Self::connect(path, OpenFlags::empty(), clock)
     }
 

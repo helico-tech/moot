@@ -63,8 +63,8 @@ something the caller may not see gives the same `not_found` body as one that doe
 Lengths count Unicode scalar values (`chars().count()`; `[...text].length` in the browser), after
 cleaning.
 
-- **Line** (names, topic, status): remove control characters, U+200B, U+FEFF, U+202A to U+202E and
-  U+2066 to U+2069; turn each run of white space into one space; trim.
+- **Line** (names, topic, status): turn each run of white space, tabs and line breaks too, into one space;
+  remove control characters, U+200B, U+FEFF, U+202A to U+202E and U+2066 to U+2069; trim.
 - **Block** (message text): `\r\n` and `\r` become `\n`; remove control characters except `\n` and
   `\t`; remove empty lines at the start and white space at the end.
 
@@ -1234,6 +1234,9 @@ only the SHA-256 of it. The one exception is an outgoing webhook's signing key.
 - The server's log never has a token, a cookie, a password, message text, or the path of `/hooks/`.
 
 ### Rate and size limits
+
+A request whose headers take over 10 seconds is cut off, and one whose body takes over 30 is `invalid`: "The request
+broke off."
 
 Token buckets in memory: a bucket holds `size` and refills at the given rate. Empty: `rate_limited`.
 

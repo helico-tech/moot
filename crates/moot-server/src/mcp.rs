@@ -18,7 +18,7 @@ use rmcp::transport::streamable_http_server::{
 use rmcp::{ErrorData, RoleServer, ServerHandler};
 use serde_json::{Value, json};
 
-use crate::auth::{self, Caller};
+use crate::auth::{self, Browser, Caller};
 use crate::http::{Fail, MAX_BODY};
 use crate::ops::{self, Cx};
 use crate::{App, VERSION};
@@ -84,7 +84,8 @@ impl ServerHandler for Mcp {
             tool.ok_or_else(|| ErrorData::invalid_params(format!("There is no tool called {}.", req.name), None))?;
         // `admit` put the caller on the HTTP request.
         let parts = ctx.extensions.get::<http::request::Parts>();
-        let cx = Cx { caller: parts.and_then(|parts| parts.extensions.get::<Caller>()).cloned() };
+        let caller = parts.and_then(|parts| parts.extensions.get::<Caller>()).cloned();
+        let cx = Cx { caller, browser: Browser::default() };
         let input = Value::Object(req.arguments.unwrap_or_default());
         // A failed operation is a tool error and not a protocol error, so that the agent can read it.
         Ok(match ops::call(&self.app, &cx, row, Ok(input)).await {

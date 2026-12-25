@@ -3,6 +3,7 @@ import { globSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
+import { signIn, SIZES as WINDOWS } from "../person";
 import { fileName, FOLDER, PICTURES, type Picture, type Size, type Theme } from "./report";
 import { focusScan, inWords, uxScan, watchLayout } from "./scan";
 import { IN_BETWEEN, screens, SWEPT, type Screen } from "./screens";
@@ -13,8 +14,8 @@ const NOW = 1_773_325_800_000; // Thursday 2026-03-12, 14:30 UTC, for the server
 
 const SIZES = {
   // SHOT_SCALE=2 is for the pictures of the product site.
-  desktop: { viewport: { width: 1440, height: 900 }, deviceScaleFactor: Number(process.env.SHOT_SCALE ?? 1) },
-  phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
+  desktop: { ...WINDOWS.desktop, deviceScaleFactor: Number(process.env.SHOT_SCALE ?? 1) },
+  phone: WINDOWS.phone,
 };
 /** At and just below each breakpoint of ui.md, and at the ends of what people have. The narrow ones are phones. */
 const WIDTHS = { desktop: [700, 1024, 1099, 1100, 1920], phone: [320, 699] };
@@ -69,8 +70,9 @@ for (const size of ["desktop", "phone"] as const) for (const screen of screens) 
       watch.allow(...(screen.allow ?? []));
       await watchLayout(context);
       await page.clock.setFixedTime(NOW);
+      if (!screen.server || screen.server === "team") await signIn(context, server);
       await screen.before?.(page, server);
-      await page.goto(screen.path);
+      await page.goto(typeof screen.path === "string" ? screen.path : await screen.path(server));
       await settled(page, screen.busy); // a person also waits for the page before pressing something
       await screen.reach?.(page, server);
       await settled(page, screen.busy);

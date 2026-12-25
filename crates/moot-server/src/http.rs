@@ -2,7 +2,6 @@
 
 use std::fmt::Debug;
 use std::future::poll_fn;
-use std::io;
 use std::pin::pin;
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -15,10 +14,15 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{any, any_service, get, post};
 use axum::serve::Listener;
 use axum::{Json, Router, middleware};
+use hyper::server::conn::http1;
+use hyper_util::rt::{TokioIo, TokioTimer};
+use hyper_util::service::TowerToHyperService;
 use moot_api::{ApiError, ErrorBody, ErrorCode};
 use serde_json::{Value, json};
-use tokio::time::sleep;
+use tokio::task::JoinSet;
+use tokio::time::{sleep, timeout};
 
+use crate::auth::Browser;
 use crate::ops::{self, Cx, invalid};
 use crate::{App, auth, events, mcp};
 
@@ -56,18 +60,28 @@ async fn operation(
     body: Body,
 ) -> Result<Response, Fail> {
     // Before any refusal: a client that is still sending when the connection closes does not see the answer.
-    let body = read(body).await;
+    let body = timeout(app.times.body, read(body)).await.unwrap_or_else(|_| Err(broke_off()));
     let Some(row) = id.ok().and_then(|Path(id)| ops::find(&id)) else { return Err(nothing().await) };
-    let cx = Cx { caller: auth::identify(&app, &headers).await? };
-    let output = ops::call(&app, &cx, row, input(&headers, body)).await?;
-    Ok(([(header::CACHE_CONTROL, "no-store")], Json(output)).into_response())
+    let cx = Cx { caller: auth::identify(&app, &headers).await?, browser: Browser::of(&app, &headers) };
+    let mut res = match ops::call(&app, &cx, row, input(&headers, body)).await {
+        Ok(output) => ([(header::CACHE_CONTROL, "no-store")], Json(output)).into_response(),
+        Err(e) => Fail(e).into_response(),
+    };
+    if let Some(cookie) = cx.browser.cookie() {
+        res.headers_mut().insert(header::SET_COOKIE, cookie);
+    }
+    Ok(res)
+}
+
+fn broke_off() -> ApiError {
+    invalid("The request broke off.")
 }
 
 async fn read(body: Body) -> Result<Vec<u8>, ApiError> {
     let mut body = pin!(body);
     let (mut all, mut size) = (Vec::new(), 0);
     while let Some(frame) = poll_fn(|cx| body.as_mut().poll_frame(cx)).await {
-        let frame = frame.map_err(|_| invalid("The request broke off."))?;
+        let frame = frame.map_err(|_| broke_off())?;
         let Some(data) = frame.data_ref() else { continue };
         size += data.len();
         if size <= MAX_BODY {
@@ -124,31 +138,47 @@ async fn headers(mut res: Response) -> Response {
 }
 
 /// Answers until `stop` ends. Then it takes nothing new, closes the streams with 1001 and lets open requests finish.
+/// Not `axum::serve`, which waits for ever for the headers of a request.
 pub async fn serve<L: Listener<Addr: Debug>>(
-    listener: L,
+    mut listener: L,
     app: App,
     router: Router,
     stop: impl Future<Output = ()> + Send + 'static,
-) -> io::Result<()> {
-    let stopping = app.clone();
-    let server =
-        axum::serve(listener, router.layer(middleware::map_response(headers))).with_graceful_shutdown(async move {
-            stop.await;
-            stopping.stopping.send_replace(true);
+) {
+    let service = TowerToHyperService::new(router.layer(middleware::map_response(headers)));
+    let mut http = http1::Builder::new();
+    http.timer(TokioTimer::new()).header_read_timeout(app.times.head);
+    let mut open = JoinSet::new();
+    let mut stop = pin!(stop);
+    loop {
+        let (io, _) = tokio::select! {
+            accepted = listener.accept() => accepted,
+            Some(_) = open.join_next() => continue,
+            () = &mut stop => break,
+        };
+        let connection = http.serve_connection(TokioIo::new(io), service.clone()).with_upgrades();
+        let app = app.clone();
+        open.spawn(async move {
+            let mut connection = pin!(connection);
+            // It fails when the client breaks off or takes too long, which nobody has to know.
+            tokio::select! {
+                _ = connection.as_mut() => {}
+                () = app.stopped() => {
+                    connection.as_mut().graceful_shutdown();
+                    let _ = connection.await;
+                }
+            }
         });
-    let patience = app.times.stop;
-    let mut finished = pin!(async {
-        server.await?;
-        // axum does not wait for the streams.
+    }
+    drop(listener);
+    app.stopping.send_replace(true);
+    let finished = async {
+        while open.join_next().await.is_some() {}
+        // A connection that became a stream is no longer one of them.
         while !app.streams.is_empty() {
             sleep(Duration::from_millis(10)).await;
         }
-        Ok(())
-    });
-    tokio::select! {
-        done = &mut finished => return done,
-        () = app.stopped() => {}
-    }
+    };
     // Somebody who never finishes a request, or never answers the close of a stream, does not hold up the stop.
-    tokio::time::timeout(patience, finished).await.unwrap_or(Ok(()))
+    let _ = timeout(app.times.stop, finished).await;
 }

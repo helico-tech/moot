@@ -1,6 +1,6 @@
 //! `moot serve --demo`: a made-up team, to look at moot with. Nothing is random and nothing leaves the server.
 
-use moot_api::{Role, Time, UserKind};
+use moot_api::{ChannelKind, Role, Time, UserKind};
 
 use crate::App;
 use crate::store::{self, NewUser, Result};
@@ -12,17 +12,17 @@ const PASSWORD: &str =
 /// When the team started, before now.
 const TEAM_AGE: i64 = 300 * 86_400_000;
 
-/// Fills an empty store. The people are written straight into it, and everything they do comes from calling operations.
+/// Fills an empty store. The people and `#general` are written straight into it, and everything they do comes from calling
+/// operations.
 pub async fn fill(app: &App) -> Result<()> {
     let now = app.clock.now();
     let start = Time(now.0 - TEAM_AGE);
     let people = app.store.write(move |tx, _| {
-        store::name_workspace(tx, "Harbour Bikes", None)?;
         let add = |handle, name, role| {
             let person = NewUser { kind: UserKind::Human, handle, name, role, password_hash: Some(PASSWORD) };
             store::add_user(tx, &person, start)
         };
-        add("mia", "Mia Larsen", Role::Owner)?;
+        let mia = add("mia", "Mia Larsen", Role::Owner)?;
         add("tom", "Tom Becker", Role::Admin)?;
         let priya = add("priya", "Priya Nair", Role::Member)?;
         store::set_status(tx, priya, "At the workshop")?;
@@ -43,6 +43,12 @@ pub async fn fill(app: &App) -> Result<()> {
             password_hash: None,
         };
         store::add_user(tx, &bot, start)?;
+
+        let general = store::add_channel(tx, ChannelKind::Public, "general", mia, start)?;
+        store::name_workspace(tx, "Harbour Bikes", general)?;
+        for user in store::users(tx)? {
+            store::add_member(tx, general, user.id, start)?;
+        }
         Ok(())
     });
     people.await

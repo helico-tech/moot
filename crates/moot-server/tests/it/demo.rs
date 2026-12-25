@@ -1,8 +1,8 @@
 //! The made-up team of `moot serve --demo`.
 
 use argon2::{Argon2, PasswordVerifier};
-use moot_api::{EventBody, Time, Workspace};
-use moot_server::store::{Sent, Store, newest_seq};
+use moot_api::{ChannelKind, EventBody, Time, Workspace};
+use moot_server::store::{self, Sent, Store, newest_seq};
 use moot_server::{App, Clock, demo};
 
 /// 2026-03-12 14:30 UTC, as for the screenshots.
@@ -46,6 +46,15 @@ async fn the_team() {
     let hashes = hashes.await.unwrap();
     assert_eq!(hashes.len(), 1, "one for all of them");
     Argon2::default().verify_password(b"demo-team", hashes[0].as_str()).unwrap();
+
+    let general = app.store.read(|tx| {
+        let general = store::workspace(tx)?.general_id;
+        Ok((store::channel(tx, general)?, store::channels_of(tx, 11)?.len()))
+    });
+    let (general, of_noor) = general.await.unwrap();
+    assert_eq!((general.name.as_deref(), general.kind, general.created_by), (Some("general"), ChannelKind::Public, 1));
+    // Everyone is in it. Noor is not counted, because she is deactivated.
+    assert_eq!((general.member_count, of_noor), (11, 1));
 }
 
 /// The database in memory has no write-ahead log, so readers and the writer wait for each other. None may give up.

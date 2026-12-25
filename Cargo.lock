@@ -1524,6 +1524,8 @@ dependencies = [
  "getrandom 0.4.4",
  "hmac",
  "http",
+ "hyper",
+ "hyper-util",
  "moot-api",
  "moot-web",
  "reqwest",

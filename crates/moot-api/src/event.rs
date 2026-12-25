@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{Time, Workspace};
+use crate::{Channel, Membership, Time, User, Workspace};
 
 /// One frame of `GET /api/v1/events`.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -20,6 +20,16 @@ pub struct Event {
 pub enum EventBody {
     #[serde(rename = "workspace.updated")]
     WorkspaceUpdated { workspace: Workspace },
+    #[serde(rename = "user.created")]
+    UserCreated { user: User },
+    #[serde(rename = "channel.created")]
+    ChannelCreated { channel: Channel },
+    /// `by_id` is who did it: the person who joined, or who added them.
+    #[serde(rename = "member.joined")]
+    MemberJoined { channel: Channel, user_id: i64, by_id: i64 },
+    /// Your own place in a channel.
+    #[serde(rename = "read.updated")]
+    ReadUpdated { membership: Membership },
     /// Everything up to `seq` has been sent. Never stored.
     #[serde(rename = "ping")]
     Ping { version: String },

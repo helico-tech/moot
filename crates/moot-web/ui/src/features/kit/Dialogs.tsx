@@ -17,13 +17,13 @@ const LEVELS = [{ value: "all", label: "Every message" }, { value: "mentions", l
 const MESSAGE = "The new front rack is in. Have a look when you can: it fits both old frames and the cargo bike. There are four more in the cellar, for whoever wants to try one this week, before we order the rest.";
 
 /** A server takes a moment too. */
-const soon = (then: () => void) => setTimeout(then, 300);
+const soon = () => new Promise((then) => setTimeout(then, 300));
 
 type Asks = Pick<ComponentProps<typeof Dialog>, "trigger" | "open" | "onOpenChange">;
 
 function DeleteMessage({ trigger, open, onOpenChange }: Asks) {
   const [sending, setSending] = useState(false);
-  const remove = () => { setSending(true); soon(() => { setSending(false); onOpenChange?.(false); }); };
+  const remove = async () => { setSending(true); await soon(); setSending(false); onOpenChange?.(false); };
   return (
     <Dialog
       kind="confirm"
@@ -78,14 +78,15 @@ function NewChannel() {
   const [error, setError] = useState<string>();
   const [sending, setSending] = useState(false);
   const write = (name: string) => { setName(name); setError(undefined); };
-  const create = () => {
-    if (!name.trim()) return setError("Enter a name.");
+  const create = async () => {
+    const free = name.trim() !== "website";
+    if (!name.trim()) { setError("Enter a name."); return false; }
     setSending(true);
-    soon(() => {
-      setSending(false);
-      if (name.trim() === "website") setError("There is already a channel called #website.");
-      else setOpen(false);
-    });
+    await soon();
+    setSending(false);
+    if (free) setOpen(false);
+    else setError("There is already a channel called #website.");
+    return free;
   };
   return (
     <>
@@ -111,9 +112,10 @@ function NewMessage() {
   const [error, setError] = useState<string>();
   const change = (opens: boolean) => { setOpen(opens); setPeople([]); setError(undefined); };
   const send = () => {
-    if (people.length === 0) return setError("Pick at least one person.");
+    if (people.length === 0) { setError("Pick at least one person."); return false; }
     setOpen(false);
     toast(`Opened with ${PEOPLE.filter(({ id }) => people.includes(id)).map(({ name }) => name).join(", ")}.`);
+    return true;
   };
   return (
     <Dialog

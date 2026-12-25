@@ -1,0 +1,77 @@
+import type { Browser, BrowserContext, Page } from "@playwright/test";
+import type { Input, Op, Output } from "../src/api/client";
+import type { Server } from "./server";
+import { Watch } from "./watch";
+
+export const SIZES = {
+  desktop: { viewport: { width: 1440, height: 900 } },
+  phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
+};
+export type Size = keyof typeof SIZES;
+
+type Who = { handle: string; password: string };
+/** The owner of the demo team. */
+export const MIA: Who = { handle: "mia", password: "demo-team" };
+/** The one of a server that `server.setup()` has set up. */
+export const OWNER: Who = { handle: "mia", password: "a password for tests" };
+
+/** Signs this browser in, over the API. */
+export async function signIn(context: BrowserContext, server: Server, who = MIA) {
+  const answer = await context.request.post(`${server.url}/api/v1/auth.login`, { data: who, headers: { origin: server.url } });
+  if (!answer.ok()) throw new Error(`${who.handle} cannot sign in: ${await answer.text()}`);
+}
+
+/** Somebody on a server, with browsers of their own. */
+export class Person {
+  readonly handle: string;
+  /** What goes wrong in their browsers. */
+  readonly watch = new Watch();
+  #who: Who;
+  #server: Server;
+  #browser: Browser;
+  #devices = new Map<Size, Promise<BrowserContext>>();
+  #cookie?: Promise<string>;
+
+  constructor(browser: Browser, server: Server, who: Who) {
+    this.handle = who.handle;
+    this.#who = who;
+    this.#server = server;
+    this.#browser = browser;
+  }
+
+  /** A page of their own, signed in. A second one is another tab of the same browser; a phone is another device. */
+  async open(path = "/", { size = "desktop" }: { size?: Size } = {}): Promise<Page> {
+    if (!this.#devices.has(size)) this.#devices.set(size, this.#device(size));
+    const page = await (await this.#devices.get(size)!).newPage();
+    await page.goto(path);
+    return page;
+  }
+
+  async #device(size: Size) {
+    const context = await this.#browser.newContext({ ...SIZES[size], baseURL: this.#server.url });
+    this.watch.listen(context);
+    await signIn(context, this.#server, this.#who);
+    return context;
+  }
+
+  /** Allows the faults that match in their browsers, in a test of failure. */
+  expectErrors(...patterns: RegExp[]) { this.watch.allow(...patterns); }
+
+  /** Calls an operation as this person, without a browser. */
+  async api<O extends Op>(op: O, input: Input<O>): Promise<Output<O>> {
+    this.#cookie ??= this.#post("auth.login", this.#who).then((answer) => answer.headers.getSetCookie()[0]!.split(";")[0]!);
+    const answer = await this.#post(op, input, await this.#cookie);
+    return (await answer.json()) as Output<O>;
+  }
+
+  async #post(op: Op, input: unknown, cookie = "") {
+    const { url } = this.#server;
+    const answer = await fetch(`${url}/api/v1/${op}`, { method: "POST", headers: { "content-type": "application/json", origin: url, cookie }, body: JSON.stringify(input) });
+    if (!answer.ok) throw new Error(`${op} as ${this.handle}: ${await answer.text()}`);
+    return answer;
+  }
+
+  async close() {
+    for (const context of this.#devices.values()) await (await context).close();
+  }
+}

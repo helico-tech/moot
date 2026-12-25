@@ -15,8 +15,7 @@ The order of the work. One milestone at a time, its stories from top to bottom, 
 
 The last story of a milestone is its release. `progress.json` marks it with `"release": true`, and it runs after the milestone's gates.
 
-The epics decide what lands when. The design pages say what it is. Some of them name other milestones; M0-01 brings them in line, with
-[this table](epics/M0-skeleton.md#design-pages-to-bring-in-line).
+The epics decide what lands when. The design pages say what it is, and name the same milestones.
 
 ## Only the owner can do
 
@@ -32,6 +31,6 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 
 | With | Issue |
 |---|---|
-| M1-01 | [Move `last_used_at`, and send the cookie again](issues/last-used-at.md) |
-| M1-01 | [What the design review of M0 left: minor and polish](issues/M0-design-polish.md). Its security part is due before 0.2.0, the rest goes with the story that touches the file |
+| M1 | [What the design review of M0 left: minor and polish](issues/M0-design-polish.md). Each goes with the story that touches the file |
+| M6-03 | [As a Homebrew service moot can have 256 open files](issues/open-files.md) |
 | M5-04 | [Let Cargo warn about unused libraries again](issues/unused-dependencies.md) |

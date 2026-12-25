@@ -1,0 +1,122 @@
+import type { QueryClient } from "@tanstack/react-query";
+import type { Schema } from "./client";
+
+export type Event = Schema<"Event">;
+export type Boot = Schema<"Boot">;
+
+/** Where the cache keeps the answer of client.boot. */
+export const BOOT = ["client.boot"] as const;
+/** And that of server.info. */
+export const INFO = ["server.info"] as const;
+
+const SILENCE = 35_000; // the server sends a ping every 15 s
+const SETTLED = 30_000;
+
+/** 1, 2, 4, 8, 16, then 30 s, each times a random 0.5 to 1 so clients do not return together. */
+export const backoff = (tries: number, random = Math.random) => Math.min(30_000, 1000 * 2 ** tries) * (0.5 + random() / 2);
+
+type Handlers = {
+  event: (event: Event) => void;
+  /** Call client.boot, then connect again. */
+  reset: () => void;
+  signedOut: () => void;
+};
+
+/** Opens the event stream after `since` and keeps it open, until what it returns is called. */
+export function connect(since: number, on: Handlers) {
+  let seq = since, tries = 0, openedAt = Infinity, heardAt = 0;
+  let socket: WebSocket | undefined, retry: ReturnType<typeof setTimeout> | undefined, silence: ReturnType<typeof setTimeout> | undefined;
+
+  const drop = () => {
+    clearTimeout(retry);
+    clearTimeout(silence);
+    const old = socket;
+    socket = undefined; // its handlers stop here: a late close must not open a second connection
+    old?.close();
+  };
+  const heard = () => {
+    heardAt = Date.now();
+    clearTimeout(silence);
+    silence = setTimeout(lost, SILENCE);
+  };
+  const lost = (wait?: number) => {
+    if (Date.now() - openedAt > SETTLED) tries = 0;
+    openedAt = Infinity;
+    drop();
+    retry = setTimeout(open, wait ?? backoff(tries++));
+  };
+  const open = () => {
+    drop();
+    const ws = (socket = new WebSocket(`/api/v1/events?since=${seq}`));
+    heard(); // a connection that never opens is lost after the same time
+    ws.onopen = () => { if (ws === socket) openedAt = Date.now(); };
+    ws.onmessage = (message) => {
+      if (ws !== socket) return;
+      heard();
+      const event = JSON.parse(message.data as string) as Event;
+      if (event.type === "reset") return restart();
+      if (event.type !== "ping" && (event.seq == null || event.seq > seq)) on.event(event); // else: applied before
+      seq = Math.max(seq, event.seq ?? 0);
+    };
+    ws.onclose = ({ code }) => {
+      if (ws !== socket) return;
+      if (code === 4401) { stop(); on.signedOut(); }
+      else if (code === 4400) restart();
+      else lost(code === 4429 ? 30_000 : undefined);
+    };
+  };
+  const restart = () => { stop(); on.reset(); };
+
+  const online = () => { tries = 0; open(); }; // the old connection may be on the old network
+  const offline = () => lost();
+  const shown = () => { if (!document.hidden && (!socket || Date.now() - heardAt > SILENCE)) { tries = 0; open(); } };
+  window.addEventListener("online", online);
+  window.addEventListener("offline", offline);
+  document.addEventListener("visibilitychange", shown);
+  const stop = () => {
+    drop();
+    window.removeEventListener("online", online);
+    window.removeEventListener("offline", offline);
+    document.removeEventListener("visibilitychange", shown);
+  };
+  open();
+  return stop;
+}
+
+/** With this one in it: in place of the one with its id, or at the end. What an event leaves out, such as `me`, stays. */
+const put = <T extends { id: number }>(all: T[], one: T) =>
+  all.some(({ id }) => id === one.id) ? all.map((old) => (old.id === one.id ? { ...old, ...one } : old)) : [...all, one];
+
+/** One event on what the app started with. Pure, and the same event twice changes nothing the second time. */
+export function patchBoot(boot: Boot, event: Event): Boot {
+  switch (event.type) {
+    case "workspace.updated":
+      return { ...boot, workspace: event.data.workspace };
+    case "user.created":
+      return { ...boot, users: put(boot.users, event.data.user) };
+    case "channel.created":
+    case "member.joined": {
+      // Only your own channels are in there. Events say of every public one what happens to it.
+      const { channel } = event.data;
+      const mine = (event.type === "member.joined" && event.data.user_id === boot.me.user.id) || boot.channels.some(({ id }) => id === channel.id);
+      return mine ? { ...boot, channels: put(boot.channels, channel) } : boot;
+    }
+    case "read.updated": {
+      const { membership } = event.data;
+      // An answer that was read later than this event can be there already: it has counted further.
+      const fits = ({ id, me }: Schema<"Channel">) => id === membership.channel_id && (me?.counted_to ?? 0) <= membership.counted_to;
+      return { ...boot, channels: boot.channels.map((channel) => (fits(channel) ? { ...channel, me: membership } : channel)) };
+    }
+    default:
+      return boot;
+  }
+}
+
+/** Every change of server data in the cache goes through here. */
+export function applyEvent(qc: QueryClient, event: Event) {
+  qc.setQueryData<Boot>(BOOT, (boot) => boot && patchBoot(boot, event));
+  if (event.type === "workspace.updated") {
+    const { name } = event.data.workspace;
+    qc.setQueryData<Schema<"ServerInfo">>(INFO, (info) => info && { ...info, name });
+  }
+}

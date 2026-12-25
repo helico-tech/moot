@@ -25,6 +25,10 @@ const STREAMS_OF_ONE_USER: usize = 20;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Times {
+    /// For the first line and the headers of a request, and how long a connection may wait for its next one.
+    pub head: Duration,
+    /// For the body of a request.
+    pub body: Duration,
     /// Between two pings.
     pub ping: Duration,
     /// A client that leaves a ping without an answer for this long is gone.
@@ -38,6 +42,8 @@ pub struct Times {
 impl Default for Times {
     fn default() -> Self {
         Self {
+            head: Duration::from_secs(10),
+            body: Duration::from_secs(30),
             ping: Duration::from_secs(15),
             silence: Duration::from_secs(45),
             write: Duration::from_secs(10),

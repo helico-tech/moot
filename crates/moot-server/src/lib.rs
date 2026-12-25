@@ -8,12 +8,13 @@ pub mod http;
 mod mcp;
 mod ops;
 pub mod store;
+mod text;
 
 use std::fmt::Display;
 use std::io::Write;
 use std::sync::Arc;
 
-use tokio::sync::watch;
+use tokio::sync::{Semaphore, watch};
 
 pub use clock::Clock;
 
@@ -30,6 +31,8 @@ pub struct App {
     /// Whether rate limits count. Only a test switches them off.
     pub limits: bool,
     pub times: events::Times,
+    /// One permit for each password that may be hashed at the same time.
+    pub hashers: Arc<Semaphore>,
     pub streams: Arc<events::Streams>,
     /// True once the server stops: every stream then closes.
     pub stopping: watch::Sender<bool>,
@@ -43,6 +46,7 @@ impl App {
             url: None,
             limits: true,
             times: Default::default(),
+            hashers: Arc::new(Semaphore::new(auth::HASHERS)),
             streams: Default::default(),
             stopping: watch::Sender::new(false),
         }

@@ -1,9 +1,15 @@
 //! What every answer has in common.
 
-use axum::http::{HeaderMap, Method};
-use serde_json::{Value, json};
+use std::time::Duration;
 
-use crate::server::{Client, TestServer, nothing};
+use axum::http::{HeaderMap, Method};
+use moot_server::events::Times;
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+use tokio::time::timeout;
+
+use crate::server::{Client, Options, TestServer, nothing};
 
 const INFO: &str = "/api/v1/server.info";
 
@@ -123,4 +129,34 @@ async fn the_stream_without_a_websocket_is_invalid() {
     let res = ada.raw(ada.request(Method::GET, "/api/v1/events")).await;
     assert_eq!(res.status(), 400);
     assert!(res.text().await.unwrap().contains(r#""code":"invalid""#));
+}
+
+/// Else one client that holds many of them open takes all the files the server may have open, and nobody else gets in.
+#[tokio::test]
+async fn an_unfinished_request_is_given_up() {
+    let part = Duration::from_millis(100);
+    let times = Times { head: part, body: part, ..Default::default() };
+    let s = TestServer::with(Options { times, ..Default::default() }).await;
+    let post = "POST /api/v1/server.info HTTP/1.1\r\nhost: x\r\ncontent-type: application/json\r\n";
+    for (sent, answer) in [
+        ("", ""),
+        (post, ""),
+        // This one has been answered, and nothing comes after it.
+        (&format!("{post}content-length: 2\r\n\r\n{{}}"), "HTTP/1.1 200 OK"),
+        (&format!("{post}content-length: 9\r\n\r\n{{}}"), "HTTP/1.1 400 Bad Request"),
+        (&format!("{post}transfer-encoding: chunked\r\n\r\n2\r\n{{}}\r\n"), "HTTP/1.1 400 Bad Request"),
+    ] {
+        let mut tcp = TcpStream::connect(s.addr).await.unwrap();
+        tcp.write_all(sent.as_bytes()).await.unwrap();
+        let mut got = Vec::new();
+        let end = timeout(Duration::from_secs(2), tcp.read_to_end(&mut got)).await;
+        end.unwrap_or_else(|_| panic!("still open after {sent:?}")).unwrap();
+        let got = String::from_utf8(got).unwrap();
+        assert_eq!(got.lines().next().unwrap_or_default(), answer, "{sent:?}: {got}");
+    }
+    // A stream says nothing for longer than that.
+    let mut events = s.member("ada").await.events().await;
+    tokio::time::sleep(part * 3).await;
+    crate::events::tell(&s, "still here").await;
+    events.next("workspace.updated").await;
 }

@@ -2,6 +2,7 @@
 
 use std::fs::{self, File, TryLockError};
 use std::io::Write;
+use std::net::SocketAddr;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -15,48 +16,62 @@ use moot_server::{App, Clock, VERSION, demo, http, log};
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
 
+use crate::links;
+
 pub fn command() -> Command {
-    Command::new("serve")
-        .about("Runs the server, with the web app inside")
-        .arg(
-            Arg::new("addr")
-                .long("addr")
-                .env("MOOT_ADDR")
-                .value_name("host:port")
-                .default_value("127.0.0.1:8484")
-                .help("Where it listens"),
-        )
-        .arg(
-            Arg::new("data")
-                .long("data")
-                .env("MOOT_DATA")
-                .value_name("folder")
-                .value_parser(value_parser!(PathBuf))
-                .help(format!("Where it keeps everything [default: ~/{DATA}]")),
-        )
-        .arg(
-            Arg::new("url")
-                .long("url")
-                .env("MOOT_URL")
-                .value_name("url")
-                .value_parser(public_url)
-                .help("The address people open, when HTTPS is in front: https://chat.example.com"),
-        )
-        .arg(
-            Arg::new("demo")
-                .long("demo")
-                .action(ArgAction::SetTrue)
-                .help("Shows a made-up team. Everything is in memory, and gone when it stops"),
-        )
+    Command::new("serve").about("Runs the server, with the web app inside").args(where_it_is()).arg(
+        Arg::new("demo")
+            .long("demo")
+            .action(ArgAction::SetTrue)
+            .help("Shows a made-up team. Everything is in memory, and gone when it stops"),
+    )
+}
+
+/// The settings of a server that a command on the same machine needs too.
+pub fn where_it_is() -> [Arg; 3] {
+    [
+        Arg::new("addr")
+            .long("addr")
+            .env("MOOT_ADDR")
+            .value_name("host:port")
+            .default_value("127.0.0.1:8484")
+            .help("Where it listens"),
+        Arg::new("data")
+            .long("data")
+            .env("MOOT_DATA")
+            .value_name("folder")
+            .value_parser(value_parser!(PathBuf))
+            .help(format!("Where it keeps everything [default: ~/{DATA}]")),
+        Arg::new("url")
+            .long("url")
+            .env("MOOT_URL")
+            .value_name("url")
+            .value_parser(public_url)
+            .help("The address people open, when HTTPS is in front: https://chat.example.com"),
+    ]
+}
+
+/// The data folder that was named, or that of the OS.
+pub fn folder(args: &ArgMatches) -> Result<PathBuf, String> {
+    match args.get_one::<PathBuf>("data") {
+        Some(data) => Ok(data.clone()),
+        None => Ok(std::env::home_dir().ok_or("There is no home folder. Pass --data.")?.join(DATA)),
+    }
+}
+
+/// Where a person on this machine opens it, without a slash at the end.
+pub fn home(url: Option<&str>, addr: &str) -> String {
+    match (url, addr.parse::<SocketAddr>()) {
+        (Some(url), _) => url.into(),
+        // It listens everywhere, which is no address to go to.
+        (None, Ok(addr)) if addr.ip().is_unspecified() => format!("http://localhost:{}", addr.port()),
+        (None, _) => format!("http://{addr}"),
+    }
 }
 
 pub fn run(args: &ArgMatches) -> Result<(), String> {
-    let data = match args.get_one::<PathBuf>("data") {
-        // Also with a data folder in the environment, as in the Docker image: the demo never touches it.
-        _ if args.get_flag("demo") => None,
-        Some(data) => Some(data.clone()),
-        None => Some(std::env::home_dir().ok_or("There is no home folder. Pass --data.")?.join(DATA)),
-    };
+    // Also with a data folder in the environment, as in the Docker image: the demo never touches it.
+    let data = if args.get_flag("demo") { None } else { Some(folder(args)?) };
     let addr = args.get_one::<String>("addr").map_or("", String::as_str);
     let url = args.get_one::<String>("url").cloned();
 
@@ -91,18 +106,24 @@ async fn serve(data: Option<&Path>, addr: &str, url: Option<String>) -> Result<(
 
     let listener = TcpListener::bind(addr).await.map_err(|e| format!("Cannot listen on {addr}: {e}"))?;
     let local = listener.local_addr().map_err(|e| e.to_string())?;
+    let setup = links::new_setup_token(&app.store, app.clock.now()).await.map_err(|e| e.to_string())?;
     match data {
         Some(data) => log(format_args!("moot {VERSION}, data in {}", data.display())),
         None => log(format_args!("moot {VERSION}, a demo in memory")),
     }
     let mut out = std::io::stdout();
     // stdout may be a file, or closed; neither stops the server.
-    let _ = writeln!(out, "Listening on http://{local}").and_then(|()| out.flush());
+    let mut say = |line: String| drop(writeln!(out, "{line}").and_then(|()| out.flush()));
+    say(format!("Listening on http://{local}"));
+    if let Some(token) = setup {
+        say(format!("Set up moot: {}", links::setup_url(&home(app.url.as_deref(), &local.to_string()), &token)));
+    }
 
     // A small frame goes out at once and does not wait for the answer to the one before.
     let listener = listener.tap_io(|tcp| drop(tcp.set_nodelay(true)));
     let router = http::router(app.clone()).fallback(moot_web::asset);
-    http::serve(listener, app, router, stop).await.map_err(|e| e.to_string())
+    http::serve(listener, app, router, stop).await;
+    Ok(())
 }
 
 fn open(file: &Path, clock: Clock) -> Result<Arc<Store>, String> {

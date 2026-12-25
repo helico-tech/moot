@@ -21,12 +21,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/setup.complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Names the workspace and makes its first owner. */
+        post: operations["setup.complete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth.login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Signs a browser in. */
+        post: operations["auth.login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/client.boot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Who you are, everyone, and your channels, as they are at one moment. */
+        post: operations["client.boot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /** @description An input or an output without fields. */
         Nothing: Record<string, never>;
+        CompleteSetup: {
+            /** @description What stands behind `#` in the setup link */
+            token: string;
+            workspace_name: string;
+            /** @description What people type after @ to mention you */
+            handle: string;
+            name: string;
+            password: string;
+        };
+        Login: {
+            handle: string;
+            password: string;
+        };
         /** @description The body of every answer that is not a 200. */
         ErrorBody: {
             error: components["schemas"]["ApiError"];
@@ -68,6 +132,34 @@ export interface components {
             };
         } | {
             /** @constant */
+            type: "user.created";
+            data: {
+                user: components["schemas"]["User"];
+            };
+        } | {
+            /** @constant */
+            type: "channel.created";
+            data: {
+                channel: components["schemas"]["Channel"];
+            };
+        } | {
+            /** @constant */
+            type: "member.joined";
+            data: {
+                channel: components["schemas"]["Channel"];
+                /** Format: int64 */
+                user_id: number;
+                /** Format: int64 */
+                by_id: number;
+            };
+        } | {
+            /** @constant */
+            type: "read.updated";
+            data: {
+                membership: components["schemas"]["Membership"];
+            };
+        } | {
+            /** @constant */
             type: "ping";
             data: {
                 version: string;
@@ -90,6 +182,105 @@ export interface components {
              */
             created_at: number;
         };
+        /** @description A person or a bot, as everyone sees them. */
+        User: {
+            /** Format: int64 */
+            id: number;
+            kind: components["schemas"]["UserKind"];
+            handle: string;
+            name: string;
+            role: components["schemas"]["Role"];
+            /** @description Empty when it is not set. */
+            status: string;
+            /** @description From the server's root: `/files/12/anna.png`. */
+            avatar_url: string | null;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            created_at: number;
+            /**
+             * Format: unix-ms
+             * @description Set: they cannot sign in and are not offered for mentions. Their messages stay.
+             */
+            deactivated_at: number | null;
+        };
+        /** @enum {string} */
+        UserKind: "human" | "bot";
+        /** @enum {string} */
+        Role: "owner" | "admin" | "member";
+        Channel: {
+            /** Format: int64 */
+            id: number;
+            kind: components["schemas"]["ChannelKind"];
+            /** @description Without `#`. `null` for a direct message. */
+            name: string | null;
+            topic: string;
+            /** Format: int64 */
+            created_by: number;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            created_at: number;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            archived_at: number | null;
+            /**
+             * Format: uint32
+             * @description People and bots, not the deactivated.
+             */
+            member_count: number;
+            /** @description For a direct message only: sorted, you included. */
+            member_ids: number[] | null;
+            /**
+             * Format: int64
+             * @description The newest message, replies included. `null` when there is none.
+             */
+            last_message_id: number | null;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            last_message_at: number | null;
+            /** @description Left out in events, and when you are not a member. */
+            me?: components["schemas"]["Membership"] | null;
+        };
+        /** @enum {string} */
+        ChannelKind: "public" | "private" | "dm";
+        /** @description Your own place in a channel. Nobody sees another person's. */
+        Membership: {
+            /** Format: int64 */
+            channel_id: number;
+            /** Format: int64 */
+            last_read_id: number;
+            /** @description `null`: the level of `Me`. */
+            notify: components["schemas"]["Notify"] | null;
+            /**
+             * Format: uint32
+             * @description 100 means "100 or more".
+             */
+            unread_count: number;
+            /**
+             * Format: uint32
+             * @description 100 means "100 or more".
+             */
+            mention_count: number;
+            /** @description Roots of the threads with replies in `mention_count`. */
+            unread_thread_ids: number[];
+            /**
+             * Format: int64
+             * @description The channel's newest message when these counts were made; 0 when there was none.
+             */
+            counted_to: number;
+        };
+        /**
+         * @description Which messages somebody hears of.
+         * @enum {string}
+         */
+        Notify: "all" | "mentions" | "none";
         ServerInfo: {
             /** @description The workspace's name. `null` until it is set up. */
             name: string | null;
@@ -101,6 +292,39 @@ export interface components {
              * @description How many characters a new password must have.
              */
             min_password: number;
+        };
+        Me: {
+            user: components["schemas"]["User"];
+            /** @description The level for channels without their own. */
+            notify: components["schemas"]["Notify"];
+        };
+        /** @description All that a client starts with, as it was at one moment. */
+        Boot: {
+            me: components["schemas"]["Me"];
+            workspace: components["schemas"]["Workspace"];
+            /** @description Everyone, the deactivated too. */
+            users: components["schemas"]["User"][];
+            /** @description Yours, archived ones and direct messages too, each with `me`. */
+            channels: components["schemas"]["Channel"][];
+            /** @description Every other person is away. Bots have no presence. */
+            active_user_ids: number[];
+            /**
+             * Format: int64
+             * @description Open the event stream with `since` = this.
+             */
+            seq: number;
+            /** @description The server's. */
+            version: string;
+            /**
+             * Format: uint32
+             * @description The most characters in a message.
+             */
+            max_message: number;
+            /**
+             * Format: uint64
+             * @description The most bytes in a file.
+             */
+            max_upload: number;
         };
     };
     responses: never;
@@ -131,6 +355,105 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ServerInfo"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "setup.complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompleteSetup"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "auth.login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Login"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "client.boot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Nothing"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Boot"];
                 };
             };
             /** @description Not done */

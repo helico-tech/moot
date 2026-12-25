@@ -30,12 +30,23 @@ struct Server {
     child: Child,
     stdout: BufReader<ChildStdout>,
     addr: String,
+    /// What it printed to be set up with: only a server that nobody has set up does.
+    setup_link: Option<String>,
     log: PathBuf,
 }
 
 impl Server {
-    /// Waits for the line on stdout, which is there although stdout is no terminal.
+    /// One that nobody has set up. Waits for its lines on stdout, which are there although stdout is no terminal.
     fn start(home: &Path, args: &[&str], env: &[(&str, &str)]) -> Self {
+        let mut server = Self::start_ready(home, args, env);
+        let line = server.line();
+        let link = line.strip_prefix("Set up moot: ").and_then(|l| l.strip_suffix('\n'));
+        server.setup_link = Some(link.unwrap_or_else(|| panic!("{line:?}")).to_string());
+        server
+    }
+
+    /// One that has somebody in it.
+    fn start_ready(home: &Path, args: &[&str], env: &[(&str, &str)]) -> Self {
         let log = home.join("log");
         let mut child = moot(home)
             .args(["serve", "--addr", "127.0.0.1:0"])
@@ -45,12 +56,19 @@ impl Server {
             .stderr(fs::File::create(&log).unwrap())
             .spawn()
             .unwrap();
-        let mut stdout = BufReader::new(child.stdout.take().unwrap());
-        let mut line = String::new();
-        stdout.read_line(&mut line).unwrap();
+        let stdout = BufReader::new(child.stdout.take().unwrap());
+        let mut server = Self { child, stdout, addr: String::new(), setup_link: None, log };
+        let line = server.line();
         let addr = line.strip_prefix("Listening on http://").and_then(|l| l.strip_suffix('\n'));
-        let addr = addr.unwrap_or_else(|| panic!("{line:?}, log: {}", fs::read_to_string(&log).unwrap())).to_string();
-        Self { child, stdout, addr, log }
+        let log = || fs::read_to_string(&server.log).unwrap();
+        server.addr = addr.unwrap_or_else(|| panic!("{line:?}, log: {}", log())).to_string();
+        server
+    }
+
+    fn line(&mut self) -> String {
+        let mut line = String::new();
+        self.stdout.read_line(&mut line).unwrap();
+        line
     }
 
     /// Sends the signal and waits for the end: how it ended, the rest of stdout, and the log.
@@ -121,6 +139,7 @@ async fn sigterm() {
         let now = 1_773_325_800_000_i64;
         let env = [("MOOT_DATA", data.to_str().unwrap()), ("MOOT_TEST_NOW", &now.to_string())];
         let server = Server::start(home.path(), &[], &env);
+        let server_link = server.setup_link.clone().unwrap();
 
         // No operation makes a token yet, so it goes into the database beside the server.
         let token = format!("moot_{}", auth::secret().unwrap());
@@ -151,7 +170,8 @@ async fn sigterm() {
         let ((status, stdout, log), ()) = tokio::join!(server.end(signal), closed);
         assert_eq!(status.code(), Some(0), "{log}");
         assert_eq!(stdout, "");
-        assert!(!log.contains(&token), "{log}");
+        let setup = server_link.split_once('#').unwrap().1;
+        assert!(!log.contains(&token) && !log.contains(setup), "{log}");
         assert!(!data.join("moot.db-wal").exists(), "the database was not closed");
     }
 }
@@ -171,6 +191,10 @@ async fn one_server_per_folder() {
     let out = must_end(moot(home.path()).args(["serve", "--addr", "127.0.0.1:0"]));
     refused(out, &format!("Another moot is already using {}.\n", data.display()));
     assert_eq!(first.healthz().await, "ok");
+
+    // A command that works beside it does.
+    let (code, link, _) = run(home.path(), &["setup-link"]);
+    assert!(code == Some(0) && link.starts_with("http://127.0.0.1:8484/setup#"), "{link}");
 
     // Another folder is no trouble, but the port is. The first one gone, its folder is free again.
     let other = home.path().join("other");
@@ -239,7 +263,7 @@ fn run(home: &Path, args: &[&str]) -> (Option<i32>, String, String) {
 async fn the_demo_is_in_memory() {
     let home = tempfile::tempdir().unwrap();
     let data = home.path().join("data");
-    let server = Server::start(home.path(), &["--demo"], &[("MOOT_DATA", data.to_str().unwrap())]);
+    let server = Server::start_ready(home.path(), &["--demo"], &[("MOOT_DATA", data.to_str().unwrap())]);
     let url = format!("http://{}", server.addr);
 
     let version = env!("CARGO_PKG_VERSION");
@@ -260,10 +284,82 @@ async fn the_demo_is_in_memory() {
     assert!(page.text().await.unwrap().contains("<title>moot</title>"));
     assert_eq!(reqwest::get(format!("{url}/api/nothing")).await.unwrap().status(), 404);
 
-    let (status, _, log) = server.end("-TERM").await;
-    assert_eq!(status.code(), Some(0), "{log}");
+    let (status, stdout, log) = server.end("-TERM").await;
+    assert_eq!((status.code(), stdout.as_str()), (Some(0), ""), "{log}");
     let made: Vec<_> = fs::read_dir(home.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
     assert_eq!(made, ["log"], "it wrote something");
+}
+
+/// Opens a setup link as the page does: the status, and what is said.
+async fn set_up(server: &Server, link: &str) -> (u16, Value) {
+    let input = json!({
+        "token": link.split_once("/setup#").unwrap().1, "workspace_name": "Harbour Bikes", "handle": "mia",
+        "name": "Mia Larsen", "password": "ten or more",
+    });
+    let url = format!("http://{}/api/v1/setup.complete", server.addr);
+    let res = reqwest::Client::new().post(url).json(&input).send().await.unwrap();
+    (res.status().as_u16(), res.json().await.unwrap())
+}
+
+#[tokio::test]
+async fn setup_link() {
+    let home = tempfile::tempdir().unwrap();
+    let data = home.path().join("data");
+    let folder = ["--data", data.to_str().unwrap()];
+    let no_moot = format!("There is no moot in {}. Is the server using another one? Pass --data.\n", data.display());
+    assert_eq!(run(home.path(), &["setup-link", folder[0], folder[1]]), (Some(4), String::new(), no_moot));
+    assert!(!data.exists(), "it made something");
+
+    // Each start prints another one, and so does the command. Only the latest works.
+    let first = Server::start(home.path(), &folder, &[]).setup_link.clone().unwrap();
+    let server = Server::start(home.path(), &folder, &[]);
+    let second = server.setup_link.clone().unwrap();
+    assert!(second.starts_with(&format!("http://{}/setup#", server.addr)) && second != first, "{second}");
+    let made = |env: &[(&str, &str)]| {
+        let out = moot(home.path()).args(["setup-link"]).args(folder).envs(env.iter().copied()).output().unwrap();
+        assert_eq!((out.status.code(), text(out.stderr).as_str()), (Some(0), ""));
+        let link = text(out.stdout);
+        assert_eq!(link.lines().count(), 1);
+        link.trim_end().to_string()
+    };
+    for (env, start) in [
+        (("MOOT_ADDR", "0.0.0.0:80"), "http://localhost:80/setup#"),
+        (("MOOT_ADDR", "[::]:81"), "http://localhost:81/setup#"),
+        (("MOOT_URL", "https://chat.example.com"), "https://chat.example.com/setup#"),
+    ] {
+        let link = made(&[env]);
+        assert!(link.starts_with(start), "{link}");
+    }
+    let last = made(&[]);
+    for link in [&first, &second] {
+        let (status, body) = set_up(&server, link).await;
+        assert_eq!((status, &body["error"]["message"]), (404, &json!("This setup link doesn’t work.")));
+    }
+    assert_eq!(set_up(&server, &last).await.0, 200);
+
+    let done = (Some(5), String::new(), "moot is already set up.\n".to_string());
+    assert_eq!(run(home.path(), &["setup-link", folder[0], folder[1]]), done);
+    let (_, stdout, log) = server.end("-TERM").await;
+    assert_eq!(stdout, "");
+    assert!([first, second, last].iter().all(|link| !log.contains(link.split_once('#').unwrap().1)), "{log}");
+    // Set up, it prints no link any more.
+    let (_, stdout, _) = Server::start_ready(home.path(), &folder, &[]).end("-TERM").await;
+    assert_eq!(stdout, "");
+}
+
+/// The new version is installed, and the old server still runs: bringing its database to the new version would break it.
+#[tokio::test]
+async fn setup_link_leaves_an_older_database_as_it_is() {
+    let home = tempfile::tempdir().unwrap();
+    let file = home.path().join("moot.db");
+    drop(Store::open(&file, Clock::default()).unwrap());
+    let store = Store::open(&file, Clock::default()).unwrap();
+    store.write(|tx, _| Ok(tx.execute_batch("PRAGMA user_version = 0")?)).await.unwrap();
+    drop(store);
+    let before = fs::read(&file).unwrap();
+    let out = moot(home.path()).args(["setup-link", "--data"]).arg(home.path()).output().unwrap();
+    refused(out, "This data is from an older moot. Start the server with this version first.\n");
+    assert!(fs::read(&file).unwrap() == before, "the file changed");
 }
 
 /// Usage 2 and a server that is away 6. The other codes come with operations that can fail so.

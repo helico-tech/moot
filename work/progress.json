@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-25T07:43:33.018Z",
+  "updated": "2026-12-25T08:16:37.963Z",
   "phase": "build",
-  "now": "",
+  "now": "M1-01: every screen, then the whole check",
   "milestones": [
     {
       "id": "M0",
@@ -97,7 +97,7 @@
       "id": "M1",
       "title": "Core chat",
       "version": "0.2.0",
-      "status": "todo",
+      "status": "doing",
       "release": null,
       "gates": {
         "ci": "pending",
@@ -109,7 +109,7 @@
         {
           "id": "M1-01",
           "title": "Setup link and the first owner",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": true
         },
@@ -507,6 +507,14 @@
   ],
   "log": [
     {
+      "at": "2026-12-25T07:44:18.942Z",
+      "text": "M1-01 doing"
+    },
+    {
+      "at": "2026-12-25T07:44:18.910Z",
+      "text": "M1 doing"
+    },
+    {
       "at": "2026-12-25T07:43:32.968Z",
       "text": "M0-10 done"
     },
@@ -617,14 +625,6 @@
     {
       "at": "2026-12-24T18:18:05.552Z",
       "text": "M0-06 done"
-    },
-    {
-      "at": "2026-12-24T17:54:44.217Z",
-      "text": "M0-06 review"
-    },
-    {
-      "at": "2026-12-24T17:32:10.681Z",
-      "text": "M0-06 doing"
     }
   ]
 }

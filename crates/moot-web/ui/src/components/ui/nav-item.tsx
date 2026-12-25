@@ -1,4 +1,4 @@
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import { cn } from "@/lib/utils";
 import { Avatar, type Face } from "./avatar";
 import { CountPill } from "./count-pill";
@@ -32,6 +32,7 @@ type Props = {
 /** A row of the sidebar: a channel, a person or an action. */
 export function NavItem({ name, icon, user, presence, state = "read", count = 0, selected = false, to, onClick, className }: Props) {
   const news = state === "quiet" ? 0 : count, unread = state === "unread" || news > 0;
+  const from = useLocation().pathname; // so that the arrow on a phone goes back, and not on
   // "website, 1 new for you" · "deploys, unread" · "Tom Becker, active". What one sees is hidden, or its count would run into the name.
   const said = [name, news > 0 ? `${news} new for you` : unread ? "unread" : state === "quiet" && "quiet", presence].filter(Boolean).join(", ");
   const row = {
@@ -58,7 +59,7 @@ export function NavItem({ name, icon, user, presence, state = "read", count = 0,
   };
   return (
     <Tooltip text={name} side="right" whenCut>
-      {to === undefined ? <button type="button" {...row} /> : <Link to={to} aria-current={selected ? "page" : undefined} {...row} />}
+      {to === undefined ? <button type="button" {...row} /> : <Link to={to} state={{ from }} aria-current={selected ? "page" : undefined} {...row} />}
     </Tooltip>
   );
 }

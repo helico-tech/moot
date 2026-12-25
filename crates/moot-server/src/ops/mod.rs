@@ -1,20 +1,25 @@
 //! What the operations do. One private module per noun: the compiler then names a row without a handler, and a handler
 //! without a row.
 
+mod auth;
+mod channel;
+mod client;
 mod server;
+mod setup;
 
 use std::pin::Pin;
 
-use moot_api::{ApiError, ErrorCode, Nothing, OPS, Op, Role, ServerInfo, Who};
+use moot_api::{ApiError, Boot, CompleteSetup, ErrorCode, Login, Me, Nothing, OPS, Op, Role, ServerInfo, Who};
 use serde_json::Value;
 
 use crate::App;
-use crate::auth::{Caller, sign_in_first};
+use crate::auth::{Browser, Caller, sign_in_first, touch};
 
 /// What a handler knows of the request.
 pub struct Cx {
     /// `None`: nobody is signed in.
     pub caller: Option<Caller>,
+    pub browser: Browser,
 }
 
 impl Cx {
@@ -56,7 +61,10 @@ pub async fn call(app: &App, cx: &Cx, (op, handler): Row, input: Result<Value, A
     let Value::Object(mut fields) = input? else { return Err(invalid("Send a JSON object.")) };
     // `null` and a field left out are the same, also for a field with a default.
     fields.retain(|_, value| !value.is_null());
-    handler(app, cx, Value::Object(fields)).await
+    let output = handler(app, cx, Value::Object(fields)).await;
+    // After the handler: the cookie of a new session goes before that of the one they came with.
+    touch(app, cx).await;
+    output
 }
 
 fn admit(cx: &Cx, who: Who) -> Result<(), ApiError> {
@@ -76,11 +84,13 @@ pub fn invalid(message: impl Into<String>) -> ApiError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::auth::Key;
 
     #[test]
     fn admit_asks_for_a_session_and_then_for_the_role() {
         let refusal = |role: Option<Role>, who| {
-            admit(&Cx { caller: role.map(|role| Caller { id: 1, role }) }, who).err().map(|e| e.code)
+            let caller = role.map(|role| Caller { id: 1, role, key: Key::Session(1), used_at: None });
+            admit(&Cx { caller, browser: Browser::default() }, who).err().map(|e| e.code)
         };
         let signed_in = [Role::Member, Role::Admin, Role::Owner].map(Some);
         for role in signed_in.into_iter().chain([None]) {

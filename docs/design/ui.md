@@ -136,7 +136,7 @@ Weights 400, 500, 600. Tabular numbers for times, counts and sizes. No capitals-
 | `ui` | 14/20 | 16/22 | 400, buttons 500, the workspace's name and the heading of a group in a page 600 | sidebar, buttons, menus, inputs, dialogs, tables |
 | `message` | 15/22 | 16/24 | 400, author 600 | message text and composer |
 | `code` | 13/20 | 14/20 | 400 | code |
-| `title` | 17/24 | 17/24 | 600 | page, pane and dialog titles |
+| `title` | 17/24 | 17/24 | 600 | page, pane and dialog titles, the workspace's name beside a back arrow |
 | `hero` | 22/28 | 22/28 | 600, −0.01em | sign-in pages, the start of a conversation |
 
 No other size exists. Unread is weight 600, never a colour.
@@ -245,7 +245,7 @@ One pane at a time. Each pane is a route, so the browser's back works. The arrow
 ```
 
 - The sidebar is the home page; your avatar moves to its top right and opens the same menu.
-- **Header:** ‹, whose arrow stands on the gutter while its 44 px target begins at the edge of the screen, then icon and name as one button that opens the people page (in a direct message: the profile), bell, ⋯. The ⋯ sheet starts with the channel's name and full topic, then "People" with the count, then the menu of 5.3.
+- **Header:** ‹ ("Back to your conversations"), whose arrow stands on the gutter while its 44 px target begins at the edge of the screen, then icon and name as one button that opens the people page (in a direct message: the profile), bell, ⋯. The ⋯ sheet starts with the channel's name and full topic, then "People" with the count, then the menu of 5.3.
 - **The back arrow carries a pill** with the sum of the pills of all other conversations.
 - **Nothing needs a hover.** The sheet of a pressed message starts with its author, full date and time, and "edited 09:25" when it was. Copy on code and Download on files are always visible.
 - Every control measures 44 × 44 px or more. A smaller drawing sits inside it: a reaction (32 px high), an avatar beside a message (36 px). An author's name is not a control here; the avatar is.
@@ -291,11 +291,12 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `input` | text, search (icon, clear), with prefix (`#`, `@`), with suffix button; `md` `lg` | placeholder never replaces the label |
 | `password-input` | `md` `lg` | an eye button "Show password" / "Hide password" |
 | `textarea` | grows with its text | |
-| `field` | label, control, hint, error | error takes the hint's place, and goes away at the first letter that is typed; linked with `aria-describedby`; a press on the label gives the control the focus and changes nothing. A `Form` around the fields gives the first wrong one the focus |
+| `field` | label, control, hint, error | error takes the hint's place, and goes away at the first letter that is typed; linked with `aria-describedby`; a press on the label gives the control the focus and changes nothing. A `Form` around the fields gives the first wrong one the focus. It is sent once: until there is an answer, and after a good one, it takes no other press. An answer that is late says nothing about a field that was typed in since |
 | `select` | `md` | list as wide as the trigger; phone: sheet |
 | `combobox` | one, many (chosen ones as chips, `--hover` with a `--border-strong` line; a bot has its tag). A single one has its icon or face before its name | people and channels. What starts with the text comes first, and matched letters are 600, as in a `command-list`. The first match is highlighted. Enter picks the highlighted one, and so do Tab, which then goes on, and the button of the form, which then sends it. Typed text that nobody was picked for stays when the list closes, and the form does not go without it. When it matches somebody, Enter and the button open the closed list again. When it matches nothing they close the list, and the field shows its error; with somebody picked already the error is that nobody matches. The list opens 8 below the field, clear of its ring; above it only when there is no room. In a dialog on a phone the sheet grows once to have that room, and stays so. A hint or an error stands in it, 4 below the field as always, and does not show while the list is over it |
 | `checkbox`, `radio-group`, `switch` | one size | unchecked in `--control`; the whole label is the target |
 | `segmented` | 2 to 3 options | theme. On a phone as wide as a field |
+| `code` | | a command inside a line of text, with the look of section 6. It never breaks |
 | `form-notice` | `info`, `error`, `warn` | one line with an icon on the soft colour; top of a form or page |
 | `avatar` | 20, 28, 36, 48, 72; person (round), bot and webhook (22% radius) | picture or initials: two letters, at 20 px one; presence dot: active is filled `--ok`, away (also: no page open) a ring in `--control`; dot 8 px, 2 px gap. Initials are 11, 11, 13, 16, 24 px |
 | `avatar-group` | up to 3 at 20 | side by side, 4 px apart |
@@ -303,7 +304,7 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `count-pill` | `accent` | 18 px high; "99+" above 99 |
 | `kbd` | | the shortcut, for this system: ⌘K or Ctrl K |
 | `tooltip` | text, text and `kbd` | after 400 ms, at once when moving between; `--text` behind, `--bg` text; not on touch |
-| `menu` | actions, with icons, `danger` item last after a line, radio group, a note of plain text (the version), submenu-free | 32 px rows, 4 px padding, at least 200 px wide; phone: sheet with 48 px rows |
+| `menu` | the button that opened it keeps `--hover` behind it while it is open; actions, with icons, `danger` item last after a line, radio group, a note of plain text (the version), submenu-free | 32 px rows, 4 px padding, at least 200 px wide; phone: sheet with 48 px rows |
 | `popover` | | 8 px from its trigger |
 | `dialog` | `form` 480, `confirm` 400 | title left, no ✕ on `confirm`; buttons right, primary last; phone: sheet, buttons fill the width, primary on top |
 | `sheet` | bottom | phone only |
@@ -763,7 +764,6 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Where | Text |
 |---|---|
 | **Buttons** | Sign in · Join · Start moot · Send · Save · Save changes · Cancel · Delete · Try again · Try now · Reload · Copy / Copied · Done · Create channel · Join channel · Add people · Invite people · Create link · Message · Open · Add |
-| Start page of 0.1.0 (M0 only) | moot is running · Channels and sign-in come with the next version. |
 | Setup title, line | Set up moot · Name your workspace and make your account. You can change both later. |
 | Setup, no token | Open the setup link · The server printed it when it started. Run `moot setup-link` on the server for a new one. |
 | Setup, bad token | This setup link doesn’t work · Run `moot setup-link` on the server for a new one. |
@@ -779,7 +779,7 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Already signed in | You’re signed in as {Mia Larsen}. · Open moot |
 | Reset | Choose a new password · Reset link ended: This link has ended · Ask an admin for a new one. |
 | Password changed | Your password is changed. Sign in with the new one. |
-| Field errors | Enter a name. · Enter a handle. · That handle is taken. · Use letters, numbers, dots, dashes and underscores. · Use at least {10} characters. · Use at most {300} characters. · That’s not your current password. · There is already a channel called #{website}. · Pick at least one person. · Pick a channel. |
+| Field errors | Enter a name. · Enter a handle. · That handle is taken. · Use letters, numbers, dots, dashes and underscores. · Start with a letter, and end with a letter or a number. · Use at least {10} characters. · Use at most {300} characters. · That’s not your current password. · There is already a channel called #{website}. · Pick at least one person. · Pick a channel. |
 | Channel of a webhook | Channel name (the placeholder) · Where its messages go. (the hint) |
 | Password hint | At least {10} characters. |
 | Handle hint | People use it to mention you: @{mia} |
@@ -890,10 +890,10 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `invite/signed-in` | a new invite link as Mia | M1 |
 | `reset/empty` | a reset link for Priya | M5 |
 | `reset/ended` | the same link, used: fill in, submit | M5 |
-| `home/default` | `/` (wider than a phone this goes on to `#general`). In M0: the start page of 0.1.0 (section 8), on a phone below the workspace's name | M0 |
+| `home/default` | `/` (wider than a phone this goes on to `#general`) | M0 |
 | `home/loading` | `client.boot` held back | M1 |
 | `home/failed` | `client.boot` answers 500 | M1 |
-| `home/first-day` | an empty server just after setup | M1 |
+| `home/first-day` | `/` on an empty server just after setup | M1 |
 | `home/workspace-menu` | press the workspace name | M0 |
 | `home/user-menu` | press your name (phone: your avatar) | M1 |
 | `home/member` | as Priya | M1 |

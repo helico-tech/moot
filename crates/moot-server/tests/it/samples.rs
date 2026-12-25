@@ -4,7 +4,11 @@ use serde_json::{Value, json};
 
 pub fn sample(id: &str) -> Value {
     match id {
-        "server.info" => json!({}),
+        "server.info" | "client.boot" => json!({}),
+        "setup.complete" => json!({
+            "token": "nothing", "workspace_name": "Test", "handle": "olga", "name": "Olga", "password": "ten or more",
+        }),
+        "auth.login" => json!({"handle": "olga", "password": "ten or more"}),
         _ => panic!("samples.rs has no input for {id}: add one"),
     }
 }

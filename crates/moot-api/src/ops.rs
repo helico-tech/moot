@@ -4,7 +4,7 @@ use schemars::generate::SchemaSettings;
 use schemars::{Schema, SchemaGenerator};
 use serde_json::{Map, Value};
 
-use crate::{Nothing, ServerInfo};
+use crate::{Boot, CompleteSetup, Login, Me, Nothing, ServerInfo};
 
 /// The table. Give it the name of a macro; that macro gets every row.
 ///
@@ -17,6 +17,15 @@ macro_rules! operations {
             /// Name, version and whether setup is needed.
             /// moot server info
             server.info(): Query, Anyone, mcp: true, Nothing => ServerInfo;
+            /// Names the workspace and makes its first owner.
+            /// moot setup complete --token 6Yx… --workspace-name "Harbour Bikes" --handle mia --name "Mia Larsen" --password "ten or more"
+            setup.complete(): Edit, Anyone, mcp: false, CompleteSetup => Me;
+            /// Signs a browser in.
+            /// moot auth login --handle mia --password "ten or more"
+            auth.login(): Edit, Anyone, mcp: false, Login => Me;
+            /// Who you are, everyone, and your channels, as they are at one moment.
+            /// moot client boot
+            client.boot(): Query, Member, mcp: true, Nothing => Boot;
         }
     };
 }

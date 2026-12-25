@@ -4,6 +4,10 @@ What changed for people who use or host moot. Newest first.
 
 ## Unreleased
 
+- Open the setup link that `moot serve` prints: name your workspace and make your account. `moot setup-link` makes a new link.
+- The web app opens in `#general` and shows your channels. It keeps itself up to date.
+- A request that is never finished no longer keeps others out.
+
 ## 0.1.0 (2026-12-25)
 
 - The web app is inside the program: open the server's address in a browser. For now it only says that moot is running.

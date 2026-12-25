@@ -9,7 +9,7 @@ rust-version = "1.100"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/helico-tech/moot"
 
-# The crates that ADR 0001 accepts; another one needs an ADR of its own.
+# The crates that ADR 0001 and 0002 accept; another one needs an ADR of its own.
 [workspace.dependencies]
 moot-api = { path = "crates/moot-api" }
 moot-server = { path = "crates/moot-server" }
@@ -22,6 +22,8 @@ futures-util = "0.3.34"                # tests, and `moot watch`
 getrandom = "0.4.4"
 hmac = "0.13.0"                        # signs outgoing webhooks
 http = "1.6.0"                         # names the type rmcp puts the request in
+hyper = { version = "1.13.1", features = ["http1", "server"] }   # what axum::serve uses, with a time limit
+hyper-util = { version = "0.1.22", features = ["service", "tokio"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
 rmcp = { version = "3.17.0", default-features = false, features = ["server", "transport-streamable-http-server"] }
 rpassword = "7.5.5"                    # asks for the password in `moot login`

@@ -107,30 +107,42 @@ async fn call(server: &str, id: &str, input: &Value) -> Result<Value, Failure> {
     })
 }
 
-struct Failure {
+pub struct Failure {
     error: ApiError,
     /// `None`: it is not from the server.
     status: Option<u16>,
 }
 
 impl Failure {
-    fn here(code: ErrorCode, message: impl Into<String>) -> Self {
+    pub fn here(code: ErrorCode, message: impl Into<String>) -> Self {
         Self { error: ApiError::new(code, message), status: None }
     }
 
-    fn print(&self, as_json: bool) -> ExitCode {
+    pub fn print(&self, as_json: bool) -> ExitCode {
         let ApiError { code, message, field, .. } = &self.error;
         let exit = exit(*code);
         if as_json {
             let error = json!({
                 "code": code, "message": message, "field": field, "status": self.status, "retryable": exit == 6,
             });
-            log(json!({ "error": error }));
+            log(plain(&json!({ "error": error }).to_string()));
         } else {
-            log(message);
+            log(plain(message));
         }
         ExitCode::from(exit)
     }
+}
+
+/// Text of others as one line that does nothing to the terminal: control characters, and those that turn the direction of
+/// what follows, become escapes. JSON stays JSON: it has them inside its strings only.
+// shortcut: for what went wrong only, use it for all output with M5-04
+fn plain(text: &str) -> String {
+    let acts = |c: char| c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    let mut plain = String::with_capacity(text.len());
+    for c in text.chars() {
+        if acts(c) { plain.push_str(&format!("\\u{:04x}", u32::from(c))) } else { plain.push(c) }
+    }
+    plain
 }
 
 fn exit(code: ErrorCode) -> u8 {
@@ -176,7 +188,7 @@ mod tests {
         root.build();
         root.clone().debug_assert();
 
-        let made_by_hand = ["serve", "help"];
+        let made_by_hand = ["serve", "setup-link", "help"];
         let nouns = root.get_subcommands().filter(|noun| !made_by_hand.contains(&noun.get_name()));
         let commands: BTreeSet<_> = nouns
             .flat_map(|noun| noun.get_subcommands().map(move |verb| (noun.get_name(), verb.get_name())))
@@ -200,6 +212,16 @@ mod tests {
                 assert!(has, "{}: `{}` cannot be typed on a command line, see `shape` in args.rs", op.id, field.0);
             }
         }
+    }
+
+    #[test]
+    fn an_error_does_nothing_to_the_terminal() {
+        let hostile = "a\u{1b}[2J\r\nb\u{9b}2J\u{202e}c\u{2066}d“é”\u{7f}";
+        let escaped = "a\\u001b[2J\\u000d\\u000ab\\u009b2J\\u202ec\\u2066d“é”\\u007f";
+        assert_eq!(plain(hostile), escaped);
+        let json = plain(&json!({ "message": hostile }).to_string());
+        assert!(!json.contains(|c: char| c.is_control() || c == '\u{202e}' || c == '\u{2066}'), "{json:?}");
+        assert_eq!(serde_json::from_str::<Value>(&json).unwrap(), json!({ "message": hostile }));
     }
 
     /// The table of contract.md, section 1, "Errors".

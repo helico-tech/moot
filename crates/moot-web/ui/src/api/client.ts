@@ -20,6 +20,9 @@ export class ApiError extends Error {
   }
 }
 
+/** What to say about a failure that has no words of its own. */
+export const words = (error: unknown) => (error instanceof ApiError && error.code !== "network" ? error.message : "That didn’t work. Try again.");
+
 export async function call<O extends Op>(op: O, input: Input<O>, signal?: AbortSignal): Promise<Output<O>> {
   const res = await fetch(`/api/v1/${op}`, {
     method: "POST",

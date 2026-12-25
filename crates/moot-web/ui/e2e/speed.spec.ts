@@ -1,5 +1,6 @@
 import { stat } from "node:fs/promises";
 import { expect, test } from "./fixtures";
+import { signIn } from "./person";
 import { BINARY, Server } from "./server";
 
 /*
@@ -12,7 +13,8 @@ const KB = 1000;
 
 test.use({ serve: { kind: "team" } });
 
-test("the budgets hold", async ({ page }) => {
+test("the budgets hold", async ({ page, context, server }) => {
+  await signIn(context, server);
   const rows: { what: string; measured: number; budget: number; unit: "ms" | "KB" | "MB" }[] = [];
 
   // The server of this test has already started once: the first time macOS looks through a new binary.

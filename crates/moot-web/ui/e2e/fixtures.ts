@@ -1,44 +1,16 @@
-import { test as base, expect, type BrowserContext } from "@playwright/test";
+import { test as base, expect } from "@playwright/test";
+import { OWNER, Person } from "./person";
 import { Server, type Serve } from "./server";
+import { Watch } from "./watch";
 
-/** Hears everything that goes wrong in a browser. Whatever is left at the end fails the test. */
-export class Watch {
-  #heard: string[] = [];
-  // WebKit on Linux calls it an error that it does not know this part of the viewport line in index.html. It is for Chromium.
-  #allowed = [/^error: Viewport argument key "interactive-widget" not recognized and ignored\./];
-
-  /** Every page of this context, the ones that open later too. A page that breaks our policy says so on the console. */
-  listen(context: BrowserContext) {
-    context.on("console", (message) => {
-      if (message.type() === "error") this.#heard.push(`error: ${message.text()} (${message.location().url})`);
-    });
-    context.on("weberror", (e) => this.#heard.push(`uncaught: ${e.error()}`));
-    context.on("response", (response) => {
-      if (response.status() >= 500) this.#heard.push(`${response.status()}: ${response.url()}`);
-    });
-    context.on("requestfailed", (request) => {
-      // A page that is left, and a query that nobody waits for any more, stop their requests on purpose.
-      const why = request.failure()?.errorText ?? "";
-      if (!/abort|cancel/i.test(why)) this.#heard.push(`failed: ${request.url()} (${why})`);
-    });
-  }
-
-  /** From here on, and for what came before: a fault that matches is part of the test. */
-  allow(...patterns: RegExp[]) { this.#allowed.push(...patterns); }
-
-  /** What was heard and is not allowed. It is forgotten after this. */
-  take() {
-    const heard = this.#heard.filter((line) => !this.#allowed.some((pattern) => pattern.test(line)));
-    this.#heard = [];
-    return heard;
-  }
-}
+/** `setup()` names the workspace "Test" and gives its owner, Mia, in `#general`. */
+export type TestServer = Server & { setup: () => Promise<Person> };
 
 type Fixtures = {
   /** Which server the test gets: `test.use({ serve: { env: { MOOT_TEST_NOW: "1773325800000" } } })`. */
   serve: Serve;
   /** A `moot serve` of the test's own. */
-  server: Server;
+  server: TestServer;
   watch: Watch;
   /** Allows the faults that match, in a test of failure. */
   expectErrors: (...patterns: RegExp[]) => void;
@@ -47,12 +19,28 @@ type Fixtures = {
 export const test = base.extend<Fixtures>({
   serve: [{}, { option: true }],
 
-  server: async ({ serve }, use, info) => {
-    const server = await Server.start(serve);
+  server: async ({ serve, browser }, use, info) => {
+    const server = await Server.start(serve), people: Person[] = [];
+    const setup = async () => {
+      const token = new URL(await server.setupLink).hash.slice(1);
+      const answer = await fetch(`${server.url}/api/v1/setup.complete`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ token, workspace_name: "Test", name: "Mia Larsen", ...OWNER }),
+      });
+      if (!answer.ok) throw new Error(`setup: ${await answer.text()}`);
+      const mia = new Person(browser, server, OWNER);
+      people.push(mia);
+      return mia;
+    };
+    let well = false;
     try {
-      await use(server);
+      await use(Object.assign(server, { setup }));
+      for (const { handle, watch } of people) expect(watch.take(), `what went wrong in the browser of ${handle}`).toEqual([]);
+      well = info.status === info.expectedStatus;
     } finally {
-      if (info.status !== info.expectedStatus) await info.attach("server.log", { body: server.log(), contentType: "text/plain" });
+      if (!well) await info.attach("server.log", { body: server.log(), contentType: "text/plain" });
+      for (const person of people) await person.close();
       await server.remove();
     }
   },

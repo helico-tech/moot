@@ -3,7 +3,7 @@ import { Dialog as Base } from "@base-ui/react/dialog";
 import { type ReactElement, type ReactNode, use, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "./button";
-import { firstControl, Form } from "./field";
+import { firstControl, Form, type OnSubmit } from "./field";
 import { alone, Grab, InDialog, Layer, scrim } from "./layer";
 import { IconButton } from "./icon-button";
 
@@ -18,7 +18,7 @@ type Props = {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   /** Makes it a form: what Enter and the button of `type="submit"` do. */
-  onSubmit?: () => void;
+  onSubmit?: OnSubmit;
   /** The primary one last. To leave without doing it: `DialogClose`. */
   buttons?: ReactNode;
   children?: ReactNode;

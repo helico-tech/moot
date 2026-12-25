@@ -125,7 +125,7 @@ Each is one test. The failure message says what to do.
 
 | Test | Compares |
 |---|---|
-| `routes_are_the_table_plus_the_list` | axum cannot list its routes, but its `Debug` output has every path in quotes. The test reads them out of `format!("{router:?}")` and compares them with `/api/v1/{op}`, the three of the 404 (`/api`, `/api/`, `/api/{*rest}`) and the fixed list in architecture.md. It also fails when `.route(`, `.nest(`, `.merge(` or `.route_service(` appears in `crates/` outside `crates/moot-server/src/http.rs`, or `.fallback(` anywhere but once in `crates/moot/src/`. An operation without a handler needs no test: it does not compile |
+| `routes_are_the_table_plus_the_list` | axum cannot list its routes, but its `Debug` output has every path in quotes. The test reads them out of `format!("{router:?}")` and compares them with `/api/v1/{op}`, the three of the 404 (`/api`, `/api/`, `/api/{*rest}`) and the fixed list in architecture.md. It also fails when `.route(`, `.nest(`, `.merge(` or `.route_service(` appears in `crates/` outside `crates/moot-server/src/http.rs`, or `.fallback(` anywhere but once in `crates/moot/src/`, also not in `http.rs`. An operation without a handler needs no test: it does not compile |
 | `pages_have_the_policy` | `/`, `/c/1` and `/nothing/here` carry the exact `Content-Security-Policy` of contract.md |
 | `every_operation_has_tests` | reads `tests/it/ops/<noun>.rs` for `mod <verb>` and the functions of 2.3; and `samples.rs` has an input for it |
 | `every_operation_is_in_the_spine` | id, kind and the MCP column against the table in `docs/architecture.md`. Until M6 the document may list more than the code; from M6 they are equal |
@@ -245,7 +245,7 @@ await mia.api("message.send", { channel: general, text: "hi" });   // as Mia, ov
 
 | Member | Does |
 |---|---|
-| `server.url`, `server.dir`, `server.setupLink` | read from the process |
+| `server.url`, `server.dir`, `await server.setupLink` | read from the process |
 | `server.lanUrl` | `http://moot.test:<port>`: the same server as a machine on the office network sees it (below) |
 | `server.stop()`, `server.start(env?)`, `server.restart(env?)` | same folder, same port |
 | `server.log()` | what the process printed |
@@ -301,7 +301,7 @@ scenarios and does not name a milestone: the epics say which story has which sce
 separate browser contexts. W marks tests tagged `@webkit`, which also run in WebKit. "Live" means: on the other person's
 open page, without reloading.
 
-**E0: `e2e/start.spec.ts`**
+**E0: `e2e/start.spec.ts`**, and `shell.spec.ts` for E0-08 and E0-10
 
 | Id | Steps | Asserts |
 |---|---|---|
@@ -502,8 +502,8 @@ built. A unit test compares the two (section 3).
 
 ```ts
 export const screens: Screen[] = [
-  { id: "conversation/long", as: "mia", path: "/c/general" },
-  { id: "conversation/reconnecting", as: "mia", path: "/c/general",
+  { id: "conversation/long", path: "/c/general" },
+  { id: "conversation/reconnecting", path: "/c/general",
     reach: async (page, server) => { await page.waitForLoadState("networkidle"); await server.stop(); await expect(page.getByText("Reconnecting")).toBeVisible(); },
     allow: [/ERR_CONNECTION_REFUSED/] },
   { id: "setup/empty", server: "empty", path: (s) => s.setupLink },
@@ -513,7 +513,7 @@ export const screens: Screen[] = [
 | Matter | Rule |
 |---|---|
 | Server | each screen and size gets its own new `moot serve --demo` (or an empty one), because opening a channel changes what is unread |
-| Getting there | sign in over the API, open `path`, wait until it is settled, then `reach` clicks and types as a person would. Never by setting state inside the app |
+| Getting there | sign in over the API (on the demo team as Mia, unless the entry says `as`), open `path`, wait until it is settled, then `reach` clicks and types as a person would. Never by setting state inside the app |
 | States that need a fault | `page.route` (slow, 500), `server.stop()`. Loading states hold the answer back until the picture is taken. A state that needs seconds to pass uses `page.clock.runFor` |
 | Sizes | `desktop` 1440×900 at 1× (at `SHOT_SCALE` when it is set, which only `just site` does), `phone` 390×844 at 2× with touch |
 | Themes | the state is reached once per size; light is taken, then `page.emulateMedia` flips to dark in place |

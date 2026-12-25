@@ -1,11 +1,13 @@
-use moot_api::{Role, Time, UserKind};
+use moot_api::{Me, Notify, Role, Time, User, UserKind};
 use rusqlite::{OptionalExtension, Row, Transaction, params};
 
 use super::Result;
-use crate::auth::Caller;
+use crate::auth::{Caller, Key};
 
 /// A session that is not used for this long has ended.
 const SESSION: i64 = 90 * 86_400_000;
+/// How many sessions one person has.
+const SESSIONS: u32 = 50;
 
 pub struct NewUser<'a> {
     pub kind: UserKind,
@@ -33,6 +35,45 @@ pub fn add_user(tx: &Transaction, user: &NewUser, now: Time) -> Result<i64> {
     Ok(tx.last_insert_rowid())
 }
 
+/// What a `User` is made from, in the order `user_of` reads it.
+const USER: &str = "id, kind, handle, name, role, status, created_at, deactivated_at";
+
+fn user_of(r: &Row) -> rusqlite::Result<User> {
+    Ok(User {
+        id: r.get(0)?,
+        kind: if r.get_ref(1)?.as_str()? == "bot" { UserKind::Bot } else { UserKind::Human },
+        handle: r.get(2)?,
+        name: r.get(3)?,
+        role: role_of(r.get_ref(4)?.as_str()?),
+        status: r.get(5)?,
+        avatar_url: None, // nobody can have a picture yet
+        created_at: Time(r.get(6)?),
+        deactivated_at: r.get::<_, Option<i64>>(7)?.map(Time),
+    })
+}
+
+/// Everyone who has or had an account.
+pub fn users(tx: &Transaction) -> Result<Vec<User>> {
+    let mut all = tx.prepare_cached(&format!("SELECT {USER} FROM users ORDER BY id"))?;
+    Ok(all.query_map([], user_of)?.collect::<rusqlite::Result<_>>()?)
+}
+
+/// A user, as they see themselves.
+pub fn me(tx: &Transaction, user_id: i64) -> Result<Me> {
+    let sql = format!("SELECT {USER}, notify FROM users WHERE id = ?1");
+    Ok(tx
+        .prepare_cached(&sql)?
+        .query_row([user_id], |r| Ok(Me { user: user_of(r)?, notify: notify_of(r.get_ref(8)?.as_str()?) }))?)
+}
+
+pub(super) fn notify_of(text: &str) -> Notify {
+    match text {
+        "all" => Notify::All,
+        "none" => Notify::None,
+        _ => Notify::Mentions,
+    }
+}
+
 /// Whether anyone has an account: a person or a bot, deactivated or not.
 pub fn has_users(tx: &Transaction) -> Result<bool> {
     Ok(tx.query_row("SELECT EXISTS (SELECT 1 FROM users)", [], |r| r.get(0))?)
@@ -52,6 +93,37 @@ pub fn deactivate(tx: &Transaction, user_id: i64, now: Time) -> Result<()> {
 pub fn is_deactivated(tx: &Transaction, user_id: i64) -> Result<bool> {
     let sql = "SELECT 1 FROM users WHERE id = ?1 AND deactivated_at IS NOT NULL";
     Ok(tx.prepare_cached(sql)?.exists([user_id])?)
+}
+
+/// What signing in has to look at.
+pub struct Lock {
+    pub user_id: i64,
+    pub password_hash: String,
+    pub deactivated: bool,
+}
+
+/// `None` when nobody has this handle, and for a bot, which has no password.
+pub fn lock_of(tx: &Transaction, handle: &str) -> Result<Option<Lock>> {
+    let sql = "SELECT id, password_hash, deactivated_at IS NOT NULL FROM users
+               WHERE handle = ?1 AND password_hash IS NOT NULL";
+    let lock = |r: &Row| Ok(Lock { user_id: r.get(0)?, password_hash: r.get(1)?, deactivated: r.get(2)? });
+    Ok(tx.prepare_cached(sql)?.query_row([handle], lock).optional()?)
+}
+
+/// Whether the hash that was checked is still theirs, and they may still sign in.
+pub fn still_fits(tx: &Transaction, user_id: i64, password_hash: &str) -> Result<bool> {
+    let sql = "SELECT 1 FROM users WHERE id = ?1 AND password_hash = ?2 AND deactivated_at IS NULL";
+    Ok(tx.prepare_cached(sql)?.exists(params![user_id, password_hash])?)
+}
+
+/// Ends the sessions that one person has too many, those that were used longest ago. Says whether there were any.
+pub fn end_old_sessions(tx: &Transaction, user_id: i64) -> Result<bool> {
+    let ended = tx.execute(
+        "DELETE FROM sessions WHERE user_id = ?1 AND id NOT IN (
+           SELECT id FROM sessions WHERE user_id = ?1 ORDER BY last_used_at DESC, id DESC LIMIT ?2)",
+        params![user_id, SESSIONS],
+    )?;
+    Ok(ended > 0)
 }
 
 /// `hash` is that of the cookie's value: see [`crate::auth::hash`].
@@ -79,14 +151,23 @@ pub fn add_token(
     Ok(tx.last_insert_rowid())
 }
 
+/// Notes that this is used now, unless it was after `before`. Says whether it did.
+pub fn use_key(tx: &Transaction, key: Key, now: Time, before: Time) -> Result<bool> {
+    let (sql, id) = match key {
+        Key::Session(id) => ("UPDATE sessions SET last_used_at = ?2 WHERE id = ?1 AND last_used_at <= ?3", id),
+        Key::Token(id) => ("UPDATE tokens SET last_used_at = ?2 WHERE id = ?1 AND ifnull(last_used_at, 0) <= ?3", id),
+    };
+    Ok(tx.execute(sql, params![id, now.0, before.0])? > 0)
+}
+
 /// Whose session this is, while it works.
 pub fn session_caller(tx: &Transaction, hash: &[u8; 32], now: Time) -> Result<Option<Caller>> {
     Ok(tx
         .prepare_cached(
-            "SELECT u.id, u.role FROM sessions s JOIN users u ON u.id = s.user_id
+            "SELECT u.id, u.role, s.id, s.last_used_at FROM sessions s JOIN users u ON u.id = s.user_id
              WHERE s.hash = ?1 AND s.last_used_at > ?2 AND u.deactivated_at IS NULL",
         )?
-        .query_row(params![hash, now.0 - SESSION], caller)
+        .query_row(params![hash, now.0 - SESSION], |r| caller(r, Key::Session))
         .optional()?)
 }
 
@@ -94,19 +175,23 @@ pub fn session_caller(tx: &Transaction, hash: &[u8; 32], now: Time) -> Result<Op
 pub fn token_caller(tx: &Transaction, hash: &[u8; 32]) -> Result<Option<Caller>> {
     Ok(tx
         .prepare_cached(
-            "SELECT u.id, u.role FROM tokens t JOIN users u ON u.id = t.user_id
+            "SELECT u.id, u.role, t.id, t.last_used_at FROM tokens t JOIN users u ON u.id = t.user_id
              WHERE t.hash = ?1 AND u.deactivated_at IS NULL",
         )?
-        .query_row([hash], caller)
+        .query_row([hash], |r| caller(r, Key::Token))
         .optional()?)
 }
 
-/// From an `id` and a `role`.
-fn caller(r: &Row) -> rusqlite::Result<Caller> {
-    let role = match r.get_ref(1)?.as_str()? {
+/// From the person's id and role, and the id and last use of what they came with.
+fn caller(r: &Row, key: fn(i64) -> Key) -> rusqlite::Result<Caller> {
+    let role = role_of(r.get_ref(1)?.as_str()?);
+    Ok(Caller { id: r.get(0)?, role, key: key(r.get(2)?), used_at: r.get::<_, Option<i64>>(3)?.map(Time) })
+}
+
+fn role_of(text: &str) -> Role {
+    match text {
         "owner" => Role::Owner,
         "admin" => Role::Admin,
         _ => Role::Member,
-    };
-    Ok(Caller { id: r.get(0)?, role })
+    }
 }

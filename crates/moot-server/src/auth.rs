@@ -1,20 +1,78 @@
 //! Who is asking: a browser by its session cookie, a program by its bearer token.
 
-use axum::http::{HeaderMap, header};
+use std::sync::OnceLock;
+
+use argon2::{Argon2, PasswordHasher, PasswordVerifier, password_hash::phc::PasswordHash};
+use axum::http::{HeaderMap, HeaderValue, header};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use moot_api::{ApiError, ErrorCode, Role};
+use moot_api::{ApiError, ErrorCode, Role, Time};
 use sha2::{Digest, Sha256};
 
-use crate::{App, store};
+use crate::ops::Cx;
+use crate::{App, log, store};
 
 /// How many characters a new password must have.
 pub const MIN_PASSWORD: u32 = 10;
+/// How many passwords are hashed at a time: each takes 19 MiB and a whole core.
+pub const HASHERS: usize = 4;
+/// A hash that no password fits, with the numbers of the real ones: salt and hash are all zeros.
+const NOBODY: &str =
+    "$argon2id$v=19$m=19456,t=2,p=1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+/// How often `last_used_at` moves at most.
+const HOUR: i64 = 3_600_000;
 
 /// Who is signed in.
 #[derive(Debug, Clone)]
 pub struct Caller {
     pub id: i64,
     pub role: Role,
+    pub key: Key,
+    /// When the key was last used, to the hour. `None`: never.
+    pub used_at: Option<Time>,
+}
+
+/// What somebody is signed in with, by its id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Key {
+    Session(i64),
+    Token(i64),
+}
+
+/// What signing in needs to know of the browser that asks, and the cookie that it gets with the answer.
+#[derive(Debug, Default)]
+pub struct Browser {
+    https: bool,
+    /// The value of its session cookie.
+    session: Option<String>,
+    /// The first 300 characters.
+    pub user_agent: String,
+    cookie: OnceLock<HeaderValue>,
+}
+
+impl Browser {
+    pub fn of(app: &App, headers: &HeaderMap) -> Self {
+        let user_agent = headers.get(header::USER_AGENT).map(|v| String::from_utf8_lossy(v.as_bytes()));
+        Self {
+            https: is_https(app, headers),
+            session: cookie(headers, cookie_name(app, headers)).map(str::to_string),
+            user_agent: user_agent.unwrap_or_default().chars().take(300).collect(),
+            cookie: OnceLock::new(),
+        }
+    }
+
+    /// Sends the cookie of a session with the answer: the browser keeps it for 90 days from now. The first one counts.
+    pub fn keep(&self, session: &str) {
+        let (name, secure) = if self.https { (SECURE_COOKIE, "; Secure") } else { (COOKIE, "") };
+        let cookie = format!("{name}={session}; Path=/; HttpOnly; SameSite=Lax; Max-Age=7776000{secure}");
+        if let Ok(cookie) = HeaderValue::from_str(&cookie) {
+            let _ = self.cookie.set(cookie);
+        }
+    }
+
+    /// The `Set-Cookie` of the answer.
+    pub fn cookie(self) -> Option<HeaderValue> {
+        self.cookie.into_inner()
+    }
 }
 
 /// 32 random bytes from the OS, in 43 characters: what a cookie, a token or a link holds.
@@ -50,6 +108,55 @@ pub async fn token_caller(app: &App, headers: &HeaderMap) -> Result<Option<Calle
     Ok(app.store.read(move |tx| store::token_caller(tx, &hash)).await?)
 }
 
+/// Notes that the caller's session or token is used, at most once an hour. The browser then gets its cookie again, so it
+/// keeps it for as long as the session works. When this fails, the call goes on.
+pub async fn touch(app: &App, cx: &Cx) {
+    let Some(caller) = &cx.caller else { return };
+    let now = app.clock.now();
+    let key = caller.key;
+    if caller.used_at.is_some_and(|at| now.0 - at.0 < HOUR) {
+        return;
+    }
+    match app.store.write(move |tx, _| store::use_key(tx, key, now, Time(now.0 - HOUR))).await {
+        Ok(true) => {
+            if let (Key::Session(_), Some(session)) = (key, &cx.browser.session) {
+                cx.browser.keep(session);
+            }
+        }
+        // Another call was first, or it has just ended.
+        Ok(false) => {}
+        Err(e) => log(format_args!("Cannot note that a session or token was used: {e}")),
+    }
+}
+
+/// argon2id, 19 MiB, 2 passes, 1 lane: the crate's defaults. Never call it with a transaction open.
+pub async fn hash_password(app: &App, password: String) -> Result<String, ApiError> {
+    let hash = slowly(app, move || {
+        Argon2::default().hash_password(password.as_bytes()).map(|hash: PasswordHash| hash.to_string())
+    });
+    Ok(hash.await?.map_err(|e| store::Error::Other(format!("cannot hash a password: {e}")))?)
+}
+
+/// Whether this password fits the hash. Without one the answer is no, and takes as long. Never call it with a transaction
+/// open.
+pub async fn check_password(app: &App, password: String, hash: Option<String>) -> Result<bool, ApiError> {
+    slowly(app, move || {
+        let hash = hash.as_deref().unwrap_or(NOBODY);
+        Argon2::default().verify_password(password.as_bytes(), hash).is_ok()
+    })
+    .await
+}
+
+/// Waits for its turn. It keeps its place until it is done, also when the client has gone.
+async fn slowly<T: Send + 'static>(app: &App, f: impl FnOnce() -> T + Send + 'static) -> Result<T, ApiError> {
+    let turn = app.hashers.clone().acquire_owned().await;
+    let done = tokio::task::spawn_blocking(move || {
+        let _turn = turn;
+        f()
+    });
+    Ok(done.await.map_err(|e| store::Error::Other(e.to_string()))?)
+}
+
 pub fn sign_in_first() -> ApiError {
     ApiError::new(ErrorCode::Unauthorized, "Sign in to go on.")
 }
@@ -70,12 +177,19 @@ fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     all.flat_map(|v| v.split(';')).filter_map(|c| c.trim().split_once('=')).find(|(n, _)| *n == name).map(|(_, v)| v)
 }
 
-/// The one name that fits this request: a page on plain HTTP can set `moot_session`, but not `__Host-` names.
+const COOKIE: &str = "moot_session";
+/// A page on plain HTTP can set `moot_session`, but no name that starts like this.
+const SECURE_COOKIE: &str = "__Host-moot_session";
+
+/// The one name that fits this request.
 fn cookie_name(app: &App, headers: &HeaderMap) -> &'static str {
+    if is_https(app, headers) { SECURE_COOKIE } else { COOKIE }
+}
+
+fn is_https(app: &App, headers: &HeaderMap) -> bool {
     let ours = app.url.as_deref().and_then(|url| url.strip_prefix("https://"));
-    let https = text(headers, "x-forwarded-proto") == Some("https")
-        || ours.zip(text(headers, "host")).is_some_and(|(ours, host)| ours.eq_ignore_ascii_case(host));
-    if https { "__Host-moot_session" } else { "moot_session" }
+    text(headers, "x-forwarded-proto") == Some("https")
+        || ours.zip(text(headers, "host")).is_some_and(|(ours, host)| ours.eq_ignore_ascii_case(host))
 }
 
 /// A browser says where a request comes from. Host and port only: TLS may end at a proxy in front.
@@ -90,5 +204,21 @@ fn same_origin(headers: &HeaderMap) -> bool {
     match (origin, site) {
         (None, None) => false,
         (origin, site) => origin.unwrap_or(true) && site.unwrap_or(true),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One that cannot be read would be refused at once, and tell which handles exist.
+    #[test]
+    fn the_hash_of_nobody_takes_as_long_as_a_real_one() {
+        let real: PasswordHash = Argon2::default().hash_password(b"ten or more").unwrap();
+        let nobody = PasswordHash::new(NOBODY).unwrap();
+        assert_eq!((nobody.algorithm, nobody.version, &nobody.params), (real.algorithm, real.version, &real.params));
+        assert_eq!(nobody.hash.unwrap().as_ref().len(), real.hash.unwrap().as_ref().len());
+        let no = Argon2::default().verify_password(b"ten or more", NOBODY).unwrap_err();
+        assert_eq!(no, argon2::password_hash::Error::PasswordInvalid);
     }
 }

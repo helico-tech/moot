@@ -977,6 +977,9 @@ the rule:
 
 - The pending message has the row key of the real one (`user_id/nonce`), so the row is kept when the answer comes.
 - Only `message.*` is patched here. Every other type is one more `case` in `applyEvent`.
+- Events patch the answer of `client.boot` too, so its `data` changes with every one. The effect in `app/boot.ts` must not depend
+  on it, or each event opens a new connection. The app's own reads `seq` once and connects again only after a `reset`, also when
+  that `client.boot` failed: the server then says `reset` again.
 - `send` has no failure path: when `call` throws, the pending row stays as it is. Add what the UI page asks for.
 
 ## Markdown

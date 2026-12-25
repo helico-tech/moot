@@ -79,7 +79,7 @@ impl TestServer {
         let general = self.app.store.write(move |tx, _| {
             let general = store::add_channel(tx, ChannelKind::Public, "general", id, now)?;
             store::add_member(tx, general, id, now)?;
-            store::name_workspace(tx, "Test", Some(general))?;
+            store::name_workspace(tx, "Test", general)?;
             Ok(general)
         });
         self.general = general.await.unwrap();
@@ -106,6 +106,39 @@ impl TestServer {
     /// Someone who is in the database already, with a token.
     pub async fn user(&self, id: i64) -> Client {
         Client::new(&self.app, self.addr, id).with_token().await
+    }
+
+    /// Someone who was deactivated, with the session they had.
+    pub async fn gone(&self, handle: &str) -> Client {
+        let client = self.member(handle).await;
+        let (id, now) = (client.id, self.clock().now());
+        self.app.store.write(move |tx, _| store::deactivate(tx, id, now)).await.unwrap();
+        client
+    }
+
+    /// Gives somebody a password that fits.
+    pub async fn set_password(&self, client: &Client, password: &str) {
+        let hash = auth::hash_password(&self.app, password.into()).await.unwrap();
+        let id = client.id;
+        let set = self
+            .app
+            .store
+            .write(move |tx, _| Ok(tx.execute("UPDATE users SET password_hash = ?1 WHERE id = ?2", (hash, id))?));
+        assert_eq!(set.await.unwrap(), 1);
+    }
+
+    /// The token of a new setup link.
+    pub async fn setup_token(&self) -> String {
+        let token = auth::secret().unwrap();
+        let (hash, now) = (auth::hash(&token), self.clock().now());
+        self.app.store.write(move |tx, _| store::add_setup_link(tx, &hash, now)).await.unwrap();
+        token
+    }
+
+    /// The answer to a question in SQL that has one: for what no operation tells.
+    pub async fn ask(&self, sql: &'static str) -> Value {
+        let text = self.app.store.read(move |tx| Ok(tx.query_row(sql, [], |r| r.get::<_, String>(0))?)).await.unwrap();
+        serde_json::from_str(&text).unwrap()
     }
 
     /// No session, no token.
@@ -148,7 +181,7 @@ fn run(listener: TcpListener, db: PathBuf, clock: Clock, o: &Options) -> (App, o
     let serve = http::serve(listener, app.clone(), http::router(app.clone()), async {
         let _ = stopped.await;
     });
-    let task = tokio::spawn(async { serve.await.unwrap() });
+    let task = tokio::spawn(serve);
     (app, stop, task)
 }
 
@@ -184,6 +217,7 @@ pub struct ApiError {
     pub status: u16,
     pub code: String,
     pub message: String,
+    pub field: Option<String>,
 }
 
 impl Client {
@@ -202,7 +236,7 @@ impl Client {
 
     /// The same client with another header, in the place of an earlier one of that name.
     pub fn with(mut self, name: &'static str, value: &str) -> Self {
-        self.headers.insert(HeaderName::from_static(name), HeaderValue::from_str(value).unwrap());
+        self.headers.insert(HeaderName::from_static(name), HeaderValue::from_bytes(value.as_bytes()).unwrap());
         self
     }
 
@@ -231,7 +265,19 @@ impl Client {
         let body: Value = res.json().await.unwrap();
         assert_ne!(status, 200, "{id}: {body}");
         let text = |name: &str| body["error"][name].as_str().unwrap().to_string();
-        ApiError { status, code: text("code"), message: text("message") }
+        let field = body["error"]["field"].as_str().map(str::to_string);
+        ApiError { status, code: text("code"), message: text("message"), field }
+    }
+
+    /// Calls an operation that signs a browser in: the answer, its `Set-Cookie`, and the client with that cookie.
+    pub async fn sign_in(&self, id: &str, input: Value) -> (Value, String, Self) {
+        let res = self.raw(self.request(Method::POST, &format!("/api/v1/{id}")).json(&input)).await;
+        let cookie = res.headers().get("set-cookie").map(|v| v.to_str().unwrap().to_string());
+        let body: Value = res.json().await.unwrap();
+        let cookie = cookie.unwrap_or_else(|| panic!("{id} gave no cookie: {body}"));
+        let mut client = self.clone().with("cookie", cookie.split(';').next().unwrap());
+        client.id = body["user"]["id"].as_i64().unwrap();
+        (body, cookie, client.with("sec-fetch-site", "same-origin"))
     }
 
     /// The start of any request, with this client's headers.

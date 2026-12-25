@@ -59,6 +59,131 @@
         },
         "security": []
       }
+    },
+    "/api/v1/setup.complete": {
+      "post": {
+        "operationId": "setup.complete",
+        "summary": "Names the workspace and makes its first owner.",
+        "tags": [
+          "setup"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteSetup"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/auth.login": {
+      "post": {
+        "operationId": "auth.login",
+        "summary": "Signs a browser in.",
+        "tags": [
+          "auth"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Login"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/client.boot": {
+      "post": {
+        "operationId": "client.boot",
+        "summary": "Who you are, everyone, and your channels, as they are at one moment.",
+        "tags": [
+          "client"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Nothing"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Boot"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -67,6 +192,52 @@
         "type": "object",
         "additionalProperties": false,
         "description": "An input or an output without fields."
+      },
+      "CompleteSetup": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "What stands behind `#` in the setup link"
+          },
+          "workspace_name": {
+            "type": "string"
+          },
+          "handle": {
+            "type": "string",
+            "description": "What people type after @ to mention you"
+          },
+          "name": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "workspace_name",
+          "handle",
+          "name",
+          "password"
+        ]
+      },
+      "Login": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "handle",
+          "password"
+        ]
       },
       "ErrorBody": {
         "type": "object",
@@ -180,6 +351,114 @@
             "properties": {
               "type": {
                 "type": "string",
+                "const": "user.created"
+              },
+              "data": {
+                "type": "object",
+                "properties": {
+                  "user": {
+                    "$ref": "#/components/schemas/User"
+                  }
+                },
+                "required": [
+                  "user"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "data"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "channel.created"
+              },
+              "data": {
+                "type": "object",
+                "properties": {
+                  "channel": {
+                    "$ref": "#/components/schemas/Channel"
+                  }
+                },
+                "required": [
+                  "channel"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "data"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "member.joined"
+              },
+              "data": {
+                "type": "object",
+                "properties": {
+                  "channel": {
+                    "$ref": "#/components/schemas/Channel"
+                  },
+                  "user_id": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  "by_id": {
+                    "type": "integer",
+                    "format": "int64"
+                  }
+                },
+                "required": [
+                  "channel",
+                  "user_id",
+                  "by_id"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "data"
+            ],
+            "description": "`by_id` is who did it: the person who joined, or who added them."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "read.updated"
+              },
+              "data": {
+                "type": "object",
+                "properties": {
+                  "membership": {
+                    "$ref": "#/components/schemas/Membership"
+                  }
+                },
+                "required": [
+                  "membership"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "data"
+            ],
+            "description": "Your own place in a channel."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
                 "const": "ping"
               },
               "data": {
@@ -243,6 +522,250 @@
           "created_at"
         ]
       },
+      "User": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/UserKind"
+          },
+          "handle": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "status": {
+            "type": "string",
+            "description": "Empty when it is not set."
+          },
+          "avatar_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "From the server's root: `/files/12/anna.png`."
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          },
+          "deactivated_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "unix-ms",
+            "description": "Set: they cannot sign in and are not offered for mentions. Their messages stay."
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "handle",
+          "name",
+          "role",
+          "status",
+          "avatar_url",
+          "created_at",
+          "deactivated_at"
+        ],
+        "description": "A person or a bot, as everyone sees them."
+      },
+      "UserKind": {
+        "type": "string",
+        "enum": [
+          "human",
+          "bot"
+        ]
+      },
+      "Role": {
+        "type": "string",
+        "enum": [
+          "owner",
+          "admin",
+          "member"
+        ]
+      },
+      "Channel": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ChannelKind"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Without `#`. `null` for a direct message."
+          },
+          "topic": {
+            "type": "string"
+          },
+          "created_by": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          },
+          "archived_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          },
+          "member_count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "People and bots, not the deactivated."
+          },
+          "member_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "For a direct message only: sorted, you included."
+          },
+          "last_message_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The newest message, replies included. `null` when there is none."
+          },
+          "last_message_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          },
+          "me": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Membership"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Left out in events, and when you are not a member."
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "topic",
+          "created_by",
+          "created_at",
+          "archived_at",
+          "member_count",
+          "member_ids",
+          "last_message_id",
+          "last_message_at"
+        ]
+      },
+      "ChannelKind": {
+        "type": "string",
+        "enum": [
+          "public",
+          "private",
+          "dm"
+        ]
+      },
+      "Membership": {
+        "type": "object",
+        "properties": {
+          "channel_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "last_read_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "notify": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Notify"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null`: the level of `Me`."
+          },
+          "unread_count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "100 means \"100 or more\"."
+          },
+          "mention_count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "100 means \"100 or more\"."
+          },
+          "unread_thread_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Roots of the threads with replies in `mention_count`."
+          },
+          "counted_to": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The channel's newest message when these counts were made; 0 when there was none."
+          }
+        },
+        "required": [
+          "channel_id",
+          "last_read_id",
+          "notify",
+          "unread_count",
+          "mention_count",
+          "unread_thread_ids",
+          "counted_to"
+        ],
+        "description": "Your own place in a channel. Nobody sees another person's."
+      },
+      "Notify": {
+        "type": "string",
+        "enum": [
+          "all",
+          "mentions",
+          "none"
+        ],
+        "description": "Which messages somebody hears of."
+      },
       "ServerInfo": {
         "type": "object",
         "properties": {
@@ -273,6 +796,88 @@
           "needs_setup",
           "min_password"
         ]
+      },
+      "Me": {
+        "type": "object",
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/User"
+          },
+          "notify": {
+            "$ref": "#/components/schemas/Notify",
+            "description": "The level for channels without their own."
+          }
+        },
+        "required": [
+          "user",
+          "notify"
+        ]
+      },
+      "Boot": {
+        "type": "object",
+        "properties": {
+          "me": {
+            "$ref": "#/components/schemas/Me"
+          },
+          "workspace": {
+            "$ref": "#/components/schemas/Workspace"
+          },
+          "users": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/User"
+            },
+            "description": "Everyone, the deactivated too."
+          },
+          "channels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Channel"
+            },
+            "description": "Yours, archived ones and direct messages too, each with `me`."
+          },
+          "active_user_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Every other person is away. Bots have no presence."
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Open the event stream with `since` = this."
+          },
+          "version": {
+            "type": "string",
+            "description": "The server's."
+          },
+          "max_message": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The most characters in a message."
+          },
+          "max_upload": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "description": "The most bytes in a file."
+          }
+        },
+        "required": [
+          "me",
+          "workspace",
+          "users",
+          "channels",
+          "active_user_ids",
+          "seq",
+          "version",
+          "max_message",
+          "max_upload"
+        ],
+        "description": "All that a client starts with, as it was at one moment."
       }
     },
     "securitySchemes": {

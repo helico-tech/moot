@@ -50,6 +50,11 @@ impl ApiError {
     pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
         Self { code, message: message.into(), field: None, retry_after: None }
     }
+
+    /// The same, about this input.
+    pub fn at(self, field: &str) -> Self {
+        Self { field: Some(field.into()), ..self }
+    }
 }
 
 /// The body of every answer that is not a 200.

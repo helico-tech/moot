@@ -586,7 +586,7 @@ How it works:
 | The setup link | starts with `MOOT_URL`; without it with `http://` and the address, and `localhost` in place of `0.0.0.0` |
 | `GET /healthz` | 200 and `ok`, only after the database is open and migrated |
 | SIGTERM | no new requests, close the event streams with 1001 `restarting`, finish the write that is running, exit 0 within 10 seconds |
-| `setup-link`, `reset-link <handle>`, `backup <folder>` | take `--data`, `--url` and their variables like `serve`, and run beside it. With no `moot.db` in that folder they name the folder, say "Is the server using another one? Pass --data", and exit 4 |
+| `setup-link`, `reset-link <handle>`, `backup <folder>` | take `--data`, `--url` and their variables like `serve`, the first two also `--addr`, and run beside it. `setup-link` prints the link and nothing else. With no `moot.db` in that folder they name the folder, say "Is the server using another one? Pass --data", and exit 4 |
 
 ### What the owner types
 

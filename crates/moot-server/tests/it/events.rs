@@ -8,7 +8,7 @@ use futures_util::future::join_all;
 use moot_api::{ChannelKind, EventBody, Time, Workspace};
 use moot_server::events::Times;
 use moot_server::store::{self, Sent};
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::oneshot;
@@ -379,6 +379,33 @@ async fn closes_with_4401_at_once_when_the_session_or_token_ends() {
     sql(&s, gone.replace("{}", &ben.id.to_string()), vec![ben.id]).await;
     assert_eq!(names(&[other.frame().await.unwrap()]), ["after the session"]);
     assert_eq!(other.closed().await, close(4401, "deactivated"));
+}
+
+/// The operations that end a session or a token, one case for each: contract.md, section 5.
+#[tokio::test]
+async fn ends_with_its_session() {
+    let s = TestServer::start().await;
+    let ada = s.member("ada").await;
+    s.set_password(&ada, "ten or more").await;
+    let sign_in = async || {
+        s.clock().advance(Duration::from_secs(1));
+        s.nobody().sign_in("auth.login", json!({"handle": "ada", "password": "ten or more"})).await.2
+    };
+
+    // `auth.login`, for the 51st: the one used longest ago ends.
+    let (mut oldest, mut token) = (ada.events().await, ada.with_token().await.events().await);
+    let mut next = sign_in().await.events().await;
+    for _ in 0..48 {
+        sign_in().await;
+    }
+    tell(&s, "all 50 work").await;
+    assert_eq!(names(&[oldest.frame().await.unwrap()]), ["all 50 work"]);
+    sign_in().await;
+    assert_eq!(oldest.closed().await, close(4401, "signed out"));
+    tell(&s, "the others stay").await;
+    for stream in [&mut next, &mut token] {
+        assert_eq!(names(&stream.until(|e| e["seq"] == 2).await), ["all 50 work", "the others stay"]);
+    }
 }
 
 #[tokio::test]

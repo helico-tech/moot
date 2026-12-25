@@ -167,13 +167,13 @@ fn only_http_makes_routes() {
     let mut fallbacks = 0;
     for path in all.iter().filter(|path| path.extension().is_some_and(|e| e == "rs")) {
         // This file has the words in this test.
-        if path.ends_with("moot-server/src/http.rs") || path.ends_with("tests/it/contract.rs") {
+        if path.ends_with("tests/it/contract.rs") {
             continue;
         }
         let text = fs::read_to_string(path).unwrap();
         for word in [".route(", ".nest(", ".merge(", ".route_service("] {
             assert!(
-                !text.contains(word),
+                !text.contains(word) || path.ends_with("moot-server/src/http.rs"),
                 "{} has `{word}`: a route belongs in moot-server/src/http.rs",
                 path.display()
             );

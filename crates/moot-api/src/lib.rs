@@ -10,4 +10,7 @@ pub use error::{ApiError, ErrorBody, ErrorCode};
 pub use event::{Event, EventBody};
 pub use openapi::openapi;
 pub use ops::{Kind, OPS, Op, Who};
-pub use types::{ChannelKind, Nothing, Role, ServerInfo, Time, UserKind, Workspace};
+pub use types::{
+    Boot, Channel, ChannelKind, CompleteSetup, Login, Me, Membership, Nothing, Notify, Role, ServerInfo, Time, User,
+    UserKind, Workspace,
+};

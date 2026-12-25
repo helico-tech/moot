@@ -28,6 +28,7 @@ export class Server {
   #address = "127.0.0.1:0";
   #child?: ChildProcess;
   #ended?: Promise<string>;
+  #link = Promise.withResolvers<string>();
   #log = "";
 
   private constructor(home: string, { kind = "empty", env = {} }: Serve) {
@@ -52,6 +53,9 @@ export class Server {
   /** The same server as another machine on the network sees it. Only Chromium knows this name (playwright.config.ts). */
   get lanUrl() { return this.url.replace("127.0.0.1", "moot.test"); }
 
+  /** The link that this start printed, on a server that is not set up. */
+  get setupLink() { return this.#link.promise; }
+
   /** Everything the process printed, over all its starts. */
   log() { return this.#log; }
 
@@ -64,6 +68,7 @@ export class Server {
       stdio: ["ignore", "pipe", "pipe"],
     });
     this.#child = child;
+    this.#link = Promise.withResolvers();
     this.#ended = new Promise((resolve) => {
       child.on("error", (e) => resolve(e.message));
       child.on("close", (code, signal) => resolve(code === 0 ? "" : `it ended with ${signal ?? `exit ${code}`}`));
@@ -71,6 +76,8 @@ export class Server {
     const listening = new Promise<string>((resolve) => {
       for (const stream of [child.stdout!, child.stderr!]) createInterface({ input: stream }).on("line", (line) => {
         this.#log += `${line}\n`;
+        const link = stream === child.stdout && /^Set up moot: (\S+)$/.exec(line)?.[1];
+        if (link) this.#link.resolve(link);
         const address = stream === child.stdout && /^Listening on http:\/\/(\S+)$/.exec(line)?.[1];
         if (address) resolve(address);
       });

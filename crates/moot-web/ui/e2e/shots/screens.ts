@@ -1,5 +1,7 @@
 import type { Page } from "@playwright/test";
-import type { Serve, Server } from "../server";
+import type { TestServer } from "../fixtures";
+import { OWNER, signIn } from "../person";
+import type { Serve } from "../server";
 
 /**
  * The last milestone whose rows of the catalogue are all in `screens`. The story that builds the last screen of a milestone
@@ -10,21 +12,53 @@ export const MILESTONE: `M${number}` = "M0";
 export type Screen = {
   /** The row in the screen catalogue of docs/design/ui.md, section 10. */
   id: string;
-  path: string;
-  /** Which server: the demo team, unless this says otherwise. */
+  path: string | ((server: TestServer) => Promise<string>);
+  /** Which server: the demo team, signed in as Mia, unless this says otherwise. */
   server?: Serve["kind"];
   /** Before the page opens: `page.route`, for an answer that is slow, wrong, or has a random link in it. */
-  before?: (page: Page, server: Server) => Promise<unknown>;
+  before?: (page: Page, server: TestServer) => Promise<unknown>;
   /** From the open page to the state: clicks and types as a person would. Never sets state inside the app. */
-  reach?: (page: Page, server: Server) => Promise<unknown>;
+  reach?: (page: Page, server: TestServer) => Promise<unknown>;
   /** Something on it stays busy: a loading state, or a spinner in the kit. */
   busy?: true;
   /** What the browser may complain about, because this state needs a fault. */
   allow?: RegExp[];
 };
 
+const start = (page: Page) => page.getByRole("button", { name: "Start moot" }).click();
+
 export const screens: Screen[] = [
+  { id: "setup/empty", path: (server) => server.setupLink, server: "empty" },
+  { id: "setup/errors", path: (server) => server.setupLink, server: "empty", reach: start },
+  { id: "setup/no-token", path: "/setup", server: "empty" },
+  {
+    id: "setup/bad-token",
+    path: "/setup#wrong",
+    server: "empty",
+    reach: async (page) => {
+      for (const [name, text] of [["Workspace name", "Harbour Bikes"], ["Your name", "Mia Larsen"], ["Password", "ten or more"]] as const) {
+        await page.getByRole("textbox", { name, exact: true }).fill(text);
+      }
+      await start(page);
+      await page.getByRole("heading", { name: "This setup link doesn’t work" }).waitFor();
+    },
+    allow: [/404/],
+  },
   { id: "home/default", path: "/" },
+  { id: "home/loading", path: "/", busy: true, before: (page) => page.route("**/api/v1/client.boot", () => {}) },
+  {
+    id: "home/failed",
+    path: "/",
+    before: (page) => page.route("**/api/v1/client.boot", (route) => route.fulfill({ status: 500 })),
+    reach: (page) => page.getByRole("button", { name: "Try again" }).waitFor(), // it asks twice, a second apart
+    allow: [/500/],
+  },
+  {
+    id: "home/first-day",
+    path: "/",
+    server: "empty",
+    before: async (page, server) => { await server.setup(); await signIn(page.context(), server, OWNER); },
+  },
   { id: "home/workspace-menu", path: "/", reach: (page) => page.getByRole("button", { name: "Harbour Bikes" }).click() },
   { id: "settings/list", path: "/settings" },
   { id: "not-found/page", path: "/nothing/here" },

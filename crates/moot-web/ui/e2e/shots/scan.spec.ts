@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test as base } from "@playwright/test";
-import { Watch } from "../fixtures";
+import { Watch } from "../watch";
 import { CHECKS, focusScan, inWords, uxScan, watchLayout, type Check, type Finding } from "./scan";
 
 /*

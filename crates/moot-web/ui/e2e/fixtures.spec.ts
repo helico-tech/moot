@@ -3,14 +3,24 @@ import { expect, test } from "./fixtures";
 
 // What every other test leans on: a server of its own, and a page that cannot hide a fault.
 
-test("the app opens @webkit", async ({ page }) => {
-  await page.goto("/");
-  await expect(page.getByRole("heading", { name: "moot is running" })).toBeVisible();
+test("the app opens @webkit", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/");
+  await expect(page.getByRole("main", { name: "#general" })).toBeVisible();
+  expect(await page.evaluate(() => navigator.language)).toBe("en-US"); // what playwright.config.ts says holds here too
+});
+
+test("a person has tabs of one browser, and a phone is another one", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/"), tab = await mia.open("/settings"), phone = await mia.open("/", { size: "phone" });
+  await expect(tab.getByRole("heading", { name: "Settings" })).toBeVisible();
+  expect(tab.context()).toBe(page.context());
+  expect(phone.context()).not.toBe(page.context());
+  await expect(phone.getByRole("link", { name: "general" })).toBeVisible();
+  expect((await mia.api("client.boot", {})).me.user.name).toBe("Mia Larsen");
 });
 
 test("a server stops and comes back on the same folder and port", async ({ page, server, expectErrors }) => {
   const { url } = server;
-  await page.goto("/", { waitUntil: "networkidle" }); // a request that is cut off in the middle is a fault
+  await page.goto("/kit/lists", { waitUntil: "networkidle" }); // a request that is cut off in the middle is a fault
   await server.stop();
   await expect(page.request.get("/healthz")).rejects.toThrow("ECONNREFUSED");
   expectErrors(/ERR_CONNECTION_REFUSED/);
@@ -20,8 +30,8 @@ test("a server stops and comes back on the same folder and port", async ({ page,
   await server.restart();
   expect(server.url).toBe(url);
   expect(existsSync(`${server.dir}/moot.db`)).toBe(true);
-  await page.goto("/");
-  await expect(page.getByText("moot is running")).toBeVisible();
+  await page.goto("/kit/lists");
+  await expect(page.getByRole("heading", { name: "Lists" })).toBeVisible();
   expect(server.log().match(/Listening on/g)).toHaveLength(3);
 });
 
@@ -38,10 +48,10 @@ test("a server that does not start says why", async ({ server }) => {
 });
 
 test("another machine on the network sees plain HTTP", async ({ page, server }) => {
-  await page.goto("/");
+  await page.goto("/setup");
   expect(await page.evaluate(() => isSecureContext)).toBe(true);
-  await page.goto(server.lanUrl);
-  await expect(page.getByText("moot is running")).toBeVisible();
+  await page.goto(`${server.lanUrl}/setup`);
+  await expect(page.getByRole("heading", { name: "Open the setup link" })).toBeVisible();
   expect(await page.evaluate(() => [isSecureContext, "clipboard" in navigator])).toEqual([false, false]);
 });
 
@@ -65,8 +75,8 @@ for (const [name, { does, heard }] of Object.entries(FAULTS)) {
   test(`a page cannot hide ${name} @webkit`, async ({ page, watch }) => {
     await page.route("/broken", (route) => route.fulfill({ status: 503 }));
     await page.route("/gone", (route) => route.abort("connectionreset"));
-    await page.goto("/");
-    await expect(page.getByText("moot is running")).toBeVisible();
+    await page.goto("/setup");
+    await expect(page.getByRole("heading", { name: "Open the setup link" })).toBeVisible();
     expect(watch.take()).toEqual([]);
     await page.evaluate(does);
     const all: string[] = [];
@@ -78,6 +88,6 @@ for (const [name, { does, heard }] of Object.entries(FAULTS)) {
 // Playwright draws a ✘ beside it, and counts it as passed.
 test("a fault fails its test: this one has to fail", async ({ page }) => {
   test.fail();
-  await page.goto("/");
+  await page.goto("/setup");
   await page.evaluate(() => console.error("nobody looks for this one"));
 });

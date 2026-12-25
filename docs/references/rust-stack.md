@@ -33,6 +33,8 @@ clap = { version = "4.6.10", features = ["env", "string"] }
 futures-util = "0.3.34"                # tests, and `moot watch`
 getrandom = "0.4.4"
 http = "1.6.0"                         # names the type rmcp puts the request in
+hyper = { version = "1.13.1", features = ["http1", "server"] }   # what axum::serve uses, with a time limit (ADR 0002)
+hyper-util = { version = "0.1.22", features = ["service", "tokio"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
 rmcp = { version = "3.17.0", default-features = false, features = ["server", "transport-streamable-http-server"] }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
@@ -754,7 +756,9 @@ async fn run(app: &App, headers: &HeaderMap, user: &User, since: Option<i64>, so
   `seq <= last` then drops one. An earlier draft with a forced pause at that place failed 3 times out of 3.
 - When a client closes, read once more, or the answer to its close is never sent and it sees code 1006.
 
-Stopping. `axum::serve` does not wait for sockets, so `main` does:
+Stopping. `axum::serve` does not wait for sockets, so `main` does. (The product has a loop of its own in `http::serve`,
+because `axum::serve` also waits without end for the headers of a request:
+[ADR 0002](../adr/0002-hyper.md). hyper's `GracefulShutdown` does not take a connection with upgrades, so a `JoinSet` holds them.)
 
 ```rust
 // moot/src/main.rs
