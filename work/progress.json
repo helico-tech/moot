@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-25T16:43:38.414Z",
+  "updated": "2026-12-25T16:48:45.512Z",
   "phase": "build",
-  "now": "M2-06: direct messages, on the server",
+  "now": "M2-02: review findings fixed",
   "milestones": [
     {
       "id": "M0",
@@ -172,7 +172,7 @@
         {
           "id": "M1-10",
           "title": "Command palette, keyboard and plain HTTP",
-          "status": "review",
+          "status": "done",
           "note": "",
           "ui": true
         },
@@ -507,6 +507,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-25T16:48:45.511Z",
+      "text": "M1-10 done"
+    },
+    {
       "at": "2026-12-25T16:43:38.413Z",
       "text": "M1-10: a dialog gives the focus back to the page as a whole"
     },
@@ -621,10 +625,6 @@
     {
       "at": "2026-12-25T10:06:11.294Z",
       "text": "M1-04 done"
-    },
-    {
-      "at": "2026-12-25T09:47:09.814Z",
-      "text": "M1-04 review"
     }
   ]
 }
