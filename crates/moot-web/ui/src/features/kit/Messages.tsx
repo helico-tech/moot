@@ -127,7 +127,7 @@ export default function Messages() {
       </Part>
       <Part title="Threads">
         {THREADS.map(([root, users, news]) => (
-          <Shown key={root.id} message={root} author={priya}><ThreadLine root={root} users={users} today={NINE + 60 * MINUTE} news={news} onOpen={() => {}} /></Shown>
+          <Shown key={root.id} message={root} author={priya}><ThreadLine root={root} users={users} today={NINE + 60 * MINUTE} news={news} stop onOpen={() => {}} /></Shown>
         ))}
       </Part>
       <Part title="Text">{MARKS.map((row) => <Shown key={row.message.id} {...row} />)}</Part>

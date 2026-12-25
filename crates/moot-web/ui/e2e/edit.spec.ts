@@ -136,7 +136,10 @@ test("the keys on a message @webkit", async ({ server, browserName }) => {
   // The focus shows what one can do with it, and Tab goes there.
   await expect(more(message(page, "three"))).toBeVisible();
   await expect(more(message(page, "four"))).toHaveCount(0);
-  await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
+  const tab = browserName === "webkit" ? "Alt+Tab" : "Tab";
+  await page.keyboard.press(tab);
+  await expect(message(page, "three").getByRole("button", { name: "Reply in thread to your message" })).toBeFocused();
+  await page.keyboard.press(tab);
   await expect(more(message(page, "three"))).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(items(page).first()).toBeFocused();
@@ -303,8 +306,8 @@ test("on a phone a message that is held has a sheet", async ({ server, browserNa
 
   await hold(page, first.getByRole("link"), 400); // the browser itself sees a short one, so a click would follow
   await expect(sheet).toBeVisible();
-  await expect(items(page)).toHaveText(["Copy text", "Copy link", "Edit", "Delete"]);
-  await expect(sheet).toContainText(/^Mia Larsen\w+day, .+ [AP]MCopy text/);
+  await expect(items(page)).toHaveText(["Reply in thread", "Copy text", "Copy link", "Edit", "Delete"]);
+  await expect(sheet).toContainText(/^Mia Larsen\w+day, .+ [AP]MReply in thread/);
   expect(await sheet.evaluate((el) => Math.round(el.getBoundingClientRect().bottom))).toBe(844);
   expect(page.context().pages()).toHaveLength(1);
   expect(await page.evaluate(() => getSelection()?.toString())).toBe("");
@@ -320,14 +323,14 @@ test("on a phone a message that is held has a sheet", async ({ server, browserNa
   await expect(box(page)).not.toBeFocused(); // or the keyboard would stay open
 
   await hold(page, texts(page).nth(1), 400);
-  await expect(items(page)).toHaveText(["Copy text", "Copy link", "Delete"]);
+  await expect(items(page)).toHaveText(["Reply in thread", "Copy text", "Copy link", "Delete"]);
   await expect(sheet).toContainText(/^Ben Okafor/);
   await items(page).filter({ hasText: "Delete" }).tap();
   await expect(sure(page)).toBeFocused(); // and no button has a ring
   await sure(page).getByRole("button", { name: "Delete" }).tap();
   await expect(texts(page)).toHaveText(["see\nthis (edited)"]);
   await hold(page, first, 400);
-  await expect(sheet).toContainText(/^Mia Larsen\w+day, .+ [AP]MEdited \d+:\d\d [AP]MCopy text/);
+  await expect(sheet).toContainText(/^Mia Larsen\w+day, .+ [AP]MEdited \d+:\d\d [AP]MReply in thread/);
 });
 
 test("on a phone code has its button without a hover, and all of a long line can be read", async ({ server, browserName }) => {

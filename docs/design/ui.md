@@ -655,7 +655,7 @@ navigation, rows below it lead to Invites and, for an admin, to Workspace.
 | Stream lost for less than 3 s | nothing |
 | Longer | `page-bar` (warn) over the main area: spinner, "Reconnecting…" |
 | Longer than 30 s | the same bar: "Can't reach moot. Trying again in 8 s." and "Try now". It counts down, and while it tries it says "Reconnecting…" and keeps the button. The seconds are not read out. Everything loaded stays readable; the composer works, and what you send says "Not sent." with "Try again" (section 6) |
-| Where the bar is | under the header of what is in front: the page, on a phone also the list of conversations, and in a window without room for two panes the right pane. Never twice |
+| Where the bar is | under the header of what is in front: the page, on a phone also the list of conversations, and in a window without room for two panes the right pane. Never twice. No message moves for it: the list starts below it, so that the first one can be read too |
 | Back again | the bar goes away, and a focus on its button goes to the page. What could not load meanwhile loads now. The stream sends what was missed, or `reset` and then `client.boot`; your place and drafts stay |
 | Server was updated (the `version` in a `ping` differs from the one in the first `client.boot` of this page load) | `page-bar` (info): "moot was updated." and "Reload". A part of the app that loads late and is gone after an upgrade reloads the page by itself: once, and only when the server answers. After that it is a screen that crashed |
 | Somebody else has signed in to this browser, in another tab | the page loads again, and is theirs. A tab that slept through it does the same before it connects |

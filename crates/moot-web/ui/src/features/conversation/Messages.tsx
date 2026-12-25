@@ -35,12 +35,12 @@ const AGAIN = 3000; // ms until a page that did not come is asked for once more
 /** Whether the list can show it. The first one waits for those before it (MessageList). */
 const has = (page: Page, id: number) => (page.root?.id === id && !page.has_older) || page.items.findIndex((message) => message.id === id) >= (page.has_older ? 1 : 0);
 
-/** The messages around one, or the newest ones when it is gone. Without one: the newest ones. */
-async function read(channel: number, thread: number | undefined, id: number | undefined, signal?: AbortSignal) {
+/** The messages around one, or the newest ones when it is gone. Without one: the newest ones. `quiet`: somebody else says that it is gone. */
+async function read(channel: number, thread: number | undefined, id: number | undefined, quiet: boolean, signal?: AbortSignal) {
   if (id !== undefined) {
     const page = await readPage(channel, { thread, around: id }, signal);
     if (has(page, id)) return page;
-    toast("That message is gone.");
+    if (!quiet) toast("That message is gone.");
   }
   return readPage(channel, { thread }, signal);
 }
@@ -54,10 +54,11 @@ async function readNew(channel: number, mark: number, me: number, signal: AbortS
 /** The number in an address, when it can be the id of a message. */
 export const idIn = (text: string | null | undefined) => { const id = Number(text); return Number.isSafeInteger(id) && id > 0 ? id : undefined; };
 
-/** `?m=<id>`: the message that the address is about. Of a reply in a thread the channel has only the root. `key` is another one each time that somebody goes there. */
+/** `?m=<id>`: the message that the address is about. Of a reply in a thread the channel has only the root. `key` is another one each time that somebody goes there. `quiet`: that root can be a reply until the thread knows better, and when it is gone the thread says so. */
 function useWanted(thread: number | undefined) {
   const { search, key } = useLocation(), root = useMatch("/c/:channel/t/:root")?.params.root, id = idIn(new URLSearchParams(search).get("m"));
-  return { id: id !== undefined && thread === undefined && root !== undefined ? idIn(root) : id, key };
+  const quiet = id !== undefined && thread === undefined && root !== undefined;
+  return { id: quiet ? idIn(root) : id, key, quiet };
 }
 
 /** One page at a time. With another `load` nobody waits any more for what the old one is loading. */
@@ -113,7 +114,7 @@ const NONE: Page = { items: [], count: 0, limit: 0, truncated: false, has_older:
 
 /** The messages of a channel or of a thread, or why there are none. */
 export function Messages(props: Props) {
-  const { thread, onRoot, onThread, news = NOTHING } = props, { id, me } = props.channel, qc = useQueryClient(), { id: wanted } = useWanted(thread), queryKey = listKey(id, thread), live = !!me, user = props.boot.me.user.id;
+  const { thread, onRoot, onThread, news = NOTHING } = props, { id, me } = props.channel, qc = useQueryClient(), { id: wanted, quiet } = useWanted(thread), queryKey = listKey(id, thread), live = !!me, user = props.boot.me.user.id;
   // The read mark that the line "New" stands after. It stays while the mark moves on, so that the line does not move under their eyes.
   const [line, setLine] = useState(thread === undefined && me && me.unread_count > 0 ? me.last_read_id : undefined);
   const [view, setView] = useState<View>(wanted === undefined ? { round: 0, mark: line, wrote: false } : { round: 0, at: wanted, wrote: false });
@@ -128,7 +129,7 @@ export function Messages(props: Props) {
     queryKey,
     queryFn: ({ signal }) => {
       const loaded = qc.getQueryData<Page>(queryKey);
-      if (!loaded) return view.mark === undefined ? read(id, thread, view.at, signal) : readNew(id, view.mark, user, signal);
+      if (!loaded) return view.mark === undefined ? read(id, thread, view.at, quiet, signal) : readNew(id, view.mark, user, signal);
       return reading.current || loaded.has_newer ? readRun(id, loaded, signal) : readPage(id, { thread }, signal);
     },
     staleTime: Infinity,
@@ -192,7 +193,7 @@ type ShownProps = Props & {
 
 function Shown({ ref, channel, boot, top, covered = false, thread, onThread, news = NOTHING, page, unsent, view, setView, line, setLine, written, reading, again, middle }: ShownProps) {
   const { id, name, last_message_id, me: place, archived_at } = channel;
-  const qc = useQueryClient(), wanted = useWanted(thread), today = useToday(), list = useRef<MessageListHandle>(null), me = boot.me.user.id;
+  const qc = useQueryClient(), wanted = useWanted(thread), today = useToday(), barred = hasBar(useConnection()) && thread === undefined && !middle, list = useRef<MessageListHandle>(null), me = boot.me.user.id;
   const users = useMemo(() => new Map(boot.users.map((user) => [user.id, user])), [boot.users]);
   const opensAt = view.mark === undefined ? undefined : firstNew(page, view.mark, me)?.id;
   const start = view.at !== undefined && has(page, view.at) ? { id: view.at } : opensAt !== undefined ? { id: opensAt, lead: true } : "end";
@@ -207,8 +208,8 @@ function Shown({ ref, channel, boot, top, covered = false, thread, onThread, new
   }, [lit]);
   /** Goes to a message that is not loaded, or to the newest ones. Who has written meanwhile stays with that. */
   const latest = useRef(written);
-  const show = useCallback(async (message?: number, signal?: AbortSignal) => {
-    const before = latest.current, next = await read(id, thread, message, signal), at = message !== undefined && has(next, message) ? message : undefined;
+  const show = useCallback(async (message?: number, signal?: AbortSignal, quiet = false) => {
+    const before = latest.current, next = await read(id, thread, message, quiet, signal), at = message !== undefined && has(next, message) ? message : undefined;
     if (at !== undefined && latest.current !== before) return;
     // Another list comes, and a message or a button in this one would take the focus along.
     if (box.current?.nextElementSibling?.contains(document.activeElement)) pageOf(box.current)?.focus();
@@ -216,11 +217,11 @@ function Shown({ ref, channel, boot, top, covered = false, thread, onThread, new
     setView(({ round }) => ({ round: round + 1, ...(at !== undefined && { at }), wrote: false }));
     setLit(at);
   }, [qc, id, thread, setView]);
-  const jump = (message?: number) => void show(message).catch((error) => toast(words(error), { kind: "error" }));
+  const jump = (message?: number, quiet?: boolean) => void show(message, undefined, quiet).catch((error) => toast(words(error), { kind: "error" }));
 
   // Not again on the way back from a pane, which has an address of its own.
   const been = useRef(wanted.key);
-  const go = useEffectEvent((message: number) => { if (list.current?.jumpTo(message)) setLit(message); else jump(message); });
+  const go = useEffectEvent((message: number) => { if (list.current?.jumpTo(message)) setLit(message); else jump(message, wanted.quiet); });
   useEffect(() => {
     if (wanted.id === undefined || been.current === wanted.key) return;
     been.current = wanted.key;
@@ -346,6 +347,7 @@ function Shown({ ref, channel, boot, top, covered = false, thread, onThread, new
         top={top ?? <div className="h-4.5" />} // room for the toolbar of the first message
         middle={middle}
         fromTop={thread !== undefined}
+        barred={barred}
         start={start}
         hasOlder={page.has_older}
         loadOlder={older}
@@ -381,6 +383,7 @@ function Shown({ ref, channel, boot, top, covered = false, thread, onThread, new
                   users={message.reply_user_ids.map((id) => users.get(id) ?? { id, name: "Somebody" })}
                   today={today}
                   news={news.includes(message.id)}
+                  stop={tab}
                   onOpen={() => onThread(message.id)}
                 />
               )}

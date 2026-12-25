@@ -133,6 +133,13 @@ test("with the keyboard: T opens it, Esc closes it, and the message has the focu
   await expect(field(page)).toHaveValue("half a reply");
   await page.keyboard.press("Enter");
   await expect(inPane(page)).toHaveText(["two", "half a reply"]);
+  // The list is one stop: Tab goes from a message to its own thread, and not through those of the others.
+  await say(mia, "a reply", 3);
+  await expect(line(page, "two")).toHaveAttribute("tabindex", "-1");
+  await page.getByRole("main").getByRole("article").filter({ hasText: "two" }).focus();
+  await expect(line(page, "two")).toHaveAttribute("tabindex", "0");
+  await expect(line(page, "three")).toHaveAttribute("tabindex", "-1");
+  await field(page).focus();
   // In the thread there is no way into itself.
   await page.keyboard.press("ArrowUp"); // edits the last one
   await expect(pane(page).getByRole("textbox", { name: "Edit message" })).toBeFocused();

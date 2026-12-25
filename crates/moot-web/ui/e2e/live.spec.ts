@@ -1,6 +1,6 @@
 import { connect, createServer, type Socket } from "node:net";
 import type { Page } from "@playwright/test";
-import { box, message, send, tabBack, texts } from "./chat";
+import { box, message, send, tabBack, texts, toStart } from "./chat";
 import { expect, test } from "./fixtures";
 import { OWNER, signIn } from "./person";
 
@@ -357,6 +357,7 @@ test("sending goes to the newest message, also while more of the old ones are on
     await expect.poll(() => below(page)).toBeLessThanOrEqual(1);
   };
 
+  await page.waitForLoadState("networkidle"); // or she leaves a page that is still loading a part of the app
   // The next page, which she has come near.
   const next = await hold("after");
   await page.goto(`/c/1?m=${ids[49]}`);
@@ -642,6 +643,33 @@ test("E1-15 silent connection", async ({ server }) => {
     for (const end of ends) end.destroy();
     relay.close();
   }
+});
+
+test("a bar moves no message, and none is out of reach below it @webkit", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/kit/lists");
+  for (let n = 1; n <= 48; n++) await mia.api("message.send", { channel: 1, text: `number ${n}` });
+  mia.expectErrors(REFUSED);
+  await page.goto("/c/1");
+  const log = page.getByRole("log"), top = async (text: string) => (await message(page, text).boundingBox())!.y;
+  await expect(message(page, "number 48")).toBeInViewport();
+  const last = await top("number 48");
+  await log.evaluate((el) => { el.scrollTop -= 450; });
+  await expect(button(page, "Jump to latest")).toBeVisible();
+  const middle = await top("number 20");
+  await server.stop();
+  await expect(bar(page)).toBeVisible();
+  await expect.poll(async () => Math.abs(await top("number 20") - middle)).toBeLessThanOrEqual(1);
+  await button(page, "Jump to latest").click();
+  await expect.poll(async () => Math.abs(await top("number 48") - last)).toBeLessThanOrEqual(1);
+  await toStart(page);
+  const { y, height } = (await bar(page).boundingBox())!;
+  expect(await log.evaluate((el) => el.getBoundingClientRect().top + el.clientTop)).toBe(y + height);
+  await log.evaluate((el) => { el.scrollTop = 200; });
+  await expect(button(page, "Jump to latest")).toBeVisible();
+  const reading = page.getByRole("article").nth(12), text = (await reading.locator("[data-slot=message-text]").textContent())!, before = await top(text);
+  await server.start();
+  await expect(bar(page)).toHaveCount(0);
+  await expect.poll(async () => Math.abs(await top(text) - before)).toBeLessThanOrEqual(1);
 });
 
 test("after 30 seconds the bar says when it tries again, and one can do it at once @webkit", async ({ server }) => {
