@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-25T08:16:37.963Z",
+  "updated": "2026-12-25T08:18:32.304Z",
   "phase": "build",
-  "now": "M1-01: every screen, then the whole check",
+  "now": "M1-01 is built and waits for its review",
   "milestones": [
     {
       "id": "M0",
@@ -109,7 +109,7 @@
         {
           "id": "M1-01",
           "title": "Setup link and the first owner",
-          "status": "doing",
+          "status": "review",
           "note": "",
           "ui": true
         },
@@ -507,6 +507,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-25T08:18:32.278Z",
+      "text": "M1-01 review"
+    },
+    {
       "at": "2026-12-25T07:44:18.942Z",
       "text": "M1-01 doing"
     },
@@ -621,10 +625,6 @@
     {
       "at": "2026-12-24T18:18:20.803Z",
       "text": "M0-07 doing"
-    },
-    {
-      "at": "2026-12-24T18:18:05.552Z",
-      "text": "M0-06 done"
     }
   ]
 }
