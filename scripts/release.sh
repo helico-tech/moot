@@ -162,7 +162,8 @@ brew test "$formula"
 # ---- 11. Restart
 step "restarting the server"
 running() { curl -fsS -H 'content-type: application/json' -d '{}' "$server/api/v1/server.info" | jq -r .version; }
-[ "$(running 2> /dev/null)" = "$version" ] || brew services restart moot
+# `run`, not `start` or `restart`: the owner does not want moot to start when they sign in to the Mac.
+[ "$(running 2> /dev/null)" = "$version" ] || { brew services stop moot; brew services run moot; }
 
 # ---- 12. Smoke check
 step "smoke check"

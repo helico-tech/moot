@@ -708,7 +708,8 @@ back, so the next run finds a clean tree.
 10. **Upgrade this Mac.** `brew tap` when it is not tapped yet, `brew update`, then `brew upgrade` (the first
     time `brew install`) and `brew test`, each with `helico-tech/tap/moot`. `HOMEBREW_NO_ASK=1` is set: Homebrew else asks
     before it upgrades anything beside moot. The old server keeps running meanwhile.
-11. **Restart.** `brew services restart moot`; the first time this starts it. The new version makes its own copy of the
+11. **Restart.** `brew services stop moot` and `brew services run moot`: it runs now, and does not start when the owner signs in
+   to the Mac, as `start` and `restart` would arrange. The new version makes its own copy of the
     database before it changes it (section 8, Upgrades).
 12. **Smoke check.** All must hold:
     ```sh
