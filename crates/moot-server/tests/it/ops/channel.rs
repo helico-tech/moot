@@ -591,3 +591,138 @@ mod members {
         assert_eq!(ada.call("channel.members", json!({"channel": 1, "limit": 1001})).await["limit"], 1000);
     }
 }
+
+mod mark_read {
+    use serde_json::{Value, json};
+
+    use crate::ops::{hidden_from_outsiders, is, no_such_channel, refused_without_a_session, types};
+    use crate::server::{Client, TestServer, nothing};
+
+    /// The id of a new message in `#general`.
+    async fn said(by: &Client, text: &str) -> Value {
+        by.call("message.send", json!({"channel": "general", "text": text})).await["id"].clone()
+    }
+
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        let first = said(&ada, "one").await;
+        for text in ["two", "three"] {
+            said(&ada, text).await;
+        }
+        // His own is not unread for him.
+        let newest = said(&ben, "four").await;
+        let start = ben.call("client.boot", nothing()).await["seq"].as_i64().unwrap();
+        let (mut hers, mut his, mut tab) =
+            (ada.events().await, ben.events().await, ben.with_session().await.events().await);
+
+        let place = |read: &Value, unread: u32| {
+            json!({
+                "channel_id": s.general, "last_read_id": read, "notify": null, "unread_count": unread,
+                "mention_count": 0, "unread_thread_ids": [], "counted_to": newest,
+            })
+        };
+        let one = ben.call("channel.mark_read", json!({"channel": "#general", "message_id": first})).await;
+        assert_eq!(one, place(&first, 2));
+        // Without a message: all that is there.
+        let all = ben.call("channel.mark_read", json!({"channel": s.general})).await;
+        assert_eq!(all, place(&newest, 0));
+        assert_eq!(ben.call("channel.show", json!({"channel": 1})).await["me"], all);
+
+        // His other tab hears it too, and nobody else does: how far somebody has read is their own.
+        let heard = his.up_to_now().await;
+        assert_eq!(types(&heard), ["read.updated", "read.updated"]);
+        assert_eq!([&heard[0]["data"], &heard[1]["data"]], [&json!({"membership": one}), &json!({"membership": all})]);
+        assert_eq!(heard[0]["seq"].as_i64().unwrap() + 1, heard[1]["seq"].as_i64().unwrap());
+        assert_eq!(tab.up_to_now().await, heard);
+        assert!(hers.up_to_now().await.is_empty());
+        let missed = ada.events_since(start).await.until(|e| e["type"] == "ping").await;
+        assert!(!types(&missed).contains(&"read.updated"));
+        assert_eq!(ada.call("channel.show", json!({"channel": 1})).await["me"]["last_read_id"], 0);
+    }
+
+    /// The mark moves forward only.
+    #[tokio::test]
+    async fn twice() {
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        let (first, last) = (said(&ada, "one").await, said(&ada, "two").await);
+        let mut events = ben.events().await;
+        let read = ben.call("channel.mark_read", json!({"channel": 1})).await;
+        assert_eq!((&read["last_read_id"], &read["unread_count"]), (&last, &json!(0)));
+        for input in [
+            json!({"channel": 1}),
+            json!({"channel": 1, "message_id": last}),
+            json!({"channel": 1, "message_id": first}),
+        ] {
+            assert_eq!(ben.call("channel.mark_read", input).await, read);
+        }
+        assert_eq!(types(&events.up_to_now().await), ["read.updated"]);
+        // And where nothing has been said there is nothing to mark.
+        ben.call("channel.create", json!({"name": "plans"})).await;
+        events.up_to_now().await;
+        assert_eq!(ben.call("channel.mark_read", json!({"channel": "plans"})).await["last_read_id"], 0);
+        assert!(events.up_to_now().await.is_empty());
+    }
+
+    /// One that is deleted still is a place, and an archived channel can be read.
+    #[tokio::test]
+    async fn up_to_a_deleted_message_in_an_archived_channel() {
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        ada.call("channel.create", json!({"name": "plans"})).await;
+        ben.call("channel.join", json!({"channel": "plans"})).await;
+        let mut ids = Vec::new();
+        for text in ["one", "two", "three"] {
+            ids.push(ada.call("message.send", json!({"channel": "plans", "text": text})).await["id"].clone());
+        }
+        ada.call("message.delete", json!({"message_id": ids[1]})).await;
+        ada.call("channel.archive", json!({"channel": "plans"})).await;
+        assert_eq!(ben.call("channel.show", json!({"channel": "plans"})).await["me"]["unread_count"], 2);
+        let read = ben.call("channel.mark_read", json!({"channel": "plans", "message_id": ids[1]})).await;
+        assert_eq!((&read["last_read_id"], &read["unread_count"]), (&ids[1], &json!(1)));
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        refused_without_a_session("channel.mark_read", json!({"channel": "general"})).await;
+        hidden_from_outsiders("channel.mark_read", json!({})).await;
+
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        ada.call("channel.create", json!({"name": "plans"})).await;
+        is(ben.fails("channel.mark_read", json!({"channel": "plans"})).await, 403, "Join #plans first.");
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        no_such_channel("channel.mark_read", json!({})).await;
+
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        let general = said(&ada, "one").await;
+        for (name, kind) in [("plans", "public"), ("money", "private")] {
+            ada.call("channel.create", json!({"name": name, "kind": kind})).await;
+        }
+        let of = async |channel: &str| {
+            ada.call("message.send", json!({"channel": channel, "text": "Hello"})).await["id"].clone()
+        };
+        let (plans, money) = (of("plans").await, of("money").await);
+        let mut events = ben.events().await;
+        let e = ben.fails("channel.mark_read", json!({"channel": 1, "message_id": plans})).await;
+        assert_eq!((e.status, e.code.as_str(), e.field.as_deref()), (400, "invalid", Some("message_id")));
+        assert_eq!(e.message, "That message is in another channel.");
+        // One that he may not know of is as if it was not there.
+        for id in [&money, &json!(0), &json!(-1), &json!(999)] {
+            let e = ben.fails("channel.mark_read", json!({"channel": 1, "message_id": id})).await;
+            is(e, 404, "That message is gone.");
+        }
+        for input in [nothing(), json!({"channel": 1, "message_id": "1"}), json!({"channel": 1, "up_to": general})] {
+            let e = ben.fails("channel.mark_read", input).await;
+            assert_eq!((e.status, e.code.as_str(), e.field), (400, "invalid", None));
+        }
+        assert!(events.up_to_now().await.is_empty());
+        assert_eq!(ben.call("channel.show", json!({"channel": 1})).await["me"]["last_read_id"], 0);
+    }
+}

@@ -80,6 +80,12 @@ pub fn remove_member(tx: &Transaction, channel_id: i64, user_id: i64) -> Result<
     Ok(())
 }
 
+/// Moves their read mark up to this message, and never back. Whether it has moved.
+pub fn mark_read(tx: &Transaction, channel_id: i64, user_id: i64, message_id: i64) -> Result<bool> {
+    let sql = "UPDATE members SET last_read_id = ?3 WHERE channel_id = ?1 AND user_id = ?2 AND last_read_id < ?3";
+    Ok(tx.prepare_cached(sql)?.execute([channel_id, user_id, message_id])? > 0)
+}
+
 /// The channel that somebody means, when they can read it: it is public, or they are in it. Any other one does not exist for
 /// them, whatever their role is.
 pub fn readable(tx: &Transaction, channel: &ChannelRef, user_id: i64) -> Result<i64> {

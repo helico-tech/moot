@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import type { Schema } from "./client";
 import { applyEvent, backoff, BOOT, type Boot, CHANNELS, type Event, INFO, MEMBERS, putChannel } from "./events";
 
@@ -129,4 +129,80 @@ test("an event before anything is loaded is no fault", () => {
 test("tries come further apart, and never all at the same time", () => {
   expect([0, 1, 2, 3, 4, 5, 20].map((tries) => backoff(tries, () => 1))).toEqual([1000, 2000, 4000, 8000, 16_000, 30_000, 30_000]);
   expect(backoff(0, () => 0)).toBe(500);
+});
+
+/* Counts change in three ways only: contract.md, section 5. */
+
+const said = (id: number, more: Partial<Schema<"Message">> = {}): Schema<"Message"> => ({
+  id, channel_id: 1, user_id: 2, text: `number ${id}`, thread_id: null, nonce: null, created_at: id, edited_at: null, deleted_at: null,
+  reply_count: 0, last_reply_at: null, reply_user_ids: [], reactions: [], mentions: [], notifies: [], files: [], ...more,
+});
+const created = (message: Schema<"Message">): Event => ({ seq: 100 + message.id, at: 1, type: "message.created", data: { message, thread: null } });
+const mine = ({ boot }: { boot: Boot }) => boot.channels[0]!.me!;
+
+test.each<[string, Partial<Schema<"Message">>, Partial<Schema<"Membership">>]>([
+  ["by somebody else", {}, { unread_count: 1 }],
+  ["for me", { notifies: [1] }, { unread_count: 1, mention_count: 1 }],
+  ["for somebody else", { notifies: [2] }, { unread_count: 1 }],
+  ["of my own", { user_id: 1, notifies: [1] }, {}],
+  ["that is deleted by now", { deleted_at: 9, notifies: [1] }, {}],
+  ["in a thread", { thread_id: 3 }, {}],
+  ["in a thread, for me", { thread_id: 3, notifies: [1] }, { mention_count: 1, unread_thread_ids: [3] }],
+])("a message %s counts once, whether its event or an answer that has counted it comes first", (_, more, counts) => {
+  const event = created(said(6, more)), now = { ...place(1, 5), counted_to: 6, ...counts };
+  expect(mine(after(event))).toEqual(now);
+  expect(mine(after(event, event))).toEqual(now);
+  expect(mine(after(event, read(now)))).toEqual(now);
+  expect(mine(after(read(now), event))).toEqual(now);
+});
+
+test("both counts stop at 100, and a thread is named once", () => {
+  const all = Array.from({ length: 120 }, (_, n) => created(said(6 + n, { thread_id: n % 2 ? 3 : null, notifies: [1] })));
+  expect(mine(after(...all))).toEqual({ ...place(1, 5), counted_to: 125, unread_count: 60, mention_count: 100, unread_thread_ids: [3] });
+  expect(mine(after(...Array.from({ length: 120 }, (_, n) => created(said(6 + n)))))).toEqual({ ...place(1, 5), counted_to: 125, unread_count: 100 });
+});
+
+test("a read mark clears what is before it, and one that is overtaken changes nothing", () => {
+  const read6 = read({ ...place(1, 6), last_read_id: 6 }), read7 = read({ ...place(1, 7), last_read_id: 7 });
+  expect(mine(after(created(said(6)), read6))).toEqual(place(1, 6));
+  expect(mine(after(created(said(6)), read6, created(said(7))))).toMatchObject({ last_read_id: 6, unread_count: 1, counted_to: 7 });
+  expect(mine(after(created(said(6)), created(said(7)), read7, read6))).toEqual(place(1, 7));
+  // Two marks that were counted at the same time: the one that is further is the later one.
+  const both = read({ ...place(1, 7), last_read_id: 6, unread_count: 1 });
+  expect(mine(after(read7, both))).toEqual(place(1, 7));
+  expect(mine(after(both, read7))).toEqual(place(1, 7));
+});
+
+test("an answer about a channel does not take a newer count back", () => {
+  const qc = new QueryClient();
+  qc.setQueryData<Boot>(BOOT, start);
+  applyEvent(qc, created(said(6)));
+  putChannel(qc, { ...channel(1, "lobby"), me: place(1, 5) });
+  expect(qc.getQueryData<Boot>(BOOT)!.channels[0]).toMatchObject({ name: "lobby", me: { counted_to: 6, unread_count: 1 } });
+});
+
+test("a change to an unread message has the channel counted again, until the count knows of all of them", async () => {
+  const asked: string[] = [], answers: ((me: Schema<"Membership">) => void)[] = [];
+  vi.stubGlobal("fetch", async (url: string) => {
+    asked.push(url);
+    const me = await new Promise<Schema<"Membership">>((then) => answers.push(then));
+    return Response.json({ ...channel(1, "general"), me });
+  });
+  const qc = new QueryClient(), unread = () => qc.getQueryData<Boot>(BOOT)!.channels[0]!.me!.unread_count;
+  const gone = (id: number): Event => ({ seq: 200 + id, at: 1, type: "message.deleted", data: { message: said(id, { deleted_at: 9 }), thread: null } });
+  qc.setQueryData<Boot>(BOOT, start);
+  applyEvent(qc, gone(5)); // read already
+  expect(asked).toEqual([]);
+  for (const id of [6, 7]) applyEvent(qc, created(said(id)));
+  applyEvent(qc, gone(6));
+  await vi.waitFor(() => expect(answers).toHaveLength(1));
+  expect(asked).toEqual(["/api/v1/channel.show"]);
+  // One more comes in before the answer does: that is about the time before it.
+  applyEvent(qc, created(said(8)));
+  answers[0]!({ ...place(1, 5), counted_to: 7, unread_count: 1 });
+  await vi.waitFor(() => expect(answers).toHaveLength(2));
+  expect(unread()).toBe(3);
+  answers[1]!({ ...place(1, 5), counted_to: 8, unread_count: 2 });
+  await vi.waitFor(() => expect(unread()).toBe(2));
+  vi.unstubAllGlobals();
 });

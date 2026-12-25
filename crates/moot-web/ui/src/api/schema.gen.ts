@@ -293,6 +293,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/channel.mark_read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Marks what is in a channel as read, up to a message. It never goes back. */
+        post: operations["channel.mark_read"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/message.send": {
         parameters: {
             query?: never;
@@ -559,6 +576,16 @@ export interface components {
             limit?: number;
             /** @description The next_cursor of the page before */
             cursor?: string | null;
+        };
+        /** @description A place in a channel: everything up to it has been read. */
+        MarkRead: {
+            /** @description The channel's name, or its id */
+            channel: components["schemas"]["ChannelRef"];
+            /**
+             * Format: int64
+             * @description The last message that you have read. Without one: the newest of the channel
+             */
+            message_id?: number | null;
         };
         SendMessage: {
             /** @description The channel's name, or its id */
@@ -1734,6 +1761,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MemberList"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "channel.mark_read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkRead"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Membership"];
                 };
             };
             /** @description Not done */

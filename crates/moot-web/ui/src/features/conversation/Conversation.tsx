@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type MouseEvent, useEffect, useId, useRef, useState } from "react";
+import { type MouseEvent, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { Navigate, useLocation, useNavigate, useOutlet, useParams } from "react-router";
 import type { Boot } from "@/api/events";
 import { isAdmin, useBoot } from "@/app/boot";
@@ -12,7 +12,8 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { useChannelForm } from "@/features/channels/ChannelForm";
 import { ChannelMenu } from "@/features/channels/ChannelMenu";
 import { useInvite } from "@/features/invites/InvitePeople";
-import { usePhone } from "@/lib/phone";
+import { taken } from "@/lib/esc";
+import { useNarrow, usePhone } from "@/lib/phone";
 import { bringBack, type Channel as Of, channelIcon, join, people as peopleOf, setLast, useChannel } from "./channels";
 import { Composer } from "./Composer";
 import { ConversationSkeleton } from "./ConversationSkeleton";
@@ -34,7 +35,7 @@ export function Conversation() {
 function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
   const { name, topic, member_count: count, me, archived_at } = channel, icon = channelIcon(channel), to = `/c/${channel.id}`;
   const { invite, dialog } = useInvite(), { ask: edit, dialog: editor } = useChannelForm(channel);
-  const navigate = useNavigate(), phone = usePhone(), pane = useOutlet(boot), open = pane !== null, close = useLeave(to);
+  const navigate = useNavigate(), phone = usePhone(), narrow = useNarrow(), pane = useOutlet(boot), open = pane !== null, close = useLeave(to);
 
   const messages = useRef<MessagesHandle>(null);
   // What opened the pane has the focus again when it closes.
@@ -43,6 +44,15 @@ function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
     if (was.current && !open) opener.current?.focus();
     was.current = open;
   }, [open]);
+
+  // Esc, once nothing else is left that it closes: RightPane has the same exceptions.
+  const onKey = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key === "Escape" && !open && !event.isComposing && !taken.has(event) && !document.querySelector("article [data-slot=composer]")) messages.current?.readAll();
+  });
+  useEffect(() => {
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const people = peopleOf(channel), menu = <ChannelMenu channel={channel} boot={boot} onEdit={edit} onInvite={invite} />;
   const toPeople = { ref: opener, variant: "ghost", "aria-expanded": open, onClick: () => open ? close() : navigate(`${to}/people`, { state: { from: to } }) } as const;
@@ -76,7 +86,7 @@ function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
           </div>
         )}
       >
-        <Messages ref={messages} channel={channel} boot={boot} top={<Top channel={channel} boot={boot} onEdit={edit} onInvite={invite} />} />
+        <Messages ref={messages} channel={channel} boot={boot} covered={open && narrow} top={<Top channel={channel} boot={boot} onEdit={edit} onInvite={invite} />} />
         {me && archived_at === null ? <Composer channel={channel} boot={boot} onEditLast={() => messages.current?.editLast() ?? false} /> : <Closed channel={channel} boot={boot} />}
       </Page>
       {pane}

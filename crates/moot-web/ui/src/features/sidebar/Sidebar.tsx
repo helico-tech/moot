@@ -13,6 +13,7 @@ import { SectionLabel } from "@/components/ui/section-label";
 import { Loading, Skeleton } from "@/components/ui/skeleton";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useChannelForm } from "@/features/channels/ChannelForm";
+import logo from "@/components/logo.svg?inline";
 import { channelIcon, listed } from "@/features/conversation/channels";
 import { useInvite } from "@/features/invites/InvitePeople";
 import { Settings } from "@/features/settings/pages";
@@ -26,7 +27,7 @@ function Workspace(props: ButtonProps) {
     <Tooltip text={name} side="right" whenCut>
       {/* 4 px around the mark, one of them the border. The name then starts where the names of the rows below it do. */}
       <Button variant="ghost" aria-label={isPending ? "Loading" : undefined} aria-busy={isPending} className="max-w-full min-w-0 gap-2 pr-2 pl-[3px] font-semibold data-popup-open:bg-accent max-sm:pr-2 max-sm:pl-[3px]" {...props}>
-        <img src="/favicon.svg" alt="" className="size-6" />
+        <img src={logo} alt="" className="size-6" />
         {isPending ? <Skeleton className="w-24" /> : <span className="truncate">{name}</span>}
         <Icon name="chevron-down" className="text-muted-foreground" />
       </Button>
@@ -92,7 +93,7 @@ export function Sidebar({ start: { boot, failed, signOut } }: { start: Start }) 
             <SectionLabel action={<IconButton icon="plus" label="New channel" size="sm" onClick={newChannel} />}>Channels</SectionLabel>
             <ul>
               {listed(boot).map((channel) => (
-                <li key={channel.id}><NavItem name={channel.name ?? ""} icon={channelIcon(channel)} to={`/c/${channel.id}`} selected={open === String(channel.id)} /></li>
+                <li key={channel.id}><NavItem name={channel.name ?? ""} icon={channelIcon(channel)} to={`/c/${channel.id}`} state={channel.me!.unread_count > 0 ? "unread" : "read"} count={channel.me!.mention_count} selected={open === String(channel.id)} /></li>
               ))}
               <li><NavItem icon="search" name="Browse channels" to="/channels" selected={pathname === "/channels"} /></li>
               <li><NavItem icon="plus" name="Invite people" onClick={invite} /></li>

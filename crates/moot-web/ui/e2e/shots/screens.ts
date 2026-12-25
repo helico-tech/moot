@@ -191,6 +191,7 @@ export const screens: Screen[] = [
   { id: "home/user-menu", path: "/", reach: (page) => page.getByRole("button", { name: "Mia Larsen" }).click() },
   { id: "home/member", path: "/", as: PRIYA },
   { id: "conversation/long", path: "/c/general" },
+  { id: "conversation/unread", path: "/c/deploys" },
   { id: "conversation/first-message", path: "/c/general", reach: toStart },
   { id: "conversation/scrolled-up", path: "/c/general", reach: scrolledUp },
   { id: "conversation/empty", path: "/c/ideas" },

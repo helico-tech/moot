@@ -93,8 +93,12 @@ export default function Messages() {
       <p className="mt-1 px-(--gutter) text-muted-foreground">What a conversation is made of, in every state.</p>
 
       <Part title="Message">
-        <DayLine label="Yesterday" />
+        <DayLine day="Yesterday" />
         {PLAIN.map((row) => <Shown key={row.message.id} {...row} />)}
+        <DayLine unread />
+        <Shown message={of("Nobody has read this one yet.")} author={tom} />
+        <DayLine day="Today" unread />
+        <Shown message={of("Nor this one, and it is also the first of its day.")} author={priya} />
       </Part>
       <Part title="Text">{MARKS.map((row) => <Shown key={row.message.id} {...row} />)}</Part>
       <Part title="Your own">

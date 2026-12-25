@@ -56,6 +56,9 @@ const TALK: &[(&str, &str)] = &[
     ("photography", include_str!("../demo/photography.txt")),
 ];
 
+/// How long ago Mia last read a channel in which something is new since: 3 messages, 128 and a few. Everybody has read the rest.
+const LEFT_BY_MIA: &[(&str, i64)] = &[("website", DAY), ("deploys", 110 * DAY), ("random", 3 * DAY)];
+
 /// Fills an empty store. The people and `#general` are written straight into it, and everything they do comes from calling
 /// operations.
 pub async fn fill(app: &App) -> Result<()> {
@@ -119,6 +122,14 @@ pub async fn fill(app: &App) -> Result<()> {
     deeds.push((33 * MINUTE + MINUTE / 2, "tom", "message.edit", json!({"text": "We say 15."})));
     deeds.push((DAY, "tom", "invite.create", json!({})));
     deeds.push((3 * HOUR, "priya", "invite.create", json!({"days": 1, "max_uses": 1})));
+    for (channel, people) in CHANNELS.iter().map(|&(_, name, _, people)| (name, people)).chain([("general", EVERYONE)])
+    {
+        for &handle in people {
+            let left = LEFT_BY_MIA.iter().find(|(name, _)| handle == "mia" && *name == channel);
+            let ago = left.map_or(0, |&(_, ago)| ago);
+            deeds.push((ago, handle, "channel.mark_read", json!({"channel": channel})));
+        }
+    }
     // In the order in which it happened: the ids of the messages are their order too.
     deeds.sort_by_key(|(ago, ..)| Reverse(*ago));
     let mut last = Value::Null;

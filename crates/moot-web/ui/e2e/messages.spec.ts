@@ -28,13 +28,14 @@ const placeOf = async (page: Page, text: string) => {
   return box!.y - list!.y;
 };
 
-/** `number 1` to `number n`, some long and some short, by two people. */
+/** `number 1` to `number n`, some long and some short, by two people. Both have read all of it, so that it opens at the end (unread.spec.ts has the rest). */
 async function fill(people: Person[], n: number, channel = 1) {
   const ids: number[] = [];
   for (let i = 1; i <= n; i++) {
     const more = i % 7 === 0 ? `\n${"and there is more to say about it ".repeat(i % 5 * 4 + 3)}` : "";
     ids.push((await people[Math.floor(i / 3) % people.length]!.api("message.send", { channel, text: `number ${i}${more}` })).id);
   }
+  for (const who of people) await who.api("channel.mark_read", { channel });
   return ids;
 }
 const number = (text: string) => Number(/^number (\d+)/.exec(text)?.[1]);
@@ -347,6 +348,7 @@ test("messages of one person close together are one group, and a text has its li
     [mia, "one"], [mia, "two\n lines"], [ben, "<img src=x onerror=alert(1)> **bold**"], [mia, "مرحبا بالجميع"], [mia, `https://example.com/${"a".repeat(300)}`],
   ];
   for (const [who, text] of all) await who.api("message.send", { channel: 1, text });
+  await mia.api("channel.mark_read", { channel: 1 });
   const page = await mia.open("/c/1");
   await expect(texts(page)).toHaveCount(all.length);
   expect(await texts(page).evaluateAll((all) => all.map((el) => (el as HTMLElement).innerText))).toEqual(all.map(([, text]) => text.replaceAll("**", "").replace("\n ", "\n")));
