@@ -6,9 +6,9 @@ use serde_json::{Map, Value};
 
 use crate::{
     AcceptInvite, Boot, Channel, CompleteSetup, CreateChannel, CreateInvite, EditMessage, Invite, InviteShown, List,
-    ListChannels, ListMembers, ListMessages, ListUsers, Login, Me, Member, Message, MessagePage, NewInvite, Nothing,
-    OneChannel, OneMessage, RevokeInvite, SendMessage, ServerInfo, ShowInvite, ShowUser, UpdateChannel,
-    UpdateWorkspace, User, Workspace,
+    ListChannels, ListMembers, ListMessages, ListUsers, Login, MarkRead, Me, Member, Membership, Message, MessagePage,
+    NewInvite, Nothing, OneChannel, OneMessage, RevokeInvite, SendMessage, ServerInfo, ShowInvite, ShowUser,
+    UpdateChannel, UpdateWorkspace, User, Workspace,
 };
 
 /// The table. Give it the name of a macro; that macro gets every row.
@@ -70,6 +70,9 @@ macro_rules! operations {
             /// Who is in a channel.
             /// moot channel members general
             channel.members(channel): Query, Member, mcp: true, ListMembers => List<Member>;
+            /// Marks what is in a channel as read, up to a message. It never goes back.
+            /// moot channel mark-read general
+            channel.mark_read(channel): Edit, Member, mcp: true, MarkRead => Membership;
             /// Writes a message in a channel that you are in.
             /// moot message send --channel plans "The new rack is in."
             message.send(text): Edit, Member, mcp: true, SendMessage => Message;

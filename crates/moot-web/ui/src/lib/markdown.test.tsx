@@ -91,7 +91,7 @@ test.each(HOSTILE)("%j is only text", (text) => {
   expect(read(text)).toBe(text.startsWith("![") ? "x" : text.replace("\0", "\ufffd"));
 });
 
-const RUNS = ["*", "[", "[a](", "> ", "+ ", "1. ", "**", "_", "~", "`", "![", "|", "- [ ] ", "<", "&", "# ", "\\", ":a", "www.", "a@", "[a", "(", "*a_", "a*_", "[a]*b_", "***a_ ", "> - ", "*_\n", "`` \\", "``\\", "`\\`", "``a\\", "``\n`", "_www.1.", "www.a_", "_www.www."];
+const RUNS = ["*", "[", "[a](", "> ", "+ ", "1. ", "**", "_", "~", "`", "![", "|", "- [ ] ", "<", "&", "# ", "\\", ":a", "www.", "a@", "[a", "(", "*a_", "a*_", "[a]*b_", "***a_ ", "> - ", "*_\n", "`` \\", "``\\", "`\\`", "``a\\", "``\n`", "_www.1.", "www.a_", "_www.www.", "@a ", "@.", "#a", "#a#", "@a@"];
 /** Marks after an address, of which each could be its end. */
 const ENDS = ["!", "]", "\":", "&a;"].map((part) => ["www.a", part, "b"]);
 test.each([...RUNS.map((part) => ["", part, ""]), ...ENDS])("%j and %j over and over takes no time", (before, part, after) => {

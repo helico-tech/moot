@@ -1026,7 +1026,8 @@ What a client must do:
   and as an event, in either order. A message replaces the one with its id, or the pending one with its
   `nonce`. Drop a message with `deleted_at` and `reply_count` 0 from view.
 - Counts change in three ways only, because an answer can overtake the stream:
-  1. A `Membership`, from an answer or an event, replaces the one you have, unless its `counted_to` is lower.
+  1. A `Membership`, from an answer or an event, replaces the one you have, unless its `counted_to` is lower,
+     or the same with a lower `last_read_id`: two marks can be set at one count, and the one that is further is the later one.
   2. `message.created` with an id above `counted_to`: set `counted_to` to it. Then, when it is by someone
      else and not deleted: `unread_count` + 1 when `thread_id` is null; `mention_count` + 1 when `notifies`
      has me, and then `thread_id`, if any, joins `unread_thread_ids`. Both counts stop at 100. An id at or
@@ -1045,7 +1046,7 @@ sides test themselves with the table below; the `\@anna` row on the server only,
 removed the backslash when the web app looks.
 
 1. Take out code: fenced blocks (a line starting with up to 3 spaces and 3 or more `` ` `` or `~`, up to a
-   closing line of the same character that is at least as long, or the end), then inline code (a run of
+   closing line of the same character that is at least as long, or the end; a line such as `` ```a``` `` starts none), then inline code (a run of
    backticks up to the next run of the same length). Put a space in its place.
 2. Find each `@` whose previous character is not a letter, a digit or one of `_ @ / . \ -`. Letters and
    digits are of any script (`char::is_alphanumeric`; `[\p{Alphabetic}\p{N}]`).

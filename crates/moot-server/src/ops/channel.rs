@@ -1,10 +1,10 @@
 use moot_api::{
     ApiError, Channel, ChannelKind, ChannelRef, CreateChannel, ErrorCode, EventBody, List, ListChannels, ListMembers,
-    Member, NewChannelKind, Nothing, OneChannel, Role, Time, UpdateChannel,
+    MarkRead, Member, Membership, NewChannelKind, Nothing, OneChannel, Role, Time, UpdateChannel,
 };
 
 use super::{Cx, Page, invalid};
-use crate::store::{self, Out, Sent, Transaction};
+use crate::store::{self, Door, Out, Sent, Transaction};
 use crate::{App, text};
 
 pub async fn create(app: &App, cx: &Cx, input: CreateChannel) -> Result<Channel, ApiError> {
@@ -143,6 +143,34 @@ pub async fn members(app: &App, cx: &Cx, input: ListMembers) -> Result<List<Memb
     Ok(page.list(members.await?, |member| member.user_id))
 }
 
+pub async fn mark_read(app: &App, cx: &Cx, input: MarkRead) -> Result<Membership, ApiError> {
+    let me = cx.caller()?.id;
+    let membership = app.store.write(move |tx, out| {
+        let id = store::readable(tx, &input.channel, me)?;
+        // An archived one can be read too, and so marked.
+        is_in(&store::door(tx, id, me)?)?;
+        let newest = match input.message_id {
+            None => store::newest_message(tx, id)?,
+            Some(message) => match store::channel_of_message(tx, message)? {
+                Some(channel) if channel == id => message,
+                Some(channel) if store::can_read(tx, channel, me)? => {
+                    return Err(invalid("That message is in another channel.").at("message_id").into());
+                }
+                // The same words for one that they may not know of.
+                _ => return Err(ApiError::new(ErrorCode::NotFound, "That message is gone.").into()),
+            },
+        };
+        let moved = store::mark_read(tx, id, me, newest)?;
+        let membership = store::membership(tx, id, me)?;
+        if moved {
+            let body = EventBody::ReadUpdated { membership: membership.clone() };
+            out.events.push(Sent { channel_id: None, user_id: Some(me), body });
+        }
+        Ok(membership)
+    });
+    Ok(membership.await?)
+}
+
 /// Puts somebody in a channel. The past is not unread for them.
 pub fn enter(
     tx: &Transaction,
@@ -187,11 +215,14 @@ fn named(tx: &Transaction, channel: &ChannelRef, me: i64) -> store::Result<(Chan
 /// Fails when the caller only looks at it, or when it is archived. Nobody can look at a direct message that they are not in.
 pub fn can_write(tx: &Transaction, channel_id: i64, me: i64) -> store::Result<()> {
     let door = store::door(tx, channel_id, me)?;
-    if !door.is_in {
-        let name = door.name.unwrap_or_default();
-        return Err(ApiError::new(ErrorCode::Forbidden, format!("Join #{name} first.")).into());
-    }
+    is_in(&door)?;
     Ok(open(door.name.as_deref(), door.is_archived)?)
+}
+
+/// Fails when the caller only looks at it.
+fn is_in(door: &Door) -> Result<(), ApiError> {
+    let name = door.name.as_deref().unwrap_or_default();
+    if door.is_in { Ok(()) } else { Err(ApiError::new(ErrorCode::Forbidden, format!("Join #{name} first."))) }
 }
 
 /// Fails when it is archived. A direct message never is.

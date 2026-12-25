@@ -1,6 +1,6 @@
 import { nameToEmoji } from "gemoji";
 import type { Link, Nodes, Parents, PhrasingContent, Root, RootContent } from "mdast";
-import { memo, type ReactNode } from "react";
+import { type ComponentProps, memo, type ReactNode, use } from "react";
 import Markdown, { type Components } from "react-markdown";
 import { Link as InPlace } from "react-router";
 import remarkGfm from "remark-gfm";
@@ -10,6 +10,8 @@ import { CodeBlock } from "@/components/ui/code";
 import { Icon } from "@/components/ui/icon";
 import { Sideways } from "@/components/ui/sideways";
 import { moment } from "./format";
+import { NamedContext, NamesContext, split } from "./mentions";
+import { cn } from "./utils";
 
 /** The kinds of address that a link can have. All else is text, also an address without a kind: `[x](/setup)`. */
 const ADDRESS = /^(https?:\/\/|mailto:)/i;
@@ -51,8 +53,10 @@ const typed = (node: Nodes, source: string) => source.slice(node.position?.start
 
 function change(node: Nodes, source: string, inLink: boolean): RootContent[] {
   switch (node.type) {
-    case "text":
-      return lines(withEmoji(node.value));
+    case "text": {
+      const text = lines(withEmoji(node.value));
+      return inLink ? text : text.flatMap((part) => (part.type === "text" ? split(part.value) : [part]));
+    }
     // Pictures would make the browser of every reader call the server of a stranger.
     case "image": {
       const text = { type: "text", value: node.alt || node.url } as const;
@@ -119,7 +123,40 @@ function here(href: string) {
   return origin === location.origin && !/^\/([\/\\]|(api|files|hooks|mcp|healthz)(\/|$))/.test(pathname) ? pathname + search + hash : undefined;
 }
 
+type NameProps = { name: string; children: ReactNode };
+
+/** `@anna`, when the server says that the message names her. Until it has the message we read it ourselves, and do not know who is in the channel. */
+function Mention({ name, children }: NameProps) {
+  const names = use(NamesContext), named = use(NamedContext), person = names?.people.get(name);
+  const all = name === "channel", mine = person !== undefined && person.id === names?.me;
+  const chip = all ? names?.everyone : person && (named ? named.includes(person.id) : !mine && person.deactivated_at === null);
+  if (!chip) return children;
+  return (
+    <span
+      data-slot="mention"
+      title={person?.name}
+      // In a message that is for you it would be lost on its ground.
+      className={cn("rounded-sm px-1 font-medium forced-colors:border", mine ? "bg-primary text-primary-foreground" : "bg-brand-soft text-link in-data-for-you:bg-background")}
+    >
+      {children}
+    </span>
+  );
+}
+
+/** `#general`, when there is such a channel for you. */
+function ChannelName({ name, children }: NameProps) {
+  const id = use(NamesContext)?.channels.get(name);
+  return id === undefined ? children : <InPlace to={`/c/${id}`}>{children}</InPlace>;
+}
+
 const components: Components = {
+  // What `split` has made, and "(edited)".
+  span: ({ node: _node, ...props }) => {
+    const { "data-token": token, "data-name": name = "", children, ...rest } = props as ComponentProps<"span"> & { "data-token"?: string; "data-name"?: string };
+    if (token === "mention") return <Mention name={name}>{children}</Mention>;
+    if (token === "channel") return <ChannelName name={name}>{children}</ChannelName>;
+    return <span {...rest}>{children}</span>;
+  },
   a: ({ href = "", children }) => {
     const to = here(href), title = children === href ? undefined : href;
     return to ? <InPlace to={to} title={title}>{children}</InPlace> : <a href={href} title={title} target="_blank" rel="noopener noreferrer">{children}</a>;
@@ -150,10 +187,12 @@ type Props = {
   text: string;
   /** When it was changed last. */
   edited?: number | null;
+  /** The people that it names, as the server says. Nothing while the server does not have it. */
+  named?: number[];
   className?: string;
 };
 
 /** What somebody wrote, with its marks. Nothing in it runs, and nothing is loaded from elsewhere: there is no `rehype-raw`, and there must never be. */
-export const MessageText = memo(function MessageText({ text, edited = null, className }: Props) {
-  return <div data-slot="message-text" dir="auto" className={className}>{render(text, edited)}</div>;
+export const MessageText = memo(function MessageText({ text, edited = null, named, className }: Props) {
+  return <NamedContext value={named}><div data-slot="message-text" dir="auto" className={className}>{render(text, edited)}</div></NamedContext>;
 });

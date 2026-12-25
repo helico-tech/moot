@@ -443,6 +443,16 @@ pub struct ListMessages {
     pub limit: u32,
 }
 
+/// A place in a channel: everything up to it has been read.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MarkRead {
+    /// The channel's name, or its id
+    pub channel: ChannelRef,
+    /// The last message that you have read. Without one: the newest of the channel
+    pub message_id: Option<i64>,
+}
+
 /// For what needs nothing but the message.
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

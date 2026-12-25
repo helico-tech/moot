@@ -1,10 +1,11 @@
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, use, useEffect } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { IconButton } from "@/components/ui/icon-button";
 import { cn } from "@/lib/utils";
 import { ConnectionBar } from "./ConnectionBar";
 import { Pane } from "./Pane";
 import { useServer } from "./server";
+import { ForYou, titled } from "./title";
 
 /** The way to the messages, from a page that has none. */
 export const HOME = { label: "Back to chat", to: "/" };
@@ -37,7 +38,8 @@ export function Page({ title, back, action, header, loading, fill = false, class
   const { pathname } = useLocation();
   const { name, isPending } = useServer();
   const { label, to } = back ?? HOME, leave = useLeave(to);
-  useEffect(() => { document.title = title ? `${title} · ${name}` : name; }, [title, name]);
+  const count = use(ForYou);
+  useEffect(() => { document.title = titled(title ? `${title} · ${name}` : name, count); }, [title, name, count]);
   return (
     <main aria-label={title ?? name} tabIndex={-1} className={cn("flex min-h-0 min-w-0 flex-1 flex-col bg-background pb-[env(safe-area-inset-bottom)] outline-none", className)}>
       {(back || pathname !== "/") && (

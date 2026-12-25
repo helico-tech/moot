@@ -718,6 +718,47 @@
         }
       }
     },
+    "/api/v1/channel.mark_read": {
+      "post": {
+        "operationId": "channel.mark_read",
+        "summary": "Marks what is in a channel as read, up to a message. It never goes back.",
+        "tags": [
+          "channel"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkRead"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Membership"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/message.send": {
       "post": {
         "operationId": "message.send",
@@ -1376,6 +1417,28 @@
         "required": [
           "channel"
         ]
+      },
+      "MarkRead": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "$ref": "#/components/schemas/ChannelRef",
+            "description": "The channel's name, or its id"
+          },
+          "message_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The last message that you have read. Without one: the newest of the channel"
+          }
+        },
+        "required": [
+          "channel"
+        ],
+        "description": "A place in a channel: everything up to it has been read."
       },
       "SendMessage": {
         "type": "object",

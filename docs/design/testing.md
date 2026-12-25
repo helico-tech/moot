@@ -322,7 +322,7 @@ open page, without reloading.
 `e2e/controls.spec.ts` and `e2e/overlays.spec.ts` have no scenario: they hold how each control, and everything that opens, behaves, on the
 pages of the kit.
 
-**E1: `e2e/invites.spec.ts`, `channels.spec.ts`, `messages.spec.ts`, `live.spec.ts`, `keyboard.spec.ts`**
+**E1: `e2e/invites.spec.ts`, `channels.spec.ts`, `messages.spec.ts`, `unread.spec.ts`, `live.spec.ts`, `keyboard.spec.ts`**
 
 | Id | Steps | Asserts |
 |---|---|---|
@@ -347,7 +347,7 @@ pages of the kit.
 | E1-19 fast typing | 20 messages with Enter, as fast as Playwright types | all 20, in order, once each, on both pages |
 | E1-20 plain HTTP on a network | on `server.lanUrl`: join by invite, send, copy an invite link, upload (from M3) | all work; Copy puts the link on the clipboard, or shows it selected and says to copy it |
 
-**E2: `e2e/threads.spec.ts`, `people.spec.ts`**
+**E2: `e2e/threads.spec.ts`, `people.spec.ts`, `mentions.spec.ts`**
 
 | Id | Steps | Asserts |
 |---|---|---|

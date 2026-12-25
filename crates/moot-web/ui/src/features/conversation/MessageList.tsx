@@ -10,8 +10,8 @@ const NEAR = 400;
 
 /** Where the reader is. */
 export type Place = { atEnd: boolean; far: boolean };
-/** What it opens at: the newest message, or one that is loaded. */
-export type Start = "end" | { id: number };
+/** What it opens at: the newest message, or one that is loaded. That is in the middle, and with `lead` a quarter from the top, unless all from there on fits. */
+export type Start = "end" | { id: number; lead?: boolean };
 
 export type MessageListHandle = {
   /** Scrolls a loaded message to the middle. False when it is not loaded. */
@@ -60,6 +60,8 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
   const open = useRef(hasNewer);
   useLayoutEffect(() => { open.current = hasNewer; }, [hasNewer]);
 
+  // Where it opens a quarter from the top, so much is above it until it stands there.
+  const above = useRef(0);
   const list = useVirtualizer({
     count,
     getScrollElement: () => scroller.current,
@@ -67,6 +69,7 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
     estimateSize: () => 56,
     overscan: 8,
     paddingEnd: 16,
+    scrollPaddingStart: above.current,
     anchorTo: "end", // older rows on top, and rows that grow, leave the view in place
     followOnAppend: !hasNewer && !open.current, // a new last row is followed, but only from the end
     scrollEndThreshold: END,
@@ -107,7 +110,21 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
     return now.atEnd;
   }, []);
 
-  const begin = useRef(() => { if (start === "end" || !jumpTo(start.id)) toEnd(); });
+  const leadTo = (id: number) => {
+    const el = scroller.current!, index = loaded((m) => m.id === id);
+    if (index < 0) return false;
+    pinned.current = false;
+    above.current = list.options.scrollPaddingStart = el.clientHeight / 4;
+    scroll(({ onSettled }) => list.scrollToIndex(index, { align: "start", onSettled: (reached) => {
+      above.current = 0;
+      // Only now it is known how high they are, when they are all there.
+      if (reached && !open.current && list.getTotalSize() - (list.measurementsCache[index]?.start ?? 0) <= el.clientHeight) toEnd();
+      else onSettled();
+    } }));
+    return true;
+  };
+
+  const begin = useRef(() => { if (start === "end" || !(start.lead ? leadTo : jumpTo)(start.id)) toEnd(); });
   useLayoutEffect(() => {
     const el = scroller.current!;
     begin.current();
