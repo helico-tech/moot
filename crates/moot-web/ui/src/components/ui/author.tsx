@@ -17,8 +17,8 @@ export function AuthorFace({ user, onOpen, stop, className }: Props) {
   const phone = usePhone(), face = <Avatar user={user} />;
   if (!onOpen) return <span className={cn("flex shrink-0 self-start", className)}>{face}</span>;
   if (!phone) return <span aria-hidden="true" onClick={onOpen} className={cn("flex shrink-0 cursor-pointer self-start", className)}>{face}</span>;
-  // 44 px take the press.
-  return <button type="button" aria-label={user.name} tabIndex={stop ? undefined : -1} onClick={onOpen} className={cn("relative flex shrink-0 self-start rounded-full before:absolute before:-inset-1", className)}>{face}</button>;
+  // 44 px take the press, in the place of 36.
+  return <span className={cn("flex shrink-0 self-start", className)}><button type="button" tabIndex={stop ? undefined : -1} onClick={onOpen} className="relative -m-1 rounded-full p-1"><span className="sr-only">{user.name}</span>{face}</button></span>;
 }
 
 /** The name above a message. */
@@ -26,5 +26,5 @@ export function AuthorName({ user: { name }, onOpen, stop }: Props) {
   const phone = usePhone(), look = "truncate text-base font-semibold", text = <span data-slot="message-author" title={name} className={look}>{name}</span>;
   if (!onOpen || phone) return text;
   // 24 px take the press.
-  return <button type="button" tabIndex={stop ? undefined : -1} onClick={onOpen} className="relative flex min-w-0 rounded-sm text-left before:absolute before:inset-x-0 before:-inset-y-0.5 hover:underline">{text}</button>;
+  return <button type="button" tabIndex={stop ? undefined : -1} onClick={onOpen} className="relative -my-px flex min-w-0 rounded-sm py-px text-left hover:underline">{text}</button>;
 }

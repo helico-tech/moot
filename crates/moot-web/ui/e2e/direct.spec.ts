@@ -97,6 +97,7 @@ test("the keys open a new message, and the palette finds people", async ({ serve
   await find.fill("#");
   await expect(page.getByRole("option")).toHaveText(["general"]);
   await keys.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0); // it holds the keys until it is gone
   // Up and down goes through all of the sidebar.
   await keys.press("Alt+Shift+ArrowDown");
   await expect(field(page, "Ben Okafor")).toBeFocused();

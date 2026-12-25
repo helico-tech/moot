@@ -1,8 +1,8 @@
 import { nameToEmoji } from "gemoji";
-import type { Link, Nodes, Parents, PhrasingContent, Root, RootContent } from "mdast";
+import type { Link as LinkNode, Nodes, Parents, PhrasingContent, Root, RootContent } from "mdast";
 import { type ComponentProps, memo, type ReactNode, use } from "react";
 import Markdown, { type Components } from "react-markdown";
-import { Link as InPlace } from "react-router";
+import { Link } from "react-router";
 import remarkGfm from "remark-gfm";
 import type { Processor } from "unified";
 import type { VFile } from "vfile";
@@ -10,7 +10,7 @@ import { CodeBlock } from "@/components/ui/code";
 import { Icon } from "@/components/ui/icon";
 import { Sideways } from "@/components/ui/sideways";
 import { moment } from "./format";
-import { NamedContext, NamesContext, split } from "./mentions";
+import { NamedContext, NamesContext, split, StopContext } from "./mentions";
 import { usePaneLink } from "./pane";
 import { cn } from "./utils";
 
@@ -67,7 +67,7 @@ function change(node: Nodes, source: string, inLink: boolean): RootContent[] {
     case "link":
       if (!ADDRESS.test(node.url)) return lines(typed(node, source));
       walk(node, source, true);
-      return [shows(node) ? node : { ...node, children: [{ type: "text", value: node.url }] } satisfies Link];
+      return [shows(node) ? node : { ...node, children: [{ type: "text", value: node.url }] } satisfies LinkNode];
     // A message is no chapter of the page.
     case "heading":
       walk(node, source, inLink);
@@ -124,6 +124,10 @@ function here(href: string) {
   return origin === location.origin && !/^\/([\/\\]|(api|files|hooks|mcp|healthz)(\/|$))/.test(pathname) ? pathname + search + hash : undefined;
 }
 
+const useStop = () => (use(StopContext) ? undefined : -1);
+const InPlace = (props: ComponentProps<typeof Link>) => <Link {...props} tabIndex={useStop()} />;
+const Away = (props: ComponentProps<"a">) => <a {...props} target="_blank" rel="noopener noreferrer" tabIndex={useStop()} />;
+
 type NameProps = { name: string; children: ReactNode };
 
 /** `@anna`, when the server says that the message names her. Until it has the message we read it ourselves, and do not know who is in the channel. */
@@ -161,7 +165,7 @@ const components: Components = {
   },
   a: ({ href = "", children }) => {
     const to = here(href), title = children === href ? undefined : href;
-    return to ? <InPlace to={to} title={title}>{children}</InPlace> : <a href={href} title={title} target="_blank" rel="noopener noreferrer">{children}</a>;
+    return to ? <InPlace to={to} title={title}>{children}</InPlace> : <Away href={href} title={title}>{children}</Away>;
   },
   pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
   table: ({ children }) => <Sideways as="table">{children}</Sideways>,

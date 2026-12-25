@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "react-router";
 import { IconButton } from "@/components/ui/icon-button";
 import { cn } from "@/lib/utils";
 import { ConnectionBar } from "./ConnectionBar";
+import { hasBar, useConnection } from "./connection";
 import { Pane } from "./Pane";
 import { useServer } from "./server";
 import { ForYou, titled } from "./title";
@@ -38,20 +39,23 @@ export function Page({ title, back, action, header, loading, fill = false, class
   const { pathname } = useLocation();
   const { name, isPending } = useServer();
   const { label, to, count: there } = { count: 0, ...(back ?? HOME) }, leave = useLeave(to);
-  const count = use(ForYou);
+  const count = use(ForYou), under = hasBar(useConnection()) && fill;
   useEffect(() => { document.title = titled(title ? `${title} · ${name}` : name, count); }, [title, name, count]);
   return (
     <main aria-label={title ?? name} tabIndex={-1} className={cn("flex min-h-0 min-w-0 flex-1 flex-col bg-background pb-[env(safe-area-inset-bottom)] outline-none", className)}>
       {(back || pathname !== "/") && (
         <header data-slot="page-header" className={cn("flex h-13 shrink-0 items-center gap-1 border-b max-sm:px-(--gutter)", header ? "px-(--gutter)" : "px-8", !back && "sm:hidden")}>
           {/* The arrow stands on the gutter; the 44 px that take the press begin at the edge of the screen. The title starts where the workspace's name does at home. */}
-          <IconButton icon="chevron-left" label={label} count={there} onClick={leave} className="-mr-1 -ml-3 justify-start max-sm:pl-[5px] sm:hidden" />
+          <IconButton icon="chevron-left" label={label} count={there} onClick={leave} className={cn("-mr-1 -ml-3 justify-start max-sm:pl-[5px] sm:hidden", there > 0 && "mr-0")} />
           {/* A group: a button with the same name can be in the sidebar and on the page. */}
           {header ?? (back && action ? <div role="group" aria-label={title} className="flex min-w-0 flex-1 items-center justify-between gap-4"><h1 className="truncate text-title">{title}</h1>{action}</div> : back ? <h1 className="truncate text-title">{title}</h1> : <p title={name} className="truncate text-title">{!isPending && name}</p>)}
         </header>
       )}
       <ConnectionBar over={fill} />
-      <div className={cn("min-h-0 flex-1", fill ? "flex flex-col" : "overflow-y-auto")}><Pane as={back ? "h2" : "h1"} loading={loading}>{children}</Pane></div>
+      {/* What a bar lies over is cut off below it, at the inner edge of a border, and stays where it is: nobody presses a name that is half under it. */}
+      <div className={cn("flex min-h-0 flex-1 flex-col", under && "overflow-y-clip border-t-36 border-transparent")}>
+        <div className={cn("min-h-0 flex-1", fill ? "flex flex-col" : "overflow-y-auto", under && "-mt-9")}><Pane as={back ? "h2" : "h1"} loading={loading}>{children}</Pane></div>
+      </div>
     </main>
   );
 }

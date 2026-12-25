@@ -11,6 +11,7 @@ import { front } from "@/lib/focus";
 import { moment, sameDay, shortTime, time } from "@/lib/format";
 import { pressed } from "@/lib/keys";
 import { MessageText } from "@/lib/markdown";
+import { StopContext } from "@/lib/mentions";
 import { usePhone } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 
@@ -104,7 +105,7 @@ export const Message = memo(function Message({ message, author, joined, stop, li
           </div>
         )}
         {gone ? <p className="text-base text-faint italic">This message was deleted.</p>
-          : editor || <MessageText text={text} edited={edited_at} named={live ? message.mentions : undefined} className={cn(sending && "animate-sending text-muted-foreground")} />}
+          : editor || <StopContext value={stop}><MessageText text={text} edited={edited_at} named={live ? message.mentions : undefined} className={cn(sending && "animate-sending text-muted-foreground")} /></StopContext>}
         {children}
       </div>
     </article>
