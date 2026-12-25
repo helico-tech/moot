@@ -70,7 +70,7 @@ export const Message = memo(function Message({ message, author, joined, stop, li
       className={cn(
         "group/message relative flex gap-3 px-(--gutter) transition-colors -outline-offset-2 hover:bg-row-hover",
         joined ? "py-0.5" : "pt-2 pb-0.5",
-        open && "bg-row-hover", // or its menu could belong to the one above
+        open && "bg-row-hover max-sm:bg-accent", // or its menu could belong to the one above. Under the scrim of a sheet the lighter one hardly shows
         lit && "bg-selected [--text-faint:var(--text-dim)] hover:bg-selected",
         does && "pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]",
       )}
