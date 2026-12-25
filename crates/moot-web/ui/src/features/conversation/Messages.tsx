@@ -38,6 +38,13 @@ async function read(channel: number, id: number | undefined, signal?: AbortSigna
   return readPage(channel, {}, signal);
 }
 
+/** Whether it was deleted: it would be among the messages that are loaded, and is not. */
+function isGone({ items, has_older, has_newer }: Page, id: number) {
+  const message = items.find((one) => one.id === id);
+  if (message) return message.deleted_at !== null;
+  return (!has_older || id > (items[0]?.id ?? id)) && (!has_newer || id < (items.at(-1)?.id ?? id));
+}
+
 /** `?m=<id>`: the message that the address is about. `key` is another one each time that somebody goes there. */
 function useWanted() {
   const { search, key } = useLocation(), id = Number(new URLSearchParams(search).get("m"));
@@ -74,6 +81,8 @@ type Props = {
   boot: Boot;
   /** What stands above the first message. */
   top: ReactNode;
+  /** The message that somebody was changing is gone, and this is what they had typed: nothing, if it was as before. */
+  onLost: (text: string) => void;
 };
 
 /** Another `round` is another run of messages, and another list. It opens `at` a message that somebody was sent to, or at the end. `wrote`: they have written here since. */
@@ -153,7 +162,7 @@ type ShownProps = Props & {
   middle?: boolean;
 };
 
-function Shown({ ref, channel: { id, name, last_message_id, me: place, archived_at }, boot, top, page, unsent, view, setView, written, reading, again, middle }: ShownProps) {
+function Shown({ ref, channel: { id, name, last_message_id, me: place, archived_at }, boot, top, onLost, page, unsent, view, setView, written, reading, again, middle }: ShownProps) {
   const qc = useQueryClient(), wanted = useWanted(), today = useToday(), list = useRef<MessageListHandle>(null), me = boot.me.user.id;
   const users = useMemo(() => new Map(boot.users.map((user) => [user.id, user])), [boot.users]);
   // An edit that was left open is there again, and the list opens at it, unless the address is about another message.
@@ -245,6 +254,17 @@ function Shown({ ref, channel: { id, name, last_message_id, me: place, archived_
     if (gone && asks) keep(editKey(asks.message.id), "");
     setAsks((asks) => asks && { ...asks, open: false });
   };
+
+  // Somebody else deleted what I am changing, or I did on another device. My own question about it is answered first.
+  const lost = editing !== undefined && !asks?.open && isGone(page, editing.id);
+  const rescue = useEffectEvent(() => {
+    const key = editKey(editing!.id), text = kept(key) ?? "";
+    keep(key, "");
+    stop();
+    toast("That message is gone.");
+    onLost(text);
+  });
+  useEffect(() => { if (lost) rescue(); }, [lost]);
 
   // What came in while the end was not on the screen.
   const newest = (page.beyond?.at(-1) ?? page.items.at(-1))?.id ?? 0;

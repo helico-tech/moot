@@ -1,15 +1,22 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type ComponentProps, type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { type ComponentProps, type KeyboardEvent, type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { Boot } from "@/api/events";
 import { send } from "@/api/unsent";
 import { IconButton } from "@/components/ui/icon-button";
+import { focusPage } from "@/lib/focus";
 import { keep, kept } from "@/lib/kept";
 import { pressed } from "@/lib/keys";
 import { onTouch } from "@/lib/phone";
 import type { Channel } from "./channels";
 import { measure, WriteBox } from "./WriteBox";
 
+export type ComposerHandle = {
+  /** Puts a text in the box that has lost its place, after what is there. The box has the focus, if nothing else has it. */
+  take: (text: string) => void;
+};
+
 type Props = {
+  ref?: Ref<ComposerHandle>;
   channel: Channel;
   boot: Boot;
   /** Up in the empty box. Says whether there is something to edit. */
@@ -17,11 +24,17 @@ type Props = {
 };
 
 /** What one writes in. What is typed stays, with its channel, until it is sent. */
-export function Composer({ channel: { id, name }, boot, onEditLast }: Props) {
+export function Composer({ ref, channel: { id, name }, boot, onEditLast }: Props) {
   const qc = useQueryClient(), box = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState(() => kept(`draft.${id}`) ?? "");
   const { shown } = measure(text, boot);
   const type = (now: string) => { setText(now); keep(`draft.${id}`, now); };
+  useImperativeHandle(ref, () => ({
+    take: (more) => {
+      if (more) type(text.trim() ? `${text}\n\n${more}` : more);
+      if (document.activeElement?.matches("body, main")) focusPage(box.current?.closest("main"));
+    },
+  }));
   const submit = () => {
     send(qc, boot.me.user.id, id, shown);
     type("");

@@ -201,12 +201,33 @@ test("an edit stays open while one reads elsewhere, and goes with its message", 
   await expect(editor(page)).toHaveValue("half a thou");
   await expect(box(page)).toBeFocused();
 
-  // From another device. Up then finds the one before it.
+  // From another device. What was typed is in the box below. Up then finds the one before it.
+  await editor(page).focus();
   await mia.api("message.delete", { message_id: 45 });
+  await expect(page.getByText("That message is gone.")).toBeVisible();
   await expect(editor(page)).toHaveCount(0);
   await expect(message(page, "number 44")).toBeInViewport();
+  await expect(box(page)).toBeFocused();
+  await expect(box(page)).toHaveValue("half a thou");
+  await page.keyboard.type("sand");
+  await expect(box(page)).toHaveValue("half a thousand");
+  await box(page).fill("");
   await page.keyboard.press("ArrowUp");
   await expect(editor(page)).toHaveValue("number 44");
+
+  // A draft that is there keeps its place, and an edit without a change leaves nothing behind.
+  await editor(page).fill("one more");
+  await box(page).fill("a draft");
+  await mia.api("message.delete", { message_id: 44 });
+  await expect(box(page)).toHaveValue("a draft\n\none more");
+  await expect(editor(page)).toHaveCount(0);
+  await box(page).fill("");
+  await page.keyboard.press("ArrowUp");
+  await expect(editor(page)).toHaveValue("number 43");
+  await mia.api("message.delete", { message_id: 43 });
+  await expect(editor(page)).toHaveCount(0);
+  await expect(box(page)).toBeFocused();
+  await expect(box(page)).toHaveValue("");
 });
 
 test("an edit that was left open is there again, until it is given up @webkit", async ({ server }) => {
