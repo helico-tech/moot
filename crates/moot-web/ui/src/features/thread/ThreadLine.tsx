@@ -27,7 +27,7 @@ export function ThreadLine({ root: { reply_count, last_reply_at }, users, today,
     <button type="button" tabIndex={stop ? 0 : -1} onClick={onOpen} className="group/thread mt-1 -ml-1.5 flex h-7 max-w-[calc(100%+6px)] items-center rounded-md px-1.5 text-left text-sm transition-colors hover:bg-accent active:bg-pressed max-sm:h-11 max-sm:w-[calc(100%+6px)]">
       <span data-slot="message-thread" className="flex min-w-0 items-center gap-2">
         <AvatarGroup users={users} className="shrink-0" />
-        <span className={cn("shrink-0 text-link group-hover/thread:underline", news ? "font-semibold" : "font-medium")}>{replies(reply_count)}</span>
+        <span className={cn("shrink-0 text-link tabular-nums group-hover/thread:underline", news ? "font-semibold" : "font-medium")}>{replies(reply_count)}</span>
         {news && <span className="size-2 shrink-0 rounded-full border-4 border-brand"><span className="sr-only">, new</span></span>}
         {last_reply_at !== null && (
           // Where both do not fit, the words wrap to a second line, which does not show: the time stays whole.

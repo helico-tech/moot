@@ -72,6 +72,34 @@ test("E1-07 a channel that somebody makes, and somebody else finds @webkit", asy
   await expect(mine(tab)).toHaveText(["big-plans", "general", "Browse channels", "Invite people"]);
 });
 
+test("a channel that one joins from the page of all channels has every message, and so have its threads", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await mia.api("channel.create", { name: "plans" });
+  const say = (text: string, thread?: number) => mia.api("message.send", { channel: id, text, thread });
+  const root = (await say("one")).id;
+  await say("first reply", root);
+  const page = await ben.open(`/c/${id}/t/${root}`), pane = page.getByRole("complementary", { name: "Thread in #plans" });
+  const inList = chat(page, "plans").locator("[data-slot=message-text]"), inPane = pane.locator("[data-slot=message-text]");
+  await expect(inList).toHaveText(["one"]);
+  await expect(inPane).toHaveText(["one", "first reply"]);
+  await pane.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("navigation").getByRole("link", { name: "Browse channels" }).click();
+  await expect(row(page, "plans")).toBeVisible();
+  // No event tells him of these.
+  await say("two");
+  await say("second reply", root);
+  await row(page, "plans").getByRole("button", { name: "Join" }).click();
+  await expect(row(page, "plans")).toContainText("Joined");
+  // And of these one does, while he is still here.
+  await say("third reply", root);
+  await say("three");
+  const link = page.getByRole("navigation").getByRole("link", { name: /^plans/ });
+  await expect(link).toHaveAccessibleName(/unread/);
+  await link.click();
+  await expect(inList).toHaveText(["one", "two", "three"]);
+  await chat(page, "plans").getByRole("button", { name: /^3 replies/ }).click();
+  await expect(inPane).toHaveText(["one", "first reply", "second reply", "third reply"]);
+});
+
 test("E1-09 rename, topic, archive", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await mia.api("channel.create", { name: "plans" });
   await ben.api("channel.join", { channel: id });

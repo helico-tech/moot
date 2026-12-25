@@ -216,7 +216,12 @@ export function applyEvent(qc: QueryClient, event: Event) {
   readAgain(qc, { queryKey: CHANNELS });
   if (event.type === "member.joined" || event.type === "member.left") readAgain(qc, { queryKey: [...MEMBERS, event.data.channel.id] });
   // From now on the events tell you of each message there, and not of what happened since you read the list and its threads.
-  if (event.type === "member.joined" && event.data.user_id === qc.getQueryData<Boot>(BOOT)?.me.user.id) readAgain(qc, { queryKey: listKey(event.data.channel.id) });
+  if (event.type === "member.joined" && event.data.user_id === qc.getQueryData<Boot>(BOOT)?.me.user.id) {
+    const queryKey = listKey(event.data.channel.id);
+    // One that nobody looks at goes: the next event in it would make it look up to date, with a hole.
+    qc.removeQueries({ queryKey, type: "inactive" });
+    readAgain(qc, { queryKey });
+  }
 }
 
 /** After a `reset` events can be missing. Boot first, the lists after it: a list read before boot's seq can miss a message for good. */

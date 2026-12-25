@@ -163,6 +163,24 @@ test("what happened between reading and joining a channel is looked for: message
   stop();
 });
 
+test("after joining, a list or a thread that nobody looked at is read from the server, and has no hole", async () => {
+  const { qc, now } = cache(page([1, 2])), { asked, answer } = server(page([1, 2, 6, 7]), page([3, 4, 5], { root: message(2, { reply_count: 3 }) }));
+  const other = page([1]), thread = () => qc.getQueryData<Page>(listKey(1, 2));
+  qc.setQueryData<Page>(listKey(1, 2), page([3], { root: message(2, { reply_count: 1 }) }));
+  qc.setQueryData<Page>(listKey(2), other);
+  qc.setQueryData<Boot>(BOOT, { me: { user: { id: 1 } }, channels: [] } as unknown as Boot);
+  applyEvent(qc, { seq: 1, at: 1, type: "member.joined", data: { channel: { id: 1, kind: "public" } as never, user_id: 1, by_id: 1 } });
+  applyEvent(qc, reply("message.created", message(5), 3, [2])); // no event has told of 4 and 6
+  applyEvent(qc, created(message(7)));
+  const stops = [undefined, 2].map((thread) => new QueryObserver(qc, { queryKey: listKey(1, thread), queryFn: ({ signal }) => readPage(1, { thread }, signal), staleTime: Infinity }).subscribe(() => {}));
+  expect(asked.length).toBe(2);
+  answer();
+  answer();
+  await vi.waitFor(() => expect([ids(now()), ids(thread())]).toEqual([[1, 2, 6, 7], [3, 4, 5]]));
+  expect(qc.getQueryData(listKey(2))).toBe(other);
+  for (const stop of stops) stop();
+});
+
 test("a list that is on its way starts over when events can have told of too little", async () => {
   const ways = { "joining a channel": (qc: QueryClient) => lookAgain(qc, 1), "a reset": startOver };
   for (const [name, again] of Object.entries(ways)) for (const before of [undefined, page([1])]) {
@@ -190,6 +208,7 @@ test("newer messages that are on their way are read once more when events can ha
   };
   for (const [name, again] of Object.entries(ways)) {
     const { qc, now } = cache(page([10, 11], { has_newer: true })), { asked, answer } = server(page([12, 13]), page([12, 13, 14]));
+    const stop = new QueryObserver(qc, { queryKey: listKey(1), queryFn: () => new Promise<Page>(() => {}), staleTime: Infinity }).subscribe(() => {}); // somebody looks at it
     const loading = loadNewer(qc, 1); // the server has read them, before number 14
     await again(qc);
     answer();
@@ -198,6 +217,7 @@ test("newer messages that are on their way are read once more when events can ha
     await loading;
     applyEvent(qc, created(message(15)));
     expect([ids(now()), now()!.has_newer], name).toEqual([[10, 11, 12, 13, 14, 15], false]);
+    stop();
   }
 });
 
