@@ -30,6 +30,10 @@ pub enum EventBody {
     /// `message` is what is left of it.
     #[serde(rename = "message.deleted")]
     MessageDeleted { message: Message, thread: Option<ThreadState> },
+    #[serde(rename = "reaction.added")]
+    ReactionAdded { channel_id: i64, message_id: i64, emoji: String, user_id: i64 },
+    #[serde(rename = "reaction.removed")]
+    ReactionRemoved { channel_id: i64, message_id: i64, emoji: String, user_id: i64 },
     #[serde(rename = "channel.created")]
     ChannelCreated { channel: Channel },
     #[serde(rename = "channel.updated")]

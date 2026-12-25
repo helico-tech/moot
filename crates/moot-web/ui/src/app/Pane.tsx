@@ -33,14 +33,17 @@ export function late(load: Load) {
  * After an upgrade of the server the parts of this app are gone: get the new app. Once for each app, or a part that never comes
  * reloads the page without end. And only when the server answers, or the browser's own error page takes the place of the app.
  */
-async function renew() {
+export async function renew() {
   const app = import.meta.url; // its name changes with what is in it
   try {
     if (sessionStorage.getItem("moot.renewed") === app) return false;
     if (!(await fetch("/", { method: "HEAD", signal: AbortSignal.timeout(5000) })).ok) return false;
     sessionStorage.setItem("moot.renewed", app);
   } catch {
-    return false; // no answer, or a browser that keeps nothing
+    // No answer, or a browser that keeps nothing. Or somebody has gone on to another page: WebKit then ends what is on its way
+    // with an error, and in a moment this one is not there to say so.
+    await new Promise((then) => setTimeout(then, 300));
+    return false;
   }
   location.reload();
   return true;

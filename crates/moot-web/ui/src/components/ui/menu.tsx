@@ -63,6 +63,20 @@ export const MenuTitle = ({ title, text }: { title: string; text?: ReactNode }) 
 /** Words in a menu that nobody can press, such as the version. */
 export const MenuNote = ({ children }: { children: string }) => <div className="px-2 py-1 text-xs text-faint max-sm:px-3 max-sm:py-2">{children}</div>;
 
+/** A row of emoji at the top of a sheet, each for one press. */
+export const MenuFaces = ({ label, children }: { label: string; children: ReactNode }) => <div role="group" aria-label={label} className="mx-1 mb-2 flex justify-between">{children}</div>;
+
+type FaceProps = Omit<Base.Item.Props, "className" | "children"> & { label: string; /** It is chosen already. */ on?: boolean; children: ReactNode };
+export const MenuFace = ({ label, on = false, children, ...props }: FaceProps) => (
+  <Base.Item
+    aria-label={label}
+    className={cn("grid size-11 shrink-0 place-items-center rounded-full border border-transparent text-hero select-none focus-visible:outline-offset-0 data-highlighted:bg-accent", on && "border-brand bg-brand-soft")}
+    {...props}
+  >
+    {children}
+  </Base.Item>
+);
+
 type RadioProps<T extends string> = { label: string; options: Option<T>[]; value: T; onValueChange: (value: T) => void };
 
 /** One of a few, with a tick at the one that holds. A press picks it and closes the menu. */

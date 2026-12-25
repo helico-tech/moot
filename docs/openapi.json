@@ -1087,6 +1087,88 @@
         }
       }
     },
+    "/api/v1/message.react": {
+      "post": {
+        "operationId": "message.react",
+        "summary": "Adds an emoji to a message, as you. Once it is there nothing changes.",
+        "tags": [
+          "message"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReactToMessage"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/message.unreact": {
+      "post": {
+        "operationId": "message.unreact",
+        "summary": "Takes your emoji off a message.",
+        "tags": [
+          "message"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReactToMessage"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/invite.create": {
       "post": {
         "operationId": "invite.create",
@@ -1701,6 +1783,25 @@
           "text"
         ]
       },
+      "ReactToMessage": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "message_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its id"
+          },
+          "emoji": {
+            "type": "string",
+            "description": "One emoji: 🎉"
+          }
+        },
+        "required": [
+          "message_id",
+          "emoji"
+        ]
+      },
       "CreateInvite": {
         "type": "object",
         "additionalProperties": false,
@@ -2011,6 +2112,84 @@
               "data"
             ],
             "description": "`message` is what is left of it."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "reaction.added"
+              },
+              "data": {
+                "type": "object",
+                "properties": {
+                  "channel_id": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  "message_id": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  "emoji": {
+                    "type": "string"
+                  },
+                  "user_id": {
+                    "type": "integer",
+                    "format": "int64"
+                  }
+                },
+                "required": [
+                  "channel_id",
+                  "message_id",
+                  "emoji",
+                  "user_id"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "data"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "reaction.removed"
+              },
+              "data": {
+                "type": "object",
+                "properties": {
+                  "channel_id": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  "message_id": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  "emoji": {
+                    "type": "string"
+                  },
+                  "user_id": {
+                    "type": "integer",
+                    "format": "int64"
+                  }
+                },
+                "required": [
+                  "channel_id",
+                  "message_id",
+                  "emoji",
+                  "user_id"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "data"
+            ]
           },
           {
             "type": "object",

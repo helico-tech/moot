@@ -43,15 +43,45 @@ export function change(page: Page, message: Message): Page {
   return { ...page, items: now(page.items), ...(page.beyond && { beyond: now(page.beyond) }) };
 }
 
-/** What the server has answered to my own change. Its event says the same, but not in a channel that I only look at. */
+/** What the server has answered to my own change. Its event says the same, but not in a channel that I only look at. After the event it says nothing new, and does not know who has reacted since. */
 export const changed = (qc: QueryClient, message: Message) =>
-  qc.setQueryData<Page>(listKey(message.channel_id), (page) => page && change(page, message));
+  qc.setQueryData<Page>(listKey(message.channel_id), (page) => {
+    const known = page && find(page, message.id);
+    return known && at(known) < at(message) ? change(page, message) : page;
+  });
+
+type Reacted = Extract<Event, { type: "reaction.added" | "reaction.removed" }>;
+const aboutReaction = (event: Event): event is Reacted => event.type === "reaction.added" || event.type === "reaction.removed";
+
+/** A message with a reaction, or without it. */
+function reacted(message: Message, { type, data: { message_id, emoji, user_id } }: Reacted): Message {
+  if (message.id !== message_id) return message;
+  const on = type === "reaction.added", old = message.reactions.find((one) => one.emoji === emoji);
+  if ((old?.user_ids.includes(user_id) ?? false) === on) return message;
+  if (!old) return { ...message, reactions: [...message.reactions, { emoji, user_ids: [user_id] }] };
+  const user_ids = on ? [...old.user_ids, user_id] : old.user_ids.filter((id) => id !== user_id);
+  return { ...message, reactions: message.reactions.map((one) => (one === old ? { emoji, user_ids } : one)).filter((one) => one.user_ids.length > 0) };
+}
+
+/** My own reactions that are on their way, by `reactionKey`. What I want shows already, and their events say what I wanted before. */
+export const reacting = new Set<string>();
+export const reactionKey = ({ message_id, emoji, user_id }: Reacted["data"]) => `${message_id} ${user_id} ${emoji}`;
+
+/** A reaction in every list that has its message: that of the channel, and of the thread. */
+export const patchReaction = (qc: QueryClient, event: Reacted) =>
+  qc.setQueriesData<Page>({ queryKey: listKey(event.data.channel_id) }, (page) => page && patchPage(page, event));
 
 // The last events. A page that the server read before an event can arrive after it.
 const recent: Event[] = [];
 
 /** One event on one page. Pure, and the same event twice changes nothing the second time. */
 export function patchPage(page: Page, event: Event): Page {
+  if (aboutReaction(event)) {
+    const { message_id: id } = event.data;
+    if (!find(page, id) && page.root?.id !== id) return page;
+    const on = (message: Message) => reacted(message, event);
+    return { ...page, items: page.items.map(on), root: page.root && on(page.root), ...(page.beyond && { beyond: page.beyond.map(on) }) };
+  }
   if (!aboutMessage(event) || event.data.message.thread_id !== null) return page;
   return (event.type === "message.created" ? put : change)(page, event.data.message);
 }
@@ -66,6 +96,7 @@ export function patchLists(qc: QueryClient, event: Event) {
   if (aboutMessage(event)) {
     qc.setQueryData<Page>(listKey(event.data.message.channel_id), (page) => page && patchPage(page, event));
   }
+  if (aboutReaction(event) && !reacting.has(reactionKey(event.data))) patchReaction(qc, event);
 }
 
 /** Events can have told of too little before this one: in the channel that somebody joins, and anywhere after a reset. */
@@ -94,7 +125,7 @@ async function upToDate(channel: number, read: () => Promise<Page>): Promise<Pag
   const since = recent.slice(last ? recent.indexOf(last) + 1 : 0);
   if (since.some((event) => gap(event, channel))) return upToDate(channel, read);
   for (const event of since) {
-    if (aboutMessage(event) && event.data.message.channel_id === channel) page = patchPage(page, event);
+    if (aboutMessage(event) ? event.data.message.channel_id === channel : aboutReaction(event) && event.data.channel_id === channel) page = patchPage(page, event);
   }
   return page;
 }

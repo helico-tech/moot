@@ -446,6 +446,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/message.react": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Adds an emoji to a message, as you. Once it is there nothing changes. */
+        post: operations["message.react"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/message.unreact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Takes your emoji off a message. */
+        post: operations["message.unreact"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/invite.create": {
         parameters: {
             query?: never;
@@ -702,6 +736,15 @@ export interface components {
             /** @description What it says from now on, in Markdown */
             text: string;
         };
+        ReactToMessage: {
+            /**
+             * Format: int64
+             * @description Its id
+             */
+            message_id: number;
+            /** @description One emoji: 🎉 */
+            emoji: string;
+        };
         CreateInvite: {
             /**
              * Format: uint32
@@ -800,6 +843,30 @@ export interface components {
             data: {
                 message: components["schemas"]["Message"];
                 thread: components["schemas"]["ThreadState"] | null;
+            };
+        } | {
+            /** @constant */
+            type: "reaction.added";
+            data: {
+                /** Format: int64 */
+                channel_id: number;
+                /** Format: int64 */
+                message_id: number;
+                emoji: string;
+                /** Format: int64 */
+                user_id: number;
+            };
+        } | {
+            /** @constant */
+            type: "reaction.removed";
+            data: {
+                /** Format: int64 */
+                channel_id: number;
+                /** Format: int64 */
+                message_id: number;
+                emoji: string;
+                /** Format: int64 */
+                user_id: number;
             };
         } | {
             /** @constant */
@@ -2120,6 +2187,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Nothing"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "message.react": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReactToMessage"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "message.unreact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReactToMessage"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
                 };
             };
             /** @description Not done */

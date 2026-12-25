@@ -4,15 +4,18 @@ import { call } from "@/api/client";
 import { type Boot, MEMBERS } from "@/api/events";
 import { Completions, type Offered, rowId } from "@/components/ui/completions";
 import { useFinder } from "@/lib/find";
-import { type Typed, typedAt } from "@/lib/typed";
+import { used } from "@/lib/recent";
+import { byShortName } from "@/lib/shortnames";
+import { type Typed, typedAt, wholeNameAt } from "@/lib/typed";
 import { byName, type Channel, channelIcon, useChannels } from "./channels";
 
 const MOST = 8; // rows
+const LISTS = { "@": "People", "#": "Channels", ":": "Emoji" };
 
 /** What the box does while a name is written in it. */
 export type Completing = {
-  /** The text has changed (`typing`), or only the place in it. */
-  look: (typing: boolean) => void;
+  /** The text has changed, by these letters (`typing`), or only the place in it. */
+  look: (typing: boolean, letters?: string | null) => void;
   close: () => void;
   /** Takes the keys that are for the list. */
   onKey: (event: KeyboardEvent) => void;
@@ -21,8 +24,8 @@ export type Completing = {
   list: ReactNode;
 };
 
-/** A row, and what comes into the text in place of what was typed. */
-type Offer = Offered & { insert: string };
+/** A row, and what comes into the text in place of what was typed: a name and a space, or one emoji (`alone`). */
+type Offer = Offered & { insert: string; alone?: boolean };
 
 /** The names that can be meant, best first. None until it is known who is in the channel: the order would change under one's fingers. */
 function useOffers(typed: Typed | undefined, channel: Channel, boot: Boot): Offer[] {
@@ -34,6 +37,7 @@ function useOffers(typed: Typed | undefined, channel: Channel, boot: Boot): Offe
   const best = <T,>(from: T[], names: (one: T) => string[]) =>
     from.filter((one) => names(one).some((text) => contains(text, name))).sort((a, b) => Number(names(b).some((text) => startsWith(text, name))) - Number(names(a).some((text) => startsWith(text, name))));
 
+  if (sign === ":") return byShortName(name, MOST).map(({ name, emoji }) => ({ id: name, label: name, emoji, insert: emoji, alone: true }));
   if (sign === "#") {
     if (!all.loaded && !all.failed) return [];
     const open = all.channels.filter(({ kind, archived_at }) => kind !== "dm" && archived_at === null).sort(byName);
@@ -50,15 +54,22 @@ function useOffers(typed: Typed | undefined, channel: Channel, boot: Boot): Offe
   ];
 }
 
-/** Offers people after an `@`, and channels after a `#`: ui.md, section 5.4. */
+/** Offers people after an `@`, channels after a `#`, and emoji after a `:`: ui.md, section 5.4. */
 export function useCompletions(box: RefObject<HTMLTextAreaElement | null>, channel: Channel, boot: Boot): Completing {
   const [typed, setTyped] = useState<Typed>(), [at, setAt] = useState(0), id = useId();
   const offers = useOffers(typed, channel, boot), here = Math.min(at, offers.length - 1);
   /** Where the name starts that somebody wants no help with. */
   const refused = useRef<number>(undefined);
 
-  const look = (typing: boolean) => {
-    const { value, selectionStart: from, selectionEnd: to } = box.current!, now = from === to ? typedAt(value, from) : undefined;
+  const look = (typing: boolean, letters?: string | null) => {
+    const { value, selectionStart: from, selectionEnd: to } = box.current!, whole = letters?.endsWith(":") ? wholeNameAt(value, from) : undefined;
+    if (whole) {
+      close();
+      box.current!.setSelectionRange(whole.from, from);
+      document.execCommand("insertText", false, whole.emoji); // one step back gives what was typed, and in Safari takes that too
+      return used(whole.emoji);
+    }
+    const now = from === to ? typedAt(value, from) : undefined;
     if (now?.from !== refused.current) refused.current = undefined;
     if (refused.current !== undefined || (!typing && !typed)) return; // it opens for who writes, and not for who only comes by
     if (now?.from === typed?.from && now?.name === typed?.name) return;
@@ -72,7 +83,8 @@ export function useCompletions(box: RefObject<HTMLTextAreaElement | null>, chann
     field.focus();
     field.setSelectionRange(typed.from, end);
     // As if it was typed: the browser's own undo takes it back.
-    document.execCommand("insertText", false, /^\s/.test(field.value.slice(end)) ? offer.insert : `${offer.insert} `);
+    document.execCommand("insertText", false, offer.alone || /^\s/.test(field.value.slice(end)) ? offer.insert : `${offer.insert} `);
+    if (offer.alone) used(offer.insert);
     close();
   };
 
@@ -91,6 +103,6 @@ export function useCompletions(box: RefObject<HTMLTextAreaElement | null>, chann
   return {
     look, close, onKey,
     aria: open ? { "aria-autocomplete": "list", "aria-controls": id, "aria-activedescendant": rowId(id, here) } : {},
-    list: open && <Completions over={box} id={id} label={typed.sign === "@" ? "People" : "Channels"} items={offers} at={here} onAt={setAt} match={typed.name} onPick={pick} />,
+    list: open && <Completions over={box} id={id} label={LISTS[typed.sign]} items={offers} at={here} onAt={setAt} match={typed.name} onPick={pick} />,
   };
 }

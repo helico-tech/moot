@@ -27,6 +27,7 @@ pub fn sample(id: &str) -> Value {
         // The first one that is sent.
         "message.show" | "message.delete" => json!({"message_id": 1}),
         "message.edit" => json!({"message_id": 1, "text": "Hello again"}),
+        "message.react" | "message.unreact" => json!({"message_id": 1, "emoji": "🎉"}),
         "invite.create" => json!({"days": 1, "max_uses": 1}),
         // The first one that is made.
         "invite.revoke" => json!({"invite_id": 1}),

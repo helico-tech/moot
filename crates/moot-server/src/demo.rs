@@ -72,6 +72,22 @@ const DIRECT: &[(&str, &[&str], &str)] = &[
 /// How long ago Mia last read a channel in which something is new since: 3 messages, 128 and a few. Everybody has read the rest.
 const LEFT_BY_MIA: &[(&str, i64)] = &[("website", DAY), ("deploys", 110 * DAY), ("random", 3 * DAY)];
 
+/// What everybody thinks of Noor's last message, in the order in which it came.
+const FOR_NOOR: &[(&str, &[&str])] = &[
+    ("❤️", &["priya", "lucia", "mia", "tom", "aiko", "sam", "omar", "lee", "maximiliane-hohenberg"]),
+    ("😢", &["lucia", "sam", "jonas"]),
+    ("👏", &["tom", "maximiliane-hohenberg", "jonas", "omar"]),
+    ("👋", &["mia", "lee"]),
+    ("🙏", &["omar", "aiko"]),
+    ("☕", &["jonas"]),
+    ("💐", &["priya", "aiko", "lucia"]),
+    ("🚲", &["sam"]),
+    ("🍀", &["maximiliane-hohenberg"]),
+    ("🎉", &["lee", "tom"]),
+    ("💪", &["lee"]),
+    ("🦆", &["sam", "aiko"]),
+];
+
 /// Fills an empty store. The people and `#general` are written straight into it, and everything they do comes from calling
 /// operations.
 pub async fn fill(app: &App) -> Result<()> {
@@ -149,6 +165,11 @@ pub async fn fill(app: &App) -> Result<()> {
     }
     // He puts right what he said half a minute before.
     deeds.push((33 * MINUTE + MINUTE / 2, "tom", "message.edit", json!({"text": "We say 15."})));
+    // One each second, right after she wrote it.
+    let hearts = FOR_NOOR.iter().flat_map(|&(emoji, people)| people.iter().map(move |&handle| (emoji, handle)));
+    for (i, (emoji, handle)) in (1..).zip(hearts) {
+        deeds.push((21 * HOUR + 49 * MINUTE - i * 1000, handle, "message.react", json!({"emoji": emoji})));
+    }
     deeds.push((DAY, "tom", "invite.create", json!({})));
     deeds.push((3 * HOUR, "priya", "invite.create", json!({"days": 1, "max_uses": 1})));
     for (channel, people) in CHANNELS.iter().map(|&(_, name, _, people)| (name, people)).chain([("general", EVERYONE)])
@@ -172,7 +193,8 @@ pub async fn fill(app: &App) -> Result<()> {
             }
             input["channel"] = channel.clone();
         }
-        if op == "message.edit" {
+        // These answer with the message, so the next one can be about it too.
+        if ["message.edit", "message.react"].contains(&op) {
             input["message_id"] = last["id"].take();
         }
         last = did(app, ago, handle, op, input).await?;

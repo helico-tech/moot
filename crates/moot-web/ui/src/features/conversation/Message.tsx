@@ -1,23 +1,26 @@
-import { type FocusEvent, type KeyboardEvent, memo, type PointerEvent, type ReactNode, type TouchEvent, useEffect, useRef, useState } from "react";
+import { type FocusEvent, type KeyboardEvent, memo, type PointerEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import type { Message as Of } from "@/api/messages";
 import { AuthorFace, AuthorName } from "@/components/ui/author";
 import type { Face } from "@/components/ui/avatar";
 import { IconButton } from "@/components/ui/icon-button";
-import { Menu, MenuItem, MenuLine, MenuTitle } from "@/components/ui/menu";
+import { Menu, MenuFace, MenuFaces, MenuItem, MenuLine, MenuTitle } from "@/components/ui/menu";
+import { Icon } from "@/components/ui/icon";
 import { Tag } from "@/components/ui/tag";
 import { toast } from "@/components/ui/toast";
 import { copy } from "@/lib/copy";
 import { front } from "@/lib/focus";
 import { moment, sameDay, shortTime, time } from "@/lib/format";
+import { useHold } from "@/lib/hold";
 import { pressed } from "@/lib/keys";
 import { MessageText } from "@/lib/markdown";
 import { StopContext } from "@/lib/mentions";
 import { usePhone } from "@/lib/phone";
+import { QUICK } from "@/lib/recent";
 import { cn } from "@/lib/utils";
+import { EmojiPicker } from "./EmojiPicker";
+import { type Reacting, Reactions } from "./Reactions";
 
 const JOINS = 5 * 60_000;
-const PRESS = 400; // ms that a finger stays on a message
-const SLIP = 10; // px that it may move meanwhile
 
 /** Whether it belongs to the one before it: the same author, soon after it, on the same day, and both are still there (ui.md, section 6). */
 export const joins = (message: Of, before: Of | undefined) =>
@@ -43,6 +46,10 @@ type Props = {
   forYou?: boolean;
   /** Opens who wrote it. */
   onAuthor?: (user: number) => void;
+  /** Without it nobody reacts to it: the server does not have it. */
+  reacting?: Reacting;
+  /** Whether one can write here. */
+  writes?: boolean;
   /** Without one it cannot be done, or not by this person. */
   onEdit?: Act;
   onDelete?: Act;
@@ -52,13 +59,22 @@ type Props = {
   children?: ReactNode;
 };
 
-export const Message = memo(function Message({ message, author, joined, stop, lit, sending = false, live = false, mine = false, forYou = false, onAuthor, onEdit, onDelete, editor, children }: Props) {
+export const Message = memo(function Message({ message, author, joined, stop, lit, sending = false, live = false, mine = false, forYou = false, onAuthor, reacting, writes = false, onEdit, onDelete, editor, children }: Props) {
   const { text, created_at, edited_at, deleted_at } = message, at = time(created_at), clock = { dateTime: new Date(created_at).toISOString(), title: moment(created_at) };
   const gone = deleted_at !== null, does = live && !gone && !editor;
-  const { over, actions, open, setOpen, on } = useNear(does), who = { user: author, stop, onOpen: onAuthor && (() => onAuthor(author.id)) };
+  const row = useRef<HTMLElement>(null), who = { user: author, stop, onOpen: onAuthor && (() => onAuthor(author.id)) };
+  const { over, actions, open, setOpen, picking, setPicking, on } = useNear(does, row), whose = mine ? "your" : `${author.name}’s`;
+  // Whoever asked for the picker with a key on the message is back at the message.
+  const byKey = useRef(false), pick = (opens: Turn) => { if (opens !== true || !picking) setPicking(opens); };
+  const reacts = does && writes && reacting ? { picking, setPicking: (opens: Turn) => { if (opens === true) byKey.current = false; pick(opens); }, back: () => (byKey.current ? row.current : undefined), reacting } : undefined;
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (!does || event.target !== event.currentTarget) return;
+    if (reacts && pressed(event, "R")) {
+      event.preventDefault();
+      byKey.current = true;
+      return pick(true);
+    }
     const act = pressed(event, "E") ? onEdit : pressed(event, "Delete") ? onDelete : undefined;
     if (!act) return;
     event.preventDefault();
@@ -67,6 +83,7 @@ export const Message = memo(function Message({ message, author, joined, stop, li
 
   return (
     <article
+      ref={row}
       data-slot="message"
       data-message={message.id}
       data-for-you={forYou || undefined}
@@ -77,7 +94,7 @@ export const Message = memo(function Message({ message, author, joined, stop, li
       className={cn(
         "group/message relative flex gap-3 px-(--gutter) transition-colors -outline-offset-2 hover:bg-row-hover",
         joined ? "py-0.5" : "pt-2 pb-0.5",
-        open && "bg-row-hover", // or its menu could belong to the one above
+        (open || picking) && "bg-row-hover", // or its menu could belong to the one above
         // The bar is a border: that stays where a system has colours of its own.
         forYou && "bg-brand-soft before:absolute before:inset-y-0 before:left-0 before:border-l-2 before:border-brand hover:bg-brand-soft",
         lit && "bg-selected [--text-faint:var(--text-dim)] hover:bg-selected",
@@ -85,8 +102,8 @@ export const Message = memo(function Message({ message, author, joined, stop, li
       )}
     >
       {does && over && (
-        <div ref={actions} data-slot="message-actions" className="absolute -top-3.5 right-(--gutter) z-5 flex rounded-md bg-card shadow-sm max-sm:invisible">
-          <Actions message={message} author={author.name} whose={mine ? "your" : `${author.name}’s`} open={open} setOpen={setOpen} onEdit={onEdit} onDelete={onDelete} />
+        <div ref={actions} data-slot="message-actions" className="absolute -top-3.5 right-(--gutter) z-5 flex rounded-md border border-input bg-card shadow-sm max-sm:invisible">
+          <Actions message={message} author={author.name} whose={whose} open={open} setOpen={setOpen} reacts={reacts} onEdit={onEdit} onDelete={onDelete} />
         </div>
       )}
       {joined ? (
@@ -106,16 +123,19 @@ export const Message = memo(function Message({ message, author, joined, stop, li
         )}
         {gone ? <p className="text-base text-faint italic">This message was deleted.</p>
           : editor || <StopContext value={stop}><MessageText text={text} edited={edited_at} named={live ? message.mentions : undefined} className={cn(sending && "animate-sending text-muted-foreground")} /></StopContext>}
+        {!gone && reacting && message.reactions.length > 0 && <Reactions message={message} whose={whose} adds={does && writes} {...reacting} />}
         {children}
       </div>
     </article>
   );
 });
 
-type ActionsProps = Pick<Props, "message" | "onEdit" | "onDelete"> & { author: string; whose: string; open: boolean; setOpen: (open: boolean | "closed") => void };
+type ActionsProps = Pick<Props, "message" | "onEdit" | "onDelete"> & { author: string; whose: string; open: boolean; setOpen: (open: Turn) => void; reacts: Reacts | undefined };
+/** The picker of the toolbar. `back`: what has the focus after it, when that is not its button. */
+type Reacts = { picking: boolean; setPicking: (open: Turn) => void; back: () => HTMLElement | null | undefined; reacting: Reacting };
 
 /** The toolbar of a message. On a phone only its menu shows, as a sheet. */
-function Actions({ message, author, whose, open, setOpen, onEdit, onDelete }: ActionsProps) {
+function Actions({ message, author, whose, open, setOpen, reacts, onEdit, onDelete }: ActionsProps) {
   const phone = usePhone(), { created_at, edited_at } = message, edited = edited_at !== null && `Edited ${(sameDay(created_at, edited_at) ? time : moment)(edited_at)}`;
   // The focus is back at the button for who works with the keyboard. After a press it goes on to the page: with the mouse gone it would hold the toolbar here. An edit and the question take it themselves.
   const page = useRef<Element | null>(null), taken = useRef(false);
@@ -124,16 +144,25 @@ function Actions({ message, author, whose, open, setOpen, onEdit, onDelete }: Ac
     if (await copy(what)) toast(said);
     else toast("That didn’t work. Try again.", { kind: "error" });
   };
-  return (
+  const menu = (
     <Menu
       align="end"
       open={open}
       onOpenChange={(opens) => setOpen(opens)}
       onOpenChangeComplete={(opens) => { if (!opens) setOpen("closed"); }}
       back={back}
-      trigger={<IconButton ref={(button) => { page.current = button?.closest("main") ?? page.current; }} icon="more" label={`More about ${whose} message`} size="sm" variant="outline" className="data-popup-open:bg-accent" />}
+      trigger={<IconButton ref={(button) => { page.current = button?.closest("main") ?? page.current; }} icon="more" label={`More about ${whose} message`} size="sm" className="data-popup-open:bg-accent" />}
     >
       {phone && <MenuTitle title={author} text={<>{moment(created_at)}{edited && <><br />{edited}</>}</>} />}
+      {phone && reacts && (
+        <MenuFaces label="React">
+          {QUICK.map((emoji) => {
+            const { me, onReact } = reacts.reacting, on = message.reactions.some((one) => one.emoji === emoji && one.user_ids.includes(me));
+            return <MenuFace key={emoji} label={`${emoji}${on ? ", you reacted" : ""}`} on={on} onClick={() => onReact(message, emoji, !on)}>{emoji}</MenuFace>;
+          })}
+          <MenuFace label="Another emoji" onClick={() => { taken.current = true; reacts.setPicking(true); }}><Icon name="smile" size={24} className="text-muted-foreground" /></MenuFace>
+        </MenuFaces>
+      )}
       <MenuItem icon="copy" onClick={() => void take(message.text, "Copied.")}>Copy text</MenuItem>
       <MenuItem icon="link" onClick={() => void take(`${location.origin}/c/${message.channel_id}?m=${message.id}`, "Link copied.")}>Copy link</MenuItem>
       {onEdit && <MenuItem icon="edit" onClick={() => { taken.current = true; onEdit(message, false); }}>Edit</MenuItem>}
@@ -141,43 +170,54 @@ function Actions({ message, author, whose, open, setOpen, onEdit, onDelete }: Ac
       {onDelete && <MenuItem icon="trash" danger onClick={() => { taken.current = true; onDelete(message, false); }}>Delete</MenuItem>}
     </Menu>
   );
+  return (
+    <>
+      {reacts && (
+        <EmojiPicker
+          open={reacts.picking}
+          setOpen={reacts.setPicking}
+          onClosed={() => reacts.setPicking("closed")}
+          align="end"
+          back={reacts.back}
+          onPick={(emoji) => reacts.reacting.onReact(message, emoji, true)}
+          trigger={<IconButton icon="smile" label={`React to ${whose} message`} keys="R" size="sm" className="data-popup-open:bg-accent" />}
+        />
+      )}
+      {menu}
+    </>
+  );
 }
 
-/** Whether somebody is at a message: with the mouse, with the focus that a key gave it, or in its menu, which a finger opens that stays on it. */
-function useNear(does: boolean) {
-  const [mouse, setMouse] = useState(false), [focus, setFocus] = useState(false), [menu, setMenu] = useState<"closed" | "open" | "closing">("closed");
-  const actions = useRef<HTMLDivElement>(null), finger = useRef<{ x: number; y: number; timer: ReturnType<typeof setTimeout>; held: boolean }>(undefined);
+/** What a button has opened, which is on the screen until it is closed. */
+type Opened = "closed" | "open" | "closing";
+type Turn = boolean | "closed";
 
-  const lift = () => { clearTimeout(finger.current?.timer); finger.current = undefined; };
-  useEffect(() => lift, []);
-  const setOpen = (now: boolean | "closed") => setMenu(now === "closed" ? now : now ? "open" : "closing");
+/** Whether somebody is at a message: with the mouse, with the focus that a key gave it, in its picker, or in its menu, which a finger opens that stays on it. */
+function useNear(does: boolean, row: RefObject<HTMLElement | null>) {
+  const [mouse, setMouse] = useState(false), [focus, setFocus] = useState(false), [menu, setMenu] = useState<Opened>("closed"), [picker, setPicker] = useState<Opened>("closed");
+  const actions = useRef<HTMLDivElement>(null);
+  const turned = (now: Turn): Opened => (now === "closed" ? now : now ? "open" : "closing");
+  const isAt = () => { const at = document.activeElement; return !!at && !!row.current?.contains(at) && (at.matches(":focus-visible") || !!actions.current?.contains(at)); };
+  // What the toolbar has opened takes the focus, and gives it back to a button that must still be there. Then it shows where the focus is.
+  const opened = menu !== "closed" || picker !== "closed";
+  useEffect(() => (opened ? () => void requestAnimationFrame(() => setFocus(isAt())) : undefined), [opened]);
+  // Not in what a button of it has opened: that lies elsewhere.
+  const hold = useHold(() => setMenu("open"), ({ target, currentTarget }) => does && currentTarget.contains(target as Element) && !(target as Element).closest("button, textarea"));
 
   return {
-    over: mouse || focus || menu !== "closed",
+    over: mouse || focus || opened,
     actions,
     open: menu === "open",
-    setOpen,
+    setOpen: (now: Turn) => setMenu(turned(now)),
+    picking: picker === "open",
+    setPicking: (now: Turn) => setPicker(turned(now)),
     on: {
-      onPointerEnter: ({ pointerType }: PointerEvent) => { if (pointerType !== "touch") setMouse(true); },
+      // For React what a button has opened is in the message too, and the mouse never leaves what is taken away.
+      onPointerOver: ({ pointerType, target, currentTarget }: PointerEvent) => { if (pointerType !== "touch") setMouse(currentTarget.contains(target as Element)); },
       onPointerLeave: () => setMouse(false),
-      onFocus: ({ target }: FocusEvent) => setFocus(target.matches(":focus-visible") || !!actions.current?.contains(target)),
-      onBlur: ({ currentTarget, relatedTarget }: FocusEvent) => { if (!currentTarget.contains(relatedTarget)) setFocus(false); }, // else Tab would find the toolbar gone
-      onTouchStart: ({ touches, target }: TouchEvent) => {
-        lift();
-        if (!does || touches.length > 1 || (target as Element).closest("button, textarea")) return;
-        const { clientX: x, clientY: y } = touches[0]!;
-        const timer = setTimeout(() => { if (finger.current) finger.current.held = true; setMenu("open"); }, PRESS);
-        finger.current = { x, y, timer, held: false };
-      },
-      onTouchMove: ({ touches }: TouchEvent) => {
-        const from = finger.current, { clientX: x, clientY: y } = touches[0]!;
-        if (from && Math.hypot(x - from.x, y - from.y) > SLIP) lift();
-      },
-      onTouchCancel: lift,
-      // The press is over: without this what lies under the finger by now, such as an item of the menu, gets a click.
-      onTouchEnd: (event: TouchEvent) => { if (finger.current?.held) event.preventDefault(); lift(); },
-      // Android's own menu for a link that a finger stays on.
-      onContextMenu: (event: { preventDefault: () => void }) => { if (finger.current) event.preventDefault(); },
+      onFocus: ({ target, currentTarget }: FocusEvent) => { if (currentTarget.contains(target)) setFocus(isAt()); },
+      onBlur: ({ currentTarget, relatedTarget }: FocusEvent) => { if (!opened && !currentTarget.contains(relatedTarget)) setFocus(false); }, // else Tab would find the toolbar gone
+      ...hold,
     },
   };
 }

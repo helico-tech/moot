@@ -15,6 +15,8 @@ export type Command = {
   icon?: IconName;
   /** A face in place of the icon. */
   user?: Face;
+  /** An emoji in place of the icon. */
+  emoji?: string;
   /** Beside the label: a handle, or "not in this channel". */
   note?: string;
   /** The shortcut that does the same: `Mod+K`. */
@@ -42,10 +44,10 @@ type Props = {
 };
 
 /** What stands in a row. */
-export const CommandLook = ({ command: { label, icon, user, note, keys }, match }: { command: Command; match: string }) => (
+export const CommandLook = ({ command: { label, icon, user, emoji, note, keys }, match }: { command: Command; match: string }) => (
   <>
     <span className="grid w-5 shrink-0 place-items-center text-muted-foreground">
-      {user ? <Avatar user={user} size={20} /> : icon && <Icon name={icon} className="max-sm:size-5" />}
+      {user ? <Avatar user={user} size={20} /> : emoji ? <span className="text-base">{emoji}</span> : icon && <Icon name={icon} className="max-sm:size-5" />}
     </span>
     <Found name={label} note={note} match={match} />
     {keys && <Kbd keys={keys} className="ml-auto text-muted-foreground max-sm:hidden" />}
