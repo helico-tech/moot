@@ -87,10 +87,13 @@ const SAMPLES: Record<Exclude<Check, "console">, Sample> = {
       `<input aria-label="Find" placeholder="${LONG}" style="width:120px">`,
       `${STILL}<div style="height:1200px"></div><p>Below the window</p>`,
       `<p style="position:fixed;left:1400px;top:80px;white-space:nowrap">Past the right edge</p>`,
+      `<nav aria-hidden="true"><a href="/c/1" tabindex="-1" style="display:block"><span aria-hidden="true" style="display:block;${DOTS}">${LONG}</span></a></nav>${dialog("New channel")}`,
     ],
     good: [
       `<p title="${LONG}" style="${DOTS}">${LONG}</p>`,
       `<a href="/c/1" style="display:block;padding:6px 0;${DOTS}">${LONG}</a>`,
+      // A row of the sidebar while a dialog is open.
+      `<nav aria-hidden="true"><a href="/c/1" tabindex="-1" style="display:block"><span style="position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap">${LONG}</span><span aria-hidden="true" style="display:block;${DOTS}">${LONG}</span></a></nav>${dialog("New channel")}`,
       `<pre tabindex="0" style="width:120px;overflow-x:auto;font:400 13px/20px ui-monospace,monospace">${LONG}</pre>`,
       `<p>Seen<span style="position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap">by everyone in the channel</span></p>`,
       `<input aria-label="Message ${LONG}" placeholder="Message ${LONG}" style="width:120px;text-overflow:ellipsis">`,

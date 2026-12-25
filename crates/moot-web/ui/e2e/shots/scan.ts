@@ -374,9 +374,16 @@ function look({ part, inter, unsure, TOKENS, TYPE, CODE, AVATARS, MARK, RADII, S
     }
 
     // ---- cut
+    /** What a control says when nothing lies over its page. Behind an open dialog the page is hidden, and axe has no name for it. */
+    const nameBelow = (control: Element) => {
+      if (!control.parentElement?.closest("[aria-hidden=true], [inert]")) return "";
+      const heard = control.cloneNode(true) as Element;
+      for (const part of heard.querySelectorAll("[aria-hidden=true]")) part.remove();
+      return tidy(control.getAttribute("aria-label") ?? heard.textContent);
+    };
     const said = (el: Element, text: string) => {
       const control = el.closest(`${CONTROL}, [aria-label]`);
-      return tidy(el.closest("[title]")?.getAttribute("title")).includes(text) || (!!control && name(control).includes(text));
+      return tidy(el.closest("[title]")?.getAttribute("title")).includes(text) || (!!control && (name(control) || nameBelow(control)).includes(text));
     };
     for (const { el, boxes } of texts) {
       const control = el.closest(CONTROL);
