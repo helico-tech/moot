@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-25T16:48:45.512Z",
+  "updated": "2026-12-25T18:47:28.665Z",
   "phase": "build",
-  "now": "M2-02: review findings fixed",
+  "now": "M1 review, round 2: checking the fixes",
   "milestones": [
     {
       "id": "M0",
@@ -97,11 +97,11 @@
       "id": "M1",
       "title": "Core chat",
       "version": "0.2.0",
-      "status": "doing",
+      "status": "review",
       "release": null,
       "gates": {
-        "ci": "pending",
-        "e2e": "pending",
+        "ci": "pass",
+        "e2e": "pass",
         "design": "pending",
         "security": "pending"
       },
@@ -145,7 +145,7 @@
           "id": "M1-06",
           "title": "Messages and the list",
           "status": "done",
-          "note": "1 findings carried to the gate",
+          "note": "",
           "ui": true
         },
         {
@@ -223,28 +223,28 @@
         {
           "id": "M2-04",
           "title": "Threads",
-          "status": "doing",
+          "status": "review",
           "note": "",
           "ui": true
         },
         {
           "id": "M2-05",
           "title": "Reactions and the emoji picker",
-          "status": "doing",
+          "status": "review",
           "note": "",
           "ui": true
         },
         {
           "id": "M2-06",
           "title": "Direct messages and profiles",
-          "status": "doing",
+          "status": "review",
           "note": "",
           "ui": true
         },
         {
           "id": "M2-07",
           "title": "Notify levels",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": true
         },
@@ -507,6 +507,58 @@
   ],
   "log": [
     {
+      "at": "2026-12-25T18:47:28.635Z",
+      "text": "M1-06 done"
+    },
+    {
+      "at": "2026-12-25T18:24:36.585Z",
+      "text": "M2-07 doing"
+    },
+    {
+      "at": "2026-12-25T18:22:47.193Z",
+      "text": "M2-05 review"
+    },
+    {
+      "at": "2026-12-25T18:16:55.025Z",
+      "text": "M1 e2e pass"
+    },
+    {
+      "at": "2026-12-25T18:14:33.761Z",
+      "text": "M2-04 review"
+    },
+    {
+      "at": "2026-12-25T18:14:03.521Z",
+      "text": "M1 ci pass"
+    },
+    {
+      "at": "2026-12-25T17:53:04.884Z",
+      "text": "M2-06 review"
+    },
+    {
+      "at": "2026-12-25T17:17:07.760Z",
+      "text": "M2-05 doing"
+    },
+    {
+      "at": "2026-12-25T17:17:04.047Z",
+      "text": "M2-06 doing"
+    },
+    {
+      "at": "2026-12-25T17:17:03.979Z",
+      "text": "M2-04 doing"
+    },
+    {
+      "at": "2026-12-25T16:50:50.146Z",
+      "text": "M1 e2e pass"
+    },
+    {
+      "at": "2026-12-25T16:49:16.194Z",
+      "text": "M1 ci pass"
+    },
+    {
+      "at": "2026-12-25T16:48:49.927Z",
+      "text": "M1 review"
+    },
+    {
       "at": "2026-12-25T16:48:45.511Z",
       "text": "M1-10 done"
     },
@@ -573,58 +625,6 @@
     {
       "at": "2026-12-25T15:19:27.720Z",
       "text": "M1-08 done"
-    },
-    {
-      "at": "2026-12-25T14:39:10.602Z",
-      "text": "M1-08 review"
-    },
-    {
-      "at": "2026-12-25T14:03:12.974Z",
-      "text": "M1-08 doing"
-    },
-    {
-      "at": "2026-12-25T14:02:57.015Z",
-      "text": "M1-07 done"
-    },
-    {
-      "at": "2026-12-25T13:00:50.647Z",
-      "text": "M1-07 review"
-    },
-    {
-      "at": "2026-12-25T12:31:01.022Z",
-      "text": "M1-07 doing"
-    },
-    {
-      "at": "2026-12-25T12:30:43.849Z",
-      "text": "M1-06 done: 1 findings carried to the gate"
-    },
-    {
-      "at": "2026-12-25T11:48:38.111Z",
-      "text": "M1-06: the review's findings are fixed"
-    },
-    {
-      "at": "2026-12-25T11:34:09.873Z",
-      "text": "M1-06 review"
-    },
-    {
-      "at": "2026-12-25T10:48:30.199Z",
-      "text": "M1-06 doing"
-    },
-    {
-      "at": "2026-12-25T10:48:07.719Z",
-      "text": "M1-05 done"
-    },
-    {
-      "at": "2026-12-25T10:32:40.804Z",
-      "text": "M1-05 review"
-    },
-    {
-      "at": "2026-12-25T10:06:22.515Z",
-      "text": "M1-05 doing"
-    },
-    {
-      "at": "2026-12-25T10:06:11.294Z",
-      "text": "M1-04 done"
     }
   ]
 }
