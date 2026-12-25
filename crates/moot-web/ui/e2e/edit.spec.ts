@@ -209,6 +209,46 @@ test("an edit stays open while one reads elsewhere, and goes with its message", 
   await expect(editor(page)).toHaveValue("number 44");
 });
 
+test("an edit that was left open is there again, until it is given up @webkit", async ({ server }) => {
+  const mia = await server.setup();
+  for (let n = 1; n <= 45; n++) await mia.api("message.send", { channel: 1, text: `number ${n}` });
+  await mia.api("channel.create", { name: "plans" });
+  const page = await mia.open("/c/1"), go = (name: string) => page.getByRole("navigation").getByRole("link", { name }).click();
+  await message(page, "number 45").focus();
+  await box(page).press("ArrowUp");
+  await editor(page).fill("half a thou");
+  await go("plans");
+  await expect(page.getByText("This is the start of #plans.")).toBeVisible();
+  await go("general");
+  await expect(editor(page)).toHaveValue("half a thou");
+  await expect(editor(page)).toBeFocused();
+  await page.reload();
+  await expect(editor(page)).toHaveValue("half a thou");
+  await expect(editor(page)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(editor(page)).toHaveCount(0);
+  await page.reload();
+  await expect(message(page, "number 45")).toBeInViewport();
+  await expect(editor(page)).toHaveCount(0);
+
+  // One far from the end, and the list opens at it. Once saved it is only a message.
+  await page.getByRole("log").evaluate((el) => { el.scrollTop = 0; });
+  await menu(page, "number 12");
+  await items(page).filter({ hasText: "Edit" }).click();
+  await page.keyboard.type(" and a half");
+  await go("plans");
+  await expect(page.getByText("This is the start of #plans.")).toBeVisible();
+  await go("general");
+  await expect(editor(page)).toHaveValue("number 12 and a half");
+  await expect(editor(page)).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Enter");
+  await expect(editor(page)).toHaveCount(0);
+  await expect(page.getByText("number 12 and a half (edited)")).toBeVisible();
+  await page.reload();
+  await expect(message(page, "number 45")).toBeInViewport();
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.includes("edit")))).toEqual([]);
+});
+
 test("among old messages Up opens none of them", async ({ server }) => {
   const mia = await server.setup(), page = await mia.open("/login");
   for (let n = 1; n <= 120; n++) await mia.api("message.send", { channel: 1, text: `number ${n}` });

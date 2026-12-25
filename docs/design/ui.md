@@ -269,7 +269,7 @@ One pane at a time. Each pane is a route, so the browser's back works. The arrow
 | `/kit/<part>` | every component, in six parts; not linked, loaded on its own, needs no sign-in |
 | anything else | not found |
 
-Kept in the browser (`localStorage`, prefix `moot.`): `theme`, `user` (the id of the person whose all the rest is), `last` (conversation), `draft.<channel>` and `draft.<channel>.<root>`, `unsent` (messages the server has not taken), `emoji` (recent). Signing out clears all but
+Kept in the browser (`localStorage`, prefix `moot.`): `theme`, `user` (the id of the person whose all the rest is), `last` (conversation), `draft.<channel>` and `draft.<channel>.<root>`, `edit.<message>` (a change that is not saved), `unsent` (messages the server has not taken), `emoji` (recent). Signing out clears all but
 `theme`. In the tab alone (`sessionStorage`): the link of `/setup` and `/invite`, and what was typed there but for the password, until there is an account.
 
 ## 4. Components
@@ -505,7 +505,7 @@ lines break where they will once the message is sent.
 | Too long | from 500 characters before the limit a counter appears on the line below; past it the counter is `--danger` and send is disabled. It counts as the server does: a face is one character, and spaces at the end do not count |
 | Draft | kept per conversation and thread with every letter, restored with its text (not its files) and the caret after it |
 | Not sent | see "Sending" in section 6 |
-| Edit | the message's text becomes this box in place, with "Cancel" and "Save" (`sm`); Enter saves (`message.edit`), Esc cancels. No files. Emptying the text and saving asks to delete |
+| Edit | the message's text becomes this box in place, with "Cancel" and "Save" (`sm`); Enter saves (`message.edit`), Esc cancels. No files. Emptying the text and saving asks to delete. What is typed is kept like a draft until it is saved or given up: who comes back to the channel finds the edit open, with the list at it (not when the address is about another message) |
 | Phone | one row, 44 px high, a 22 px radius: attach, text, emoji, send (a circle of 36 px in its 44). No `@` button, and no line below but the one with the counter |
 
 ### 5.5 Message actions

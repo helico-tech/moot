@@ -11,13 +11,14 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { toast } from "@/components/ui/toast";
 import { focusPage, front } from "@/lib/focus";
 import { count, day, sameDay } from "@/lib/format";
+import { keep, kept } from "@/lib/kept";
 import { say } from "@/lib/say";
 import { useToday } from "@/lib/today";
 import type { Channel } from "./channels";
 import { ConversationSkeleton } from "./ConversationSkeleton";
 import { DayLine } from "./DayLine";
 import { DeleteMessage } from "./DeleteMessage";
-import { Editor } from "./Editor";
+import { Editor, editKey } from "./Editor";
 import { type Act, joins, Message } from "./Message";
 import { MessageList, type MessageListHandle, type Place } from "./MessageList";
 
@@ -155,11 +156,16 @@ type ShownProps = Props & {
 function Shown({ ref, channel: { id, name, last_message_id, me: place, archived_at }, boot, top, page, unsent, view, setView, written, reading, again, middle }: ShownProps) {
   const qc = useQueryClient(), wanted = useWanted(), today = useToday(), list = useRef<MessageListHandle>(null), me = boot.me.user.id;
   const users = useMemo(() => new Map(boot.users.map((user) => [user.id, user])), [boot.users]);
-  const start = view.at !== undefined && has(page, view.at) ? { id: view.at } : "end";
+  // An edit that was left open is there again, and the list opens at it, unless the address is about another message.
+  const [back] = useState(() => {
+    const mine = place && archived_at === null && wanted.id === undefined ? page.items.findLast((message) => message.user_id === me && message.deleted_at === null && has(page, message.id) && kept(editKey(message.id)) !== null) : undefined;
+    return mine && { id: mine.id, round: view.round, written };
+  });
+  const start = view.at !== undefined && has(page, view.at) ? { id: view.at } : back?.round === view.round ? { id: back.id } : "end";
   const [{ atEnd, far }, setPlace] = useState<Place>({ atEnd: start === "end", far: false });
   useEffect(() => { reading.current = !atEnd; }, [reading, atEnd]);
 
-  const [lit, setLit] = useState(start === "end" ? undefined : start.id);
+  const [lit, setLit] = useState(start === "end" || start.id !== view.at ? undefined : start.id);
   useEffect(() => {
     if (lit === undefined) return;
     const timer = setTimeout(() => setLit(undefined), LIT);
@@ -195,7 +201,7 @@ function Shown({ ref, channel: { id, name, last_message_id, me: place, archived_
   // And who writes sees it.
   useLayoutEffect(() => {
     latest.current = written;
-    if (view.at === undefined) list.current?.toEnd();
+    if (view.at === undefined && back?.written !== written) list.current?.toEnd();
   }, [written, toNewest]);
 
   // My own that the server has not said yes to stand last. Among old ones, with others missing in between, they show once I write there, and so does what has got through meanwhile.
@@ -210,8 +216,7 @@ function Shown({ ref, channel: { id, name, last_message_id, me: place, archived_
   const end = () => { if (page.has_newer) jump(); else list.current?.toEnd(); };
 
   // One at a time.
-  // shortcut: a jump to messages that are not loaded makes another list, and an edit starts again there; keep its text when somebody misses it
-  const [editing, setEditing] = useState<{ id: number; keyed: boolean }>(), stop = () => setEditing(undefined);
+  const [editing, setEditing] = useState<{ id: number; keyed: boolean; reopened?: boolean } | undefined>(back && { id: back.id, keyed: false, reopened: true }), stop = () => setEditing(undefined);
   const [asks, setAsks] = useState<{ message: Of; open: boolean }>();
   const edit = useCallback<Act>(({ id }, keyed) => setEditing({ id, keyed }), []);
   const open = !!place && archived_at === null, admin = isAdmin(boot), box = useRef<HTMLDivElement>(null);
@@ -237,6 +242,7 @@ function Shown({ ref, channel: { id, name, last_message_id, me: place, archived_
     const near = around.current.slice(gone ? 1 : 0).find((row) => row?.isConnected);
     next.current = !gone && editing ? null : near?.querySelector("article") ?? front(box.current!.closest("main"));
     if (gone) stop();
+    if (gone && asks) keep(editKey(asks.message.id), "");
     setAsks((asks) => asks && { ...asks, open: false });
   };
 
@@ -292,7 +298,7 @@ function Shown({ ref, channel: { id, name, last_message_id, me: place, archived_
               mine={message.user_id === me}
               onEdit={open && message.user_id === me ? edit : undefined}
               onDelete={admin || message.user_id === me ? ask : undefined}
-              editor={editing?.id === message.id && open && <Editor key={message.id} message={message} boot={boot} keyed={editing.keyed} onDone={stop} onEmpty={() => ask(message, false)} />}
+              editor={editing?.id === message.id && open && <Editor key={message.id} message={message} boot={boot} keyed={editing.keyed} reopened={editing.reopened} onDone={stop} onEmpty={() => ask(message, false)} />}
             >
               {"failed" in message && message.failed && <NotSent message={message} again={again} />}
             </Message>
