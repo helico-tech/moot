@@ -57,7 +57,7 @@ async fn the_team() {
     assert_eq!((general.member_count, of_noor), (11, 1));
     assert!(!general.topic.is_empty());
 
-    // The public ones as Mia sees them: how many are in each, whether she is, and whether it is archived.
+    // All of them as Mia sees them: how many are in each, whether she is, and whether it is archived.
     let channels = app.store.read(|tx| store::channels(tx, 1, true, 0, 100)).await.unwrap();
     let channels: Vec<_> = channels
         .iter()
@@ -74,12 +74,41 @@ async fn the_team() {
         ("random", 11, true, false),
         ("photography", 3, false, false),
         (long, 4, true, false),
+        ("money", 3, true, false),
         ("ideas", 3, true, false),
     ];
     assert_eq!(channels, expected);
+    // What is new for her: testing.md, section 5. Everybody else has read all of it.
+    let unread = app.store.read(|tx| {
+        let mut all = Vec::new();
+        for user in 1..=12 {
+            for channel in store::channels_of(tx, user)? {
+                let count = channel.me.map_or(0, |me| me.unread_count);
+                // Noor has gone. A count stops at 100, so the bot's messages are counted below.
+                if count > 0 && user != 11 {
+                    all.push((user, channel.name.unwrap(), count));
+                }
+            }
+        }
+        let sql =
+            "SELECT count(*) FROM messages m JOIN members me USING (channel_id) JOIN channels c ON c.id = channel_id
+                   WHERE c.name = 'deploys' AND me.user_id = 1 AND m.id > me.last_read_id AND m.user_id = 12";
+        Ok((all, tx.query_row(sql, [], |r| r.get::<_, i64>(0))?))
+    });
+    let new = [(1, "website", 3), (1, "deploys", 100), (1, "random", 6)].map(|(id, name, n)| (id, name.to_string(), n));
+    assert_eq!(unread.await.unwrap(), (new.to_vec(), 128));
+
     let with_bot = app.store.read(|tx| store::channels_of(tx, 12)).await.unwrap();
     let with_bot: Vec<_> = with_bot.iter().filter_map(|c| c.name.as_deref()).collect();
     assert_eq!(with_bot, ["general", "deploys", "random"]);
+
+    // Three people know of the private one, and Priya is not among them.
+    let private = app.store.read(|tx| {
+        let id = store::readable(tx, &ChannelRef::Name("money".into()), 1)?;
+        let people: Vec<_> = store::members(tx, id, 0, 10)?.iter().map(|member| member.user_id).collect();
+        Ok((store::channel(tx, id)?.kind, people, store::can_read(tx, id, 3)?))
+    });
+    assert_eq!(private.await.unwrap(), (ChannelKind::Private, vec![1, 2, 7], false));
 
     let hours = |n: i64| Time(NOW + n * 3_600_000);
     let invites = app.store.read(|tx| store::open_invites(tx, None, Time(NOW))).await.unwrap();

@@ -1026,7 +1026,8 @@ What a client must do:
   and as an event, in either order. A message replaces the one with its id, or the pending one with its
   `nonce`. Drop a message with `deleted_at` and `reply_count` 0 from view.
 - Counts change in three ways only, because an answer can overtake the stream:
-  1. A `Membership`, from an answer or an event, replaces the one you have, unless its `counted_to` is lower.
+  1. A `Membership`, from an answer or an event, replaces the one you have, unless its `counted_to` is lower,
+     or the same with a lower `last_read_id`: two marks can be set at one count, and the one that is further is the later one.
   2. `message.created` with an id above `counted_to`: set `counted_to` to it. Then, when it is by someone
      else and not deleted: `unread_count` + 1 when `thread_id` is null; `mention_count` + 1 when `notifies`
      has me, and then `thread_id`, if any, joins `unread_thread_ids`. Both counts stop at 100. An id at or

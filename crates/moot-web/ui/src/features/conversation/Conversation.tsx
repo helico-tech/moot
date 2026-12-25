@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type MouseEvent, useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { type ComponentProps, type MouseEvent, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { Navigate, useLocation, useNavigate, useOutlet, useParams } from "react-router";
 import type { Boot } from "@/api/events";
 import { isAdmin, useBoot } from "@/app/boot";
@@ -12,8 +12,9 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { useChannelForm } from "@/features/channels/ChannelForm";
 import { ChannelMenu } from "@/features/channels/ChannelMenu";
 import { useInvite } from "@/features/invites/InvitePeople";
+import { useAddPeople } from "@/features/people/AddPeople";
 import { taken } from "@/lib/esc";
-import { usePhone } from "@/lib/phone";
+import { useNarrow, usePhone } from "@/lib/phone";
 import { bringBack, type Channel as Of, channelIcon, join, people as peopleOf, setLast, useChannel } from "./channels";
 import { Composer } from "./Composer";
 import { ConversationSkeleton } from "./ConversationSkeleton";
@@ -34,8 +35,8 @@ export function Conversation() {
 
 function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
   const { name, topic, member_count: count, me, archived_at } = channel, icon = channelIcon(channel), to = `/c/${channel.id}`;
-  const { invite, dialog } = useInvite(), { ask: edit, dialog: editor } = useChannelForm(channel);
-  const navigate = useNavigate(), phone = usePhone(), pane = useOutlet(boot), open = pane !== null, close = useLeave(to);
+  const { invite, dialog } = useInvite(), { ask: edit, dialog: editor } = useChannelForm(channel), { add, dialog: adder } = useAddPeople({ channel, invite });
+  const navigate = useNavigate(), phone = usePhone(), narrow = useNarrow(), pane = useOutlet(boot), open = pane !== null, close = useLeave(to);
 
   const messages = useRef<MessagesHandle>(null);
   // What opened the pane has the focus again when it closes.
@@ -45,16 +46,16 @@ function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
     was.current = open;
   }, [open]);
 
-  // The last thing that Esc does, when there is nothing to close.
-  const onEsc = useEffectEvent((event: KeyboardEvent) => {
-    if (event.key === "Escape" && !event.isComposing && !open && !taken.has(event) && !document.querySelector("article [data-slot=composer]")) messages.current?.toNewest();
+  // Esc, once nothing else is left that it closes: RightPane has the same exceptions.
+  const onKey = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key === "Escape" && !open && !event.isComposing && !taken.has(event) && !document.querySelector("article [data-slot=composer]")) messages.current?.readAll();
   });
   useEffect(() => {
-    window.addEventListener("keydown", onEsc);
-    return () => window.removeEventListener("keydown", onEsc);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const people = peopleOf(channel), menu = <ChannelMenu channel={channel} boot={boot} onEdit={edit} onInvite={invite} />;
+  const people = peopleOf(channel), menu = <ChannelMenu channel={channel} boot={boot} onEdit={edit} onInvite={invite} onAdd={add} />;
   const toPeople = { ref: opener, variant: "ghost", "aria-expanded": open, onClick: () => open ? close() : navigate(`${to}/people`, { state: { from: to } }) } as const;
   return (
     <div className="relative flex min-h-0 flex-1">
@@ -86,20 +87,21 @@ function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
           </div>
         )}
       >
-        <Messages ref={messages} channel={channel} boot={boot} top={<Top channel={channel} boot={boot} onEdit={edit} onInvite={invite} />} />
+        <Messages ref={messages} channel={channel} boot={boot} covered={open && narrow} top={<Top channel={channel} boot={boot} onEdit={edit} onInvite={invite} onAdd={add} />} />
         {me && archived_at === null ? <Composer channel={channel} boot={boot} onEditLast={() => messages.current?.editLast() ?? false} /> : <Closed channel={channel} boot={boot} />}
       </Page>
       {pane}
       {dialog}
       {editor}
+      {adder}
     </div>
   );
 }
 
-type TopProps = { channel: Of; boot: Boot; onEdit: (event: MouseEvent) => void; onInvite: (event: MouseEvent) => void };
+type TopProps = ComponentProps<typeof ChannelMenu>;
 
 /** Above the first message: what the channel is, and what one can do with it. */
-function Top({ channel, boot, onEdit, onInvite }: TopProps) {
+function Top({ channel, boot, onEdit, onInvite, onAdd }: TopProps) {
   const { id, name, topic, me, archived_at } = channel, title = useId();
   return (
     // A group: its buttons are also in the sidebar and in the pane.
@@ -110,7 +112,7 @@ function Top({ channel, boot, onEdit, onInvite }: TopProps) {
       {topic && <p className="mt-1 max-w-170 text-sm wrap-anywhere text-muted-foreground">{topic}</p>}
       {me && archived_at === null && (
         <div className="mt-4 flex gap-2">
-          {id === boot.workspace.general_id && <Button variant="primary" onClick={onInvite}>Invite people</Button>}
+          {id === boot.workspace.general_id ? <Button variant="primary" onClick={onInvite}>Invite people</Button> : <Button onClick={onAdd}>Add people</Button>}
           <Button onClick={onEdit}>Edit channel</Button>
         </div>
       )}

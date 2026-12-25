@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect } from "react";
+import logo from "@/components/logo.svg?inline";
 import { Button, type ButtonProps } from "@/components/ui/button";
 import { Loading, Skeleton } from "@/components/ui/skeleton";
 
@@ -12,7 +13,7 @@ type Props = {
 const Frame = ({ name, children }: { name: string; children: ReactNode }) => (
   <main aria-label={name} tabIndex={-1} className="h-dvh overflow-y-auto bg-background px-6 pt-[20vh] pb-6 outline-none max-sm:scroll-pb-18 max-sm:pt-[max(24px,env(safe-area-inset-top))]">
     <div className="mx-auto max-w-100">
-      <img src="/favicon.svg" alt="" className="size-10" />
+      <img src={logo} alt="" className="size-10" />
       {children}
     </div>
   </main>

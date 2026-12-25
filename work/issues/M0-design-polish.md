@@ -2,7 +2,7 @@
 
 **Found in** the review of M0, [M0.md](../design-review/M0.md). **Pick up with** the next story that touches the file.
 
-47 problems are left. None is a blocker or major: the two majors that are open are in the record, and wait for the owner. An id names the round
+43 problems are left. None is a blocker or major: the two majors that are open are in the record, and wait for the owner. An id names the round
 and the finding; several ids are one problem that was found more than once. Where a line says that ui.md changes, change the page in the
 same commit. When a problem is fixed, take its line out, and delete this file with the last one.
 
@@ -69,25 +69,16 @@ same commit. When a problem is fixed, take its line out, and delete this file wi
 - **kit/lists**, light, both sizes (polish; R3-11, R3-27). The hover of a sidebar row can hardly be seen (1.05:1), and skeleton
   lines there have the same grey. **Do:** a darker `--hover` in light, or one for the sidebar, with the contrasts checked again.
   Draw that skeleton on `--sidebar`.
-- **`/kit/dialogs`, New message**, desktop, both themes (minor; R3-40). The list of people does not say which one is a bot.
-  **Do:** the "Bot" tag after the name, as on the chip.
 - **kit/overlays**, phone, both themes (minor; R2-05). Chips in a combobox: 5 px to the edge, 12 px between them. **Do:** about 8
   px for all.
 - **home/workspace-menu, kit/dialog**, phone, both themes (polish; R1-40, R2-35, R3-29). Sheets start at 16 px for menus and at 24
   px for dialogs, over a page at 12 px. **Do:** one inset for all sheets, in Anatomy (ui.md, section 4).
-- **kit/dialog**, phone, both themes (minor; R2-09, R3-07). 26 px above the switch "Private", where the other fields are 16 px
-  apart. **Do:** let its 44 px target reach into the gap.
 - **kit/controls**, every size and theme (minor; R1-33). "What is this channel for?" is a placeholder in the kit and a hint in the
   dialog. **Do:** a hint in both, as ui.md, section 8, says.
 - **`/kit/dialogs`, New message**, every size and theme (polish; R2-51). New message has no Cancel, New channel has one. **Do:**
   one rule for all forms, in ui.md, section 4.
 - **kit/confirm**, phone, both themes (polish; R3-20). On the page behind, wrapped buttons of one group are hard to tell from the
   next group. **Do:** 8 or 12 px inside a group, 24 px between groups.
-- **`/kit/dialogs`, New message**, every size (minor; check after round 3). After erasing what was typed, the first person of the
-  list (oneself) is highlighted, and Enter picks them; Tab and Open do not. **Do:** highlight nothing while the field is empty,
-  until an arrow key or the mouse chooses a row. Say so in ui.md, section 4. Before M2 builds the real dialog.
-- **`/kit/dialogs`, New message**, every size (minor; check after round 3). It says "Nobody matches" about somebody who is already
-  picked, and holds the form back. **Do:** drop the text and go on, or say "Tom Becker is already picked."
 - **`/kit/dialogs`, New message**, phone with the keyboard open (minor; check after round 3). With five people picked the error is
   cut through by the edge of the scrolling part. **Do:** scroll the field with its error into view.
 - **`/kit/dialogs`, New message**, desktop (minor; check after round 3). The open list lies over Open; with three rows there is

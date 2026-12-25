@@ -243,6 +243,23 @@ test("one person and Enter twice is enough @webkit", async ({ page }) => {
   await expect(page.getByText("Opened with Priya Nair.")).toBeVisible();
 });
 
+test("nobody is ready for Enter while nothing is typed", async ({ page }) => {
+  await page.goto("/kit/dialogs");
+  await button(page, "New message").click();
+  const dialog = page.getByRole("dialog"), to = dialog.getByRole("combobox", { name: "To" }), ready = page.locator("[role=option][data-highlighted]");
+  await to.fill("tom");
+  await expect(ready).toHaveCount(1);
+  await to.fill("");
+  await expect(page.getByRole("option")).not.toHaveCount(1);
+  await expect(ready).toHaveCount(0);
+  await to.press("Enter");
+  await expect(to).toHaveAccessibleDescription("Pick at least one person.");
+  await expect(button(dialog, "Remove Mia Larsen")).toHaveCount(0);
+  await to.press("ArrowDown"); // whoever goes to somebody has them ready
+  await to.press("ArrowDown");
+  await expect(ready).toHaveCount(1);
+});
+
 test("Enter sends nothing while the text matches nobody", async ({ page }) => {
   await page.goto("/kit/dialogs");
   await button(page, "New message").click();
@@ -378,7 +395,7 @@ test("people are chosen, leave the list, and can be taken out again", async ({ p
     await expect(button(dialog, `Remove ${name}`)).toBeVisible();
   }
   await to.fill("tom");
-  await expect(page.getByText("Nobody matches “tom”")).toBeVisible();
+  await expect(page.getByText("Tom Becker is already picked.")).toBeVisible();
   await to.fill("");
   await to.press("Backspace"); // the last one
   await expect(button(dialog, "Remove Mia Larsen")).toHaveCount(0);

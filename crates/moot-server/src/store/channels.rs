@@ -80,6 +80,12 @@ pub fn remove_member(tx: &Transaction, channel_id: i64, user_id: i64) -> Result<
     Ok(())
 }
 
+/// Moves their read mark up to this message, and never back. Whether it has moved.
+pub fn mark_read(tx: &Transaction, channel_id: i64, user_id: i64, message_id: i64) -> Result<bool> {
+    let sql = "UPDATE members SET last_read_id = ?3 WHERE channel_id = ?1 AND user_id = ?2 AND last_read_id < ?3";
+    Ok(tx.prepare_cached(sql)?.execute([channel_id, user_id, message_id])? > 0)
+}
+
 /// The channel that somebody means, when they can read it: it is public, or they are in it. Any other one does not exist for
 /// them, whatever their role is.
 pub fn readable(tx: &Transaction, channel: &ChannelRef, user_id: i64) -> Result<i64> {
@@ -128,6 +134,13 @@ pub fn members(tx: &Transaction, channel_id: i64, after: i64, most: u32) -> Resu
     let member = |r: &Row| Ok(Member { user_id: r.get(0)?, joined_at: Time(r.get(1)?) });
     let mut all = tx.prepare_cached(sql)?;
     Ok(all.query_map(params![channel_id, after, most], member)?.collect::<rusqlite::Result<_>>()?)
+}
+
+/// `None` when they are not in the channel.
+pub fn member(tx: &Transaction, channel_id: i64, user_id: i64) -> Result<Option<Member>> {
+    let sql = "SELECT user_id, joined_at FROM members WHERE channel_id = ?1 AND user_id = ?2";
+    let member = |r: &Row| Ok(Member { user_id: r.get(0)?, joined_at: Time(r.get(1)?) });
+    Ok(tx.prepare_cached(sql)?.query_row([channel_id, user_id], member).optional()?)
 }
 
 /// What a `Channel` is made from, in the order `channel_of` reads it.

@@ -410,6 +410,16 @@ pub struct ListMembers {
     pub cursor: Option<String>,
 }
 
+/// Somebody in a channel, or somebody who will be.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OneMember {
+    /// The channel's name, or its id
+    pub channel: ChannelRef,
+    /// The person's handle, or their id
+    pub user: UserRef,
+}
+
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SendMessage {
@@ -441,6 +451,16 @@ pub struct ListMessages {
     /// How many at once, 200 at most
     #[serde(default = "fifty")]
     pub limit: u32,
+}
+
+/// A place in a channel: everything up to it has been read.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MarkRead {
+    /// The channel's name, or its id
+    pub channel: ChannelRef,
+    /// The last message that you have read. Without one: the newest of the channel
+    pub message_id: Option<i64>,
 }
 
 /// For what needs nothing but the message.

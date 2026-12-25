@@ -17,7 +17,9 @@ pub fn sample(id: &str) -> Value {
         "channel.list" => json!({"archived": true, "limit": 2}),
         // For `channel.archive` and `channel.leave` this is the wrong one: whoever wants to see them work makes another.
         "channel.show" | "channel.members" | "channel.archive" | "channel.unarchive" | "channel.join"
-        | "channel.leave" => json!({"channel": "#general"}),
+        | "channel.leave" | "channel.mark_read" => json!({"channel": "#general"}),
+        // For `channel.remove_member` it is the wrong one too.
+        "channel.add_member" | "channel.remove_member" => json!({"channel": "#general", "user": "@olga"}),
         "channel.update" => json!({"channel": "#general", "topic": "News"}),
         "message.send" => json!({"channel": "#general", "text": "Hello"}),
         "message.list" => json!({"channel": "#general", "limit": 2}),

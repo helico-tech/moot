@@ -322,7 +322,7 @@ open page, without reloading.
 `e2e/controls.spec.ts` and `e2e/overlays.spec.ts` have no scenario: they hold how each control, and everything that opens, behaves, on the
 pages of the kit.
 
-**E1: `e2e/invites.spec.ts`, `channels.spec.ts`, `messages.spec.ts`, `live.spec.ts`, `keyboard.spec.ts`**
+**E1: `e2e/invites.spec.ts`, `channels.spec.ts`, `messages.spec.ts`, `unread.spec.ts`, `live.spec.ts`, `keyboard.spec.ts`**
 
 | Id | Steps | Asserts |
 |---|---|---|

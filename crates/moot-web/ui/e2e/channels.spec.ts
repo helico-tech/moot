@@ -1,9 +1,9 @@
 import type { Page } from "@playwright/test";
 import { box, send, texts } from "./chat";
 import { expect, test } from "./fixtures";
-import { MIA, Person, PRIYA } from "./person";
+import { MIA, Person, PRIYA, TOM } from "./person";
 
-// Public channels: make, find, join, leave and archive one (ui.md, 5.3, 5.9 and 5.10).
+// Channels: make, find, join, leave and archive one, and who is in a private one (ui.md, 5.3, 5.8, 5.9 and 5.10).
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const dialog = (page: Page) => page.getByRole("dialog");
@@ -174,9 +174,8 @@ test("a private channel does not exist for who is not in it", async ({ server })
   await his.goto("/c/secret");
   await expect(chat(his, "secret")).toBeVisible();
   await expect(his).toHaveURL(`/c/${secret.id}`);
-  // Leaving it has no way back, and so it asks first. That comes with adding people to it (M2-02).
   await his.getByRole("main").getByRole("button", { name: "More", exact: true }).click();
-  await expect(items(his)).toHaveText(["Edit channel", "Copy link", "Archive channel"]);
+  await expect(items(his)).toHaveText(["Add people", "Edit channel", "Copy link", "Leave channel", "Archive channel"]);
 
   // Mia owns the workspace, and learns nothing: not here, not from the address, and not by another text than for no channel at all.
   await expect(names(page)).toHaveText(["general"]);
@@ -188,6 +187,106 @@ test("a private channel does not exist for who is not in it", async ({ server })
   }
   await button(page, "Go to your messages").click();
   await expect(chat(page, "general")).toBeVisible();
+});
+
+test("E1-08 a channel for a few, and one of them who is taken out while reading @webkit", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), cara = await server.join("cara", "Cara Lind");
+  const page = await mia.open("/"), his = await ben.open("/"), hers = await cara.open("/channels");
+  await expect(chat(his, "general")).toBeVisible();
+  await newChannel(page);
+  await field(page, "Name").fill("money");
+  const secret = dialog(page).getByRole("switch", { name: "Private" });
+  await expect(secret).not.toBeChecked();
+  await expect(secret).toHaveAccessibleDescription("Only people you add can find and read it.");
+  await secret.click();
+  await button(page, "Create channel").click();
+  await expect(box(page, "money")).toBeFocused();
+  await send(page, "The van is ours on Friday");
+  const { pathname } = new URL(page.url());
+
+  // By a key only: his name, Enter, and Enter once more.
+  await inMenu(page, "Add people");
+  const to = dialog(page).getByRole("combobox", { name: "People" });
+  await expect(to).toBeFocused();
+  await page.keyboard.type("ben");
+  await page.keyboard.press("Enter");
+  await expect(button(page, "Remove Ben Okafor")).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(button(page, "2 people")).toBeVisible();
+
+  // It is there for him at once, with its past, and none of that is new.
+  await expect(mine(his)).toHaveText(["general", "money", "Browse channels", "Invite people"]);
+  await his.getByRole("link", { name: "money", exact: true }).click();
+  await expect(texts(his)).toHaveText(["The van is ours on Friday"]);
+  await box(his, "money").pressSequentially("What does it c");
+
+  // Cara learns nothing.
+  await expect(names(hers)).toHaveText(["general"]);
+  await expect(mine(hers)).toHaveText(["general", "Browse channels", "Invite people"]);
+  for (const at of [pathname, "/c/money"]) {
+    await hers.goto(at);
+    await expect(nothing(hers)).toBeVisible();
+    await expect(hers.locator("body")).not.toContainText("money");
+  }
+
+  await button(page, "2 people").click();
+  await button(page, "More about Ben Okafor").click();
+  await page.getByRole("menuitem", { name: "Remove from channel" }).click();
+  const sure = page.getByRole("alertdialog", { name: "Remove Ben Okafor from #money?" });
+  await expect(sure).toContainText("They can come back only when someone adds them.");
+  await sure.getByRole("button", { name: "Remove" }).click();
+  await expect(sure).toHaveCount(0);
+  const pane = page.getByRole("complementary", { name: "People in #money" });
+  await expect(pane.getByRole("list", { name: "People" }).getByRole("listitem")).toHaveText([/Mia Larsen/]);
+  await expect(pane.locator(":focus").or(pane.and(page.locator(":focus")))).toHaveCount(1); // his row is gone
+
+  await expect(his.getByText("You’re no longer in #money.")).toBeVisible();
+  await expect(chat(his, "general")).toBeVisible();
+  await expect(box(his)).toBeFocused();
+  await expect(mine(his)).toHaveText(["general", "Browse channels", "Invite people"]);
+  expect(await his.evaluate(() => JSON.stringify(localStorage))).not.toContain("What does it c");
+  await his.goto(pathname);
+  await expect(nothing(his)).toBeVisible();
+  await expect(his.locator("body")).not.toContainText("money");
+});
+
+test("who is taken out of a public channel leaves it too, and can come back", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await mia.api("channel.create", { name: "plans" });
+  const { items: people } = await mia.api("user.list", {}), user = people.find(({ handle }) => handle === "ben")!.id;
+  await mia.api("channel.add_member", { channel: id, user });
+  const page = await ben.open(`/c/${id}/people`), tab = await ben.open("/c/general");
+  await expect(page.getByRole("complementary", { name: "People in #plans" }).getByRole("listitem")).toHaveCount(3); // the first one adds people
+  await expect(mine(tab)).toHaveText(["general", "plans", "Browse channels", "Invite people"]);
+  await mia.api("channel.remove_member", { channel: id, user });
+  await expect(page.getByText("You’re no longer in #plans.")).toBeVisible();
+  await expect(chat(page, "general")).toBeVisible();
+  await expect(mine(tab)).toHaveText(["general", "Browse channels", "Invite people"]);
+  await expect(tab.locator("[data-slot=toast]")).toHaveCount(0); // he was not looking at it there
+  await page.goto(`/c/${id}`);
+  await button(page, "Join channel").click();
+  await expect(box(page, "plans")).toBeFocused();
+});
+
+test("leaving a private channel asks first, and tells the last one that it ends there", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await mia.api("channel.create", { name: "money", kind: "private" });
+  await mia.api("channel.add_member", { channel: id, user: "ben" });
+  const page = await ben.open(`/c/${id}`), hers = await mia.open(`/c/${id}`), sure = (page: Page) => page.getByRole("alertdialog", { name: "Leave #money?" });
+  await inMenu(page, "Leave channel");
+  await expect(sure(page)).toContainText("You can come back only when someone adds you.");
+  await page.keyboard.press("Escape");
+  await expect(sure(page)).toHaveCount(0);
+  await expect(page.getByRole("main").getByRole("button", { name: "More", exact: true })).toBeFocused();
+  await inMenu(page, "Leave channel");
+  await sure(page).getByRole("button", { name: "Leave" }).click();
+  await expect(page.getByText("You left #money.")).toBeVisible();
+  await expect(button(page, "Undo")).toHaveCount(0);
+  await expect(chat(page, "general")).toBeVisible();
+  await expect(mine(page)).toHaveText(["general", "Browse channels", "Invite people"]);
+
+  await expect(button(hers, "1 person")).toBeVisible();
+  await inMenu(hers, "Leave channel");
+  await expect(sure(hers)).toContainText("Nobody else is in it. Once you leave, nobody can read it any more.");
 });
 
 test.describe("with the demo team", () => {
@@ -274,7 +373,7 @@ test.describe("with the demo team", () => {
 
   test("channels are found by name and topic, with the archived ones on request", async () => {
     const page = await mia.open("/channels"), find = page.getByRole("textbox", { name: "Find a channel" });
-    const open = ["customer-support-and-warranty-claims-europe-2026", "deploys", "general", "ideas", "photography", "random", "website", "workshop"];
+    const open = ["customer-support-and-warranty-claims-europe-2026", "deploys", "general", "ideas", "money", "photography", "random", "website", "workshop"];
     await expect(names(page)).toHaveText(open);
     await expect(page).toHaveTitle("Channels · Harbour Bikes");
     await expect(page.getByRole("link", { name: "Browse channels" })).toHaveAttribute("aria-current", "page");
@@ -315,7 +414,7 @@ test.describe("with the demo team", () => {
     await expect(page.getByRole("heading", { name: "Can’t load the channels" })).toBeVisible();
     await page.unroute(list);
     await button(page, "Try again").click();
-    await expect(names(page)).toHaveCount(8);
+    await expect(names(page)).toHaveCount(9);
     await expect(page.getByRole("main")).toBeFocused();
 
     const answer = Promise.withResolvers<void>();
@@ -355,7 +454,7 @@ test.describe("with the demo team", () => {
     await expect(chat(hers, "website")).toBeVisible();
     // Priya neither made it nor is an admin.
     await hers.getByRole("main").getByRole("button", { name: "More", exact: true }).click();
-    await expect(items(hers)).toHaveText(["Edit channel", "Copy link", "Leave channel"]);
+    await expect(items(hers)).toHaveText(["Add people", "Edit channel", "Copy link", "Leave channel"]);
     await hers.keyboard.press("Escape");
 
     const sure = page.getByRole("alertdialog", { name: "Archive #website?" });
@@ -413,12 +512,91 @@ test.describe("with the demo team", () => {
     await expect(line).toHaveValue(/\/invite#[\w-]{43}$/);
   });
 
+  test("people are added by name or handle, and the dialog says who cannot be @webkit", async () => {
+    const page = await mia.open("/c/money"), add = dialog(page).getByRole("combobox", { name: "People" }), option = page.getByRole("option");
+    for (const name of ["Add people", "Edit channel"]) await expect(page.getByRole("group", { name: "#money" }).getByRole("button", { name })).toBeVisible();
+    await inMenu(page, "Add people");
+    await button(page, "Add").click();
+    await expect(add).toHaveAccessibleDescription("Pick at least one person.");
+    // Neither who is in it nor Noor, who is deactivated.
+    for (const [typed, said] of [["tom", "Tom Becker is already in #money."], ["noor", "Nobody matches “noor”"]] as const) {
+      await add.fill(typed);
+      await expect(page.getByText(said)).toBeVisible();
+      await expect(option).toHaveCount(0);
+    }
+    await add.fill("@pri");
+    await add.press("Enter");
+    await add.fill("priya");
+    await expect(page.getByText("Priya Nair is already picked.")).toBeVisible();
+    await expect(dialog(page).getByText("Admins can read what a bot can read.")).toHaveCount(0);
+    await add.fill("bot");
+    await expect(option).toContainText(["Bot"]);
+    await add.press("Enter");
+    await expect(add).toHaveAccessibleDescription("Admins can read what a bot can read.");
+    // What does not get through stays, and what did does not go again.
+    mia.expectErrors(/500/);
+    await page.route("**/api/v1/channel.add_member", (route) => (route.request().postDataJSON() as { user: number }).user === 12 ? route.fulfill({ status: 500 }) : route.continue());
+    await button(page, "Add").click();
+    await expect(dialog(page).getByRole("alert")).toHaveText("That didn’t work. Try again.");
+    await expect(button(page, "Remove Workshop bot")).toBeVisible();
+    await expect(button(page, "Remove Priya Nair")).toHaveCount(0);
+    await page.unroute("**/api/v1/channel.add_member");
+    await button(page, "Add").click();
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(button(page, "5 people")).toBeVisible();
+
+    // In #random is everyone: what is left is to invite somebody.
+    await page.goto("/c/random");
+    await inMenu(page, "Add people");
+    await expect(dialog(page)).toContainText("Everyone is already in #random.");
+    await dialog(page).getByRole("button", { name: "Invite people" }).click();
+    const invite = page.getByRole("dialog", { name: "Invite people" });
+    await expect(invite).toBeVisible();
+    await expect(invite.getByRole("radio", { name: "7 days" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(page.getByRole("main").getByRole("button", { name: "More", exact: true })).toBeFocused();
+  });
+
+  test("an admin and who made a channel take people out of it, and nobody else @webkit", async ({ browser, server }) => {
+    const page = await mia.open("/c/website/people"), hers = await priya.open("/c/website/people");
+    const people = (page: Page) => page.getByRole("complementary", { name: "People in #website" }), more = (page: Page) => people(page).getByRole("button", { name: /^More about / });
+    await expect(people(page).getByRole("button", { name: "Add people" })).toBeVisible();
+    await expect(more(page)).toHaveCount(4); // not about herself
+    await expect(people(hers).getByRole("listitem")).toHaveCount(6);
+    await expect(more(hers)).toHaveCount(0);
+
+    // Out of a public one at once: they can join again.
+    await people(page).getByRole("listitem").filter({ hasText: "Jonas Weber" }).hover();
+    await button(page, "More about Jonas Weber").click();
+    await page.getByRole("menuitem", { name: "Remove from channel" }).click();
+    for (const where of [page, hers]) await expect(people(where).getByRole("listitem")).toHaveCount(5);
+    await expect(people(page).locator(":focus").or(people(page).and(page.locator(":focus")))).toHaveCount(1); // his row is gone
+    await expect(button(page, "4 people")).toBeVisible();
+
+    // An admin who only looks at a channel, where no event tells of it.
+    const tom = new Person(browser, server, TOM), his = await tom.open("/c/photography/people"), pane = his.getByRole("complementary", { name: "People in #photography" });
+    await expect(pane.getByRole("listitem")).toHaveCount(3);
+    await expect(button(his, "Add people")).toHaveCount(0);
+    await button(his, "More about Sam O'Neill").click();
+    await his.getByRole("menuitem", { name: "Remove from channel" }).click();
+    await expect(pane.getByRole("listitem")).toHaveCount(2);
+    await expect(button(his, "2 people")).toBeVisible();
+    expect(tom.watch.take()).toEqual([]);
+    await tom.close();
+
+    // Nobody goes out of #general, where everyone is.
+    await page.goto("/c/general/people");
+    await expect(page.getByRole("complementary").getByRole("listitem")).toHaveCount(12);
+    await expect(page.getByRole("button", { name: /^More about / }).and(page.getByRole("complementary").getByRole("button"))).toHaveCount(0);
+  });
+
   test("on a phone all of it is in the sheet of ⋯, and leaving leads to the list @webkit", async () => {
     const page = await mia.open("/", { size: "phone" }), sheet = page.getByRole("menu");
     await page.getByRole("link", { name: "website" }).click();
     await page.getByRole("main").getByRole("button", { name: "More", exact: true }).click();
     await expect(sheet).toContainText("#websiteThe shop’s pages, prices and texts");
-    await expect(items(page)).toHaveText(["5 people", "Edit channel", "Copy link", "Leave channel", "Archive channel"]);
+    await expect(items(page)).toHaveText(["5 people", "Add people", "Edit channel", "Copy link", "Leave channel", "Archive channel"]);
     await items(page).filter({ hasText: "5 people" }).click();
     await expect(page.getByRole("complementary", { name: "People in #website" })).toBeVisible();
     await button(page, "Back to #website").click();

@@ -718,6 +718,129 @@
         }
       }
     },
+    "/api/v1/channel.add_member": {
+      "post": {
+        "operationId": "channel.add_member",
+        "summary": "Puts somebody in a channel that you are in. They can read all of its past.",
+        "tags": [
+          "channel"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OneMember"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Member"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/channel.remove_member": {
+      "post": {
+        "operationId": "channel.remove_member",
+        "summary": "Takes somebody out of a channel. You made it, or you are an admin.",
+        "tags": [
+          "channel"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OneMember"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Nothing"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/channel.mark_read": {
+      "post": {
+        "operationId": "channel.mark_read",
+        "summary": "Marks what is in a channel as read, up to a message. It never goes back.",
+        "tags": [
+          "channel"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkRead"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Membership"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/message.send": {
       "post": {
         "operationId": "message.send",
@@ -1376,6 +1499,47 @@
         "required": [
           "channel"
         ]
+      },
+      "OneMember": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "$ref": "#/components/schemas/ChannelRef",
+            "description": "The channel's name, or its id"
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserRef",
+            "description": "The person's handle, or their id"
+          }
+        },
+        "required": [
+          "channel",
+          "user"
+        ],
+        "description": "Somebody in a channel, or somebody who will be."
+      },
+      "MarkRead": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "$ref": "#/components/schemas/ChannelRef",
+            "description": "The channel's name, or its id"
+          },
+          "message_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The last message that you have read. Without one: the newest of the channel"
+          }
+        },
+        "required": [
+          "channel"
+        ],
+        "description": "A place in a channel: everything up to it has been read."
       },
       "SendMessage": {
         "type": "object",

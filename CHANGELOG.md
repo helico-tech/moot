@@ -14,11 +14,14 @@ What changed for people who use or host moot. Newest first.
 - See who is in a channel: press the number of people at its top, or on a phone its name.
 - Make a channel with the "+" beside "Channels", give it another name or topic, and archive it when it is done. An archived channel can still be read, and an admin can bring it back.
 - Find channels: "Browse channels" lists all of them, with their topic and how many people are in each. Join one there, or have a look first. Leave one from the "⋯" at its top, with "Undo" if you did not mean it.
+- Keep a channel to a few people: switch on "Private" when you make it. It has a lock before its name, and nobody else learns that it is there, not even an admin. Whoever is in it adds others, who can then read all of its past.
+- Add people to any channel, from the "⋯" at its top or from the list of its people. Whoever made the channel, or an admin, can take people out of it again, from the "⋯" beside their name.
 - "Copy link" in the same menu copies the address of a channel. An address with the name, such as `/c/general`, works too.
 - An admin can change the workspace's name, in Settings. Everyone sees the new name at once.
-- For scripts: all of this is there over HTTP too, for a session that is signed in, such as `POST /api/v1/channel.create`. `"kind": "private"` makes a channel that only the people in it know of; the web app does not make those yet. The commands, such as `moot channel create`, and MCP need an access token, and nobody can make one yet: that comes in a later version.
+- For scripts: all of this is there over HTTP too, for a session that is signed in, such as `POST /api/v1/channel.create`. `"kind": "private"` makes a channel that only the people in it know of. The commands, such as `moot channel create`, and MCP need an access token, and nobody can make one yet: that comes in a later version.
 - The web app opens in `#general` and shows your channels. It keeps itself up to date.
 - Read a channel: its messages are there, the newest at the bottom, and new ones come in by themselves. Scroll up and the older ones load while you read, without a jump. "Jump to latest" brings you back, and says how many are new.
+- See what is new: a channel with unread messages is bold in the sidebar. It opens at the line "New", above the first message you have not seen, and is read once its newest message has been on your screen, in all your tabs. Esc marks it read and goes to the bottom. Alt+Shift+Down and Alt+Shift+Up go to the next and the previous unread channel.
 - Write a message: press Enter and it is there. Shift+Enter is a new line, and on a phone Enter is, where the button sends. What does not get through says "Not sent.", with "Try again" and "Delete", also after a reload. What you were writing is kept for each channel until you sign out, and nobody else who signs in on the same browser sees it.
 - Look at a public channel before you join it: you see its messages, and "Join channel". An archived channel says that it is archived, and an admin can bring it back there.
 - Jump anywhere with ⌘K, or Ctrl K: type a few letters of a channel or an action and press Enter. The box at the top of the sidebar opens it too, also on a phone.
@@ -29,7 +32,7 @@ What changed for people who use or host moot. Newest first.
 - `moot serve` copies the data before an upgrade changes it, to `moot.db.v1` in the same folder, so that you can go back. If the copy fails nothing is changed. The copy stays there: remove it when you no longer need it.
 - What is no longer needed goes every hour: events after 30 days, sessions that nobody has used for 90 days, and invites 30 days after they ended.
 - An address such as `/c/general?m=42` opens a channel at one message.
-- Over HTTP, for a session that is signed in: `message.send`, `message.list` and `message.show`. 30 messages at once are fine, after that one a second.
+- Over HTTP, for a session that is signed in: `message.send`, `message.list` and `message.show`, and `channel.mark_read` for how far you have read. 30 messages at once are fine, after that one a second.
 - The made-up team of `moot serve --demo` has written in its channels.
 - A request that is never finished no longer keeps others out.
 

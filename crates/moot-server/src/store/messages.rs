@@ -82,6 +82,18 @@ pub fn message_with_nonce(tx: &Transaction, user_id: i64, nonce: &str) -> Result
     Ok(tx.prepare_cached(&sql)?.query_row(params![user_id, nonce], message_of).optional()?)
 }
 
+/// The channel that a message is in, also when it is a reply or deleted.
+pub fn channel_of_message(tx: &Transaction, id: i64) -> Result<Option<i64>> {
+    let sql = "SELECT channel_id FROM messages WHERE id = ?1";
+    Ok(tx.prepare_cached(sql)?.query_row([id], |r| r.get(0)).optional()?)
+}
+
+/// The newest one of a channel, replies and deleted ones too. 0 when there is none.
+pub fn newest_message(tx: &Transaction, channel_id: i64) -> Result<i64> {
+    let sql = "SELECT ifnull(max(id), 0) FROM messages WHERE channel_id = ?1";
+    Ok(tx.prepare_cached(sql)?.query_row([channel_id], |r| r.get(0))?)
+}
+
 /// One message as everybody sees it.
 pub fn message(tx: &Transaction, id: i64) -> Result<Message> {
     let sql = format!("SELECT {MESSAGE} FROM messages m WHERE m.id = ?1");

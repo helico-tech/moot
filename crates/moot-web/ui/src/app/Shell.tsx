@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { goToArea } from "./areas";
 import { type End, isAdmin, type Start, useBoot, useStart, type Way } from "./boot";
 import { ConnectionContext, hasBar } from "./connection";
+import { useUnreadKeys } from "./unreadKeys";
 import { NotFound } from "./NotFound";
 import { Page } from "./Page";
 import { Pane } from "./Pane";
@@ -38,6 +39,7 @@ export function Shell() {
   const { pathname } = useLocation(), how = useNavigationType(), phone = usePhone(), narrow = useNarrow(), { name } = useServer();
   const inSettings = useMatch("/settings/*") !== null, talk = useMatch("/c/:channel/*")?.params.channel;
   const start = useStart(), { boot, failed, end, connection } = start;
+  useUnreadKeys(boot);
   const list = phone && pathname === "/" && !failed && !end;
   const frame = useRef<HTMLDivElement>(null);
 

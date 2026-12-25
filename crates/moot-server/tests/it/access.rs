@@ -2,8 +2,10 @@
 
 use moot_api::{ChannelKind, Kind, OPS, Who};
 use moot_server::store::newest_seq;
+use rmcp::model::CallToolRequestParams;
 use serde_json::{Value, json};
 
+use crate::mcp;
 use crate::samples::sample;
 use crate::server::{ApiError, Client, TestServer, nothing};
 
@@ -45,8 +47,8 @@ fn rule(id: &str) -> Rule {
         "channel.show" | "channel.members" | "channel.join" | "channel.leave" | "message.list" | "message.show" => {
             Rule::CanRead
         }
-        "channel.update" | "message.send" => Rule::InChannel,
-        "channel.archive" => Rule::CreatorOrAdmin,
+        "channel.update" | "channel.add_member" | "channel.mark_read" | "message.send" => Rule::InChannel,
+        "channel.archive" | "channel.remove_member" => Rule::CreatorOrAdmin,
         "message.edit" => Rule::Author,
         "message.delete" => Rule::AuthorOrAdmin,
         "channel.unarchive" => Rule::AdminWhoCanRead,
@@ -98,6 +100,10 @@ async fn every_operation_lets_in_who_may_call_it() {
                     input["message_id"] = json!(messages.iter().find(|m| m.0 == channel).map_or(999, |m| m.1));
                 } else {
                     input["channel"] = json!(channel);
+                }
+                // Somebody who is none of the callers.
+                if input.get("user").is_some() {
+                    input["user"] = json!(other.id);
                 }
                 input
             };
@@ -211,7 +217,8 @@ async fn refused(s: &TestServer, caller: &Client, id: &str, input: Value) -> Api
     e
 }
 
-/// It is not there for anyone who is not in it, whatever their role is: not in a list, not at the start and not in the stream.
+/// It is not there for anyone who is not in it, whatever their role is: not in a list, not at the start,
+/// not in the stream and not for an agent.
 #[tokio::test]
 async fn a_private_channel_leaves_no_trace() {
     let s = TestServer::start().await;
@@ -221,25 +228,61 @@ async fn a_private_channel_leaves_no_trace() {
     for outsider in &outsiders {
         heard.push(outsider.events().await);
     }
+    let dan = s.member("dan").await;
     let mut hers = ada.events().await;
 
     let made = json!({"name": "takeover", "kind": "private", "topic": "Nobody may know"});
     let id = ada.call("channel.create", made).await["id"].clone();
     ada.call("channel.update", json!({"channel": id, "name": "merger", "topic": "Still nobody"})).await;
     let said = ada.call("message.send", json!({"channel": id, "text": "Nobody hears this"})).await["id"].clone();
+    ada.call("channel.add_member", json!({"channel": id, "user": dan.id})).await;
+    ada.call("channel.remove_member", json!({"channel": id, "user": dan.id})).await;
     ada.call("channel.archive", json!({"channel": id})).await;
 
     let told = hers.up_to_now().await;
     let told: Vec<_> = told.iter().map(|e| e["type"].as_str().unwrap()).collect();
-    let all =
-        ["channel.created", "member.joined", "read.updated", "channel.updated", "message.created", "channel.archived"];
+    let all = [
+        "channel.created",
+        "member.joined",
+        "read.updated",
+        "channel.updated",
+        "message.created",
+        "member.joined",
+        "member.left",
+        "channel.archived",
+    ];
     assert_eq!(told, all);
     for (outsider, mut live) in outsiders.iter().zip(heard) {
         assert_eq!(json!(live.up_to_now().await), json!([]));
         let missed = outsider.events_since(0).await.until(|e| e["type"] == "ping").await;
         let boot = outsider.call("client.boot", nothing()).await;
         let list = outsider.call("channel.list", json!({"archived": true})).await;
-        for text in [json!(missed), boot, list].map(|json| json.to_string()) {
+        let mut answers = vec![json!(missed), boot, list];
+        // Every tool that an agent has: the same words about it as about one that never was.
+        let tools = mcp::connect(&outsider.with_token().await).await;
+        for op in OPS.iter().filter(|op| op.mcp) {
+            let ask = async |channel: &Value, message: &Value| {
+                let mut input = sample(op.id);
+                for (key, about) in [("channel", channel), ("message_id", message)] {
+                    if input.get(key).is_some() {
+                        input[key] = about.clone();
+                    }
+                }
+                let input = input.as_object().cloned().unwrap();
+                json!(tools.call_tool(CallToolRequestParams::new(op.tool).with_arguments(input)).await.unwrap())
+            };
+            let input = sample(op.id);
+            if input.get("channel").or(input.get("message_id")).is_some() {
+                let none = ask(&json!(999), &json!(999)).await;
+                assert_eq!(none["isError"], true, "{none}");
+                for channel in [&id, &json!("merger")] {
+                    assert_eq!(ask(channel, &said).await, none, "{}", op.id);
+                }
+            } else if op.kind == Kind::Query {
+                answers.push(ask(&Value::Null, &Value::Null).await);
+            }
+        }
+        for text in answers.iter().map(Value::to_string) {
             for word in ["takeover", "merger", "nobody"] {
                 assert!(!text.to_lowercase().contains(word), "{word} is in {text}");
             }

@@ -198,6 +198,8 @@ export const screens: Screen[] = [
   { id: "home/user-menu", path: "/", reach: (page) => page.getByRole("button", { name: "Mia Larsen" }).click() },
   { id: "home/member", path: "/", as: PRIYA },
   { id: "conversation/long", path: "/c/general" },
+  { id: "conversation/unread", path: "/c/deploys" },
+  { id: "conversation/private", path: "/c/money" },
   { id: "conversation/first-message", path: "/c/general", reach: toStart },
   { id: "conversation/scrolled-up", path: "/c/general", reach: scrolledUp },
   { id: "conversation/empty", path: "/c/ideas" },
@@ -264,6 +266,15 @@ export const screens: Screen[] = [
     },
   },
   {
+    id: "conversation/people-menu",
+    path: "/c/website",
+    reach: async (page) => {
+      await page.getByRole("main").getByRole("button", { name: "5 people" }).click();
+      await page.getByRole("button", { name: "More about Priya Nair" }).click();
+      await page.getByRole("menu").waitFor();
+    },
+  },
+  {
     id: "conversation/sending",
     path: "/c/general",
     before: (page) => page.route("**/api/v1/message.send", () => {}),
@@ -326,7 +337,22 @@ export const screens: Screen[] = [
     },
     allow: [/409/],
   },
+  { id: "channel-new/private", path: "/", reach: async (page) => { await newChannel(page); await page.getByRole("switch", { name: "Private" }).click(); } },
   { id: "channel-edit/default", path: "/c/general", reach: inMenu("Edit channel") },
+  {
+    id: "channel-add-people/picked",
+    path: "/c/money",
+    // One of them a bot, which has a line of its own.
+    reach: async (page) => {
+      await inMenu("Add people")(page);
+      for (const name of ["Priya Nair", "Workshop bot"]) {
+        await page.getByRole("combobox", { name: "People" }).fill(name);
+        await page.getByRole("option", { name }).click();
+      }
+    },
+  },
+  { id: "channel-add-people/everyone", path: "/c/random", reach: inMenu("Add people") },
+  { id: "channel-leave/confirm", path: "/c/money", reach: inMenu("Leave channel") },
   { id: "channel-leave/undo", path: "/c/random", reach: async (page) => { await inMenu("Leave channel")(page); await page.getByText("You left #random.").waitFor(); } },
   { id: "channel-archive/confirm", path: "/c/website", reach: inMenu("Archive channel") },
   { id: "invite-people/empty", path: "/", reach: invitePeople },

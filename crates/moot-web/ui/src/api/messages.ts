@@ -71,7 +71,7 @@ export function patchLists(qc: QueryClient, event: Event) {
 /** Events can have told of too little before this one: in the channel that somebody joins, and anywhere after a reset. */
 const gap = (event: Event, channel: number) => event.type === "reset" || (event.type === "member.joined" && event.data.channel.id === channel);
 
-type Where = { before?: number; after?: number; around?: number };
+type Where = { before?: number; after?: number; around?: number; limit?: number };
 
 export const readPage = (channel: number, where: Where = {}, signal?: AbortSignal) =>
   upToDate(channel, () => call("message.list", { channel, limit: 50, ...where }, signal));

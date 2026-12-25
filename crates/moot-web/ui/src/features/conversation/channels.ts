@@ -17,6 +17,15 @@ export const byName = (a: Channel, b: Channel) => (a.name ?? "").localeCompare(b
 /** The ones of the sidebar, by name: those you are in. An archived one is found in the list of all channels. */
 export const listed = ({ channels }: Boot) => channels.filter(({ kind, archived_at, me }) => kind !== "dm" && archived_at === null && me).sort(byName);
 
+/** The next one with something new after this one in the sidebar, or before it. After the last one comes the first. */
+export function nextUnread(all: Channel[], open: number | undefined, step: 1 | -1) {
+  const at = all.findIndex(({ id }) => id === open), start = at < 0 && step < 0 ? all.length : at;
+  for (let n = 1; n <= all.length; n++) {
+    const one = all[(start + n * step + 2 * all.length) % all.length]!;
+    if (one.id !== open && one.me!.unread_count > 0) return one;
+  }
+}
+
 /** The one of an address: `/c/<id>`, or `/c/<name>`. */
 export const channelAt = (channels: Channel[], at = "") => channels.find(({ id }) => String(id) === at) ?? channels.find(({ name }) => name === at.toLowerCase());
 

@@ -639,12 +639,12 @@ What it took:
 | Something above the messages in the middle of what they leave free | `middle`. CSS places it, and the virtualizer measures only what it needs: a row whose height follows the others is a `ResizeObserver` loop, which WebKit reports as an error |
 | Moves between messages with the keyboard | the index of the focused message goes into `rangeExtractor`, so its row stays in the page. One message has `tabIndex` 0: the focused one, or the lowest on the screen |
 | A list shorter than its box | `mt-auto` on the inner box. The offsets stay right, because such a list does not scroll |
+| Open at the unread line | `start` with `lead`: `scrollPaddingStart` is a quarter of the box until `scrollToIndex` has settled. Then the heights are known, and when all from the line on fits it goes to the end. `message.list` gives 100 around the mark: 25 after it do not fill a screen |
 
 **To build in M2:**
 
 | What | How |
 |---|---|
-| Open at the unread line | `start` with a place: a quarter from the top |
 | Back from a thread on a phone | the first visible message and its offset are kept while the list is gone, and used as `start` |
 
 ## Types and calls
