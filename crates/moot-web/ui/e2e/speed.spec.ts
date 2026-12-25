@@ -97,6 +97,8 @@ test("the budgets hold", async ({ page, context, server, browser }) => {
 
   const boot = (await (await context.request.post("/api/v1/client.boot", { data: {}, headers: { origin: server.url } })).json()) as Output<"client.boot">;
   const channels = new Map(boot.channels.map(({ name, id }) => [name, id]));
+  // Each opens at its newest message, and not at the first unread one.
+  for (const name of ["website", "deploys", "random"]) await context.request.post("/api/v1/channel.mark_read", { data: { channel: channels.get(name)! }, headers: { origin: server.url } });
   // From one channel to the next in the sidebar, first those that have not been open yet.
   for (const [what, budget] of [["not seen before", 200], ["seen before", 100]] as const) {
     const times: number[] = [];

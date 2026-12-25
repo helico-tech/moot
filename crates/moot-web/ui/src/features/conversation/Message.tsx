@@ -1,6 +1,7 @@
 import { type FocusEvent, type KeyboardEvent, memo, type PointerEvent, type ReactNode, type TouchEvent, useEffect, useRef, useState } from "react";
 import type { Message as Of } from "@/api/messages";
-import { Avatar, type Face } from "@/components/ui/avatar";
+import { AuthorFace, AuthorName } from "@/components/ui/author";
+import type { Face } from "@/components/ui/avatar";
 import { IconButton } from "@/components/ui/icon-button";
 import { Menu, MenuItem, MenuLine, MenuTitle } from "@/components/ui/menu";
 import { Tag } from "@/components/ui/tag";
@@ -10,6 +11,7 @@ import { front } from "@/lib/focus";
 import { moment, sameDay, shortTime, time } from "@/lib/format";
 import { pressed } from "@/lib/keys";
 import { MessageText } from "@/lib/markdown";
+import { StopContext } from "@/lib/mentions";
 import { usePhone } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 
@@ -37,6 +39,10 @@ type Props = {
   /** The server has it, so there is something to do with it. */
   live?: boolean;
   mine?: boolean;
+  /** It names you, or everyone in the channel. */
+  forYou?: boolean;
+  /** Opens who wrote it. */
+  onAuthor?: (user: number) => void;
   /** Without one it cannot be done, or not by this person. */
   onEdit?: Act;
   onDelete?: Act;
@@ -46,10 +52,10 @@ type Props = {
   children?: ReactNode;
 };
 
-export const Message = memo(function Message({ message, author, joined, stop, lit, sending = false, live = false, mine = false, onEdit, onDelete, editor, children }: Props) {
+export const Message = memo(function Message({ message, author, joined, stop, lit, sending = false, live = false, mine = false, forYou = false, onAuthor, onEdit, onDelete, editor, children }: Props) {
   const { text, created_at, edited_at, deleted_at } = message, at = time(created_at), clock = { dateTime: new Date(created_at).toISOString(), title: moment(created_at) };
   const gone = deleted_at !== null, does = live && !gone && !editor;
-  const { over, actions, open, setOpen, on } = useNear(does);
+  const { over, actions, open, setOpen, on } = useNear(does), who = { user: author, stop, onOpen: onAuthor && (() => onAuthor(author.id)) };
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (!does || event.target !== event.currentTarget) return;
@@ -63,6 +69,7 @@ export const Message = memo(function Message({ message, author, joined, stop, li
     <article
       data-slot="message"
       data-message={message.id}
+      data-for-you={forYou || undefined}
       aria-label={gone ? `Deleted message, ${at}` : `${author.name}, ${at}`}
       tabIndex={stop ? 0 : -1}
       onKeyDown={onKeyDown}
@@ -71,6 +78,8 @@ export const Message = memo(function Message({ message, author, joined, stop, li
         "group/message relative flex gap-3 px-(--gutter) transition-colors -outline-offset-2 hover:bg-row-hover",
         joined ? "py-0.5" : "pt-2 pb-0.5",
         open && "bg-row-hover", // or its menu could belong to the one above
+        // The bar is a border: that stays where a system has colours of its own.
+        forYou && "bg-brand-soft before:absolute before:inset-y-0 before:left-0 before:border-l-2 before:border-brand hover:bg-brand-soft",
         lit && "bg-selected [--text-faint:var(--text-dim)] hover:bg-selected",
         does && "pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]",
       )}
@@ -85,18 +94,18 @@ export const Message = memo(function Message({ message, author, joined, stop, li
         <span aria-hidden="true" className="flex h-[22px] w-9 shrink-0 items-center justify-end max-sm:h-6">
           <time {...clock} className={cn("text-xs text-faint tabular-nums opacity-0 group-hover/message:opacity-100 group-focus-visible/message:opacity-100", open && "opacity-100")}>{shortTime(created_at)}</time>
         </span>
-      ) : gone ? <span className="mt-0.5 size-9 shrink-0 rounded-full bg-accent" /> : <Avatar user={author} className="mt-0.5" />}
+      ) : gone ? <span className="mt-0.5 size-9 shrink-0 rounded-full bg-accent" /> : <AuthorFace {...who} className="mt-0.5" />}
       <div className="min-w-0 max-w-200 flex-1">
         {!joined && (
           <div className="flex h-5 items-baseline gap-2 max-sm:h-[22px]">
             {gone && <span className="-mr-2 w-0 text-base">&nbsp;</span> /* the time stands as high as beside a name */}
-            {!gone && <span data-slot="message-author" title={author.name} className="truncate text-base font-semibold">{author.name}</span>}
+            {!gone && <AuthorName {...who} />}
             {!gone && author.kind === "bot" && <Tag className="self-center">Bot</Tag>}
             <time {...clock} className="shrink-0 text-xs text-faint tabular-nums">{at}</time>
           </div>
         )}
         {gone ? <p className="text-base text-faint italic">This message was deleted.</p>
-          : editor || <MessageText text={text} edited={edited_at} className={cn(sending && "animate-sending text-muted-foreground")} />}
+          : editor || <StopContext value={stop}><MessageText text={text} edited={edited_at} named={live ? message.mentions : undefined} className={cn(sending && "animate-sending text-muted-foreground")} /></StopContext>}
         {children}
       </div>
     </article>

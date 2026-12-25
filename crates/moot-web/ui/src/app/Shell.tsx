@@ -4,10 +4,11 @@ import { SkipLink } from "@/components/ui/skip-link";
 import { Toasts } from "@/components/ui/toast";
 import { useChannelForm } from "@/features/channels/ChannelForm";
 import { ConversationFrame } from "@/features/conversation/ConversationSkeleton";
-import { listed } from "@/features/conversation/channels";
+import { conversations, forYou } from "@/features/conversation/channels";
 import { useInvite } from "@/features/invites/InvitePeople";
 import { Palette } from "@/features/palette/Palette";
 import { Shortcuts } from "@/features/palette/Shortcuts";
+import { NewMessage } from "@/features/people/NewMessage";
 import { SettingsNav } from "@/features/settings/SettingsNav";
 import { Sidebar } from "@/features/sidebar/Sidebar";
 import { focusPage } from "@/lib/focus";
@@ -19,10 +20,12 @@ import { useBackCloses } from "./back";
 import { type End, isAdmin, type Start, useBoot, useStart, type Way } from "./boot";
 import { CantBoot } from "./CantBoot";
 import { ConnectionContext, hasBar } from "./connection";
+import { useUnreadKeys } from "./unreadKeys";
 import { NotFound } from "./NotFound";
 import { Page } from "./Page";
 import { Pane } from "./Pane";
 import { useServer } from "./server";
+import { ForYou, titled, useDot } from "./title";
 import { Voice } from "./Voice";
 
 /** Whether what had the focus is gone. */
@@ -32,7 +35,7 @@ function lost() {
 }
 
 /** What opens over any page, by a key or from the sidebar. */
-type Over = "palette" | "shortcuts";
+type Over = "palette" | "shortcuts" | "message";
 export type Open = (over: Over, event: MouseEvent) => void;
 /** Opens a dialog that makes something. What was pressed has the focus again when it closes. */
 export type Make = Record<"invite" | "newChannel", (event: { currentTarget: Element | null }) => void>;
@@ -42,6 +45,7 @@ export function Shell() {
   const { pathname } = useLocation(), how = useNavigationType(), phone = usePhone(), narrow = useNarrow(), { name } = useServer();
   const inSettings = useMatch("/settings/*") !== null, talk = useMatch("/c/:channel/*")?.params.channel;
   const start = useStart(), { boot, end, connection } = start;
+  useUnreadKeys(boot);
   const list = phone && pathname === "/" && !end;
   const frame = useRef<HTMLDivElement>(null);
 
@@ -74,7 +78,9 @@ export function Shell() {
     if (lost()) front()?.focus();
   }, [layout]);
 
-  useEffect(() => { if (list) document.title = name; }, [list, name]);
+  const count = boot ? forYou(boot) : 0;
+  useEffect(() => { if (list) document.title = titled(name, count); }, [list, name, count]);
+  useDot(count > 0);
 
   const navigate = useNavigate(), [over, setOver] = useState<Over>(), opener = useRef<Element>(null);
   const show = (next: Over, from = document.activeElement) => {
@@ -89,18 +95,19 @@ export function Shell() {
 
   /** To the conversation above or below this one in the sidebar. From elsewhere: the first or the last. */
   const goBy = (step: 1 | -1) => {
-    const all = boot ? listed(boot) : [], at = all.findIndex(({ id }) => String(id) === talk);
+    const all = boot ? conversations(boot, talk) : [], at = all.findIndex(({ id }) => String(id) === talk);
     const next = at < 0 && step < 0 ? all.at(-1) : all[at + step];
     if (next) navigate(`/c/${next.id}`, { state: { from: pathname } });
   };
   // Those of `SHORTCUTS` that work everywhere. Esc is with what it closes.
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing) return;
-    const is = (keys: string) => pressed(event, keys), opens = is("Mod+K") ? "palette" : is("Mod+/") ? "shortcuts" : undefined;
+    const is = (keys: string) => pressed(event, keys), opens = is("Mod+K") ? "palette" : is("Mod+/") ? "shortcuts" : is("Mod+Shift+K") ? "message" : undefined;
     const by = is("Alt+Up") ? -1 : is("Alt+Down") ? 1 : undefined, area = is("F6") ? 1 : is("Shift+F6") ? -1 : undefined;
     if (opens || by) event.preventDefault(); // also when there is nothing to do: the browser has something else on them
     // What asks something, or is a choice, comes first.
     if (!over && document.querySelector("[role=dialog], [role=alertdialog], [role=menu], [role=listbox]")) return;
+    if (over === "message" || (opens === "message" && !boot)) return; // what was picked there stays
     if (opens) return over === opens ? setOver(undefined) : show(opens);
     if (over) return;
     if (by) goBy(by);
@@ -115,7 +122,7 @@ export function Shell() {
   // Whoever was signed in goes, wherever they are. A page that needs no sign-in stays for who is not.
   if (end && boot) return <ToLogin why={end} />;
   return (
-    <ConnectionContext value={connection}>
+    <ConnectionContext value={connection}><ForYou value={count}>
       <div ref={frame} className="flex h-dvh overflow-hidden bg-sidebar pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
         {!phone && talk && <SkipLink onSkip={() => front()?.focus()}>Skip to the conversation</SkipLink>}
         {!phone && !end && <div className="w-64 shrink-0 border-r"><Pane as="h2">{inSettings ? <SettingsNav boot={boot} /> : <Sidebar start={start} open={open} {...make} />}</Pane></div>}
@@ -125,11 +132,12 @@ export function Shell() {
           <Toasts className={cn("absolute inset-x-0", list ? (hasBar(connection) ? "top-37" : "top-28") : hasBar(connection) ? "top-24" : "top-15")} />
         </div>
         <Voice connection={connection} />
-        {!end && <Palette {...layer("palette")} start={start} onShortcuts={() => setOver("shortcuts")} {...make} />}
+        {!end && <Palette {...layer("palette")} start={start} onShortcuts={() => setOver("shortcuts")} onMessage={() => setOver("message")} {...make} />}
+        {!end && boot && <NewMessage {...layer("message")} boot={boot} />}
         <Shortcuts {...layer("shortcuts")} />
         <Makes ref={makes} />
       </div>
-    </ConnectionContext>
+    </ForYou></ConnectionContext>
   );
 }
 

@@ -1,8 +1,8 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { isOthers } from "@/lib/kept";
-import type { Schema } from "./client";
-import { lookAgain, patchLists, readAgain } from "./messages";
-import { arrived, UNSENT } from "./unsent";
+import { isOthers, keep } from "@/lib/kept";
+import { call, type Schema } from "./client";
+import { listKey, lookAgain, type Message, patchLists, readAgain } from "./messages";
+import { arrived, dropAll, UNSENT } from "./unsent";
 
 export type Event = Schema<"Event">;
 export type Boot = Schema<"Boot">;
@@ -107,6 +107,27 @@ export function connect(since: number, on: Handlers) {
 const put = <T extends { id: number }>(all: T[], one: T) =>
   all.some(({ id }) => id === one.id) ? all.map((old) => (old.id === one.id ? { ...old, ...one } : old)) : [...all, one];
 
+type Place = Schema<"Membership">;
+
+/** Whether a place is no older than the one we have. An answer can overtake the stream, and another answer. */
+const fits = (place: Place, known: Place | null | undefined) =>
+  !known || place.counted_to > known.counted_to || (place.counted_to === known.counted_to && place.last_read_id >= known.last_read_id);
+
+/** My place in a channel once this message is there: contract.md, section 5, "Counts change in three ways only". */
+function counted(place: Place, message: Message, me: number): Place {
+  const { id, thread_id: thread } = message;
+  if (id <= place.counted_to) return place;
+  const counts = message.user_id !== me && message.deleted_at === null, forMe = counts && message.notifies.includes(me), { unread_thread_ids: threads } = place;
+  const more = (count: number, one: boolean) => Math.min(100, count + (one ? 1 : 0));
+  return {
+    ...place,
+    counted_to: id,
+    unread_count: more(place.unread_count, counts && thread === null),
+    mention_count: more(place.mention_count, forMe),
+    unread_thread_ids: forMe && thread !== null && !threads.includes(thread) ? [...threads, thread] : threads,
+  };
+}
+
 /** One event on what the app started with. Pure, and the same event twice changes nothing the second time. */
 export function patchBoot(boot: Boot, event: Event): Boot {
   switch (event.type) {
@@ -128,18 +149,20 @@ export function patchBoot(boot: Boot, event: Event): Boot {
         if (channel.kind !== "public") return { ...boot, channels: boot.channels.filter(({ id }) => id !== channel.id) };
         return known ? { ...boot, channels: put(boot.channels, { ...channel, me: null }) } : boot;
       }
-      return known || (me && type === "member.joined") ? { ...boot, channels: put(boot.channels, channel) } : boot;
+      // The server tells of a direct message only those who are in it.
+      return known || (me && type === "member.joined") || (type === "channel.created" && channel.kind === "dm") ? { ...boot, channels: put(boot.channels, channel) } : boot;
     }
     case "message.created": {
-      const { channel_id, id, created_at } = event.data.message;
-      const older = (channel: Schema<"Channel">) => channel.id === channel_id && (channel.last_message_id ?? 0) < id;
-      return !boot.channels.some(older) ? boot : { ...boot, channels: boot.channels.map((channel) => (older(channel) ? { ...channel, last_message_id: id, last_message_at: created_at } : channel)) };
+      const { message } = event.data, { channel_id, id, created_at } = message;
+      return { ...boot, channels: boot.channels.map((channel) => {
+        if (channel.id !== channel_id) return channel;
+        const last = (channel.last_message_id ?? 0) < id ? { last_message_id: id, last_message_at: created_at } : {};
+        return { ...channel, ...last, ...(channel.me && { me: counted(channel.me, message, boot.me.user.id) }) };
+      }) };
     }
     case "read.updated": {
       const { membership } = event.data;
-      // An answer that was read later than this event can be there already: it has counted further.
-      const fits = ({ id, me }: Schema<"Channel">) => id === membership.channel_id && (me?.counted_to ?? 0) <= membership.counted_to;
-      return { ...boot, channels: boot.channels.map((channel) => (fits(channel) ? { ...channel, me: membership } : channel)) };
+      return { ...boot, channels: boot.channels.map((channel) => (channel.id === membership.channel_id && fits(membership, channel.me) ? { ...channel, me: membership } : channel)) };
     }
     default:
       return boot;
@@ -150,17 +173,51 @@ export function patchBoot(boot: Boot, event: Event): Boot {
 export const putChannel = (qc: QueryClient, channel: Schema<"Channel">) =>
   qc.setQueryData<Boot>(BOOT, (boot) => {
     if (!boot) return;
-    const { last_message_id = null, last_message_at = null } = boot.channels.find(({ id }) => id === channel.id) ?? {};
+    const { last_message_id = null, last_message_at = null, me: known } = boot.channels.find(({ id }) => id === channel.id) ?? {};
     // An event can have told of a newer message since the server read this.
     const newer = (last_message_id ?? 0) > (channel.last_message_id ?? 0) ? { last_message_id, last_message_at } : {};
-    return { ...boot, channels: put(boot.channels, { ...channel, ...newer }) };
+    const place = channel.me && known && !fits(channel.me, known) ? { me: known } : {};
+    return { ...boot, channels: put(boot.channels, { ...channel, ...newer, ...place }) };
   });
+
+/** Takes a private channel that you are out of off this browser: its name, its messages, its people and what you were writing there. */
+export function dropChannel(qc: QueryClient, channel: number) {
+  qc.setQueryData<Boot>(BOOT, (boot) => boot && { ...boot, channels: boot.channels.filter(({ id }) => id !== channel) });
+  for (const queryKey of [listKey(channel), [...MEMBERS, channel]]) qc.removeQueries({ queryKey });
+  dropAll(qc, channel);
+  keep(`draft.${channel}`, "");
+}
+
+const placeIn = (qc: QueryClient, channel: number) => qc.getQueryData<Boot>(BOOT)?.channels.find(({ id }) => id === channel)?.me;
+
+/** My own place in a channel, as an answer has it. Not where I have left since. */
+export function putPlace(qc: QueryClient, membership: Place) {
+  if (placeIn(qc, membership.channel_id)) qc.setQueryData<Boot>(BOOT, (boot) => boot && patchBoot(boot, { type: "read.updated", at: 0, data: { membership } }));
+}
+
+/** Asks how much is unread in a channel, when what happened to a message does not say it. With one answer on its way already, only the next one knows of this. */
+function recount(qc: QueryClient, channel: number) {
+  const queryKey = ["channel.show", channel];
+  void qc.cancelQueries({ queryKey });
+  qc.fetchQuery({ queryKey, queryFn: ({ signal }) => call("channel.show", { channel }, signal), gcTime: 0 }).then(({ me }) => {
+    const known = placeIn(qc, channel);
+    if (!me || !known) return;
+    if (fits(me, known)) putPlace(qc, me);
+    else recount(qc, channel); // a message has come in since it was counted
+  }, () => {}); // the next message or read mark has the count again
+}
 
 /** Every change of server data that somebody else can make goes through here. */
 export function applyEvent(qc: QueryClient, event: Event) {
   qc.setQueryData<Boot>(BOOT, (boot) => boot && patchBoot(boot, event));
   patchLists(qc, event);
+  const me = qc.getQueryData<Boot>(BOOT)?.me.user.id;
+  if (event.type === "member.left" && event.data.user_id === me && event.data.channel.kind !== "public") return dropChannel(qc, event.data.channel.id);
   if (event.type === "message.created") arrived(qc, event.data.message); // my own, before its answer
+  if (event.type === "message.updated" || event.type === "message.deleted") {
+    const { id, channel_id } = event.data.message, place = placeIn(qc, channel_id);
+    if (place && id > place.last_read_id) recount(qc, channel_id);
+  }
   if (event.type === "workspace.updated") {
     const { name } = event.data.workspace;
     qc.setQueryData<Schema<"ServerInfo">>(INFO, (info) => info && { ...info, name });
@@ -171,12 +228,15 @@ export function applyEvent(qc: QueryClient, event: Event) {
   readAgain(qc, { queryKey: CHANNELS });
   if (event.type === "member.joined" || event.type === "member.left") readAgain(qc, { queryKey: [...MEMBERS, event.data.channel.id] });
   // From now on the events tell you of each message there, and not of those since you read the list.
-  if (event.type === "member.joined" && event.data.user_id === qc.getQueryData<Boot>(BOOT)?.me.user.id) lookAgain(qc, event.data.channel.id);
+  if (event.type === "member.joined" && event.data.user_id === me) lookAgain(qc, event.data.channel.id);
 }
 
 /** After a `reset` events can be missing. Boot first, the lists after it: a list read before boot's seq can miss a message for good. */
 export async function startOver(qc: QueryClient) {
+  const secret = qc.getQueryData<Boot>(BOOT)?.channels.filter(({ kind }) => kind !== "public") ?? [];
   await qc.refetchQueries({ queryKey: BOOT });
+  // One of the events that are missing can have been that somebody took you out.
+  for (const { id } of secret) if (!placeIn(qc, id)) dropChannel(qc, id);
   patchLists(qc, { type: "reset", at: Date.now(), data: {} }); // for the pages that are on their way
   // A list that nobody looks at goes: the next event in it would make it look up to date, with a hole. Nobody else has what is not sent.
   qc.removeQueries({ predicate: (query) => query.getObserversCount() === 0 && ![BOOT[0], UNSENT[0]].includes(query.queryKey[0] as never) });

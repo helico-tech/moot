@@ -33,8 +33,6 @@ type Props = {
   /** What was looked for, when that is only a part of the text. Its letters are bold in the list. */
   match?: string;
   onPick: (command: Command) => void;
-  /** The floating list of the composer's completions: a card of up to 8 rows. */
-  floating?: boolean;
   /** What it says when there is nothing, above a hint to try something else. */
   none?: string;
   /** Of the list. */
@@ -43,8 +41,19 @@ type Props = {
   children: ReactNode;
 };
 
+/** What stands in a row. */
+export const CommandLook = ({ command: { label, icon, user, note, keys }, match }: { command: Command; match: string }) => (
+  <>
+    <span className="grid w-5 shrink-0 place-items-center text-muted-foreground">
+      {user ? <Avatar user={user} size={20} /> : icon && <Icon name={icon} className="max-sm:size-5" />}
+    </span>
+    <Found name={label} note={note} match={match} />
+    {keys && <Kbd keys={keys} className="ml-auto text-muted-foreground max-sm:hidden" />}
+  </>
+);
+
 /** What can be done or opened, below a field. The first row is always ready for Enter. */
-export function CommandList({ label, groups, value, onValueChange, match = value, onPick, floating = false, none, className, children }: Props) {
+export function CommandList({ label, groups, value, onValueChange, match = value, onPick, none, className, children }: Props) {
   return (
     <Base.Root
       open
@@ -62,7 +71,7 @@ export function CommandList({ label, groups, value, onValueChange, match = value
       <Base.List
         aria-label={label}
         data-slot="command-list"
-        className={cn("overflow-y-auto overscroll-contain text-sm", floating && "max-h-[298px] max-w-100 rounded-lg border bg-popover p-1 shadow-md max-sm:max-w-none", className)}
+        className={cn("overflow-y-auto overscroll-contain text-sm", className)}
       >
         {groups.map(({ label, items }, i) => (
           <Base.Group key={label ?? i} items={items}>
@@ -74,11 +83,7 @@ export function CommandList({ label, groups, value, onValueChange, match = value
                 onClick={() => onPick(command)}
                 className={found}
               >
-                <span className="grid w-5 shrink-0 place-items-center text-muted-foreground">
-                  {command.user ? <Avatar user={command.user} size={20} /> : command.icon && <Icon name={command.icon} className="max-sm:size-5" />}
-                </span>
-                <Found name={command.label} note={command.note} match={match} />
-                {command.keys && <Kbd keys={command.keys} className="ml-auto text-muted-foreground max-sm:hidden" />}
+                <CommandLook command={command} match={match} />
               </Base.Item>
             ))}
           </Base.Group>

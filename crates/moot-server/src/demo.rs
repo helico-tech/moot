@@ -38,8 +38,12 @@ const CHANNELS: &[(i64, &str, &str, &[&str])] = &[
     ),
     (12, "ideas", "", &["priya", "mia", "lee"]),
     (270, "summer-fair-2025", "Our stand at the summer fair", &["priya", "mia", "tom", "sam"]),
+    (60, PRIVATE, "What we earn, owe and buy", &["mia", "tom", "lucia"]),
     (90, "photography", "Pictures of bikes, and how to take them", &["aiko", "sam", "priya"]),
 ];
+
+/// The one that only its people know of: whoever made it adds the others.
+const PRIVATE: &str = "money";
 
 /// What was written in each channel. [`start_of`] says how a message starts.
 const TALK: &[(&str, &str)] = &[
@@ -53,8 +57,20 @@ const TALK: &[(&str, &str)] = &[
         include_str!("../demo/customer-support-and-warranty-claims-europe-2026.txt"),
     ),
     ("summer-fair-2025", include_str!("../demo/summer-fair-2025.txt")),
+    (PRIVATE, include_str!("../demo/money.txt")),
     ("photography", include_str!("../demo/photography.txt")),
 ];
+
+/// The direct messages: who opened each, and with whom. It was opened just before the first thing in it.
+const DIRECT: &[(&str, &[&str], &str)] = &[
+    ("mia", &["tom"], include_str!("../demo/dm-tom.txt")),
+    ("priya", &["mia", "jonas"], include_str!("../demo/dm-priya-jonas.txt")),
+    ("maximiliane-hohenberg", &["mia"], include_str!("../demo/dm-maximiliane.txt")),
+    ("noor", &["mia"], include_str!("../demo/dm-noor.txt")),
+];
+
+/// How long ago Mia last read a channel in which something is new since: 3 messages, 128 and a few. Everybody has read the rest.
+const LEFT_BY_MIA: &[(&str, i64)] = &[("website", DAY), ("deploys", 110 * DAY), ("random", 3 * DAY)];
 
 /// Fills an empty store. The people and `#general` are written straight into it, and everything they do comes from calling
 /// operations.
@@ -101,12 +117,14 @@ pub async fn fill(app: &App) -> Result<()> {
     deeds.push((299 * DAY, "mia", "channel.update", json!({"channel": "general", "topic": topic})));
     for &(days, name, topic, people) in CHANNELS {
         for (i, handle) in people.iter().enumerate() {
-            let (op, input) = if i == 0 {
-                ("channel.create", json!({"name": name, "topic": topic}))
-            } else {
-                ("channel.join", json!({"channel": name}))
-            };
-            deeds.push((days * DAY, handle, op, input));
+            let kind = if name == PRIVATE { "private" } else { "public" };
+            deeds.push(match i {
+                0 => (days * DAY, handle, "channel.create", json!({"name": name, "topic": topic, "kind": kind})),
+                _ if name == PRIVATE => {
+                    (days * DAY, people[0], "channel.add_member", json!({"channel": name, "user": handle}))
+                }
+                _ => (days * DAY, handle, "channel.join", json!({"channel": name})),
+            });
         }
     }
     deeds.push((200 * DAY, "tom", "channel.archive", json!({"channel": "summer-fair-2025"})));
@@ -115,14 +133,45 @@ pub async fn fill(app: &App) -> Result<()> {
             deeds.push((ago, handle, "message.send", json!({"channel": channel, "text": text})));
         }
     }
+    // Its id is known once it is there, so until then a deed has its place in `DIRECT`.
+    for (i, &(opener, others, talk)) in DIRECT.iter().enumerate() {
+        let talk = messages(talk);
+        let start = talk.first().map_or(0, |(ago, ..)| *ago);
+        deeds.push((start + 1, opener, "dm.open", json!({"dm": i, "users": others})));
+        for (ago, handle, text) in talk {
+            deeds.push((ago, handle, "message.send", json!({"dm": i, "text": text})));
+        }
+        for handle in others.iter().copied().chain([opener]) {
+            // Tom’s last one is new for her.
+            let ago = if (handle, opener, i) == ("mia", "mia", 0) { 30 * MINUTE } else { 0 };
+            deeds.push((ago, handle, "channel.mark_read", json!({"dm": i})));
+        }
+    }
     // He puts right what he said half a minute before.
     deeds.push((33 * MINUTE + MINUTE / 2, "tom", "message.edit", json!({"text": "We say 15."})));
     deeds.push((DAY, "tom", "invite.create", json!({})));
     deeds.push((3 * HOUR, "priya", "invite.create", json!({"days": 1, "max_uses": 1})));
+    for (channel, people) in CHANNELS.iter().map(|&(_, name, _, people)| (name, people)).chain([("general", EVERYONE)])
+    {
+        for &handle in people {
+            let left = LEFT_BY_MIA.iter().find(|(name, _)| handle == "mia" && *name == channel);
+            let ago = left.map_or(0, |&(_, ago)| ago);
+            deeds.push((ago, handle, "channel.mark_read", json!({"channel": channel})));
+        }
+    }
     // In the order in which it happened: the ids of the messages are their order too.
     deeds.sort_by_key(|(ago, ..)| Reverse(*ago));
     let mut last = Value::Null;
+    let mut direct = vec![Value::Null; DIRECT.len()];
     for (ago, handle, op, mut input) in deeds {
+        let dm = input.as_object_mut().and_then(|input| input.remove("dm")).and_then(|i| i.as_u64());
+        if let Some(channel) = dm.and_then(|i| direct.get_mut(i as usize)) {
+            if op == "dm.open" {
+                *channel = did(app, ago, handle, op, input).await?["id"].take();
+                continue;
+            }
+            input["channel"] = channel.clone();
+        }
         if op == "message.edit" {
             input["message_id"] = last["id"].take();
         }

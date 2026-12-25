@@ -9,10 +9,13 @@ import { taken } from "@/lib/esc";
 import { focusPage } from "@/lib/focus";
 import { keep, kept } from "@/lib/kept";
 import { onTouch } from "@/lib/phone";
+import type { Channel } from "./channels";
+import { useCompletions } from "./useCompletions";
 import { measure, WriteBox } from "./WriteBox";
 
 type Props = {
   message: Message;
+  channel: Channel;
   boot: Boot;
   /** Somebody came here from the message, with a key: it has the focus again. Else the page has, to write on. */
   keyed: boolean;
@@ -27,9 +30,9 @@ type Props = {
 export const editKey = (message: number) => `edit.${message}`;
 
 /** In place of the text of a message, while one changes it. */
-export function Editor({ message, boot, keyed, reopened = false, onDone, onEmpty }: Props) {
+export function Editor({ message, channel, boot, keyed, reopened = false, onDone, onEmpty }: Props) {
   const qc = useQueryClient(), box = useRef<HTMLTextAreaElement>(null), [text, setText] = useState(() => kept(editKey(message.id)) ?? message.text), [sending, setSending] = useState(false);
-  const { shown, left } = measure(text, boot);
+  const { shown, left } = measure(text, boot), completing = useCompletions(box, channel, boot);
   const type = (now: string) => { setText(now); keep(editKey(message.id), now === message.text ? "" : now); };
 
   useEffect(() => {
@@ -71,10 +74,10 @@ export function Editor({ message, boot, keyed, reopened = false, onDone, onEmpty
     return () => window.removeEventListener("keydown", onEsc);
   }, []);
 
-  return <EditorBox box={box} boot={boot} text={text} onText={type} onSubmit={() => void save()} onCancel={leave} busy={sending} />;
+  return <EditorBox box={box} boot={boot} text={text} onText={type} onSubmit={() => void save()} onCancel={leave} busy={sending} completing={completing} />;
 }
 
-type BoxProps = Pick<ComponentProps<typeof WriteBox>, "box" | "boot" | "text" | "onText" | "onSubmit" | "busy"> & { onCancel: () => void };
+type BoxProps = Pick<ComponentProps<typeof WriteBox>, "box" | "boot" | "text" | "onText" | "onSubmit" | "busy" | "completing"> & { onCancel: () => void };
 
 /** What it looks like. */
 export function EditorBox({ onCancel, ...props }: BoxProps) {

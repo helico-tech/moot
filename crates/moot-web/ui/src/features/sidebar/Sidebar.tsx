@@ -15,11 +15,13 @@ import { NavItem, NavList } from "@/components/ui/nav-item";
 import { SectionLabel } from "@/components/ui/section-label";
 import { Loading, Skeleton } from "@/components/ui/skeleton";
 import { Tooltip } from "@/components/ui/tooltip";
+import logo from "@/components/logo.svg?inline";
 import { channelIcon, listed } from "@/features/conversation/channels";
 import { JUMP } from "@/features/palette/Palette";
 import { Settings } from "@/features/settings/pages";
 import { cn } from "@/lib/utils";
 import { usePhone } from "@/lib/phone";
+import { DirectMessages } from "./DirectMessages";
 
 /** A skeleton here: its own grey can hardly be seen on that of the sidebar. */
 const ON_SIDE = "bg-pressed";
@@ -31,7 +33,7 @@ function Workspace(props: ButtonProps) {
     <Tooltip text={name} side="right" whenCut>
       {/* 4 px around the mark, one of them the border. The name then starts where the names of the rows below it do. */}
       <Button variant="ghost" aria-label={isPending ? "Loading" : undefined} aria-busy={isPending} className="max-w-full min-w-0 gap-2 pr-2 pl-[3px] font-semibold data-popup-open:bg-accent max-sm:pr-2 max-sm:pl-[3px]" {...props}>
-        <img src="/favicon.svg" alt="" className="size-6" />
+        <img src={logo} alt="" className="size-6" />
         {isPending ? <Skeleton className={cn("w-24", ON_SIDE)} /> : <span className="truncate">{name}</span>}
         <Icon name="chevron-down" className="text-muted-foreground" />
       </Button>
@@ -93,17 +95,20 @@ export function Sidebar({ start: { boot, failed, again, signOut }, open: show, i
       <div className="shrink-0 px-2 max-sm:pt-2"><SearchButton label={JUMP} keys="Mod+K" onClick={(event) => show("palette", event)} /></div>
       <div className="min-h-0 flex-1 overflow-y-auto pb-[max(8px,env(safe-area-inset-bottom))]">
         {boot ? (
-          // A group: its button is also on the page of all channels.
-          <div role="group" aria-label="Channels" className="px-2">
-            <SectionLabel action={<IconButton icon="plus" label="New channel" size="sm" onClick={newChannel} />}>Channels</SectionLabel>
-            <NavList>
-              {listed(boot).map((channel) => (
-                <li key={channel.id}><NavItem name={channel.name ?? ""} icon={channelIcon(channel)} to={`/c/${channel.id}`} selected={open === String(channel.id)} /></li>
-              ))}
-              <li className="mt-2"><NavItem icon="search" name="Browse channels" to="/channels" selected={pathname === "/channels"} /></li>
-              <li><NavItem icon="plus" name="Invite people" onClick={invite} /></li>
-            </NavList>
-          </div>
+          <NavList>
+            {/* A group: its button is also on the page of all channels. */}
+            <div role="group" aria-label="Channels" className="px-2">
+              <SectionLabel action={<IconButton icon="plus" label="New channel" size="sm" onClick={newChannel} />}>Channels</SectionLabel>
+              <ul>
+                {listed(boot).map((channel) => (
+                  <li key={channel.id}><NavItem name={channel.name ?? ""} icon={channelIcon(channel)} to={`/c/${channel.id}`} state={channel.me!.unread_count > 0 ? "unread" : "read"} count={channel.me!.mention_count} selected={open === String(channel.id)} /></li>
+                ))}
+                <li className="mt-2"><NavItem icon="search" name="Browse channels" to="/channels" selected={pathname === "/channels"} /></li>
+              </ul>
+            </div>
+            <DirectMessages boot={boot} open={open} onNew={(event) => show("message", event)} />
+            <ul className="mt-2 px-2"><li><NavItem icon="plus" name="Invite people" onClick={invite} /></li></ul>
+          </NavList>
         ) : failed ? phone && <CantBoot again={again} /> : (
           // The label, and then the rows with their icons.
           <Loading className="px-4 pt-2 *:flex *:h-7 *:items-center *:gap-2.5 max-sm:*:h-11">
@@ -116,7 +121,8 @@ export function Sidebar({ start: { boot, failed, again, signOut }, open: show, i
       </div>
       {!phone && (
         <div className="shrink-0 pb-[env(safe-area-inset-bottom)]">
-          <div className="flex h-15 items-center gap-1 border-t px-2">
+          {/* A group: your messages have a button with your name too. */}
+          <div role="group" aria-label="You" className="flex h-15 items-center gap-1 border-t px-2">
             {yours ? (
               <>{yours}<IconButton icon="settings" label="Settings" onClick={toSettings} /></>
             ) : !failed && <Loading className="flex items-center gap-2 pl-1"><Skeleton shape="circle" className={cn("size-9", ON_SIDE)} /><Skeleton className={cn("w-24", ON_SIDE)} /></Loading>}

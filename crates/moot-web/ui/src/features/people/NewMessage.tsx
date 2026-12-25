@@ -1,0 +1,70 @@
+import { type RefObject, useLayoutEffect, useRef, useState } from "react";
+import { ApiError, words } from "@/api/client";
+import type { Boot } from "@/api/events";
+import { Button } from "@/components/ui/button";
+import { Combobox } from "@/components/ui/combobox";
+import { Dialog } from "@/components/ui/dialog";
+import { Field } from "@/components/ui/field";
+import { FormNotice } from "@/components/ui/form-notice";
+import { useFinder } from "@/lib/find";
+import { front, giveBack } from "@/lib/focus";
+import { useOpenDirect } from "./direct";
+
+type Props = { open: boolean; onOpenChange: (open: boolean) => void; opener: RefObject<Element | null>; boot: Boot };
+
+/** Puts the focus in the field at once, and not a frame later, as a dialog does it: who knows the keys types on right behind them. */
+function AtOnce() {
+  const at = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => { at.current?.closest("[data-slot=dialog]")?.querySelector("input")?.focus(); }, []);
+  return <span ref={at} hidden />;
+}
+
+/** Mod+Shift+K, or the "+" beside "Direct messages": to one person or a few. */
+export function NewMessage({ open, onOpenChange, opener, boot: { users, me } }: Props) {
+  const go = useOpenDirect(), { contains } = useFinder(), went = useRef(false);
+  const [picked, setPicked] = useState<number[]>([]), [wrong, setWrong] = useState<string>(), [failure, setFailure] = useState<string>(), [sending, setSending] = useState(false);
+  const others = users.filter(({ id, deactivated_at }) => deactivated_at === null && id !== me.user.id).sort((a, b) => a.name.localeCompare(b.name));
+
+  const [was, setWas] = useState(open);
+  if (was !== open) {
+    setWas(open);
+    if (open) { setPicked([]); setWrong(undefined); setFailure(undefined); }
+  }
+  const pick = (next: number[]) => { setPicked(next); setWrong(undefined); };
+  const send = async () => {
+    setFailure(undefined);
+    if (picked.length === 0) { setWrong("Pick at least one person."); return false; }
+    setSending(true);
+    try {
+      went.current = true;
+      await go(picked);
+      onOpenChange(false);
+    } catch (error) {
+      went.current = false;
+      if (error instanceof ApiError && error.field) setWrong(words(error));
+      else setFailure(words(error));
+    }
+    setSending(false);
+    return went.current;
+  };
+  const nobody = (typed: string) => {
+    const wanted = typed.trim(), one = users.find((user) => contains(user.name, wanted) || contains(`@${user.handle}`, wanted));
+    if (!wanted) return others.length > 0 ? "You picked everyone." : "Nobody else is here yet.";
+    if (!one) return `Nobody matches “${wanted}”`;
+    return one.id === me.user.id ? "You’re in it already." : `${one.name} is ${one.deactivated_at === null ? "already picked" : "deactivated"}.`;
+  };
+  const back = () => {
+    const gone = went.current;
+    went.current = false;
+    return gone ? giveBack(front(document.querySelector("main"))) : opener.current?.isConnected ? opener.current : null;
+  };
+  return (
+    <Dialog title="New message" open={open} onOpenChange={onOpenChange} onSubmit={send} back={back} buttons={<Button type="submit" variant="primary" loading={sending}>Open</Button>}>
+      <AtOnce />
+      {failure && <FormNotice kind="error">{failure}</FormNotice>}
+      <Field label="To" error={wrong} hint={others.some(({ id, kind }) => kind === "bot" && picked.includes(id)) && "Admins can read what a bot can read."}>
+        <Combobox many options={others.map((user) => ({ id: user.id, name: user.name, note: `@${user.handle}`, user }))} placeholder="Name or handle" empty={nobody} value={picked} onValueChange={pick} />
+      </Field>
+    </Dialog>
+  );
+}

@@ -2,9 +2,9 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { type Choice, Combobox } from "@/components/ui/combobox";
 import { type Command, CommandInput, CommandList } from "@/components/ui/command-list";
+import { CompletionList } from "@/components/ui/completions";
 import { Field } from "@/components/ui/field";
 import { FormNotice } from "@/components/ui/form-notice";
-import { Input } from "@/components/ui/input";
 import { Menu, MenuItem, MenuLine, MenuNote } from "@/components/ui/menu";
 import { PageBar } from "@/components/ui/page-bar";
 import { Sheet } from "@/components/ui/sheet";
@@ -29,20 +29,18 @@ function Palette() {
   return (
     <div className="w-140 max-w-full rounded-xl border bg-popover p-2 shadow-lg">
       <CommandList label="Channels, people and actions" groups={[{ label: "Channels and people", items: FOUND }, { label: "Actions", items: ACTIONS }]} value={text} onValueChange={setText} onPick={({ label }) => setText(label)}>
-        <CommandInput label="Find a channel or action" placeholder="Find a channel or action" />
+        <CommandInput label="Find a channel, person or action" placeholder="Find a channel, person or action" />
       </CommandList>
     </div>
   );
 }
 
-function Completions() {
-  const [text, setText] = useState("@m");
+function Offered() {
+  const [at, setAt] = useState(0);
   const people: Command[] = [...FOUND.slice(0, 2), { id: "u2", label: tom.name, user: pictured2, note: "not in this channel" }];
   return (
-    <div className="flex w-100 max-w-full flex-col-reverse gap-1">
-      <CommandList label="People" floating groups={[{ items: people }]} value={text} match={text.slice(1)} onValueChange={setText} onPick={({ label }) => setText(label)}>
-        <CommandInput label="Message #general" render={<Input />} />
-      </CommandList>
+    <div className="w-100 max-w-full">
+      <CompletionList id="offered" label="People" items={people} at={at} onAt={setAt} match="m" onPick={nothing} />
     </div>
   );
 }
@@ -91,7 +89,7 @@ export default function Overlays() {
       <Section title="Command list">
         <ul className="flex flex-wrap items-start gap-x-8 gap-y-6">
           <Shown state="Palette"><Palette /></Shown>
-          <Shown state="Completions"><Completions /></Shown>
+          <Shown state="Completions"><Offered /></Shown>
         </ul>
       </Section>
 

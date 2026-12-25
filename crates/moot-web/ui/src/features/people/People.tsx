@@ -1,40 +1,84 @@
-import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useRef, useState } from "react";
 import { useParams } from "react-router";
-import { call, type Schema } from "@/api/client";
-import { MEMBERS } from "@/api/events";
-import { useBoot } from "@/app/boot";
+import { call, type Schema, words } from "@/api/client";
+import { CHANNELS, MEMBERS } from "@/api/events";
+import { readAgain } from "@/api/messages";
+import { isAdmin, useBoot } from "@/app/boot";
 import { RightPane } from "@/app/RightPane";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Icon } from "@/components/ui/icon";
+import { IconButton } from "@/components/ui/icon-button";
 import { SearchInput } from "@/components/ui/input";
 import { ListRow, ListSkeleton } from "@/components/ui/list-row";
+import { Menu, MenuItem } from "@/components/ui/menu";
 import { Tag } from "@/components/ui/tag";
-import { useChannel } from "@/features/conversation/channels";
+import { toast } from "@/components/ui/toast";
+import { Ask } from "@/features/channels/Ask";
+import { nameOf, useChannel } from "@/features/conversation/channels";
 import { useInvite } from "@/features/invites/InvitePeople";
 import { useFinder } from "@/lib/find";
+import { useAddPeople } from "./AddPeople";
+import { useMembers } from "./members";
 
 /** Up to this many one sees at a glance, without a field to look for somebody. */
 const FEW = 10;
 
 /** `/c/<channel>/people`: who is in it. */
 export function People() {
-  const { channel } = useChannel(useParams().channel);
+  const boot = useBoot(), { channel } = useChannel(useParams().channel);
   if (!channel) return null; // `Conversation` has said so
-  return <RightPane title="People" of={`#${channel.name}`} to={`/c/${channel.id}`}><List channel={channel} /></RightPane>;
+  return <RightPane title="People" of={nameOf(channel, boot)} to={`/c/${channel.id}`}><List channel={channel} /></RightPane>;
 }
 
-function List({ channel }: { channel: Schema<"Channel"> }) {
-  const { users, workspace } = useBoot(), { invite, dialog } = useInvite(), { contains } = useFinder(), [typed, setTyped] = useState("");
-  // shortcut: the first 1000 people of a channel, get the next page when a team is larger than that
-  const { data, error, refetch } = useQuery({ queryKey: [...MEMBERS, channel.id], queryFn: ({ signal }) => call("channel.members", { channel: channel.id, limit: 1000 }, signal) });
+type Person = Schema<"User">;
 
-  const wanted = typed.trim(), general = channel.id === workspace.general_id;
+function List({ channel }: { channel: Schema<"Channel"> }) {
+  const boot = useBoot(), { users, workspace, me } = boot, { invite, dialog } = useInvite(), { add, dialog: adder } = useAddPeople({ channel, invite });
+  const qc = useQueryClient(), { contains } = useFinder(), [typed, setTyped] = useState(""), { data, error, refetch } = useMembers(channel.id);
+  const box = useRef<HTMLDivElement>(null), [asked, setAsked] = useState<Person>(), [asks, setAsks] = useState(false), gone = useRef(false);
+
+  // Who is in a direct message never changes.
+  const wanted = typed.trim(), general = channel.id === workspace.general_id, fixed = channel.kind === "dm", first = !fixed && (general || (!!channel.me && channel.archived_at === null));
   const inside = new Set(data?.items.map(({ user_id }) => user_id));
   const people = users.filter(({ id }) => inside.has(id)).sort((a, b) => a.name.localeCompare(b.name));
   const found = people.filter(({ name, handle }) => contains(name, wanted) || contains(`@${handle}`, wanted));
+
+  const runs = !general && !fixed && (isAdmin(boot) || channel.created_by === me.user.id);
+  const remove = async ({ id }: Person) => {
+    await call("channel.remove_member", { channel: channel.id, user: id });
+    gone.current = true;
+    // Their row goes, and the focus would go with it.
+    const { activeElement: on, body } = document;
+    if (on === body || on?.closest("li")?.contains(document.getElementById(`more-${id}`))) box.current?.closest("aside")?.focus();
+    // Who only looks at the channel hears of nothing.
+    qc.setQueryData<typeof data>([...MEMBERS, channel.id], (all) => all && { ...all, items: all.items.filter(({ user_id }) => user_id !== id) });
+    readAgain(qc, { queryKey: CHANNELS });
+  };
+  /** The ⋯ of somebody, or the pane once they are out: their row can be gone before the menu or the question has closed. */
+  const back = ({ id }: Person) => (gone.current ? null : document.getElementById(`more-${id}`)) ?? box.current?.closest("aside") ?? null;
+  const more = (user: Person) => (
+    <Menu
+      align="end"
+      back={() => back(user)}
+      onOpenChange={(opens) => { if (opens) gone.current = false; }}
+      trigger={<IconButton id={`more-${user.id}`} icon="more" label={`More about ${user.name}`} size="sm" className="data-popup-open:bg-accent pointer-fine:opacity-0 pointer-fine:group-hover/person:opacity-100 pointer-fine:focus-visible:opacity-100 pointer-fine:data-popup-open:opacity-100" />}
+    >
+      <MenuItem
+        icon="leave"
+        onClick={() => {
+          // There is no way back into a private one.
+          if (channel.kind === "public") return void remove(user).catch((error) => toast(words(error), { kind: "error" }));
+          setAsked(user);
+          setAsks(true);
+        }}
+      >
+        Remove from channel
+      </MenuItem>
+    </Menu>
+  );
   return (
     <>
       {(channel.member_count > FEW || typed) && (
@@ -42,13 +86,13 @@ function List({ channel }: { channel: Schema<"Channel"> }) {
           <SearchInput aria-label="Find someone" placeholder="Find someone" value={typed} onValueChange={setTyped} />
         </div>
       )}
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2 max-sm:px-1">
-        {general && (
+      <div ref={box} className="min-h-0 flex-1 overflow-y-auto px-3 py-2 max-sm:px-1">
+        {first && (
           <ul>
             <ListRow
               start={<span className="grid size-9 place-items-center rounded-full border text-muted-foreground"><Icon name="plus" className="max-sm:size-5" /></span>}
-              title="Invite people"
-              onClick={invite}
+              title={general ? "Invite people" : "Add people"}
+              onClick={general ? invite : add}
               className="h-14"
             />
           </ul>
@@ -63,11 +107,35 @@ function List({ channel }: { channel: Schema<"Channel"> }) {
           />
         ) : !data ? <ListSkeleton rows={channel.member_count} start="face" /> : found.length > 0 ? (
           <ul aria-label="People">
-            {found.map((user) => <ListRow key={user.id} start={<Avatar user={user} />} title={user.name} tags={user.kind === "bot" && <Tag>Bot</Tag>} text={`@${user.handle}`} lined={general} />)}
+            {found.map((user) => (
+              <ListRow
+                key={user.id}
+                to={`/c/${channel.id}/u/${user.id}`}
+                start={<Avatar user={user} />}
+                title={user.name}
+                tags={user.kind === "bot" && <Tag>Bot</Tag>}
+                text={`@${user.handle}`}
+                actions={runs && user.id !== me.user.id && more(user)}
+                lined={first}
+                className="group/person"
+              />
+            ))}
           </ul>
         ) : wanted && <EmptyState inline icon="search" title={`Nobody matches “${wanted}”`} />}
       </div>
       {dialog}
+      {adder}
+      {asked && (
+        <Ask
+          title={`Remove ${asked.name} from #${channel.name}?`}
+          text="They can come back only when someone adds them."
+          verb="Remove"
+          open={asks}
+          onClose={() => setAsks(false)}
+          onYes={() => remove(asked)}
+          back={() => back(asked)}
+        />
+      )}
     </>
   );
 }
