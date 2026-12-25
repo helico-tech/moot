@@ -15,12 +15,14 @@ export async function react(qc: QueryClient, { id: message_id, channel_id, react
   wanted.set(key, on);
   if (reacting.has(key)) return;
   // One at a time: two quick presses could arrive the other way round.
-  reacting.add(key);
+  reacting.set(key, undefined);
   let there = !on;
   try {
     for (let want; (want = wanted.get(key)!) !== there; there = want) await call(want ? "message.react" : "message.unreact", { message_id, emoji });
   } catch (error) {
-    toast(words(error), { kind: "error" });
+    // An answer can get lost after the server did it. Its event has said so then.
+    there = reacting.get(key) ?? there;
+    if (there !== wanted.get(key)) toast(words(error), { kind: "error" });
   }
   reacting.delete(key);
   wanted.delete(key);

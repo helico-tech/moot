@@ -43,11 +43,11 @@ export function change(page: Page, message: Message): Page {
   return { ...page, items: now(page.items), ...(page.beyond && { beyond: now(page.beyond) }) };
 }
 
-/** What the server has answered to my own change. Its event says the same, but not in a channel that I only look at. After the event it says nothing new, and does not know who has reacted since. */
+/** What the server has answered to my own change. Its event says the same, but not in a channel that I only look at. After the event it says nothing new, and does not know who has reacted since. That it is gone always counts: its time can be that of a clock that is behind. */
 export const changed = (qc: QueryClient, message: Message) =>
   qc.setQueryData<Page>(listKey(message.channel_id), (page) => {
     const known = page && find(page, message.id);
-    return known && at(known) < at(message) ? change(page, message) : page;
+    return known && (message.deleted_at !== null || at(known) < at(message)) ? change(page, message) : page;
   });
 
 type Reacted = Extract<Event, { type: "reaction.added" | "reaction.removed" }>;
@@ -63,8 +63,8 @@ function reacted(message: Message, { type, data: { message_id, emoji, user_id } 
   return { ...message, reactions: message.reactions.map((one) => (one === old ? { emoji, user_ids } : one)).filter((one) => one.user_ids.length > 0) };
 }
 
-/** My own reactions that are on their way, by `reactionKey`. What I want shows already, and their events say what I wanted before. */
-export const reacting = new Set<string>();
+/** My own reactions that are on their way, by `reactionKey`, and whether the last event has it there. What I want shows already, and their events say what I wanted before. */
+export const reacting = new Map<string, boolean | undefined>();
 export const reactionKey = ({ message_id, emoji, user_id }: Reacted["data"]) => `${message_id} ${user_id} ${emoji}`;
 
 /** A reaction in every list that has its message: that of the channel, and of the thread. */
@@ -96,7 +96,11 @@ export function patchLists(qc: QueryClient, event: Event) {
   if (aboutMessage(event)) {
     qc.setQueryData<Page>(listKey(event.data.message.channel_id), (page) => page && patchPage(page, event));
   }
-  if (aboutReaction(event) && !reacting.has(reactionKey(event.data))) patchReaction(qc, event);
+  if (aboutReaction(event)) {
+    const key = reactionKey(event.data);
+    if (reacting.has(key)) reacting.set(key, event.type === "reaction.added");
+    else patchReaction(qc, event);
+  }
 }
 
 /** Events can have told of too little before this one: in the channel that somebody joins, and anywhere after a reset. */
@@ -160,12 +164,28 @@ export function readAgain(qc: QueryClient, which: QueryFilters) {
   void qc.invalidateQueries(which);
 }
 
-/** For when there can be messages that no event has told of: reads on after the last one that is there. */
+/** Reads what is loaded once more, for what no event has told of it: an edit, a reaction, that a message is gone. */
+async function refresh(qc: QueryClient, channel: number, loaded: Page) {
+  const from = loaded.items[0]?.id, to = loaded.items.at(-1)?.id;
+  if (from === undefined || to === undefined) return;
+  const now = new Map((await readRun(channel, loaded)).items.map((m) => [m.id, m]));
+  // Only what is still there: one that I have deleted meanwhile does not come back.
+  const fresh = (m: Message) => {
+    if (m.id < from || m.id > to) return [m];
+    const read = now.get(m.id);
+    return !read ? [] : [isLate(read, m) ? m : read];
+  };
+  qc.setQueryData<Page>(listKey(channel), (page) => page && { ...page, items: page.items.flatMap(fresh) });
+}
+
+/** For when something can have happened that no event has told of: reads what is loaded again, and on after the last one that is there. */
 export function lookAgain(qc: QueryClient, channel: number) {
   const queryKey = listKey(channel);
   const page = qc.getQueryData<Page>(queryKey);
   if (!page || qc.isFetching({ queryKey })) return readAgain(qc, { queryKey });
-  if (page.has_newer) return; // the reader gets there by loadNewer or a jump, and readPage sees to one that is on its way
-  // When that fails the list does it, as soon as somebody reads there.
-  loadNewer(qc, channel).catch(() => qc.setQueryData<Page>(queryKey, (page) => page && { ...page, has_newer: true }));
+  // With newer ones missing the reader gets there by loadNewer or a jump, and readPage sees to one that is on its way.
+  // When this fails the list does it, as soon as somebody reads there.
+  if (!page.has_newer) loadNewer(qc, channel).catch(() => qc.setQueryData<Page>(queryKey, (page) => page && { ...page, has_newer: true }));
+  // And when this fails the list does it now, or once there is a connection.
+  refresh(qc, channel, page).catch(() => readAgain(qc, { queryKey }));
 }

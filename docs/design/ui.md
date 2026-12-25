@@ -307,7 +307,7 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `kbd` | | the shortcut, for this system: ⌘K or Ctrl K |
 | `reaction` | yours, others'; `add-reaction` | the chips of section 6 |
 | `tooltip` | text, text and `kbd` | after 400 ms, at once when moving between; `--text` behind, `--bg` text; not on touch |
-| `menu` | the button that opened it keeps `--hover` behind it while it is open; actions, with icons, `danger` item last after a line, radio group, a note of plain text (the version), submenu-free | 32 px rows, 4 px padding, at least 200 px wide; phone: sheet with 48 px rows. A sheet that is about one thing starts with its name (`title`) and a line about it. Under that there can be a row of `menu-faces`: single emoji to press, 48 px high |
+| `menu` | the button that opened it keeps `--hover` behind it while it is open; actions, with icons, `danger` item last after a line, radio group, a note of plain text (the version), submenu-free | 32 px rows, 4 px padding, at least 200 px wide; phone: sheet with 48 px rows. A sheet that is about one thing starts with its name (`title`) and a line about it. Under that there can be a row of `menu-faces`: single emoji to press, 44 px high |
 | `popover` | | 8 px from its trigger |
 | `dialog` | `form` 480, `confirm` 400 | title left, no ✕ on `confirm`; buttons right, primary last; phone: sheet, buttons fill the width, primary on top |
 | `sheet` | bottom | phone only |

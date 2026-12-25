@@ -330,6 +330,7 @@ test("on a phone a message that is held has a sheet", async ({ server, browserNa
   await expect(sure(page)).toBeFocused(); // and no button has a ring
   await sure(page).getByRole("button", { name: "Delete" }).tap();
   await expect(texts(page)).toHaveText(["see\nthis (edited)"]);
+  await expect(sure(page)).toHaveCount(0); // it lies over the message while it goes
   await hold(page, first, 400);
   await expect(sheet).toContainText(/^Mia Larsen\w+day, .+ [AP]MEdited \d+:\d\d [AP]M👍❤️😂🎉👀✅Copy text/);
 });

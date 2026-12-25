@@ -207,6 +207,20 @@ test("who cannot write in a channel sees the reactions and has no button to add 
   await expect(add).not.toHaveCount(0);
 });
 
+test("who only looks at a channel sees the reactions of others when they are back, and once they join", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await mia.api("channel.create", { name: "plans" });
+  const { id } = await mia.api("message.send", { channel: "plans", text: "one" }), page = await ben.open("/c/plans");
+  await mia.api("message.react", { message_id: id, emoji: "🎉" });
+  await expect(row(page, "one")).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(chips(page)).toHaveAccessibleName("🎉 1");
+  await mia.api("message.react", { message_id: id, emoji: "👀" });
+  await page.getByRole("button", { name: "Join channel" }).click();
+  await expect(chips(page)).toHaveCount(2);
+  await expect(chip(page, "👀 1")).toBeVisible();
+});
+
 test("a reaction on the last message keeps the end in view", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await mia.open("/c/1");
   let last = 0;
@@ -289,6 +303,18 @@ test("on a phone the sheet of a message starts with six emoji, and a chip that i
   await expect(chips(page)).toHaveAccessibleName("👀 2, you reacted"); // it was no press
   await chips(page).tap();
   await expect(chips(page)).toHaveAccessibleName("👀 1");
+
+  // When nobody has it any more the list goes, and it does not come back by itself.
+  await ben.api("message.react", { message_id: id, emoji: "🎉" });
+  await expect(chips(page)).toHaveCount(2);
+  await hold(page, chip(page, "👀 1"));
+  await expect(who).toBeVisible();
+  await ben.api("message.unreact", { message_id: id, emoji: "👀" });
+  await expect(who).toHaveCount(0);
+  await ben.api("message.react", { message_id: id, emoji: "👀" });
+  await expect(chip(page, "👀 1")).toBeVisible();
+  await page.clock.runFor(1000);
+  await expect(who).toHaveCount(0);
 });
 
 test("the message box on a phone has the picker too", async ({ server }) => {

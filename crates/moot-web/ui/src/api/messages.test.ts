@@ -11,17 +11,19 @@ const page = (ids: number[], more: Partial<Page> = {}): Page => ({ items: ids.ma
 const created = (m: Message, seq = m.id): Event => ({ seq, at: 1, type: "message.created", data: { message: m, thread: null } });
 const ids = (from: Page | undefined) => from?.items.map(({ id }) => id);
 
-/** The server's side: what `message.list` answers, once it does. */
+/** The server's side: what `message.list` answers, once it does. What is loaded and read again, 200 at a time, waits in `again`. */
 function server(...answers: (Page | Error)[]) {
-  const asked: unknown[] = [], held: (() => void)[] = [];
+  const asked: unknown[] = [], again: unknown[] = [], held: (() => void)[] = [];
   vi.stubGlobal("fetch", async (_: string, { body }: { body: string }) => {
-    asked.push(JSON.parse(body));
+    const input = JSON.parse(body) as { limit?: number };
+    if (input.limit === 200) { again.push(input); return new Promise(() => {}); }
+    asked.push(input);
     const answer = answers.shift()!;
     await new Promise<void>((go) => held.push(go));
     if (answer instanceof Error) throw answer;
     return Response.json(answer);
   });
-  return { asked, answer: () => held.shift()!() };
+  return { asked, again, answer: () => held.shift()!() };
 }
 afterEach(() => vi.unstubAllGlobals());
 
@@ -149,12 +151,13 @@ test("looking again that fails is done by the list", async () => {
 });
 
 test("the messages that came between reading and joining a channel are looked for", async () => {
-  const { qc, now } = cache(page([1])), { asked, answer } = server(page([2], { has_older: true }));
+  const { qc, now } = cache(page([1])), { asked, again, answer } = server(page([2], { has_older: true }));
   const channel = { id: 1, kind: "public", name: "photography" } as never;
   qc.setQueryData<Boot>(BOOT, { me: { user: { id: 1 } }, channels: [] } as unknown as Boot);
   applyEvent(qc, { seq: 1, at: 1, type: "member.joined", data: { channel, user_id: 7, by_id: 7 } });
   expect(asked).toEqual([]);
   applyEvent(qc, { seq: 2, at: 1, type: "member.joined", data: { channel, user_id: 1, by_id: 1 } });
+  expect(again).toEqual([{ channel: 1, limit: 200, after: 0 }]);
   answer();
   await vi.waitFor(() => expect(ids(now())).toEqual([1, 2]));
 });

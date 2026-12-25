@@ -301,8 +301,7 @@ test.describe("with the demo team", () => {
   test("on a phone the palette is a page of its own, and leads on @webkit", async ({ browser, server }) => {
     const mia = new Person(browser, server, MIA), page = await mia.open("/", { size: "phone" });
     await page.getByRole("button", { name: "Jump to or search" }).tap();
-    const { x, y, width, height } = (await palette(page).boundingBox())!;
-    expect([x, y, width, height]).toEqual([0, 0, 390, 844]);
+    await expect.poll(() => palette(page).boundingBox()).toEqual({ x: 0, y: 0, width: 390, height: 844 }); // once it has moved in
     await palette(page).getByRole("button", { name: "Close" }).tap();
     await expect(palette(page)).toHaveCount(0);
     await page.getByRole("button", { name: "Jump to or search" }).tap();
