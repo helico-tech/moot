@@ -1,11 +1,9 @@
 import { type MouseEvent, type Ref, useEffect, useEffectEvent, useImperativeHandle, useRef, useState } from "react";
 import { Navigate, Outlet, useLocation, useMatch, useNavigate, useNavigationType, useOutletContext } from "react-router";
-import { Button } from "@/components/ui/button";
-import { EmptyState } from "@/components/ui/empty-state";
 import { SkipLink } from "@/components/ui/skip-link";
 import { Toasts } from "@/components/ui/toast";
 import { useChannelForm } from "@/features/channels/ChannelForm";
-import { ConversationSkeleton } from "@/features/conversation/ConversationSkeleton";
+import { ConversationFrame } from "@/features/conversation/ConversationSkeleton";
 import { listed } from "@/features/conversation/channels";
 import { useInvite } from "@/features/invites/InvitePeople";
 import { Palette } from "@/features/palette/Palette";
@@ -19,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { goToArea } from "./areas";
 import { useBackCloses } from "./back";
 import { type End, isAdmin, type Start, useBoot, useStart, type Way } from "./boot";
+import { CantBoot } from "./CantBoot";
 import { ConnectionContext, hasBar } from "./connection";
 import { NotFound } from "./NotFound";
 import { Page } from "./Page";
@@ -42,8 +41,8 @@ export type Make = Record<"invite" | "newChannel", (event: { currentTarget: Elem
 export function Shell() {
   const { pathname } = useLocation(), how = useNavigationType(), phone = usePhone(), narrow = useNarrow(), { name } = useServer();
   const inSettings = useMatch("/settings/*") !== null, talk = useMatch("/c/:channel/*")?.params.channel;
-  const start = useStart(), { boot, failed, end, connection } = start;
-  const list = phone && pathname === "/" && !failed && !end;
+  const start = useStart(), { boot, end, connection } = start;
+  const list = phone && pathname === "/" && !end;
   const frame = useRef<HTMLDivElement>(null);
 
   /** What is in front: a right pane, or the page. */
@@ -152,20 +151,7 @@ export function Booted() {
   const { boot, failed, end, again } = useOutletContext<Start>();
   if (end) return <ToLogin why={end} />;
   if (boot) return <Outlet context={boot} />;
-  return (
-    <Page>
-      {failed ? (
-        <EmptyState
-          as="h1"
-          icon="warning"
-          title="Can’t load your messages"
-          text="moot didn’t answer."
-          // The button goes, and the focus would go with it.
-          action={<Button onClick={(event) => { event.currentTarget.closest("main")?.focus(); again(); }}>Try again</Button>}
-        />
-      ) : <ConversationSkeleton />}
-    </Page>
-  );
+  return failed ? <Page><CantBoot again={again} /></Page> : <ConversationFrame />;
 }
 
 /** Around the pages for admins. For everyone else they are not there, and they go at once when somebody stops being one. */

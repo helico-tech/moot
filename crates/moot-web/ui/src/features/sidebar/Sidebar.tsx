@@ -1,6 +1,7 @@
 import { useLocation, useMatch, useNavigate } from "react-router";
 import type { Schema } from "@/api/client";
 import type { Start } from "@/app/boot";
+import { CantBoot } from "@/app/CantBoot";
 import { ConnectionBar } from "@/app/ConnectionBar";
 import type { Make, Open } from "@/app/Shell";
 import { useServer } from "@/app/server";
@@ -20,6 +21,9 @@ import { Settings } from "@/features/settings/pages";
 import { cn } from "@/lib/utils";
 import { usePhone } from "@/lib/phone";
 
+/** A skeleton here: its own grey can hardly be seen on that of the sidebar. */
+const ON_SIDE = "bg-pressed";
+
 /** The mark and the workspace's name. */
 function Workspace(props: ButtonProps) {
   const { name, isPending } = useServer();
@@ -28,7 +32,7 @@ function Workspace(props: ButtonProps) {
       {/* 4 px around the mark, one of them the border. The name then starts where the names of the rows below it do. */}
       <Button variant="ghost" aria-label={isPending ? "Loading" : undefined} aria-busy={isPending} className="max-w-full min-w-0 gap-2 pr-2 pl-[3px] font-semibold data-popup-open:bg-accent max-sm:pr-2 max-sm:pl-[3px]" {...props}>
         <img src="/favicon.svg" alt="" className="size-6" />
-        {isPending ? <Skeleton className="w-24" /> : <span className="truncate">{name}</span>}
+        {isPending ? <Skeleton className={cn("w-24", ON_SIDE)} /> : <span className="truncate">{name}</span>}
         <Icon name="chevron-down" className="text-muted-foreground" />
       </Button>
     </Tooltip>
@@ -45,7 +49,7 @@ function You({ user, faceOnly, className, ...props }: YouProps) {
       <Button
         variant="ghost" size="lg"
         // The face stands below the mark of the workspace.
-        className={cn("data-popup-open:bg-accent", faceOnly ? "aspect-square px-0 max-sm:px-0" : "min-w-0 flex-1 justify-start gap-2 pr-2 pl-[3px]", className)}
+        className={cn("data-popup-open:bg-accent", faceOnly ? "-mr-1 aspect-square px-0 max-sm:px-0" : "min-w-0 flex-1 justify-start gap-2 pr-2 pl-[3px]", className)}
         {...props}
       >
         <Avatar user={user} size={faceOnly ? 28 : 36} />
@@ -61,7 +65,7 @@ function You({ user, faceOnly, className, ...props }: YouProps) {
 }
 
 /** The left column; on a phone the home page. */
-export function Sidebar({ start: { boot, failed, signOut }, open: show, invite, newChannel }: { start: Start; open: Open } & Make) {
+export function Sidebar({ start: { boot, failed, again, signOut }, open: show, invite, newChannel }: { start: Start; open: Open } & Make) {
   const navigate = useNavigate(), { pathname } = useLocation(), { version } = useServer(), phone = usePhone();
   const toChannels = () => navigate("/channels", { state: { from: pathname } });
   const toSettings = () => navigate("/settings", { state: { from: pathname } });
@@ -83,7 +87,7 @@ export function Sidebar({ start: { boot, failed, signOut }, open: show, invite, 
           <MenuItem icon="info" onClick={(event) => show("shortcuts", event)}>Keyboard shortcuts</MenuItem>
           {version && <><MenuLine /><MenuNote>{`moot ${version}`}</MenuNote></>}
         </Menu>
-        {phone && yours}
+        {phone && (yours || (!failed && <Skeleton shape="circle" className={cn("mr-1 size-7", ON_SIDE)} />))}
       </div>
       {phone && <ConnectionBar />}
       <div className="shrink-0 px-2 max-sm:pt-2"><SearchButton label={JUMP} keys="Mod+K" onClick={(event) => show("palette", event)} /></div>
@@ -100,20 +104,22 @@ export function Sidebar({ start: { boot, failed, signOut }, open: show, invite, 
               <li><NavItem icon="plus" name="Invite people" onClick={invite} /></li>
             </NavList>
           </div>
-        ) : !failed && (
-          <Loading className="mt-2 px-4">
-            {["w-1/2", "w-3/5", "w-4/5", "w-2/3", "w-1/2", "w-3/4", "w-3/5", "w-2/3"].map((width, i) => (
-              <div key={i} className="flex h-7 items-center max-sm:h-11"><Skeleton className={width} /></div>
+        ) : failed ? phone && <CantBoot again={again} /> : (
+          // The label, and then the rows with their icons.
+          <Loading className="px-4 pt-2 *:flex *:h-7 *:items-center *:gap-2.5 max-sm:*:h-11">
+            <div><Skeleton className={cn("w-16", ON_SIDE)} /></div>
+            {["w-3/5", "w-4/5", "w-2/3", "w-1/2", "w-3/4", "w-3/5", "w-2/3"].map((width, i) => (
+              <div key={i}><Skeleton shape="block" className={cn("ml-0.5 size-4 max-sm:size-5", ON_SIDE)} /><Skeleton className={cn(width, ON_SIDE)} /></div>
             ))}
           </Loading>
         )}
       </div>
-      {!phone && !failed && (
+      {!phone && (
         <div className="shrink-0 pb-[env(safe-area-inset-bottom)]">
           <div className="flex h-15 items-center gap-1 border-t px-2">
             {yours ? (
               <>{yours}<IconButton icon="settings" label="Settings" onClick={toSettings} /></>
-            ) : <Loading className="flex items-center gap-2 pl-1"><Skeleton shape="circle" className="size-9" /><Skeleton className="w-24" /></Loading>}
+            ) : !failed && <Loading className="flex items-center gap-2 pl-1"><Skeleton shape="circle" className={cn("size-9", ON_SIDE)} /><Skeleton className={cn("w-24", ON_SIDE)} /></Loading>}
           </div>
         </div>
       )}

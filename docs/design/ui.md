@@ -321,7 +321,7 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `copy-field` | one line, block | read-only value on `--code` with a `--border-strong` line, Copy button; becomes "Copied" with a tick for 2 s. Where the browser has no clipboard (plain HTTP) and copying fails, the text is selected and the button says "Press ⌘C" or "Press Ctrl C", and on a touch screen "Hold to copy" |
 | `progress` | 2 px line | uploads |
 | `spinner` | 14, 20 | |
-| `skeleton` | line, circle, block | `--hover`, a slow 1.6 s fade; appears only after 150 ms. Shapes below |
+| `skeleton` | line, circle, block | `--hover`, on `--sidebar` `--pressed`; a slow 1.6 s fade; appears only after 150 ms. Shapes below |
 | `empty-state` | page, inline | icon 24 in `--text-faint`, one title line, one sentence, at most one button |
 | `icon` | 16, 20, 24 | |
 
@@ -343,8 +343,8 @@ Built from these in `features/`: `message`, `message-list`, `composer`, `file-ti
 
 | Where | Shape |
 |---|---|
-| Sidebar | 8 lines in 28 px rows, 50 to 80% wide |
-| Conversation | 6 messages: a 36 px circle, a 96 px name line, 1 or 2 text lines |
+| Sidebar | a 64 px line where the first label comes, then 7 rows with a 16 px block and a line, 50 to 80% wide; your face and your name |
+| Conversation | 6 messages: a 36 px circle, a 96 px name line, 1 or 2 text lines. While the app starts also the header, with a 128 px line, and a block where the composer comes, so that nothing moves |
 | Thread | 1 message, the divider, 3 messages |
 | People, settings lists | 6 `list-row`s with a circle and two lines; no circle where the rows have no face. A button above the rows has its place too, or is there already |
 | Profile | a 72 px circle and 3 lines |
@@ -432,7 +432,7 @@ Direct messages        +  new message
 | State | Look |
 |---|---|
 | Booting | the frame with skeleton lines in the sidebar and the main area, both named "Loading" |
-| Boot failed | main area: empty state "Can't load your messages" with "Try again" |
+| Boot failed | main area: empty state "Can't load your messages" with "Try again"; the frame stays. On a phone the home page keeps its top, and has it below that |
 | Just set up | `#general` and "Invite people"; no direct messages |
 | Very many | the list scrolls between the search box and your name, which stay |
 | Long names | end in "…", full name in a tooltip; the pill never shrinks |
@@ -828,7 +828,7 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | No access, not found | There’s nothing here for you · This conversation doesn’t exist, or you’re not in it. · Go to your messages |
 | Page not found | This page doesn’t exist · The address may be wrong, or the page has moved. · Go to your messages |
 | Messages failed | Can’t load these messages · Check your connection and try again. |
-| Boot failed | Can’t load your messages · moot didn’t answer. |
+| Boot failed | Can’t load your messages · moot didn’t answer. Check your connection and try again. |
 | Crash | Something broke here · Try again. If it keeps happening, reload the page. |
 | Reconnecting | Reconnecting… · Can’t reach moot. Trying again in {8} s. |
 | Updated | moot was updated. · Reload |

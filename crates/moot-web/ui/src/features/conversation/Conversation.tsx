@@ -16,7 +16,7 @@ import { taken } from "@/lib/esc";
 import { usePhone } from "@/lib/phone";
 import { bringBack, type Channel as Of, channelIcon, join, people as peopleOf, setLast, useChannel } from "./channels";
 import { Composer } from "./Composer";
-import { ConversationSkeleton } from "./ConversationSkeleton";
+import { ConversationFrame } from "./ConversationSkeleton";
 import { CantLoad, Messages, type MessagesHandle } from "./Messages";
 
 const BACK = { label: "Back to your conversations", to: "/" };
@@ -140,7 +140,7 @@ function Closed({ channel, boot }: { channel: Of; boot: Boot }) {
 function Missing({ loading, failed, again }: { loading: boolean; failed: boolean; again: () => void }) {
   const [sure, setSure] = useState(false), none = sure || !(loading || failed);
   if (none && !sure) setSure(true);
-  return none ? <Nothing /> : loading ? <Page><ConversationSkeleton /></Page> : <Page><CantLoad as="h1" again={again} /></Page>;
+  return none ? <Nothing /> : loading ? <ConversationFrame /> : <Page><CantLoad as="h1" again={again} /></Page>;
 }
 
 /** One text for what does not exist and for what is not yours: nobody learns which it is. */

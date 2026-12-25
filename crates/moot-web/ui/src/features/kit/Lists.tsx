@@ -140,7 +140,7 @@ export default function Lists() {
       <Section title="Empty state">
         <ul className="grid grid-cols-1 gap-x-8 gap-y-6 lg:grid-cols-2">
           <Shown state="A page">
-            <Frame><EmptyState icon="warning" title="Can’t load your messages" text="moot didn’t answer." action={<Button>Try again</Button>} /></Frame>
+            <Frame><EmptyState icon="warning" title="Can’t load your messages" text="moot didn’t answer. Check your connection and try again." action={<Button>Try again</Button>} /></Frame>
           </Shown>
           <Shown state="A page, with one primary button">
             <Frame><EmptyState icon="bot" title="No bots yet" text="A bot is an account for a program. It posts with a token." action={<Button variant="primary" icon="plus">New bot</Button>} /></Frame>
