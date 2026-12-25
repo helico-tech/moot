@@ -33,9 +33,17 @@ async function read(qc: QueryClient, signal: AbortSignal) {
   return boot;
 }
 
-/** Somebody else is signed in here now. Nothing of whoever was here before stays on the page, and nothing goes out in the other one's name. */
+let left = false;
+/**
+ * Somebody else is signed in here now. Nothing of whoever was here before stays on the page, and nothing goes out in the other one's name.
+ * One sign-in elsewhere comes here as several storage events, and the stream can say it too: a second reload would break off the first.
+ */
 function leave() {
-  location.reload();
+  if (!left) {
+    left = true;
+    document.documentElement.hidden = true; // the new page can take a while to come
+    location.reload();
+  }
   return new Promise<never>(() => {});
 }
 

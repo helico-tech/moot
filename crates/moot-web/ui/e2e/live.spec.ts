@@ -725,6 +725,10 @@ for (const asleep of [false, true]) test(`a tab goes to whoever has signed in si
   cut();
   await context.clearCookies();
   await signIn(context, server, { handle: "ben", password: OWNER.password });
+  let asked = 0;
+  page.on("request", (request) => { if (request.isNavigationRequest()) asked++; });
+  // Playwright cannot look at a page that is on its way out, so it writes down itself whether there was still something to see.
+  await page.evaluate(() => window.addEventListener("beforeunload", () => localStorage.setItem("test.seen", String(document.body.checkVisibility()))));
   const opened = loads(page), second = await context.newPage();
   await second.goto("/");
   await expect(button(second, "Ben Okafor")).toBeVisible();
@@ -736,4 +740,6 @@ for (const asleep of [false, true]) test(`a tab goes to whoever has signed in si
   await expect(page.getByText("hers-alone")).toHaveCount(0);
   await expect(page.getByText("Only for Mia’s eyes")).toHaveCount(0);
   expect(await drafts(page)).toEqual([]);
+  expect(await page.evaluate(() => localStorage.getItem("test.seen"))).toBe("false"); // the new page can take a while to come
+  expect(asked).toBe(1); // a second reload breaks off the first
 });

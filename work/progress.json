@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-25T19:13:37.781Z",
+  "updated": "2026-12-25T20:15:07.195Z",
   "phase": "build",
-  "now": "M1 fixes are in; the gate can run again",
+  "now": "M1 gate fix is in; the gate can run again",
   "milestones": [
     {
       "id": "M0",
@@ -507,6 +507,22 @@
   ],
   "log": [
     {
+      "at": "2026-12-25T19:53:27.914Z",
+      "text": "M1 e2e fail"
+    },
+    {
+      "at": "2026-12-25T19:50:44.608Z",
+      "text": "M1 ci pass"
+    },
+    {
+      "at": "2026-12-25T19:17:01.489Z",
+      "text": "M1 e2e pass"
+    },
+    {
+      "at": "2026-12-25T19:14:15.900Z",
+      "text": "M1 ci pass"
+    },
+    {
       "at": "2026-12-25T19:09:48.245Z",
       "text": "M2-07 review"
     },
@@ -609,22 +625,6 @@
     {
       "at": "2026-12-25T16:12:28.625Z",
       "text": "M2-03 doing"
-    },
-    {
-      "at": "2026-12-25T16:10:53.969Z",
-      "text": "M2-01 review"
-    },
-    {
-      "at": "2026-12-25T15:47:45.660Z",
-      "text": "M2-01 doing"
-    },
-    {
-      "at": "2026-12-25T15:46:58.223Z",
-      "text": "M1-10 doing"
-    },
-    {
-      "at": "2026-12-25T15:46:23.835Z",
-      "text": "M1-09 done"
     }
   ]
 }
