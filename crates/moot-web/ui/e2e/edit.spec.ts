@@ -392,6 +392,50 @@ test("on a phone a message that is held has a sheet", async ({ server, browserNa
   await expect(sheet).toContainText(/^Mia Larsen\w+day, .+ [AP]MEdited \d+:\d\d [AP]MCopy text/);
 });
 
+test("on a phone the Back that closes a sheet leaves no ring and no tooltip, and a ring that a key brings is whole", async ({ server, browserName }) => {
+  test.skip(browserName !== "chromium", "only Chromium has a finger that can stay");
+  const mia = await server.setup();
+  await mia.api("message.send", { channel: 1, text: "one" });
+  const page = await mia.open("/", { size: "phone" }), sheet = page.getByRole("menu"), menu = button(page, "More");
+  const ring = page.locator(":focus-visible"), tip = page.locator("[data-slot=tooltip]");
+  await page.getByRole("link", { name: "general" }).tap(); // Back is ours only between pages of moot
+  await expect(texts(page).first()).toBeVisible();
+  await page.clock.install();
+  const back = async (to: Locator) => {
+    await expect(sheet).toBeVisible();
+    await page.goBack();
+    await expect(sheet).toHaveCount(0);
+    await expect(to).toBeFocused();
+    await page.clock.runFor(1000); // longer than a tooltip takes
+    await expect(ring).toHaveCount(0);
+    await expect(tip).toHaveCount(0);
+  };
+  await menu.tap();
+  await back(menu);
+  await hold(page, texts(page).first(), 400);
+  await back(page.getByRole("main"));
+  await menu.tap();
+  await items(page).filter({ hasText: "Edit channel" }).tap();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.clock.runFor(1000);
+  await expect(ring).toHaveCount(0);
+  await expect(tip).toHaveCount(0);
+
+  // Who works with keys sees where they are, all of it.
+  await menu.focus();
+  await page.keyboard.press("Enter");
+  await expect(sheet).toBeVisible();
+  await page.goBack();
+  await expect(sheet).toHaveCount(0);
+  await expect(menu).toBeFocused();
+  await expect(ring).toHaveCount(1);
+  await expect(tip).toHaveCount(0);
+  const whole = () => menu.evaluate((el) => { const { outlineOffset, outlineWidth } = getComputedStyle(el), out = parseFloat(outlineOffset) + parseFloat(outlineWidth); return el.getBoundingClientRect().right + out <= innerWidth; });
+  expect(await whole()).toBe(true);
+});
+
 test("on a phone code has its button without a hover, and all of a long line can be read", async ({ server, browserName }) => {
   const mia = await server.setup(), page = await mia.open("/c/1", { size: "phone" });
   await mia.api("message.send", { channel: 1, text: `\`\`\`\n${"a".repeat(80)}\n\`\`\`` });

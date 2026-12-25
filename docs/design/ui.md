@@ -288,7 +288,7 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | Component | Variants and sizes | Notes |
 |---|---|---|
 | `button` | `primary`, `secondary` (border), `ghost`, `danger`; `sm` `md` `lg`; optional icon left | padding 12 (`sm` 8, `lg` 16); at most one primary per view |
-| `icon-button` | `ghost`, `outline`, `primary` (send); 28, 32, phone 44 | always a name and a tooltip |
+| `icon-button` | `ghost`, `outline`, `primary` (send); 28, 32, phone 44 | always a name and a tooltip. On a phone the ring of a `ghost` is drawn inside its 44 px, because they may end at the edge of the screen |
 | `input` | text, search (icon, clear), with prefix (`#`, `@`: their icons, not typed letters), with suffix button; `md` `lg` | placeholder never replaces the label |
 | `password-input` | `md` `lg` | an eye button "Show password" / "Hide password" |
 | `textarea` | grows with its text | |
@@ -305,7 +305,7 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `tag` | `neutral` | "Bot", "Admin", "Owner", "Deactivated", "Archived", "Private" |
 | `count-pill` | `accent` | 18 px high; "99+" above 99 |
 | `kbd` | | the shortcut, for this system: ⌘K or Ctrl K |
-| `tooltip` | text, text and `kbd` | after 400 ms, at once when moving between; `--text` behind, `--bg` text; not on touch |
+| `tooltip` | text, text and `kbd` | after 400 ms, at once when moving between; `--text` behind, `--bg` text; not on touch, also not when the focus comes to its control |
 | `menu` | the button that opened it keeps `--hover` behind it while it is open; actions, with icons, `danger` item last after a line, radio group, a note of plain text (the version), submenu-free | 32 px rows, 4 px padding, at least 200 px wide; phone: sheet with 48 px rows. A sheet that is about one thing starts with its name (`title`) and a line about it |
 | `popover` | | 8 px from its trigger |
 | `dialog` | `form` 480, `confirm` 400 | title left, no ✕ on `confirm`; buttons right, primary last; phone: sheet, buttons fill the width, primary on top |
@@ -355,7 +355,7 @@ Built from these in `features/`: `message`, `message-list`, `composer`, `file-ti
 ## 5. Screens and dialogs
 
 Rules for all: the first field of a dialog or page has focus, and a dialog without one has it as a whole, but a confirmation at its first button; Enter submits a form; a press beside a dialog closes it, but not a confirmation, not a form that was typed in, and not what is shown only once; Esc closes the top layer and gives
-focus back to what opened it, or to the page when that is gone; the browser's Back closes the top layer in the same way, and only the next Back leaves the page; a dialog stays, with all that is in it, when the window crosses to another layout; a form button is enabled unless the form is sending (errors show on
+focus back to what opened it, or to the page when that is gone; the browser's Back closes the top layer in the same way, but after a press the focus gets no ring, and only the next Back leaves the page; a dialog stays, with all that is in it, when the window crosses to another layout; a form button is enabled unless the form is sending (errors show on
 press, not while typing); after an error, focus goes to the first wrong field. An unexpected failure of an
 operation outside a form is an error toast. "Loading" means the skeleton after 150 ms. A menu item, palette action,
 header button or settings row appears only from the milestone that builds what it opens (section 10 has the

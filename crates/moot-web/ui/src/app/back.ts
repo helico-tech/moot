@@ -6,6 +6,7 @@ const LAYERS = ["dialog", "sheet", "menu", "popover"].map((slot) => `[data-slot=
 
 let at: number | undefined; // the place of the page in the browser's history, as the router counts. None: Back is not ours
 let returning = false;
+let pressed = ""; // with what somebody pressed last: `mouse`, `touch` or `pen`. After a key, nothing
 
 function onBack(event: PopStateEvent) {
   const layer = [...document.querySelectorAll(LAYERS)].at(-1), to = event.state?.idx;
@@ -13,12 +14,16 @@ function onBack(event: PopStateEvent) {
   else if (layer && at !== undefined && typeof to === "number" && to !== at) {
     returning = true;
     history.go(at - to);
-    layer.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    const how = { bubbles: true, cancelable: true };
+    // An Esc. Base UI shows a ring at what has the focus next when a key closed the layer: with `pointerType` it goes by that, as after a press beside it.
+    layer.dispatchEvent(pressed ? Object.assign(new Event("keydown", how), { key: "Escape", pointerType: pressed }) : new KeyboardEvent("keydown", { key: "Escape", ...how }));
   } else return;
   event.stopImmediatePropagation();
 }
 // Before the router has its own, which it gets when it is drawn: Chrome asks those of the window in the order in which they came.
 window.addEventListener("popstate", onBack, { capture: true });
+window.addEventListener("pointerdown", (event) => { pressed = event.pointerType; }, { capture: true });
+window.addEventListener("keydown", (event) => { if (event.isTrusted) pressed = ""; }, { capture: true });
 
 /**
  * The browser's Back closes the top layer, as Esc does, and the page below it stays. The browser has gone back by the time
