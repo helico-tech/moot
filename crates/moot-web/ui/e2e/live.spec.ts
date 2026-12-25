@@ -311,6 +311,21 @@ test("the keys of the box, and its size @webkit", async ({ server, browserName }
   await tabBack(page, message(page, "small again"), browserName === "webkit" ? "Alt+Tab" : "Tab");
 });
 
+test("on a phone the box grows in whole lines too, and what it is for ends in … where it does not fit @webkit", async ({ server }) => {
+  const mia = await server.setup(), name = "customer-support-and-warranty-claims-europe-2026", { id } = await mia.api("channel.create", { name, topic: "" });
+  const page = await mia.open(`/c/${id}`, { size: "phone" }), all = page.getByRole("group", { name: `Message #${name}` }), what = all.getByText(`Message #${name}`);
+  await expect(what).toBeVisible();
+  expect(await what.evaluate((el) => [el.scrollWidth > el.clientWidth, getComputedStyle(el).textOverflow])).toEqual([true, "ellipsis"]);
+  expect((await all.boundingBox())!.height).toBe(44);
+  await box(page, name).fill(Array.from({ length: 60 }, (_, n) => `line ${n}`).join("\n"));
+  await expect(what).toHaveCount(0);
+  const [lines, top, bottom, masked] = await box(page, name).evaluate((el) => {
+    const { paddingTop, paddingBottom, maskImage } = getComputedStyle(el);
+    return [(el.clientHeight - 20) / 24, paddingTop, paddingBottom, maskImage.includes("10px")];
+  });
+  expect([Number.isInteger(lines), Number(lines) > 8, top, bottom, masked]).toEqual([true, true, "10px", "10px", true]);
+});
+
 test("sending goes to the newest message, wherever one was reading", async ({ server }) => {
   const mia = await server.setup(), ids: number[] = [];
   for (let n = 1; n <= 120; n++) ids.push((await mia.api("message.send", { channel: 1, text: `number ${n}` })).id);
