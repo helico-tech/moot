@@ -12,6 +12,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { toast } from "@/components/ui/toast";
 import { focusPage, front } from "@/lib/focus";
 import { count, day, sameDay } from "@/lib/format";
+import { NamesContext } from "@/lib/mentions";
 import { usePresent } from "@/lib/present";
 import { useToday } from "@/lib/today";
 import type { Channel } from "./channels";
@@ -21,6 +22,7 @@ import { DeleteMessage } from "./DeleteMessage";
 import { Editor } from "./Editor";
 import { type Act, joins, Message } from "./Message";
 import { MessageList, type MessageListHandle, type Place } from "./MessageList";
+import { useNames } from "./names";
 
 const LIT = 1600; // ms
 const AGAIN = 3000; // ms until a page that did not come is asked for once more
@@ -161,8 +163,10 @@ type ShownProps = Props & {
   middle?: boolean;
 };
 
-function Shown({ ref, channel: { id, name, last_message_id, me: place, archived_at }, boot, top, covered, page, unsent, view, setView, line, setLine, written, reading, again, middle }: ShownProps) {
+function Shown({ ref, channel, boot, top, covered, page, unsent, view, setView, line, setLine, written, reading, again, middle }: ShownProps) {
+  const { id, name, last_message_id, me: place, archived_at } = channel;
   const qc = useQueryClient(), wanted = useWanted(), today = useToday(), list = useRef<MessageListHandle>(null), me = boot.me.user.id;
+  const names = useNames(channel, boot, page.items);
   const users = useMemo(() => new Map(boot.users.map((user) => [user.id, user])), [boot.users]);
   const opensAt = view.mark === undefined ? undefined : firstNew(page, view.mark, me)?.id;
   const start = view.at !== undefined && has(page, view.at) ? { id: view.at } : opensAt !== undefined ? { id: opensAt, lead: true } : "end";
@@ -273,7 +277,7 @@ function Shown({ ref, channel: { id, name, last_message_id, me: place, archived_
   const fresh = seen === undefined ? (place?.unread_count ?? 0) : since;
 
   return (
-    <>
+    <NamesContext value={names}>
       <div ref={box} hidden />
       <MessageList
         key={view.round}
@@ -302,9 +306,10 @@ function Shown({ ref, channel: { id, name, last_message_id, me: place, archived_
               sending={"failed" in message && !message.failed}
               live={!("failed" in message)}
               mine={message.user_id === me}
+              forYou={message.mentions.includes(me)}
               onEdit={open && message.user_id === me ? edit : undefined}
               onDelete={admin || message.user_id === me ? ask : undefined}
-              editor={editing?.id === message.id && open && <Editor key={message.id} message={message} boot={boot} keyed={editing.keyed} onDone={stop} onEmpty={() => ask(message, false)} />}
+              editor={editing?.id === message.id && open && <Editor key={message.id} message={message} channel={channel} boot={boot} keyed={editing.keyed} onDone={stop} onEmpty={() => ask(message, false)} />}
             >
               {"failed" in message && message.failed && <NotSent message={message} again={again} />}
             </Message>
@@ -323,7 +328,7 @@ function Shown({ ref, channel: { id, name, last_message_id, me: place, archived_
           </Button>
         </div>
       )}
-    </>
+    </NamesContext>
   );
 }
 

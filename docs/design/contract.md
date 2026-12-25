@@ -1046,7 +1046,7 @@ sides test themselves with the table below; the `\@anna` row on the server only,
 removed the backslash when the web app looks.
 
 1. Take out code: fenced blocks (a line starting with up to 3 spaces and 3 or more `` ` `` or `~`, up to a
-   closing line of the same character that is at least as long, or the end), then inline code (a run of
+   closing line of the same character that is at least as long, or the end; a line such as `` ```a``` `` starts none), then inline code (a run of
    backticks up to the next run of the same length). Put a space in its place.
 2. Find each `@` whose previous character is not a letter, a digit or one of `_ @ / . \ -`. Letters and
    digits are of any script (`char::is_alphanumeric`; `[\p{Alphabetic}\p{N}]`).

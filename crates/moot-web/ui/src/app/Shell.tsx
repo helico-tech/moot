@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Toasts } from "@/components/ui/toast";
 import { ConversationSkeleton } from "@/features/conversation/ConversationSkeleton";
+import { forYou } from "@/features/conversation/channels";
 import { SettingsNav } from "@/features/settings/SettingsNav";
 import { Sidebar } from "@/features/sidebar/Sidebar";
 import { focusPage } from "@/lib/focus";
@@ -16,6 +17,7 @@ import { NotFound } from "./NotFound";
 import { Page } from "./Page";
 import { Pane } from "./Pane";
 import { useServer } from "./server";
+import { ForYou, titled, useDot } from "./title";
 
 /** Whether what had the focus is gone. */
 function lost() {
@@ -59,12 +61,14 @@ export function Shell() {
     if (lost()) front()?.focus();
   }, [layout]);
 
-  useEffect(() => { if (list) document.title = name; }, [list, name]);
+  const count = boot ? forYou(boot) : 0;
+  useEffect(() => { if (list) document.title = titled(name, count); }, [list, name, count]);
+  useDot(count > 0);
 
   // Whoever was signed in goes, wherever they are. A page that needs no sign-in stays for who is not.
   if (end && boot) return <ToLogin why={end} />;
   return (
-    <ConnectionContext value={connection}>
+    <ConnectionContext value={connection}><ForYou value={count}>
       <div ref={frame} className="flex h-dvh overflow-hidden bg-sidebar pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
         {!phone && !end && <div className="w-64 shrink-0 border-r"><Pane as="h2">{inSettings ? <SettingsNav boot={boot} /> : <Sidebar start={start} />}</Pane></div>}
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
@@ -72,7 +76,7 @@ export function Shell() {
           <Toasts className={cn("absolute inset-x-0", hasBar(connection) ? "top-24" : "top-15")} />
         </div>
       </div>
-    </ConnectionContext>
+    </ForYou></ConnectionContext>
   );
 }
 

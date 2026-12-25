@@ -298,13 +298,15 @@ test("the keys of the box, and its size @webkit", async ({ server, browserName }
   await box(page).fill("small again");
   await expect.poll(high).toBe(74);
 
-  // A press beside the text is one on the text. Send is the next stop after it, and gives the focus back.
+  // A press beside the text is one on the text. The buttons are the next stops after it, and Send gives the focus back.
   await message(page, "now").click();
   const { x, y } = (await composer(page).boundingBox())!;
   await page.mouse.click(x + 200, y + 60);
   await expect(box(page)).toBeFocused();
-  await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
-  await expect(button(page, "Send")).toBeFocused();
+  for (const name of ["Mention someone", "Send"]) {
+    await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
+    await expect(button(page, name)).toBeFocused();
+  }
   await page.keyboard.press("Enter");
   await expect(texts(page)).toHaveText(["now", "small again"]);
   await expect(box(page)).toBeFocused();
@@ -530,8 +532,8 @@ test("E1-13 reconnect after a restart @webkit", async ({ server }) => {
   await message(page, "wait for me").getByRole("button", { name: "Try again" }).click();
   await expect(page.getByText("Not sent.")).toHaveCount(0);
   await expect(texts(page)).toHaveText([...three, "wait for me"]);
-  const { items } = await mia.api("message.list", { channel: 1 });
-  expect(items.map(({ text }) => text)).toEqual([...three, "wait for me"]);
+  // It is shown as sent while it is still on its way.
+  await expect.poll(async () => (await mia.api("message.list", { channel: 1 })).items.map(({ text }) => text)).toEqual([...three, "wait for me"]);
   expect(opened.times).toBe(0);
 });
 
@@ -648,7 +650,7 @@ test("after 30 seconds the bar says when it tries again, and one can do it at on
   await page.clock.install();
   await page.goto("/c/1/people");
   const pane = page.getByRole("complementary"), now = button(page, "Try now");
-  await expect(pane.getByRole("listitem")).toHaveCount(1);
+  await expect(pane.getByRole("list", { name: "People" }).getByRole("listitem")).toHaveCount(1);
   await page.waitForLoadState("networkidle");
   await server.stop();
   await expect(bar(page)).toHaveText("Reconnecting…");
