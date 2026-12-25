@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-25T09:43:29.722Z",
+  "updated": "2026-12-25T09:47:09.849Z",
   "phase": "build",
-  "now": "M1-04: all end-to-end tests and all screens",
+  "now": "M1-04: ready for review",
   "milestones": [
     {
       "id": "M0",
@@ -130,7 +130,7 @@
         {
           "id": "M1-04",
           "title": "Invites",
-          "status": "doing",
+          "status": "review",
           "note": "",
           "ui": true
         },
@@ -507,6 +507,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-25T09:47:09.814Z",
+      "text": "M1-04 review"
+    },
+    {
       "at": "2026-12-25T09:24:22.937Z",
       "text": "M1-04 doing"
     },
@@ -621,10 +625,6 @@
     {
       "at": "2026-12-24T19:40:04.754Z",
       "text": "M0-09 done"
-    },
-    {
-      "at": "2026-12-24T19:33:26.714Z",
-      "text": "M0-09 review"
     }
   ]
 }
