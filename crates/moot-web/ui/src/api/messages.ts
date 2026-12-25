@@ -3,14 +3,16 @@ import { call, type Schema } from "./client";
 import type { Event } from "./events";
 
 export type Message = Schema<"Message">;
-/** One run of the messages of a channel, oldest first. */
+/** One run of the messages of a channel, oldest first. With a `root`: of the replies to that one. */
 export type Page = Schema<"MessagePage"> & {
   /** What came in while newer messages are missing between it and this run. */
   beyond?: Message[];
 };
 
-/** Where the cache keeps the messages of a channel. */
-export const listKey = (channel: number) => ["message.list", channel] as const;
+type State = NonNullable<Extract<Event, { type: "message.created" }>["data"]["thread"]>;
+
+/** Where the cache keeps the messages of a channel, or those of a thread in it. The first one is the start of the others: `exact`. */
+export const listKey = (channel: number, thread?: number) => (thread === undefined ? ["message.list", channel] as const : ["message.list", channel, thread] as const);
 
 const shown = (m: Message) => m.deleted_at === null || m.reply_count > 0;
 const at = (m: Message) => m.deleted_at ?? m.edited_at ?? 0;
@@ -45,9 +47,9 @@ export function change(page: Page, message: Message): Page {
 
 /** What the server has answered to my own change. Its event says the same, but not in a channel that I only look at. After the event it says nothing new, and does not know who has reacted since. */
 export const changed = (qc: QueryClient, message: Message) =>
-  qc.setQueryData<Page>(listKey(message.channel_id), (page) => {
-    const known = page && find(page, message.id);
-    return known && at(known) < at(message) ? change(page, message) : page;
+  onLists(qc, { type: "message.updated", at: 0, data: { message, thread: null } }, (page) => {
+    const known = find(page, message.id) ?? (page.root?.id === message.id ? page.root : undefined);
+    return known !== undefined && at(known) < at(message);
   });
 
 type Reacted = Extract<Event, { type: "reaction.added" | "reaction.removed" }>;
@@ -71,6 +73,18 @@ export const reactionKey = ({ message_id, emoji, user_id }: Reacted["data"]) => 
 export const patchReaction = (qc: QueryClient, event: Reacted) =>
   qc.setQueriesData<Page>({ queryKey: listKey(event.data.channel_id) }, (page) => page && patchPage(page, event));
 
+/** What a root shows of its thread. */
+const withThread = (root: Message, { reply_count, last_reply_at, reply_user_ids }: State): Message =>
+  root.reply_count === reply_count && root.last_reply_at === last_reply_at && String(root.reply_user_ids) === String(reply_user_ids) ? root : { ...root, reply_count, last_reply_at, reply_user_ids };
+
+/** The page with its root as a reply has left it. One that was deleted goes with its last reply. */
+function count(page: Page, state: State): Page {
+  const old = find(page, state.id), now = old && withThread(old, state);
+  if (!now || now === old) return page;
+  const put = (all: Message[]) => all.flatMap((m) => (m !== old ? [m] : shown(now) ? [now] : []));
+  return { ...page, items: put(page.items), ...(page.beyond && { beyond: put(page.beyond) }) };
+}
+
 // The last events. A page that the server read before an event can arrive after it.
 const recent: Event[] = [];
 
@@ -82,34 +96,43 @@ export function patchPage(page: Page, event: Event): Page {
     const on = (message: Message) => reacted(message, event);
     return { ...page, items: page.items.map(on), root: page.root && on(page.root), ...(page.beyond && { beyond: page.beyond.map(on) }) };
   }
-  if (!aboutMessage(event) || event.data.message.thread_id !== null) return page;
-  return (event.type === "message.created" ? put : change)(page, event.data.message);
+  if (!aboutMessage(event)) return page;
+  const { root } = page, { message, thread } = event.data, lay = event.type === "message.created" ? put : change;
+  if (!root) return message.thread_id === null ? lay(page, message) : thread ? count(page, thread) : page;
+  if (message.id === root.id) return isLate(message, root) ? page : { ...page, root: message };
+  if (message.thread_id !== root.id) return page;
+  const next = lay(page, message), now = thread ? withThread(root, thread) : root;
+  return now === root ? next : { ...next, root: now };
 }
 
 type AboutMessage = Extract<Event, { type: "message.created" | "message.updated" | "message.deleted" }>;
 const aboutMessage = (event: Event): event is AboutMessage => event.type === "message.created" || event.type === "message.updated" || event.type === "message.deleted";
 
+/** The channel, and the thread that the message is in or starts. */
+function onLists(qc: QueryClient, event: AboutMessage, takes = (_: Page) => true) {
+  const { channel_id, id, thread_id } = event.data.message;
+  for (const queryKey of [listKey(channel_id), listKey(channel_id, thread_id ?? id)]) qc.setQueryData<Page>(queryKey, (page) => page && (takes(page) ? patchPage(page, event) : page));
+}
+
 /** An event about messages, on every list that it is for. */
 export function patchLists(qc: QueryClient, event: Event) {
   recent.push(event);
   if (recent.length > 1000) recent.shift();
-  if (aboutMessage(event)) {
-    qc.setQueryData<Page>(listKey(event.data.message.channel_id), (page) => page && patchPage(page, event));
-  }
+  if (aboutMessage(event)) onLists(qc, event);
   if (aboutReaction(event) && !reacting.has(reactionKey(event.data))) patchReaction(qc, event);
 }
 
 /** Events can have told of too little before this one: in the channel that somebody joins, and anywhere after a reset. */
 const gap = (event: Event, channel: number) => event.type === "reset" || (event.type === "member.joined" && event.data.channel.id === channel);
 
-type Where = { before?: number; after?: number; around?: number; limit?: number };
+type Where = { thread?: number; before?: number; after?: number; around?: number; limit?: number };
 
 export const readPage = (channel: number, where: Where = {}, signal?: AbortSignal) =>
   upToDate(channel, () => call("message.list", { channel, limit: 50, ...where }, signal));
 
 /** Reads all that is loaded once more, for somebody who is somewhere in the middle of it. */
-export const readRun = (channel: number, { items }: Page, signal?: AbortSignal) => upToDate(channel, async () => {
-  const next = (after: number) => call("message.list", { channel, limit: 200, after }, signal), end = items.at(-1)?.id ?? 0;
+export const readRun = (channel: number, { items, root }: Page, signal?: AbortSignal) => upToDate(channel, async () => {
+  const next = (after: number) => call("message.list", { channel, thread: root?.id, limit: 200, after }, signal), end = items.at(-1)?.id ?? 0;
   let run = await next((items[0]?.id ?? 1) - 1);
   for (let last; run.has_newer && (last = run.items.at(-1)) && last.id < end; ) {
     const more = await next(last.id);
@@ -131,18 +154,18 @@ async function upToDate(channel: number, read: () => Promise<Page>): Promise<Pag
 }
 
 /** Puts the messages before the first one on top of what is cached when they arrive, not when they were asked for. */
-export async function loadOlder(qc: QueryClient, channel: number, signal?: AbortSignal) {
-  const key = listKey(channel), first = qc.getQueryData<Page>(key)?.items[0];
+export async function loadOlder(qc: QueryClient, channel: number, signal?: AbortSignal, thread?: number) {
+  const key = listKey(channel, thread), first = qc.getQueryData<Page>(key)?.items[0];
   if (!first) return;
-  const older = await readPage(channel, { before: first.id }, signal), before = older.items.filter((m) => m.id < first.id);
+  const older = await readPage(channel, { thread, before: first.id }, signal), before = older.items.filter((m) => m.id < first.id);
   qc.setQueryData<Page>(key, (page) => page && (page.items[0]?.id === first.id ? { ...page, items: [...before, ...page.items], has_older: older.has_older } : page));
 }
 
 /** The same with the messages after the last one, at the end. */
-export async function loadNewer(qc: QueryClient, channel: number, signal?: AbortSignal) {
-  const key = listKey(channel), known = qc.getQueryData<Page>(key);
+export async function loadNewer(qc: QueryClient, channel: number, signal?: AbortSignal, thread?: number) {
+  const key = listKey(channel, thread), known = qc.getQueryData<Page>(key);
   if (!known) return;
-  const last = known.items.at(-1)?.id ?? 0, newer = await readPage(channel, { after: last }, signal);
+  const last = known.items.at(-1)?.id ?? 0, newer = await readPage(channel, { thread, after: last }, signal);
   // Up to here nothing is missing. What events have told of after that waits until the messages before it are there.
   const end = newer.has_newer ? (newer.items.at(-1)?.id ?? last) : Infinity;
   qc.setQueryData<Page>(key, (page) => {
@@ -161,11 +184,11 @@ export function readAgain(qc: QueryClient, which: QueryFilters) {
 }
 
 /** For when there can be messages that no event has told of: reads on after the last one that is there. */
-export function lookAgain(qc: QueryClient, channel: number) {
-  const queryKey = listKey(channel);
+export function lookAgain(qc: QueryClient, channel: number, thread?: number) {
+  const queryKey = listKey(channel, thread), exact = true;
   const page = qc.getQueryData<Page>(queryKey);
-  if (!page || qc.isFetching({ queryKey })) return readAgain(qc, { queryKey });
+  if (!page || qc.isFetching({ queryKey, exact })) return readAgain(qc, { queryKey, exact });
   if (page.has_newer) return; // the reader gets there by loadNewer or a jump, and readPage sees to one that is on its way
   // When that fails the list does it, as soon as somebody reads there.
-  loadNewer(qc, channel).catch(() => qc.setQueryData<Page>(queryKey, (page) => page && { ...page, has_newer: true }));
+  loadNewer(qc, channel, undefined, thread).catch(() => qc.setQueryData<Page>(queryKey, (page) => page && { ...page, has_newer: true }));
 }

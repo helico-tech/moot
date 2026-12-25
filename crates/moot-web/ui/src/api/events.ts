@@ -1,5 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { drafts, isOthers, keep } from "@/lib/kept";
+import { drafts, dropDrafts, isOthers } from "@/lib/kept";
 import { ApiError, call, type Schema } from "./client";
 import { listKey, lookAgain, type Message, patchLists, readAgain } from "./messages";
 import { arrived, dropAll, UNSENT, unsentIn } from "./unsent";
@@ -184,13 +184,13 @@ export const putChannel = (qc: QueryClient, channel: Schema<"Channel">) =>
 /** Takes a private channel that you are out of off this browser: its name, its messages, its people and what you were writing there. */
 export function dropChannel(qc: QueryClient, channel: number) {
   qc.setQueryData<Boot>(BOOT, (boot) => boot && { ...boot, channels: boot.channels.filter(({ id }) => id !== channel) });
-  for (const queryKey of [listKey(channel), [...MEMBERS, channel]]) qc.removeQueries({ queryKey });
+  for (const queryKey of [listKey(channel), [...MEMBERS, channel], ["thread.news", channel]]) qc.removeQueries({ queryKey });
   unwrite(qc, channel);
 }
 
 function unwrite(qc: QueryClient, channel: number) {
   dropAll(qc, channel);
-  keep(`draft.${channel}`, "");
+  dropDrafts(channel);
 }
 
 /** The same for what was written, once at the start: no page may have been open to hear that you are out. Only the server knows of which channels, for a public one that you have left keeps it. */
@@ -241,7 +241,11 @@ export function applyEvent(qc: QueryClient, event: Event) {
   readAgain(qc, { queryKey: CHANNELS });
   if (event.type === "member.joined" || event.type === "member.left") readAgain(qc, { queryKey: [...MEMBERS, event.data.channel.id] });
   // From now on the events tell you of each message there, and not of those since you read the list.
-  if (event.type === "member.joined" && event.data.user_id === me) lookAgain(qc, event.data.channel.id);
+  if (event.type === "member.joined" && event.data.user_id === me) {
+    const { id } = event.data.channel;
+    lookAgain(qc, id);
+    readAgain(qc, { predicate: ({ queryKey }) => queryKey[0] === "message.list" && queryKey[1] === id && queryKey.length > 2 }); // its threads
+  }
 }
 
 /** After a `reset` events can be missing. Boot first, the lists after it: a list read before boot's seq can miss a message for good. Gives the channels that you are out of since. */

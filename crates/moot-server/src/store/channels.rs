@@ -1,5 +1,5 @@
 use moot_api::{ApiError, Channel, ChannelKind, ChannelRef, ErrorCode, Member, Membership, Time, Workspace};
-use rusqlite::{OptionalExtension, Row, Transaction, params};
+use rusqlite::{OptionalExtension, Row, Transaction, params, types::Type};
 
 use super::people::notify_of;
 use super::{Result, id_in};
@@ -163,14 +163,17 @@ const CHANNEL: &str = "c.id, c.kind, c.name, c.topic, c.created_by, c.created_at
     (SELECT max(id) FROM messages WHERE channel_id = c.id),
     (SELECT created_at FROM messages WHERE channel_id = c.id ORDER BY id DESC LIMIT 1), c.dm_key";
 /// What a `Membership` is made from, after its channel: contract.md, section 6, "Unread and mention counts".
-// shortcut: nobody is told of a thread, upgrade when M2 brings those
 const PLACE: &str = "me.last_read_id, me.notify,
     (SELECT count(*) FROM (SELECT 1 FROM messages
        WHERE channel_id = me.channel_id AND id > me.last_read_id AND thread_id IS NULL
          AND deleted_at IS NULL AND user_id <> me.user_id LIMIT 100)),
     (SELECT count(*) FROM (SELECT 1 FROM mentions
        WHERE user_id = me.user_id AND channel_id = me.channel_id AND message_id > me.last_read_id LIMIT 100)),
-    (SELECT ifnull(max(id), 0) FROM messages WHERE channel_id = me.channel_id)";
+    (SELECT ifnull(max(id), 0) FROM messages WHERE channel_id = me.channel_id),
+    (SELECT json_group_array(id ORDER BY id) FROM (SELECT DISTINCT m.thread_id AS id
+       FROM mentions n JOIN messages m ON m.id = n.message_id
+       WHERE n.user_id = me.user_id AND n.channel_id = me.channel_id AND n.message_id > me.last_read_id
+         AND m.thread_id IS NOT NULL ORDER BY m.thread_id LIMIT 100))";
 
 fn channel_of(r: &Row) -> rusqlite::Result<Channel> {
     let kind = match r.get_ref(1)?.as_str()? {
@@ -247,13 +250,15 @@ pub fn membership(tx: &Transaction, channel_id: i64, user_id: i64) -> Result<Mem
 
 /// `PLACE`, from this column on.
 fn place_of(channel_id: i64, r: &Row, at: usize) -> rusqlite::Result<Membership> {
+    let threads = r.get_ref(at + 5)?.as_str()?;
+    let wrong = |e| rusqlite::Error::FromSqlConversionFailure(at + 5, Type::Text, Box::new(e));
     Ok(Membership {
         channel_id,
         last_read_id: r.get(at)?,
         notify: r.get_ref(at + 1)?.as_str_or_null()?.map(notify_of),
         unread_count: r.get(at + 2)?,
         mention_count: r.get(at + 3)?,
-        unread_thread_ids: Vec::new(),
+        unread_thread_ids: serde_json::from_str(threads).map_err(wrong)?,
         counted_to: r.get(at + 4)?,
     })
 }

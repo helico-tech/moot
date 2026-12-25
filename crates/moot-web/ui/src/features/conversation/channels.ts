@@ -27,6 +27,9 @@ export function others({ member_ids }: Channel, { me, users }: Pick<Boot, "me" |
 /** What a conversation is called: "#general", "Tom Becker", "Priya Nair, Jonas Weber". */
 export const nameOf = (channel: Channel, boot: Boot) => (channel.kind === "dm" ? others(channel, boot).map(({ name }) => name).join(", ") : `#${channel.name}`);
 
+/** A direct message in which everyone else is deactivated: nobody reads what one writes there. */
+export const isLeft = (channel: Channel, boot: Boot) => channel.kind === "dm" && others(channel, boot).every(({ deactivated_at }) => deactivated_at !== null);
+
 const at = ({ last_message_at, created_at }: Channel) => last_message_at ?? created_at;
 
 /** Your direct messages, the newest message first. One that somebody else has only opened is not among them, unless it is this one that you look at. */

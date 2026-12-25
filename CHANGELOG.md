@@ -29,6 +29,7 @@ What changed for people who use or host moot. Newest first.
 - Type `@` or `#` in the box for a message and moot offers people and channels. `#website` in a message is a link to that channel.
 - React to a message with an emoji: the ☺ on the message, the R key, or on a phone press and hold it. Press a reaction to add yours or take it off, and point at it, or hold it on a phone, to see who reacted.
 - Pick an emoji from the ☺ in the box for a message, or type `:ta` and choose. `:tada:` becomes 🎉.
+- Answer in a thread: point at a message and press "Reply in thread", press T on it, or on a phone keep your finger on it. The answers stay beside their question, and the message shows how many there are. Whoever wrote or was named in a thread is told of new replies, and "New replies in a thread" at the top of the channel leads there. Nobody else has something unread because of them.
 - Write a message: press Enter and it is there. Shift+Enter is a new line, and on a phone Enter is, where the button sends. What does not get through says "Not sent.", with "Try again" and "Delete", also after a reload. What you were writing is kept for each channel until you sign out, and nobody else who signs in on the same browser sees it.
 - Look at a public channel before you join it: you see its messages, and "Join channel". An archived channel says that it is archived, and an admin can bring it back there.
 - Jump anywhere with ⌘K, or Ctrl K: type a few letters of a channel or an action and press Enter. The box at the top of the sidebar opens it too, also on a phone.

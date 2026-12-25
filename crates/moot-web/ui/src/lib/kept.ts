@@ -24,8 +24,16 @@ function personal() {
   try { return Object.keys(localStorage).filter((key) => key.startsWith("moot.") && key !== "moot.theme"); } catch { return []; }
 }
 
-/** The channels that something was being written in. */
-export const drafts = () => personal().filter((key) => /^moot\.draft\.\d+$/.test(key) && kept(key.slice(5)) !== null).map((key) => Number(key.slice(11)));
+/** Where something was being written: a channel, or `<channel>.<root>` of a thread in it. */
+const drafted = () => personal().filter((key) => /^moot\.draft\.\d+(\.\d+)?$/.test(key) && kept(key.slice(5)) !== null).map((key) => key.slice(11));
+
+/** The channels that something was being written in, also in a thread. */
+export const drafts = () => drafted().map((at) => Number(at.split(".")[0]));
+
+/** Nobody may read here any more what was being written in this channel and its threads. */
+export function dropDrafts(channel: number) {
+  for (const at of drafted()) if (at.split(".")[0] === String(channel)) keep(`draft.${at}`, "");
+}
 
 /** Whether somebody was signed in here, and did not sign out. */
 export const inUse = () => personal().length > 0;

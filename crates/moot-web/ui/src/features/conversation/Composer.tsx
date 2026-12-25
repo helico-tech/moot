@@ -3,7 +3,7 @@ import { type ComponentProps, type KeyboardEvent, type Ref, useEffect, useImpera
 import type { Boot } from "@/api/events";
 import { send } from "@/api/unsent";
 import { IconButton } from "@/components/ui/icon-button";
-import { focusPage } from "@/lib/focus";
+import { focusPage, pageOf } from "@/lib/focus";
 import { keep, kept } from "@/lib/kept";
 import { pressed } from "@/lib/keys";
 import { onTouch } from "@/lib/phone";
@@ -21,46 +21,48 @@ type Props = {
   ref?: Ref<ComposerHandle>;
   channel: Channel;
   boot: Boot;
+  /** Writes in the thread of this message. */
+  thread?: number;
   /** Up in the empty box. Says whether there is something to edit. */
   onEditLast: () => boolean;
 };
 
-/** What one writes in. What is typed stays, with its channel, until it is sent. */
-export function Composer({ ref, channel, boot, onEditLast }: Props) {
+/** What one writes in. What is typed stays, with its channel or its thread, until it is sent. */
+export function Composer({ ref, channel, boot, thread, onEditLast }: Props) {
   const { id } = channel, qc = useQueryClient(), box = useRef<HTMLTextAreaElement>(null);
-  const [text, setText] = useState(() => kept(`draft.${id}`) ?? "");
+  const draft = thread === undefined ? `draft.${id}` : `draft.${id}.${thread}`, [text, setText] = useState(() => kept(draft) ?? "");
   const { shown } = measure(text, boot), completing = useCompletions(box, channel, boot);
-  const type = (now: string) => { setText(now); keep(`draft.${id}`, now); };
+  const type = (now: string) => { setText(now); keep(draft, now); };
   useImperativeHandle(ref, () => ({
     take: (more) => {
       if (more) type(text.trim() ? `${text}\n\n${more}` : more);
-      if (document.activeElement?.matches("body, main")) focusPage(box.current?.closest("main"));
+      if (document.activeElement?.matches("body, main, aside")) focusPage(pageOf(box.current));
     },
   }));
   const submit = () => {
-    send(qc, boot.me.user.id, id, shown);
+    send(qc, boot.me.user.id, id, shown, thread);
     type("");
     if (!onTouch()) box.current?.focus();
   };
 
-  // Who opens a conversation can write at once, unless they are somewhere already.
+  // Who opens a conversation can write at once, unless they are somewhere already. Who opens a thread comes from there.
   useEffect(() => {
     const field = box.current!;
     field.setSelectionRange(field.value.length, field.value.length); // after the draft
-    if (!onTouch() && document.activeElement?.matches("body, main")) field.focus();
+    if (!onTouch() && (thread !== undefined || document.activeElement?.matches("body, main"))) field.focus();
   }, []);
 
   const onKey = (event: KeyboardEvent) => {
     if (!text && pressed(event, "Up") && onEditLast()) event.preventDefault();
   };
 
-  return <ComposerBox box={box} boot={boot} to={nameOf(channel, boot)} text={text} onText={type} onSubmit={submit} onKey={onKey} completing={completing} />;
+  return <ComposerBox box={box} boot={boot} to={nameOf(channel, boot)} inThread={thread !== undefined} text={text} onText={type} onSubmit={submit} onKey={onKey} completing={completing} />;
 }
 
-type BoxProps = Pick<ComponentProps<typeof WriteBox>, "box" | "boot" | "text" | "onText" | "onSubmit" | "onKey" | "completing"> & { /** "#general", "Tom Becker" */ to: string };
+type BoxProps = Pick<ComponentProps<typeof WriteBox>, "box" | "boot" | "text" | "onText" | "onSubmit" | "onKey" | "completing"> & { /** "#general", "Tom Becker" */ to: string; inThread?: boolean };
 
 /** What it looks like. `onSubmit` comes only with a text that can go. */
-export function ComposerBox({ to, text, onSubmit, ...props }: BoxProps) {
+export function ComposerBox({ to, inThread = false, text, onSubmit, ...props }: BoxProps) {
   const { shown, left } = measure(text, props.boot), ready = shown !== "" && left >= 0, submit = () => { if (ready) onSubmit(); };
   const insert = (what: (before: string) => string) => {
     const field = props.box.current!;
@@ -72,8 +74,8 @@ export function ComposerBox({ to, text, onSubmit, ...props }: BoxProps) {
     <div className="shrink-0 px-(--gutter) max-sm:pb-2">
       <WriteBox
         {...props}
-        label={`Message ${to}`}
-        placeholder={`Message ${to}`}
+        label={inThread ? "Reply in thread" : `Message ${to}`}
+        placeholder={inThread ? "Reply…" : `Message ${to}`}
         text={text}
         onSubmit={submit}
         // On a phone the line lies over it, so that its 44 px are all for the button.
@@ -83,18 +85,18 @@ export function ComposerBox({ to, text, onSubmit, ...props }: BoxProps) {
       >
         <div className="flex shrink-0 justify-between sm:px-2 sm:pb-1.5">
           <div className="flex">
-            <IconButton icon="at" label="Mention someone" size="sm" onClick={() => insert((before) => (/(^|\s)$/.test(before) ? "@" : " @"))} className="max-sm:hidden" />
+            <IconButton icon="at" label={inThread ? "Mention someone in thread" : "Mention someone"} size="sm" onClick={() => insert((before) => (/(^|\s)$/.test(before) ? "@" : " @"))} className="max-sm:hidden" />
             <EmojiPicker
               open={picking}
               setOpen={setPicking}
               align="start"
-              trigger={<IconButton icon="smile" label="Add an emoji" size="sm" className="aria-expanded:bg-accent" />}
+              trigger={<IconButton icon="smile" label={inThread ? "Add an emoji in thread" : "Add an emoji"} size="sm" className="aria-expanded:bg-accent" />}
               back={() => props.box.current}
               onPick={(emoji) => insert(() => emoji)}
             />
           </div>
           {/* On a phone a circle of 36 px in the 44 px that take the press. */}
-          <IconButton icon="send" label="Send" size="sm" variant="primary" disabled={!ready} onClick={submit} className="max-sm:rounded-full max-sm:border-4 max-sm:bg-clip-padding" />
+          <IconButton icon="send" label={inThread ? "Send to thread" : "Send"} size="sm" variant="primary" disabled={!ready} onClick={submit} className="max-sm:rounded-full max-sm:border-4 max-sm:bg-clip-padding" />
         </div>
       </WriteBox>
     </div>

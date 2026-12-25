@@ -138,7 +138,7 @@ test("the keys on a message @webkit", async ({ server, browserName }) => {
   // The focus shows what one can do with it, and Tab goes there.
   await expect(more(message(page, "three"))).toBeVisible();
   await expect(more(message(page, "four"))).toHaveCount(0);
-  for (const name of [/^React to /, /^More about /]) {
+  for (const name of [/^React to /, /^Reply in thread to /, /^More about /]) {
     await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
     await expect(message(page, "three").getByRole("button", { name })).toBeFocused();
   }
@@ -368,8 +368,8 @@ test("on a phone a message that is held has a sheet", async ({ server, browserNa
 
   await hold(page, first.getByRole("link"), 400); // the browser itself sees a short one, so a click would follow
   await expect(sheet).toBeVisible();
-  await expect(items(page)).toHaveText(["Copy text", "Copy link", "Edit", "Delete"]);
-  await expect(sheet).toContainText(/^Mia Larsen\w+day, .+ [AP]M👍❤️😂🎉👀✅Copy text/);
+  await expect(items(page)).toHaveText(["Reply in thread", "Copy text", "Copy link", "Edit", "Delete"]);
+  await expect(sheet).toContainText(/^Mia Larsen\w+day, .+ [AP]M👍❤️😂🎉👀✅Reply in thread/);
   expect(await sheet.evaluate((el) => Math.round(el.getBoundingClientRect().bottom))).toBe(844);
   expect(page.context().pages()).toHaveLength(1);
   expect(await page.evaluate(() => getSelection()?.toString())).toBe("");
@@ -385,7 +385,7 @@ test("on a phone a message that is held has a sheet", async ({ server, browserNa
   await expect(box(page)).not.toBeFocused(); // or the keyboard would stay open
 
   await hold(page, texts(page).nth(1), 400);
-  await expect(items(page)).toHaveText(["Copy text", "Copy link", "Delete"]);
+  await expect(items(page)).toHaveText(["Reply in thread", "Copy text", "Copy link", "Delete"]);
   await expect(sheet).toContainText(/^Ben Okafor/);
   await items(page).filter({ hasText: "Delete" }).tap();
   await expect(sure(page)).toBeFocused(); // and no button has a ring
@@ -393,7 +393,7 @@ test("on a phone a message that is held has a sheet", async ({ server, browserNa
   await expect(texts(page)).toHaveText(["see\nthis (edited)"]);
   await expect(page.getByRole("main")).toBeFocused(); // as a whole, and not the arrow at its top
   await hold(page, first, 400);
-  await expect(sheet).toContainText(/^Mia Larsen\w+day, .+ [AP]MEdited \d+:\d\d [AP]M👍❤️😂🎉👀✅Copy text/);
+  await expect(sheet).toContainText(/^Mia Larsen\w+day, .+ [AP]MEdited \d+:\d\d [AP]M👍❤️😂🎉👀✅Reply in thread/);
 });
 
 test("on a phone code has its button without a hover, and all of a long line can be read", async ({ server, browserName }) => {

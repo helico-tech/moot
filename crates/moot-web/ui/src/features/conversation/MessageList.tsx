@@ -8,6 +8,9 @@ const END = 40;
 /** So near an edge the messages after it are loaded, and so far from the end it is worth a button to go there. */
 const NEAR = 400;
 
+/** The height of a bar that lies over the list (page-bar.tsx), in px. */
+const BAR = 36;
+
 /** Where the reader is. */
 export type Place = { atEnd: boolean; far: boolean };
 /** What it opens at: the newest message, or one that is loaded. That is in the middle, and with `lead` a quarter from the top, unless all from there on fits. */
@@ -35,6 +38,10 @@ type Props<T extends Row> = {
   top: ReactNode;
   /** That stands in the middle of the height which the messages leave free, and not right above them. */
   middle?: boolean;
+  /** A few stand at the top of the list, and not at its end. */
+  fromTop?: boolean;
+  /** A bar lies over its upper edge. The list starts below that, and no message moves for it. */
+  barred?: boolean;
   start: Start;
   hasOlder: boolean;
   loadOlder: () => void;
@@ -48,7 +55,7 @@ type Props<T extends Row> = {
 };
 
 /** Messages that can be ten thousand, with the newest at the bottom. Only those on the screen are in the page. */
-export function MessageList<T extends Row>({ label, messages, row, top, middle = false, start, hasOlder, loadOlder, held, hasNewer, loadNewer, onPlace, ref }: Props<T>) {
+export function MessageList<T extends Row>({ label, messages, row, top, middle = false, fromTop = false, barred = false, start, hasOlder, loadOlder, held, hasNewer, loadNewer, onPlace, ref }: Props<T>) {
   const scroller = useRef<HTMLDivElement>(null);
   // Whether the first loaded one joins the one before it, or starts a day, is known once that is loaded. It waits for that, or it would change under the reader's eyes.
   const lead = hasOlder ? 1 : -1, count = Math.max(0, messages.length - lead), at = (index: number) => messages[index + lead];
@@ -137,6 +144,13 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
     return () => box.disconnect();
   }, [toEnd, look]);
 
+  // The upper edge goes down, or up again, and what one reads stays where it is.
+  const was = useRef(barred);
+  useLayoutEffect(() => {
+    if (was.current !== barred) scroller.current!.scrollTop += barred ? BAR : -BAR;
+    was.current = barred;
+  }, [barred]);
+
   // A new height means the observer has yet to run, and the gap is the resize, not the reader.
   const onScroll = () => {
     const atEnd = look();
@@ -192,11 +206,12 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
       onKeyDown={onKeyDown}
       onFocus={({ target }) => setFocused(keyOf(at(Number(target.closest<HTMLElement>("[data-index]")?.dataset.index))))}
       onBlur={({ currentTarget, relatedTarget }) => { if (!currentTarget.contains(relatedTarget)) setFocused(undefined); }}
+      // TanStack holds the place, and `barred` does. Chrome would do it once more.
       // The composer of a phone is round: what goes behind it fades, or beside its corners it would be cut off by nothing.
-      className="flex h-full scroll-py-1 max-sm:scroll-pb-2 flex-col overflow-x-hidden overflow-y-auto max-sm:mask-[linear-gradient(to_top,transparent,black_8px)]"
+      className={cn("flex h-full [overflow-anchor:none] scroll-py-1 max-sm:scroll-pb-2 flex-col overflow-x-hidden overflow-y-auto max-sm:mask-[linear-gradient(to_top,transparent,black_8px)]", barred && "border-t-36 border-transparent")}
     >
       {/* A few messages stand at the bottom. */}
-      <div className={cn("relative w-full shrink-0", middle ? "grow" : "mt-auto")} style={{ height: total }}>
+      <div className={cn("relative w-full shrink-0", middle ? "grow" : !fromTop && "mt-auto")} style={{ height: total }}>
         {items.map((item) => {
           const message = at(item.index);
           // Measured is what it needs, and not what it gets: its place depends on the height of the others.

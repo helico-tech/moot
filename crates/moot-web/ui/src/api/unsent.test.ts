@@ -29,14 +29,14 @@ function browser() {
     kept: () => (JSON.parse(disk.get("moot.unsent") ?? "[]") as { text: string }[]).map(({ text }) => text),
   };
 }
-type Asked = { channel: number; text: string; nonce: string };
+type Asked = { channel: number; thread?: number; text: string; nonce: string };
 type Held = Asked & { answer: () => void; refuse: (status: number, code?: string) => void; lose: () => void; message: Message };
 /** The server's side: what it was asked, each until it gets its answer. */
 function server() {
   const asked: Held[] = [];
   vi.stubGlobal("fetch", (_: string, { body, signal }: { body: string; signal: AbortSignal }) => new Promise((resolve, reject) => {
     const it = JSON.parse(body) as Asked, id = asked.length + 1;
-    const message = { id, channel_id: it.channel, user_id: ME, text: it.text, nonce: it.nonce, thread_id: null, created_at: id, deleted_at: null, reply_count: 0 } as Message;
+    const message = { id, channel_id: it.channel, user_id: ME, text: it.text, nonce: it.nonce, thread_id: it.thread ?? null, created_at: id, deleted_at: null, reply_count: 0 } as Message;
     signal.addEventListener("abort", () => reject(new DOMException("", "AbortError")));
     asked.push({
       ...it, message,
@@ -213,4 +213,24 @@ test("one that was tried again is not later than those below it", async () => {
   const times = (after: number) => inOrder(read(), after).map(({ text, created_at }) => `${text} ${created_at / day}`);
   expect(times(0)).toEqual(["one 11", "two 11", "three 11"]);
   expect(times(12 * day)).toEqual(["one 12", "two 12", "three 12"]);
+});
+
+test("a reply waits for its thread, and not for the channel", async () => {
+  const { qc, unsent, sent } = browser(), asked = server(), thread = (root: number) => qc.getQueryData<Page>(listKey(1, root))?.items.map(({ text }) => text);
+  send(qc, ME, 1, "a reply", 7);
+  expect([asked[0]!.thread, JSON.parse(disk.get("moot.unsent")!)[0].thread]).toEqual([7, 7]);
+  asked[0]!.answer();
+  await settle();
+  // There is no list of the thread yet, and that of the channel does not take it.
+  listed(qc, 1, qc.getQueryData<Page>(listKey(1))!);
+  expect([unsent(), sent()]).toEqual([["a reply"], []]);
+  const page = { items: [asked[0]!.message], has_older: false, has_newer: false, root: { id: 7 } } as unknown as Page;
+  qc.setQueryData(listKey(1, 7), page);
+  listed(qc, 1, page);
+  expect(unsent()).toEqual([]);
+
+  send(qc, ME, 1, "another", 7);
+  asked[1]!.answer();
+  await settle();
+  expect([unsent(), sent(), thread(7)]).toEqual([[], [], ["a reply", "another"]]);
 });

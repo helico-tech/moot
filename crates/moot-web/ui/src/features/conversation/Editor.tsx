@@ -6,7 +6,7 @@ import { changed, type Message } from "@/api/messages";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { taken } from "@/lib/esc";
-import { focusPage } from "@/lib/focus";
+import { focusPage, pageOf } from "@/lib/focus";
 import { keep, kept } from "@/lib/kept";
 import { onTouch } from "@/lib/phone";
 import type { Channel } from "./channels";
@@ -46,7 +46,7 @@ export function Editor({ message, channel, boot, keyed, reopened = false, onDone
   const leave = () => {
     keep(editKey(message.id), "");
     if (keyed) box.current?.closest("article")?.focus();
-    else focusPage(box.current?.closest("main"));
+    else focusPage(pageOf(box.current));
     onDone();
   };
   const save = async () => {

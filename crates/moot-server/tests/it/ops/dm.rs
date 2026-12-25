@@ -51,6 +51,8 @@ mod open {
         assert_eq!((&three["id"], &three["member_ids"]), (&json!(3), &json!([ada.id, ben.id, cara.id])));
         let sent = ada.call("message.send", json!({"channel": 3, "text": "All of us"})).await;
         assert_eq!(sent["notifies"], json!([ben.id, cara.id]));
+        let reply = json!({"channel": 3, "text": "Yes", "thread": sent["id"]});
+        assert_eq!(cara.call("message.send", reply).await["notifies"], json!([ada.id, ben.id])); // also who is not in the thread
         let with_bot = bot.call("dm.open", json!({"users": ["ada"]})).await;
         assert_eq!(with_bot["member_ids"], json!([ada.id, bot.id]));
         assert!(other.up_to_now().await.is_empty());

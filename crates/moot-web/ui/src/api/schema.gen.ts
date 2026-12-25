@@ -691,12 +691,22 @@ export interface components {
              * @default
              */
             text?: string;
+            /**
+             * Format: int64
+             * @description A message's id: this answers it, in its thread
+             */
+            thread?: number | null;
             /** @description Any text of your own, up to 64 characters. The same one again sends nothing, and answers with the first message */
             nonce?: string | null;
         };
         ListMessages: {
             /** @description The channel's name, or its id */
             channel: components["schemas"]["ChannelRef"];
+            /**
+             * Format: int64
+             * @description A message's id: its replies, and not the channel's own messages
+             */
+            thread?: number | null;
             /**
              * Format: int64
              * @description A message's id: the newest ones before it

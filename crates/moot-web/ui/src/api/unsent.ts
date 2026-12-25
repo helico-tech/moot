@@ -9,17 +9,17 @@ import { listKey, type Message, type Page, patchLists } from "./messages";
 /** Stands after every message that the server has. `failed`: it says "Not sent.", and waits for a person. Without it: the server has it, and there is no list yet to hold it. */
 export type Unsent = Message & { failed?: boolean };
 /** What the browser keeps of one. */
-type Kept = { nonce: string; channel: number; text: string; at: number };
+type Kept = { nonce: string; channel: number; thread?: number; text: string; at: number };
 
 /** Where the cache keeps them. Nobody else has them, so nothing may take them out of there. */
 export const UNSENT = ["unsent"] as const;
 const ANSWER = 15_000; // ms until a message counts as not sent
 
 let count = 0;
-const unsent = (me: number, { nonce, channel, text, at }: Kept, failed: boolean): Unsent => ({
+const unsent = (me: number, { nonce, channel, thread, text, at }: Kept, failed: boolean): Unsent => ({
   id: Number.MAX_SAFE_INTEGER - 1_000_000 + ++count,
   channel_id: channel, user_id: me, text, nonce, created_at: at, failed,
-  thread_id: null, edited_at: null, deleted_at: null, reply_count: 0, last_reply_at: null, reply_user_ids: [], reactions: [], mentions: [], notifies: [], files: [],
+  thread_id: thread ?? null, edited_at: null, deleted_at: null, reply_count: 0, last_reply_at: null, reply_user_ids: [], reactions: [], mentions: [], notifies: [], files: [],
 });
 
 /** Anybody can write into the browser's storage, also a time that no date has. */
@@ -27,7 +27,7 @@ function stored(): Kept[] {
   try {
     const all: unknown = JSON.parse(kept("unsent") ?? "[]");
     return (Array.isArray(all) ? all as Partial<Kept>[] : []).filter((one): one is Kept =>
-      typeof one?.nonce === "string" && typeof one.text === "string" && Number.isSafeInteger(one.channel) && Number.isSafeInteger(one.at) && Math.abs(one.at!) < 8e15);
+      typeof one?.nonce === "string" && typeof one.text === "string" && Number.isSafeInteger(one.channel) && (one.thread === undefined || Number.isSafeInteger(one.thread)) && Number.isSafeInteger(one.at) && Math.abs(one.at!) < 8e15);
   } catch { return []; }
 }
 /** Another tab writes there too: only this one message is touched. */
@@ -47,17 +47,18 @@ export const unsentQuery = (me: number) => queryOptions({
   initialData: () => stored().map((one) => unsent(me, one, true)),
   gcTime: Infinity,
 });
-/** Those of a channel. */
-export const useUnsent = (channel: number, me: number) => useQuery({ ...unsentQuery(me), select: (all) => all.filter((message) => message.channel_id === channel) }).data;
+/** Those of a channel, or of a thread in it. */
+export const useUnsent = (channel: number, me: number, thread?: number) =>
+  useQuery({ ...unsentQuery(me), select: (all) => all.filter((message) => message.channel_id === channel && message.thread_id === (thread ?? null)) }).data;
 
 /** As they stand below a message of that time. One that was tried again has a later time than when it was written, and none below it an earlier one. */
 export const inOrder = (unsent: Unsent[], time: number) => unsent.map((one) => ({ ...one, created_at: (time = Math.max(time, one.created_at)) }));
 
-/** Puts a message at the end of its channel, and sends it. */
-export function send(qc: QueryClient, me: number, channel: number, text: string) {
+/** Puts a message at the end of its channel or its thread, and sends it. */
+export function send(qc: QueryClient, me: number, channel: number, text: string, thread?: number) {
   // Not randomUUID: over plain HTTP there is none.
   const nonce = Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) => byte.toString(16).padStart(2, "0")).join("");
-  const one = { nonce, channel, text, at: Date.now() };
+  const one = { nonce, channel, ...(thread !== undefined && { thread }), text, at: Date.now() };
   store(nonce, one);
   change(qc, (all) => [...all, unsent(me, one, false)]);
   void work(qc);
@@ -71,8 +72,8 @@ export function sendAgain(qc: QueryClient, nonce: string) {
 
 /** The server has it. Its place is in the list, and until there is one it stays here. */
 export function arrived(qc: QueryClient, message: Message) {
-  const { nonce, channel_id } = message;
-  if (qc.getQueryData(listKey(channel_id))) return drop(qc, [nonce]);
+  const { nonce, channel_id, thread_id } = message;
+  if (qc.getQueryData(listKey(channel_id, thread_id ?? undefined))) return drop(qc, [nonce]);
   if (!read(qc).some((one) => one.nonce === nonce)) return;
   store(nonce!);
   change(qc, (all) => all.map((one) => (one.nonce === nonce ? message : one)));
@@ -80,8 +81,8 @@ export function arrived(qc: QueryClient, message: Message) {
 
 /** There is a list. What it holds goes from here, also what has arrived without an answer; and when nothing newer is missing, all that the server has. */
 export function listed(qc: QueryClient, channel: number, page: Page) {
-  const held = new Set(page.items.map(({ nonce }) => nonce));
-  drop(qc, read(qc).filter((one) => one.channel_id === channel && (held.has(one.nonce) || (one.failed === undefined && !page.has_newer))).map(({ nonce }) => nonce));
+  const held = new Set(page.items.map(({ nonce }) => nonce)), thread = page.root?.id ?? null;
+  drop(qc, read(qc).filter((one) => one.channel_id === channel && one.thread_id === thread && (held.has(one.nonce) || (one.failed === undefined && !page.has_newer))).map(({ nonce }) => nonce));
 }
 
 /** Nobody wants it any more, or it is in a list. */
@@ -108,9 +109,9 @@ async function work(qc: QueryClient) {
   if (working.has(qc)) return;
   working.add(qc);
   for (let next; (next = read(qc).find(({ failed }) => failed === false)); ) {
-    const { nonce, channel_id: channel, text } = next, late = new AbortController(), timer = setTimeout(() => late.abort(), ANSWER);
+    const { nonce, channel_id: channel, thread_id: thread, text } = next, late = new AbortController(), timer = setTimeout(() => late.abort(), ANSWER);
     try {
-      const message = await call("message.send", { channel, text, nonce }, late.signal);
+      const message = await call("message.send", { channel, thread, text, nonce }, late.signal);
       // When its event or a list was faster, it can be edited or deleted since. This answer does not know that.
       if (!read(qc).some((one) => one.nonce === nonce && one.failed !== undefined)) continue;
       patchLists(qc, { type: "message.created", at: message.created_at, data: { message, thread: null } });

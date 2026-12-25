@@ -435,6 +435,8 @@ pub struct SendMessage {
     /// What it says, in Markdown
     #[serde(default)]
     pub text: String,
+    /// A message's id: this answers it, in its thread
+    pub thread: Option<i64>,
     /// Any text of your own, up to 64 characters. The same one again sends nothing, and answers with the first message
     pub nonce: Option<String>,
 }
@@ -449,6 +451,8 @@ fn fifty() -> u32 {
 pub struct ListMessages {
     /// The channel's name, or its id
     pub channel: ChannelRef,
+    /// A message's id: its replies, and not the channel's own messages
+    pub thread: Option<i64>,
     /// A message's id: the newest ones before it
     pub before: Option<i64>,
     /// A message's id: the oldest ones after it

@@ -27,13 +27,14 @@ pub async fn send(app: &App, cx: &Cx, input: SendMessage) -> Result<Message, Api
             return Ok(first);
         }
         can_write(tx, channel, me)?;
-        let id = store::add_message(tx, channel, me, &text, input.nonce.as_deref(), now)?;
-        store::set_mentions(tx, id, &mentions::named(&text))?;
+        let thread = input.thread.map(|id| root(tx, channel, id)).transpose()?;
+        let id = store::add_message(tx, channel, me, &text, thread, input.nonce.as_deref(), now)?;
+        store::set_mentions(tx, id, thread, &mentions::named(&text))?;
         let message = store::message(tx, id)?;
         out.events.push(Sent {
             channel_id: Some(channel),
             user_id: None,
-            body: EventBody::MessageCreated { message: message.clone(), thread: None },
+            body: EventBody::MessageCreated { message: message.clone(), thread: store::thread_of(tx, &message)? },
         });
         Ok(message)
     });
@@ -54,7 +55,8 @@ pub async fn list(app: &App, cx: &Cx, input: ListMessages) -> Result<MessagePage
     }
     let page = app.store.read(move |tx| {
         let channel = store::readable(tx, &input.channel, me)?;
-        store::messages(tx, channel, part, input.limit.min(LONGEST))
+        let thread = input.thread.map(|id| root(tx, channel, id)).transpose()?;
+        store::messages(tx, channel, thread, part, input.limit.min(LONGEST))
     });
     Ok(page.await?)
 }
@@ -79,7 +81,7 @@ pub async fn edit(app: &App, cx: &Cx, input: EditMessage) -> Result<Message, Api
             return Ok(old);
         }
         store::edit_message(tx, old.id, &text, now)?;
-        store::set_mentions(tx, old.id, &mentions::named(&text))?;
+        store::set_mentions(tx, old.id, old.thread_id, &mentions::named(&text))?;
         let message = store::message(tx, old.id)?;
         out.events.push(Sent {
             channel_id: Some(message.channel_id),
@@ -154,6 +156,11 @@ pub async fn unreact(app: &App, cx: &Cx, input: ReactToMessage) -> Result<Messag
 /// The same words for one that is somewhere else: nobody learns that there is one.
 fn gone() -> ApiError {
     ApiError::new(ErrorCode::NotFound, "That message is gone.")
+}
+
+/// The message that a thread hangs on. A reply leads to it too.
+fn root(tx: &Transaction, channel: i64, id: i64) -> store::Result<i64> {
+    store::root_of(tx, channel, id)?.ok_or_else(|| gone().into())
 }
 
 /// A message that this person can read, and that nobody has deleted. A deleted one with replies still shows, and is gone.

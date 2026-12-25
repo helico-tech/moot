@@ -131,12 +131,13 @@ test("who was taken out of a private channel while events were missed keeps noth
   let now = boot;
   qc.setQueryDefaults(BOOT, { queryFn: () => now });
   qc.setQueryData<Boot>(BOOT, boot);
-  qc.setQueryData(listKey(1), { items: [] });
+  const stop = new QueryObserver(qc, { queryKey: listKey(1), queryFn: () => ({ items: [] }), initialData: { items: [] } }).subscribe(() => {}); // it is on the screen
   expect(await startOver(qc)).toEqual([]);
   expect(qc.getQueryData(listKey(1))).toBeDefined();
   now = { ...boot, channels: [] };
   expect((await startOver(qc)).map(({ name }) => name)).toEqual(["general"]);
   expect(qc.getQueryData(listKey(1))).toBeUndefined();
+  stop();
 });
 
 test("the list of all channels is read again when one of them changes", () => {

@@ -1,6 +1,7 @@
 //! `moot serve --demo`: a made-up team, to look at moot with. Nothing is random and nothing leaves the server.
 
 use std::cmp::Reverse;
+use std::collections::HashMap;
 use std::net::Ipv4Addr;
 
 use moot_api::{ChannelKind, Role, Time, UserKind, UserRef};
@@ -145,16 +146,16 @@ pub async fn fill(app: &App) -> Result<()> {
     }
     deeds.push((200 * DAY, "tom", "channel.archive", json!({"channel": "summer-fair-2025"})));
     for &(channel, talk) in TALK {
-        for (ago, handle, text) in messages(talk) {
-            deeds.push((ago, handle, "message.send", json!({"channel": channel, "text": text})));
+        for Said { ago, handle, thread, text } in messages(talk) {
+            deeds.push((ago, handle, "message.send", json!({"channel": channel, "text": text, "thread": thread})));
         }
     }
     // Its id is known once it is there, so until then a deed has its place in `DIRECT`.
     for (i, &(opener, others, talk)) in DIRECT.iter().enumerate() {
         let talk = messages(talk);
-        let start = talk.first().map_or(0, |(ago, ..)| *ago);
+        let start = talk.first().map_or(0, |said| said.ago);
         deeds.push((start + 1, opener, "dm.open", json!({"dm": i, "users": others})));
-        for (ago, handle, text) in talk {
+        for Said { ago, handle, text, .. } in talk {
             deeds.push((ago, handle, "message.send", json!({"dm": i, "text": text})));
         }
         for handle in others.iter().copied().chain([opener]) {
@@ -163,12 +164,20 @@ pub async fn fill(app: &App) -> Result<()> {
             deeds.push((ago, handle, "channel.mark_read", json!({"dm": i})));
         }
     }
+    // He takes back what others have answered already.
+    deeds.push((2 * HOUR, "sam", "message.delete", json!({"message_id": 2 * HOUR + 12 * MINUTE})));
     // He puts right what he said half a minute before.
-    deeds.push((33 * MINUTE + MINUTE / 2, "tom", "message.edit", json!({"text": "We say 15."})));
+    deeds.push((
+        33 * MINUTE + MINUTE / 2,
+        "tom",
+        "message.edit",
+        json!({"message_id": 34 * MINUTE, "text": "We say 15."}),
+    ));
     // One each second, right after she wrote it.
+    let goodbye = 21 * HOUR + 49 * MINUTE;
     let hearts = FOR_NOOR.iter().flat_map(|&(emoji, people)| people.iter().map(move |&handle| (emoji, handle)));
     for (i, (emoji, handle)) in (1..).zip(hearts) {
-        deeds.push((21 * HOUR + 49 * MINUTE - i * 1000, handle, "message.react", json!({"emoji": emoji})));
+        deeds.push((goodbye - i * 1000, handle, "message.react", json!({"message_id": goodbye, "emoji": emoji})));
     }
     deeds.push((DAY, "tom", "invite.create", json!({})));
     deeds.push((3 * HOUR, "priya", "invite.create", json!({"days": 1, "max_uses": 1})));
@@ -182,8 +191,9 @@ pub async fn fill(app: &App) -> Result<()> {
     }
     // In the order in which it happened: the ids of the messages are their order too.
     deeds.sort_by_key(|(ago, ..)| Reverse(*ago));
-    let mut last = Value::Null;
     let mut direct = vec![Value::Null; DIRECT.len()];
+    // Which message somebody means is said with its time, until it has an id. All of those are in #general.
+    let mut ids = HashMap::new();
     for (ago, handle, op, mut input) in deeds {
         let dm = input.as_object_mut().and_then(|input| input.remove("dm")).and_then(|i| i.as_u64());
         if let Some(channel) = dm.and_then(|i| direct.get_mut(i as usize)) {
@@ -193,24 +203,39 @@ pub async fn fill(app: &App) -> Result<()> {
             }
             input["channel"] = channel.clone();
         }
-        // These answer with the message, so the next one can be about it too.
-        if ["message.edit", "message.react"].contains(&op) {
-            input["message_id"] = last["id"].take();
+        for field in ["thread", "message_id"] {
+            if let Some(then) = input[field].as_i64() {
+                input[field] = json!(ids.get(&then));
+            }
         }
-        last = did(app, ago, handle, op, input).await?;
+        let starts = op == "message.send" && input["channel"] == "general" && input["thread"].is_null();
+        let done = did(app, ago, handle, op, input).await?;
+        if starts {
+            ids.insert(ago, done["id"].as_i64());
+        }
     }
 
     // There is no operation for it yet. It was the evening of her last day.
     app.store.write(move |tx, _| store::deactivate(tx, noor, Time(now.0 - 21 * HOUR))).await
 }
 
-/// The messages of a file: how long ago, who, and what.
-fn messages(talk: &str) -> Vec<(i64, &str, String)> {
-    let mut all: Vec<(i64, &str, String)> = Vec::new();
+/// A message of a file: how long ago, who, when that was said which it answers, and what.
+struct Said<'a> {
+    ago: i64,
+    handle: &'a str,
+    thread: Option<i64>,
+    text: String,
+}
+
+/// The messages of a file. Those that start with `↳` are the replies to the last one before them that does not.
+fn messages(talk: &str) -> Vec<Said<'_>> {
+    let (mut all, mut root) = (Vec::<Said>::new(), None);
     for line in talk.lines() {
         if let Some((ago, handle, text)) = start_of(line) {
-            all.push((ago, handle, text.into()));
-        } else if let Some((_, _, text)) = all.last_mut() {
+            let reply = text.strip_prefix("↳ ");
+            root = if reply.is_some() { root } else { Some(ago) };
+            all.push(Said { ago, handle, thread: reply.and(root), text: reply.unwrap_or(text).into() });
+        } else if let Some(Said { text, .. }) = all.last_mut() {
             text.push('\n');
             text.push_str(line);
         }

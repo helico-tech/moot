@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { belongTo, isOthers, keep, kept } from "./kept";
+import { belongTo, drafts, dropDrafts, isOthers, keep, kept } from "./kept";
 
 const disk = new Map<string, string>();
 beforeEach(() => {
@@ -36,4 +36,18 @@ test("a tab is somebody else's once another one has signed them in, and not when
   expect(isOthers()).toBe(true);
   disk.clear(); // signed out: the server says so by itself
   expect(isOthers()).toBe(false);
+});
+
+test("what was being written in a channel goes with that in its threads, and nothing of another channel", () => {
+  // What is in it are its own keys, as in a browser.
+  vi.stubGlobal("localStorage", Object.create({
+    getItem(this: Record<string, string>, key: string) { return this[key] ?? null; },
+    setItem(this: Record<string, string>, key: string, value: string) { this[key] = value; },
+    removeItem(this: Record<string, string>, key: string) { delete this[key]; },
+  }));
+  belongTo(1);
+  for (const at of ["1", "1.7", "12", "12.1"]) keep(`draft.${at}`, "text");
+  expect(new Set(drafts())).toEqual(new Set([1, 12]));
+  dropDrafts(1);
+  expect(["1", "1.7", "12", "12.1"].map((at) => kept(`draft.${at}`))).toEqual([null, null, "text", "text"]);
 });

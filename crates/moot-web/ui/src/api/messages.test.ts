@@ -268,3 +268,54 @@ test("an older page that comes after a change has it too", async () => {
   await loading;
   expect(ids(now())).toEqual([8, 10]);
 });
+
+/** A reply to number 2, and what the thread is after it. */
+const reply = (type: "message.created" | "message.updated" | "message.deleted", m: Message, count: number, users: number[]): Event =>
+  ({ seq: 200 + m.id, at: 1, type, data: { message: { ...m, thread_id: 2 }, thread: { id: 2, reply_count: count, last_reply_at: count ? 9000 : null, reply_user_ids: users } } });
+const counts = (from: Page | undefined) => from?.items.map(({ id, reply_count }) => [id, reply_count]);
+
+test("a reply is in its thread, and the channel only counts it; twice is once", () => {
+  const { qc, now } = cache(page([1, 2, 3])), thread = () => qc.getQueryData<Page>(listKey(1, 2)), other = page([], { root: message(3) });
+  qc.setQueryData<Page>(listKey(1, 2), page([], { root: message(2) }));
+  qc.setQueryData<Page>(listKey(1, 3), other);
+  const come = [reply("message.created", message(4), 1, [2]), reply("message.created", message(5, { user_id: 3 }), 2, [3, 2])];
+  for (const event of come) applyEvent(qc, event);
+  expect(counts(now())).toEqual([[1, 0], [2, 2], [3, 0]]);
+  expect(now()!.items[1]).toMatchObject({ last_reply_at: 9000, reply_user_ids: [3, 2], text: "number 2" });
+  expect([ids(thread()), thread()!.root!.reply_count]).toEqual([[4, 5], 2]);
+  expect(qc.getQueryData(listKey(1, 3))).toBe(other);
+
+  const [channel, before] = [now(), thread()];
+  applyEvent(qc, come[1]!);
+  expect(now()).toBe(channel);
+  expect(thread()).toEqual(before);
+
+  applyEvent(qc, reply("message.updated", message(4, { text: "new", edited_at: 1 }), 2, [3, 2]));
+  expect(thread()!.items[0]!.text).toBe("new");
+  applyEvent(qc, reply("message.deleted", message(5, { text: "", deleted_at: 1 }), 1, [2]));
+  expect([ids(thread()), thread()!.root!.reply_count, counts(now())![1]]).toEqual([[4], 1, [2, 1]]);
+});
+
+test("a deleted root stays as long as it has replies, also when it is beyond what is loaded", () => {
+  const root = message(2, { text: "", deleted_at: 5, reply_count: 1, reply_user_ids: [2] }), last = reply("message.deleted", message(4, { text: "", deleted_at: 9 }), 0, []);
+  const start = page([1, 2, 3]), left = patchPage(start, { seq: 1, at: 1, type: "message.deleted", data: { message: root, thread: null } });
+  expect(left.items[1]).toEqual(root);
+  expect(ids(patchPage(left, last))).toEqual([1, 3]);
+  expect(patchPage(page([1], { has_newer: true, beyond: [root] }), last).beyond).toEqual([]);
+
+  const thread = patchPage(page([4], { root: message(2, { reply_count: 1 }) }), { seq: 1, at: 1, type: "message.deleted", data: { message: root, thread: null } });
+  expect([thread.root, ids(thread)]).toEqual([root, [4]]);
+  // An older change of it that comes late.
+  expect(patchPage(thread, edited(message(2, { edited_at: 1 })))).toBe(thread);
+});
+
+test("a reply that overtakes the answer of the server is on both pages", async () => {
+  const { qc } = cache(), { asked, answer } = server(page([1, 2]), page([], { root: message(2) }));
+  const read = [readPage(1), readPage(1, { thread: 2 })];
+  applyEvent(qc, reply("message.created", message(4), 1, [2]));
+  answer();
+  answer();
+  const [channel, thread] = await Promise.all(read);
+  expect([counts(channel), ids(thread), thread!.root!.reply_count]).toEqual([[[1, 0], [2, 1]], [4], 1]);
+  expect(asked[1]).toMatchObject({ channel: 1, thread: 2 });
+});
