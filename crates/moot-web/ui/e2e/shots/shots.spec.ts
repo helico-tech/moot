@@ -20,9 +20,10 @@ const SIZES = {
 /** At and just below each breakpoint of ui.md, and at the ends of what people have. The narrow ones are phones. */
 const WIDTHS = { desktop: [700, 1024, 1099, 1100, 1920], phone: [320, 699] };
 
-/** Fonts and images are there, nothing is busy, the mouse is out of the way, and the last frame is drawn. */
-async function settled(page: Page, busy = false) {
-  await page.mouse.move(0, 0);
+/** Fonts and images are there, nothing is busy, the mouse is out of the way or where the screen wants it, and the last frame is drawn. */
+async function settled(page: Page, { busy, rest }: Pick<Screen, "busy" | "rest">) {
+  if (rest) await rest(page).hover();
+  else await page.mouse.move(0, 0);
   // A page that has not drawn yet passes every check. A right pane can lie over the `main`.
   await expect(page.locator("main, aside").filter({ visible: true }).first()).toBeVisible();
   if (!busy) await expect(page.locator("[aria-busy=true]")).toHaveCount(0);
@@ -44,7 +45,7 @@ const says = (page: Page) => page.evaluate(() => {
 });
 
 async function photograph(page: Page, screen: Screen, size: Size, theme: Theme): Promise<Picture> {
-  await settled(page, screen.busy);
+  await settled(page, screen);
   const file = fileName(screen.id, size, theme);
   // Chromium draws 16 384 px and then starts again at the top. A page of the kit that is higher on a phone is taken at 1×.
   const scale = await page.evaluate(() => innerHeight * devicePixelRatio > 16_384) ? "css" : "device";
@@ -55,7 +56,7 @@ async function photograph(page: Page, screen: Screen, size: Size, theme: Theme):
   return { id: screen.id, size, theme, file, sha256, text: await says(page), findings: findings.map(inWords) };
 }
 
-for (const size of ["desktop", "phone"] as const) for (const screen of screens) test.describe(() => {
+for (const size of ["desktop", "phone"] as const) for (const screen of screens.filter(({ only = size }) => only === size)) test.describe(() => {
   test.use({ ...SIZES[size], colorScheme: "light", serve: { kind: screen.server ?? "team", env: { MOOT_TEST_NOW: String(NOW), ...screen.env } } });
 
   test(`${screen.id} ${size}`, async ({ page, context, server, watch }, info) => {
@@ -74,9 +75,9 @@ for (const size of ["desktop", "phone"] as const) for (const screen of screens) 
       if ((screen.server ?? "team") === "team" && screen.as !== "nobody") await signIn(context, server, screen.as);
       await screen.before?.(page, server);
       await page.goto(typeof screen.path === "string" ? screen.path : await screen.path(server));
-      await settled(page, screen.busy); // a person also waits for the page before pressing something
+      await settled(page, screen); // a person also waits for the page before pressing something
       await screen.reach?.(page, server);
-      await settled(page, screen.busy);
+      await settled(page, screen);
       // The kit is photographed whole: as a window that is as high as the page, so that the scan can reach all of it.
       if (screen.id.startsWith("kit/")) {
         const height = await page.evaluate(() => document.documentElement.scrollHeight);
@@ -97,7 +98,7 @@ for (const size of ["desktop", "phone"] as const) for (const screen of screens) 
       }
       if (SWEPT.includes(screen.id)) for (const width of WIDTHS[size]) {
         await page.setViewportSize({ width, height: SIZES[size].viewport.height });
-        await settled(page, screen.busy);
+        await settled(page, screen);
         note(...(await uxScan(page)).map((f) => `${inWords(f)} (in a window ${width} px wide)`));
       }
       if (size === "desktop") {

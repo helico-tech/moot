@@ -37,11 +37,11 @@ fn block(text: &str) -> String {
     shown[start..].into()
 }
 
-/// The text of a message.
-pub fn message(text: &str) -> Result<String, ApiError> {
+/// The text of a message, and what to say when there is none.
+pub fn message(text: &str, empty: &str) -> Result<String, ApiError> {
     let text = block(text);
     match text.chars().count() {
-        0 => Err(invalid("Write something first.")),
+        0 => Err(invalid(empty)),
         1..=MAX_MESSAGE => Ok(text),
         _ => Err(too_long(MAX_MESSAGE)),
     }

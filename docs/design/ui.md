@@ -677,7 +677,7 @@ two become one: `Today · New`.
 
 **Threads.** A root shows `◍◍ 4 replies  Last reply at 09:41` (up to 3 avatars; a full-width button, 28 px high, 44 on a phone). Replies are not in the channel. A thread with replies you have not seen that notify you: the text is 600 with an 8 px `--accent` dot, until you open the thread or reload. When you open a channel that has such threads, a pill at the top of the list says "New replies in a thread" (or "in 3 threads"); pressing it opens the first and goes on to the next.
 
-**Edited.** " (edited)" in `small` `--text-faint` after the last word; tooltip with the time.
+**Edited.** " (edited)" in `small` `--text-faint` after the last word; tooltip with the time, "Edited Thursday, 12 March 2026, 9:24 AM". On the `--selected` flash times and hints are `--text-dim`.
 
 **Deleted.** The message disappears. A root that has replies stays as "This message was deleted." in `--text-faint` italics, no avatar picture (a grey circle), no name, no actions except opening the thread. A read or open thread stays open.
 
@@ -694,7 +694,7 @@ two become one: `Today · New`.
 | Quote | a 3 px `--border-strong` line at the left, 12 px padding, `--text-dim` |
 | Inline code | size `code` on `--code`, 1 px `--border`, radius 4, padding 1 and 4 px |
 | Code block | size `code` on `--code`, 1 px `--border`, radius 8, padding 8 and 12 px, scrolls sideways, Copy on hover |
-| Table | 1 px `--border`, cells 4 and 8 px, header 600, scrolls sideways |
+| Table | 1 px `--border`, cells 4 and 8 px, header 600, scrolls sideways. A table or a code block that is wider than its place is a Tab stop, so that the arrow keys can scroll it |
 
 **Links.** http, https and mailto only; anything else is plain text. Always underlined, 1 px, 2 px below the text, because colour never stands alone; chips are not. They open in a new tab (`noopener noreferrer`); links to this server open in place. When the text differs from the address, the tooltip shows the address.
 
@@ -851,7 +851,7 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Filter of people | Find someone (the placeholder) |
 | Person not found (the server) | That person doesn’t exist. |
 | Role too low (the server) | Only an admin can do this. |
-| Not for this channel (the server) | Join #{website} first. · #{website} is archived. · Only an admin can do this, or the person who made #{website}. · Everyone starts in #{general}. Nobody can leave it. · Everyone starts in #{general}. It stays open. · This is a direct message. |
+| Not for this channel (the server) | Join #{website} first. · #{website} is archived. · Only an admin can do this, or the person who made #{website}. · Only the person who wrote it can do this. · Only an admin can do this, or the person who wrote it. · Everyone starts in #{general}. Nobody can leave it. · Everyone starts in #{general}. It stays open. · This is a direct message. |
 | Back arrow of a pane | Back to #{general} |
 | Workspace page | Save changes · moot {1.4.2} · Documentation |
 | Push off / on | Show notifications on this device, even when moot is closed. |
@@ -874,6 +874,8 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Push title | {Tom} in #{website} · {Tom} |
 | Saved | Saved. |
 | Link of a channel or a message | Copy link · Link copied. |
+| Text and code of a message | Copy text · Copied. · Copy code (the button on a code block) |
+| Message actions, for screen readers | More about your message · More about {Tom Becker}’s message · Edit message (the box) · Deleted message, {9:20 AM} |
 | Any other failure | That didn’t work. Try again. (with the server’s message when it has one) |
 
 ## 9. Identity

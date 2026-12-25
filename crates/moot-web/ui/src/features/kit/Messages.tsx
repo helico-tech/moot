@@ -1,0 +1,116 @@
+import { type ReactNode, useRef, useState } from "react";
+import type { Message as Of } from "@/api/messages";
+import type { Unsent } from "@/api/unsent";
+import type { Face } from "@/components/ui/avatar";
+import { ComposerBox } from "@/features/conversation/Composer";
+import { ConversationSkeleton } from "@/features/conversation/ConversationSkeleton";
+import { DayLine } from "@/features/conversation/DayLine";
+import { EditorBox } from "@/features/conversation/Editor";
+import { Message } from "@/features/conversation/Message";
+import { NotSent } from "@/features/conversation/Messages";
+import { bot, jonas, lucia, maximiliane, omar, pictured, priya, tom } from "./people";
+
+const NINE = Date.UTC(2026, 2, 12, 9, 20), MINUTE = 60_000;
+
+const TEXT = `**Bold**, *italic*, ~~gone~~ and \`code\` in a line. A [link with a name](https://example.com/rack) and one without: https://example.com/rack
+
+> What somebody else said,
+> on two lines.
+
+- The rack
+- The straps
+  - and the short ones
+
+1. Load the van
+2. Drive
+
+- [x] Helmets
+- [ ] Soup
+
+# A title is a bold line
+
+---
+
+| Frame | Fits |
+|---|---|
+| 54 | yes |
+| 56 | no |`;
+const CODE = "```js\nfor (const bike of await stock({ shop: \"harbour\" })) page.append(row(bike, `${bike.count} in this shop, ${bike.ordered} on order, counted by Omar`));\n// Green means yes.\n```";
+const LONG = "The way to the fair: https://maps.example.com/route?from=harbour-bikes&to=trade-fair-hall-4&by=van&stops=bakery+petrol+the-bridge-that-is-always-closed+coffee+another-coffee+viewpoint+ferry+post-office+tunnel+toll+town-hall";
+
+let ids = 0;
+const of = (text: string, minutes = 0, more: Partial<Unsent> = {}): Unsent => ({
+  id: ++ids, channel_id: 1, user_id: 1, text, nonce: `${ids}`, created_at: NINE + minutes * MINUTE, edited_at: null, deleted_at: null,
+  thread_id: null, reply_count: 0, last_reply_at: null, reply_user_ids: [], reactions: [], mentions: [], notifies: [], files: [], ...more,
+});
+
+type Row = { message: Of; author: Face; joined?: boolean; lit?: boolean; live?: boolean; sending?: boolean; editor?: ReactNode; children?: ReactNode };
+const Shown = ({ joined = false, lit = false, live = true, ...row }: Row) => <Message joined={joined} lit={lit} live={live} stop {...row} />;
+
+const failed = of("Is anybody at the shop?", 0, { failed: true });
+const PLAIN: Row[] = [
+  { message: of("The new front rack is in."), author: tom },
+  { message: of("Have a look when you can.", 1), author: tom, joined: true },
+  { message: of("It says 15 kilos.", 3, { edited_at: NINE + 5 * MINUTE }), author: tom, joined: true },
+  { message: of("What went live: the opening hours, and a smaller picture on the front page."), author: bot },
+  { message: of("A picture in place of the letters."), author: pictured },
+  { message: of("A name that is long."), author: maximiliane },
+  { message: of("السائق الجديد يصل غدًا في الساعة التاسعة صباحًا."), author: omar },
+  { message: of("🎉 :bike:"), author: lucia },
+  { message: of("Somebody was sent to this one."), author: jonas, lit: true },
+  { message: of("", 0, { deleted_at: NINE + MINUTE, reply_count: 2 }), author: priya },
+];
+const MARKS: Row[] = [
+  { message: of(TEXT), author: jonas },
+  { message: of(CODE), author: jonas },
+  { message: of(LONG), author: maximiliane },
+  { message: of("<img src=x onerror=alert(1)> is shown as text, as it should be."), author: jonas },
+];
+
+/** One that one can type in. It has no server. */
+function Write({ name, text: first, limit = 8000 }: { name: string; text: string; limit?: number }) {
+  const box = useRef<HTMLTextAreaElement>(null), [text, setText] = useState(first);
+  return <ComposerBox box={box} boot={{ max_message: limit }} name={name} text={text} onText={setText} onSubmit={() => setText("")} />;
+}
+function Edit({ text: first }: { text: string }) {
+  const box = useRef<HTMLTextAreaElement>(null), [text, setText] = useState(first), back = () => setText(first);
+  return <EditorBox box={box} boot={{ max_message: 8000 }} text={text} onText={setText} onSubmit={back} onCancel={back} />;
+}
+
+/** As wide as a conversation: its edges are those of the messages. */
+const Part = ({ title, children }: { title: string; children: ReactNode }) => (
+  <section className="mt-12">
+    <h2 className="mb-4 px-(--gutter) text-title">{title}</h2>
+    {children}
+  </section>
+);
+
+/** `/kit/messages`: what a conversation is made of. Reactions, files and threads come with their milestones. */
+export default function Messages() {
+  return (
+    <main className="mx-auto max-w-260 py-8">
+      <h1 className="px-(--gutter) text-hero">Messages</h1>
+      <p className="mt-1 px-(--gutter) text-muted-foreground">What a conversation is made of, in every state.</p>
+
+      <Part title="Message">
+        <DayLine label="Yesterday" />
+        {PLAIN.map((row) => <Shown key={row.message.id} {...row} />)}
+      </Part>
+      <Part title="Text">{MARKS.map((row) => <Shown key={row.message.id} {...row} />)}</Part>
+      <Part title="Your own">
+        <Shown message={of("On its way for a while.")} author={pictured} live={false} sending />
+        <Shown message={failed} author={pictured} live={false}><NotSent message={failed} again={undefined} /></Shown>
+        <Shown message={of("The rack is in.")} author={pictured} editor={<Edit text="The rack is in." />} />
+      </Part>
+      <Part title="Composer">
+        <div className="flex flex-col gap-4">
+          <Write name="general" text="" />
+          <Write name="website" text={"The van leaves at eight.\nWho comes along?"} />
+          <Write name="ideas" text="Nearly as long as it can be." limit={60} />
+          <Write name="random" text="This is longer than it can be." limit={18} />
+        </div>
+      </Part>
+      <Part title="Loading"><ConversationSkeleton /></Part>
+    </main>
+  );
+}

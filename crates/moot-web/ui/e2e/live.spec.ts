@@ -293,19 +293,19 @@ test("the keys of the box, and its size @webkit", async ({ server, browserName }
   await expect.poll(high).toBe(338);
   expect(await lines()).toEqual(whole);
   await page.setViewportSize({ width, height });
-  await expect(message(page, "**now**")).toBeInViewport({ ratio: 1 });
+  await expect(message(page, "now")).toBeInViewport({ ratio: 1 });
   await box(page).fill("small again");
   await expect.poll(high).toBe(74);
 
   // A press beside the text is one on the text. Send is the next stop after it, and gives the focus back.
-  await message(page, "**now**").click();
+  await message(page, "now").click();
   const { x, y } = (await composer(page).boundingBox())!;
   await page.mouse.click(x + 200, y + 60);
   await expect(box(page)).toBeFocused();
   await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
   await expect(button(page, "Send")).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(texts(page)).toHaveText(["**now**", "small again"]);
+  await expect(texts(page)).toHaveText(["now", "small again"]);
   await expect(box(page)).toBeFocused();
   await tabBack(page, message(page, "small again"), browserName === "webkit" ? "Alt+Tab" : "Tab");
 });

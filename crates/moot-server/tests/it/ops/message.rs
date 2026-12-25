@@ -363,3 +363,264 @@ mod show {
         }
     }
 }
+
+mod edit {
+    use std::time::Duration;
+
+    use serde_json::json;
+
+    use crate::ops::{is, refused_without_a_session, types};
+    use crate::server::{TestServer, nothing};
+
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        let old = ada.call("message.send", json!({"channel": "general", "text": "the secrt plan"})).await;
+        ada.call("message.send", json!({"channel": "general", "text": "Another"})).await;
+        let (mut hers, mut his) = (ada.events().await, ben.events().await);
+        s.clock().advance(Duration::from_secs(60));
+
+        // The text is put right as that of a new one.
+        let new = ada.call("message.edit", json!({"message_id": 1, "text": "\n  the **secret** plan\u{7} \n"})).await;
+        let mut expected = old.clone();
+        expected["text"] = json!("  the **secret** plan");
+        expected["edited_at"] = json!(s.clock().now());
+        assert_eq!(new, expected);
+        assert_eq!(ben.call("message.show", json!({"message_id": 1})).await, new);
+        assert_eq!(ben.call("message.list", json!({"channel": "general"})).await["items"][0], new);
+        let heard = hers.up_to_now().await;
+        assert_eq!(types(&heard), ["message.updated"]);
+        assert_eq!(heard[0]["data"], json!({"message": new, "thread": null}));
+        assert_eq!(his.up_to_now().await, heard);
+
+        // The same again changes nothing.
+        s.clock().advance(Duration::from_secs(60));
+        let again = json!({"message_id": 1, "text": "  the **secret** plan "});
+        assert_eq!(ada.call("message.edit", again).await, new);
+        assert!(hers.up_to_now().await.is_empty());
+
+        // Whoever comes back later hears of the message as it is now. The other one is as it was.
+        let missed = ben.events_since(0).await.until(|e| e["type"] == "ping").await;
+        let of = |id: i64| missed.iter().filter(move |e| e["data"]["message"]["id"] == id);
+        assert_eq!(of(1).map(|e| &e["type"]).collect::<Vec<_>>(), ["message.created", "message.updated"]);
+        assert!(of(1).all(|e| e["data"]["message"] == new));
+        assert_eq!(of(2).next().unwrap()["data"]["message"]["text"], "Another");
+        assert!(!json!(missed).to_string().contains("secrt"));
+
+        // Sending it once more after a lost answer gives it as it is now.
+        let sent = json!({"channel": "general", "text": "one", "nonce": "a"});
+        ada.call("message.send", sent.clone()).await;
+        ada.call("message.edit", json!({"message_id": 3, "text": "two"})).await;
+        assert_eq!(ada.call("message.send", sent).await["text"], "two");
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        refused_without_a_session("message.edit", json!({"message_id": 1, "text": "Hello"})).await;
+
+        let s = TestServer::start().await;
+        let (ada, ben, olga) = (s.member("ada").await, s.member("ben").await, s.owner());
+        ada.call("channel.create", json!({"name": "plans"})).await;
+        ada.call("message.send", json!({"channel": "plans", "text": "Hello"})).await;
+        let mut events = ada.events().await;
+        let input = json!({"message_id": 1, "text": "Bye"});
+        for client in [&ben, &olga] {
+            let e = client.fails("message.edit", input.clone()).await;
+            assert_eq!(e.code, "forbidden");
+            is(e, 403, "Only the person who wrote it can do this.");
+        }
+        // Who has left cannot change what they said there.
+        ada.call("channel.leave", json!({"channel": "plans"})).await;
+        is(ada.fails("message.edit", input.clone()).await, 403, "Join #plans first.");
+        ada.call("channel.join", json!({"channel": "plans"})).await;
+        ada.call("channel.archive", json!({"channel": "plans"})).await;
+        let e = ada.fails("message.edit", input.clone()).await;
+        assert_eq!(e.code, "conflict");
+        is(e, 409, "#plans is archived.");
+        assert!(!types(&events.up_to_now().await).contains(&"message.updated"));
+
+        // One in a private channel is as gone as one that never was.
+        let secret = s.private("secret", &[ben.id]).await;
+        let sent = ben.call("message.send", json!({"channel": secret, "text": "Hello"})).await;
+        for client in [&ada, &olga] {
+            let hidden = client.fails("message.edit", json!({"message_id": sent["id"], "text": "Bye"})).await;
+            is(hidden, 404, "That message is gone.");
+        }
+        assert_eq!(ben.call("message.show", json!({"message_id": sent["id"]})).await, sent);
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        let s = TestServer::start().await;
+        let ada = s.member("ada").await;
+        let sent = ada.call("message.send", json!({"channel": "general", "text": "Hello"})).await;
+        let mut events = ada.events().await;
+        for (text, message) in [
+            ("", "Delete the message instead."),
+            (" \r\n\t\u{0} ", "Delete the message instead."),
+            (&"é".repeat(8001), "Use at most 8000 characters."),
+        ] {
+            let e = ada.fails("message.edit", json!({"message_id": 1, "text": text})).await;
+            assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (400, "invalid", message));
+            assert_eq!(e.field.as_deref(), Some("text"));
+        }
+        for input in [
+            nothing(),
+            json!({"message_id": 1}),
+            json!({"text": "Hello"}),
+            json!({"message_id": 1, "text": null}),
+            json!({"message_id": 1, "text": "Hello", "files": []}),
+        ] {
+            let e = ada.fails("message.edit", input).await;
+            assert_eq!((e.status, e.code.as_str(), e.field), (400, "invalid", None));
+        }
+        for id in [0, -1, 999] {
+            let e = ada.fails("message.edit", json!({"message_id": id, "text": "Bye"})).await;
+            is(e, 404, "That message is gone.");
+        }
+        assert_eq!(ada.call("message.show", json!({"message_id": 1})).await, sent);
+        ada.call("message.delete", json!({"message_id": 1})).await;
+        is(ada.fails("message.edit", json!({"message_id": 1, "text": "Bye"})).await, 404, "That message is gone.");
+        assert_eq!(types(&events.up_to_now().await), ["message.deleted"]);
+    }
+}
+
+mod delete {
+    use std::time::Duration;
+
+    use serde_json::{Value, json};
+
+    use crate::ops::{is, refused_without_a_session, types};
+    use crate::server::{TestServer, nothing};
+
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        let sent = ada.call("message.send", json!({"channel": "general", "text": "the first secret"})).await;
+        ada.call("message.edit", json!({"message_id": 1, "text": "the second secret"})).await;
+        ada.call("message.send", json!({"channel": "general", "text": "Another"})).await;
+        let (mut hers, mut his) = (ada.events().await, ben.events().await);
+        s.clock().advance(Duration::from_secs(60));
+
+        assert_eq!(ada.call("message.delete", json!({"message_id": 1})).await, nothing());
+        let heard = hers.up_to_now().await;
+        assert_eq!(types(&heard), ["message.deleted"]);
+        let left = &heard[0]["data"]["message"];
+        assert_eq!((&left["id"], &left["user_id"], &left["text"]), (&json!(1), &sent["user_id"], &json!("")));
+        assert_eq!((&left["deleted_at"], &heard[0]["data"]["thread"]), (&json!(s.clock().now()), &json!(null)));
+        assert_eq!(his.up_to_now().await, heard);
+
+        is(ben.fails("message.show", json!({"message_id": 1})).await, 404, "That message is gone.");
+        is(ada.fails("message.delete", json!({"message_id": 1})).await, 404, "That message is gone.");
+        let list = ben.call("message.list", json!({"channel": "general"})).await;
+        assert_eq!((&list["count"], &list["items"][0]["text"]), (&json!(1), &json!("Another")));
+        let general = ben.call("channel.show", json!({"channel": "general"})).await;
+        assert_eq!(general["me"]["unread_count"], 1);
+
+        // Its text is nowhere: not in what one missed, and not in the database.
+        let missed = ben.events_since(0).await.until(|e| e["type"] == "ping").await;
+        let of: Vec<_> = missed.iter().filter(|e| e["data"]["message"]["id"] == 1).collect();
+        assert_eq!(
+            of.iter().map(|e| &e["type"]).collect::<Vec<_>>(),
+            ["message.created", "message.updated", "message.deleted"]
+        );
+        assert!(of.iter().all(|e| &e["data"]["message"] == left));
+        let left = s.ask("SELECT json_array(count(*)) FROM events WHERE payload LIKE '%secret%'").await;
+        assert_eq!(left, json!([0]));
+        assert_eq!(s.ask("SELECT json_array(text) FROM messages WHERE id = 1").await, json!([""]));
+
+        // An admin deletes that of somebody else, also in an archived channel, and without being in it.
+        ada.call("channel.create", json!({"name": "plans"})).await;
+        for text in ["one", "two"] {
+            ada.call("message.send", json!({"channel": "plans", "text": text})).await;
+        }
+        ada.call("channel.archive", json!({"channel": "plans"})).await;
+        s.admin("cleo").await.call("message.delete", json!({"message_id": 3})).await;
+        ada.call("message.delete", json!({"message_id": 4})).await;
+        assert_eq!(ada.call("message.list", json!({"channel": "plans"})).await["count"], 0);
+    }
+
+    /// contract.md, section 6, "Deleting a message". Replies are written straight into the store until `message.send` can.
+    #[tokio::test]
+    async fn a_thread_counts_what_is_left() {
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        for (i, client) in [&ada, &ada, &ben, &ada].into_iter().enumerate() {
+            s.clock().advance(Duration::from_secs(1));
+            client.call("message.send", json!({"channel": "general", "text": format!("Message {i}")})).await;
+        }
+        let change = s.app.store.write(|tx, _| {
+            tx.execute_batch(
+                "UPDATE messages SET thread_id = 1 WHERE id > 1;
+                 UPDATE messages SET reply_count = 3, last_reply_at = (SELECT created_at FROM messages WHERE id = 4)
+                 WHERE id = 1;",
+            )?;
+            Ok(())
+        });
+        change.await.unwrap();
+        let mut events = ben.events().await;
+        let time = async |id: i64| ben.call("message.show", json!({"message_id": id})).await["created_at"].clone();
+        let (second, third) = (time(2).await, time(3).await);
+        let deleted = async |id: i64| ada.call("message.delete", json!({"message_id": id})).await;
+
+        deleted(4).await;
+        let thread = |count: u32, last: &Value, users: Value| json!({"id": 1, "reply_count": count, "last_reply_at": last, "reply_user_ids": users});
+        assert_eq!(events.next("message.deleted").await["data"]["thread"], thread(2, &third, json!([ben.id, ada.id])));
+        // The first message goes. Its place stays as long as there are replies, and there is nothing more to do with it.
+        deleted(1).await;
+        let root = ben.call("message.show", json!({"message_id": 1})).await;
+        assert_eq!((&root["text"], &root["reply_count"]), (&json!(""), &json!(2)));
+        is(ada.fails("message.delete", json!({"message_id": 1})).await, 404, "That message is gone.");
+        is(ada.fails("message.edit", json!({"message_id": 1, "text": "x"})).await, 404, "That message is gone.");
+        events.next("message.deleted").await;
+        ben.call("message.edit", json!({"message_id": 3, "text": "Changed"})).await;
+        let updated = events.next("message.updated").await;
+        assert_eq!(updated["data"]["thread"], thread(2, &third, json!([ben.id, ada.id])));
+        ben.call("message.delete", json!({"message_id": 3})).await;
+        assert_eq!(events.next("message.deleted").await["data"]["thread"], thread(1, &second, json!([ada.id])));
+        deleted(2).await;
+        assert_eq!(events.next("message.deleted").await["data"]["thread"], thread(0, &json!(null), json!([])));
+        is(ben.fails("message.show", json!({"message_id": 1})).await, 404, "That message is gone.");
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        refused_without_a_session("message.delete", json!({"message_id": 1})).await;
+
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        let sent = ada.call("message.send", json!({"channel": "general", "text": "Hello"})).await;
+        let mut events = ada.events().await;
+        for client in [&ben, &s.bot("bot").await] {
+            let e = client.fails("message.delete", json!({"message_id": 1})).await;
+            assert_eq!(e.code, "forbidden");
+            is(e, 403, "Only an admin can do this, or the person who wrote it.");
+        }
+        assert_eq!(ben.call("message.show", json!({"message_id": 1})).await, sent);
+        assert!(events.up_to_now().await.is_empty());
+
+        // An admin who is not in a private channel learns nothing of what is in it. Nor does who wrote it and has left.
+        let secret = s.private("secret", &[ada.id, ben.id]).await;
+        let sent = ben.call("message.send", json!({"channel": secret, "text": "Hello"})).await;
+        ben.call("channel.leave", json!({"channel": secret})).await;
+        for client in [&ben, &s.owner(), &s.admin("cleo").await] {
+            is(client.fails("message.delete", json!({"message_id": sent["id"]})).await, 404, "That message is gone.");
+        }
+        assert_eq!(ada.call("message.show", json!({"message_id": sent["id"]})).await, sent);
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        let s = TestServer::start().await;
+        let ada = s.member("ada").await;
+        for input in [nothing(), json!({"message_id": "1"}), json!({"message_id": 1, "text": "Hello"})] {
+            let e = ada.fails("message.delete", input).await;
+            assert_eq!((e.status, e.code.as_str(), e.field), (400, "invalid", None));
+        }
+        for id in [0, -1, 999] {
+            is(ada.fails("message.delete", json!({"message_id": id})).await, 404, "That message is gone.");
+        }
+    }
+}

@@ -1,0 +1,100 @@
+import { type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject, useId } from "react";
+import type { Boot } from "@/api/events";
+import { BareTextarea } from "@/components/ui/textarea";
+import { onApple } from "@/lib/keys";
+import { onTouch } from "@/lib/phone";
+import { block, length } from "@/lib/text";
+import { cn } from "@/lib/utils";
+
+type Limit = Pick<Boot, "max_message">;
+
+const NEAR = 500; // characters before the limit
+const MARKS: Record<string, string> = { b: "**", i: "_" };
+
+/** What the server will make of a text: how it shows, and how many characters are left. */
+export function measure(text: string, boot: Limit) {
+  const shown = block(text), left = boot.max_message - length(shown);
+  return { shown, left, near: left <= NEAR };
+}
+
+type Props = {
+  /** Its name, for screen readers. */
+  label: string;
+  placeholder?: string;
+  text: string;
+  onText: (text: string) => void;
+  onSubmit: () => void;
+  /** Before the box does anything with a key. */
+  onKey?: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
+  /** Nobody types while it is on its way. */
+  busy?: boolean;
+  boot: Limit;
+  box: RefObject<HTMLTextAreaElement | null>;
+  className?: string;
+  /** Its buttons. */
+  children: ReactNode;
+  /** What stands on the line below it. The counter takes its place when there are few characters left. */
+  below?: ReactNode;
+  /** Of that line. */
+  lineClass?: string;
+};
+
+/** The box that one writes Markdown in: a new message, or one that is changed. */
+export function WriteBox({ label, placeholder, text, onText, onSubmit, onKey, busy = false, boot, box, className, children, below, lineClass }: Props) {
+  const told = useId(), { left, near } = measure(text, boot), over = -left;
+
+  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    // While an input method is composing, the keys are its own. Safari ends that just before it tells of the Enter.
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    onKey?.(event);
+    if (event.defaultPrevented) return;
+    if (event.key === "Enter" && !event.shiftKey && !onTouch()) {
+      event.preventDefault();
+      return onSubmit();
+    }
+    const mark = MARKS[event.key.toLowerCase()];
+    if (!mark || event.shiftKey || event.altKey || !(onApple ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)) return;
+    event.preventDefault();
+    const { selectionStart: from, selectionEnd: to, value } = event.currentTarget;
+    // As if it was typed: the browser's own undo takes it back.
+    document.execCommand("insertText", false, mark + value.slice(from, to) + mark);
+    box.current?.setSelectionRange(from + mark.length, to + mark.length);
+  };
+
+  // A press beside the text is one on the text, and one on a button leaves the focus where it is: on a phone the keyboard stays open.
+  const onMouseDown = (event: MouseEvent) => {
+    if (event.target === box.current) return;
+    event.preventDefault();
+    if (!(event.target as Element).closest("button")) box.current?.focus();
+  };
+
+  return (
+    <>
+      <div
+        data-slot="composer"
+        role="group"
+        aria-label={label}
+        onMouseDown={onMouseDown}
+        className={cn("relative flex cursor-text flex-col rounded-lg border border-input bg-card transition-colors has-[textarea:focus]:border-control", className)}
+      >
+        <BareTextarea
+          ref={box}
+          dir="auto"
+          value={text}
+          readOnly={busy}
+          aria-label={label}
+          aria-describedby={near ? told : undefined}
+          placeholder={placeholder}
+          onChange={(event) => onText(event.target.value)}
+          onKeyDown={onKeyDown}
+        />
+        {children}
+      </div>
+      {(near || below !== undefined) && (
+        <div className={cn("flex h-6 items-center justify-end gap-4 text-xs text-faint", !near && lineClass)}>
+          {near ? <p id={told} className={cn("tabular-nums", over > 0 && "text-destructive")}>{over > 0 ? `${over} ${over === 1 ? "character" : "characters"} too long` : `${left} ${left === 1 ? "character" : "characters"} left`}</p> : below}
+        </div>
+      )}
+    </>
+  );
+}

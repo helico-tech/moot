@@ -1,8 +1,11 @@
-use moot_api::{ApiError, ErrorCode, EventBody, ListMessages, Message, MessagePage, OneMessage, SendMessage};
+use moot_api::{
+    ApiError, EditMessage, ErrorCode, EventBody, ListMessages, Message, MessagePage, Nothing, OneMessage, Role,
+    SendMessage,
+};
 
 use super::channel::can_write;
 use super::{Cx, invalid};
-use crate::store::{self, Part, Sent};
+use crate::store::{self, Part, Sent, Transaction};
 use crate::{App, text};
 
 /// The longest page of messages. Whoever asks for more gets this.
@@ -10,7 +13,7 @@ const LONGEST: u32 = 200;
 
 pub async fn send(app: &App, cx: &Cx, input: SendMessage) -> Result<Message, ApiError> {
     let me = cx.caller()?.id;
-    let text = text::message(&input.text).map_err(|e| e.at("text"))?;
+    let text = text::message(&input.text, "Write something first.").map_err(|e| e.at("text"))?;
     input.nonce.as_deref().map_or(Ok(()), text::nonce).map_err(|e| e.at("nonce"))?;
     let now = app.clock.now();
     let message = app.store.write(move |tx, out| {
@@ -56,6 +59,63 @@ pub async fn list(app: &App, cx: &Cx, input: ListMessages) -> Result<MessagePage
 pub async fn show(app: &App, cx: &Cx, input: OneMessage) -> Result<Message, ApiError> {
     let me = cx.caller()?.id;
     let message = app.store.read(move |tx| store::message_for(tx, input.message_id, me)).await?;
-    // The same words for one that is somewhere else: nobody learns that there is one.
-    message.ok_or_else(|| ApiError::new(ErrorCode::NotFound, "That message is gone."))
+    message.ok_or_else(gone)
+}
+
+pub async fn edit(app: &App, cx: &Cx, input: EditMessage) -> Result<Message, ApiError> {
+    let me = cx.caller()?.id;
+    let text = text::message(&input.text, "Delete the message instead.").map_err(|e| e.at("text"))?;
+    let now = app.clock.now();
+    let message = app.store.write(move |tx, out| {
+        let old = there(tx, input.message_id, me)?;
+        if old.user_id != me {
+            return Err(ApiError::new(ErrorCode::Forbidden, "Only the person who wrote it can do this.").into());
+        }
+        can_write(tx, old.channel_id, me)?;
+        if old.text == text {
+            return Ok(old);
+        }
+        store::edit_message(tx, old.id, &text, now)?;
+        let message = store::message(tx, old.id)?;
+        out.events.push(Sent {
+            channel_id: Some(message.channel_id),
+            user_id: None,
+            body: EventBody::MessageUpdated { message: message.clone(), thread: store::thread_of(tx, &message)? },
+        });
+        Ok(message)
+    });
+    Ok(message.await?)
+}
+
+pub async fn delete(app: &App, cx: &Cx, input: OneMessage) -> Result<Nothing, ApiError> {
+    let (caller, now) = (cx.caller()?, app.clock.now());
+    let (me, admin) = (caller.id, caller.role != Role::Member);
+    let deleted = app.store.write(move |tx, out| {
+        let old = there(tx, input.message_id, me)?;
+        if old.user_id != me && !admin {
+            let text = "Only an admin can do this, or the person who wrote it.";
+            return Err(ApiError::new(ErrorCode::Forbidden, text).into());
+        }
+        store::delete_message(tx, old.id, now)?;
+        let message = store::message(tx, old.id)?;
+        out.events.push(Sent {
+            channel_id: Some(message.channel_id),
+            user_id: None,
+            body: EventBody::MessageDeleted { thread: store::thread_of(tx, &message)?, message },
+        });
+        Ok(())
+    });
+    deleted.await?;
+    Ok(Nothing {})
+}
+
+/// The same words for one that is somewhere else: nobody learns that there is one.
+fn gone() -> ApiError {
+    ApiError::new(ErrorCode::NotFound, "That message is gone.")
+}
+
+/// A message that this person can read, and that nobody has deleted. A deleted one with replies still shows, and is gone.
+fn there(tx: &Transaction, id: i64, me: i64) -> store::Result<Message> {
+    let message = store::message_for(tx, id, me)?.filter(|message| message.deleted_at.is_none());
+    message.ok_or_else(|| gone().into())
 }

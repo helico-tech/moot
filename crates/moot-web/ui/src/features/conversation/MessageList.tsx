@@ -15,6 +15,8 @@ export type Start = "end" | { id: number };
 export type MessageListHandle = {
   /** Scrolls a loaded message to the middle. False when it is not loaded. */
   jumpTo: (id: number) => boolean;
+  /** Scrolls as little as needed, and gives it the focus. */
+  goTo: (id: number) => void;
   toEnd: () => void;
 };
 
@@ -35,6 +37,8 @@ type Props<T extends Row> = {
   start: Start;
   hasOlder: boolean;
   loadOlder: () => void;
+  /** One that stays in the page wherever the reader is: it is being changed. */
+  held?: number;
   /** After a jump: it then ends before the newest message. */
   hasNewer: boolean;
   loadNewer: () => void;
@@ -43,13 +47,14 @@ type Props<T extends Row> = {
 };
 
 /** Messages that can be ten thousand, with the newest at the bottom. Only those on the screen are in the page. */
-export function MessageList<T extends Row>({ label, messages, row, top, middle = false, start, hasOlder, loadOlder, hasNewer, loadNewer, onPlace, ref }: Props<T>) {
+export function MessageList<T extends Row>({ label, messages, row, top, middle = false, start, hasOlder, loadOlder, held, hasNewer, loadNewer, onPlace, ref }: Props<T>) {
   const scroller = useRef<HTMLDivElement>(null);
   // Whether the first loaded one joins the one before it, or starts a day, is known once that is loaded. It waits for that, or it would change under the reader's eyes.
   const lead = hasOlder ? 1 : -1, count = Math.max(0, messages.length - lead), at = (index: number) => messages[index + lead];
   const [focused, setFocused] = useState<string | number>();
   const loaded = (found: (message: T) => boolean) => { const index = messages.findIndex(found); return index < 0 ? -1 : index - lead; };
   const kept = focused === undefined ? -1 : focused === "start" && !hasOlder ? 0 : loaded((m) => keyOf(m) === focused);
+  const stays = [kept, held === undefined ? -1 : loaded((m) => m.id === held)];
   // The page that brings the newest message comes to somebody who reads on, and who is not taken past it.
   const open = useRef(hasNewer);
   useLayoutEffect(() => { open.current = hasNewer; }, [hasNewer]);
@@ -66,8 +71,8 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
     scrollEndThreshold: END,
     // The one with the focus stays in the page, or the focus would be lost with it.
     rangeExtractor: (range) => {
-      const shown = defaultRangeExtractor(range);
-      return kept < 0 || kept >= count || shown.includes(kept) ? shown : [...shown, kept].sort((a, b) => a - b);
+      const shown = defaultRangeExtractor(range), more = stays.filter((index) => index >= 0 && index < count);
+      return more.every((index) => shown.includes(index)) ? shown : [...new Set([...shown, ...more])].sort((a, b) => a - b);
     },
   });
 
@@ -146,7 +151,7 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
     const message = scroller.current!.querySelector<HTMLElement>(`[data-index="${wanted.current}"] article`);
     if (!message) return;
     wanted.current = -1;
-    message.focus({ preventScroll: true });
+    if (!message.contains(document.activeElement)) message.focus({ preventScroll: true }); // else what is in it has taken it
   });
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const step = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
@@ -154,7 +159,7 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
     event.preventDefault();
     go(kept + step);
   };
-  useImperativeHandle(ref, () => ({ jumpTo, toEnd }));
+  useImperativeHandle(ref, () => ({ jumpTo, toEnd, goTo: (id) => go(loaded((m) => m.id === id)) }));
 
   // While the focus is in the list, Tab leaves it. From outside Tab comes to the lowest one on the screen.
   const stop = kept >= 0 ? kept : list.range?.endIndex;

@@ -1,4 +1,4 @@
-use moot_api::{Message, MessagePage, Time};
+use moot_api::{Message, MessagePage, ThreadState, Time};
 use rusqlite::{OptionalExtension, Row, Transaction, params};
 
 use super::{Result, channels::can_read};
@@ -47,6 +47,33 @@ pub fn add_message(
         params![channel_id, user_id, text, nonce, now.0],
     )?;
     Ok(tx.last_insert_rowid())
+}
+
+pub fn edit_message(tx: &Transaction, id: i64, text: &str, now: Time) -> Result<()> {
+    tx.execute("UPDATE messages SET text = ?1, edited_at = ?2 WHERE id = ?3", params![text, now.0, id])?;
+    Ok(())
+}
+
+/// The row stays, without its text. The thread that a reply was in counts what is left.
+pub fn delete_message(tx: &Transaction, id: i64, now: Time) -> Result<()> {
+    tx.execute("UPDATE messages SET text = '', deleted_at = ?1 WHERE id = ?2", params![now.0, id])?;
+    tx.execute(
+        "UPDATE messages SET (reply_count, last_reply_at) =
+           (SELECT count(*), max(created_at) FROM messages r WHERE r.thread_id = messages.id AND r.deleted_at IS NULL)
+         WHERE id = (SELECT thread_id FROM messages WHERE id = ?1)",
+        [id],
+    )?;
+    Ok(())
+}
+
+/// What the thread of a reply is now. A message that stands in the channel itself has none to tell of.
+pub fn thread_of(tx: &Transaction, message: &Message) -> Result<Option<ThreadState>> {
+    let Some(id) = message.thread_id else { return Ok(None) };
+    let sql = "SELECT user_id FROM messages WHERE thread_id = ?1 AND deleted_at IS NULL
+               GROUP BY user_id ORDER BY max(id) DESC LIMIT 3";
+    let users = tx.prepare_cached(sql)?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    let Message { reply_count, last_reply_at, .. } = self::message(tx, id)?;
+    Ok(Some(ThreadState { id, reply_count, last_reply_at, reply_user_ids: users }))
 }
 
 /// The one that somebody sent with this nonce.

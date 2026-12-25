@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useEffectEvent } from "react";
 import { IconButton } from "@/components/ui/icon-button";
+import { taken } from "@/lib/esc";
 import { useNarrow } from "@/lib/phone";
 import { useLeave } from "./Page";
 import { Pane } from "./Pane";
@@ -19,8 +20,10 @@ export const BEHIND = "max-lg:invisible";
 /** Beside the conversation, or over it when there is no room. It has a route of its own, so the browser's Back closes it too. */
 export function RightPane({ title, of, to, children }: Props) {
   const narrow = useNarrow(), close = useLeave(to), Title = narrow ? "h1" : "h2";
-  // A menu or a dialog above it stops its Esc before it gets here.
-  const onKey = useEffectEvent((event: KeyboardEvent) => { if (event.key === "Escape" && !event.isComposing) close(); });
+  // A menu or a dialog above it stops its Esc before it gets here. That of an edit is on the window too, before this one or after it.
+  const onKey = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key === "Escape" && !event.isComposing && !taken.has(event) && !document.querySelector("article [data-slot=composer]")) close();
+  });
   useEffect(() => {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

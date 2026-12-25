@@ -16,7 +16,7 @@ import { usePhone } from "@/lib/phone";
 import { bringBack, type Channel as Of, channelIcon, join, people as peopleOf, setLast, useChannel } from "./channels";
 import { Composer } from "./Composer";
 import { ConversationSkeleton } from "./ConversationSkeleton";
-import { CantLoad, Messages } from "./Messages";
+import { CantLoad, Messages, type MessagesHandle } from "./Messages";
 
 const BACK = { label: "Back to your conversations", to: "/" };
 
@@ -36,6 +36,7 @@ function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
   const { invite, dialog } = useInvite(), { ask: edit, dialog: editor } = useChannelForm(channel);
   const navigate = useNavigate(), phone = usePhone(), pane = useOutlet(boot), open = pane !== null, close = useLeave(to);
 
+  const messages = useRef<MessagesHandle>(null);
   // What opened the pane has the focus again when it closes.
   const opener = useRef<HTMLButtonElement>(null), was = useRef(open);
   useEffect(() => {
@@ -75,8 +76,8 @@ function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
           </div>
         )}
       >
-        <Messages channel={channel} boot={boot} top={<Top channel={channel} boot={boot} onEdit={edit} onInvite={invite} />} />
-        {me && archived_at === null ? <Composer channel={channel} boot={boot} /> : <Closed channel={channel} boot={boot} />}
+        <Messages ref={messages} channel={channel} boot={boot} top={<Top channel={channel} boot={boot} onEdit={edit} onInvite={invite} />} />
+        {me && archived_at === null ? <Composer channel={channel} boot={boot} onEditLast={() => messages.current?.editLast() ?? false} /> : <Closed channel={channel} boot={boot} />}
       </Page>
       {pane}
       {dialog}

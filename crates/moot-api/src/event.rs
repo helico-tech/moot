@@ -25,6 +25,11 @@ pub enum EventBody {
     /// `thread` is there when it is a reply: what the thread is now.
     #[serde(rename = "message.created")]
     MessageCreated { message: Message, thread: Option<ThreadState> },
+    #[serde(rename = "message.updated")]
+    MessageUpdated { message: Message, thread: Option<ThreadState> },
+    /// `message` is what is left of it.
+    #[serde(rename = "message.deleted")]
+    MessageDeleted { message: Message, thread: Option<ThreadState> },
     #[serde(rename = "channel.created")]
     ChannelCreated { channel: Channel },
     #[serde(rename = "channel.updated")]

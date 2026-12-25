@@ -1,0 +1,141 @@
+import { nameToEmoji } from "gemoji";
+import type { Link, Nodes, Parents, PhrasingContent, Root, RootContent } from "mdast";
+import { memo, type ReactNode } from "react";
+import Markdown, { type Components } from "react-markdown";
+import { Link as InPlace } from "react-router";
+import remarkGfm from "remark-gfm";
+import type { Processor } from "unified";
+import type { VFile } from "vfile";
+import { CodeBlock } from "@/components/ui/code";
+import { Sideways } from "@/components/ui/sideways";
+import { moment } from "./format";
+
+/** The kinds of address that a link can have. All else is text, also an address without a kind: `[x](/setup)`. */
+const ADDRESS = /^(https?:\/\/|mailto:)/i;
+const EMOJI = /(?<![\p{L}\p{N}_/@#:]):([a-z0-9_+-]+):/gu;
+/** One emoji, with all that can hang on it: a skin, a sign, or others that make one picture with it. */
+const FACE = String.raw`(?:\p{RI}{2}|[0-9#*]️?⃣|\p{ExtPict}(?:️|\p{EMod})?[\u{E0020}-\u{E007F}]*(?:‍\p{ExtPict}(?:️|\p{EMod})?)*)`;
+const ONLY_EMOJI = new RegExp(String.raw`^\s*(?:${FACE}\s*){1,3}$`, "u");
+/**
+ * The parser calls itself for each level: 4 000 "> " in a row end the stack, and 8 000 characters of "+ " take more than a
+ * second before that. Nobody writes 30 levels. Of marks without an end, such as "*a_*a_", it tries each with each.
+ */
+const TOO_DEEP = /(?:(?:>|[-+*][ \t]|\d+[.)][ \t])[ \t]*){30}|[*_~]{100}|(?:[*_~[][^\n*_~[]{0,4}){300}/;
+
+/** `:tada:` is the character. A name that is none stays as it is. */
+const withEmoji = (text: string) => text.replace(EMOJI, (typed, name: string) => (Object.hasOwn(nameToEmoji, name) ? nameToEmoji[name]! : typed));
+
+/** Text in which each line break is one. */
+const lines = (text: string): PhrasingContent[] =>
+  text.split("\n").flatMap((line, i): PhrasingContent[] => [...(i ? [{ type: "break" } as const] : []), ...(line ? [{ type: "text", value: line } as const] : [])]);
+
+/** Whether one sees anything of it. */
+const shows = (node: Nodes): boolean =>
+  node.type === "thematicBreak" || ("value" in node && node.value.trim() !== "") || (node.type === "listItem" && node.checked != null) || ("children" in node && node.children.some(shows));
+
+/** What the author typed there. */
+const typed = (node: Nodes, source: string) => source.slice(node.position?.start.offset, node.position?.end.offset);
+
+function change(node: Nodes, source: string, inLink: boolean): RootContent[] {
+  switch (node.type) {
+    case "text":
+      return lines(withEmoji(node.value));
+    // Pictures would make the browser of every reader call the server of a stranger.
+    case "image": {
+      const text = { type: "text", value: node.alt || node.url } as const;
+      if (inLink) return [text];
+      return ADDRESS.test(node.url) ? [{ type: "link", url: node.url, children: [text] }] : lines(typed(node, source));
+    }
+    case "link":
+      if (!ADDRESS.test(node.url)) return lines(typed(node, source));
+      walk(node, source, true);
+      return [shows(node) ? node : { ...node, children: [{ type: "text", value: node.url }] } satisfies Link];
+    // A message is no chapter of the page.
+    case "heading":
+      walk(node, source, inLink);
+      return [{ type: "paragraph", children: [{ type: "strong", children: node.children }] }];
+    default:
+      walk(node, source, inLink);
+      return [node as RootContent];
+  }
+}
+
+function walk(node: Nodes, source: string, inLink = false) {
+  if (!("children" in node)) return;
+  const parent: Parents = node;
+  parent.children = parent.children.flatMap((child) => change(child, source, inLink)) as typeof parent.children;
+}
+
+/** The end of the last line of text. Where there is none, as after code, a new one. */
+function lastLine(tree: Root): PhrasingContent[] {
+  let at: Parents = tree;
+  for (;;) {
+    const last: Nodes | undefined = at.children.at(-1);
+    if (last?.type === "paragraph") return last.children;
+    if (last?.type === "list" || last?.type === "listItem" || last?.type === "blockquote") at = last;
+    else break;
+  }
+  const line: PhrasingContent[] = [];
+  tree.children.push({ type: "paragraph", children: line });
+  return line;
+}
+
+const EDITED = "text-xs whitespace-nowrap text-faint";
+const at = (time: number) => `Edited ${moment(time)}`;
+
+/** What Markdown is in moot: ui.md, section 6, "Text". */
+function remarkChat(this: Processor, edited: number | null) {
+  const data = this.data() as { micromarkExtensions?: object[] };
+  // HTML is the letters that it is made of. A line such as `[1]: …` is for an address elsewhere in the text, and would not show.
+  (data.micromarkExtensions ??= []).push({ disable: { null: ["htmlFlow", "htmlText", "definition", "gfmFootnoteDefinition", "gfmFootnoteCall", "gfmPotentialFootnoteCall"] } });
+  return (tree: Root, file: VFile) => {
+    const source = String(file);
+    walk(tree, source);
+    if (!shows(tree)) tree.children = [{ type: "paragraph", children: lines(source) }]; // such as "#" alone
+    if (edited === null) return;
+    const mark: PhrasingContent = { type: "emphasis", data: { hName: "span", hProperties: { className: [EDITED], title: at(edited) } }, children: [{ type: "text", value: "(edited)" }] };
+    lastLine(tree).push({ type: "text", value: " " }, mark);
+  };
+}
+
+/** The part of an address on this server that the app itself shows. */
+function here(href: string) {
+  if (typeof location === "undefined" || !URL.canParse(href)) return;
+  const { origin, pathname, search, hash } = new URL(href);
+  return origin === location.origin && !/^\/(api|files|hooks|mcp|healthz)(\/|$)/.test(pathname) ? pathname + search + hash : undefined;
+}
+
+const components: Components = {
+  a: ({ href = "", children }) => {
+    const to = here(href), title = children === href ? undefined : href;
+    return to ? <InPlace to={to} title={title}>{children}</InPlace> : <a href={href} title={title} target="_blank" rel="noopener noreferrer">{children}</a>;
+  },
+  pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+  table: ({ children }) => <Sideways as="table">{children}</Sideways>,
+  // The box of a task shows how it stands. It is no control.
+  input: ({ checked }) => <span role="img" aria-label={checked ? "Done" : "To do"}>{checked ? "☑" : "☐"}</span>,
+};
+
+function render(text: string, edited: number | null): ReactNode {
+  const mark = edited !== null && <> <span className={EDITED} title={at(edited)}>(edited)</span></>;
+  const faces = withEmoji(text);
+  if (ONLY_EMOJI.test(faces)) return <p><span data-slot="message-emoji">{faces}</span>{mark}</p>;
+  if (!TOO_DEEP.test(text)) {
+    try {
+      return Markdown({ remarkPlugins: [remarkGfm, [remarkChat, edited]], components, urlTransform: (url) => (ADDRESS.test(url) ? url : ""), children: text });
+    } catch { /* still too deep: one message must not take the conversation with it */ }
+  }
+  return <p className="whitespace-pre-wrap">{text}{mark}</p>;
+}
+
+type Props = {
+  text: string;
+  /** When it was changed last. */
+  edited?: number | null;
+  className?: string;
+};
+
+/** What somebody wrote, with its marks. Nothing in it runs, and nothing is loaded from elsewhere: there is no `rehype-raw`, and there must never be. */
+export const MessageText = memo(function MessageText({ text, edited = null, className }: Props) {
+  return <div data-slot="message-text" dir="auto" className={className}>{render(text, edited)}</div>;
+});

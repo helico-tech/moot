@@ -18,6 +18,7 @@ const Controls = late(() => import("@/features/kit/Controls"));
 const Dialogs = late(() => import("@/features/kit/Dialogs"));
 const Foundations = late(() => import("@/features/kit/Foundations"));
 const Lists = late(() => import("@/features/kit/Lists"));
+const KitMessages = late(() => import("@/features/kit/Messages"));
 const Overlays = late(() => import("@/features/kit/Overlays"));
 
 export function Pages() {
@@ -28,6 +29,7 @@ export function Pages() {
           <Route path="/kit/foundations" element={<Foundations />} />
           <Route path="/kit/controls" element={<Controls />} />
           <Route path="/kit/lists" element={<Lists />} />
+          <Route path="/kit/messages" element={<KitMessages />} />
           <Route path="/kit/overlays" element={<Overlays />} />
           <Route path="/kit/dialogs" element={<Dialogs />} />
           <Route path="/setup" element={<Setup />} />

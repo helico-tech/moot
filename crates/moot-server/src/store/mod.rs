@@ -31,7 +31,9 @@ pub use events::{Frame, Live, Out, Page, Sent, events_after, newest_seq};
 pub use invites::{
     add_invite, add_setup_link, count_use, invite_behind, is_setup_link, open_invites, remove_setup_link, revoke_invite,
 };
-pub use messages::{Part, add_message, message, message_for, message_with_nonce, messages};
+pub use messages::{
+    Part, add_message, delete_message, edit_message, message, message_for, message_with_nonce, messages, thread_of,
+};
 pub use people::{
     NewUser, add_session, add_token, add_user, deactivate, end_old_sessions, end_session, has_users, is_deactivated,
     is_taken, lock_of, me, session_caller, set_status, still_fits, token_caller, use_key, user, users,

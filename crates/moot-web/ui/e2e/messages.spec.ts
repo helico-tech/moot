@@ -341,15 +341,15 @@ test("joining a channel while one jumps to its newest messages misses none of th
   await expect.poll(last).toEqual(["second", "third"]);
 });
 
-test("messages of one person close together are one group, and a text is what was typed", async ({ server }) => {
+test("messages of one person close together are one group, and a text has its lines and its direction", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
   const all: [Person, string][] = [
-    [mia, "one"], [mia, "two\n\n  lines"], [ben, "<img src=x onerror=alert(1)> **not bold yet**"], [mia, "مرحبا بالجميع"], [mia, `https://example.com/${"a".repeat(300)}`],
+    [mia, "one"], [mia, "two\n lines"], [ben, "<img src=x onerror=alert(1)> **bold**"], [mia, "مرحبا بالجميع"], [mia, `https://example.com/${"a".repeat(300)}`],
   ];
   for (const [who, text] of all) await who.api("message.send", { channel: 1, text });
   const page = await mia.open("/c/1");
   await expect(texts(page)).toHaveCount(all.length);
-  expect(await texts(page).evaluateAll((all) => all.map((el) => (el as HTMLElement).innerText))).toEqual(all.map(([, text]) => text));
+  expect(await texts(page).evaluateAll((all) => all.map((el) => (el as HTMLElement).innerText))).toEqual(all.map(([, text]) => text.replaceAll("**", "").replace("\n ", "\n")));
   await expect(page.locator("[data-slot=message-author]")).toHaveText(["Mia Larsen", "Ben Okafor", "Mia Larsen"]);
   await expect(page.getByRole("separator")).toHaveText(["Today"]);
   await expect(texts(page).nth(3)).toHaveCSS("direction", "rtl");

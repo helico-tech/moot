@@ -344,6 +344,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/message.edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Changes the text of a message that you wrote. */
+        post: operations["message.edit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/message.delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Deletes a message for everyone. You wrote it, or you are an admin. */
+        post: operations["message.delete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/invite.create": {
         parameters: {
             query?: never;
@@ -570,6 +604,15 @@ export interface components {
              */
             message_id: number;
         };
+        EditMessage: {
+            /**
+             * Format: int64
+             * @description Its id
+             */
+            message_id: number;
+            /** @description What it says from now on, in Markdown */
+            text: string;
+        };
         CreateInvite: {
             /**
              * Format: uint32
@@ -651,6 +694,20 @@ export interface components {
         } | {
             /** @constant */
             type: "message.created";
+            data: {
+                message: components["schemas"]["Message"];
+                thread: components["schemas"]["ThreadState"] | null;
+            };
+        } | {
+            /** @constant */
+            type: "message.updated";
+            data: {
+                message: components["schemas"]["Message"];
+                thread: components["schemas"]["ThreadState"] | null;
+            };
+        } | {
+            /** @constant */
+            type: "message.deleted";
             data: {
                 message: components["schemas"]["Message"];
                 thread: components["schemas"]["ThreadState"] | null;
@@ -1776,6 +1833,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Message"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "message.edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditMessage"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "message.delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OneMessage"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Nothing"];
                 };
             };
             /** @description Not done */

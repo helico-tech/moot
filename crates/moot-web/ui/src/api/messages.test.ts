@@ -190,3 +190,59 @@ test("newer messages that are on their way are read once more when events can ha
     expect([ids(now()), now()!.has_newer], name).toEqual([[10, 11, 12, 13, 14, 15], false]);
   }
 });
+
+const edited = (m: Message): Event => ({ seq: 100, at: 1, type: "message.updated", data: { message: m, thread: null } });
+const deleted = (m: Message): Event => ({ seq: 101, at: 1, type: "message.deleted", data: { message: { ...m, text: "", deleted_at: 90_000 }, thread: null } });
+
+test("a message that is changed stays where it is, and twice is once", () => {
+  const { qc, now } = cache(page([1, 2, 3])), other = page([2]);
+  qc.setQueryData<Page>(listKey(2), other);
+  const two = message(2, { text: "new", edited_at: 50_000 });
+  applyEvent(qc, edited(two));
+  const once = now();
+  expect(once?.items).toEqual([message(1), two, message(3)]);
+  applyEvent(qc, edited(two));
+  expect(now()).toEqual(once);
+  expect(qc.getQueryData(listKey(2))).toBe(other);
+  // The answer to an older change of mine, overtaken by the event of a newer one.
+  expect(patchPage(once!, edited(message(2, { text: "older", edited_at: 40_000 })))).toBe(once);
+});
+
+test("a message that is deleted goes, unless it has replies", () => {
+  const { qc, now } = cache(page([1, 2, 3]));
+  applyEvent(qc, deleted(message(2)));
+  expect(ids(now())).toEqual([1, 3]);
+  applyEvent(qc, deleted(message(3, { reply_count: 2 })));
+  expect(now()?.items.at(-1)).toMatchObject({ id: 3, text: "", deleted_at: 90_000 });
+  applyEvent(qc, edited(message(3, { text: "back", edited_at: 95_000 }))); // nothing brings it back
+  expect(now()?.items.at(-1)?.text).toBe("");
+});
+
+test("a change of a message that is not loaded brings nothing", () => {
+  const start = page([10, 11], { has_older: true, has_newer: true, beyond: [message(30), message(31)] });
+  for (const id of [3, 20, 99]) {
+    expect(patchPage(start, edited(message(id, { edited_at: 1 })))).toBe(start);
+    expect(patchPage(start, deleted(message(id)))).toBe(start);
+  }
+  const next = patchPage(patchPage(start, edited(message(30, { text: "new", edited_at: 1 }))), deleted(message(31)));
+  expect(next.beyond?.map(({ id, text }) => [id, text])).toEqual([[30, "new"]]);
+  expect(patchPage(start, edited(message(10, { thread_id: 2, edited_at: 1 })))).toBe(start); // a reply is not in the channel
+});
+
+test("a change that overtakes the answer of the server is on the page", async () => {
+  const { qc } = cache(), { answer } = server(page([1, 2, 3]));
+  const read = readPage(1);
+  applyEvent(qc, edited(message(1, { text: "new", edited_at: 50_000 })));
+  applyEvent(qc, deleted(message(2)));
+  answer();
+  expect((await read).items.map(({ id, text }) => [id, text])).toEqual([[1, "new"], [3, "number 3"]]);
+});
+
+test("an older page that comes after a change has it too", async () => {
+  const { qc, now } = cache(page([10], { has_older: true })), { answer } = server(page([8, 9], { has_newer: true }));
+  const loading = loadOlder(qc, 1);
+  applyEvent(qc, deleted(message(9)));
+  answer();
+  await loading;
+  expect(ids(now())).toEqual([8, 10]);
+});

@@ -451,6 +451,15 @@ pub struct OneMessage {
     pub message_id: i64,
 }
 
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EditMessage {
+    /// Its id
+    pub message_id: i64,
+    /// What it says from now on, in Markdown
+    pub text: String,
+}
+
 /// How many days an invite works when nobody says so.
 fn week() -> u32 {
     7

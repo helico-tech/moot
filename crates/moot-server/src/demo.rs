@@ -115,12 +115,18 @@ pub async fn fill(app: &App) -> Result<()> {
             deeds.push((ago, handle, "message.send", json!({"channel": channel, "text": text})));
         }
     }
+    // He puts right what he said half a minute before.
+    deeds.push((33 * MINUTE + MINUTE / 2, "tom", "message.edit", json!({"text": "We say 15."})));
     deeds.push((DAY, "tom", "invite.create", json!({})));
     deeds.push((3 * HOUR, "priya", "invite.create", json!({"days": 1, "max_uses": 1})));
     // In the order in which it happened: the ids of the messages are their order too.
     deeds.sort_by_key(|(ago, ..)| Reverse(*ago));
-    for (ago, handle, op, input) in deeds {
-        did(app, ago, handle, op, input).await?;
+    let mut last = Value::Null;
+    for (ago, handle, op, mut input) in deeds {
+        if op == "message.edit" {
+            input["message_id"] = last["id"].take();
+        }
+        last = did(app, ago, handle, op, input).await?;
     }
 
     // There is no operation for it yet. It was the evening of her last day.

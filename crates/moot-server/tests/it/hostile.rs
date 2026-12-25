@@ -9,6 +9,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::time::timeout;
 
+use crate::contract::doc;
 use crate::samples::sample;
 use crate::server::{Client, TestServer};
 
@@ -133,4 +134,59 @@ async fn wrong_length(client: &Client, id: &str, length: usize) {
     let status = head.split(' ').nth(1).unwrap().parse().unwrap();
     check(&what, status, &rest.as_bytes()[..field("content-length: ")]);
     assert_eq!(status, 400, "{what}: {answer}");
+}
+
+/// The strings of testing.md, section 9.2: what tries to run in the page of whoever reads it.
+fn scripts() -> Vec<String> {
+    let page = doc("design/testing.md");
+    let block = page.split("### 9.2").nth(1).unwrap().split("```").nth(1).unwrap();
+    let all = block.lines().flat_map(|line| line.split("  ")).map(str::trim).filter(|text| !text.is_empty());
+    let all: Vec<_> = all.map(|text| text.replace("\\u202E", "\u{202e}").replace("\\u0000", "\0")).collect();
+    assert_eq!(all.len(), 14, "{all:?}");
+    all
+}
+
+/// The server neither runs nor changes them: they come back as typed, and the web app shows them so (`E1-11`).
+#[tokio::test]
+async fn text_that_tries_to_run_is_text() {
+    let s = TestServer::start().await;
+    let olga = s.owner();
+    let refused = async |id: &str, input: Value, field: &str| {
+        let e = olga.fails(id, input.clone()).await;
+        assert_eq!((e.status, e.field.as_deref()), (400, Some(field)), "{input}");
+    };
+    for text in scripts() {
+        // One that cannot be seen is left out, and in a name so is one that turns the text round.
+        let seen = text.replace('\0', "");
+        let line = seen.replace('\u{202e}', "");
+
+        let input = json!({"channel": "general", "text": text});
+        if seen.is_empty() {
+            refused("message.send", input, "text").await;
+        } else {
+            let sent = olga.call("message.send", input).await;
+            assert_eq!(sent["text"], seen);
+            let edited = json!({"message_id": sent["id"], "text": format!("Now {text}")});
+            assert_eq!(olga.call("message.edit", edited).await["text"], format!("Now {seen}"));
+        }
+
+        // Neither a channel nor a handle can have such a name.
+        refused("channel.create", json!({"name": text}), "name").await;
+        let person = |handle: &str, name: &str, token: String| json!({"token": token, "handle": handle, "name": name, "password": "ten or more"});
+        let token = olga.invite(json!({})).await;
+        refused("invite.accept", person(&text, "Ben", token.clone()), "handle").await;
+
+        let topic = olga.call("channel.update", json!({"channel": "general", "topic": text})).await["topic"].clone();
+        assert_eq!(topic, line);
+
+        let input = person(&format!("ben-{}", s.ask("SELECT json_array(count(*)) FROM users").await[0]), &text, token);
+        if line.is_empty() {
+            refused("invite.accept", input, "name").await;
+            refused("workspace.update", json!({"name": text}), "name").await;
+        } else {
+            let (me, ..) = s.nobody().sign_in("invite.accept", input).await;
+            assert_eq!(me["user"]["name"], line);
+            assert_eq!(olga.call("workspace.update", json!({"name": text})).await["name"], line);
+        }
+    }
 }

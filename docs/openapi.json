@@ -841,6 +841,88 @@
         }
       }
     },
+    "/api/v1/message.edit": {
+      "post": {
+        "operationId": "message.edit",
+        "summary": "Changes the text of a message that you wrote.",
+        "tags": [
+          "message"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditMessage"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/message.delete": {
+      "post": {
+        "operationId": "message.delete",
+        "summary": "Deletes a message for everyone. You wrote it, or you are an admin.",
+        "tags": [
+          "message"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OneMessage"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Nothing"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/invite.create": {
       "post": {
         "operationId": "invite.create",
@@ -1379,6 +1461,25 @@
         ],
         "description": "For what needs nothing but the message."
       },
+      "EditMessage": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "message_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its id"
+          },
+          "text": {
+            "type": "string",
+            "description": "What it says from now on, in Markdown"
+          }
+        },
+        "required": [
+          "message_id",
+          "text"
+        ]
+      },
       "CreateInvite": {
         "type": "object",
         "additionalProperties": false,
@@ -1618,6 +1719,77 @@
               "data"
             ],
             "description": "`thread` is there when it is a reply: what the thread is now."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "message.updated"
+              },
+              "data": {
+                "type": "object",
+                "properties": {
+                  "message": {
+                    "$ref": "#/components/schemas/Message"
+                  },
+                  "thread": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/ThreadState"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "message",
+                  "thread"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "data"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "message.deleted"
+              },
+              "data": {
+                "type": "object",
+                "properties": {
+                  "message": {
+                    "$ref": "#/components/schemas/Message"
+                  },
+                  "thread": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/ThreadState"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "message",
+                  "thread"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "data"
+            ],
+            "description": "`message` is what is left of it."
           },
           {
             "type": "object",

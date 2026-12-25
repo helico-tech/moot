@@ -23,7 +23,7 @@ fn crates() -> PathBuf {
 }
 
 /// A page of `docs/`.
-fn doc(name: &str) -> String {
+pub fn doc(name: &str) -> String {
     fs::read_to_string(crates().parent().unwrap().join("docs").join(name)).unwrap()
 }
 

@@ -5,10 +5,10 @@ use schemars::{Schema, SchemaGenerator};
 use serde_json::{Map, Value};
 
 use crate::{
-    AcceptInvite, Boot, Channel, CompleteSetup, CreateChannel, CreateInvite, Invite, InviteShown, List, ListChannels,
-    ListMembers, ListMessages, ListUsers, Login, Me, Member, Message, MessagePage, NewInvite, Nothing, OneChannel,
-    OneMessage, RevokeInvite, SendMessage, ServerInfo, ShowInvite, ShowUser, UpdateChannel, UpdateWorkspace, User,
-    Workspace,
+    AcceptInvite, Boot, Channel, CompleteSetup, CreateChannel, CreateInvite, EditMessage, Invite, InviteShown, List,
+    ListChannels, ListMembers, ListMessages, ListUsers, Login, Me, Member, Message, MessagePage, NewInvite, Nothing,
+    OneChannel, OneMessage, RevokeInvite, SendMessage, ServerInfo, ShowInvite, ShowUser, UpdateChannel,
+    UpdateWorkspace, User, Workspace,
 };
 
 /// The table. Give it the name of a macro; that macro gets every row.
@@ -79,6 +79,12 @@ macro_rules! operations {
             /// One message.
             /// moot message show 4210
             message.show(message_id): Query, Member, mcp: true, OneMessage => Message;
+            /// Changes the text of a message that you wrote.
+            /// moot message edit 4210 "The new rack is in, and it fits."
+            message.edit(message_id, text): Edit, Member, mcp: true, EditMessage => Message;
+            /// Deletes a message for everyone. You wrote it, or you are an admin.
+            /// moot message delete 4210
+            message.delete(message_id): Destructive, Member, mcp: true, OneMessage => Nothing;
             /// Makes a link that lets people in.
             /// moot invite create --days 7 --max-uses 10
             invite.create(): Edit, Member, mcp: false, CreateInvite => NewInvite;

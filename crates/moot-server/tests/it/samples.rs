@@ -22,7 +22,8 @@ pub fn sample(id: &str) -> Value {
         "message.send" => json!({"channel": "#general", "text": "Hello"}),
         "message.list" => json!({"channel": "#general", "limit": 2}),
         // The first one that is sent.
-        "message.show" => json!({"message_id": 1}),
+        "message.show" | "message.delete" => json!({"message_id": 1}),
+        "message.edit" => json!({"message_id": 1, "text": "Hello again"}),
         "invite.create" => json!({"days": 1, "max_uses": 1}),
         // The first one that is made.
         "invite.revoke" => json!({"invite_id": 1}),

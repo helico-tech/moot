@@ -534,9 +534,12 @@ function look({ part, theme, inter, unsure, TOKENS, TYPE, CODE, AVATARS, MARK, R
         ["the header", "[data-slot=page-header]", inner],
         ["a message", "[data-slot=message]", inner],
         ["a divider", "[role=separator]:not([aria-orientation=vertical])", (el) => box(el).left],
-        ["the composer", "[data-slot=composer]", (el) => box(el).left],
+        ["the composer", "[data-slot=composer]:not([data-slot=message] *)", (el) => box(el).left],
       ],
-      ["author", "text", "files", "reactions", "thread"].map((part) => [`${part} of a message`, `[data-slot=message-${part}]`, (el) => box(el).left]),
+      [
+        ...["author", "text", "files", "reactions", "thread"].map((part): [string, string, (el: Element) => number] => [`${part} of a message`, `[data-slot=message-${part}]`, (el) => box(el).left]),
+        ["the box of an edit", "[data-slot=message] [data-slot=composer]", (el) => box(el).left],
+      ],
     ];
     for (const pane of all("main, aside")) for (const line of LINES) {
       const lefts = line.flatMap(([what, of, left]) => all(of).filter((el) => el.closest("main, aside") === pane).map((el) => ({ what, el, left: left(el) })));

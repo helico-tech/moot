@@ -32,7 +32,6 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | With | Issue |
 |---|---|
 | M1 | [What the design review of M0 left: minor and polish](issues/M0-design-polish.md). Each goes with the story that touches the file |
-| M1-08 | [A click on Invite people can do nothing](issues/invite-click-lost.md) |
 | M1-09 | [A tab that slept can go on as somebody else](issues/a-tab-of-somebody-else.md) |
 | M6-03 | [As a Homebrew service moot can have 256 open files](issues/open-files.md) |
 | M5-04 | [Let Cargo warn about unused libraries again](issues/unused-dependencies.md) |

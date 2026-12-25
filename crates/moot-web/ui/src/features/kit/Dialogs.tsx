@@ -10,6 +10,7 @@ import { Popover } from "@/components/ui/popover";
 import { Sheet } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import { toast, Toasts } from "@/components/ui/toast";
+import { AskDelete } from "@/features/conversation/DeleteMessage";
 import { Row } from "./parts";
 import { nobody, PEOPLE } from "./people";
 
@@ -19,25 +20,8 @@ const MESSAGE = "The new front rack is in. Have a look when you can: it fits bot
 /** A server takes a moment too. */
 const soon = () => new Promise((then) => setTimeout(then, 300));
 
-type Asks = Pick<ComponentProps<typeof Dialog>, "trigger" | "open" | "onOpenChange">;
-
-function DeleteMessage({ trigger, open, onOpenChange }: Asks) {
-  const [sending, setSending] = useState(false);
-  const remove = async () => { setSending(true); await soon(); setSending(false); onOpenChange?.(false); };
-  return (
-    <Dialog
-      kind="confirm"
-      title="Delete this message?"
-      text="It goes away for everyone."
-      trigger={trigger}
-      open={open}
-      onOpenChange={onOpenChange}
-      buttons={<><DialogClose /><Button variant="danger" loading={sending} onClick={remove}>Delete</Button></>}
-    >
-      <p title={MESSAGE} className="line-clamp-3 border-l-3 border-input pl-3 text-base text-muted-foreground">{MESSAGE}</p>
-    </Dialog>
-  );
-}
+type Asks = Pick<ComponentProps<typeof AskDelete>, "trigger" | "open" | "onOpenChange">;
+const DeleteMessage = (props: Asks) => <AskDelete text={MESSAGE} onDelete={async () => { await soon(); props.onOpenChange(false); }} {...props} />;
 
 /** Open in its place when `shown`; otherwise it works as in the app. */
 export function MessageMenu({ shown = false }: { shown?: boolean }) {

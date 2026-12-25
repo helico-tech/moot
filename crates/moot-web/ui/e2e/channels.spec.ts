@@ -157,9 +157,9 @@ test("an address with nothing stays that while others make channels, until one h
   const mia = await server.setup(), page = await mia.open("/c/plans"), go = button(page, "Go to your messages");
   await expect(nothing(page)).toBeVisible();
   await go.focus();
-  const again = page.waitForResponse("**/api/v1/channel.list");
+  const again = page.waitForEvent("requestfinished", (request) => request.url().endsWith("/channel.list")); // a second event can stop one that is on its way
   await mia.api("channel.create", { name: "ideas" });
-  await (await again).finished();
+  await again;
   await expect(mine(page)).toHaveText(["general", "ideas", "Browse channels", "Invite people"]);
   await expect(go).toBeFocused();
   await mia.api("channel.create", { name: "plans" });

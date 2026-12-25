@@ -55,6 +55,31 @@
   @keyframes skeleton { 50% { opacity: 0.5; } }
 }
 
+/* What Markdown makes of a message (ui.md, section 6, "Text"). Tailwind has taken the looks from lists, quotes and tables. */
+@layer components {
+  [data-slot="message-text"] {
+    @apply text-base wrap-anywhere;
+    &, > * { max-width: 42.5rem; }
+    &:has(> :is([role="group"], table)), > :is([role="group"], table) { max-width: 100%; } /* code and tables get all of the column */
+    > :is([role="group"], table):first-child { margin-top: 4px; }
+    :is(p, ul, ol, blockquote, table, [role="group"], hr) + :is(p, ul, ol, blockquote, table, [role="group"], hr) { margin-top: 4px; }
+    ul { list-style: disc; padding-inline-start: 20px; }
+    ol { list-style: decimal; padding-inline-start: 24px; }
+    li:has(> [role="img"], > p > [role="img"]) { list-style: none; margin-inline-start: -20px; } /* a task has its box in place of the dot */
+    strong { font-weight: 600; }
+    a { @apply rounded-sm text-link underline decoration-1 underline-offset-2; }
+    blockquote { @apply border-input text-muted-foreground; border-inline-start-width: 3px; padding-inline-start: 12px; }
+    code { @apply rounded-sm border bg-code px-1 py-px font-mono text-code; }
+    pre, table { outline-offset: -2px; } /* a ring around it would be cut off by what scrolls */
+    pre { @apply overflow-x-auto rounded-lg border bg-code px-3 py-2 font-mono text-code; }
+    pre code { @apply rounded-none border-0 bg-transparent p-0; }
+    table { @apply block w-fit overflow-x-auto; }
+    th, td { @apply border px-2 py-1; overflow-wrap: normal; }
+    th { font-weight: 600; text-align: start; }
+  }
+  [data-slot="message-emoji"] { font-size: 28px; line-height: 36px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0s !important; }
 }

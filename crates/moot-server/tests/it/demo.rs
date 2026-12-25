@@ -111,6 +111,7 @@ async fn the_messages() {
     has("Japanese", &|m| m.text.contains('の'));
     has("Arabic", &|m| m.text.contains('ا'));
     has("a script", &|m| m.text.contains("<script>alert(1)</script>"));
+    has("an edited one", &|m| m.edited_at.is_some_and(|at| at > m.created_at) && m.text == "We say 15.");
     has("a mention of Mia", &|m| m.text.contains("@mia"));
     has("a mention of Tom", &|m| m.text.contains("@tom"));
     has("one of Noor’s", &|m| m.user_id == 11);

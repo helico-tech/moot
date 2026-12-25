@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import type { Output } from "../../src/api/client";
 import { box, message, send, toStart } from "../chat";
 import type { TestServer } from "../fixtures";
@@ -23,6 +23,10 @@ export type Screen = {
   before?: (page: Page, server: TestServer) => Promise<unknown>;
   /** From the open page to the state: clicks and types as a person would. Never sets state inside the app. */
   reach?: (page: Page, server: TestServer) => Promise<unknown>;
+  /** The mouse stays on this, and does not go out of the way. */
+  rest?: (page: Page) => Locator;
+  /** The only size that has it. */
+  only?: "desktop" | "phone";
   /** Something on it stays busy: a loading state, or a spinner in the kit. */
   busy?: true;
   /** What the browser may complain about, because this state needs a fault. */
@@ -69,6 +73,23 @@ const inMenu = (item: string) => async (page: Page) => {
   await page.getByRole("menuitem", { name: item }).click();
 };
 
+/** What one can do with a message: More, or on a phone a finger that stays on it. */
+const actions = async (page: Page, text: string) => {
+  const row = message(page, text), menu = page.getByRole("menu");
+  if (await page.evaluate(() => matchMedia("(pointer: coarse)").matches)) {
+    const { x, y, width, height } = (await row.locator("[data-slot=message-text]").boundingBox())!, touch = await page.context().newCDPSession(page);
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: x + width / 2, y: y + height / 2 }] });
+    await menu.waitFor();
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  } else {
+    await row.hover();
+    await row.getByRole("button", { name: /^More about / }).click();
+    await menu.waitFor();
+  }
+};
+const act = (text: string, item: string) => async (page: Page) => { await actions(page, text); await page.getByRole("menuitem", { name: item }).click(); };
+/** In `#general`. The one of Mia follows close on another one of hers. */
+const MINE = "And Lee has started on the window. Go and see it from the street.", TOMS = "Helmets, please. Both of you.";
 const SENT = "I’ll bring the spare battery.";
 
 /** One page up in `#general`, and then Tom writes. */
@@ -197,6 +218,25 @@ export const screens: Screen[] = [
     allow: [/500/],
   },
   {
+    id: "conversation/odd-texts",
+    path: "/c/general",
+    reach: async (page) => {
+      const long = page.getByRole("article").filter({ hasText: "The way to the trade fair" });
+      while (!(await long.count())) { // only what is near is on the page
+        await page.getByRole("log").evaluate((el) => { el.scrollTop -= el.clientHeight / 2; });
+        await page.evaluate(() => new Promise(requestAnimationFrame));
+      }
+      await long.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    },
+  },
+  { id: "conversation/code", path: "/c/website", reach: (page) => page.getByRole("group", { name: "Code" }).waitFor() },
+  { id: "conversation/hover", path: "/c/general", only: "desktop", rest: (page) => message(page, TOMS) },
+  { id: "conversation/hover-joined", path: "/c/general", only: "desktop", rest: (page) => message(page, MINE) },
+  { id: "conversation/message-menu", path: "/c/general", reach: (page) => actions(page, MINE) },
+  { id: "conversation/message-menu-other", path: "/c/general", as: PRIYA, reach: (page) => actions(page, TOMS) },
+  { id: "conversation/editing", path: "/c/general", reach: act(MINE, "Edit") },
+  { id: "conversation/delete", path: "/c/general", reach: act(MINE, "Delete") },
+  {
     id: "conversation/people",
     path: "/c/general",
     // On a phone the name is that button, and has the count in its own name.
@@ -281,6 +321,7 @@ export const screens: Screen[] = [
       await page.getByRole("button", { name: "Create channel" }).click();
     },
   },
+  { id: "kit/messages", path: "/kit/messages", busy: true },
   { id: "kit/confirm", path: "/kit/dialogs", reach: (page) => page.getByRole("button", { name: "Delete message" }).click() },
 ];
 

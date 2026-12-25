@@ -1,0 +1,80 @@
+import { box, send, texts } from "./chat";
+import { expect, test } from "./fixtures";
+import { HOSTILE } from "./hostile";
+
+// What Markdown makes of a message, and what it never does (ui.md, section 6, "Text"; testing.md, 9.2).
+
+const MARKS: [typed: string, element: string, shows: string][] = [
+  ["**bold**", "strong", "bold"], ["*italic*", "em", "italic"], ["~~gone~~", "del", "gone"], ["`code`", "code", "code"],
+  ["```\nif a:\n  b\n```", "pre", "if a:\n  b\n"], ["> said", "blockquote p", "said"], ["- one\n- two", "ul li", "one"], ["1. one\n2. two", "ol li", "one"],
+  ["# Title", "strong", "Title"], ["|a|b|\n|-|-|\n|1|2|", "table td", "1"],
+  ["[rack](https://example.com/r)", "a[href='https://example.com/r'][title='https://example.com/r'][target=_blank][rel='noopener noreferrer']", "rack"],
+  ["https://example.com/x", "a[href='https://example.com/x']:not([title])", "https://example.com/x"],
+  [":tada: :+1:", "[data-slot=message-emoji]", "🎉 👍"],
+];
+
+test("E1-11 Markdown and hostile text @webkit", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/"), field = box(page), last = texts(page).last(), left: string[] = [];
+  page.on("request", (request) => { if (!request.url().startsWith(server.url)) left.push(request.url()); });
+  await page.evaluate(() => addEventListener("securitypolicyviolation", ({ violatedDirective }) => { (window as { broke?: string }).broke = violatedDirective; }));
+
+  for (const [typed, element, shows] of MARKS) {
+    await field.fill(typed);
+    await field.press("Enter");
+    await expect(last.locator(element).first(), typed).toHaveText(shows, { useInnerText: false });
+  }
+  await send(page, "one"); // so that what follows is not the last mark
+
+  for (const text of HOSTILE) {
+    await field.fill(text);
+    await field.press("Enter");
+    // A character that nobody sees is no message. A picture is a link to it.
+    if (text === "\0") { await expect(field).toHaveValue(text); await field.fill(""); continue; }
+    await expect.poll(() => last.evaluate((el) => el.textContent), text).toBe(text.startsWith("![") ? "x" : text);
+    expect(await last.evaluate((el) => [...el.querySelectorAll("*")].filter((e) => !e.matches("p, a")).length)).toBe(0);
+  }
+  // The names that a server takes show as typed too.
+  for (const text of HOSTILE.filter((text) => text !== "\0")) {
+    await mia.api("channel.update", { channel: 1, topic: text });
+    await mia.api("workspace.update", { name: text.slice(0, 80) });
+    const shown = text.replace("\u202e", "");
+    await expect(page.getByRole("banner").or(page.locator("header")).getByText(shown, { exact: true })).toBeVisible();
+    await expect(page.getByRole("navigation").getByRole("button").first()).toHaveText(shown.slice(0, 80));
+  }
+  await page.reload();
+  await expect(last).toHaveText(HOSTILE.at(-1)!);
+  expect(await page.evaluate(() => [(window as { pwned?: unknown }).pwned, (window as { broke?: string }).broke])).toEqual([undefined, undefined]);
+  expect(left).toEqual([]);
+});
+
+test("a link opens beside moot, and one to moot in place", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/c/1");
+  await mia.api("message.send", { channel: 1, text: `first ${server.url}/c/1?m=1` });
+  await page.context().route("https://example.com/**", (route) => route.fulfill({ body: "elsewhere" }));
+  await mia.api("message.send", { channel: 1, text: "then https://example.com/a" });
+  await page.evaluate(() => { (window as { same?: boolean }).same = true; });
+  await texts(page).first().getByRole("link").click();
+  await expect(page).toHaveURL("/c/1?m=1");
+  await expect(page.getByRole("article").first()).toHaveCSS("background-color", /rgba|color/);
+  expect(await page.evaluate(() => (window as { same?: boolean }).same)).toBe(true);
+  const [other] = await Promise.all([page.context().waitForEvent("page"), texts(page).last().getByRole("link").click()]);
+  await expect(other).toHaveURL("https://example.com/a");
+  expect(await other.evaluate(() => [window.opener, document.referrer])).toEqual([null, ""]);
+});
+
+test("what is wide scrolls in itself, and text keeps its measure", async ({ server }) => {
+  const mia = await server.setup(), wide = "word ".repeat(60).trim();
+  for (const text of [wide, `\`\`\`\n${wide}\n\`\`\``, `|${"cell|".repeat(20)}\n|${"-|".repeat(20)}\n|${"verylongword|".repeat(20)}`]) await mia.api("message.send", { channel: 1, text });
+  for (const size of ["desktop", "phone"] as const) {
+    const page = await mia.open("/c/1", { size }), [text, code, table] = [texts(page).nth(0).locator("p"), texts(page).nth(1).locator("pre"), texts(page).nth(2).locator("table")];
+    await expect(table).toBeVisible();
+    for (const [el, most] of [[text, 680], [code, 800], [table, 800]] as const) {
+      const [width, whole] = await el.evaluate((el) => [el.getBoundingClientRect().width, el.scrollWidth]);
+      expect(width).toBeLessThanOrEqual(size === "desktop" ? most : 390 - 2 * 12 - 36 - 12);
+      if (most === 800) await expect(el).toHaveAttribute("tabindex", "0"); // the keys can scroll it
+      if (most === 800) expect(whole).toBeGreaterThan(width);
+    }
+    if (size === "desktop") expect(await code.evaluate((el) => el.getBoundingClientRect().width)).toBe(800);
+    expect(await page.getByRole("log").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+});

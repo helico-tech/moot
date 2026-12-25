@@ -1,20 +1,23 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type Dispatch, type MouseEvent, type ReactNode, type SetStateAction, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type Dispatch, type MouseEvent, type ReactNode, type Ref, type SetStateAction, useCallback, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { words } from "@/api/client";
 import type { Boot } from "@/api/events";
 import { listKey, loadNewer, loadOlder, lookAgain, type Message as Of, type Page, readPage } from "@/api/messages";
 import { drop, inOrder, listed, sendAgain, type Unsent, useUnsent } from "@/api/unsent";
+import { isAdmin } from "@/app/boot";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { toast } from "@/components/ui/toast";
-import { focusPage } from "@/lib/focus";
+import { focusPage, front } from "@/lib/focus";
 import { count, day, sameDay } from "@/lib/format";
 import { useToday } from "@/lib/today";
 import type { Channel } from "./channels";
 import { ConversationSkeleton } from "./ConversationSkeleton";
 import { DayLine } from "./DayLine";
-import { joins, Message } from "./Message";
+import { DeleteMessage } from "./DeleteMessage";
+import { Editor } from "./Editor";
+import { type Act, joins, Message } from "./Message";
 import { MessageList, type MessageListHandle, type Place } from "./MessageList";
 
 const LIT = 1600; // ms
@@ -52,7 +55,13 @@ function useLoad(load: (signal: AbortSignal) => Promise<void>) {
 }
 const later = () => {};
 
+export type MessagesHandle = {
+  /** Opens the last message of this person that is loaded, to change it. False when there is none. */
+  editLast: () => boolean;
+};
+
 type Props = {
+  ref?: Ref<MessagesHandle>;
   channel: Channel;
   boot: Boot;
   /** What stands above the first message. */
@@ -128,7 +137,7 @@ type ShownProps = Props & {
   middle?: boolean;
 };
 
-function Shown({ channel: { id, name, last_message_id }, boot, top, page, unsent, view, setView, written, again, middle }: ShownProps) {
+function Shown({ ref, channel: { id, name, last_message_id, me: place, archived_at }, boot, top, page, unsent, view, setView, written, again, middle }: ShownProps) {
   const qc = useQueryClient(), wanted = useWanted(), today = useToday(), list = useRef<MessageListHandle>(null), me = boot.me.user.id;
   const users = useMemo(() => new Map(boot.users.map((user) => [user.id, user])), [boot.users]);
   const start = view.at !== undefined && has(page, view.at) ? { id: view.at } : "end";
@@ -180,6 +189,36 @@ function Shown({ channel: { id, name, last_message_id }, boot, top, page, unsent
   }, [page, unsent, view.at, me]);
   const messages = useMemo<(Of | Unsent)[]>(() => [...page.items, ...mine], [page.items, mine]);
 
+  // One at a time.
+  // shortcut: a jump to messages that are not loaded makes another list, and an edit starts again there; keep its text when somebody misses it
+  const [editing, setEditing] = useState<{ id: number; keyed: boolean }>(), stop = () => setEditing(undefined);
+  const [asks, setAsks] = useState<{ message: Of; open: boolean }>();
+  const edit = useCallback<Act>(({ id }, keyed) => setEditing({ id, keyed }), []);
+  const open = !!place && archived_at === null, admin = isAdmin(boot), box = useRef<HTMLDivElement>(null);
+  useImperativeHandle(ref, () => ({
+    editLast: () => {
+      // Not the one before a message that is still on its way.
+      const last = open && !unsent.some(({ failed }) => failed === false) ? page.items.findLast((message) => message.user_id === me && message.deleted_at === null) : undefined;
+      if (!last) return false;
+      setEditing({ id: last.id, keyed: false });
+      list.current?.goTo(last.id);
+      return true;
+    },
+  }));
+  // Once the question is answered a message has the focus again when a key asked: this one, or its neighbour when it is gone. The event can take it away before the answer comes.
+  const around = useRef<(Element | null | undefined)[]>([]), next = useRef<HTMLElement>(null);
+  const ask = useCallback<Act>((message, keyed) => {
+    const row = box.current!.parentElement!.querySelector(`[data-message="${message.id}"]`)?.closest("[data-index]");
+    around.current = keyed ? [row, row?.nextElementSibling, row?.previousElementSibling] : [];
+    setAsks({ message, open: true });
+  }, []);
+  const answered = (gone: boolean) => {
+    const near = around.current.slice(gone ? 1 : 0).find((row) => row?.isConnected);
+    next.current = !gone && editing ? null : near?.querySelector("article") ?? front(box.current!.closest("main"));
+    if (gone) stop();
+    setAsks((asks) => asks && { ...asks, open: false });
+  };
+
   // What came in while the end was not on the screen.
   const newest = (page.beyond?.at(-1) ?? page.items.at(-1))?.id ?? 0;
   const [seen, setSeen] = useState(() => Math.max(newest, last_message_id ?? 0));
@@ -188,6 +227,7 @@ function Shown({ channel: { id, name, last_message_id }, boot, top, page, unsent
 
   return (
     <>
+      <div ref={box} hidden />
       <MessageList
         key={view.round}
         ref={list}
@@ -198,18 +238,32 @@ function Shown({ channel: { id, name, last_message_id }, boot, top, page, unsent
         start={start}
         hasOlder={page.has_older}
         loadOlder={older}
+        held={editing?.id}
         hasNewer={page.has_newer}
         loadNewer={toNewest && !atEnd ? later : newer}
         onPlace={setPlace}
-        row={(message, before, stop) => (
+        row={(message, before, tab) => (
           <>
             {(!before || !sameDay(message.created_at, before.created_at)) && <DayLine label={day(message.created_at, today)} />}
-            <Message message={message} author={users.get(message.user_id) ?? { id: message.user_id, name: "Somebody" }} joined={joins(message, before)} stop={stop} lit={message.id === lit} sending={"failed" in message && !message.failed}>
+            <Message
+              message={message}
+              author={users.get(message.user_id) ?? { id: message.user_id, name: "Somebody" }}
+              joined={joins(message, before)}
+              stop={tab}
+              lit={message.id === lit}
+              sending={"failed" in message && !message.failed}
+              live={!("failed" in message)}
+              mine={message.user_id === me}
+              onEdit={open && message.user_id === me ? edit : undefined}
+              onDelete={admin || message.user_id === me ? ask : undefined}
+              editor={editing?.id === message.id && open && <Editor key={message.id} message={message} boot={boot} keyed={editing.keyed} onDone={stop} onEmpty={() => ask(message, false)} />}
+            >
               {"failed" in message && message.failed && <NotSent message={message} again={again} />}
             </Message>
           </>
         )}
       />
+      {asks && <DeleteMessage key={asks.message.id} message={asks.message} open={asks.open} back={() => next.current} onClose={answered} />}
       {((page.has_newer && !(mine.length > 0 && atEnd)) || far || (fresh > 0 && !atEnd)) && (
         <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center">
           <Button
@@ -226,7 +280,7 @@ function Shown({ channel: { id, name, last_message_id }, boot, top, page, unsent
 }
 
 /** Below a message that did not get through. */
-function NotSent({ message: { nonce }, again }: { message: Unsent; again: (() => void) | undefined }) {
+export function NotSent({ message: { nonce }, again }: { message: Unsent; again: (() => void) | undefined }) {
   const qc = useQueryClient();
   const press = (run: (nonce: string) => void) => (event: MouseEvent) => {
     focusPage(event.currentTarget.closest("main")); // the button goes, and the focus would go with it

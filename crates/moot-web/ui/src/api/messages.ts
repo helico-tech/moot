@@ -29,20 +29,36 @@ export function put(page: Page, message: Message): Page {
   return { ...page, items: rest.toSpliced(rest.findLastIndex((m) => m.id < message.id) + 1, 0, message) };
 }
 
+/** Makes the page hold this message as it is now, when it holds it at all. An older change that comes late changes nothing. */
+export function change(page: Page, message: Message): Page {
+  const at = (m: Message) => m.deleted_at ?? m.edited_at ?? 0;
+  const old = [...page.items, ...(page.beyond ?? [])].find(({ id }) => id === message.id);
+  if (!old || old.deleted_at !== null || (message.deleted_at === null && at(message) < at(old))) return page;
+  const now = (all: Message[]) => all.flatMap((m) => (m.id !== message.id ? [m] : shown(message) ? [message] : []));
+  return { ...page, items: now(page.items), ...(page.beyond && { beyond: now(page.beyond) }) };
+}
+
+/** What the server has answered to my own change. Its event says the same, but not in a channel that I only look at. */
+export const changed = (qc: QueryClient, message: Message) =>
+  qc.setQueryData<Page>(listKey(message.channel_id), (page) => page && change(page, message));
+
 // The last events. A page that the server read before an event can arrive after it.
 const recent: Event[] = [];
 
 /** One event on one page. Pure, and the same event twice changes nothing the second time. */
 export function patchPage(page: Page, event: Event): Page {
-  if (event.type !== "message.created" || event.data.message.thread_id !== null) return page;
-  return put(page, event.data.message);
+  if (!aboutMessage(event) || event.data.message.thread_id !== null) return page;
+  return (event.type === "message.created" ? put : change)(page, event.data.message);
 }
+
+type AboutMessage = Extract<Event, { type: "message.created" | "message.updated" | "message.deleted" }>;
+const aboutMessage = (event: Event): event is AboutMessage => event.type === "message.created" || event.type === "message.updated" || event.type === "message.deleted";
 
 /** An event about messages, on every list that it is for. */
 export function patchLists(qc: QueryClient, event: Event) {
   recent.push(event);
   if (recent.length > 1000) recent.shift();
-  if (event.type === "message.created") {
+  if (aboutMessage(event)) {
     qc.setQueryData<Page>(listKey(event.data.message.channel_id), (page) => page && patchPage(page, event));
   }
 }
@@ -57,7 +73,7 @@ export async function readPage(channel: number, where: { before?: number; after?
   const since = recent.slice(last ? recent.indexOf(last) + 1 : 0);
   if (since.some((event) => gap(event, channel))) return readPage(channel, where, signal);
   for (const event of since) {
-    if (event.type === "message.created" && event.data.message.channel_id === channel) page = patchPage(page, event);
+    if (aboutMessage(event) && event.data.message.channel_id === channel) page = patchPage(page, event);
   }
   return page;
 }

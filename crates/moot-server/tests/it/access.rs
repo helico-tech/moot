@@ -23,6 +23,10 @@ enum Rule {
     AdminWhoCanRead,
     /// Who made the channel, and an admin who can read it.
     CreatorOrAdmin,
+    /// Who wrote the message. An admin does not either.
+    Author,
+    /// Who wrote the message, and an admin who can read it.
+    AuthorOrAdmin,
     /// Who is signed in with a browser. A token gets nowhere, and so a bot does not either.
     WithASession,
     /// Everyone who is signed in, about what they made themselves. An admin about everybody's.
@@ -43,6 +47,8 @@ fn rule(id: &str) -> Rule {
         }
         "channel.update" | "message.send" => Rule::InChannel,
         "channel.archive" => Rule::CreatorOrAdmin,
+        "message.edit" => Rule::Author,
+        "message.delete" => Rule::AuthorOrAdmin,
         "channel.unarchive" => Rule::AdminWhoCanRead,
         "invite.list" | "invite.revoke" => Rule::Own,
         "invite.show" | "invite.accept" => Rule::AnyoneWith("This invite link doesn’t work."),
@@ -73,16 +79,17 @@ async fn every_operation_lets_in_who_may_call_it() {
         // New ones for each operation: what it does to them lasts. The author made both.
         let public = s.channel(ChannelKind::Public, &format!("open-{}", op.tool), &ids).await;
         let secret = s.private(&format!("secret-{}", op.tool), &ids).await;
-        // What asks for a message gets one in each of them. The author wrote both.
-        let mut messages = Vec::new();
         let of_message = sample(op.id).get("message_id").is_some();
-        for channel in [public, secret].into_iter().filter(|_| of_message) {
-            let sent = callers[2].1.call("message.send", json!({"channel": channel, "text": "Hello"})).await;
-            messages.push((channel, sent["id"].as_i64().unwrap()));
-        }
-        let before = s.app.store.read(newest_seq).await.unwrap();
         for (name, caller) in &callers {
             println!("{} as {name}", op.id); // shown when the call below fails
+            // What asks for a message gets a new one in each of them: a deleted one is gone for the next caller. The author
+            // wrote both.
+            let mut messages = Vec::new();
+            for channel in [public, secret].into_iter().filter(|_| of_message) {
+                let sent = callers[2].1.call("message.send", json!({"channel": channel, "text": "Hello"})).await;
+                messages.push((channel, sent["id"].as_i64().unwrap()));
+            }
+            let before = s.app.store.read(newest_seq).await.unwrap();
             let signed_in = !["nobody", "gone"].contains(name);
             let admin = ["admin", "owner"].contains(name);
             let about = |channel: i64| {
@@ -111,13 +118,22 @@ async fn every_operation_lets_in_who_may_call_it() {
                     let admins = "Only an admin can do this.";
                     assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (403, "forbidden", admins));
                 }
-                Rule::CanRead | Rule::InChannel | Rule::AdminWhoCanRead | Rule::CreatorOrAdmin => {
+                Rule::CanRead
+                | Rule::InChannel
+                | Rule::AdminWhoCanRead
+                | Rule::CreatorOrAdmin
+                | Rule::Author
+                | Rule::AuthorOrAdmin => {
                     let is_in = inside.contains(name);
                     let (may, why) = match rule {
                         Rule::InChannel => (is_in, "Join #"),
                         Rule::AdminWhoCanRead => (admin, "Only an admin can do this."),
                         Rule::CreatorOrAdmin => {
                             (admin || *name == "author", "Only an admin can do this, or the person")
+                        }
+                        Rule::Author => (*name == "author", "Only the person who wrote it can do this."),
+                        Rule::AuthorOrAdmin => {
+                            (admin || *name == "author", "Only an admin can do this, or the person who wrote it.")
                         }
                         _ => (true, ""),
                     };
@@ -154,12 +170,12 @@ async fn every_operation_lets_in_who_may_call_it() {
                         let list = caller.call(op.id, sample(op.id)).await;
                         let ids: Vec<_> = list["items"].as_array().unwrap().iter().map(|i| i["id"].as_i64()).collect();
                         assert_eq!((ids.contains(&own), ids.contains(&Some(theirs))), (own.is_some(), admin), "{list}");
-                        continue;
-                    }
-                    if let Some(own) = own {
+                    } else if let Some(own) = own {
                         caller.call(op.id, json!({"invite_id": own})).await;
                     }
-                    if admin {
+                    if op.id == "invite.list" {
+                        // Said above.
+                    } else if admin {
                         caller.call(op.id, json!({"invite_id": theirs})).await;
                     } else {
                         let hidden = refused(&s, caller, op.id, json!({"invite_id": theirs})).await;
@@ -180,9 +196,9 @@ async fn every_operation_lets_in_who_may_call_it() {
                     caller.call(op.id, input).await;
                 }
             }
-        }
-        if op.kind == Kind::Query {
-            assert_eq!(s.app.store.read(newest_seq).await.unwrap(), before, "{} writes an event", op.id);
+            if op.kind == Kind::Query {
+                assert_eq!(s.app.store.read(newest_seq).await.unwrap(), before, "{} writes an event", op.id);
+            }
         }
     }
 }

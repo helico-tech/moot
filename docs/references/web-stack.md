@@ -1129,6 +1129,11 @@ export function remarkMentions() {
 }
 ```
 
+The app's own differs in this. Text that Markdown would drop is shown as it was typed: HTML, definitions, footnotes, and a link to anything
+but http, https and mailto. The parser for these is switched off, so a hostile string stays one text. A heading is a bold line, and an address on
+this server opens in place. Some hundred marks that stand close together and never end can hold the page for half a second, so such a text is not
+parsed at all (`TOO_DEEP`). Mentions and channels join in M2.
+
 ## Installable app and push
 
 `public/manifest.webmanifest`. No Vite plugin.

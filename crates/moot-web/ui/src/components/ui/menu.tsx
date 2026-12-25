@@ -10,18 +10,20 @@ type Props = Omit<Base.Root.Props, "children"> & {
   trigger: ReactElement;
   /** The edge of the button that it lines up with. */
   align?: "start" | "end";
+  /** What has the focus when it closes, for a menu whose button is gone by then: an element, `true` for the button, `false` for nothing. */
+  back?: (how: string) => HTMLElement | null | boolean;
   children: ReactNode;
 };
 
 /** Actions behind a button, or a choice. On a phone a sheet. */
-export function Menu({ trigger, align = "start", children, ...props }: Props) {
+export function Menu({ trigger, align = "start", back, children, ...props }: Props) {
   return (
     <Base.Root {...props}>
       <Base.Trigger render={trigger} />
       <Base.Portal container={use(Layer)}>
         <Base.Backdrop className={cn(scrim, "z-60 sm:hidden")} />
         <Base.Positioner align={align} sideOffset={4} className="z-60 max-sm:sheet-place!">
-          <Base.Popup data-slot="menu" className={cn(card, "max-w-80 min-w-50 p-1 max-sm:sheet max-sm:pt-0")}>
+          <Base.Popup finalFocus={back} data-slot="menu" className={cn(card, "max-w-80 min-w-50 p-1 max-sm:sheet max-sm:pt-0")}>
             <Grab />
             {children}
           </Base.Popup>
