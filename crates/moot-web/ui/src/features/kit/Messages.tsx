@@ -84,7 +84,7 @@ const FOR_YOU: Row[] = [
 /** One that one can type in. It has no server. */
 function Write({ name, text: first, limit = 8000 }: { name: string; text: string; limit?: number }) {
   const box = useRef<HTMLTextAreaElement>(null), [text, setText] = useState(first);
-  return <ComposerBox box={box} boot={{ max_message: limit }} name={name} text={text} onText={setText} onSubmit={() => setText("")} />;
+  return <ComposerBox box={box} boot={{ max_message: limit }} to={`#${name}`} text={text} onText={setText} onSubmit={() => setText("")} />;
 }
 function Edit({ text: first }: { text: string }) {
   const box = useRef<HTMLTextAreaElement>(null), [text, setText] = useState(first), back = () => setText(first);

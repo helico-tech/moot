@@ -48,6 +48,11 @@ test("a name is a chip when the server says so", () => {
   expect(chips("[@anna](https://a.example)", [2])).toEqual([]);
 });
 
+test("a name leads to who that is, beside the conversation", () => {
+  const to = (text: string) => Array.from(html(text, [1, 2], { here: "/c/5" }).matchAll(/href="([^"]*)"[^>]*data-slot="mention"|data-slot="mention"[^>]*href="([^"]*)"/g), ([, a, b]) => a ?? b);
+  expect(to("@anna and @mia, not @channel or @ben")).toEqual(["/c/5/u/2", "/c/5/u/1"]);
+});
+
 test("the name of a channel that one may see is a link to it", () => {
   expect(links("see #general, (#Été-2025) and #2nd_floor-")).toEqual([["/c/1", "#general"], ["/c/7", "#Été-2025"], ["/c/8", "#2nd_floor-"]]);
   for (const text of ["#money", "a#general", "##general", "`#general`", "#general-2", "/#general", "&#general"]) expect(links(text), text).toEqual([]);

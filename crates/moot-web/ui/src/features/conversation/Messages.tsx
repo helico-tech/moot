@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type Dispatch, type MouseEvent, type ReactNode, type Ref, type RefObject, type SetStateAction, useCallback, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useLocation } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { words } from "@/api/client";
 import type { Boot } from "@/api/events";
 import { listKey, loadNewer, loadOlder, lookAgain, type Message as Of, type Page, readPage, readRun } from "@/api/messages";
@@ -13,10 +13,11 @@ import { toast } from "@/components/ui/toast";
 import { focusPage, front } from "@/lib/focus";
 import { count, day, sameDay } from "@/lib/format";
 import { NamesContext } from "@/lib/mentions";
+import { usePaneLink } from "@/lib/pane";
 import { usePresent } from "@/lib/present";
 import { say } from "@/lib/say";
 import { useToday } from "@/lib/today";
-import type { Channel } from "./channels";
+import { type Channel, nameOf } from "./channels";
 import { ConversationSkeleton } from "./ConversationSkeleton";
 import { DayLine } from "./DayLine";
 import { DeleteMessage } from "./DeleteMessage";
@@ -169,7 +170,7 @@ type ShownProps = Props & {
 };
 
 function Shown({ ref, channel, boot, top, covered, page, unsent, view, setView, line, setLine, written, reading, again, middle }: ShownProps) {
-  const { id, name, last_message_id, me: place, archived_at } = channel;
+  const { id, last_message_id, me: place, archived_at } = channel;
   const qc = useQueryClient(), wanted = useWanted(), today = useToday(), list = useRef<MessageListHandle>(null), me = boot.me.user.id;
   const names = useNames(channel, boot, page.items);
   const users = useMemo(() => new Map(boot.users.map((user) => [user.id, user])), [boot.users]);
@@ -235,6 +236,10 @@ function Shown({ ref, channel, boot, top, covered, page, unsent, view, setView, 
   const [asks, setAsks] = useState<{ message: Of; open: boolean }>();
   const edit = useCallback<Act>(({ id }, keyed) => setEditing({ id, keyed }), []);
   const open = !!place && archived_at === null, admin = isAdmin(boot), box = useRef<HTMLDivElement>(null);
+  // The same one for as long as they are here, or each message would be drawn again with every address.
+  const navigate = useNavigate(), pane = usePaneLink(`/c/${id}`, "u"), opens = useRef<(user: number) => void>(undefined);
+  useEffect(() => { opens.current = (user) => navigate(`${pane.to}/${user}`, pane); });
+  const who = useCallback((user: number) => opens.current?.(user), []);
   // Read is what has been on the screen of somebody who is there, up to the newest message. It can be a reply, or deleted.
   const present = usePresent(), last = last_message_id ?? 0, readTo = useRef(0), sees = present && !covered && !again && atEnd && !page.has_newer;
   const markAll = () => {
@@ -306,7 +311,7 @@ function Shown({ ref, channel, boot, top, covered, page, unsent, view, setView, 
       <MessageList
         key={view.round}
         ref={list}
-        label={`Messages in #${name}`}
+        label={channel.kind === "dm" ? `Messages with ${nameOf(channel, boot)}` : `Messages in ${nameOf(channel, boot)}`}
         messages={messages}
         top={top}
         middle={middle}
@@ -331,6 +336,7 @@ function Shown({ ref, channel, boot, top, covered, page, unsent, view, setView, 
               live={!("failed" in message)}
               mine={message.user_id === me}
               forYou={message.mentions.includes(me)}
+              onAuthor={users.has(message.user_id) ? who : undefined}
               onEdit={open && message.user_id === me ? edit : undefined}
               onDelete={admin || message.user_id === me ? ask : undefined}
               editor={editing?.id === message.id && open && <Editor key={message.id} message={message} channel={channel} boot={boot} keyed={editing.keyed} onDone={stop} onEmpty={() => ask(message, false)} />}

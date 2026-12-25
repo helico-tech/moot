@@ -5,9 +5,10 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { SkipLink } from "@/components/ui/skip-link";
 import { Toasts } from "@/components/ui/toast";
 import { ConversationSkeleton } from "@/features/conversation/ConversationSkeleton";
-import { forYou, listed } from "@/features/conversation/channels";
+import { conversations, forYou } from "@/features/conversation/channels";
 import { Palette } from "@/features/palette/Palette";
 import { Shortcuts } from "@/features/palette/Shortcuts";
+import { NewMessage } from "@/features/people/NewMessage";
 import { SettingsNav } from "@/features/settings/SettingsNav";
 import { Sidebar } from "@/features/sidebar/Sidebar";
 import { focusPage } from "@/lib/focus";
@@ -32,7 +33,7 @@ function lost() {
 }
 
 /** What opens over any page, by a key or from the sidebar. */
-type Over = "palette" | "shortcuts";
+type Over = "palette" | "shortcuts" | "message";
 export type Open = (over: Over, event: MouseEvent) => void;
 
 /** The frame of every page: the sidebar and the main area. A phone shows one of them at a time, and its home page is the sidebar. The window itself never scrolls. */
@@ -86,18 +87,19 @@ export function Shell() {
 
   /** To the conversation above or below this one in the sidebar. From elsewhere: the first or the last. */
   const goBy = (step: 1 | -1) => {
-    const all = boot ? listed(boot) : [], at = all.findIndex(({ id }) => String(id) === talk);
+    const all = boot ? conversations(boot, talk) : [], at = all.findIndex(({ id }) => String(id) === talk);
     const next = at < 0 && step < 0 ? all.at(-1) : all[at + step];
     if (next) navigate(`/c/${next.id}`, { state: { from: pathname } });
   };
   // Those of `SHORTCUTS` that work everywhere. Esc is with what it closes.
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing) return;
-    const is = (keys: string) => pressed(event, keys), opens = is("Mod+K") ? "palette" : is("Mod+/") ? "shortcuts" : undefined;
+    const is = (keys: string) => pressed(event, keys), opens = is("Mod+K") ? "palette" : is("Mod+/") ? "shortcuts" : is("Mod+Shift+K") ? "message" : undefined;
     const by = is("Alt+Up") ? -1 : is("Alt+Down") ? 1 : undefined, area = is("F6") ? 1 : is("Shift+F6") ? -1 : undefined;
     if (opens || by) event.preventDefault(); // also when there is nothing to do: the browser has something else on them
     // What asks something, or is a choice, comes first.
     if (!over && document.querySelector("[role=dialog], [role=alertdialog], [role=menu], [role=listbox]")) return;
+    if (over === "message" || (opens === "message" && !boot)) return; // what was picked there stays
     if (opens) return over === opens ? setOver(undefined) : show(opens);
     if (over) return;
     if (by) goBy(by);
@@ -122,7 +124,8 @@ export function Shell() {
           <Toasts className={cn("absolute inset-x-0", list ? (hasBar(connection) ? "top-37" : "top-28") : hasBar(connection) ? "top-24" : "top-15")} />
         </div>
         <Voice connection={connection} />
-        {!end && <Palette {...layer("palette")} start={start} onShortcuts={() => setOver("shortcuts")} />}
+        {!end && <Palette {...layer("palette")} start={start} onShortcuts={() => setOver("shortcuts")} onMessage={() => setOver("message")} />}
+        {!end && boot && <NewMessage {...layer("message")} boot={boot} />}
         <Shortcuts {...layer("shortcuts")} />
       </div>
     </ForYou></ConnectionContext>

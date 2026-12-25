@@ -17,7 +17,7 @@ import { Menu, MenuItem } from "@/components/ui/menu";
 import { Tag } from "@/components/ui/tag";
 import { toast } from "@/components/ui/toast";
 import { Ask } from "@/features/channels/Ask";
-import { useChannel } from "@/features/conversation/channels";
+import { nameOf, useChannel } from "@/features/conversation/channels";
 import { useInvite } from "@/features/invites/InvitePeople";
 import { useFinder } from "@/lib/find";
 import { useAddPeople } from "./AddPeople";
@@ -28,9 +28,9 @@ const FEW = 10;
 
 /** `/c/<channel>/people`: who is in it. */
 export function People() {
-  const { channel } = useChannel(useParams().channel);
+  const boot = useBoot(), { channel } = useChannel(useParams().channel);
   if (!channel) return null; // `Conversation` has said so
-  return <RightPane title="People" of={`#${channel.name}`} to={`/c/${channel.id}`}><List channel={channel} /></RightPane>;
+  return <RightPane title="People" of={nameOf(channel, boot)} to={`/c/${channel.id}`}><List channel={channel} /></RightPane>;
 }
 
 type Person = Schema<"User">;
@@ -40,12 +40,13 @@ function List({ channel }: { channel: Schema<"Channel"> }) {
   const qc = useQueryClient(), { contains } = useFinder(), [typed, setTyped] = useState(""), { data, error, refetch } = useMembers(channel.id);
   const box = useRef<HTMLDivElement>(null), [asked, setAsked] = useState<Person>(), [asks, setAsks] = useState(false), gone = useRef(false);
 
-  const wanted = typed.trim(), general = channel.id === workspace.general_id, first = general || (!!channel.me && channel.archived_at === null);
+  // Who is in a direct message never changes.
+  const wanted = typed.trim(), general = channel.id === workspace.general_id, fixed = channel.kind === "dm", first = !fixed && (general || (!!channel.me && channel.archived_at === null));
   const inside = new Set(data?.items.map(({ user_id }) => user_id));
   const people = users.filter(({ id }) => inside.has(id)).sort((a, b) => a.name.localeCompare(b.name));
   const found = people.filter(({ name, handle }) => contains(name, wanted) || contains(`@${handle}`, wanted));
 
-  const runs = !general && (isAdmin(boot) || channel.created_by === me.user.id);
+  const runs = !general && !fixed && (isAdmin(boot) || channel.created_by === me.user.id);
   const remove = async ({ id }: Person) => {
     await call("channel.remove_member", { channel: channel.id, user: id });
     gone.current = true;
@@ -109,6 +110,7 @@ function List({ channel }: { channel: Schema<"Channel"> }) {
             {found.map((user) => (
               <ListRow
                 key={user.id}
+                to={`/c/${channel.id}/u/${user.id}`}
                 start={<Avatar user={user} />}
                 title={user.name}
                 tags={user.kind === "bot" && <Tag>Bot</Tag>}

@@ -74,6 +74,20 @@ const newChannel = async (page: Page) => {
   await page.getByRole("button", { name: "New channel" }).click();
   await page.getByRole("dialog", { name: "New channel" }).waitFor();
 };
+/** The direct message with this name in the sidebar. */
+const direct = (name: string) => (page: Page) => page.getByRole("group", { name: "Direct messages" }).getByRole("link", { name }).click();
+const newMessage = (...people: string[]) => async (page: Page) => {
+  await page.getByRole("button", { name: "New message" }).click();
+  await page.getByRole("dialog", { name: "New message" }).waitFor();
+  for (const name of people) {
+    await page.getByRole("combobox", { name: "To" }).fill(name);
+    await page.getByRole("option", { name }).click();
+  }
+};
+/** Who somebody is, from the list of people. */
+const who = (name: string) => (page: Page) => page.getByRole("complementary").getByRole("link", { name }).click();
+/** The same from a message: its author, or on a phone the face. */
+const author = (name: string) => (page: Page) => page.getByRole("article").getByRole("button", { name, exact: true }).last().click();
 /** Everything has come, and then the server stops. */
 const gone = async (page: Page, server: TestServer) => { await page.waitForLoadState("networkidle"); await server.stop(); };
 /** An item of the menu ⋯ in the header of a channel. */
@@ -157,7 +171,7 @@ export const screens: Screen[] = [
     reach: async (page) => {
       const tab = await page.context().newPage();
       await tab.goto("/");
-      await tab.getByRole("button", { name: "Mia Larsen" }).click();
+      await tab.getByRole("navigation").getByRole("button", { name: "Mia Larsen" }).click();
       await tab.getByRole("menuitem", { name: "Sign out" }).click();
       await page.getByText("You were signed out.").waitFor();
       await tab.close();
@@ -195,7 +209,7 @@ export const screens: Screen[] = [
     before: ownServer,
   },
   { id: "home/workspace-menu", path: "/", reach: (page) => page.getByRole("button", { name: "Harbour Bikes" }).click() },
-  { id: "home/user-menu", path: "/", reach: (page) => page.getByRole("button", { name: "Mia Larsen" }).click() },
+  { id: "home/user-menu", path: "/", reach: (page) => page.getByRole("navigation").getByRole("button", { name: "Mia Larsen" }).click() },
   { id: "home/member", path: "/", as: PRIYA },
   { id: "conversation/long", path: "/c/general" },
   { id: "conversation/unread", path: "/c/deploys" },
@@ -323,6 +337,7 @@ export const screens: Screen[] = [
     reach: (page) => page.getByRole("heading", { name: "Something broke here" }).waitFor(),
     allow: [/TypeError/],
   },
+  { id: "conversation/back-count", path: "/c/website", only: "phone", reach: (page) => page.getByRole("button", { name: "Back to your conversations, 1 new for you" }).waitFor() },
   { id: "conversation/channel-menu", path: "/c/website", reach: (page) => page.getByRole("main").getByRole("button", { name: "More", exact: true }).click() },
   { id: "composer/text", path: "/c/general", reach: (page) => box(page).fill("The van leaves at eight.\nFirst stop is the harbour office, then the school.\nWho comes along?\nI need two people for the cargo bikes.") },
   { id: "composer/too-long", path: "/c/general", reach: async (page) => { await box(page).fill(`${"The van leaves at eight. ".repeat(320)}!`); await page.reload(); await page.getByText("1 character too long").waitFor(); } }, // it is a draft
@@ -331,6 +346,18 @@ export const screens: Screen[] = [
     path: "/c/general",
     reach: async (page) => { await box(page).pressSequentially(text); await page.getByRole("listbox").waitFor(); },
   })),
+  { id: "direct/one", path: "/", reach: direct("Tom Becker") },
+  { id: "direct/several", path: "/", reach: direct("Priya Nair, Jonas Weber") },
+  { id: "direct/long-name", path: "/", reach: direct("Maximiliane von Hohenberg-Lichtenstein") },
+  { id: "direct/deactivated", path: "/", reach: direct("Noor de Vries") },
+  { id: "direct/right-to-left", path: "/", reach: async (page) => { await newMessage("عمر حداد")(page); await page.getByRole("button", { name: "Open" }).click(); await page.getByText("This is the start of your messages with").waitFor(); } },
+  { id: "message-new/empty", path: "/", reach: newMessage() },
+  { id: "message-new/picked", path: "/", reach: newMessage("Priya Nair", "Workshop bot") },
+  { id: "profile/other", path: "/c/general", reach: author("Priya Nair") },
+  { id: "profile/me", path: "/c/general", reach: author("Mia Larsen") },
+  { id: "profile/long-name", path: "/c/general/people", reach: who("Maximiliane von Hohenberg-Lichtenstein") },
+  { id: "profile/bot", path: "/c/general/people", reach: who("Workshop bot") },
+  { id: "profile/deactivated", path: "/", reach: async (page) => { await direct("Noor de Vries")(page); await page.getByRole("main").getByRole("button", { name: "Noor de Vries", exact: true }).first().click(); await page.getByRole("complementary", { name: "Profile" }).waitFor(); } },
   { id: "channel-new/empty", path: "/", reach: newChannel },
   {
     id: "channel-new/taken",

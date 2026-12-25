@@ -120,14 +120,15 @@ test.describe("with the demo team", () => {
     await expect(box(page)).toBeFocused();
     await page.getByRole("button", { name: "Jump to or search" }).click();
     await expect(field).toBeFocused();
-    await expect(palette(page).getByRole("group")).toHaveCount(2);
+    await expect(palette(page).getByRole("group")).toHaveCount(3);
+    await expect(palette(page).getByRole("group", { name: "Unread" }).getByRole("option")).toHaveText([/website/, /Tom Becker/, /deploys/, /random/]);
     await expect(palette(page).getByRole("group", { name: "Recent" }).getByRole("option", { name: "general" })).toHaveCount(0); // one is there
-    await expect(palette(page).getByRole("group", { name: "Actions" }).getByRole("option")).toHaveText([/New channel/, /Browse channels/, /Invite people/, /Settings/, /Keyboard shortcuts/, /light theme/, /dark theme/, /Sign out/]);
+    await expect(palette(page).getByRole("group", { name: "Actions" }).getByRole("option")).toHaveText([/New message/, /New channel/, /Browse channels/, /Invite people/, /Settings/, /Keyboard shortcuts/, /light theme/, /dark theme/, /Sign out/]);
     await keys.type("wO");
-    await expect(rows(page)).toHaveText(["workshop"]);
-    await expect(rows(page).locator("b")).toHaveText("wo");
+    await expect(rows(page)).toHaveText([/^workshop$/, /Workshop bot/]);
+    await expect(rows(page).first().locator("b")).toHaveText("wo");
     await field.fill("w"); // the last one has it, and does not start with it
-    await expect(rows(page)).toHaveText(["website", "workshop", /^customer-support/, /New channel/, /Browse channels/]);
+    await expect(rows(page)).toHaveText(["website", "workshop", /Workshop bot/, /^customer-support/, /Jonas Weber@jonas/, /Priya Nair, Jonas Weber/, /New message/, /New channel/, /Browse channels/]);
     await field.fill("photo"); // a public one that Mia is not in
     await expect(rows(page)).toHaveText(["photography"]);
     await field.fill("summer"); // archived
@@ -137,7 +138,7 @@ test.describe("with the demo team", () => {
     await field.fill("?"); // punctuation counts when there is nothing else
     await expect(palette(page)).toContainText("Nothing found for “?”");
     await field.fill("-");
-    await expect(rows(page)).toHaveText([/^customer-support/]);
+    await expect(rows(page)).toHaveText([/^customer-support/, /Maximiliane von Hohenberg-Lichtenstein/, /Workshop bot/]);
     await field.fill("#");
     await expect(palette(page).getByRole("group")).toHaveCount(1);
 
@@ -219,8 +220,11 @@ test.describe("with the demo team", () => {
   });
 
   test("Esc on an old message goes to the newest, and the focus is not lost with the list", async ({ page }) => {
-    await page.goto("/c/1?m=217");
-    const old = page.locator("article:has([data-message='217']), article[data-message='217']"), latest = page.getByRole("button", { name: "Jump to latest" });
+    await page.goto("/c/1");
+    const { items } = await page.evaluate(async () => (await fetch("/api/v1/message.list", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ channel: 1, limit: 100 }) })).json()) as { items: { id: number }[] };
+    const { id } = items[0]!;
+    await page.goto(`/c/1?m=${id}`);
+    const old = page.locator(`article[data-message='${id}']`), latest = page.getByRole("button", { name: "Jump to latest" });
     await expect(latest).toBeVisible();
     await old.focus();
     await page.keyboard.press("Escape");
@@ -262,8 +266,10 @@ test.describe("with the demo team", () => {
     await expect(side.getByRole("button", { name: "Invite people" })).toBeFocused();
     await keys.press(tab);
     await expect(side.getByRole("button", { name: "Mia Larsen" })).toBeFocused();
-    await keys.press(`Shift+${tab}`);
-    await expect(general).toBeFocused();
+    for (const back of [side.getByRole("button", { name: "New message" }), general]) {
+      await keys.press(`Shift+${tab}`);
+      await expect(back).toBeFocused();
+    }
 
     // From the top of the page.
     await page.reload();
@@ -292,7 +298,7 @@ test.describe("with the demo team", () => {
     await workspace.click();
     await page.getByRole("menuitem", { name: "Keyboard shortcuts" }).click();
     await expect(dialog.getByRole("heading", { level: 3 })).toHaveText(["Everywhere", "In the message box", "On a message"]);
-    for (const later of ["Search messages", "New message", "React", "Reply in thread", "unread"]) await expect(dialog).not.toContainText(later); // from M2 and M3
+    for (const later of ["Search messages", "React", "Reply in thread", "unread"]) await expect(dialog).not.toContainText(later); // from M2 and M3
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
     await expect(workspace).toBeFocused();

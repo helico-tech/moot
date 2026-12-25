@@ -19,16 +19,17 @@ type Props = { channel: Channel; boot: Boot; onEdit: Press; onInvite: Press; onA
 
 const sorry = (error: unknown) => toast(words(error), { kind: "error" });
 
+export async function copyLink(channel: number) {
+  if (await copy(`${location.origin}/c/${channel}`)) toast("Link copied.");
+  else sorry(undefined);
+}
+
 /** The ⋯ in the header of a channel. */
 export function ChannelMenu({ channel, boot, onEdit, onInvite, onAdd }: Props) {
   const { id, name, topic, me, archived_at, member_count } = channel, secret = channel.kind === "private", to = `/c/${id}`, open = archived_at === null;
   const qc = useQueryClient(), navigate = useNavigate(), phone = usePhone(), away = useLeave("/"), [asks, setAsks] = useState<"leave" | "archive">(), answered = () => setAsks(undefined);
   const general = id === boot.workspace.general_id, admin = isAdmin(boot);
 
-  const copyLink = async () => {
-    if (await copy(location.origin + to)) toast("Link copied.");
-    else sorry(undefined);
-  };
   const leave = async () => {
     await call("channel.leave", { channel: id });
     const left = { ...channel, member_count: member_count - 1, me: null };
@@ -56,7 +57,7 @@ export function ChannelMenu({ channel, boot, onEdit, onInvite, onAdd }: Props) {
         {general && <MenuItem icon="plus" onClick={onInvite}>Invite people</MenuItem>}
         {!general && me && open && <MenuItem icon="plus" onClick={onAdd}>Add people</MenuItem>}
         {me && open && <MenuItem icon="edit" onClick={onEdit}>Edit channel</MenuItem>}
-        <MenuItem icon="link" onClick={() => void copyLink()}>Copy link</MenuItem>
+        <MenuItem icon="link" onClick={() => void copyLink(id)}>Copy link</MenuItem>
         {last.length > 0 && <MenuLine />}
         {last}
       </Menu>

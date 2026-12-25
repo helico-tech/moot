@@ -149,7 +149,8 @@ export function patchBoot(boot: Boot, event: Event): Boot {
         if (channel.kind !== "public") return { ...boot, channels: boot.channels.filter(({ id }) => id !== channel.id) };
         return known ? { ...boot, channels: put(boot.channels, { ...channel, me: null }) } : boot;
       }
-      return known || (me && type === "member.joined") ? { ...boot, channels: put(boot.channels, channel) } : boot;
+      // The server tells of a direct message only those who are in it.
+      return known || (me && type === "member.joined") || (type === "channel.created" && channel.kind === "dm") ? { ...boot, channels: put(boot.channels, channel) } : boot;
     }
     case "message.created": {
       const { message } = event.data, { channel_id, id, created_at } = message;

@@ -20,7 +20,7 @@ type Props = {
   /** What it shows, for the browser's tab and for screen readers. Without one: the workspace's name. */
   title?: string;
   /** A header with the title, and on a phone the way back to `to`. Without one only a phone has a header: the workspace's name and the way home. */
-  back?: { label: string; to: string };
+  back?: { label: string; to: string; /** Messages for you there. */ count?: number };
   /** One button in the header, beside the title. */
   action?: ReactNode;
   /** In place of the title in the header, for a page of the conversations. It has the first-level heading. */
@@ -37,7 +37,7 @@ type Props = {
 export function Page({ title, back, action, header, loading, fill = false, className, children }: Props) {
   const { pathname } = useLocation();
   const { name, isPending } = useServer();
-  const { label, to } = back ?? HOME, leave = useLeave(to);
+  const { label, to, count: there } = { count: 0, ...(back ?? HOME) }, leave = useLeave(to);
   const count = use(ForYou);
   useEffect(() => { document.title = titled(title ? `${title} · ${name}` : name, count); }, [title, name, count]);
   return (
@@ -45,7 +45,7 @@ export function Page({ title, back, action, header, loading, fill = false, class
       {(back || pathname !== "/") && (
         <header data-slot="page-header" className={cn("flex h-13 shrink-0 items-center gap-1 border-b max-sm:px-(--gutter)", header ? "px-(--gutter)" : "px-8", !back && "sm:hidden")}>
           {/* The arrow stands on the gutter; the 44 px that take the press begin at the edge of the screen. The title starts where the workspace's name does at home. */}
-          <IconButton icon="chevron-left" label={label} onClick={leave} className="-mr-1 -ml-3 justify-start max-sm:pl-[5px] sm:hidden" />
+          <IconButton icon="chevron-left" label={label} count={there} onClick={leave} className="-mr-1 -ml-3 justify-start max-sm:pl-[5px] sm:hidden" />
           {/* A group: a button with the same name can be in the sidebar and on the page. */}
           {header ?? (back && action ? <div role="group" aria-label={title} className="flex min-w-0 flex-1 items-center justify-between gap-4"><h1 className="truncate text-title">{title}</h1>{action}</div> : back ? <h1 className="truncate text-title">{title}</h1> : <p title={name} className="truncate text-title">{!isPending && name}</p>)}
         </header>

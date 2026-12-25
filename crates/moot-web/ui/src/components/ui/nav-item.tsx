@@ -68,9 +68,9 @@ export function NavItem({ name, icon, user, presence, state = "read", count = 0,
 
 const STEPS = { Up: -1, Down: 1, Home: -Infinity, End: Infinity };
 
-/** Rows of the sidebar, each a `NavItem` in an `li`. One stop for Tab, at the one that is selected; the arrows go from row to row. */
+/** The lists of the sidebar, each row a `NavItem` in an `li`. All of them are one stop for Tab, at the one that is selected; the arrows go from row to row. */
 export function NavList({ children }: { children: ReactNode }) {
-  const list = useRef<HTMLUListElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const rows = () => [...list.current!.querySelectorAll<HTMLElement>("[data-slot=nav-item]")];
   // On the elements themselves: the rows do not know of each other.
   const settle = () => {
@@ -84,5 +84,5 @@ export function NavList({ children }: { children: ReactNode }) {
     event.preventDefault();
     all[Math.min(all.length - 1, Math.max(0, at + step))]!.focus();
   };
-  return <ul ref={list} onKeyDown={onKeyDown} onFocus={settle} onBlur={settle}>{children}</ul>;
+  return <div ref={list} onKeyDown={onKeyDown} onFocus={settle} onBlur={settle}>{children}</div>;
 }

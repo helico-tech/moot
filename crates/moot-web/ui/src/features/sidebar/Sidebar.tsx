@@ -22,6 +22,7 @@ import { JUMP } from "@/features/palette/Palette";
 import { Settings } from "@/features/settings/pages";
 import { cn } from "@/lib/utils";
 import { usePhone } from "@/lib/phone";
+import { DirectMessages } from "./DirectMessages";
 
 /** The mark and the workspace's name. */
 function Workspace(props: ButtonProps) {
@@ -93,17 +94,20 @@ export function Sidebar({ start: { boot, failed, signOut }, open: show }: { star
       <div className="shrink-0 px-2 max-sm:pt-2"><SearchButton label={JUMP} keys="Mod+K" onClick={(event) => show("palette", event)} /></div>
       <div className="min-h-0 flex-1 overflow-y-auto pb-[max(8px,env(safe-area-inset-bottom))]">
         {boot ? (
-          // A group: its button is also on the page of all channels.
-          <div role="group" aria-label="Channels" className="px-2">
-            <SectionLabel action={<IconButton icon="plus" label="New channel" size="sm" onClick={newChannel} />}>Channels</SectionLabel>
-            <NavList>
-              {listed(boot).map((channel) => (
-                <li key={channel.id}><NavItem name={channel.name ?? ""} icon={channelIcon(channel)} to={`/c/${channel.id}`} state={channel.me!.unread_count > 0 ? "unread" : "read"} count={channel.me!.mention_count} selected={open === String(channel.id)} /></li>
-              ))}
-              <li><NavItem icon="search" name="Browse channels" to="/channels" selected={pathname === "/channels"} /></li>
-              <li><NavItem icon="plus" name="Invite people" onClick={invite} /></li>
-            </NavList>
-          </div>
+          <NavList>
+            {/* A group: its button is also on the page of all channels. */}
+            <div role="group" aria-label="Channels" className="px-2">
+              <SectionLabel action={<IconButton icon="plus" label="New channel" size="sm" onClick={newChannel} />}>Channels</SectionLabel>
+              <ul>
+                {listed(boot).map((channel) => (
+                  <li key={channel.id}><NavItem name={channel.name ?? ""} icon={channelIcon(channel)} to={`/c/${channel.id}`} state={channel.me!.unread_count > 0 ? "unread" : "read"} count={channel.me!.mention_count} selected={open === String(channel.id)} /></li>
+                ))}
+                <li><NavItem icon="search" name="Browse channels" to="/channels" selected={pathname === "/channels"} /></li>
+              </ul>
+            </div>
+            <DirectMessages boot={boot} open={open} onNew={(event) => show("message", event)} />
+            <ul className="mt-2 px-2"><li><NavItem icon="plus" name="Invite people" onClick={invite} /></li></ul>
+          </NavList>
         ) : !failed && (
           <Loading className="mt-2 px-4">
             {["w-1/2", "w-3/5", "w-4/5", "w-2/3", "w-1/2", "w-3/4", "w-3/5", "w-2/3"].map((width, i) => (
@@ -114,7 +118,8 @@ export function Sidebar({ start: { boot, failed, signOut }, open: show }: { star
       </div>
       {!phone && !failed && (
         <div className="shrink-0 pb-[env(safe-area-inset-bottom)]">
-          <div className="flex h-15 items-center gap-1 border-t px-2">
+          {/* A group: your messages have a button with your name too. */}
+          <div role="group" aria-label="You" className="flex h-15 items-center gap-1 border-t px-2">
             {yours ? (
               <>{yours}<IconButton icon="settings" label="Settings" onClick={toSettings} /></>
             ) : <Loading className="flex items-center gap-2 pl-1"><Skeleton shape="circle" className="size-9" /><Skeleton className="w-24" /></Loading>}

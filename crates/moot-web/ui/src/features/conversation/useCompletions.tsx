@@ -45,7 +45,7 @@ function useOffers(typed: Typed | undefined, channel: Channel, boot: Boot): Offe
   const people = best(others, (one) => [one.name, one.handle]).sort((a, b) => Number(isIn(b.id)) - Number(isIn(a.id)));
   const everyone: Offer[] = channel.kind !== "dm" && startsWith("channel", name) ? [{ id: "channel", label: "@channel", icon: "users", note: `Everyone in #${channel.name}`, insert: "@channel" }] : [];
   return [
-    ...people.slice(0, MOST - everyone.length).map((user) => ({ id: `${user.id}`, label: user.name, user, note: isIn(user.id) ? `@${user.handle}` : "not in this channel", insert: `@${user.handle}` })),
+    ...people.slice(0, MOST - everyone.length).map((user) => ({ id: `${user.id}`, label: user.name, user, note: isIn(user.id) ? `@${user.handle}` : channel.kind === "dm" ? "not in this conversation" : "not in this channel", insert: `@${user.handle}` })),
     ...everyone,
   ];
 }

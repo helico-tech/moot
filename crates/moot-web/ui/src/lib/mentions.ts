@@ -36,6 +36,8 @@ export type Names = {
   channels: Map<string, number>;
   /** Whether `@channel` means everyone here. In a direct message it does not. */
   everyone: boolean;
+  /** The address of the conversation. Beside it a person opens. Without it they do not. */
+  here?: string;
 };
 /** Without them every name is text. */
 export const NamesContext = createContext<Names | null>(null);

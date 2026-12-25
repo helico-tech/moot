@@ -346,7 +346,7 @@ test.describe("with the demo team", () => {
     const mia = new Person(browser, server, MIA), priya = new Person(browser, server, PRIYA);
     const page = await mia.open("/settings");
     await page.getByRole("link", { name: "Invites" }).click();
-    await expect(page).toHaveTitle("(1) Invites · Harbour Bikes");
+    await expect(page).toHaveTitle("(2) Invites · Harbour Bikes");
     await expect(page.getByRole("link", { name: "Invites" })).toHaveAttribute("aria-current", "page");
     await expect(invites(page)).toHaveText([/^Made by Priya Nair0 of 1 used · Ends in 21 hours/, /^Made by Tom Becker0 of 10 used · Ends in 6 days/]);
 

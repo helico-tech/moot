@@ -6,7 +6,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { keep, kept } from "@/lib/kept";
 import { pressed } from "@/lib/keys";
 import { onTouch } from "@/lib/phone";
-import type { Channel } from "./channels";
+import { type Channel, nameOf } from "./channels";
 import { useCompletions } from "./useCompletions";
 import { measure, WriteBox } from "./WriteBox";
 
@@ -19,7 +19,7 @@ type Props = {
 
 /** What one writes in. What is typed stays, with its channel, until it is sent. */
 export function Composer({ channel, boot, onEditLast }: Props) {
-  const { id, name } = channel, qc = useQueryClient(), box = useRef<HTMLTextAreaElement>(null);
+  const { id } = channel, qc = useQueryClient(), box = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState(() => kept(`draft.${id}`) ?? "");
   const { shown } = measure(text, boot), completing = useCompletions(box, channel, boot);
   const type = (now: string) => { setText(now); keep(`draft.${id}`, now); };
@@ -40,13 +40,13 @@ export function Composer({ channel, boot, onEditLast }: Props) {
     if (!text && pressed(event, "Up") && onEditLast()) event.preventDefault();
   };
 
-  return <ComposerBox box={box} boot={boot} name={name} text={text} onText={type} onSubmit={submit} onKey={onKey} completing={completing} />;
+  return <ComposerBox box={box} boot={boot} to={nameOf(channel, boot)} text={text} onText={type} onSubmit={submit} onKey={onKey} completing={completing} />;
 }
 
-type BoxProps = Pick<ComponentProps<typeof WriteBox>, "box" | "boot" | "text" | "onText" | "onSubmit" | "onKey" | "completing"> & Pick<Channel, "name">;
+type BoxProps = Pick<ComponentProps<typeof WriteBox>, "box" | "boot" | "text" | "onText" | "onSubmit" | "onKey" | "completing"> & { /** "#general", "Tom Becker" */ to: string };
 
 /** What it looks like. `onSubmit` comes only with a text that can go. */
-export function ComposerBox({ name, text, onSubmit, ...props }: BoxProps) {
+export function ComposerBox({ to, text, onSubmit, ...props }: BoxProps) {
   const { shown, left } = measure(text, props.boot), ready = shown !== "" && left >= 0, submit = () => { if (ready) onSubmit(); };
   const mention = () => {
     const field = props.box.current!;
@@ -57,8 +57,8 @@ export function ComposerBox({ name, text, onSubmit, ...props }: BoxProps) {
     <div className="shrink-0 px-(--gutter) max-sm:pb-2">
       <WriteBox
         {...props}
-        label={`Message #${name}`}
-        placeholder={`Message #${name}`}
+        label={`Message ${to}`}
+        placeholder={`Message ${to}`}
         text={text}
         onSubmit={submit}
         // On a phone the line lies over it, so that its 44 px are all for the button.

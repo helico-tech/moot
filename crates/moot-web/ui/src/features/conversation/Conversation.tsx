@@ -5,7 +5,7 @@ import type { Boot } from "@/api/events";
 import { isAdmin, useBoot } from "@/app/boot";
 import { Page, useLeave } from "@/app/Page";
 import { BEHIND } from "@/app/RightPane";
-import { Button } from "@/components/ui/button";
+import { Button, type ButtonProps } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Icon } from "@/components/ui/icon";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -14,10 +14,13 @@ import { ChannelMenu } from "@/features/channels/ChannelMenu";
 import { useInvite } from "@/features/invites/InvitePeople";
 import { useAddPeople } from "@/features/people/AddPeople";
 import { taken } from "@/lib/esc";
+import { names } from "@/lib/format";
+import { usePaneLink } from "@/lib/pane";
 import { useNarrow, usePhone } from "@/lib/phone";
-import { bringBack, type Channel as Of, channelIcon, join, people as peopleOf, setLast, useChannel } from "./channels";
+import { bringBack, type Channel as Of, channelIcon, forYou, join, nameOf, others, people as peopleOf, setLast, useChannel } from "./channels";
 import { Composer } from "./Composer";
 import { ConversationSkeleton } from "./ConversationSkeleton";
+import { DirectHeader, DirectTop } from "./Direct";
 import { CantLoad, Messages, type MessagesHandle } from "./Messages";
 
 const BACK = { label: "Back to your conversations", to: "/" };
@@ -34,17 +37,19 @@ export function Conversation() {
 }
 
 function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
-  const { name, topic, member_count: count, me, archived_at } = channel, icon = channelIcon(channel), to = `/c/${channel.id}`;
+  const { name, topic, member_count: count, me, archived_at } = channel, icon = channelIcon(channel), to = `/c/${channel.id}`, direct = channel.kind === "dm";
   const { invite, dialog } = useInvite(), { ask: edit, dialog: editor } = useChannelForm(channel), { add, dialog: adder } = useAddPeople({ channel, invite });
-  const navigate = useNavigate(), phone = usePhone(), narrow = useNarrow(), pane = useOutlet(boot), open = pane !== null, close = useLeave(to);
+  const navigate = useNavigate(), { pathname } = useLocation(), phone = usePhone(), narrow = useNarrow(), pane = useOutlet(boot), open = pane !== null, close = useLeave(to);
 
   const messages = useRef<MessagesHandle>(null);
-  // What opened the pane has the focus again when it closes.
-  const opener = useRef<HTMLButtonElement>(null), was = useRef(open);
+  // What opened the pane has the focus again when it closes, or the message that it was in. Without it, as after a reload: the button in the header.
+  const button = useRef<HTMLButtonElement>(null), pressed = useRef<HTMLElement>(null), opener = useRef<HTMLElement>(null), was = useRef(open);
+  useEffect(() => { if (open) opener.current = pressed.current; }, [open, pathname]);
   useEffect(() => {
-    if (was.current && !open) opener.current?.focus();
+    if (was.current && !open) (opener.current?.isConnected ? opener.current : button.current)?.focus();
     was.current = open;
   }, [open]);
+  const onPress = ({ target }: MouseEvent) => { if (!(target as Element).closest("aside")) pressed.current = (target as Element).closest<HTMLElement>("article, button"); };
 
   // Esc, once nothing else is left that it closes: RightPane has the same exceptions.
   const onKey = useEffectEvent((event: KeyboardEvent) => {
@@ -55,20 +60,26 @@ function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // Whoever else was in it is deactivated.
+  const away = direct && others(channel, boot).every(({ deactivated_at }) => deactivated_at !== null);
   const people = peopleOf(channel), menu = <ChannelMenu channel={channel} boot={boot} onEdit={edit} onInvite={invite} onAdd={add} />;
-  const toPeople = { ref: opener, variant: "ghost", "aria-expanded": open, onClick: () => open ? close() : navigate(`${to}/people`, { state: { from: to } }) } as const;
+  const link = usePaneLink(to, "");
+  const opens = (pane: string): ButtonProps => {
+    const here = pathname === `${to}/${pane}`;
+    return { ref: button, variant: "ghost", "aria-expanded": here, onClick: () => here ? close() : navigate(link.to + pane, link) };
+  };
   return (
-    <div className="relative flex min-h-0 flex-1">
+    <div className="relative flex min-h-0 flex-1" onClickCapture={onPress}>
       <Page
         fill
-        title={`#${name}`}
-        back={BACK}
+        title={nameOf(channel, boot)}
+        back={{ ...BACK, count: forYou(boot, channel.id) }}
         className={open ? BEHIND : undefined}
-        header={phone ? (
+        header={direct ? <DirectHeader channel={channel} boot={boot} opens={opens} /> : phone ? (
           // All of it is the way to the people.
           <div className="-mr-3 flex min-w-0 flex-1 items-center justify-between">
             <h1 className="flex min-w-0">
-              <Button aria-label={`${name}, ${people}`} className="min-w-0 shrink justify-start gap-2 text-title font-semibold max-sm:pr-2 max-sm:pl-0" {...toPeople}>
+              <Button aria-label={`${name}, ${people}`} className="min-w-0 shrink justify-start gap-2 text-title font-semibold max-sm:pr-2 max-sm:pl-0" {...opens("people")}>
                 <Icon name={icon} className="text-muted-foreground max-sm:size-5" />
                 <span className="truncate">{name}</span>
               </Button>
@@ -81,14 +92,14 @@ function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
             <h1 title={name ?? undefined} className="truncate text-title">{name}</h1>
             {topic && <p title={topic} className="ml-1 min-w-12 flex-1 truncate text-xs text-muted-foreground">{topic}</p>}
             <Tooltip text="People">
-              <Button icon="users" aria-label={people} className="ml-auto px-2 text-muted-foreground tabular-nums aria-expanded:bg-accent" {...toPeople}>{count}</Button>
+              <Button icon="users" aria-label={people} className="ml-auto px-2 text-muted-foreground tabular-nums aria-expanded:bg-accent" {...opens("people")}>{count}</Button>
             </Tooltip>
             {menu}
           </div>
         )}
       >
-        <Messages ref={messages} channel={channel} boot={boot} covered={open && narrow} top={<Top channel={channel} boot={boot} onEdit={edit} onInvite={invite} onAdd={add} />} />
-        {me && archived_at === null ? <Composer channel={channel} boot={boot} onEditLast={() => messages.current?.editLast() ?? false} /> : <Closed channel={channel} boot={boot} />}
+        <Messages ref={messages} channel={channel} boot={boot} covered={open && narrow} top={direct ? <DirectTop channel={channel} boot={boot} /> : <Top channel={channel} boot={boot} onEdit={edit} onInvite={invite} onAdd={add} />} />
+        {me && archived_at === null && !away ? <Composer channel={channel} boot={boot} onEditLast={() => messages.current?.editLast() ?? false} /> : <Closed channel={channel} boot={boot} />}
       </Page>
       {pane}
       {dialog}
@@ -122,7 +133,7 @@ function Top({ channel, boot, onEdit, onInvite, onAdd }: TopProps) {
 
 /** In place of the composer, with its lower edge and its text column, where one cannot write: why, and what to do about it. */
 function Closed({ channel, boot }: { channel: Of; boot: Boot }) {
-  const qc = useQueryClient(), [sending, setSending] = useState(false), { id, name, archived_at } = channel;
+  const qc = useQueryClient(), [sending, setSending] = useState(false), { id, name, archived_at } = channel, closed = channel.kind === "dm";
   const press = (run: () => Promise<void>) => async (event: MouseEvent) => {
     event.currentTarget.closest("main")?.focus(); // the button goes, and the focus would go with it
     setSending(true);
@@ -131,8 +142,8 @@ function Closed({ channel, boot }: { channel: Of; boot: Boot }) {
   };
   return (
     <div className="mx-(--gutter) mb-6 flex min-h-13 items-center justify-between gap-4 rounded-lg border bg-card py-2 pr-2 pl-3 text-sm max-sm:mb-2 max-sm:pl-4">
-      <p className="min-w-0 text-balance wrap-anywhere">{archived_at === null ? `You’re looking at #${name}.` : "This channel is archived. Nobody can write here."}</p>
-      {archived_at === null ? <Button variant="primary" onClick={press(() => join(qc, channel))}>Join channel</Button>
+      <p className="min-w-0 text-balance wrap-anywhere">{closed ? `${names(others(channel, boot).map((one) => one.name))} can’t read messages any more.` : archived_at === null ? `You’re looking at #${name}.` : "This channel is archived. Nobody can write here."}</p>
+      {closed ? null : archived_at === null ? <Button variant="primary" onClick={press(() => join(qc, channel))}>Join channel</Button>
         : isAdmin(boot) && <Button loading={sending} onClick={press(() => bringBack(qc, id))}>Bring it back</Button>}
     </div>
   );

@@ -69,7 +69,7 @@ test("E1-06 two tabs for one person", async ({ server }) => {
   await send(one, "from one tab");
   for (const tab of [one, other]) await expect(texts(tab)).toHaveText(["number 1", "number 2", "from one tab"]);
 
-  await one.getByRole("button", { name: "Ben Okafor", exact: true }).click();
+  await one.getByRole("navigation").getByRole("button", { name: "Ben Okafor", exact: true }).click();
   await one.getByRole("menuitem", { name: "Sign out" }).click();
   await expect(other).toHaveURL("/login");
 });

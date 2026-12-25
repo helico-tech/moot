@@ -14,6 +14,7 @@ const place = (channel_id: number, counted_to = 0): Schema<"Membership"> => ({
 const channel = (id: number, name: string, member_count = 1): Schema<"Channel"> => ({
   id, kind: "public", name, topic: "", created_by: 1, created_at: 1, archived_at: null, member_count, member_ids: null, last_message_id: null, last_message_at: null,
 });
+const direct = (id: number, member_ids: number[]): Schema<"Channel"> => ({ ...channel(id, "", member_ids.length), kind: "dm", name: null, member_ids });
 
 const mia = user(1, "Mia"), ben = user(2, "Ben");
 const start: Boot = {
@@ -57,6 +58,7 @@ const EVENTS: Record<string, { event: Event; boot: Partial<Boot> }> = {
   "me, leaving one that I do not know": { event: left(channel(2, "plans"), 1), boot: {} },
   "my place in a channel": { event: read(place(1, 9)), boot: { channels: [{ ...channel(1, "general"), me: place(1, 9) }] } },
   "my place, overtaken by a newer one": { event: read(place(1, 4)), boot: {} },
+  "a direct message that somebody opened with me": { event: { seq: 6, at: 1, type: "channel.created", data: { channel: direct(3, [1, 2]) } }, boot: { channels: [...start.channels, direct(3, [1, 2])] } },
   "a type that nobody knows": { event: { seq: 6, at: 1, type: "moon.landed", data: {} } as unknown as Event, boot: {} },
 };
 

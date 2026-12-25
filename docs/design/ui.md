@@ -414,7 +414,7 @@ Direct messages        +  new message
   Set a status            or the status
 ```
 
-- **Data:** `client.boot`. Channels you are in, by name. Direct messages by newest message; the first 15 and every unread one, then "Show 12 more". Archived channels are not listed.
+- **Data:** `client.boot`. Channels you are in, by name. Direct messages by newest message; the first 15 and every unread one, then "Show 12 more", which gives the focus to the first of them. Archived channels are not listed, and neither is a direct message that somebody has opened with you and not written in yet, unless you look at it.
 - **Bold** when there is something unread (`unread_count`). **Pill**: messages for you (`mention_count`; section 6, Notifications). A row looks like this:
 
   | Row | Look |
@@ -425,7 +425,7 @@ Direct messages        +  new message
   | Quiet (notify: Nothing) | `--text-faint`, weight 400, never bold; bell-off at 16 px in `--text-faint` where the pill would be |
   | Selected | on `--selected`, in `--text`; weight and pill as above. Never `--text-faint` |
 - **Selected** follows the route; in settings, search and the channel browser nothing is selected, except "Browse channels" on its page.
-- The rows are a list, and the start of a conversation is a group with the conversation's name: "Invite people" is in both, and in the people pane, and one who hears the page must know which it is. For the same reason the rows with their "+" are the group "Channels": "New channel" is also in the header of `/channels`.
+- The rows are a list, and the start of a conversation is a group with the conversation's name: "Invite people" is in both, and in the people pane, and one who hears the page must know which it is. For the same reason the rows with their "+" are the group "Channels": "New channel" is also in the header of `/channels`. "Direct messages" is one too.
 - **Workspace menu:** Invite people, People, Browse channels, Settings, Keyboard shortcuts, then "moot 1.4.2" as plain text. **Your menu:** Set a status (profile settings with that field focused), Settings, Sign out (`auth.logout`).
 - **Browser tab:** `(3) #general · Harbour Bikes`, the number being all pills together; on other pages their title, `Settings · Harbour Bikes`, with the number too. The favicon gets a red dot (`--danger-fill`, 10 of 32 units, top right) while it is above 0.
 
@@ -462,7 +462,7 @@ Priya is typing…                                  Shift+Enter for a new line
 | Part | What |
 |---|---|
 | Header, channel | `#` or lock, name (`title`), topic (`small`, one line, "…", full text in a tooltip); people button with the count (opens the people pane), bell (notify menu), ⋯ |
-| Header, direct message | avatar 28 with presence, name (opens the profile), status text; with more people: names, people button. Bell, ⋯ (Copy link only) |
+| Header, direct message | avatar 28 with presence, name (opens the profile), status text; with more people: the first one's avatar, names, people button. The people pane has no "Add people" there, because the people never change. Bell, ⋯ (Copy link only) |
 | Channel menu ⋯ | Add people, Edit channel, Copy link, then Leave channel, Archive channel (admin or creator) or Bring it back (admin, archived). In `#general`, which everyone is in: Invite people, Edit channel, Copy link, and nothing else |
 | Bell menu | radio: Every message, Mentions, Nothing → `channel.set_notify`. The icon is bell-off for Nothing |
 | Messages | `message.list`, 50 at a time. Behaviour in section 6 |
@@ -476,7 +476,7 @@ Priya is typing…                                  Shift+Enter for a new line
 | Empty | only the start block |
 | A public channel you are not in | messages, no composer; in its place a bar: "You're looking at #photography." and "Join channel" (`channel.join`). It is not live: the list is read again when you open it or come back to the window |
 | Archived | in its place: "This channel is archived." and, for admins, "Bring it back" (`channel.unarchive`) |
-| A deactivated person's direct message | in its place: "Noor de Vries can't read messages any more." |
+| A deactivated person's direct message | in its place: "Noor de Vries can't read messages any more." With more people: once all the others are deactivated |
 | Not found or not allowed | main area: "There's nothing here for you", one text for both |
 | Removed from it while open | goes to `/` with a toast, also from a public one. Of a private one nothing stays in the browser: not its messages, nor what was written there and not sent |
 
@@ -555,6 +555,7 @@ States: loading and failed, both below the filter and the first row, which are t
  [ Message ]                     dm.open
 ```
 
+The ‹ is there for who came from the list of people, and goes back to it; otherwise the pane closes to the conversation. The address of nobody says "That person doesn't exist". What the pane shows comes from `client.boot`, so it never loads.
 Your own: "Edit profile" instead. A bot: the "Bot" tag and no presence. Deactivated: the tag, no button. A name or
 avatar anywhere (message, reaction list, mention) opens this pane. Long names wrap to two lines here.
 
@@ -565,7 +566,7 @@ avatar anywhere (message, reaction list, mention) opens this pane. Long names wr
 | New channel | Name (prefix `#`; becomes lower case with `-` for spaces as you type, and drops a `#` in front; a space at the end goes when you leave the field or send), Topic (optional), switch "Private" with its hint, "Create channel" | `channel.create`, opens it. Name taken: field error |
 | Edit channel | Name, Topic, "Save" | `channel.update` |
 | Add people | combobox of people and bots who are not in it, chips, "Add". With a bot picked for a private channel, a line: "Admins can read what a bot can read." | `channel.add_member` for each. What does not get through stays picked, with the reason above it. Everyone is in it: says so, with "Invite people" |
-| New message | combobox of people and bots, chips; "Open" | `dm.open`, opens it. Mod+Shift+K. One person and Enter twice is enough |
+| New message | combobox of people and bots, not yourself, chips; "Open". With a bot picked: "Admins can read what a bot can read." | `dm.open`, opens it. Mod+Shift+K. One person and Enter twice is enough |
 | Invite people | Expires after (1, 7 or 30 days; default 7), People who can use it (1, 10, 100; default 10), "Create link". Then: the link in a `copy-field`, "Anyone with this link can join until 31 December, 10 people at most. It is shown only once.", "Done". When the link's host is `localhost`, `127.0.0.1` or `::1`: a `warn` notice above it, because the link works only on this computer | `invite.create` |
 | Keyboard shortcuts | the table of section 7 in two columns: what a key does, and the key | none |
 | Image viewer | the picture on `--scrim-image`, at most its own size; name, author, time; Download, ✕; arrows between the message's pictures | none |
@@ -608,7 +609,7 @@ A person opens with `dm.open`. The first row is selected; Enter opens it. Nothin
 - **Channels** are yours and the public ones, but not the archived ones. What starts with the text comes before what has it further on. With `#` in front there are channels only.
 - **The theme that it has** is not offered.
 - Mod+K again closes it, and so does going to another page. It does not open over a dialog or a menu. An action that opens a dialog gives the focus back to what had it before the palette.
-- Until people are in it (M2-06) the group is called "Channels". Until it can search (M3-04) it says "Nothing found for “zzz”" when nothing matches.
+- **People** are everyone but you and the deactivated. Direct messages with more people are found by any of the names, and so is one with somebody who is deactivated. With `@` in front the handle is looked for. Until it can search (M3-04) it says "Nothing found for “zzz”" when nothing matches.
 
 ### 5.13 Settings
 
@@ -692,7 +693,7 @@ two become one: `Today · New`.
 
 **Reactions.** Chips under the text, 24 px high, 4 px apart, oldest emoji first, wrapping. Phone: 32 px high, at least 44 wide, 4 px apart in a row and 12 between rows, so each has its own 44 px target. On `--surface` with a `--border` line; yours: `--accent-soft`, an `--accent` line, count in `--link`. Press toggles (`message.react`, `message.unreact`), shown at once and undone with a toast if refused. The tooltip names people: "Tom, Priya and you reacted with 🎉" (phone: a long press opens a list). A ☺ chip at the end adds one. 20 different ones are the most.
 
-**Mentions.** `@handle` is a chip when the server says it is one (the person's id is in `Message.mentions`; contract, section 6): `--link` on `--accent-soft`, weight 500, 4 px radius and side padding; shows the handle as written, opens the profile (from M2-06), tooltip with the name. Your own: white on `--accent-fill`. `@channel` is a chip that opens nothing. A message that mentions you, `@channel` too: `--accent-soft` behind the whole row and a 2 px `--accent` bar at its left edge; other people's chips in it sit on `--bg`, so they stay readable. `#name` of a channel you may see is a link. Anything else stays plain text. Inside code nothing is a mention.
+**Mentions.** `@handle` is a chip when the server says it is one (the person's id is in `Message.mentions`; contract, section 6): `--link` on `--accent-soft`, weight 500, 4 px radius and side padding; shows the handle as written, opens the profile, tooltip with the name. Your own: white on `--accent-fill`. `@channel` is a chip that opens nothing. A message that mentions you, `@channel` too: `--accent-soft` behind the whole row and a 2 px `--accent` bar at its left edge; other people's chips in it sit on `--bg`, so they stay readable. `#name` of a channel you may see is a link. Anything else stays plain text. Inside code nothing is a mention.
 
 **Text.** Markdown: bold, italic, strikethrough, code, code blocks, quotes, lists, links, tables. A single line break is a line break. Headings show as a bold line of normal size. `![](…)` shows as a link; nothing is loaded from other servers. A message of 1 to 3 emoji only is 28 px. Long words and addresses break. Right-to-left text follows its own direction (`dir="auto"`).
 
@@ -769,12 +770,12 @@ F6 goes to the selected row of the sidebar, to a message, to the text of the com
 
 | Thing | Role and name |
 |---|---|
-| Areas | `nav` "Channels and direct messages", `main` "#general", `aside` "Thread in #general", "People in #general" |
+| Areas | `nav` "Channels and direct messages", `main` "#general", `aside` "Thread in #general", "People in #general", "Profile" |
 | People button of a channel | "11 people", `aria-expanded`; on a phone, where it is the name: "general, 11 people" |
 | Sidebar row | link "website, 1 new for you", "deploys, unread", "Tom Becker, active"; `aria-current="page"` |
-| Message list | `role="log"`, `aria-live="off"`, "Messages in #general" |
+| Message list | `role="log"`, `aria-live="off"`, "Messages in #general", "Messages with Tom Becker" |
 | Message | `role="article"`, "Tom Becker, 09:20" |
-| Avatar and author of a message | desktop: the name is the button "Tom Becker", the avatar is pressable but hidden from screen readers and Tab; phone: the avatar is the button "Tom Becker" |
+| Avatar and author of a message | desktop: the name is the button "Tom Becker", the avatar is pressable but hidden from screen readers and Tab; phone: the avatar is the button "Tom Becker". Tab stops there only in the message that has the stop of the list |
 | Composer | `role="group"`, "Message #general", "Reply in thread"; its buttons in a thread end in "to thread" ("Send to thread") |
 | Reaction | button, `aria-pressed`, "👍 4, you reacted" |
 | Icon buttons in a row | name what they act on: "React to Tom's message" |
@@ -819,10 +820,10 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Private hint | Only people you add can find and read it. |
 | Composer | Message #{general} · Message {Tom Becker} · Reply… |
 | Start of a channel | #{website} · This is the start of #{website}. |
-| Start of a direct message | {Tom Becker} · This is the start of your messages with {Tom Becker}. Only you two can read them. (more people: Only the people here can read them. With a bot: Admins can read what a bot can read.) |
+| Start of a direct message | {Tom Becker} · This is the start of your messages with {Tom Becker}. Only you two can read them. (more people: Only the people here can read them. With a bot: Admins can read what a bot can read. Of notes to yourself: These are your notes. Only you can read them.) |
 | `@channel` in the list | @channel · Everyone in #{general} |
-| Somebody else in the list, and the button | not in this channel · Mention someone |
-| Bot picked for a private channel | Admins can read what a bot can read. |
+| Somebody else in the list, and the button | not in this channel, not in this conversation · Mention someone |
+| Bot picked for a private channel or a new message | Admins can read what a bot can read. |
 | Not joined | You’re looking at #{photography}. · Join channel |
 | Archived | This channel is archived. Nobody can write here. · Bring it back |
 | No access, not found | There’s nothing here for you · This conversation doesn’t exist, or you’re not in it. · Go to your messages |
@@ -838,6 +839,8 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Under the composer | {Priya} is typing… · {Priya} and {Tom} are typing… · Several people are typing… · Shift+Enter for a new line · {120} characters left · {35} characters too long |
 | Presence, tags | Active · Away · Bot · Admin · Owner · Private · Archived · Deactivated |
 | Deactivated person’s messages | {Noor de Vries} can’t read messages any more. |
+| New message | New message · To · Name or handle (the placeholder) · Open · You’re in it already. · {Noor de Vries} is deactivated. · Nobody else is here yet. · At most 8 people can be in it, you included. (the server) |
+| Sidebar | Channels · Direct messages · Show {12} more |
 | Invite people | Expires after · 1 day, 7 days, 30 days · People who can use it · 1, 10, 100 · Create link |
 | Invite made | Anyone with this link can join until {31 December}, {10 people} at most. It is shown only once. (one: 1 person at most) · Done |
 | Invite, too many or not found (the server) | There are already 100 open invites. Revoke one first. · That invite doesn’t exist. · Choose 1 to 30 days. · Choose 1 to 100 people. |
@@ -862,10 +865,10 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | People none | Nobody matches “{x}” · Everyone is already in #{general}. · {Tom Becker} is already in #{money}. · {Tom Becker} is already picked. · You picked everyone. |
 | People failed | Can’t load these people · Check your connection and try again. |
 | Filter of people | Find someone (the placeholder) |
-| Person not found, or deactivated (the server) | That person doesn’t exist. · {Noor de Vries} is deactivated. |
+| Person not found, or deactivated (the server, and the profile) | That person doesn’t exist. · {Noor de Vries} is deactivated. |
 | Role too low (the server) | Only an admin can do this. |
 | Not for this channel (the server) | Join #{website} first. · #{website} is archived. · Only an admin can do this, or the person who made #{website}. · Only the person who wrote it can do this. · Only an admin can do this, or the person who wrote it. · Everyone starts in #{general}. Nobody can leave it. · Everyone starts in #{general}. It stays open. · This is a direct message. |
-| Back arrow of a pane | Back to #{general} |
+| Back arrow of a pane, of a conversation | Back to #{general}, Back to {Tom Becker}, Back to People · Back to your conversations, {2} new for you |
 | Workspace page | Save changes · moot {1.4.2} · Documentation |
 | Push off / on | Show notifications on this device, even when moot is closed. |
 | Push blocked | Your browser blocks notifications from moot. Allow them in the browser’s site settings. |
@@ -873,8 +876,8 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Push on iPhone | Add moot to your Home Screen first: Share, then Add to Home Screen. |
 | Tokens none | No tokens yet · A token lets the CLI, a script or an agent act as you. |
 | Copying failed | Press ⌘C, Press Ctrl C, on a touch screen: Hold to copy |
-| Palette | Jump to or search · Recent · Channels · Actions · Use the {light} theme · Nothing found for “{zzz}” |
-| Keyboard shortcuts | Everywhere: Jump to a conversation or an action · Previous, next conversation · Next, previous area · Close, or go to the newest message · Keyboard shortcuts. In the message box: Send · New line · Bold · Italic · Edit your last message (empty box). On a message: Previous, next message · Edit · Delete |
+| Palette | Jump to or search · Unread · Recent · Channels and people · Actions · Use the {light} theme · Nothing found for “{zzz}” |
+| Keyboard shortcuts | Everywhere: Jump to a conversation or an action · New message · Previous, next conversation · Next, previous area · Close, or go to the newest message · Keyboard shortcuts. In the message box: Send · New line · Bold · Italic · Edit your last message (empty box). On a message: Previous, next message · Edit · Delete |
 | For screen readers | {Tom Becker}: {the text} · {5} new messages · Message not sent · Connection lost · Connected |
 | Shown once | Copy it now. You won’t see it again. |
 | Revoke token | Revoke “{laptop}”? · Anything using it stops working at once. |
@@ -1001,7 +1004,7 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `direct/several` | Priya and Jonas | M2 |
 | `direct/long-name` | Maximiliane | M2 |
 | `direct/right-to-left` | a new one with Omar | M2 |
-| `direct/deactivated` | Noor | M5 |
+| `direct/deactivated` | Noor | M2 |
 | `direct/files` | Tom, at the PDF, ZIP and sound | M3 |
 | `composer/text` | four lines in `#general` | M1 |
 | `composer/too-long` | one character over the limit | M1 |

@@ -11,6 +11,7 @@ import { Icon } from "@/components/ui/icon";
 import { Sideways } from "@/components/ui/sideways";
 import { moment } from "./format";
 import { NamedContext, NamesContext, split } from "./mentions";
+import { usePaneLink } from "./pane";
 import { cn } from "./utils";
 
 /** The kinds of address that a link can have. All else is text, also an address without a kind: `[x](/setup)`. */
@@ -129,19 +130,20 @@ type NameProps = { name: string; children: ReactNode };
 function Mention({ name, children }: NameProps) {
   const names = use(NamesContext), named = use(NamedContext), person = names?.people.get(name);
   const all = name === "channel", mine = person !== undefined && person.id === names?.me;
-  const chip = all ? names?.everyone : person && (named ? named.includes(person.id) : !mine && person.deactivated_at === null);
-  if (!chip) return children;
-  return (
-    <span
-      data-slot="mention"
-      title={person?.name}
-      // In a message that is for you it would be lost on its ground.
-      className={cn("rounded-sm px-1 font-medium forced-colors:border", mine ? "bg-primary text-primary-foreground" : "bg-brand-soft text-link in-data-for-you:bg-background")}
-    >
-      {children}
-    </span>
-  );
+  const is = all ? names?.everyone : person && (named ? named.includes(person.id) : !mine && person.deactivated_at === null);
+  if (!is) return children;
+  const chip = {
+    "data-slot": "mention",
+    title: person?.name,
+    // In a message that is for you it would be lost on its ground.
+    className: cn("rounded-sm px-1 font-medium no-underline forced-colors:border", mine ? "bg-primary text-primary-foreground" : "bg-brand-soft text-link in-data-for-you:bg-background"),
+    children,
+  };
+  return person && names?.here ? <PersonLink base={names.here} person={person.id} {...chip} /> : <span {...chip} />;
 }
+
+/** Its own part: it reads the address, and most names in a text are nobody. */
+const PersonLink = ({ base, person, ...props }: { base: string; person: number } & Omit<ComponentProps<typeof InPlace>, "to">) => <InPlace {...usePaneLink(base, `u/${person}`)} {...props} />;
 
 /** `#general`, when there is such a channel for you. */
 function ChannelName({ name, children }: NameProps) {

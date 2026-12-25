@@ -159,7 +159,7 @@ test.describe("the workspace", () => {
     await expect(button(other, "Harbour Bikes")).toBeVisible();
     await button(page, "Settings").click();
     await page.getByRole("link", { name: "Workspace" }).click();
-    await expect(page).toHaveTitle("(1) Workspace · Harbour Bikes");
+    await expect(page).toHaveTitle("(2) Workspace · Harbour Bikes");
     await expect(page.getByRole("link", { name: "Workspace" })).toHaveAttribute("aria-current", "page");
     const name = page.getByRole("textbox", { name: "Name" }), save = button(page, "Save changes");
     await expect(name).toBeFocused();
@@ -179,7 +179,7 @@ test.describe("the workspace", () => {
     await name.press("Enter");
     await expect(page.getByText("Saved.")).toBeVisible();
     await expect(name).toHaveValue("Harbour Cargo Bikes");
-    await expect(page).toHaveTitle("(1) Workspace · Harbour Cargo Bikes");
+    await expect(page).toHaveTitle("(2) Workspace · Harbour Cargo Bikes");
     await expect(button(other, "Harbour Cargo Bikes")).toBeVisible();
     await expect(other).toHaveTitle("#general · Harbour Cargo Bikes");
 
