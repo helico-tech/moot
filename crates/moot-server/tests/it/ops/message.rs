@@ -81,6 +81,72 @@ mod send {
         assert_eq!((&plans["me"]["unread_count"], &plans["last_message_id"]), (&json!(1), &json!(103)));
     }
 
+    /// contract.md, section 6, "Who a message is for": the active people of the channel, never the author.
+    #[tokio::test]
+    async fn who_it_is_for() {
+        let s = TestServer::start().await;
+        let (ada, ben, cara) = (s.member("ada").await, s.member("ben").await, s.member("cara").await);
+        let (bot, gus) = (s.bot("bot").await, s.gone("gus").await);
+        ada.call("channel.create", json!({"name": "plans"})).await;
+        ben.call("channel.join", json!({"channel": "plans"})).await;
+        bot.call("channel.join", json!({"channel": "plans"})).await;
+        let mut events = ben.events().await;
+
+        // Cara is not in it, Gus is gone, and nobody is called zoe.
+        for (text, who) in [
+            ("hi @Ben, @ben and @cara @gus @zoe", vec![ben.id]),
+            ("@bot `@ben` @ada", vec![bot.id]),
+            ("@channel now", vec![ben.id]),
+            ("@channel and @bot", vec![ben.id, bot.id]),
+            ("nobody", vec![]),
+        ] {
+            let sent = ada.call("message.send", json!({"channel": "plans", "text": text})).await;
+            assert_eq!((&sent["mentions"], &sent["notifies"]), (&json!(who), &json!(who)), "{text}");
+            assert_eq!(cara.call("message.show", json!({"message_id": sent["id"]})).await, sent);
+            assert_eq!(events.next("message.created").await["data"]["message"], sent);
+        }
+        let list = ben.call("message.list", json!({"channel": "plans", "limit": 1, "before": 5})).await;
+        assert_eq!(list["items"][0]["mentions"], json!([ben.id, bot.id]));
+        let reasons =
+            "SELECT json_group_array(json_array(message_id, reason)) FROM mentions WHERE user_id = (SELECT id FROM users
+             WHERE handle = 'ben')";
+        assert_eq!(s.ask(reasons).await, json!([[1, "user"], [3, "channel"], [4, "channel"]]));
+        let both = json!({"channel": "plans", "text": "@channel, @ben too"});
+        ada.call("message.send", both).await;
+        assert_eq!(s.ask(reasons).await[3], json!([6, "user"]));
+
+        // Who comes later was not named then, and Gus gets nothing in the channel that he was in.
+        cara.call("channel.join", json!({"channel": "plans"})).await;
+        assert_eq!(cara.call("message.show", json!({"message_id": 1})).await["mentions"], json!([ben.id]));
+        let all = ada.call("message.send", json!({"channel": "general", "text": "@channel @gus"})).await;
+        assert_eq!(all["mentions"], json!([s.owner().id, ben.id, cara.id]));
+        assert!(!all["notifies"].as_array().unwrap().contains(&json!(gus.id)));
+    }
+
+    /// contract.md, section 6, "Unread and mention counts".
+    #[tokio::test]
+    async fn the_channel_counts_what_is_for_me() {
+        let s = TestServer::start().await;
+        let (ada, ben, cara) = (s.member("ada").await, s.member("ben").await, s.member("cara").await);
+        let counts = async |of: &crate::server::Client| {
+            let me = of.call("channel.show", json!({"channel": "general"})).await["me"].clone();
+            [me["unread_count"].as_u64().unwrap(), me["mention_count"].as_u64().unwrap()]
+        };
+        for text in ["@ben one", "two", "@channel three"] {
+            ada.call("message.send", json!({"channel": "general", "text": text})).await;
+        }
+        assert_eq!((counts(&ada).await, counts(&ben).await, counts(&cara).await), ([0, 0], [3, 2], [3, 1]));
+        assert_eq!(ben.call("client.boot", nothing()).await["channels"][0]["me"]["mention_count"], 2);
+        let place = ben.call("channel.mark_read", json!({"channel": "general", "message_id": 1})).await;
+        assert_eq!((&place["unread_count"], &place["mention_count"]), (&json!(2), &json!(1)));
+
+        // It stops at 100.
+        for _ in 0..101 {
+            ada.call("message.send", json!({"channel": "general", "text": "@cara"})).await;
+        }
+        assert_eq!((counts(&ben).await, counts(&cara).await), ([100, 1], [100, 100]));
+    }
+
     /// The answer was lost, and the client sends it once more.
     #[tokio::test]
     async fn twice() {
@@ -413,6 +479,40 @@ mod edit {
         ada.call("message.send", sent.clone()).await;
         ada.call("message.edit", json!({"message_id": 3, "text": "two"})).await;
         assert_eq!(ada.call("message.send", sent).await["text"], "two");
+    }
+
+    /// Who a message is for follows what it says now, and so do the counts.
+    #[tokio::test]
+    async fn names_somebody_else() {
+        let s = TestServer::start().await;
+        let (ada, ben, cara) = (s.member("ada").await, s.member("ben").await, s.member("cara").await);
+        let counts = async || {
+            let mut all = Vec::new();
+            for client in [&ben, &cara] {
+                let general = client.call("channel.show", json!({"channel": "general"})).await;
+                all.push(general["me"]["mention_count"].as_u64().unwrap());
+            }
+            all
+        };
+        ada.call("message.send", json!({"channel": "general", "text": "@ben look"})).await;
+        assert_eq!(counts().await, [1, 0]);
+        let mut events = ben.events().await;
+        for (text, who, now) in [
+            ("@cara look", vec![cara.id], [0, 1]),
+            ("@cara and @ben look", vec![ben.id, cara.id], [1, 1]),
+            ("look", vec![], [0, 0]),
+            ("@channel look", vec![s.owner().id, ben.id, cara.id], [1, 1]),
+        ] {
+            let new = ada.call("message.edit", json!({"message_id": 1, "text": text})).await;
+            assert_eq!((&new["mentions"], &new["notifies"]), (&json!(who), &json!(who)), "{text}");
+            assert_eq!(events.next("message.updated").await["data"]["message"], new);
+            assert_eq!(counts().await, now, "{text}");
+        }
+        ada.call("message.delete", json!({"message_id": 1})).await;
+        let gone = &events.next("message.deleted").await["data"]["message"];
+        assert_eq!((&gone["mentions"], &gone["notifies"]), (&json!([]), &json!([])));
+        assert_eq!(counts().await, [0, 0]);
+        assert_eq!(s.ask("SELECT json_array(count(*)) FROM mentions").await, json!([0]));
     }
 
     #[tokio::test]

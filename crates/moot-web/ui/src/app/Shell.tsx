@@ -5,7 +5,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { SkipLink } from "@/components/ui/skip-link";
 import { Toasts } from "@/components/ui/toast";
 import { ConversationSkeleton } from "@/features/conversation/ConversationSkeleton";
-import { listed } from "@/features/conversation/channels";
+import { forYou, listed } from "@/features/conversation/channels";
 import { Palette } from "@/features/palette/Palette";
 import { Shortcuts } from "@/features/palette/Shortcuts";
 import { SettingsNav } from "@/features/settings/SettingsNav";
@@ -17,11 +17,13 @@ import { cn } from "@/lib/utils";
 import { goToArea } from "./areas";
 import { type End, isAdmin, type Start, useBoot, useStart, type Way } from "./boot";
 import { ConnectionContext, hasBar } from "./connection";
+import { useUnreadKeys } from "./unreadKeys";
 import { NotFound } from "./NotFound";
 import { Page } from "./Page";
 import { Pane } from "./Pane";
 import { useServer } from "./server";
 import { Voice } from "./Voice";
+import { ForYou, titled, useDot } from "./title";
 
 /** Whether what had the focus is gone. */
 function lost() {
@@ -38,6 +40,7 @@ export function Shell() {
   const { pathname } = useLocation(), how = useNavigationType(), phone = usePhone(), narrow = useNarrow(), { name } = useServer();
   const inSettings = useMatch("/settings/*") !== null, talk = useMatch("/c/:channel/*")?.params.channel;
   const start = useStart(), { boot, failed, end, connection } = start;
+  useUnreadKeys(boot);
   const list = phone && pathname === "/" && !failed && !end;
   const frame = useRef<HTMLDivElement>(null);
 
@@ -68,7 +71,9 @@ export function Shell() {
     if (lost()) front()?.focus();
   }, [layout]);
 
-  useEffect(() => { if (list) document.title = name; }, [list, name]);
+  const count = boot ? forYou(boot) : 0;
+  useEffect(() => { if (list) document.title = titled(name, count); }, [list, name, count]);
+  useDot(count > 0);
 
   const navigate = useNavigate(), [over, setOver] = useState<Over>(), opener = useRef<Element>(null);
   const show = (next: Over, from = document.activeElement) => {
@@ -107,7 +112,7 @@ export function Shell() {
   // Whoever was signed in goes, wherever they are. A page that needs no sign-in stays for who is not.
   if (end && boot) return <ToLogin why={end} />;
   return (
-    <ConnectionContext value={connection}>
+    <ConnectionContext value={connection}><ForYou value={count}>
       <div ref={frame} className="flex h-dvh overflow-hidden bg-sidebar pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
         {!phone && talk && <SkipLink onSkip={() => front()?.focus()}>Skip to the conversation</SkipLink>}
         {!phone && !end && <div className="w-64 shrink-0 border-r"><Pane as="h2">{inSettings ? <SettingsNav boot={boot} /> : <Sidebar start={start} open={open} />}</Pane></div>}
@@ -120,7 +125,7 @@ export function Shell() {
         {!end && <Palette {...layer("palette")} start={start} onShortcuts={() => setOver("shortcuts")} />}
         <Shortcuts {...layer("shortcuts")} />
       </div>
-    </ConnectionContext>
+    </ForYou></ConnectionContext>
   );
 }
 

@@ -5,6 +5,7 @@ import { pressed } from "@/lib/keys";
 import { onTouch } from "@/lib/phone";
 import { block, length } from "@/lib/text";
 import { cn } from "@/lib/utils";
+import type { Completing } from "./useCompletions";
 
 type Limit = Pick<Boot, "max_message">;
 
@@ -26,6 +27,8 @@ type Props = {
   onSubmit: () => void;
   /** Before the box does anything with a key. */
   onKey?: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
+  /** What is offered while one writes a name. */
+  completing?: Completing;
   /** Nobody types while it is on its way. */
   busy?: boolean;
   boot: Limit;
@@ -40,12 +43,14 @@ type Props = {
 };
 
 /** The box that one writes Markdown in: a new message, or one that is changed. */
-export function WriteBox({ label, placeholder, text, onText, onSubmit, onKey, busy = false, boot, box, className, children, below, lineClass }: Props) {
+export function WriteBox({ label, placeholder, text, onText, onSubmit, onKey, completing, busy = false, boot, box, className, children, below, lineClass }: Props) {
   const told = useId(), { left, near } = measure(text, boot), over = -left;
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     // While an input method is composing, the keys are its own. Safari ends that just before it tells of the Enter.
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    completing?.onKey(event);
+    if (event.defaultPrevented) return;
     onKey?.(event);
     if (event.defaultPrevented) return;
     if (event.key === "Enter" && !event.shiftKey && !onTouch()) {
@@ -85,11 +90,15 @@ export function WriteBox({ label, placeholder, text, onText, onSubmit, onKey, bu
           aria-label={label}
           aria-describedby={near ? told : undefined}
           placeholder={placeholder}
-          onChange={(event) => onText(event.target.value)}
+          onChange={(event) => { onText(event.target.value); completing?.look(true); }}
+          onSelect={() => completing?.look(false)}
+          onBlur={completing?.close}
+          {...completing?.aria}
           onKeyDown={onKeyDown}
         />
         {children}
       </div>
+      {completing?.list}
       {(near || below !== undefined) && (
         <div className={cn("flex h-6 items-center justify-end gap-4 text-xs text-faint", !near && lineClass)}>
           {near ? <p id={told} className={cn("tabular-nums", over > 0 && "text-destructive")}>{over > 0 ? `${over} ${over === 1 ? "character" : "characters"} too long` : `${left} ${left === 1 ? "character" : "characters"} left`}</p> : below}

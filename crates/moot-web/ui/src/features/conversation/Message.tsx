@@ -37,6 +37,8 @@ type Props = {
   /** The server has it, so there is something to do with it. */
   live?: boolean;
   mine?: boolean;
+  /** It names you, or everyone in the channel. */
+  forYou?: boolean;
   /** Without one it cannot be done, or not by this person. */
   onEdit?: Act;
   onDelete?: Act;
@@ -46,7 +48,7 @@ type Props = {
   children?: ReactNode;
 };
 
-export const Message = memo(function Message({ message, author, joined, stop, lit, sending = false, live = false, mine = false, onEdit, onDelete, editor, children }: Props) {
+export const Message = memo(function Message({ message, author, joined, stop, lit, sending = false, live = false, mine = false, forYou = false, onEdit, onDelete, editor, children }: Props) {
   const { text, created_at, edited_at, deleted_at } = message, at = time(created_at), clock = { dateTime: new Date(created_at).toISOString(), title: moment(created_at) };
   const gone = deleted_at !== null, does = live && !gone && !editor;
   const { over, actions, open, setOpen, on } = useNear(does);
@@ -63,6 +65,7 @@ export const Message = memo(function Message({ message, author, joined, stop, li
     <article
       data-slot="message"
       data-message={message.id}
+      data-for-you={forYou || undefined}
       aria-label={gone ? `Deleted message, ${at}` : `${author.name}, ${at}`}
       tabIndex={stop ? 0 : -1}
       onKeyDown={onKeyDown}
@@ -71,6 +74,8 @@ export const Message = memo(function Message({ message, author, joined, stop, li
         "group/message relative flex gap-3 px-(--gutter) transition-colors -outline-offset-2 hover:bg-row-hover",
         joined ? "py-0.5" : "pt-2 pb-0.5",
         open && "bg-row-hover", // or its menu could belong to the one above
+        // The bar is a border: that stays where a system has colours of its own.
+        forYou && "bg-brand-soft before:absolute before:inset-y-0 before:left-0 before:border-l-2 before:border-brand hover:bg-brand-soft",
         lit && "bg-selected [--text-faint:var(--text-dim)] hover:bg-selected",
         does && "pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]",
       )}
@@ -96,7 +101,7 @@ export const Message = memo(function Message({ message, author, joined, stop, li
           </div>
         )}
         {gone ? <p className="text-base text-faint italic">This message was deleted.</p>
-          : editor || <MessageText text={text} edited={edited_at} className={cn(sending && "animate-sending text-muted-foreground")} />}
+          : editor || <MessageText text={text} edited={edited_at} named={live ? message.mentions : undefined} className={cn(sending && "animate-sending text-muted-foreground")} />}
         {children}
       </div>
     </article>

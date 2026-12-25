@@ -77,6 +77,27 @@ async fn the_team() {
         ("ideas", 3, true, false),
     ];
     assert_eq!(channels, expected);
+    // What is new for her: testing.md, section 5. Everybody else has read all of it.
+    let unread = app.store.read(|tx| {
+        let mut all = Vec::new();
+        for user in 1..=12 {
+            for channel in store::channels_of(tx, user)? {
+                let count = channel.me.map_or((0, 0), |me| (me.unread_count, me.mention_count));
+                // Noor has gone. A count stops at 100, so the bot's messages are counted below.
+                if count > (0, 0) && user != 11 {
+                    all.push((user, channel.name.unwrap(), count));
+                }
+            }
+        }
+        let sql =
+            "SELECT count(*) FROM messages m JOIN members me USING (channel_id) JOIN channels c ON c.id = channel_id
+                   WHERE c.name = 'deploys' AND me.user_id = 1 AND m.id > me.last_read_id AND m.user_id = 12";
+        Ok((all, tx.query_row(sql, [], |r| r.get::<_, i64>(0))?))
+    });
+    let new = [(1, "website", (3, 1)), (1, "deploys", (100, 0)), (1, "random", (6, 0))]
+        .map(|(id, name, n)| (id, name.to_string(), n));
+    assert_eq!(unread.await.unwrap(), (new.to_vec(), 128));
+
     let with_bot = app.store.read(|tx| store::channels_of(tx, 12)).await.unwrap();
     let with_bot: Vec<_> = with_bot.iter().filter_map(|c| c.name.as_deref()).collect();
     assert_eq!(with_bot, ["general", "deploys", "random"]);

@@ -276,7 +276,7 @@ test.describe("with the demo team", () => {
     const page = await mia.open("/channels"), find = page.getByRole("textbox", { name: "Find a channel" });
     const open = ["customer-support-and-warranty-claims-europe-2026", "deploys", "general", "ideas", "photography", "random", "website", "workshop"];
     await expect(names(page)).toHaveText(open);
-    await expect(page).toHaveTitle("Channels · Harbour Bikes");
+    await expect(page).toHaveTitle("(1) Channels · Harbour Bikes");
     await expect(page.getByRole("link", { name: "Browse channels" })).toHaveAttribute("aria-current", "page");
     for (const [typed, found] of [["WEB", ["website"]], ["#work", ["workshop"]], ["bikes", ["general", "photography", "random"]], ["fair", []]] as const) {
       await find.fill(typed);

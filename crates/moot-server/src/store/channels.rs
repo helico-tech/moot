@@ -80,6 +80,12 @@ pub fn remove_member(tx: &Transaction, channel_id: i64, user_id: i64) -> Result<
     Ok(())
 }
 
+/// Moves their read mark up to this message, and never back. Whether it has moved.
+pub fn mark_read(tx: &Transaction, channel_id: i64, user_id: i64, message_id: i64) -> Result<bool> {
+    let sql = "UPDATE members SET last_read_id = ?3 WHERE channel_id = ?1 AND user_id = ?2 AND last_read_id < ?3";
+    Ok(tx.prepare_cached(sql)?.execute([channel_id, user_id, message_id])? > 0)
+}
+
 /// The channel that somebody means, when they can read it: it is public, or they are in it. Any other one does not exist for
 /// them, whatever their role is.
 pub fn readable(tx: &Transaction, channel: &ChannelRef, user_id: i64) -> Result<i64> {
@@ -136,12 +142,14 @@ const CHANNEL: &str = "c.id, c.kind, c.name, c.topic, c.created_by, c.created_at
      WHERE m.channel_id = c.id AND u.deactivated_at IS NULL),
     (SELECT max(id) FROM messages WHERE channel_id = c.id),
     (SELECT created_at FROM messages WHERE channel_id = c.id ORDER BY id DESC LIMIT 1)";
-/// What a `Membership` is made from, after its channel: contract.md, section 6, "Unread and mention counts". There are no
-/// mentions yet.
+/// What a `Membership` is made from, after its channel: contract.md, section 6, "Unread and mention counts".
+// shortcut: nobody is told of a thread, upgrade when M2 brings those
 const PLACE: &str = "me.last_read_id, me.notify,
     (SELECT count(*) FROM (SELECT 1 FROM messages
        WHERE channel_id = me.channel_id AND id > me.last_read_id AND thread_id IS NULL
          AND deleted_at IS NULL AND user_id <> me.user_id LIMIT 100)),
+    (SELECT count(*) FROM (SELECT 1 FROM mentions
+       WHERE user_id = me.user_id AND channel_id = me.channel_id AND message_id > me.last_read_id LIMIT 100)),
     (SELECT ifnull(max(id), 0) FROM messages WHERE channel_id = me.channel_id)";
 
 fn channel_of(r: &Row) -> rusqlite::Result<Channel> {
@@ -224,8 +232,8 @@ fn place_of(channel_id: i64, r: &Row, at: usize) -> rusqlite::Result<Membership>
         last_read_id: r.get(at)?,
         notify: r.get_ref(at + 1)?.as_str_or_null()?.map(notify_of),
         unread_count: r.get(at + 2)?,
-        mention_count: 0,
+        mention_count: r.get(at + 3)?,
         unread_thread_ids: Vec::new(),
-        counted_to: r.get(at + 3)?,
+        counted_to: r.get(at + 4)?,
     })
 }

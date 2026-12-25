@@ -45,7 +45,7 @@ fn rule(id: &str) -> Rule {
         "channel.show" | "channel.members" | "channel.join" | "channel.leave" | "message.list" | "message.show" => {
             Rule::CanRead
         }
-        "channel.update" | "message.send" => Rule::InChannel,
+        "channel.update" | "channel.mark_read" | "message.send" => Rule::InChannel,
         "channel.archive" => Rule::CreatorOrAdmin,
         "message.edit" => Rule::Author,
         "message.delete" => Rule::AuthorOrAdmin,
