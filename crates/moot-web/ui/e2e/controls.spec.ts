@@ -85,7 +85,7 @@ test("an error belongs to its control", async ({ page }) => {
     await expect(control, part).toHaveAccessibleDescription(error);
     await expect(control, part).toHaveAttribute("aria-invalid", "true");
   }
-  await expect(sample(page, "Input", "Prefix, hint").getByRole("textbox")).toHaveAccessibleDescription("People use it to mention you: @mia");
+  await expect(sample(page, "Input", "Prefix, hint").getByRole("textbox")).toHaveAccessibleDescription("You sign in with it: @mia");
 });
 
 test("with the system's own colours one still sees what is on, chosen and done", async ({ page }) => {

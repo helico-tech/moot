@@ -35,7 +35,11 @@ test("E0-01 first start @webkit", async ({ page, server, expectErrors }) => {
   await field(page, "Handle").fill("lucia");
   await field(page, "Your name").fill("Lucía"); // a handle that was typed stays
   await expect(field(page, "Handle")).toHaveValue("lucia");
-  await expect(field(page, "Handle")).toHaveAccessibleDescription("People use it to mention you: @lucia");
+  await expect(field(page, "Handle")).toHaveAccessibleDescription("You sign in with it: @lucia");
+  await page.reload(); // as a phone does by itself, when one comes back from another app
+  await expect(field(page, "Workspace name")).toHaveValue("Harbour Bikes");
+  await expect(field(page, "Your name")).toHaveValue("Lucía");
+  await expect(field(page, "Handle")).toHaveValue("lucia");
   await field(page, "Password").fill("ten or more");
   await start(page).click();
 
@@ -326,7 +330,7 @@ test("setup says what is wrong at the field, and keeps the rest", async ({ page,
   await page.goto(await server.setupLink);
   await start(page).click();
   const wrong = page.getByRole("main").locator("[data-slot=field][data-invalid]");
-  await expect(wrong).toHaveText([/Enter a name\.$/, /Enter a name\.$/, /Enter a handle\.$/, /Use at least 10 characters\.$/]);
+  await expect(wrong).toHaveText([/Enter a name for the workspace\.$/, /Enter a name\.$/, /Enter a handle\.$/, /Use at least 10 characters\.$/]);
   await expect(field(page, "Workspace name")).toBeFocused();
 
   await field(page, "Workspace name").fill("Harbour Bikes");

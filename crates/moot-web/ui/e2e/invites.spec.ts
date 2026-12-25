@@ -61,7 +61,7 @@ test.describe("a link that has ended", () => {
       await page.goto(url);
       await expect(heading(page, `This invite ${how}`)).toBeVisible();
       await expect(page).toHaveTitle(`This invite ${how}`);
-      await expect(page.getByText("Ask the person who sent it for a new one.")).toBeVisible();
+      await expect(page.getByText("Ask the person who sent it for a new one to join Test.")).toBeVisible();
       await expect(page.getByRole("textbox")).toHaveCount(0);
       await expect(page.getByRole("button")).toHaveCount(0);
     }
@@ -85,7 +85,7 @@ test("E1-01 invite to first message", async ({ page: ben, server, expectErrors }
   expectErrors(/401/);
   await ben.goto(url);
   await expect(heading(ben, "Join Test")).toBeVisible();
-  await expect(ben.getByText("Mia Larsen invited you.")).toBeVisible();
+  await expect(ben.getByText("Mia Larsen invited you to the team chat.")).toBeVisible();
   await join(ben, "Ben Okafor", "ben");
   await expect(box(ben)).toBeFocused();
   await send(ben, "Hello everyone!");
@@ -150,7 +150,7 @@ test("E1-03 a handle that is taken @webkit", async ({ page, server, expectErrors
   await page.goto(url);
   await expect(heading(page, "Join Test")).toBeVisible();
   await expect(page).toHaveTitle("Join Test");
-  await expect(page.getByText("Mia Larsen invited you.")).toBeVisible();
+  await expect(page.getByText("Mia Larsen invited you to the team chat.")).toBeVisible();
   await expect(page).toHaveURL(`${server.url}/invite`); // without the token
   await expect(field(page, "Your name")).toBeFocused();
   await join(page, "Ben Okafor", "mia");
@@ -245,7 +245,7 @@ test("a link that leads nowhere, and a page without one", async ({ page, server,
   await expect(page.getByRole("textbox")).toHaveCount(0);
   await page.goto("/invite#wrong");
   await expect(heading(page, "This invite link doesn’t work")).toBeVisible();
-  await expect(page.getByText("Ask the person who sent it for a new one.")).toBeVisible();
+  await expect(page.getByText("Ask the person who sent it for a new one to join Test.")).toBeVisible();
   // The right one, in the same tab: the browser does not load the page again for it.
   await page.evaluate((url) => { location.href = url; }, url);
   await expect(field(page, "Your name")).toBeFocused();
@@ -255,7 +255,7 @@ test("who is signed in already is told so, whatever the link", async ({ page, se
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
   const { url } = await mia.api("invite.create", {});
   const his = await ben.open(url);
-  await expect(heading(his, "Test")).toBeVisible();
+  await expect(heading(his, "You’re already in Test")).toBeVisible();
   await expect(his.getByText("You’re signed in as Ben Okafor.")).toBeVisible();
   await expect(his.getByRole("textbox")).toHaveCount(0);
   await button(his, "Open moot").click();
@@ -264,6 +264,25 @@ test("who is signed in already is told so, whatever the link", async ({ page, se
   await his.goto("/invite");
   await expect(button(his, "Open moot")).toBeVisible();
   await page.close();
+});
+
+test("a reload of the invite page loses neither the invite nor what is typed, and nothing of it stays @webkit", async ({ page, server, expectErrors }) => {
+  const mia = await server.setup(), { url } = await mia.api("invite.create", { max_uses: 1 });
+  expectErrors(/401/);
+  await page.goto(url);
+  await field(page, "Your name").fill("Ben Okafor");
+  await field(page, "Handle").fill("ben");
+  await field(page, "Password").fill("ten or more");
+  await expect(page).toHaveURL("/invite");
+  await page.reload();
+  await expect(heading(page, "Join Test")).toBeVisible();
+  await expect(field(page, "Your name")).toHaveValue("Ben Okafor");
+  await expect(field(page, "Handle")).toHaveValue("ben");
+  await expect(field(page, "Password")).toHaveValue("");
+  await field(page, "Password").fill("ten or more");
+  await button(page, "Join").click();
+  await expect(general(page)).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
 });
 
 test("an invite that ends while somebody types says so in place of the form", async ({ page, server, expectErrors }) => {

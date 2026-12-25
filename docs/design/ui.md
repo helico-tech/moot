@@ -270,7 +270,7 @@ One pane at a time. Each pane is a route, so the browser's back works. The arrow
 | anything else | not found |
 
 Kept in the browser (`localStorage`, prefix `moot.`): `theme`, `user` (the id of the person whose all the rest is), `last` (conversation), `draft.<channel>` and `draft.<channel>.<root>`, `unsent` (messages the server has not taken), `emoji` (recent). Signing out clears all but
-`theme`.
+`theme`. In the tab alone (`sessionStorage`): the link of `/setup` and `/invite`, and what was typed there but for the password, until there is an account.
 
 ## 4. Components
 
@@ -381,14 +381,15 @@ The mark (40 px), a `hero` title, one line in `--text-dim`, fields 16 px apart, 
 |---|---|---|
 | Setup | `server.info`, then `setup.complete` → `#general` | no token in the link: says where to find it, no form. Token refused on submit: the same, in place of the form. Already set up: says so, with "Sign in". Field errors |
 | Sign in | `server.info` for the name, `auth.login` → where you were going, else `/` | wrong pair: notice, password emptied and focused. Too many tries: notice with the wait, button disabled until then, and what was typed stays. "You were signed out" and "Password changed" as an info notice. Not set up yet: says so instead of a form |
-| Invite | `invite.show`, then `invite.accept` → `#general` | loading. No token in the link: says where the link is, no form. Ended: a title that says how (expired, used, cancelled) and a sentence, no form; the same for a link that never worked, and when it ends while somebody types. Handle taken: field error. Already signed in, whatever the link: the workspace's name, as whom, and "Open moot". Not loaded: says so, with "Try again" |
+| Invite | `invite.show`, then `invite.accept` → `#general` | loading. No token in the link: says where the link is, no form. Ended: a title that says how (expired, used, cancelled) and a sentence, no form; the same for a link that never worked, and when it ends while somebody types. Handle taken: field error. Already signed in, whatever the link: where, as whom, and "Open moot". Not loaded: says so, with "Try again" |
 | Reset password | `auth.reset_password` → `/login`, with the handle from the answer filled in | one field: new password. A link that has ended is noticed on submit: it is said in place of the form |
 
 On a phone the button of Setup, Invite and Sign in sticks to the bottom of the screen while the form is longer than that, so it
 is in view beside a keyboard too.
 
 The handle is suggested from the name while the person has not typed one: lower case, spaces to `-`, only allowed
-characters. Tokens are read from the `#` part, then removed from the address bar. For password managers: a handle has
+characters. Tokens are read from the `#` part, then removed from the address bar. The tab keeps the token, and what was typed but for
+the password, until there is an account: a phone reloads a page by itself when one comes back from another app. For password managers: a handle has
 `autocomplete="username"`; a password `current-password` on Sign in, and `new-password` on Setup, Invite, Reset
 and Change password.
 
@@ -796,7 +797,7 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Where | Text |
 |---|---|
 | **Buttons** | Sign in · Join · Start moot · Send · Save · Save changes · Cancel · Delete · Try again · Try now · Reload · Copy / Copied · Done · Create channel · Join channel · Add people · Invite people · Create link · Message · Open · Add |
-| Setup title, line | Set up moot · Name your workspace and make your account. You can change both later. |
+| Setup title, line | Set up moot · Name your workspace and make your account. You can change the workspace’s name later. (from M4, when a person has a page for theirs: You can change both later.) |
 | Setup, no token | Open the setup link · The server printed it when it started. Run `moot setup-link` on the server for a new one. |
 | Setup, bad token | This setup link doesn’t work · Run `moot setup-link` on the server for a new one. |
 | Setup, already done | moot is already set up · Sign in |
@@ -805,18 +806,18 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Too many tries | Too many tries. Wait {2 minutes} and try again. |
 | Signed out | You were signed out. Sign in to go on. |
 | Not set up | This server isn’t set up yet. Open the setup link it printed, or run `moot setup-link`. |
-| Invite | Join {workspace} · {Tom Becker} invited you. |
+| Invite | Join {workspace} · {Tom Becker} invited you to the team chat. |
 | Invite, no token | Open the invite link · It is in the message that somebody sent you. Ask them for a new one if it is gone. |
-| Invite ended | This invite has expired · This invite was already used · This invite was cancelled · This invite link doesn’t work (it never was one) · Ask the person who sent it for a new one. |
+| Invite ended | This invite has expired · This invite was already used · This invite was cancelled · This invite link doesn’t work (it never was one) · Ask the person who sent it for a new one to join {Harbour Bikes}. |
 | Invite, not loaded | Can’t open this invite · That didn’t work. Try again. (the button: Try again) |
 | Deactivated | This account is deactivated. Ask an admin. |
-| Already signed in | You’re signed in as {Mia Larsen}. · Open moot |
+| Already signed in | You’re already in {Harbour Bikes} · You’re signed in as {Mia Larsen}. · Open moot |
 | Reset | Choose a new password · Reset link ended: This link has ended · Ask an admin for a new one. |
 | Password changed | Your password is changed. Sign in with the new one. |
-| Field errors | Enter a name. · Enter a handle. · Enter a password. (Sign in) · That handle is taken. · Use letters, numbers, dots, dashes and underscores. · Start with a letter, and end with a letter or a number. · Use at least {10} characters. · Use at most {300} characters. · That’s not your current password. · There is already a channel called #{website}. · Use letters, numbers, dashes and underscores. · Start with a letter or a number. · Use at least one letter. · Pick at least one person. · Pick a channel. |
+| Field errors | Enter a name. · Enter a name for the workspace. (Setup) · Enter a handle. · Enter a password. (Sign in) · That handle is taken. · Use letters, numbers, dots, dashes and underscores. · Start with a letter, and end with a letter or a number. · Use at least {10} characters. · Use at most {300} characters. · That’s not your current password. · There is already a channel called #{website}. · Use letters, numbers, dashes and underscores. · Start with a letter or a number. · Use at least one letter. · Pick at least one person. · Pick a channel. |
 | Channel of a webhook | Channel name (the placeholder) · Where its messages go. (the hint) |
 | Password hint | At least {10} characters. |
-| Handle hint | People use it to mention you: @{mia} (while the field is empty: People use it to mention you.) |
+| Handle hint | You sign in with it: @{mia} (while the field is empty: You sign in with it.) From M2, when mentions work: You sign in with it, and people use it to mention you: @{mia} |
 | Topic | Topic (optional) · What is this channel for? (the hint) |
 | Private hint | Only people you add can find and read it. |
 | Composer | Message #{general} · Message {Tom Becker} · Reply… |

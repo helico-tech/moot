@@ -28,13 +28,13 @@ export function Invite() {
 
   const waits = server.isPending || here.isPending;
   if (!waits && here.data) return (
-    <Card title={server.name} text={`You’re signed in as ${here.data}.`}>
+    <Card title={`You’re already in ${server.name}`} text={`You’re signed in as ${here.data}.`}>
       <Button variant="primary" size="lg" className="w-full" onClick={() => navigate("/")}>Open moot</Button>
     </Card>
   );
   if (!token) return waits ? <CardSkeleton /> : <Card title="Open the invite link" text="It is in the message that somebody sent you. Ask them for a new one if it is gone." />;
   const why = over?.token === token ? over.why : isOver(error) && words(error);
-  if (why && !waits) return <Card title={why.replace(/\.$/, "")} text="Ask the person who sent it for a new one." />;
+  if (why && !waits) return <Card title={why.replace(/\.$/, "")} text={`Ask the person who sent it for a new one to join ${server.name}.`} />;
   if (error && !waits) return (
     <Card title="Can’t open this invite" text={words(error)}>
       <Button size="lg" className="w-full" loading={isFetching} onClick={() => void refetch()}>Try again</Button>
@@ -47,8 +47,8 @@ export function Invite() {
     return isOver(error);
   };
   return (
-    <Card title={`Join ${invite.workspace_name}`} text={invite.invited_by && `${invite.invited_by} invited you.`}>
-      <AccountForm key={token} button="Join" send={({ name, handle, password }) => call("invite.accept", { token, name, handle, password })} stopped={stopped} />
+    <Card title={`Join ${invite.workspace_name}`} text={invite.invited_by && `${invite.invited_by} invited you to the team chat.`}>
+      <AccountForm key={token} page="/invite" button="Join" send={({ name, handle, password }) => call("invite.accept", { token, name, handle, password })} stopped={stopped} />
     </Card>
   );
 }
