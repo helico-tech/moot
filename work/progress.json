@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-25T08:47:40.068Z",
+  "updated": "2026-12-25T08:47:40.130Z",
   "phase": "build",
   "now": "M1-02: committing",
   "milestones": [
@@ -116,7 +116,7 @@
         {
           "id": "M1-02",
           "title": "Sign in and out",
-          "status": "doing",
+          "status": "review",
           "note": "",
           "ui": true
         },
@@ -507,6 +507,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-25T08:47:40.129Z",
+      "text": "M1-02 review"
+    },
+    {
       "at": "2026-12-25T08:25:31.159Z",
       "text": "M1-02 doing"
     },
@@ -621,10 +625,6 @@
     {
       "at": "2026-12-24T19:09:02.942Z",
       "text": "M0-07 done"
-    },
-    {
-      "at": "2026-12-24T19:02:52.407Z",
-      "text": "M0-07: the findings of the review are fixed"
     }
   ]
 }
