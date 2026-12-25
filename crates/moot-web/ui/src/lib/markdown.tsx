@@ -1,6 +1,6 @@
 import { nameToEmoji } from "gemoji";
 import type { Link, Nodes, Parents, PhrasingContent, Root, RootContent } from "mdast";
-import { memo, type ReactNode } from "react";
+import { memo, type ReactNode, use } from "react";
 import Markdown, { type Components } from "react-markdown";
 import { Link as InPlace } from "react-router";
 import remarkGfm from "remark-gfm";
@@ -9,6 +9,7 @@ import type { VFile } from "vfile";
 import { CodeBlock } from "@/components/ui/code";
 import { Icon } from "@/components/ui/icon";
 import { Sideways } from "@/components/ui/sideways";
+import { Reach } from "./focus";
 import { moment } from "./format";
 
 /** The kinds of address that a link can have. All else is text, also an address without a kind: `[x](/setup)`. */
@@ -124,11 +125,13 @@ function here(href: string) {
   return origin === location.origin && !/^\/([\/\\]|(api|files|hooks|mcp|healthz)(\/|$))/.test(pathname) ? pathname + search + hash : undefined;
 }
 
+const Address: Components["a"] = ({ href = "", children }) => {
+  const to = here(href), rest = { title: children === href ? undefined : href, tabIndex: use(Reach) ? undefined : -1 };
+  return to ? <InPlace to={to} {...rest}>{children}</InPlace> : <a href={href} {...rest} target="_blank" rel="noopener noreferrer">{children}</a>;
+};
+
 const components: Components = {
-  a: ({ href = "", children }) => {
-    const to = here(href), title = children === href ? undefined : href;
-    return to ? <InPlace to={to} title={title}>{children}</InPlace> : <a href={href} title={title} target="_blank" rel="noopener noreferrer">{children}</a>;
-  },
+  a: Address,
   pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
   table: ({ children }) => <Sideways as="table">{children}</Sideways>,
   // The box of a task shows how it stands, where another list has its dot. It is no control.

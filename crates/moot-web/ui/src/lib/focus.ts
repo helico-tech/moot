@@ -1,4 +1,8 @@
+import { createContext } from "react";
 import { onTouch } from "./phone";
+
+/** Whether Tab stops at what stands in here. The list of messages is one stop: the links of a message are none until the focus is in it. */
+export const Reach = createContext(true);
 
 /** What has the focus of a page: the text one writes there, or all of it. On a touch screen the text would open the keyboard. The last box: one in a message that is edited comes before it. */
 export const front = (page: Element | null | undefined) =>

@@ -1,5 +1,6 @@
-import { type ReactNode, useRef } from "react";
+import { type ReactNode, use, useRef } from "react";
 import { copy } from "@/lib/copy";
+import { Reach } from "@/lib/focus";
 import { IconButton } from "./icon-button";
 import { Sideways } from "./sideways";
 import { toast } from "./toast";
@@ -11,7 +12,7 @@ export const Code = ({ children }: { children: string }) => (
 
 /** Lines of code in a message, as they are: a long one scrolls sideways. */
 export function CodeBlock({ children }: { children: ReactNode }) {
-  const box = useRef<HTMLElement>(null);
+  const box = useRef<HTMLElement>(null), reach = use(Reach);
   const take = async () => {
     if (await copy(box.current!.textContent.replace(/\n$/, ""))) toast("Copied.");
     else toast("That didn’t work. Try again.", { kind: "error" });
@@ -23,6 +24,7 @@ export function CodeBlock({ children }: { children: ReactNode }) {
       <span className="absolute top-px right-px flex rounded-tr-lg bg-code p-[3px] opacity-0 group-hover/code:opacity-100 group-has-[pre:focus-visible]/code:bg-transparent has-focus-visible:opacity-100 pointer-coarse:p-1 pointer-coarse:opacity-100">
         <IconButton
           icon="copy"
+          tabIndex={reach ? undefined : -1}
           label="Copy code"
           size="sm"
           variant="outline"

@@ -142,7 +142,8 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
   const wanted = useRef(-1);
   const go = (index: number) => {
     const message = at(index);
-    if (!message || index < 0 || index >= count) return;
+    if (index < 0 || index >= count) return;
+    if (!message) return scroll((options) => list.scrollToIndex(index, { align: "auto", ...options })); // what stands above the first one: seen, Tab gets to its buttons
     wanted.current = index;
     setFocused(keyOf(message));
     scroll((options) => list.scrollToIndex(index, { align: "auto", ...options }));
@@ -164,6 +165,8 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
 
   // While the focus is in the list, Tab leaves it. From outside Tab comes to the lowest one on the screen.
   const stop = kept >= 0 ? kept : list.range?.endIndex;
+  // Nor does it stop at what stands above the first one while that is out of sight: the list would scroll all the way up.
+  const above = kept !== 0 && (list.range?.startIndex ?? 0) > 0;
 
   return (
     <div
@@ -185,10 +188,10 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
           // Measured is what it needs, and not what it gets: its place depends on the height of the others.
           return middle && !message ? (
             <div key={item.key} className="absolute inset-x-0 top-0 flex flex-col justify-center" style={{ bottom: total - item.size }}>
-              <div ref={list.measureElement} data-index={item.index}>{top}</div>
+              <div ref={list.measureElement} data-index={item.index} inert={above}>{top}</div>
             </div>
           ) : (
-            <div key={item.key} ref={list.measureElement} data-index={item.index} className="absolute inset-x-0" style={{ top: middle ? `calc(100% - ${total}px)` : 0, transform: `translateY(${item.start}px)` }}>
+            <div key={item.key} ref={list.measureElement} data-index={item.index} inert={!message && above} className="absolute inset-x-0" style={{ top: middle ? `calc(100% - ${total}px)` : 0, transform: `translateY(${item.start}px)` }}>
               {message ? row(message, messages[item.index + lead - 1], item.index === stop) : top}
             </div>
           );

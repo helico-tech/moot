@@ -6,7 +6,7 @@ import { Menu, MenuItem, MenuLine, MenuTitle } from "@/components/ui/menu";
 import { Tag } from "@/components/ui/tag";
 import { toast } from "@/components/ui/toast";
 import { copy } from "@/lib/copy";
-import { front } from "@/lib/focus";
+import { front, Reach } from "@/lib/focus";
 import { moment, sameDay, shortTime, time } from "@/lib/format";
 import { pressed } from "@/lib/keys";
 import { MessageText } from "@/lib/markdown";
@@ -49,7 +49,7 @@ type Props = {
 export const Message = memo(function Message({ message, author, joined, stop, lit, sending = false, live = false, mine = false, onEdit, onDelete, editor, children }: Props) {
   const { text, created_at, edited_at, deleted_at } = message, at = time(created_at), clock = { dateTime: new Date(created_at).toISOString(), title: moment(created_at) };
   const gone = deleted_at !== null, does = live && !gone && !editor;
-  const { over, actions, open, setOpen, on } = useNear(does);
+  const { over, inside, actions, open, setOpen, on } = useNear(does);
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (!does || event.target !== event.currentTarget) return;
@@ -96,7 +96,7 @@ export const Message = memo(function Message({ message, author, joined, stop, li
           </div>
         )}
         {gone ? <p className="text-base text-faint italic">This message was deleted.</p>
-          : editor || <MessageText text={text} edited={edited_at} className={cn(sending && "animate-sending text-muted-foreground")} />}
+          : editor || <Reach value={inside}><MessageText text={text} edited={edited_at} className={cn(sending && "animate-sending text-muted-foreground")} /></Reach>}
         {children}
       </div>
     </article>
@@ -136,7 +136,7 @@ function Actions({ message, author, whose, open, setOpen, onEdit, onDelete }: Ac
 
 /** Whether somebody is at a message: with the mouse, with the focus that a key gave it, or in its menu, which a finger opens that stays on it. */
 function useNear(does: boolean) {
-  const [mouse, setMouse] = useState(false), [focus, setFocus] = useState(false), [menu, setMenu] = useState<"closed" | "open" | "closing">("closed");
+  const [mouse, setMouse] = useState(false), [focus, setFocus] = useState(false), [inside, setInside] = useState(false), [menu, setMenu] = useState<"closed" | "open" | "closing">("closed");
   const actions = useRef<HTMLDivElement>(null), finger = useRef<{ x: number; y: number; timer: ReturnType<typeof setTimeout>; held: boolean }>(undefined);
 
   const lift = () => { clearTimeout(finger.current?.timer); finger.current = undefined; };
@@ -145,14 +145,16 @@ function useNear(does: boolean) {
 
   return {
     over: mouse || focus || menu !== "closed",
+    /** The focus is in it, however it came there. */
+    inside,
     actions,
     open: menu === "open",
     setOpen,
     on: {
       onPointerEnter: ({ pointerType }: PointerEvent) => { if (pointerType !== "touch") setMouse(true); },
       onPointerLeave: () => setMouse(false),
-      onFocus: ({ target }: FocusEvent) => setFocus(target.matches(":focus-visible") || !!actions.current?.contains(target)),
-      onBlur: ({ currentTarget, relatedTarget }: FocusEvent) => { if (!currentTarget.contains(relatedTarget)) setFocus(false); }, // else Tab would find the toolbar gone
+      onFocus: ({ target }: FocusEvent) => { setInside(true); setFocus(target.matches(":focus-visible") || !!actions.current?.contains(target)); },
+      onBlur: ({ currentTarget, relatedTarget }: FocusEvent) => { if (!currentTarget.contains(relatedTarget)) { setInside(false); setFocus(false); } }, // else Tab would find the toolbar gone
       onTouchStart: ({ touches, target }: TouchEvent) => {
         lift();
         if (!does || touches.length > 1 || (target as Element).closest("button, textarea")) return;
