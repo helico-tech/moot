@@ -7,17 +7,17 @@ mod messages;
 mod people;
 
 use std::fmt;
-use std::fs::File;
+use std::fs::{self, File};
 use std::io;
 use std::os::unix::fs::OpenOptionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{
     Arc, Mutex, MutexGuard, PoisonError,
     atomic::{AtomicUsize, Ordering},
 };
 use std::time::Duration;
 
-use moot_api::{ApiError, ErrorCode};
+use moot_api::{ApiError, ErrorCode, Time};
 pub use rusqlite::Transaction;
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use tokio::sync::broadcast;
@@ -74,6 +74,12 @@ impl From<serde_json::Error> for Error {
     }
 }
 
+impl From<io::Error> for Error {
+    fn from(e: io::Error) -> Self {
+        Self::Other(e.to_string())
+    }
+}
+
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -118,6 +124,7 @@ impl Store {
     /// Opens the database, or makes it, and brings it to this version. A file from a newer moot is left as it is.
     pub fn open(path: &Path, clock: Clock) -> Result<Arc<Self>> {
         refuse_newer(path)?;
+        copy_older(path)?;
         make_private(path)?;
         Self::connect(path, OpenFlags::empty(), clock)
     }
@@ -221,6 +228,13 @@ fn connect(path: &Path, mode: OpenFlags) -> Result<Connection> {
     Ok(conn)
 }
 
+/// Removes what has had its time: contract.md, section 2, "Clean-up".
+pub fn clean_up(tx: &Transaction, now: Time) -> Result<()> {
+    events::remove_old_events(tx, now)?;
+    people::remove_old_sessions(tx, now)?;
+    invites::remove_old_invites(tx, now)
+}
+
 /// The id in a typed reference. No handle and no name of a channel is digits alone.
 fn id_in(text: &str) -> Option<i64> {
     let text = text.trim();
@@ -259,6 +273,56 @@ fn make_private(path: &Path) -> Result<()> {
         }
         _ => Ok(()),
     }
+}
+
+/// Before a database gets a new version: `moot.db.v<number>` is the one from before, to go back to. When it cannot be made
+/// nothing changes.
+fn copy_older(path: &Path) -> Result<()> {
+    if !path.exists() {
+        return Ok(());
+    }
+    // Can only read, so that a copy that fails leaves the file as it is.
+    let old = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    old.busy_timeout(Duration::from_secs(5))?;
+    let have = version(&old)?;
+    let has_tables: bool = old.query_row("SELECT EXISTS (SELECT 1 FROM sqlite_schema)", [], |r| r.get(0))?;
+    if have >= MIGRATIONS.len() || !has_tables {
+        return Ok(());
+    }
+    let beside = |ending: String| {
+        let mut name = path.as_os_str().to_owned();
+        name.push(ending);
+        PathBuf::from(name)
+    };
+    let (part, copy) = (beside(format!(".v{have}.part")), beside(format!(".v{have}")));
+    let made = write_copy(&old, &part).and_then(|()| Ok(fs::rename(&part, &copy)?)).and_then(|()| {
+        // The new name is on disk too before the first change.
+        Ok(File::open(path.parent().filter(|dir| !dir.as_os_str().is_empty()).unwrap_or(Path::new(".")))?.sync_all()?)
+    });
+    if let Err(e) = made {
+        let _ = fs::remove_file(&part);
+        return Err(Error::Other(format!("Cannot copy the database before the upgrade, so nothing was changed: {e}")));
+    }
+    log(format_args!("The data gets a new version. As it was before: {}", copy.display()));
+    Ok(())
+}
+
+/// A whole database at one moment. Its events start over, so that a tab that is open meanwhile never takes a place in one
+/// for a place in the other: it gets a `reset`.
+fn write_copy(from: &Connection, to: &Path) -> Result<()> {
+    match fs::remove_file(to) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
+        _ => {} // what a crash left
+    }
+    make_private(to)?;
+    let name = to.to_str().ok_or_else(|| Error::Other("the folder’s name is not UTF-8".into()))?;
+    from.execute("VACUUM INTO ?1", [name])?;
+    let mut copy = Connection::open_with_flags(to, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    let tx = copy.transaction()?;
+    events::start_over(&tx)?;
+    tx.commit()?;
+    copy.close().map_err(|(_, e)| e)?;
+    Ok(File::open(to)?.sync_all()?)
 }
 
 /// Runs the files that are new, all in one transaction.

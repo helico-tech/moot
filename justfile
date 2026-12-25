@@ -38,7 +38,10 @@ shots filter="" *args: _no-ui _binary _browser
 speed: _npm _browser
     cd {{ui}} && npm run build
     cargo build --release --locked -p moot
-    MOOT_BIN={{quote(justfile_directory() / "target/release/moot")}} npm --prefix {{ui}} run speed
+    # Both tables, also when a row of the first is past its budget.
+    export MOOT_BIN={{quote(justfile_directory() / "target/release/moot")}}; \
+    cargo test --release --locked -p moot-server --test speed -- --ignored --nocapture; server=$?; \
+    npm --prefix {{ui}} run speed && exit $server
 
 # Rewrite docs/openapi.json and schema.gen.ts
 gen: _npm

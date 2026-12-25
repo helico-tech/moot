@@ -313,6 +313,61 @@ async fn set_up(server: &Server, link: &str) -> (u16, Value) {
     (res.status().as_u16(), res.json().await.unwrap())
 }
 
+/// An accepted message is on disk: the process is killed at once after the 200th 200, with others on their way.
+#[tokio::test]
+async fn kill_9() {
+    const LIMITS: &[(&str, &str)] = &[("MOOT_TEST_LIMITS", "off")];
+    let home = tempfile::tempdir().unwrap();
+    let data = home.path().join("data");
+    let folder = ["--data", data.to_str().unwrap()];
+    let server = Server::start(home.path(), &folder, LIMITS);
+    let res = open_setup_link(&server, &server.setup_link.clone().unwrap()).await;
+    let cookie = res.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string();
+
+    let (taken, mut accepted) = tokio::sync::mpsc::unbounded_channel();
+    for writer in 0..4 {
+        let (url, cookie, taken) =
+            (format!("http://{}/api/v1/message.send", server.addr), cookie.clone(), taken.clone());
+        tokio::spawn(async move {
+            let http = reqwest::Client::new();
+            for n in 0.. {
+                let request = http.post(&url).header("cookie", &cookie).header("sec-fetch-site", "same-origin");
+                // Once it is killed there is no answer any more.
+                let Ok(res) =
+                    request.json(&json!({"channel": "general", "text": format!("{writer}/{n}")})).send().await
+                else {
+                    return;
+                };
+                assert_eq!(res.status(), 200);
+                let Ok(message) = res.json::<Value>().await else { return };
+                if taken.send(message["id"].as_i64().unwrap()).is_err() {
+                    return;
+                }
+            }
+        });
+    }
+    drop(taken);
+    let mut ids = Vec::new();
+    while ids.len() < 200 {
+        ids.push(accepted.recv().await.unwrap());
+    }
+    let status = server.end("-KILL").await.0;
+    assert_eq!(status.code(), None, "it ended by itself");
+    while let Some(id) = accepted.recv().await {
+        ids.push(id); // answered before the end
+    }
+
+    let server = Server::start_ready(home.path(), &folder, LIMITS);
+    let mut there = std::collections::BTreeSet::new();
+    for after in [0, 200, 400] {
+        let input = json!({"channel": "general", "after": after, "limit": 200});
+        let page: Value = post(&server, "message.list", &cookie, input.to_string()).await.json().await.unwrap();
+        there.extend(page["items"].as_array().unwrap().iter().map(|m| m["id"].as_i64().unwrap()));
+    }
+    let lost: Vec<_> = ids.iter().filter(|id| !there.contains(id)).collect();
+    assert!(lost.is_empty(), "{lost:?} were accepted, and are gone");
+}
+
 /// testing.md, section 9.5, the last row. A backup and a log that somebody reads let nobody in.
 #[tokio::test]
 async fn no_secret_is_written_down() {

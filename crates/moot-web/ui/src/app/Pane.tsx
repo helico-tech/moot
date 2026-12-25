@@ -1,5 +1,7 @@
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { Component, type ComponentType, createContext, type MouseEvent, type ReactNode, use, useEffect, useState } from "react";
 import { useLocation } from "react-router";
+import { UNSENT } from "@/api/unsent";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 
@@ -49,20 +51,23 @@ type Props = {
   loading?: ReactNode;
   /** `h2` where the page has a title already. */
   as?: "h1" | "h2";
-  /** Around the whole app: what nothing in it has caught. */
+  /** Around whole pages: what nothing in them has caught. */
   whole?: boolean;
   children: ReactNode;
 };
 type State = { at: string; broken: boolean };
 
-class Boundary extends Component<Props & { at: string }, State> {
+class Boundary extends Component<Props & { at: string; qc: QueryClient }, State> {
   state: State = { at: this.props.at, broken: false };
   static getDerivedStateFromError = () => ({ broken: true });
   /** Another page is another try. */
   static getDerivedStateFromProps = ({ at }: { at: string }, state: State) => (at === state.at ? null : { at, broken: false });
 
   again = (event: MouseEvent) => {
-    event.currentTarget.closest<HTMLElement>("main, aside")?.focus(); // the button goes, and the focus would go with it
+    // The button goes, and the focus would go with it.
+    (event.currentTarget.closest<HTMLElement>("main, aside") ?? document.querySelector("main"))?.focus();
+    // An answer that it cannot show would break it again. What is not on the screen now is asked for once more.
+    this.props.qc.removeQueries({ type: "inactive", predicate: ({ queryKey }) => queryKey[0] !== UNSENT[0] });
     this.setState({ broken: false });
   };
 
@@ -70,9 +75,9 @@ class Boundary extends Component<Props & { at: string }, State> {
     const { loading, as = "h1", whole = false, children } = this.props;
     if (!this.state.broken) return <Waiting value={loading}>{children}</Waiting>;
     const said = <EmptyState as={as} icon="warning" title="Something broke here" text="Try again. If it keeps happening, reload the page." action={<Button onClick={this.again}>Try again</Button>} />;
-    return whole ? <main tabIndex={-1} className="h-dvh overflow-y-auto outline-none">{said}</main> : said;
+    return whole ? <main tabIndex={-1} className="h-dvh overflow-y-auto bg-background outline-none">{said}</main> : said;
   }
 }
 
 /** What can break, or not load, without taking the rest of the app with it: it then says so in its own place. */
-export const Pane = (props: Props) => <Boundary at={useLocation().pathname} {...props} />;
+export const Pane = (props: Props) => <Boundary at={useLocation().pathname} qc={useQueryClient()} {...props} />;

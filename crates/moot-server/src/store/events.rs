@@ -97,6 +97,31 @@ pub struct Page {
     pub more: bool,
 }
 
+/// How long an event stays: 30 days.
+const KEPT: i64 = 30 * 86_400_000;
+
+/// Up to the first one that is young enough, so that no event is missing between two others. The newest one always stays: its
+/// `seq` is where the next one goes on.
+pub(super) fn remove_old_events(tx: &Transaction, now: Time) -> Result<()> {
+    tx.execute(
+        "DELETE FROM events WHERE seq < ifnull(
+           (SELECT seq FROM events WHERE at > ?1 ORDER BY seq LIMIT 1), (SELECT max(seq) FROM events))",
+        [now.0 - KEPT],
+    )?;
+    Ok(())
+}
+
+/// One event far above the newest, and no other: whoever comes with a place from before gets a `reset`.
+pub(super) fn start_over(tx: &Transaction) -> Result<()> {
+    Ok(tx.execute_batch(
+        "INSERT INTO events (seq, at, type, payload)
+           SELECT ifnull(max(e.seq), 0) + 1000000, CAST(unixepoch('subsec') * 1000 AS INTEGER), 'workspace.updated',
+             json_object('workspace', json_object('name', w.name, 'general_id', w.general_id, 'created_at', w.created_at))
+           FROM workspace w LEFT JOIN events e;
+         DELETE FROM events WHERE seq < (SELECT max(seq) FROM events);",
+    )?)
+}
+
 /// The place of the newest event; 0 when there is none.
 pub fn newest_seq(tx: &Transaction) -> Result<i64> {
     Ok(tx.query_row("SELECT ifnull(max(seq), 0) FROM events", [], |r| r.get(0))?)

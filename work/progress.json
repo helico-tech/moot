@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-25T15:19:27.721Z",
+  "updated": "2026-12-25T15:34:51.843Z",
   "phase": "build",
-  "now": "M1-08: second round of findings fixed",
+  "now": "M1-09: the full checks before the commit",
   "milestones": [
     {
       "id": "M0",
@@ -165,7 +165,7 @@
         {
           "id": "M1-09",
           "title": "A connection that breaks",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": true
         },
@@ -507,6 +507,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-25T15:20:21.659Z",
+      "text": "M1-09 doing"
+    },
+    {
       "at": "2026-12-25T15:19:27.720Z",
       "text": "M1-08 done"
     },
@@ -621,10 +625,6 @@
     {
       "at": "2026-12-25T07:34:20.170Z",
       "text": "M0 e2e pass"
-    },
-    {
-      "at": "2026-12-25T07:33:11.055Z",
-      "text": "M0 ci pass"
     }
   ]
 }

@@ -41,3 +41,11 @@ export function belongTo(user: number) {
     localStorage.setItem("moot.user", owner);
   } catch { /* blocked */ }
 }
+
+/** Whether another tab has signed in somebody else. This one may have slept, and heard nothing of it. */
+export function isOthers() {
+  try {
+    const user = localStorage.getItem("moot.user");
+    return owner !== undefined && user !== null && user !== owner;
+  } catch { return false; }
+}

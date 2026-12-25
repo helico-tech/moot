@@ -1,7 +1,8 @@
+import { connect, createServer, type Socket } from "node:net";
 import type { Page } from "@playwright/test";
 import { box, message, send, tabBack, texts } from "./chat";
 import { expect, test } from "./fixtures";
-import { OWNER } from "./person";
+import { OWNER, signIn } from "./person";
 
 // Writing and sending, and how it gets to the others (ui.md, 5.4 and section 6, "Sending").
 
@@ -127,7 +128,7 @@ test("what does not get through says so, and is back after a reload @webkit", as
   for (const where of [page, his]) await expect(texts(where)).toHaveText(["from Ben", "first"]);
   await page.reload();
   await expect(texts(page)).toHaveText(["from Ben", "first"]);
-  expect(await drafts(page)).toEqual([]);
+  await expect.poll(() => drafts(page)).toEqual([]);
 });
 
 test("a message whose answer is lost arrives once, however often one tries", async ({ server }) => {
@@ -437,7 +438,7 @@ test("without a connection one sees what one wrote, also where the messages coul
   await expect(texts(page)).toHaveText(["before", "one"]);
   await expect(page.getByText("Not sent.")).toHaveCount(0);
   await expect(cantLoad).toHaveCount(0);
-  expect(await drafts(page)).toEqual([]);
+  await expect.poll(() => drafts(page)).toEqual([]);
 });
 
 test("what the server has taken stays in sight until the messages are there @webkit", async ({ server }) => {
@@ -498,5 +499,226 @@ test("without a connection one sees what one wrote among old messages, and the n
   await expect(page.getByText("Not sent.")).toHaveCount(0);
   expect(await last(4)).toEqual(["number 119", "number 120", "one", "two"]);
   await expect.poll(() => below(page)).toBeLessThanOrEqual(1);
+  await expect.poll(() => drafts(page)).toEqual([]);
+});
+
+// A connection that breaks (contract.md, section 5, "What a client must do", and ui.md, 5.14).
+
+const REFUSED = /ERR_CONNECTION_REFUSED|could not connect|connection|network/i;
+const bar = (page: Page) => page.getByRole("main").locator("[data-slot=page-bar]");
+/** How often the page has loaded since. */
+const loads = (page: Page) => {
+  const seen = { times: 0 };
+  page.on("domcontentloaded", () => { seen.times++; });
+  return seen;
+};
+
+test("E1-13 reconnect after a restart @webkit", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/"), opened = loads(page);
+  ben.expectErrors(REFUSED);
+  await expect(page.getByText("This is the start of #general.")).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await server.stop();
+  await send(page, "wait for me");
+  await expect(message(page, "wait for me")).toContainText("Not sent.");
+  await server.start();
+  const three = ["one", "two", "three"];
+  for (const text of three) await mia.api("message.send", { channel: 1, text });
+  await expect(texts(page)).toHaveText([...three, "wait for me"], { timeout: 15_000 });
+  await expect(bar(page)).toHaveCount(0);
+  await expect(message(page, "wait for me")).toContainText("Not sent.");
+  await message(page, "wait for me").getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByText("Not sent.")).toHaveCount(0);
+  await expect(texts(page)).toHaveText([...three, "wait for me"]);
+  const { items } = await mia.api("message.list", { channel: 1 });
+  expect(items.map(({ text }) => text)).toEqual([...three, "wait for me"]);
+  expect(opened.times).toBe(0);
+});
+
+test.describe(() => {
+  const NOW = 1_773_325_800_000, MONTH = 31 * 86_400_000;
+  test.use({ serve: { env: { MOOT_TEST_NOW: String(NOW) } } });
+
+  test("E1-14 @clock a very old tab", async ({ server }) => {
+    const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/"), context = page.context();
+    ben.expectErrors(REFUSED, /ERR_INTERNET_DISCONNECTED/);
+    await page.clock.setFixedTime(NOW);
+    for (let n = 1; n <= 80; n++) await mia.api("message.send", { channel: 1, text: `number ${n}` });
+    await expect(message(page, "number 80")).toBeInViewport();
+    await page.waitForLoadState("networkidle");
+    const opened = loads(page), told: string[] = [];
+    page.on("websocket", (socket) => socket.on("framereceived", ({ payload }) => told.push((JSON.parse(String(payload)) as { type: string }).type)));
+    await context.setOffline(true);
+    const three = ["one", "two", "three"];
+    for (const text of three) await mia.api("message.send", { channel: 1, text });
+    await server.stop();
+    await server.start({ MOOT_TEST_NOW: String(NOW + MONTH) });
+    await page.clock.setFixedTime(NOW + MONTH);
+    await context.setOffline(false);
+    await expect(message(page, "three")).toBeInViewport();
+    expect((await texts(page).allTextContents()).slice(-4)).toEqual(["number 80", ...three]);
+    expect(told[0]).toBe("reset");
+    await expect(button(page, "Ben Okafor")).toBeVisible();
+    await send(page, "Good morning"); // the stream goes on
+    await mia.api("message.send", { channel: 1, text: "Slept well?" });
+    await expect(message(page, "Slept well?")).toBeVisible();
+    expect(opened.times).toBe(0);
+  });
+
+  test("@clock who reads old messages keeps their place when the stream starts over", async ({ server }) => {
+    const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/"), context = page.context();
+    ben.expectErrors(REFUSED, /ERR_INTERNET_DISCONNECTED/);
+    await page.clock.setFixedTime(NOW);
+    for (let n = 1; n <= 80; n++) await mia.api("message.send", { channel: 1, text: `number ${n}` });
+    await expect(message(page, "number 80")).toBeInViewport();
+    const old = message(page, "number 10"); // not among the newest 50
+    await expect(async () => { // up until it is on the screen
+      if (!(await old.count())) await log(page).evaluate((el) => { el.scrollTop -= el.clientHeight / 2; });
+      await expect(old).toBeInViewport({ ratio: 1, timeout: 100 });
+    }).toPass({ intervals: [0] });
+    await expect(message(page, "number 11")).toBeInViewport();
+    await page.waitForLoadState("networkidle");
+    const top = async () => (await old.boundingBox())!.y, before = await top();
+    await context.setOffline(true);
+    const { id } = (await mia.api("message.list", { channel: 1, limit: 200 })).items.find(({ text }) => text === "number 10")!;
+    await mia.api("message.delete", { message_id: id + 1 });
+    await mia.api("message.send", { channel: 1, text: "meanwhile" });
+    await server.stop();
+    await server.start({ MOOT_TEST_NOW: String(NOW + MONTH) });
+    await context.setOffline(false);
+    await expect(message(page, "number 11")).toHaveCount(0);
+    await expect(button(page, "1 new message")).toBeVisible();
+    expect(Math.abs(await top() - before)).toBeLessThanOrEqual(1);
+  });
+});
+
+test("E1-15 silent connection", async ({ server }) => {
+  // Between Ben and the server. While it is `deaf` it holds on to every byte, and closes nothing.
+  const ends = new Set<Socket>(), { hostname, port } = new URL(server.url);
+  let deaf = false;
+  const relay = createServer((near) => {
+    const far = connect(Number(port), hostname);
+    for (const [from, to] of [[near, far], [far, near]] as const) {
+      ends.add(from);
+      from.pipe(to);
+      from.on("error", () => to.destroy());
+      from.on("close", () => { ends.delete(from); to.destroy(); });
+      if (deaf) from.unpipe(to).pause();
+      from.on("again", () => from.pipe(to));
+    }
+  });
+  await new Promise<void>((done) => relay.listen(0, hostname, done));
+  try {
+    const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/kit/lists");
+    const address = relay.address() as { port: number };
+    await page.clock.install();
+    await page.goto(`http://${hostname}:${address.port}/`);
+    await mia.api("message.send", { channel: 1, text: "before" });
+    await expect(message(page, "before")).toBeVisible();
+    await page.waitForLoadState("networkidle");
+
+    deaf = true;
+    for (const end of ends) end.unpipe().pause();
+    await mia.api("message.send", { channel: 1, text: "into the silence" });
+    await page.clock.runFor(30_000);
+    await expect(bar(page)).toHaveCount(0);
+    await page.clock.runFor(5_000); // 35 s since the last sign of life: it is lost
+    await expect(bar(page)).toHaveCount(0);
+    await page.clock.runFor(3_000);
+    await expect(bar(page)).toHaveText("Reconnecting…");
+    await expect(message(page, "into the silence")).toHaveCount(0);
+
+    deaf = false;
+    for (const end of ends) end.emit("again");
+    await expect(async () => {
+      await page.clock.runFor(1_000);
+      await expect(message(page, "into the silence")).toBeVisible({ timeout: 100 });
+    }).toPass();
+    await expect(bar(page)).toHaveCount(0);
+    await expect(texts(page)).toHaveText(["before", "into the silence"]);
+  } finally {
+    for (const end of ends) end.destroy();
+    relay.close();
+  }
+});
+
+test("after 30 seconds the bar says when it tries again, and one can do it at once @webkit", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/kit/lists");
+  mia.expectErrors(REFUSED);
+  await page.clock.install();
+  await page.goto("/c/1/people");
+  const pane = page.getByRole("complementary"), now = button(page, "Try now");
+  await expect(pane.getByRole("listitem")).toHaveCount(1);
+  await page.waitForLoadState("networkidle");
+  await server.stop();
+  await expect(bar(page)).toHaveText("Reconnecting…");
+  await expect(async () => {
+    await page.clock.runFor(5_000);
+    await expect(bar(page)).toHaveText(/^Can’t reach moot. Trying again in \d+ s.Try now$/, { timeout: 200 });
+  }).toPass();
+  // In a wide window it says so once. In a narrow one the pane lies over the conversation, and so it is in there.
+  await expect(now).toHaveCount(1);
+  await page.setViewportSize({ width: 900, height: 900 });
+  await expect(pane.getByText("Can’t reach moot.")).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  await now.focus();
+  await page.keyboard.press("Enter"); // in vain: the button stays, with the focus
+  await expect(bar(page)).toHaveText(/^Can’t reach moot. Trying again in 1 s.Try now$/);
+  await expect(now).toBeFocused();
+  await server.start();
+  await page.keyboard.press("Enter");
+  await expect(bar(page)).toHaveCount(0);
+  await expect(page.getByRole("main")).toBeFocused();
+});
+
+test("the bar is there when moot was updated, and Reload brings the new app", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/kit/lists");
+  await page.route("**/api/v1/client.boot", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()) as object, version: "0.0.1" } });
+  }, { times: 1 });
+  await page.goto("/");
+  await expect(bar(page)).toHaveText("moot was updated.Reload");
+  await expect(bar(page)).toHaveRole("status");
+  const opened = loads(page);
+  await button(page, "Reload").click();
+  await expect.poll(() => opened.times).toBe(1);
+  await expect(page.getByText("This is the start of #general.")).toBeVisible();
+  await expect(bar(page)).toHaveCount(0);
+});
+
+// Mia's tab is open while her session ends, and Ben signs in to the same browser. With `asleep` the tab is not told of it.
+for (const asleep of [false, true]) test(`a tab goes to whoever has signed in since, ${asleep ? "also when it slept through that" : "at once"}`, async ({ server }) => {
+  const mia = await server.setup();
+  await server.join("ben", "Ben Okafor");
+  const channel = await mia.api("channel.create", { kind: "private", name: "hers-alone" });
+  const page = await mia.open("/kit/lists"), context = page.context();
+  mia.expectErrors(/401/);
+  let gone = false, cut = () => {};
+  await page.routeWebSocket("**/api/v1/events*", (ws) => {
+    if (gone) return void ws.close({ code: 1001 });
+    ws.connectToServer();
+    cut = () => void ws.close({ code: 1001 });
+  });
+  if (asleep) await page.addInitScript(() => window.addEventListener("storage", (event) => event.stopImmediatePropagation(), true));
+  await page.goto(`/c/${channel.id}`);
+  const box = page.getByRole("textbox", { name: "Message #hers-alone" });
+  await box.fill("Only for Mia’s eyes");
+  await page.waitForLoadState("networkidle");
+  gone = true;
+  cut();
+  await context.clearCookies();
+  await signIn(context, server, { handle: "ben", password: OWNER.password });
+  const opened = loads(page), second = await context.newPage();
+  await second.goto("/");
+  await expect(button(second, "Ben Okafor")).toBeVisible();
+
+  gone = false;
+  await expect.poll(() => opened.times, { timeout: 10_000 }).toBe(1);
+  await expect(button(page, "Ben Okafor")).toBeVisible();
+  await expect(button(page, "Mia Larsen")).toHaveCount(0);
+  await expect(page.getByText("hers-alone")).toHaveCount(0);
+  await expect(page.getByText("Only for Mia’s eyes")).toHaveCount(0);
   expect(await drafts(page)).toEqual([]);
 });

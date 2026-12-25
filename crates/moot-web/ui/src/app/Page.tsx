@@ -2,6 +2,7 @@ import { type ReactNode, useEffect } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { IconButton } from "@/components/ui/icon-button";
 import { cn } from "@/lib/utils";
+import { ConnectionBar } from "./ConnectionBar";
 import { Pane } from "./Pane";
 import { useServer } from "./server";
 
@@ -47,6 +48,7 @@ export function Page({ title, back, action, header, loading, fill = false, class
           {header ?? (back && action ? <div role="group" aria-label={title} className="flex min-w-0 flex-1 items-center justify-between gap-4"><h1 className="truncate text-title">{title}</h1>{action}</div> : back ? <h1 className="truncate text-title">{title}</h1> : <p title={name} className="truncate text-title">{!isPending && name}</p>)}
         </header>
       )}
+      <ConnectionBar over={fill} />
       <div className={cn("min-h-0 flex-1", fill ? "flex flex-col" : "overflow-y-auto")}><Pane as={back ? "h2" : "h1"} loading={loading}>{children}</Pane></div>
     </main>
   );

@@ -10,7 +10,8 @@ export type Unsent = Message & { failed?: boolean };
 /** What the browser keeps of one. */
 type Kept = { nonce: string; channel: number; text: string; at: number };
 
-const UNSENT = ["unsent"];
+/** Where the cache keeps them. Nobody else has them, so nothing may take them out of there. */
+export const UNSENT = ["unsent"] as const;
 const ANSWER = 15_000; // ms until a message counts as not sent
 
 let count = 0;

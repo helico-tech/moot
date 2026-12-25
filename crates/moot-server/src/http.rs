@@ -25,7 +25,7 @@ use tokio::time::{sleep, timeout};
 
 use crate::auth::Browser;
 use crate::ops::{self, Cx, invalid};
-use crate::{App, auth, events, mcp};
+use crate::{App, auth, events, log, mcp, store};
 
 /// The most bytes of JSON in one request.
 pub const MAX_BODY: usize = 256 * 1024;
@@ -144,6 +144,21 @@ async fn headers(mut res: Response) -> Response {
     res
 }
 
+async fn keep_clean(app: &App) {
+    loop {
+        sleep(app.times.clean_up).await;
+        clean_up(app).await;
+    }
+}
+
+/// What could not be removed now is still there the next time.
+async fn clean_up(app: &App) {
+    let now = app.clock.now();
+    if let Err(e) = app.store.write(move |tx, _| store::clean_up(tx, now)).await {
+        log(format_args!("The clean-up failed: {e}"));
+    }
+}
+
 /// Answers until `stop` ends. Then it takes nothing new, closes the streams with 1001 and lets open requests finish.
 /// Not `axum::serve`, which waits for ever for the headers of a request.
 pub async fn serve<L: Listener<Addr = SocketAddr>>(
@@ -156,6 +171,14 @@ pub async fn serve<L: Listener<Addr = SocketAddr>>(
     let mut http = http1::Builder::new();
     http.timer(TokioTimer::new()).header_read_timeout(app.times.head);
     let mut open = JoinSet::new();
+    // A test of old data only has to move its clock and start again.
+    if app.clock.is_stopped() {
+        clean_up(&app).await;
+    }
+    let cleaner = app.clone();
+    open.spawn(async move {
+        tokio::select! { () = cleaner.stopped() => {}, () = keep_clean(&cleaner) => {} }
+    });
     let mut stop = pin!(stop);
     loop {
         let (io, peer) = tokio::select! {

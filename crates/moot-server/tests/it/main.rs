@@ -13,3 +13,4 @@ mod ops;
 mod samples;
 mod server;
 mod sessions;
+mod upgrades;

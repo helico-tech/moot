@@ -49,6 +49,7 @@ crates/moot-server/tests/it/
   server.rs      TestServer, Client, Events
   samples.rs     one valid input per operation
   contract.rs  access.rs  hostile.rs  events.rs  files.rs  mcp.rs
+  upgrades.rs    the copy before a migration, and going back to it
   ops/           one file per noun: message.rs, channel.rs, …
 ```
 
@@ -866,7 +867,7 @@ test on `server.lanUrl` shows that the pictures in a message load there, and tha
 `just speed` builds a release binary and prints a table: what, measured, budget. It measures what is built so far and exits
 1 past a budget. It runs before each release, on the owner's Mac, and not in CI: shared runners are too uneven.
 Two data sets: the demo, and "large", filled through the store in a few seconds: 30 people, 60 channels,
-200 000 messages, 5 000 files (rows only).
+200 000 messages, 5 000 files (rows only; from M3-01, with their table).
 
 | Measured | On | Budget |
 |---|---|---|

@@ -301,6 +301,113 @@ async fn closes_with_1000_when_since_is_out_of_range() {
     }
 }
 
+const DAY: Duration = Duration::from_secs(86_400);
+
+/// A tab that slept for a month: what it missed is gone, so it is told to start over.
+#[tokio::test]
+async fn reset() {
+    let s = TestServer::start().await;
+    let ada = s.member("ada").await;
+    for text in ["one", "two", "three"] {
+        ada.call("message.send", json!({"channel": "general", "text": text})).await;
+    }
+    s.clock().advance(31 * DAY);
+    let s = s.restart().await;
+
+    let mut events = ada.events_since(1).await;
+    assert_eq!(events.frame().await.unwrap(), json!({"type": "reset", "at": s.clock().now(), "data": {}}));
+    assert_eq!(events.frame().await.unwrap_err(), close(1000, "reset"));
+    // The newest event stays, so the next one has the next number, and who was up to date still is.
+    assert_eq!(seqs(&missed(&ada, 2).await.0), [3]);
+    tell(&s, "four").await;
+    assert_eq!(seqs(&missed(&ada, 3).await.0), [4]);
+}
+
+/// contract.md, section 2, "Clean-up". Without a restart: a server that runs for months cleans up too.
+#[tokio::test]
+async fn cleans_up_while_it_runs() {
+    let times = Times { clean_up: Duration::from_millis(20), ..Default::default() };
+    let s = TestServer::with(Options { times, ..Default::default() }).await;
+    let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+    s.setup_token().await;
+    let made = async |days: i64, max_uses: i64| {
+        ada.call("invite.create", json!({"days": days, "max_uses": max_uses})).await["invite"]["id"].clone()
+    };
+    let (short, long, revoked) = (made(1, 10).await, made(30, 10).await, made(30, 10).await);
+    ada.call("invite.revoke", json!({"invite_id": revoked})).await;
+    tell(&s, "old").await;
+    /// What is left, as soon as there is something else than before.
+    const LEFT: &str = "SELECT json_object(
+        'events', json((SELECT json_group_array(seq) FROM events)),
+        'sessions', (SELECT count(*) FROM sessions),
+        'invites', json((SELECT json_group_array(id) FROM invites WHERE kind = 'invite')),
+        'setup', (SELECT count(*) FROM invites WHERE kind = 'setup'))";
+    let becomes = async |what: Value| {
+        let there = async {
+            while s.ask(LEFT).await != what {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        let done = timeout(Duration::from_secs(5), there).await.is_ok();
+        assert!(done, "{} is left, and not {what}", s.ask(LEFT).await);
+    };
+
+    s.clock().advance(29 * DAY);
+    tell(&s, "younger").await;
+    ben.call("client.boot", nothing()).await; // a use of his session
+    becomes(json!({"events": [1, 2], "sessions": 3, "invites": [short, long, revoked], "setup": 1})).await;
+    // 30 days: the first event, and the invite that was cancelled on the first day.
+    s.clock().advance(DAY);
+    becomes(json!({"events": [2], "sessions": 3, "invites": [short, long], "setup": 1})).await;
+    // 31: the one that worked for a day.
+    s.clock().advance(DAY);
+    becomes(json!({"events": [2], "sessions": 3, "invites": [long], "setup": 1})).await;
+    // 90: the sessions that nobody has used since the first day. The newest event stays, however old, and so does the link
+    // that never expires.
+    s.clock().advance(59 * DAY);
+    becomes(json!({"events": [2], "sessions": 1, "invites": [], "setup": 1})).await;
+    ben.call("client.boot", nothing()).await;
+}
+
+#[tokio::test]
+async fn disk_full() {
+    let s = TestServer::start().await;
+    let ada = s.member("ada").await;
+    let hello = ada.call("message.send", json!({"channel": "general", "text": "Hello"})).await;
+    let mut events = ada.events().await;
+    // Using her session wants to write too: that must not keep her from reading.
+    s.clock().advance(Duration::from_secs(2 * 3600));
+    // No more pages than there are.
+    sql(&s, "PRAGMA max_page_count = 1".into(), vec![]).await;
+    let long = json!({"channel": "general", "text": "x".repeat(8000)});
+    let mut full = 0;
+    for _ in 0..3 {
+        // The first ones can still find room in a page that is there.
+        let send = ada.request(Method::POST, "/api/v1/message.send").json(&long);
+        let res = ada.raw(send).await;
+        if res.status() == 200 {
+            assert_eq!(full, 0, "there was room again");
+            continue;
+        }
+        full += 1;
+        assert_eq!(res.status(), 503);
+        let body: Value = res.json().await.unwrap();
+        let text = "The server’s disk is full. Ask the person who runs it to make room.";
+        assert_eq!((&body["error"]["code"], &body["error"]["message"]), (&json!("unavailable"), &json!(text)));
+    }
+    assert!(full > 0, "the database is not full");
+    let before = ada.call("message.list", json!({"channel": "general"})).await["items"].as_array().unwrap().len();
+    assert_eq!(before, 1 + 3 - full);
+
+    sql(&s, "PRAGMA max_page_count = 1000000".into(), vec![]).await;
+    let sent = ada.call("message.send", long).await;
+    let list = ada.call("message.list", json!({"channel": "general"})).await;
+    let items = list["items"].as_array().unwrap();
+    assert_eq!((items.len(), &items[0], items.last().unwrap()), (before + 1, &hello, &sent));
+    // Of those that failed nobody is told.
+    assert_eq!(events.up_to_now().await.len(), items.len() - 1);
+}
+
 #[tokio::test]
 async fn closes_with_1001_when_the_server_stops() {
     let s = TestServer::start().await;

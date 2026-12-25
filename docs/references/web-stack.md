@@ -774,12 +774,14 @@ type Handlers = {
   /** Call client.boot, then connect again. */
   reset: () => void;
   signedOut: (reason: string) => void;
+  /** This browser has somebody else by now. */
+  others: () => void;
 };
 
-/** Opens the event stream after `since` and keeps it open. `now` tries at once ("Try now"). */
+/** Opens the event stream after `since` and keeps it open, until `stop`. `now` does not wait for the next try ("Try now"). */
 export function connect(since: number, on: Handlers) {
   let seq = since, tries = 0, openedAt = Infinity, heardAt = 0;
-  let socket: WebSocket | undefined, retry: ReturnType<typeof setTimeout> | undefined, silence: ReturnType<typeof setTimeout> | undefined;
+  let over = false, socket: WebSocket | undefined, retry: ReturnType<typeof setTimeout> | undefined, silence: ReturnType<typeof setTimeout> | undefined;
 
   const drop = () => {
     clearTimeout(retry);
@@ -802,6 +804,8 @@ export function connect(since: number, on: Handlers) {
     retry = setTimeout(open, delay);
   };
   const open = () => {
+    if (over) return;
+    if (isOthers()) { stop(); return on.others(); } // the server would take this connection, as one of theirs
     drop();
     const ws = (socket = new WebSocket(`/api/v1/events?since=${seq}`));
     heard(); // a connection that never opens is lost after the same time
@@ -818,22 +822,22 @@ export function connect(since: number, on: Handlers) {
     ws.onclose = ({ code, reason }) => {
       if (ws !== socket) return;
       if (code === 4401) { stop(); on.signedOut(reason); }
-      else if (code === 4400) restart();
+      else if (code === 4400 || reason === "reset") restart();
       else lost(code === 4429 ? 30_000 : undefined);
     };
   };
   const restart = () => { stop(); on.reset(); };
 
-  const now = () => { if (!socket || Date.now() - heardAt > SILENCE) { tries = 0; open(); } };
-  const online = () => { tries = 0; open(); }; // the old connection may be on the old network
+  const now = () => { tries = 0; open(); };
   const offline = () => lost();
-  const shown = () => { if (!document.hidden) now(); };
-  window.addEventListener("online", online);
+  const shown = () => { if (!document.hidden && (!socket || Date.now() - heardAt > SILENCE)) now(); };
+  window.addEventListener("online", now); // the old connection may be on the old network
   window.addEventListener("offline", offline);
   document.addEventListener("visibilitychange", shown);
   const stop = () => {
+    over = true;
     drop();
-    window.removeEventListener("online", online);
+    window.removeEventListener("online", now);
     window.removeEventListener("offline", offline);
     document.removeEventListener("visibilitychange", shown);
   };
@@ -841,6 +845,12 @@ export function connect(since: number, on: Handlers) {
   return { stop, now };
 }
 ```
+
+`app/boot.ts` calls it, and `app/connection.ts` makes the bars of [ui.md, 5.14](../design/ui.md#514-when-something-is-wrong) from `lost` and
+`live`. The bars wait on timers and not on the clock, so `page.clock.runFor` moves them in a test.
+
+Queries have `networkMode: "always"`. With TanStack's own setting a query without a network waits, and shows a skeleton for as long as that
+takes; now it fails and says so. When the stream is back `readFailed` reads what failed.
 
 The cache. A list is one plain `useQuery` that holds one run of messages:
 

@@ -79,8 +79,6 @@ same commit. When a problem is fixed, take its line out, and delete this file wi
   **Do:** the "Bot" tag after the name, as on the chip.
 - **kit/overlays**, phone, both themes (minor; R2-05). Chips in a combobox: 5 px to the edge, 12 px between them. **Do:** about 8
   px for all.
-- **kit/overlays**, every size and theme (minor; R1-20, R2-04, R3-12). A page bar with a button is 4 px left of the middle.
-  **Do:** a negative right margin as wide as the button's padding.
 - **home/workspace-menu, kit/dialog**, phone, both themes (polish; R1-40, R2-35, R3-29). Sheets start at 16 px for menus and at 24
   px for dialogs, over a page at 12 px. **Do:** one inset for all sheets, in Anatomy (ui.md, section 4).
 - **kit/dialog**, phone, both themes (minor; R2-09, R3-07). 26 px above the switch "Private", where the other fields are 16 px

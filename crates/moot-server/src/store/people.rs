@@ -133,6 +133,12 @@ pub fn still_fits(tx: &Transaction, user_id: i64, password_hash: &str) -> Result
     Ok(tx.prepare_cached(sql)?.exists(params![user_id, password_hash])?)
 }
 
+/// Those that nobody can use any more: see [`session_caller`].
+pub(super) fn remove_old_sessions(tx: &Transaction, now: Time) -> Result<()> {
+    tx.execute("DELETE FROM sessions WHERE last_used_at <= ?1", [now.0 - SESSION])?;
+    Ok(())
+}
+
 pub fn end_session(tx: &Transaction, id: i64) -> Result<()> {
     tx.execute("DELETE FROM sessions WHERE id = ?1", [id])?;
     Ok(())

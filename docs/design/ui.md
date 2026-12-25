@@ -155,7 +155,7 @@ No other size exists. Unread is weight 600, never a colour.
 | Motion | `--fast` 100 ms (colour, opacity), `--base` 160 ms (menus, dialogs, toasts: fade and 4 px move), `--slow` 220 ms (phone pages and sheets slide). Easing `cubic-bezier(.2,0,0,1)`; leaving takes `--fast` |
 | Reduced motion | `prefers-reduced-motion`: no movement, fades of 100 ms only; the message flash becomes a still tint for 1.6 s; spinners and skeletons stand still |
 | Never animated | new messages arriving, switching conversation, list order |
-| Order (z-index) | message toolbar 5, pane over the conversation 20, sheet scrim and sheet 40, dialog scrim and dialog 50, menu, popover, completions 60, toast 70, tooltip 80 |
+| Order (z-index) | message toolbar 5, page bar over a list 10, pane over the conversation 20, sheet scrim and sheet 40, dialog scrim and dialog 50, menu, popover, completions 60, toast 70, tooltip 80 |
 
 ### Icons
 
@@ -645,13 +645,15 @@ navigation, rows below it lead to Invites and, for an admin, to Workspace.
 |---|---|
 | Stream lost for less than 3 s | nothing |
 | Longer | `page-bar` (warn) over the main area: spinner, "Reconnecting…" |
-| Longer than 30 s | the same bar: "Can't reach moot. Trying again in 8 s." and "Try now". Everything loaded stays readable; the composer works, and what you send says "Not sent." with "Try again" (section 6) |
-| Back again | the bar goes away. The stream sends what was missed, or `reset` and then `client.boot`; your place and drafts stay |
+| Longer than 30 s | the same bar: "Can't reach moot. Trying again in 8 s." and "Try now". It counts down, and while it tries it says "Reconnecting…" and keeps the button. The seconds are not read out. Everything loaded stays readable; the composer works, and what you send says "Not sent." with "Try again" (section 6) |
+| Where the bar is | under the header of what is in front: the page, on a phone also the list of conversations, and in a window without room for two panes the right pane. Never twice |
+| Back again | the bar goes away, and a focus on its button goes to the page. What could not load meanwhile loads now. The stream sends what was missed, or `reset` and then `client.boot`; your place and drafts stay |
 | Server was updated (the `version` in a `ping` differs from the one in the first `client.boot` of this page load) | `page-bar` (info): "moot was updated." and "Reload". A part of the app that loads late and is gone after an upgrade reloads the page by itself: once, and only when the server answers. After that it is a screen that crashed |
+| Somebody else has signed in to this browser, in another tab | the page loads again, and is theirs. A tab that slept through it does the same before it connects |
 | Any call answers "not signed in" | `/login` with "You were signed out.", or that the account is deactivated; signing in returns to the same page; drafts stay (a new person's sign-in clears them). Who was not signed in in this browser before gets the plain sign-in page, without the notice |
 | A settings page for admins, opened by someone else | the not-found page; when you stop being an admin the pages go away at once |
 | Unknown address | main area (or a plain page when signed out): "This page doesn't exist", why, "Go to your messages". On a phone the header has the back arrow and the workspace's name |
-| A screen crashes, or a part of it does not load | an error boundary per pane: "Something broke here", "Try again"; its header and the other panes go on. "Try again" asks for the part again and does not reload the page |
+| A screen crashes, or a part of it does not load | an error boundary per pane: "Something broke here", "Try again"; its header and the other panes go on. "Try again" asks for the part again, and for what the server had answered, and does not reload the page. The sidebar is a pane too |
 | A binary built without the web app | the server's own page: `<title>moot</title>`, the mark, "The web app is not in this build", "Run `npm ci && npm run build` in `crates/moot-web/ui`, then build moot again.", "The API and the CLI work." System font, `color-scheme: light dark`, text column 480 px, no script |
 
 ## 6. Conversation behaviour

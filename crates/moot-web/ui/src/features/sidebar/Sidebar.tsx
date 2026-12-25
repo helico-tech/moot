@@ -1,6 +1,7 @@
 import { useLocation, useMatch, useNavigate } from "react-router";
 import type { Schema } from "@/api/client";
 import type { Start } from "@/app/boot";
+import { ConnectionBar } from "@/app/ConnectionBar";
 import { useServer } from "@/app/server";
 import { Avatar } from "@/components/ui/avatar";
 import { Button, type ButtonProps } from "@/components/ui/button";
@@ -83,6 +84,7 @@ export function Sidebar({ start: { boot, failed, signOut } }: { start: Start }) 
         </Menu>
         {phone && yours}
       </div>
+      {phone && <ConnectionBar />}
       <div className="min-h-0 flex-1 overflow-y-auto pb-[max(8px,env(safe-area-inset-bottom))]">
         {boot ? (
           // A group: its button is also on the page of all channels.

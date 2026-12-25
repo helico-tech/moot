@@ -1,9 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type Dispatch, type MouseEvent, type ReactNode, type Ref, type SetStateAction, useCallback, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type Dispatch, type MouseEvent, type ReactNode, type Ref, type RefObject, type SetStateAction, useCallback, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { words } from "@/api/client";
 import type { Boot } from "@/api/events";
-import { listKey, loadNewer, loadOlder, lookAgain, type Message as Of, type Page, readPage } from "@/api/messages";
+import { listKey, loadNewer, loadOlder, lookAgain, type Message as Of, type Page, readPage, readRun } from "@/api/messages";
 import { drop, inOrder, listed, sendAgain, type Unsent, useUnsent } from "@/api/unsent";
 import { isAdmin } from "@/app/boot";
 import { Button } from "@/components/ui/button";
@@ -83,9 +83,15 @@ export function Messages(props: Props) {
     const page = qc.getQueryData<Page>(listKey(id));
     if (page && (wanted === undefined ? page.has_newer : !has(page, wanted))) qc.removeQueries({ queryKey: listKey(id) });
   });
+  // After a `reset` it is read again. Who is not at the end keeps what is loaded, and so their place in it.
+  const reading = useRef(false);
   const { data: page, isError, refetch } = useQuery({
     queryKey: listKey(id),
-    queryFn: ({ signal }) => read(id, view.at, signal),
+    queryFn: ({ signal }) => {
+      const loaded = qc.getQueryData<Page>(listKey(id));
+      if (!loaded) return read(id, view.at, signal);
+      return reading.current || loaded.has_newer ? readRun(id, loaded, signal) : readPage(id, {}, signal);
+    },
     staleTime: Infinity,
     refetchOnMount: live || "always",
   });
@@ -115,7 +121,7 @@ export function Messages(props: Props) {
   // Above what I wrote it stays while the list is asked for again, or everything would move with each message.
   const [failed, setFailed] = useState(false);
   if (isError && !failed) setFailed(true);
-  const lost = isError || (failed && unsent.length > 0), instead = lost ? <CantLoad as="h2" again={again} loading={!isError} /> : <ConversationSkeleton />, shared = { ...props, unsent, view, setView, written };
+  const lost = isError || (failed && unsent.length > 0), instead = lost ? <CantLoad as="h2" again={again} loading={!isError} /> : <ConversationSkeleton />, shared = { ...props, unsent, view, setView, written, reading };
   return (
     <div className="relative min-h-0 flex-1">
       {page ? <Shown key="list" {...shared} page={page} />
@@ -132,16 +138,19 @@ type ShownProps = Props & {
   setView: Dispatch<SetStateAction<View>>;
   /** Another one each time that somebody writes here. */
   written: number;
+  /** Whether they are somewhere else than at the end. */
+  reading: RefObject<boolean>;
   /** Where the page is missing: asks for it once more. */
   again?: () => void;
   middle?: boolean;
 };
 
-function Shown({ ref, channel: { id, name, last_message_id, me: place, archived_at }, boot, top, page, unsent, view, setView, written, again, middle }: ShownProps) {
+function Shown({ ref, channel: { id, name, last_message_id, me: place, archived_at }, boot, top, page, unsent, view, setView, written, reading, again, middle }: ShownProps) {
   const qc = useQueryClient(), wanted = useWanted(), today = useToday(), list = useRef<MessageListHandle>(null), me = boot.me.user.id;
   const users = useMemo(() => new Map(boot.users.map((user) => [user.id, user])), [boot.users]);
   const start = view.at !== undefined && has(page, view.at) ? { id: view.at } : "end";
   const [{ atEnd, far }, setPlace] = useState<Place>({ atEnd: start === "end", far: false });
+  useEffect(() => { reading.current = !atEnd; }, [reading, atEnd]);
 
   const [lit, setLit] = useState(start === "end" ? undefined : start.id);
   useEffect(() => {

@@ -416,7 +416,7 @@ webhooks are removed.
 |---|---|
 | events | older than 30 days, but never the newest row |
 | sessions | not used for 90 days |
-| invites | 30 days after they expired, were used up or were withdrawn |
+| invites | 30 days after they were withdrawn or expired. One that was used up counts from the day on which it would have expired: when the last person joined is not written down. The setup link stays |
 | files with no message | 24 hours after the upload, unless they are someone's avatar |
 | bytes in `files/` that no row names, and `files/tmp/*` | older than an hour |
 
@@ -1020,6 +1020,8 @@ What a client must do:
   first, then every list on screen again.
 - Ignore types it does not know.
 - When `version` differs from the one in the first `client.boot` of this page load: offer to reload the page.
+- Before it connects, and when `client.boot` answers: look whether this browser has somebody else by now. The cookie is theirs, and
+  the server cannot know that the page is not. The web app then loads the page again.
 - Apply every event as "make it so", never as "one more": a client's own change arrives both as the answer
   and as an event, in either order. A message replaces the one with its id, or the pending one with its
   `nonce`. Drop a message with `deleted_at` and `reply_count` 0 from view.

@@ -8,9 +8,12 @@ import { SettingsNav } from "@/features/settings/SettingsNav";
 import { Sidebar } from "@/features/sidebar/Sidebar";
 import { focusPage } from "@/lib/focus";
 import { useNarrow, usePhone } from "@/lib/phone";
+import { cn } from "@/lib/utils";
 import { type End, isAdmin, type Start, useBoot, useStart, type Way } from "./boot";
+import { ConnectionContext, hasBar } from "./connection";
 import { NotFound } from "./NotFound";
 import { Page } from "./Page";
+import { Pane } from "./Pane";
 import { useServer } from "./server";
 
 /** Whether what had the focus is gone. */
@@ -23,7 +26,7 @@ function lost() {
 export function Shell() {
   const { pathname } = useLocation(), how = useNavigationType(), phone = usePhone(), narrow = useNarrow(), { name } = useServer();
   const inSettings = useMatch("/settings/*") !== null;
-  const start = useStart(), { boot, failed, end } = start;
+  const start = useStart(), { boot, failed, end, connection } = start;
   const list = phone && pathname === "/" && !failed && !end;
   const frame = useRef<HTMLDivElement>(null);
 
@@ -59,13 +62,15 @@ export function Shell() {
   // Whoever was signed in goes, wherever they are. A page that needs no sign-in stays for who is not.
   if (end && boot) return <ToLogin why={end} />;
   return (
-    <div ref={frame} className="flex h-dvh overflow-hidden bg-sidebar pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
-      {!phone && !end && <div className="w-64 shrink-0 border-r">{inSettings ? <SettingsNav boot={boot} /> : <Sidebar start={start} />}</div>}
-      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-        {list ? <main aria-label={name} tabIndex={-1} className="min-h-0 flex-1 outline-none"><Sidebar start={start} /></main> : <Outlet context={start} />}
-        <Toasts className="absolute inset-x-0 top-15" />
+    <ConnectionContext value={connection}>
+      <div ref={frame} className="flex h-dvh overflow-hidden bg-sidebar pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
+        {!phone && !end && <div className="w-64 shrink-0 border-r"><Pane as="h2">{inSettings ? <SettingsNav boot={boot} /> : <Sidebar start={start} />}</Pane></div>}
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+          {list ? <main aria-label={name} tabIndex={-1} className="min-h-0 flex-1 outline-none"><Pane><Sidebar start={start} /></Pane></main> : <Pane whole><Outlet context={start} /></Pane>}
+          <Toasts className={cn("absolute inset-x-0", hasBar(connection) ? "top-24" : "top-15")} />
+        </div>
       </div>
-    </div>
+    </ConnectionContext>
   );
 }
 

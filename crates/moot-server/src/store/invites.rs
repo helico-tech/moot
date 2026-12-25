@@ -93,3 +93,13 @@ pub fn count_use(tx: &Transaction, id: i64) -> Result<()> {
     tx.execute("UPDATE invites SET uses = uses + 1 WHERE id = ?1", [id])?;
     Ok(())
 }
+
+/// How long an invite is still there after its end, to say what became of it: 30 days.
+const ENDED: i64 = 30 * 86_400_000;
+
+/// One that was used up counts from the day on which it would have expired: when the last one joined is not written down. The
+/// setup link never expires.
+pub(super) fn remove_old_invites(tx: &Transaction, now: Time) -> Result<()> {
+    tx.execute("DELETE FROM invites WHERE ifnull(revoked_at, expires_at) <= ?1", [now.0 - ENDED])?;
+    Ok(())
+}

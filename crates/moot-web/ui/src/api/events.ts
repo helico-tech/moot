@@ -1,4 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { isOthers } from "@/lib/kept";
 import type { Schema } from "./client";
 import { lookAgain, patchLists, readAgain } from "./messages";
 import { arrived } from "./unsent";
@@ -23,16 +24,22 @@ export const backoff = (tries: number, random = Math.random) => Math.min(30_000,
 
 type Handlers = {
   event: (event: Event) => void;
+  /** Up to date, and with this version of the server. Every ping. */
+  live: (version: string) => void;
+  /** Not connected. The next try is at this time. */
+  lost: (retryAt: number) => void;
   /** Call client.boot, then connect again. */
   reset: () => void;
   /** `signed out` or `deactivated` */
   signedOut: (reason: string) => void;
+  /** This browser has somebody else by now. */
+  others: () => void;
 };
 
-/** Opens the event stream after `since` and keeps it open, until what it returns is called. */
+/** Opens the event stream after `since` and keeps it open, until `stop`. `now` does not wait for the next try. */
 export function connect(since: number, on: Handlers) {
   let seq = since, tries = 0, openedAt = Infinity, heardAt = 0;
-  let socket: WebSocket | undefined, retry: ReturnType<typeof setTimeout> | undefined, silence: ReturnType<typeof setTimeout> | undefined;
+  let over = false, socket: WebSocket | undefined, retry: ReturnType<typeof setTimeout> | undefined, silence: ReturnType<typeof setTimeout> | undefined;
 
   const drop = () => {
     clearTimeout(retry);
@@ -50,9 +57,13 @@ export function connect(since: number, on: Handlers) {
     if (Date.now() - openedAt > SETTLED) tries = 0;
     openedAt = Infinity;
     drop();
-    retry = setTimeout(open, wait ?? backoff(tries++));
+    const delay = wait ?? backoff(tries++);
+    on.lost(Date.now() + delay);
+    retry = setTimeout(open, delay);
   };
   const open = () => {
+    if (over) return;
+    if (isOthers()) { stop(); return on.others(); } // the server would take this connection, as one of theirs
     drop();
     const ws = (socket = new WebSocket(`/api/v1/events?since=${seq}`));
     heard(); // a connection that never opens is lost after the same time
@@ -62,32 +73,34 @@ export function connect(since: number, on: Handlers) {
       heard();
       const event = JSON.parse(message.data as string) as Event;
       if (event.type === "reset") return restart();
-      if (event.type !== "ping" && (event.seq == null || event.seq > seq)) on.event(event); // else: applied before
+      if (event.type === "ping") on.live(event.data.version);
+      else if (event.seq == null || event.seq > seq) on.event(event); // else: applied before
       seq = Math.max(seq, event.seq ?? 0);
     };
     ws.onclose = ({ code, reason }) => {
       if (ws !== socket) return;
       if (code === 4401) { stop(); on.signedOut(reason); }
-      else if (code === 4400) restart();
+      else if (code === 4400 || reason === "reset") restart();
       else lost(code === 4429 ? 30_000 : undefined);
     };
   };
   const restart = () => { stop(); on.reset(); };
 
-  const online = () => { tries = 0; open(); }; // the old connection may be on the old network
+  const now = () => { tries = 0; open(); };
   const offline = () => lost();
-  const shown = () => { if (!document.hidden && (!socket || Date.now() - heardAt > SILENCE)) { tries = 0; open(); } };
-  window.addEventListener("online", online);
+  const shown = () => { if (!document.hidden && (!socket || Date.now() - heardAt > SILENCE)) now(); };
+  window.addEventListener("online", now); // the old connection may be on the old network
   window.addEventListener("offline", offline);
   document.addEventListener("visibilitychange", shown);
   const stop = () => {
+    over = true;
     drop();
-    window.removeEventListener("online", online);
+    window.removeEventListener("online", now);
     window.removeEventListener("offline", offline);
     document.removeEventListener("visibilitychange", shown);
   };
   open();
-  return stop;
+  return { stop, now };
 }
 
 /** With this one in it: in place of the one with its id, or at the end. What an event leaves out, such as `me`, stays. */
@@ -166,3 +179,7 @@ export async function startOver(qc: QueryClient) {
   patchLists(qc, { type: "reset", at: Date.now(), data: {} }); // for the pages that are on their way
   readAgain(qc, { predicate: ({ queryKey }) => queryKey[0] !== BOOT[0] });
 }
+
+/** Reads what could not be read without a connection, now that there is one. Never client.boot: the events since then are on it. */
+export const readFailed = (qc: QueryClient) =>
+  void qc.refetchQueries({ type: "active", predicate: ({ queryKey, state }) => state.status === "error" && queryKey[0] !== BOOT[0] });

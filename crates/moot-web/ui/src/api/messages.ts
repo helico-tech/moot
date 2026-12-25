@@ -71,12 +71,28 @@ export function patchLists(qc: QueryClient, event: Event) {
 /** Events can have told of too little before this one: in the channel that somebody joins, and anywhere after a reset. */
 const gap = (event: Event, channel: number) => event.type === "reset" || (event.type === "member.joined" && event.data.channel.id === channel);
 
-/** Reads a page, and lays the events on it that came in while it was on its way. With a gap among them it reads once more. */
-export async function readPage(channel: number, where: { before?: number; after?: number; around?: number } = {}, signal?: AbortSignal): Promise<Page> {
+type Where = { before?: number; after?: number; around?: number };
+
+export const readPage = (channel: number, where: Where = {}, signal?: AbortSignal) =>
+  upToDate(channel, () => call("message.list", { channel, limit: 50, ...where }, signal));
+
+/** Reads all that is loaded once more, for somebody who is somewhere in the middle of it. */
+export const readRun = (channel: number, { items }: Page, signal?: AbortSignal) => upToDate(channel, async () => {
+  const next = (after: number) => call("message.list", { channel, limit: 200, after }, signal), end = items.at(-1)?.id ?? 0;
+  let run = await next((items[0]?.id ?? 1) - 1);
+  for (let last; run.has_newer && (last = run.items.at(-1)) && last.id < end; ) {
+    const more = await next(last.id);
+    run = { ...more, items: [...run.items, ...more.items], has_older: run.has_older };
+  }
+  return run;
+});
+
+/** Reads messages, and lays the events on them that came in while they were on their way. With a gap among them it reads once more. */
+async function upToDate(channel: number, read: () => Promise<Page>): Promise<Page> {
   const last = recent.at(-1);
-  let page: Page = await call("message.list", { channel, limit: 50, ...where }, signal);
+  let page = await read();
   const since = recent.slice(last ? recent.indexOf(last) + 1 : 0);
-  if (since.some((event) => gap(event, channel))) return readPage(channel, where, signal);
+  if (since.some((event) => gap(event, channel))) return upToDate(channel, read);
   for (const event of since) {
     if (aboutMessage(event) && event.data.message.channel_id === channel) page = patchPage(page, event);
   }

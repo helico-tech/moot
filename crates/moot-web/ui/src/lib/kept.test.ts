@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { belongTo, keep, kept } from "./kept";
+import { belongTo, isOthers, keep, kept } from "./kept";
 
 const disk = new Map<string, string>();
 beforeEach(() => {
@@ -27,4 +27,13 @@ test("a tab neither writes nor reads what is about a person once another tab has
     keep("theme", "dark"); // that is about the browser
     expect(disk.get("moot.theme")).toBe("dark");
   }
+});
+
+test("a tab is somebody else's once another one has signed them in, and not when nobody is", () => {
+  belongTo(1);
+  expect(isOthers()).toBe(false);
+  disk.set("moot.user", "2");
+  expect(isOthers()).toBe(true);
+  disk.clear(); // signed out: the server says so by itself
+  expect(isOthers()).toBe(false);
 });

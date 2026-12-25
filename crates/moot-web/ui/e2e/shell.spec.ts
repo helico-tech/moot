@@ -154,6 +154,35 @@ test("a part of the app that does not load says so in its pane, and the rest wor
   expect(opened, "and no other").toBe(3);
 });
 
+test("what breaks says so in its own place, and the rest goes on @webkit", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/kit/lists");
+  mia.expectErrors(/TypeError|is not|undefined|error occurred/i);
+  await mia.api("message.send", { channel: 1, text: "Hello" });
+  const main = page.getByRole("main"), broken = page.getByRole("heading", { name: "Something broke here", level: 2 });
+  // The messages: the header, the sidebar and the way to another page are still there.
+  const LIST = "**/api/v1/message.list", BOOT = "**/api/v1/client.boot";
+  await page.route(LIST, (route) => route.fulfill({ json: { messages: "none" } }));
+  await page.goto("/c/1");
+  await expect(main.getByRole("heading", { name: "Something broke here", level: 2 })).toBeVisible();
+  await expect(main.getByRole("heading", { name: "general", level: 1 })).toBeVisible();
+  await page.unroute(LIST);
+  await button(page, "Try again").click();
+  await expect(page.getByText("Hello")).toBeVisible();
+  await expect(broken).toHaveCount(0);
+
+  // The sidebar: the conversation is still there, and one can write.
+  await page.route(BOOT, async (route) => {
+    const response = await route.fetch(), boot = (await response.json()) as { channels: object[] };
+    await route.fulfill({ response, json: { ...boot, channels: [...boot.channels, { ...boot.channels[0], id: 99, name: 5 }] } });
+  });
+  await page.goto("/c/1");
+  await expect(broken).toBeVisible();
+  await expect(main.getByRole("heading", { name: "Something broke here" })).toHaveCount(0);
+  await main.getByRole("textbox").fill("Still here");
+  await main.getByRole("textbox").press("Enter");
+  await expect(main.getByText("Still here")).toBeVisible();
+});
+
 test("a part of the app that is gone after an upgrade brings the new app", async ({ server }) => {
   const mia = await server.setup(), page = await mia.open("/kit/lists");
   mia.expectErrors(/404/, /import/);

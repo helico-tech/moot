@@ -1,10 +1,11 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useOutletContext } from "react-router";
 import { ApiError, call, onSignedOut, words } from "@/api/client";
-import { applyEvent, BOOT, type Boot, connect, startOver } from "@/api/events";
+import { applyEvent, BOOT, type Boot, connect, readFailed, startOver } from "@/api/events";
 import { toast } from "@/components/ui/toast";
-import { belongTo, forget, inUse } from "@/lib/kept";
+import { belongTo, forget, inUse, isOthers } from "@/lib/kept";
+import { type Connection, useTrouble } from "./connection";
 
 /** How it came that nobody is signed in: they chose to, nobody ever was, or it was done to them. */
 export type End = "left" | "nobody" | "signed out" | "deactivated";
@@ -16,23 +17,36 @@ export type Start = {
   boot: Boot | undefined;
   failed: boolean;
   end: End | undefined;
+  connection: Connection;
   again: () => void;
   signOut: () => void;
 };
 
-async function read(signal: AbortSignal) {
-  const boot = await call("client.boot", {}, signal);
-  belongTo(boot.me.user.id);
+/** The version of the server that this page is from: that of its first client.boot. */
+let version: string | undefined;
+
+async function read(qc: QueryClient, signal: AbortSignal) {
+  const boot = await call("client.boot", {}, signal), { id } = boot.me.user, before = qc.getQueryData<Boot>(BOOT)?.me.user.id;
+  belongTo(id);
+  if (before !== undefined && before !== id) return leave(); // the session behind this tab is another one since
+  version ??= boot.version;
   return boot;
+}
+
+/** Somebody else is signed in here now. Nothing of whoever was here before stays on the page, and nothing goes out in the other one's name. */
+function leave() {
+  location.reload();
+  return new Promise<never>(() => {});
 }
 
 /** client.boot, then the stream from its seq. Called once, above every screen that reads. */
 export function useStart(): Start {
   const qc = useQueryClient();
   // Nobody keeps it up to date once the app's frame is gone, so it goes with it.
-  const { data: boot, error, refetch } = useQuery({ queryKey: BOOT, queryFn: ({ signal }) => read(signal), staleTime: Infinity, gcTime: 0 });
+  const { data: boot, error, refetch } = useQuery({ queryKey: BOOT, queryFn: ({ signal }) => read(qc, signal), staleTime: Infinity, gcTime: 0 });
   const [end, setEnd] = useState<End>(), [round, setRound] = useState(0), leaving = useRef(false);
-  const ready = boot !== undefined && !end;
+  const ready = boot !== undefined && !end, stream = useRef<ReturnType<typeof connect>>(undefined);
+  const [retryAt, setRetryAt] = useState<number>(), [outdated, setOutdated] = useState(false), trouble = useTrouble(retryAt !== undefined);
   const over = (why: End) => {
     if (leaving.current) forget();
     setEnd((before) => before ?? (leaving.current ? "left" : why));
@@ -42,12 +56,29 @@ export function useStart(): Start {
   useEffect(() => {
     const from = qc.getQueryData<Boot>(BOOT)?.seq; // events change the rest of it, and must not open a new connection
     if (!ready || from === undefined) return;
-    return connect(from, {
+    let down = false;
+    const { stop } = stream.current = connect(from, {
       event: (event) => applyEvent(qc, event),
+      live: (now) => {
+        setRetryAt(undefined);
+        setOutdated(now !== version);
+        if (down) readFailed(qc);
+        down = false;
+      },
+      lost: (at) => { down = true; setRetryAt(at); },
       signedOut: (reason) => over(reason === "deactivated" ? reason : "signed out"),
-      reset: () => void startOver(qc).then(() => setRound((n) => n + 1)),
+      // Not up to date until the next connection says so.
+      reset: () => { setRetryAt((at) => at ?? Date.now()); void startOver(qc).then(() => setRound((n) => n + 1)); },
+      others: () => void leave(),
     });
+    return stop;
   }, [qc, ready, round]);
+  useEffect(() => {
+    if (!ready) return;
+    const changed = () => { if (isOthers()) void leave(); };
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
+  }, [ready]);
 
   const signOut = async () => {
     leaving.current = true; // the stream says that it is over before the answer comes
@@ -60,7 +91,8 @@ export function useStart(): Start {
       toast(words(error), { kind: "error" });
     }
   };
-  return { boot, failed: !boot && error !== null, end, again: () => void refetch(), signOut: () => void signOut() };
+  const connection = { trouble, retryAt, outdated, tryNow: () => stream.current?.now() };
+  return { boot, failed: !boot && error !== null, end, connection, again: () => void refetch(), signOut: () => void signOut() };
 }
 
 /** Whether you run the workspace, as its owner or as an admin. */

@@ -10,7 +10,8 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 
 /** Once more after no answer, or after a fault of the server's. What the server refused it refuses again. */
 const retry = (times: number, error: Error) => times < 1 && !(error instanceof ApiError && error.status >= 400 && error.status < 500);
-const queries = new QueryClient({ defaultOptions: { queries: { retry, refetchOnWindowFocus: false } } });
+// `always`: with the network gone it fails and says so, and does not wait. moot can be on this very computer.
+const queries = new QueryClient({ defaultOptions: { queries: { retry, networkMode: "always", refetchOnWindowFocus: false } } });
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

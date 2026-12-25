@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useEffectEvent } from "react";
 import { IconButton } from "@/components/ui/icon-button";
 import { taken } from "@/lib/esc";
 import { useNarrow } from "@/lib/phone";
+import { ConnectionBar } from "./ConnectionBar";
 import { useLeave } from "./Page";
 import { Pane } from "./Pane";
 
@@ -47,6 +48,8 @@ export function RightPane({ title, of, to, children }: Props) {
           <p title={of} className="truncate text-xs text-muted-foreground">{of}</p>
         </div>
       </header>
+      {/* In a wide window it is beside this one, in the conversation. */}
+      <ConnectionBar className="lg:hidden" />
       <div className="flex min-h-0 flex-1 flex-col"><Pane as="h2">{children}</Pane></div>
     </aside>
   );

@@ -22,6 +22,11 @@ impl Clock {
         })
     }
 
+    /// Whether it is a test's.
+    pub fn is_stopped(&self) -> bool {
+        self.0.is_some()
+    }
+
     /// Moves a stopped clock on; the real one takes no orders.
     pub fn advance(&self, by: Duration) {
         if let Some(now) = &self.0 {

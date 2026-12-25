@@ -67,6 +67,8 @@ const newChannel = async (page: Page) => {
   await page.getByRole("button", { name: "New channel" }).click();
   await page.getByRole("dialog", { name: "New channel" }).waitFor();
 };
+/** Everything has come, and then the server stops. */
+const gone = async (page: Page, server: TestServer) => { await page.waitForLoadState("networkidle"); await server.stop(); };
 /** An item of the menu ⋯ in the header of a channel. */
 const inMenu = (item: string) => async (page: Page) => {
   await page.getByRole("main").getByRole("button", { name: "More", exact: true }).click();
@@ -267,6 +269,40 @@ export const screens: Screen[] = [
     before: (page) => page.route("**/api/v1/message.send", (route) => route.fulfill({ status: 500 })),
     reach: async (page) => { await send(page, SENT); await message(page, SENT).getByText("Not sent.").waitFor(); },
     allow: [/500/],
+  },
+  {
+    id: "conversation/reconnecting",
+    path: "/c/general",
+    busy: true,
+    reach: async (page, server) => { await gone(page, server); await page.getByText("Reconnecting…").waitFor(); },
+    allow: [/ERR_CONNECTION_REFUSED/],
+  },
+  {
+    id: "conversation/unreachable",
+    path: "/c/general",
+    before: (page) => page.addInitScript(() => { Math.random = () => 0.6; }), // the time between two tries
+    reach: async (page, server) => {
+      await gone(page, server);
+      const next = page.getByText("Trying again in 24 s."); // the longest: the text stays the same for the pictures
+      while (!(await next.count())) await page.clock.runFor(1_000);
+    },
+    allow: [/ERR_CONNECTION_REFUSED/],
+  },
+  {
+    id: "conversation/updated",
+    path: "/c/general",
+    before: (page) => page.route("**/api/v1/client.boot", async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()) as Output<"client.boot">, version: "0.0.1" } });
+    }),
+    reach: (page) => page.getByText("moot was updated.").waitFor(),
+  },
+  {
+    id: "conversation/crash",
+    path: "/c/general",
+    before: (page) => page.route("**/api/v1/message.list", (route) => route.fulfill({ json: { messages: "none" } })),
+    reach: (page) => page.getByRole("heading", { name: "Something broke here" }).waitFor(),
+    allow: [/TypeError/],
   },
   { id: "conversation/channel-menu", path: "/c/website", reach: (page) => page.getByRole("main").getByRole("button", { name: "More", exact: true }).click() },
   { id: "composer/text", path: "/c/general", reach: (page) => box(page).fill("The van leaves at eight.\nFirst stop is the harbour office, then the school.\nWho comes along?\nI need two people for the cargo bikes.") },

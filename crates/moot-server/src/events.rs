@@ -35,6 +35,8 @@ pub struct Times {
     pub silence: Duration,
     /// The most that one frame may take to send.
     pub write: Duration,
+    /// Between two clean-ups, and before the first.
+    pub clean_up: Duration,
     /// How long a stop waits for open requests and streams. With what `moot serve` adds it is under 10 seconds.
     pub stop: Duration,
 }
@@ -47,6 +49,7 @@ impl Default for Times {
             ping: Duration::from_secs(15),
             silence: Duration::from_secs(45),
             write: Duration::from_secs(10),
+            clean_up: Duration::from_secs(60 * 60),
             stop: Duration::from_secs(8),
         }
     }

@@ -254,6 +254,20 @@ test.describe("with the limits on", () => {
   });
 });
 
+test("E0-09 server goes away", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/"), bar = page.getByRole("main").getByRole("status");
+  mia.expectErrors(/ERR_CONNECTION_REFUSED/);
+  let opened = 0;
+  page.on("domcontentloaded", () => { opened++; });
+  await expect(general(page)).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await server.stop();
+  await expect(bar).toHaveText("Reconnecting…");
+  await server.start();
+  await expect(bar).toHaveCount(0, { timeout: 10_000 }); // the next try is up to 8 s away
+  expect(opened).toBe(0);
+});
+
 test("who is signed out elsewhere hears it, and comes back to the same page", async ({ server }) => {
   const mia = await server.setup(), page = await mia.open("/settings"), tab = await mia.open("/");
   await expect(page.getByRole("radio", { name: "System" })).toBeVisible();
