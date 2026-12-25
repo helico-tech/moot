@@ -132,10 +132,10 @@ test("who was taken out of a private channel while events were missed keeps noth
   qc.setQueryDefaults(BOOT, { queryFn: () => now });
   qc.setQueryData<Boot>(BOOT, boot);
   qc.setQueryData(listKey(1), { items: [] });
-  await startOver(qc);
+  expect(await startOver(qc)).toEqual([]);
   expect(qc.getQueryData(listKey(1))).toBeDefined();
   now = { ...boot, channels: [] };
-  await startOver(qc);
+  expect((await startOver(qc)).map(({ name }) => name)).toEqual(["general"]);
   expect(qc.getQueryData(listKey(1))).toBeUndefined();
 });
 

@@ -1,8 +1,9 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { isOthers, keep } from "@/lib/kept";
-import { call, type Schema } from "./client";
+import { drafts, isOthers, keep } from "@/lib/kept";
+import { ApiError, call, type Schema } from "./client";
 import { listKey, lookAgain, type Message, patchLists, readAgain } from "./messages";
-import { arrived, dropAll, UNSENT } from "./unsent";
+import { arrived, dropAll, UNSENT, unsentIn } from "./unsent";
+
 
 export type Event = Schema<"Event">;
 export type Boot = Schema<"Boot">;
@@ -184,8 +185,20 @@ export const putChannel = (qc: QueryClient, channel: Schema<"Channel">) =>
 export function dropChannel(qc: QueryClient, channel: number) {
   qc.setQueryData<Boot>(BOOT, (boot) => boot && { ...boot, channels: boot.channels.filter(({ id }) => id !== channel) });
   for (const queryKey of [listKey(channel), [...MEMBERS, channel]]) qc.removeQueries({ queryKey });
+  unwrite(qc, channel);
+}
+
+function unwrite(qc: QueryClient, channel: number) {
   dropAll(qc, channel);
   keep(`draft.${channel}`, "");
+}
+
+/** The same for what was written, once at the start: no page may have been open to hear that you are out. Only the server knows of which channels, for a public one that you have left keeps it. */
+export async function tidy(qc: QueryClient) {
+  for (const channel of new Set([...drafts(), ...unsentIn()])) {
+    if (placeIn(qc, channel)) continue;
+    await call("channel.show", { channel }).catch((error: unknown) => { if (error instanceof ApiError && error.status === 404) unwrite(qc, channel); });
+  }
 }
 
 const placeIn = (qc: QueryClient, channel: number) => qc.getQueryData<Boot>(BOOT)?.channels.find(({ id }) => id === channel)?.me;
@@ -231,16 +244,18 @@ export function applyEvent(qc: QueryClient, event: Event) {
   if (event.type === "member.joined" && event.data.user_id === me) lookAgain(qc, event.data.channel.id);
 }
 
-/** After a `reset` events can be missing. Boot first, the lists after it: a list read before boot's seq can miss a message for good. */
+/** After a `reset` events can be missing. Boot first, the lists after it: a list read before boot's seq can miss a message for good. Gives the channels that you are out of since. */
 export async function startOver(qc: QueryClient) {
-  const secret = qc.getQueryData<Boot>(BOOT)?.channels.filter(({ kind }) => kind !== "public") ?? [];
+  const mine = qc.getQueryData<Boot>(BOOT)?.channels.filter(({ me }) => me) ?? [];
   await qc.refetchQueries({ queryKey: BOOT });
   // One of the events that are missing can have been that somebody took you out.
-  for (const { id } of secret) if (!placeIn(qc, id)) dropChannel(qc, id);
+  const gone = qc.getQueryData(BOOT) ? mine.filter(({ id }) => !placeIn(qc, id)) : []; // without one the app's frame is gone: nobody has said anything of the channels
+  for (const { id, kind } of gone) if (kind !== "public") dropChannel(qc, id);
   patchLists(qc, { type: "reset", at: Date.now(), data: {} }); // for the pages that are on their way
   // A list that nobody looks at goes: the next event in it would make it look up to date, with a hole. Nobody else has what is not sent.
   qc.removeQueries({ predicate: (query) => query.getObserversCount() === 0 && ![BOOT[0], UNSENT[0]].includes(query.queryKey[0] as never) });
   readAgain(qc, { predicate: ({ queryKey }) => queryKey[0] !== BOOT[0] });
+  return gone;
 }
 
 /** Reads what could not be read without a connection, now that there is one. Never client.boot: the events since then are on it. */

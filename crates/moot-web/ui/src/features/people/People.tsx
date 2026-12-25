@@ -13,13 +13,14 @@ import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
 import { SearchInput } from "@/components/ui/input";
 import { ListRow, ListSkeleton } from "@/components/ui/list-row";
-import { Menu, MenuItem } from "@/components/ui/menu";
+import { Menu, MenuItem, MenuTitle } from "@/components/ui/menu";
 import { Tag } from "@/components/ui/tag";
 import { toast } from "@/components/ui/toast";
 import { Ask } from "@/features/channels/Ask";
 import { nameOf, useChannel } from "@/features/conversation/channels";
 import { useInvite } from "@/features/invites/InvitePeople";
 import { useFinder } from "@/lib/find";
+import { usePhone } from "@/lib/phone";
 import { useAddPeople } from "./AddPeople";
 import { useMembers } from "./members";
 
@@ -38,7 +39,7 @@ type Person = Schema<"User">;
 function List({ channel }: { channel: Schema<"Channel"> }) {
   const boot = useBoot(), { users, workspace, me } = boot, { invite, dialog } = useInvite(), { add, dialog: adder } = useAddPeople({ channel, invite });
   const qc = useQueryClient(), { contains } = useFinder(), [typed, setTyped] = useState(""), { data, error, refetch } = useMembers(channel.id);
-  const box = useRef<HTMLDivElement>(null), [asked, setAsked] = useState<Person>(), [asks, setAsks] = useState(false), gone = useRef(false);
+  const box = useRef<HTMLDivElement>(null), [asked, setAsked] = useState<Person>(), [asks, setAsks] = useState(false), gone = useRef(false), phone = usePhone();
 
   // Who is in a direct message never changes.
   const wanted = typed.trim(), general = channel.id === workspace.general_id, fixed = channel.kind === "dm", first = !fixed && (general || (!!channel.me && channel.archived_at === null));
@@ -66,6 +67,7 @@ function List({ channel }: { channel: Schema<"Channel"> }) {
       onOpenChange={(opens) => { if (opens) gone.current = false; }}
       trigger={<IconButton id={`more-${user.id}`} icon="more" label={`More about ${user.name}`} size="sm" className="data-popup-open:bg-accent pointer-fine:opacity-0 pointer-fine:group-hover/person:opacity-100 pointer-fine:focus-visible:opacity-100 pointer-fine:data-popup-open:opacity-100" />}
     >
+      {phone && <MenuTitle title={user.name} text={`@${user.handle}`} />}
       <MenuItem
         icon="leave"
         onClick={() => {

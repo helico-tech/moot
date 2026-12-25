@@ -24,6 +24,9 @@ function personal() {
   try { return Object.keys(localStorage).filter((key) => key.startsWith("moot.") && key !== "moot.theme"); } catch { return []; }
 }
 
+/** The channels that something was being written in. */
+export const drafts = () => personal().filter((key) => /^moot\.draft\.\d+$/.test(key) && kept(key.slice(5)) !== null).map((key) => Number(key.slice(11)));
+
 /** Whether somebody was signed in here, and did not sign out. */
 export const inUse = () => personal().length > 0;
 
