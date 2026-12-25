@@ -116,6 +116,7 @@ test("Esc keeps what was chosen, and still closes the dialog", async ({ page }) 
   await button(page, "New message").click();
   const dialog = page.getByRole("dialog"), to = dialog.getByRole("combobox", { name: "To" });
   await to.fill("priya");
+  await expect(page.getByRole("option", { name: "Priya Nair" })).toHaveAttribute("data-highlighted"); // Enter picks nobody who is not in sight
   await to.press("Enter");
   await expect(button(dialog, "Remove Priya Nair")).toBeVisible();
   await to.press("Escape");
@@ -248,6 +249,7 @@ test("Enter sends nothing while the text matches nobody", async ({ page }) => {
   await button(page, "New message").click();
   const dialog = page.getByRole("dialog"), to = dialog.getByRole("combobox", { name: "To" });
   await to.fill("pri");
+  await expect(page.getByRole("option", { name: "Priya Nair" })).toHaveAttribute("data-highlighted"); // Enter picks nobody who is not in sight
   await to.press("Enter");
   await expect(button(dialog, "Remove Priya Nair")).toBeVisible();
   await to.pressSequentially("tmo");
@@ -358,6 +360,7 @@ test("the button of a form takes who is highlighted along, and says so when the 
   };
   await isRefused("zzz", "Pick at least one person.");
   await to.fill("priya");
+  await expect(page.getByRole("option", { name: "Priya Nair" })).toHaveAttribute("data-highlighted"); // Enter picks nobody who is not in sight
   await to.press("Enter");
   await expect(button(dialog, "Remove Priya Nair")).toBeVisible();
   await isRefused("tmo", "Nobody matches “tmo”"); // somebody was picked, so that is not what is wrong

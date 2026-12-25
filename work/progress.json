@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-25T18:47:28.665Z",
+  "updated": "2026-12-25T19:13:37.781Z",
   "phase": "build",
-  "now": "M1 review, round 2: checking the fixes",
+  "now": "M1 fixes are in; the gate can run again",
   "milestones": [
     {
       "id": "M0",
@@ -101,7 +101,7 @@
       "release": null,
       "gates": {
         "ci": "pass",
-        "e2e": "pass",
+        "e2e": "fail",
         "design": "pending",
         "security": "pending"
       },
@@ -244,7 +244,7 @@
         {
           "id": "M2-07",
           "title": "Notify levels",
-          "status": "doing",
+          "status": "review",
           "note": "",
           "ui": true
         },
@@ -507,6 +507,18 @@
   ],
   "log": [
     {
+      "at": "2026-12-25T19:09:48.245Z",
+      "text": "M2-07 review"
+    },
+    {
+      "at": "2026-12-25T18:56:21.546Z",
+      "text": "M1 e2e fail"
+    },
+    {
+      "at": "2026-12-25T18:53:38.722Z",
+      "text": "M1 ci pass"
+    },
+    {
       "at": "2026-12-25T18:47:28.635Z",
       "text": "M1-06 done"
     },
@@ -613,18 +625,6 @@
     {
       "at": "2026-12-25T15:46:23.835Z",
       "text": "M1-09 done"
-    },
-    {
-      "at": "2026-12-25T15:41:28.848Z",
-      "text": "M1-09 review"
-    },
-    {
-      "at": "2026-12-25T15:20:21.659Z",
-      "text": "M1-09 doing"
-    },
-    {
-      "at": "2026-12-25T15:19:27.720Z",
-      "text": "M1-08 done"
     }
   ]
 }

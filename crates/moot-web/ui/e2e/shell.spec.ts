@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 import { box, tabBack } from "./chat";
 import { expect, test } from "./fixtures";
 import { MIA, Person, signIn } from "./person";
@@ -181,6 +181,29 @@ test("what breaks says so in its own place, and the rest goes on @webkit", async
   await main.getByRole("textbox").fill("Still here");
   await main.getByRole("textbox").press("Enter");
   await expect(main.getByText("Still here")).toBeVisible();
+});
+
+test("leaving while a part of the app is on its way is no failure, and who stays still gets it @webkit", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/kit/lists"), part = "**/assets/Settings*", system = page.getByRole("radio", { name: "System" });
+  /** Holds back the next answer with the part. */
+  const hold = async () => {
+    const asked = Promise.withResolvers<Route>();
+    await page.route(part, (route) => asked.resolve(route), { times: 1 });
+    await page.goto("/settings");
+    return asked.promise;
+  };
+  await hold();
+  await page.goto("/"); // Safari gives up the part here; nothing may say that it broke, not on the console either
+  await expect(home(page)).toBeVisible();
+
+  const held = await hold();
+  mia.expectErrors(/^failed: .*Settings-/, /Failed to load resource|access control/); // the one that is cut off below
+  let opened = 0;
+  page.on("domcontentloaded", () => { opened++; });
+  await page.evaluate(() => { dispatchEvent(new Event("beforeunload")); }); // as for a download
+  await held.abort();
+  await expect(system).toBeVisible({ timeout: 10_000 });
+  expect(opened, "without a reload").toBe(0);
 });
 
 test("a part of the app that is gone after an upgrade brings the new app", async ({ server }) => {
