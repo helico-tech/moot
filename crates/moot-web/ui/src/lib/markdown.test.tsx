@@ -91,9 +91,11 @@ test.each(HOSTILE)("%j is only text", (text) => {
   expect(read(text)).toBe(text.startsWith("![") ? "x" : text.replace("\0", "\ufffd"));
 });
 
-const RUNS = ["*", "[", "[a](", "> ", "+ ", "1. ", "**", "_", "~", "`", "![", "|", "- [ ] ", "<", "&", "# ", "\\", ":a", "www.", "a@", "[a", "(", "*a_", "a*_", "[a]*b_", "***a_ ", "> - ", "*_\n", "`` \\", "``\\", "`\\`", "``a\\", "``\n`"];
-test.each(RUNS)("%j over and over takes no time", (part) => {
-  const text = part.repeat(Math.ceil(8000 / part.length)).slice(0, 8000), start = performance.now();
+const RUNS = ["*", "[", "[a](", "> ", "+ ", "1. ", "**", "_", "~", "`", "![", "|", "- [ ] ", "<", "&", "# ", "\\", ":a", "www.", "a@", "[a", "(", "*a_", "a*_", "[a]*b_", "***a_ ", "> - ", "*_\n", "`` \\", "``\\", "`\\`", "``a\\", "``\n`", "_www.1.", "www.a_", "_www.www."];
+/** Marks after an address, of which each could be its end. */
+const ENDS = ["!", "]", "\":", "&a;"].map((part) => ["www.a", part, "b"]);
+test.each([...RUNS.map((part) => ["", part, ""]), ...ENDS])("%j and %j over and over takes no time", (before, part, after) => {
+  const text = before + part!.repeat(8000).slice(0, 8000 - before!.length - after!.length) + after, start = performance.now();
   const out = html(text);
   expect(performance.now() - start).toBeLessThan(500);
   expect(out.length).toBeGreaterThan(100);

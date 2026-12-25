@@ -23,10 +23,17 @@ const ONLY_EMOJI = new RegExp(String.raw`^\s*(?:${FACE}\s*){1,3}$`, "u");
  */
 const TOO_DEEP = /(?:(?:>|[-+*][ \t]|\d+[.)][ \t])[ \t]*){30}|[*_~]{100}|(?:[*_~[][^*_~[]{0,4}){300}/;
 /**
- * It looks for the end of code up to the end of the text. Only where a backslash has taken the first of some backticks can it
- * look in vain each time: "\``" is a letter and the start of code, but never an end.
+ * At each mark in an address it reads on to the end of the marks, to see whether the address ends there. 8 000 "]" after
+ * "www.a" take ten seconds.
  */
-const tooMuch = (text: string) => TOO_DEEP.test(text) || text.split("\\``").length > 50;
+const LONG_END = /(?:[!"'),.:;?\]_*~]|&[a-z]+;){100}/i;
+/**
+ * It looks for the end of code up to the end of the text. Only where a backslash has taken the first of some backticks can it
+ * look in vain each time: "\``" is a letter and the start of code, but never an end. An address with "_" in its last two parts
+ * is none, which it finds at the end of it. Then the next one starts within it, where "www." comes after a "_".
+ */
+const VAIN = /\\``|_www\./gi;
+const tooMuch = (text: string) => TOO_DEEP.test(text) || LONG_END.test(text) || (text.match(VAIN)?.length ?? 0) > 50;
 
 /** `:tada:` is the character. A name that is none stays as it is. */
 const withEmoji = (text: string) => text.replace(EMOJI, (typed, name: string) => (Object.hasOwn(nameToEmoji, name) ? nameToEmoji[name]! : typed));

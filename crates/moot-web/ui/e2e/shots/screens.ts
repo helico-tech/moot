@@ -89,7 +89,7 @@ const actions = async (page: Page, text: string) => {
 };
 const act = (text: string, item: string) => async (page: Page) => { await actions(page, text); await page.getByRole("menuitem", { name: item }).click(); };
 /** In `#general`. The one of Mia follows close on another one of hers. */
-const MINE = "And Lee has started on the window. Go and see it from the street.", TOMS = "Helmets, please. Both of you.";
+const MINE = "And Lee has started on the window. Go and see it from the street.", TOMS = "Helmets, please. Both of you.", EDITED = "We say 15. (edited)";
 const SENT = "I’ll bring the spare battery.";
 
 /** One page up in `#general`, and then Tom writes. */
@@ -242,7 +242,7 @@ export const screens: Screen[] = [
   { id: "conversation/hover", path: "/c/general", only: "desktop", rest: (page) => message(page, TOMS) },
   { id: "conversation/hover-joined", path: "/c/general", only: "desktop", rest: (page) => message(page, MINE) },
   { id: "conversation/message-menu", path: "/c/general", reach: (page) => actions(page, MINE) },
-  { id: "conversation/message-menu-other", path: "/c/general", as: PRIYA, reach: (page) => actions(page, TOMS) },
+  { id: "conversation/message-menu-other", path: "/c/general", as: PRIYA, reach: (page) => actions(page, EDITED) },
   { id: "conversation/editing", path: "/c/general", reach: act(MINE, "Edit") },
   { id: "conversation/delete", path: "/c/general", reach: act(MINE, "Delete") },
   {

@@ -327,7 +327,7 @@ test("on a phone a message that is held has a sheet", async ({ server, browserNa
   await sure(page).getByRole("button", { name: "Delete" }).tap();
   await expect(texts(page)).toHaveText(["see\nthis (edited)"]);
   await hold(page, first, 400);
-  await expect(sheet).toContainText(/^Mia Larsen\w+day, .+ [AP]M, edited \d+:\d\d [AP]MCopy text/);
+  await expect(sheet).toContainText(/^Mia Larsen\w+day, .+ [AP]MEdited \d+:\d\d [AP]MCopy text/);
 });
 
 test("on a phone code has its button without a hover, and all of a long line can be read", async ({ server, browserName }) => {

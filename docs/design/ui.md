@@ -248,7 +248,7 @@ One pane at a time. Each pane is a route, so the browser's back works. The arrow
 - The sidebar is the home page; your avatar moves to its top right and opens the same menu.
 - **Header:** ‹ ("Back to your conversations"), whose arrow stands on the gutter while its 44 px target begins at the edge of the screen, then icon and name as one button that opens the people page (in a direct message: the profile), bell, ⋯. The ⋯ sheet starts with the channel's name and full topic, then "People" with the count, then the menu of 5.3.
 - **The back arrow carries a pill** with the sum of the pills of all other conversations.
-- **Nothing needs a hover.** The sheet of a pressed message starts with its author, full date and time, and "edited 09:25" when it was. Copy on code and Download on files are always visible.
+- **Nothing needs a hover.** The sheet of a pressed message starts with its author, full date and time, and "Edited 09:25" on a line of its own when it was. Copy on code and Download on files are always visible.
 - Every control measures 44 × 44 px or more. A smaller drawing sits inside it: a reaction (32 px high), an avatar beside a message (36 px). An author's name is not a control here; the avatar is.
 - Dialogs, menus, popovers and the emoji picker are bottom sheets (12 px top radius, a 36 × 4 px grab bar, height at most 90%). The profile, the people list and search are full pages.
 - Safe areas come from `env(safe-area-inset-*)`. The viewport has `interactive-widget=resizes-content`; on iOS the shell's height follows `visualViewport.height`, so the composer sits on the keyboard.

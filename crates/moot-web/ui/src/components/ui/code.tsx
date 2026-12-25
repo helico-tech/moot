@@ -19,15 +19,17 @@ export function CodeBlock({ children }: { children: ReactNode }) {
   return (
     <div role="group" aria-label="Code" className="group/code relative">
       <Sideways as="pre" ref={box}>{children}</Sideways>
-      <IconButton
-        icon="copy"
-        label="Copy code"
-        size="sm"
-        variant="outline"
-        onClick={() => void take()}
-        // Without a mouse it always shows: 28 px, in the 44 px that take the press.
-        className="absolute top-1 right-1 opacity-0 group-hover/code:opacity-100 focus-visible:opacity-100 pointer-coarse:-top-[3px] pointer-coarse:-right-[3px] pointer-coarse:size-11 pointer-coarse:rounded-xl pointer-coarse:border-8 pointer-coarse:border-transparent pointer-coarse:bg-clip-padding pointer-coarse:inset-shadow-[0_0_0_1px_var(--border-strong)] pointer-coarse:opacity-100"
-      />
+      {/* The corner of the block, so that no half letter shows beside the button. Without a mouse the button always shows: 28 px, in the 44 px that take the press. */}
+      <span className="absolute top-px right-px flex rounded-tr-lg bg-code p-[3px] opacity-0 group-hover/code:opacity-100 group-has-[pre:focus-visible]/code:bg-transparent has-focus-visible:opacity-100 pointer-coarse:p-1 pointer-coarse:opacity-100">
+        <IconButton
+          icon="copy"
+          label="Copy code"
+          size="sm"
+          variant="outline"
+          onClick={() => void take()}
+          className="pointer-coarse:-m-2 pointer-coarse:size-11 pointer-coarse:rounded-xl pointer-coarse:border-8 pointer-coarse:border-transparent pointer-coarse:bg-clip-padding pointer-coarse:inset-shadow-[0_0_0_1px_var(--border-strong)]"
+        />
+      </span>
     </div>
   );
 }

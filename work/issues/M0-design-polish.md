@@ -89,9 +89,6 @@ same commit. When a problem is fixed, take its line out, and delete this file wi
   dialog. **Do:** a hint in both, as ui.md, section 8, says.
 - **`/kit/dialogs`, New message**, every size and theme (polish; R2-51). New message has no Cancel, New channel has one. **Do:**
   one rule for all forms, in ui.md, section 4.
-- **conversation/delete**, phone, both themes (polish; found while building M1-08). Cancel has the ring that is for keys, after a
-  finger that stayed on the message. The browser takes a focus without a press before it for one of the keyboard. **Do:** let the
-  dialog know that a finger opened it.
 - **kit/confirm**, phone, both themes (polish; R3-20). On the page behind, wrapped buttons of one group are hard to tell from the
   next group. **Do:** 8 or 12 px inside a group, 24 px between groups.
 - **`/kit/dialogs`, New message**, every size (minor; check after round 3). After erasing what was typed, the first person of the

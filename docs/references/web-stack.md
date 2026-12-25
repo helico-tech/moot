@@ -1010,6 +1010,7 @@ import { nameToEmoji } from "gemoji";
 import { memo, type ComponentProps, type ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { Icon } from "@/components/ui/icon";
 import { remarkMentions } from "./mentions";
 
 type SpanProps = ComponentProps<"span"> & { "data-token"?: string; "data-value"?: string };
@@ -1021,8 +1022,12 @@ const components: Components = {
   a: ({ href, children }) => link(href, children),
   // Pictures in the text would make every reader's browser call a stranger's server.
   img: ({ src, alt }) => link(typeof src === "string" ? src : undefined, alt || src),
-  // A task list's box is a picture of its state here, not a control.
-  input: ({ checked }) => <span role="img" aria-label={checked ? "Done" : "To do"}>{checked ? "☑" : "☐"}</span>,
+  // The box of a task shows how it stands, where another list has its dot. It is no control.
+  input: ({ checked }) => (
+    <span role="img" aria-label={checked ? "Done" : "To do"} className="float-start -ms-5 me-1.5 mt-[calc((1lh-14px)/2)] grid size-3.5 place-items-center rounded-sm border border-control">
+      {checked && <Icon name="check" className="size-3" />}
+    </span>
+  ),
   span: ({ node: _node, ...props }) => {
     const { "data-token": kind, "data-value": value = "", children } = props as SpanProps;
     if (kind === "mention") return <span className="rounded-sm bg-brand-soft px-1 font-medium text-link" data-token={kind}>{children}</span>;
@@ -1132,7 +1137,8 @@ export function remarkMentions() {
 The app's own differs in this. Text that Markdown would drop is shown as it was typed: HTML, definitions, footnotes, and a link to anything
 but http, https and mailto. The parser for these is switched off, so a hostile string stays one text. A heading is a bold line, and an address on
 this server opens in place. Some hundred marks that stand close together and never end can hold the page for half a second, so such a text is not
-parsed at all (`TOO_DEEP`). Mentions and channels join in M2.
+parsed at all (`TOO_DEEP`). The same goes for a hundred marks in a row that could end an address, and for many "www." after a "_": for each the parser
+reads on to the end. Mentions and channels join in M2.
 
 ## Installable app and push
 

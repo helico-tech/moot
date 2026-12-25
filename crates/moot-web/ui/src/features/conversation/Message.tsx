@@ -107,7 +107,7 @@ type ActionsProps = Pick<Props, "message" | "onEdit" | "onDelete"> & { author: s
 
 /** The toolbar of a message. On a phone only its menu shows, as a sheet. */
 function Actions({ message, author, whose, open, setOpen, onEdit, onDelete }: ActionsProps) {
-  const phone = usePhone(), { created_at, edited_at } = message, edited = edited_at !== null && `, edited ${(sameDay(created_at, edited_at) ? time : moment)(edited_at)}`;
+  const phone = usePhone(), { created_at, edited_at } = message, edited = edited_at !== null && `Edited ${(sameDay(created_at, edited_at) ? time : moment)(edited_at)}`;
   // The focus is back at the button for who works with the keyboard. After a press it goes on to the page: with the mouse gone it would hold the toolbar here. An edit and the question take it themselves.
   const page = useRef<Element | null>(null), taken = useRef(false);
   const back = (how: string) => { const gone = taken.current; taken.current = false; return gone ? false : how === "keyboard" || front(page.current); };
@@ -124,7 +124,7 @@ function Actions({ message, author, whose, open, setOpen, onEdit, onDelete }: Ac
       back={back}
       trigger={<IconButton ref={(button) => { page.current = button?.closest("main") ?? page.current; }} icon="more" label={`More about ${whose} message`} size="sm" variant="outline" className="data-popup-open:bg-accent" />}
     >
-      {phone && <MenuTitle title={author} text={moment(created_at) + (edited || "")} />}
+      {phone && <MenuTitle title={author} text={<>{moment(created_at)}{edited && <><br />{edited}</>}</>} />}
       <MenuItem icon="copy" onClick={() => void take(message.text, "Copied.")}>Copy text</MenuItem>
       <MenuItem icon="link" onClick={() => void take(`${location.origin}/c/${message.channel_id}?m=${message.id}`, "Link copied.")}>Copy link</MenuItem>
       {onEdit && <MenuItem icon="edit" onClick={() => { taken.current = true; onEdit(message, false); }}>Edit</MenuItem>}
