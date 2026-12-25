@@ -64,6 +64,7 @@ test("lines of code keep their spaces, and have a button to copy them", () => {
 test("a message with a few hundred lines, or with some code blocks, keeps its marks", () => {
   expect(html(`- ${"a line\n".repeat(900)}`)).toContain("<li>");
   expect(html("```\na\n```\n".repeat(40))).toContain("<pre>");
+  expect(html(`**Failed:**\n\n\`\`\`\n${".".repeat(150)}F\n\`\`\``)).toContain("<pre>");
 });
 
 test("a link to this server opens in place, but not one to a file", () => {
@@ -100,7 +101,7 @@ const RUNS = ["*", "[", "[a](", "> ", "+ ", "1. ", "**", "_", "~", "`", "![", "|
 /** Lines without a mark, which belong to what stands before the first one. */
 const LINES = ["> ", "- "].map((before) => [before, "a\n", ""]);
 /** Marks after an address, of which each could be its end. */
-const ENDS = ["!", "]", "\":", "&a;"].map((part) => ["www.a", part, "b"]);
+const ENDS = ["!", "]", "\":", "&a;"].map((part) => ["www.a", part, "b"]).concat([["a@b.example", ".", "b"], ["a@b.example", "!", "b"]]);
 test.each([...RUNS.map((part) => ["", part, ""]), ...ENDS, ...LINES])("%j and %j over and over takes no time", (before, part, after) => {
   const text = before + part!.repeat(8000).slice(0, 8000 - before!.length - after!.length) + after;
   let out = "";

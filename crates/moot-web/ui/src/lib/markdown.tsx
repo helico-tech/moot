@@ -24,7 +24,7 @@ const ONLY_EMOJI = new RegExp(String.raw`^\s*(?:${FACE}\s*){1,3}$`, "u");
 const TOO_DEEP = /(?:(?:>|[-+*][ \t]|\d+[.)][ \t])[ \t]*){30}|[*_~]{100}|(?:[*_~[][^*_~[]{0,4}){300}/;
 /**
  * At each mark in an address it reads on to the end of the marks, to see whether the address ends there. 8 000 "]" after
- * "www.a" take ten seconds.
+ * "www.a" take ten seconds. Without an address they cost nothing: a test that prints a hundred dots is a common thing to paste.
  */
 const LONG_END = /(?:[!"'),.:;?\]_*~]|&[a-z]+;){100}/i;
 /**
@@ -38,7 +38,7 @@ const FENCE = /^[^`~\n]{0,20}(?:```|~~~)/gm;
 /** After "> " or "- " it asks of each line that follows whether it still belongs there, and looks through all that came before. */
 const LINE = /\n/g;
 const many = (text: string, what: RegExp, most: number) => (text.match(what)?.length ?? 0) > most;
-const tooMuch = (text: string) => TOO_DEEP.test(text) || LONG_END.test(text) || many(text, VAIN, 50) || many(text, FENCE, 100) || many(text, LINE, 1000);
+const tooMuch = (text: string) => TOO_DEEP.test(text) || (/www\.|http/i.test(text) && LONG_END.test(text)) || many(text, VAIN, 50) || many(text, FENCE, 100) || many(text, LINE, 1000);
 
 /** `:tada:` is the character. A name that is none stays as it is. */
 const withEmoji = (text: string) => text.replace(EMOJI, (typed, name: string) => (Object.hasOwn(nameToEmoji, name) ? nameToEmoji[name]! : typed));
