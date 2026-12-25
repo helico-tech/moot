@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { box, message, texts, toStart } from "./chat";
+import { box, message, send, texts, toStart } from "./chat";
 import { expect, test } from "./fixtures";
 import type { Person } from "./person";
 
@@ -248,6 +248,46 @@ test("a channel that one only looks at is read again on the way back to it, and 
   await expect(texts(page)).toHaveText(["first", "second", "third", "fourth"]);
   await says("fifth");
   await expect(texts(page)).toHaveText(["first", "second", "third", "fourth", "fifth"]);
+});
+
+test("a channel that one only looks at takes nobody past what has come in, also when reading on fails first", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await mia.api("channel.create", { name: "plans" });
+  await fill([mia], 40, id);
+  const page = await ben.open(`/c/${id}`), list = page.getByRole("log");
+  ben.expectErrors(/message\.list/, /Failed to load resource/);
+  let from = 40;
+  for (const fails of [false, true]) {
+    await expect(message(page, `number ${from}`)).toBeInViewport({ ratio: 1 });
+    for (let n = from + 1; n <= from + 120; n++) await mia.api("message.send", { channel: id, text: `number ${n}` });
+    if (fails) await page.route(LIST, (route) => route.abort(), { times: 1 });
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(button(page, "50 new messages")).toBeVisible();
+    await drawn(page);
+    await expect(message(page, `number ${from}`)).toBeInViewport({ ratio: 1 });
+    await expect(message(page, `number ${from + 120}`)).toHaveCount(0);
+    from += 120;
+    await button(page, "50 new messages").click();
+  }
+  await expect(message(page, `number ${from}`)).toBeInViewport({ ratio: 1 });
+  expect(await list.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(1);
+});
+
+test("who joins a channel and writes before the messages that came in are there sees the newest", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await mia.api("channel.create", { name: "plans" });
+  await fill([mia], 40, id);
+  const page = await ben.open(`/c/${id}`);
+  await expect(message(page, "number 40")).toBeInViewport({ ratio: 1 });
+  for (let n = 41; n <= 160; n++) await mia.api("message.send", { channel: id, text: `number ${n}` });
+  const asked = Promise.withResolvers<void>(), late = Promise.withResolvers<void>();
+  await page.route(LIST, async (route) => { asked.resolve(); await late.promise; await route.continue(); });
+  await button(page, "Join channel").click();
+  await asked.promise;
+  await send(page, "hello");
+  await expect(message(page, "hello")).toBeInViewport({ ratio: 1 });
+  late.resolve();
+  await expect.poll(() => texts(page).allTextContents().then((all) => all.slice(-2))).toEqual(["number 160", "hello"]);
+  await expect(message(page, "hello")).toBeInViewport({ ratio: 1 });
+  await expect(button(page, /new message|Jump to latest/)).toHaveCount(0);
 });
 
 /** Holds back the next answer with the newest messages. `read` is when the server has made it; `answer` lets it go. */

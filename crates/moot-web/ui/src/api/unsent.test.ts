@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { belongTo } from "@/lib/kept";
 import { applyEvent, type Event } from "./events";
 import { listKey, type Message, type Page } from "./messages";
-import { drop, inOrder, send, sendAgain, type Unsent, unsentQuery } from "./unsent";
+import { drop, inOrder, listed, send, sendAgain, type Unsent, unsentQuery } from "./unsent";
 
 const ME = 1;
 /** What the browser has kept, as `localStorage`. */
@@ -125,6 +125,28 @@ test("after a reload they are back as not sent, and nonsense in the storage is n
     disk.set("moot.unsent", junk);
     expect(browser().unsent()).toEqual([]);
   }
+});
+
+test("without a list to hold it, what the server has taken stays here until there is one", async () => {
+  const { qc, kept } = browser(), asked = server();
+  const state = () => qc.getQueryData<Unsent[]>(["unsent"])!.map(({ id, text, failed }) => (failed === undefined ? `${id} ${text}` : `${text}: ${failed ? "not sent" : "on its way"}`));
+  qc.removeQueries({ queryKey: listKey(1) });
+  for (const text of ["one", "two", "three"]) send(qc, ME, 1, text);
+  asked[0]!.answer();
+  await settle();
+  expect([state(), kept()]).toEqual([["1 one", "two: on its way", "three: on its way"], ["two", "three"]]);
+  applyEvent(qc, created(asked[1]!.message)); // its event, and then no answer
+  asked[1]!.lose();
+  await settle();
+  expect([state(), kept()]).toEqual([["1 one", "2 two", "three: not sent"], ["three"]]);
+  expect(asked.length).toBe(2);
+
+  const page = (ids: number[], has_newer: boolean) => ({ items: ids.map((id) => asked[id - 1]!.message), has_newer } as Page);
+  listed(qc, 2, page([], false)); // another channel
+  listed(qc, 1, page([1], true)); // old ones, and more to come
+  expect(state()).toEqual(["2 two", "three: not sent"]);
+  listed(qc, 1, page([1], false)); // the newest: what is not among them is further up
+  expect([state(), kept()]).toEqual([["three: not sent"], ["three"]]);
 });
 
 test("nothing comes back when somebody has signed out meanwhile", async () => {

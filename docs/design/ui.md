@@ -470,7 +470,7 @@ Priya is typing…                                  Shift+Enter for a new line
 | State | Look |
 |---|---|
 | Loading | 6 skeleton messages at the bottom of the list |
-| Failed | empty state in the list with "Try again"; the composer stays, and what is written then stands below the empty state |
+| Failed | empty state in the list with "Try again"; the composer stays, and what is written then stands below the empty state, which is in the middle of what that leaves free |
 | Empty | only the start block |
 | A public channel you are not in | messages, no composer; in its place a bar: "You're looking at #photography." and "Join channel" (`channel.join`). It is not live: the list is read again when you open it or come back to the window |
 | Archived | in its place: "This channel is archived." and, for admins, "Bring it back" (`channel.unarchive`) |
@@ -484,7 +484,7 @@ Until M2-02 a private channel has no "Leave channel", because the question that 
 
 ### 5.4 Composer
 
-A Markdown text box. Grows from one line to 40% of the window, then scrolls. Border `--border-strong`; `--control` while
+A Markdown text box. Grows from one line to 40% of the window, in whole lines, then scrolls. Border `--border-strong`; `--control` while
 focused, with no ring (section 4, Focus). The box goes edge to edge. Its text is at most 680 px wide, as in the list, so the
 lines break where they will once the message is sent.
 
@@ -673,7 +673,7 @@ two become one: `Today · New`.
 
 **Read mark.** `channel.mark_read` goes out when the newest message is on screen in a visible, focused window; at most once a second. The mark is the newest message of the channel, replies included. Esc in a conversation marks it read and goes to the bottom.
 
-**Scrolling.** At the bottom (within 40 px) new messages keep you there. Anywhere else nothing moves: older pages load 400 px before the top and keep what you read in place. More than 400 px up, the pill "Jump to latest" floats 16 px above the composer; with new messages it says "3 new messages". It is also there closer to the bottom when a new message came in below, and as long as newer pages are missing. Sending always goes to the bottom. After jumping to an old message newer pages load downward the same way. The last of them does not take you to the bottom. A page that does not come is asked for again after 3 seconds while you are near that end. The first loaded message shows once the one before it is there: only then is it known whether it joins that one or starts a day.
+**Scrolling.** At the bottom (within 40 px) new messages keep you there. Anywhere else nothing moves: older pages load 400 px before the top and keep what you read in place. More than 400 px up, the pill "Jump to latest" floats 16 px above the composer; with new messages it says "3 new messages". It is also there closer to the bottom when a new message came in below, and as long as newer pages are missing. Sending always goes to the bottom. After jumping to an old message newer pages load downward the same way. The last of them does not take you to the bottom. A page that does not come is asked for again after 3 seconds while you are near that end. On a phone the last 8 px of the list fade, because the composer below it is round. The first loaded message shows once the one before it is there: only then is it known whether it joins that one or starts a day.
 
 **Threads.** A root shows `◍◍ 4 replies  Last reply at 09:41` (up to 3 avatars; a full-width button, 28 px high, 44 on a phone). Replies are not in the channel. A thread with replies you have not seen that notify you: the text is 600 with an 8 px `--accent` dot, until you open the thread or reload. When you open a channel that has such threads, a pill at the top of the list says "New replies in a thread" (or "in 3 threads"); pressing it opens the first and goes on to the next.
 
@@ -728,7 +728,7 @@ Title: "Tom in #website" or "Tom"; body: the text without Markdown, 140 characte
 
 Order never changes afterwards. "Try again" sends the same nonce, so a message cannot arrive twice. Unsent messages (text, file ids, nonce) are kept in the browser and are back as "Not sent." after a reload.
 
-Messages go out one after the other, so that none overtakes another. When one gets no answer, those that wait behind it say "Not sent." too; when one is refused, the next goes on. "Delete" does not ask. Those that are not sent stand below all others, also where the list is missing: then they are below the skeleton, or below "Can't load these messages", and sending one asks for the list again. Who writes while reading old messages sees it at once, after those that are loaded, and then the newest ones come in place of the old ones. When those do not come, they are asked for again every 3 seconds while one is at the end.
+Messages go out one after the other, so that none overtakes another. When one gets no answer, those that wait behind it say "Not sent." too; when one is refused, the next goes on. "Delete" does not ask. Those that are not sent stand below all others, also where the list is missing: then they are below the skeleton, or below "Can't load these messages", and sending one asks for the list again. What the server has taken stays there too, as sent, until the list comes. Who writes while reading old messages sees it at once, after those that are loaded, and then the newest ones come in place of the old ones, whatever else was on its way. When those do not come, they are asked for again every 3 seconds while one is at the end.
 
 **Other optimistic changes.** Reactions, read marks, notify level, joining. Everything else waits for the server with a loading button.
 

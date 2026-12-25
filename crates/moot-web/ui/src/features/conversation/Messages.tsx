@@ -4,7 +4,7 @@ import { useLocation } from "react-router";
 import { words } from "@/api/client";
 import type { Boot } from "@/api/events";
 import { listKey, loadNewer, loadOlder, lookAgain, type Message as Of, type Page, readPage } from "@/api/messages";
-import { drop, inOrder, sendAgain, type Unsent, useUnsent } from "@/api/unsent";
+import { drop, inOrder, listed, sendAgain, type Unsent, useUnsent } from "@/api/unsent";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { toast } from "@/components/ui/toast";
@@ -39,16 +39,18 @@ function useWanted() {
   return { id: Number.isSafeInteger(id) && id > 0 ? id : undefined, key };
 }
 
-/** One page at a time. */
-function useLoad(load: () => Promise<void>) {
-  const busy = useRef(false), [round, setRound] = useState(0);
+/** One page at a time. With another `load` nobody waits any more for what the old one is loading. */
+function useLoad(load: (signal: AbortSignal) => Promise<void>) {
+  const busy = useRef<AbortController>(undefined), [round, setRound] = useState(0);
+  useEffect(() => () => { busy.current?.abort(); busy.current = undefined; }, [load]);
   return useCallback(() => {
     if (busy.current) return;
-    busy.current = true;
-    const done = () => { busy.current = false; setRound((n) => n + 1); }; // another function: the list then asks whether it needs more
-    load().then(done, () => setTimeout(done, AGAIN));
+    const mine = busy.current = new AbortController();
+    const done = () => { if (busy.current === mine) { busy.current = undefined; setRound((n) => n + 1); } }; // another function: the list then asks whether it needs more
+    load(mine.signal).then(done, () => setTimeout(done, AGAIN));
   }, [load, round]);
 }
+const later = () => {};
 
 type Props = {
   channel: Channel;
@@ -57,8 +59,8 @@ type Props = {
   top: ReactNode;
 };
 
-/** Another `round` is another run of messages, and another list. It opens `at` a message that somebody was sent to, or at the end. */
-type View = { round: number; at: number | undefined };
+/** Another `round` is another run of messages, and another list. It opens `at` a message that somebody was sent to, or at the end. `wrote`: they have written here since. */
+type View = { round: number; at: number | undefined; wrote: boolean };
 
 /** Until there are some. */
 const NONE: Page = { items: [], count: 0, limit: 0, truncated: false, has_older: false, has_newer: false, root: null };
@@ -66,7 +68,7 @@ const NONE: Page = { items: [], count: 0, limit: 0, truncated: false, has_older:
 /** The messages of a channel, or why there are none. */
 export function Messages(props: Props) {
   const { id, me } = props.channel, qc = useQueryClient(), { id: wanted } = useWanted(), live = !!me;
-  const [view, setView] = useState<View>({ round: 0, at: wanted });
+  const [view, setView] = useState<View>({ round: 0, at: wanted, wrote: false });
   // Events keep what is cached up to date, but it can end in the middle, after a jump.
   useState(() => {
     const page = qc.getQueryData<Page>(listKey(id));
@@ -80,13 +82,14 @@ export function Messages(props: Props) {
   });
 
   // Who writes goes to the end, wherever they were reading. Where the list is missing that is a reason to ask for it again.
-  const unsent = useUnsent(id, props.boot.me.user.id), last = unsent.at(-1)?.id ?? 0, [written, setWritten] = useState(last);
+  const unsent = useUnsent(id, props.boot.me.user.id), last = Math.max(0, ...unsent.map((one) => one.id)), [written, setWritten] = useState(last);
   if (last > written) {
     setWritten(last);
-    setView({ ...view, at: undefined });
+    setView({ ...view, at: undefined, wrote: true });
   }
   const again = () => void refetch();
   useEffect(() => { if (isError) again(); }, [written]);
+  useEffect(() => { if (page) listed(qc, id, page); }, [qc, id, page]);
 
   // Of a channel that one only looks at no event tells.
   useEffect(() => {
@@ -103,11 +106,11 @@ export function Messages(props: Props) {
   // Above what I wrote it stays while the list is asked for again, or everything would move with each message.
   const [failed, setFailed] = useState(false);
   if (isError && !failed) setFailed(true);
-  const instead = isError || (failed && unsent.length > 0) ? <CantLoad as="h2" again={again} loading={!isError} /> : <ConversationSkeleton />, shared = { ...props, unsent, view, setView, written };
+  const lost = isError || (failed && unsent.length > 0), instead = lost ? <CantLoad as="h2" again={again} loading={!isError} /> : <ConversationSkeleton />, shared = { ...props, unsent, view, setView, written };
   return (
     <div className="relative min-h-0 flex-1">
       {page ? <Shown key="list" {...shared} page={page} />
-        : unsent.length > 0 ? <Shown key="none" {...shared} page={NONE} top={instead} again={again} />
+        : unsent.length > 0 ? <Shown key="none" {...shared} page={NONE} top={instead} middle={lost} again={again} />
         : <div className="h-full overflow-y-auto">{instead}</div>}
     </div>
   );
@@ -122,9 +125,10 @@ type ShownProps = Props & {
   written: number;
   /** Where the page is missing: asks for it once more. */
   again?: () => void;
+  middle?: boolean;
 };
 
-function Shown({ channel: { id, name, last_message_id }, boot, top, page, unsent, view, setView, written, again }: ShownProps) {
+function Shown({ channel: { id, name, last_message_id }, boot, top, page, unsent, view, setView, written, again, middle }: ShownProps) {
   const qc = useQueryClient(), wanted = useWanted(), today = useToday(), list = useRef<MessageListHandle>(null), me = boot.me.user.id;
   const users = useMemo(() => new Map(boot.users.map((user) => [user.id, user])), [boot.users]);
   const start = view.at !== undefined && has(page, view.at) ? { id: view.at } : "end";
@@ -136,11 +140,13 @@ function Shown({ channel: { id, name, last_message_id }, boot, top, page, unsent
     const timer = setTimeout(() => setLit(undefined), LIT);
     return () => clearTimeout(timer);
   }, [lit]);
-  /** Goes to a message that is not loaded, or to the newest ones. */
-  const show = useCallback(async (message?: number) => {
-    const next = await read(id, message), at = message !== undefined && has(next, message) ? message : undefined;
+  /** Goes to a message that is not loaded, or to the newest ones. Who has written meanwhile stays with that. */
+  const latest = useRef(written);
+  const show = useCallback(async (message?: number, signal?: AbortSignal) => {
+    const before = latest.current, next = await read(id, message, signal), at = message !== undefined && has(next, message) ? message : undefined;
+    if (at !== undefined && latest.current !== before) return;
     qc.setQueryData<Page>(listKey(id), next);
-    setView(({ round }) => ({ round: round + 1, at }));
+    setView(({ round }) => ({ round: round + 1, at, wrote: false }));
     setLit(at);
   }, [qc, id, setView]);
   const jump = (message?: number) => void show(message).catch((error) => toast(words(error), { kind: "error" }));
@@ -154,21 +160,25 @@ function Shown({ channel: { id, name, last_message_id }, boot, top, page, unsent
     go(wanted.id);
   }, [wanted.id, wanted.key]);
 
-  // At the end, as after writing among old ones, it is the newest messages that are missing, and not page after page up to them.
-  const toNewest = view.at === undefined && atEnd;
-  const older = useLoad(useCallback(() => loadOlder(qc, id), [qc, id])), newer = useLoad(useCallback(() => (toNewest ? show() : loadNewer(qc, id)), [toNewest, show, qc, id]));
+  const older = useLoad(useCallback((signal) => loadOlder(qc, id, signal), [qc, id]));
+  // Who has written where newer ones are missing goes to the newest, and not page after page up to them. At once, and after a failure whenever they are at the end.
+  const toNewest = view.wrote && page.has_newer;
+  const newer = useLoad(useCallback((signal) => (toNewest ? show(undefined, signal) : loadNewer(qc, id, signal)), [toNewest, show, qc, id]));
+  useEffect(() => { if (toNewest) newer(); }, [toNewest, written]);
+  // And who writes sees it.
+  useLayoutEffect(() => {
+    latest.current = written;
+    if (view.at === undefined) list.current?.toEnd();
+  }, [written, toNewest]);
 
-  // My own that the server has not said yes to stand last. Among old ones, with others missing in between, they show once I write there, and so does what has got through since.
+  // My own that the server has not said yes to stand last. Among old ones, with others missing in between, they show once I write there, and so does what has got through meanwhile.
   const mine = useMemo<(Of | Unsent)[]>(() => {
     if (page.has_newer && view.at !== undefined) return [];
-    const sent = (page.beyond ?? []).filter(({ user_id }) => user_id === me), all = [...page.items, ...sent], there = new Set(all.map(({ nonce }) => nonce));
-    return [...sent, ...inOrder(unsent.filter(({ nonce }) => !there.has(nonce)), all.at(-1)?.created_at ?? 0)];
+    const beyond = (page.beyond ?? []).filter(({ user_id }) => user_id === me), there = new Set([...page.items, ...beyond].map(({ nonce }) => nonce));
+    const rest = unsent.filter(({ nonce }) => !there.has(nonce)), sent = [...rest.filter(({ failed }) => failed === undefined), ...beyond];
+    return [...sent, ...inOrder(rest.filter(({ failed }) => failed !== undefined), [...page.items, ...sent].at(-1)?.created_at ?? 0)];
   }, [page, unsent, view.at, me]);
   const messages = useMemo<(Of | Unsent)[]>(() => [...page.items, ...mine], [page.items, mine]);
-  // One can have arrived although its answer did not.
-  useEffect(() => drop(qc, page.items.map(({ nonce }) => nonce)), [qc, page.items]);
-  // Who writes sees it.
-  useLayoutEffect(() => { if (view.at === undefined) list.current?.toEnd(); }, [written]);
 
   // What came in while the end was not on the screen.
   const newest = (page.beyond?.at(-1) ?? page.items.at(-1))?.id ?? 0;
@@ -184,11 +194,12 @@ function Shown({ channel: { id, name, last_message_id }, boot, top, page, unsent
         label={`Messages in #${name}`}
         messages={messages}
         top={top}
+        middle={middle}
         start={start}
         hasOlder={page.has_older}
         loadOlder={older}
         hasNewer={page.has_newer}
-        loadNewer={newer}
+        loadNewer={toNewest && !atEnd ? later : newer}
         onPlace={setPlace}
         row={(message, before, stop) => (
           <>

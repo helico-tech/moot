@@ -1,12 +1,12 @@
 import { type QueryClient, queryOptions, useQuery } from "@tanstack/react-query";
 import { keep, kept } from "@/lib/kept";
 import { ApiError, call } from "./client";
-import { type Message, patchLists } from "./messages";
+import { listKey, type Message, type Page, patchLists } from "./messages";
 
 /* My own messages until the server has them: ui.md, section 6, "Sending". The browser keeps them too, so a reload loses none. */
 
-/** Stands after every message that the server has. `failed`: it says "Not sent.", and waits for a person. */
-export type Unsent = Message & { failed: boolean };
+/** Stands after every message that the server has. `failed`: it says "Not sent.", and waits for a person. Without it: the server has it, and there is no list yet to hold it. */
+export type Unsent = Message & { failed?: boolean };
 /** What the browser keeps of one. */
 type Kept = { nonce: string; channel: number; text: string; at: number };
 
@@ -67,7 +67,22 @@ export function sendAgain(qc: QueryClient, nonce: string) {
   void work(qc);
 }
 
-/** The server has it, or nobody wants it any more. */
+/** The server has it. Its place is in the list, and until there is one it stays here. */
+export function arrived(qc: QueryClient, message: Message) {
+  const { nonce, channel_id } = message;
+  if (qc.getQueryData(listKey(channel_id))) return drop(qc, [nonce]);
+  if (!read(qc).some((one) => one.nonce === nonce)) return;
+  store(nonce!);
+  change(qc, (all) => all.map((one) => (one.nonce === nonce ? message : one)));
+}
+
+/** There is a list. What it holds goes from here, also what has arrived without an answer; and when nothing newer is missing, all that the server has. */
+export function listed(qc: QueryClient, channel: number, page: Page) {
+  const held = new Set(page.items.map(({ nonce }) => nonce));
+  drop(qc, read(qc).filter((one) => one.channel_id === channel && (held.has(one.nonce) || (one.failed === undefined && !page.has_newer))).map(({ nonce }) => nonce));
+}
+
+/** Nobody wants it any more, or it is in a list. */
 export function drop(qc: QueryClient, nonces: (string | null)[]) {
   const known = read(qc).filter(({ nonce }) => nonces.includes(nonce));
   if (!known.length) return;
@@ -81,16 +96,16 @@ const working = new WeakSet<QueryClient>();
 async function work(qc: QueryClient) {
   if (working.has(qc)) return;
   working.add(qc);
-  for (let next; (next = read(qc).find(({ failed }) => !failed)); ) {
+  for (let next; (next = read(qc).find(({ failed }) => failed === false)); ) {
     const { nonce, channel_id: channel, text } = next, late = new AbortController(), timer = setTimeout(() => late.abort(), ANSWER);
     try {
       const message = await call("message.send", { channel, text, nonce }, late.signal);
       patchLists(qc, { type: "message.created", at: message.created_at, data: { message, thread: null } });
-      drop(qc, [nonce]);
+      arrived(qc, message);
     } catch (error) {
       // Without an answer the ones behind it would not get through either.
       const refused = error instanceof ApiError && error.code !== "network";
-      change(qc, (all) => all.map((one) => (one.nonce === nonce || !refused ? { ...one, failed: true } : one)));
+      change(qc, (all) => all.map((one) => (one.failed === false && (one.nonce === nonce || !refused) ? { ...one, failed: true } : one)));
     } finally {
       clearTimeout(timer);
     }

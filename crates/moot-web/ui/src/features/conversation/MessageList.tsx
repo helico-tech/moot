@@ -1,5 +1,6 @@
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { type KeyboardEvent, type ReactNode, type Ref, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import { cn } from "@/lib/utils";
 
 /** So near the end still counts as the end, in px. */
 const END = 40;
@@ -29,6 +30,8 @@ type Props<T extends Row> = {
   row: (message: T, before: T | undefined, stop: boolean) => ReactNode;
   /** What stands above the very first one. */
   top: ReactNode;
+  /** That stands in the middle of the height which the messages leave free, and not right above them. */
+  middle?: boolean;
   start: Start;
   hasOlder: boolean;
   loadOlder: () => void;
@@ -40,7 +43,7 @@ type Props<T extends Row> = {
 };
 
 /** Messages that can be ten thousand, with the newest at the bottom. Only those on the screen are in the page. */
-export function MessageList<T extends Row>({ label, messages, row, top, start, hasOlder, loadOlder, hasNewer, loadNewer, onPlace, ref }: Props<T>) {
+export function MessageList<T extends Row>({ label, messages, row, top, middle = false, start, hasOlder, loadOlder, hasNewer, loadNewer, onPlace, ref }: Props<T>) {
   const scroller = useRef<HTMLDivElement>(null);
   // Whether the first loaded one joins the one before it, or starts a day, is known once that is loaded. It waits for that, or it would change under the reader's eyes.
   const lead = hasOlder ? 1 : -1, count = Math.max(0, messages.length - lead), at = (index: number) => messages[index + lead];
@@ -166,14 +169,20 @@ export function MessageList<T extends Row>({ label, messages, row, top, start, h
       onKeyDown={onKeyDown}
       onFocus={({ target }) => setFocused(keyOf(at(Number(target.closest<HTMLElement>("[data-index]")?.dataset.index))))}
       onBlur={({ currentTarget, relatedTarget }) => { if (!currentTarget.contains(relatedTarget)) setFocused(undefined); }}
-      className="flex h-full scroll-py-1 flex-col overflow-x-hidden overflow-y-auto"
+      // The composer of a phone is round: what goes behind it fades, or beside its corners it would be cut off by nothing.
+      className="flex h-full scroll-py-1 max-sm:scroll-pb-2 flex-col overflow-x-hidden overflow-y-auto max-sm:mask-[linear-gradient(to_top,transparent,black_8px)]"
     >
       {/* A few messages stand at the bottom. */}
-      <div className="relative mt-auto w-full shrink-0" style={{ height: total }}>
+      <div className={cn("relative w-full shrink-0", middle ? "grow" : "mt-auto")} style={{ height: total }}>
         {items.map((item) => {
           const message = at(item.index);
-          return (
-            <div key={item.key} ref={list.measureElement} data-index={item.index} className="absolute inset-x-0 top-0" style={{ transform: `translateY(${item.start}px)` }}>
+          // Measured is what it needs, and not what it gets: its place depends on the height of the others.
+          return middle && !message ? (
+            <div key={item.key} className="absolute inset-x-0 top-0 flex flex-col justify-center" style={{ bottom: total - item.size }}>
+              <div ref={list.measureElement} data-index={item.index}>{top}</div>
+            </div>
+          ) : (
+            <div key={item.key} ref={list.measureElement} data-index={item.index} className="absolute inset-x-0" style={{ top: middle ? `calc(100% - ${total}px)` : 0, transform: `translateY(${item.start}px)` }}>
               {message ? row(message, messages[item.index + lead - 1], item.index === stop) : top}
             </div>
           );

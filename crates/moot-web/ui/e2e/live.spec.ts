@@ -281,7 +281,18 @@ test("the keys of the box, and its size @webkit", async ({ server, browserName }
   await box(page).press("Enter");
   await box(page).fill(Array.from({ length: 60 }, (_, n) => `line ${n}`).join("\n"));
   expect(await high()).toBe(360);
-  expect(await box(page).evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  // Whole lines, also in a window that has another height: at the end of the text no part of one shows above the first.
+  const lines = () => box(page).evaluate((el) => {
+    el.scrollTop = 1e6;
+    const { paddingTop, paddingBottom, maskImage } = getComputedStyle(el);
+    return [el.scrollTop > 0, el.scrollTop % 22, (el.clientHeight - 8) % 22, paddingTop, paddingBottom, maskImage.includes("4px")];
+  }), whole = [true, 0, 0, "4px", "4px", true]; // the mask hides what is in the padding
+  expect(await lines()).toEqual(whole);
+  const { width, height } = page.viewportSize()!;
+  await page.setViewportSize({ width, height: height - 50 });
+  await expect.poll(high).toBe(338);
+  expect(await lines()).toEqual(whole);
+  await page.setViewportSize({ width, height });
   await expect(message(page, "**now**")).toBeInViewport({ ratio: 1 });
   await box(page).fill("small again");
   await expect.poll(high).toBe(74);
@@ -320,6 +331,61 @@ test("sending goes to the newest message, wherever one was reading", async ({ se
   await expect.poll(() => below(page)).toBeLessThanOrEqual(1);
 });
 
+test("sending goes to the newest message, also while more of the old ones are on their way @webkit", async ({ server }) => {
+  const mia = await server.setup(), ids: number[] = [];
+  for (let n = 1; n <= 200; n++) ids.push((await mia.api("message.send", { channel: 1, text: `number ${n}` })).id);
+  const page = await mia.open("/kit/lists"), last = () => texts(page).allTextContents().then((all) => all.slice(-2));
+  /** Holds back the next answer about the messages `where`, until it is let go. */
+  const hold = async (where: "after" | "around") => {
+    const asked = Promise.withResolvers<void>(), late = Promise.withResolvers<void>();
+    let held = false;
+    await page.route(LIST, async (route) => {
+      if (held || !route.request().postData()!.includes(`"${where}"`)) return route.fallback();
+      held = true;
+      asked.resolve();
+      await late.promise;
+      await route.continue().catch(() => {}); // when nobody waits for it any more
+    });
+    return { asked: asked.promise, answer: late.resolve };
+  };
+  const sees = async (text: string, before: string) => {
+    await expect.poll(last).toEqual([before, text]);
+    await expect(message(page, text)).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => below(page)).toBeLessThanOrEqual(1);
+  };
+
+  // The next page, which she has come near.
+  const next = await hold("after");
+  await page.goto(`/c/1?m=${ids[49]}`);
+  await expect(message(page, "number 50")).toBeInViewport();
+  await log(page).evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await next.asked;
+  await send(page, "one");
+  await sees("one", "number 200"); // it does not wait for that page
+  next.answer();
+  await sees("one", "number 200");
+
+  // The old ones themselves: the link is open, and nothing is there yet.
+  const old = await hold("around");
+  await page.goto(`/c/1?m=${ids[9]}`);
+  await old.asked;
+  await send(page, "two");
+  await expect(texts(page)).toHaveText(["two"]);
+  old.answer();
+  await sees("two", "one");
+
+  // And on the way to them, from the newest: as a link in the app goes there, without loading the page.
+  const there = await hold("around");
+  await page.evaluate((to) => { history.pushState({ key: "link" }, "", to); dispatchEvent(new PopStateEvent("popstate", { state: history.state })); }, `/c/1?m=${ids[19]}`);
+  await there.asked;
+  await send(page, "three");
+  const came = page.waitForResponse(LIST);
+  there.answer();
+  await (await came).finished();
+  await sees("three", "two");
+  await expect(message(page, "number 20")).toHaveCount(0);
+});
+
 test("while the messages cannot be loaded one can write, and then they come", async ({ server }) => {
   const mia = await server.setup(), page = await mia.open("/kit/lists");
   mia.expectErrors(/500/);
@@ -339,11 +405,24 @@ test("without a connection one sees what one wrote, also where the messages coul
   for (const what of [LIST, SEND]) await page.route(what, (route) => route.abort());
   await page.goto(`/c/1?m=${first}`);
   await expect(cantLoad).toBeVisible();
+  const state = page.locator("[data-slot=empty-state]"), middle = () => state.evaluate((el) => {
+    const [first, last] = [el.firstElementChild!.getBoundingClientRect(), el.lastElementChild!.getBoundingClientRect()];
+    return (first.top + last.bottom) / 2;
+  });
+  let was = await middle();
   for (const text of ["one", "two"]) {
     await send(page, text);
     await expect(message(page, text)).toContainText("Not sent.");
     await expect(message(page, text)).toBeInViewport({ ratio: 1 });
     await expect(cantLoad).toBeVisible();
+    // In the middle of what the messages leave free.
+    await expect.poll(async () => {
+      const [list, lines] = [(await log(page).boundingBox())!, await page.getByRole("separator").boundingBox()];
+      return Math.abs(await middle() - (list.y + lines!.y - 12) / 2);
+    }).toBeLessThan(8);
+    expect(await middle()).toBeLessThan(was);
+    was = await middle();
+    expect(await log(page).evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
   }
   await expect(texts(page)).toHaveText(["one", "two"]);
   await page.reload();
@@ -359,6 +438,34 @@ test("without a connection one sees what one wrote, also where the messages coul
   await expect(page.getByText("Not sent.")).toHaveCount(0);
   await expect(cantLoad).toHaveCount(0);
   expect(await drafts(page)).toEqual([]);
+});
+
+test("what the server has taken stays in sight until the messages are there @webkit", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/kit/lists"), cantLoad = page.getByRole("heading", { name: "Can’t load these messages" });
+  mia.expectErrors(/500/);
+  await mia.api("message.send", { channel: 1, text: "before" });
+  const late = Promise.withResolvers<void>();
+  await page.route(LIST, async (route) => { await late.promise; await route.fulfill(SAY_NO); });
+  await page.goto("/c/1");
+  const taken = async (...said: string[]) => {
+    const answer = page.waitForResponse(SEND);
+    await send(page, said.at(-1)!);
+    await answer;
+    await expect.poll(() => drafts(page)).toEqual([]);
+    await expect(texts(page)).toHaveText(said);
+    await expect(message(page, said.at(-1)!)).toBeInViewport({ ratio: 1 });
+  };
+  await taken("one"); // the list is on its way
+  late.resolve();
+  await expect(cantLoad).toBeVisible();
+  await taken("one", "two");
+  await expect(cantLoad).toBeVisible();
+  await expect(page.getByText("Not sent.")).toHaveCount(0);
+
+  await page.unroute(LIST);
+  await send(page, "three"); // asks for the list again
+  await expect(cantLoad).toHaveCount(0);
+  await expect(texts(page)).toHaveText(["before", "one", "two", "three"]);
 });
 
 test("without a connection one sees what one wrote among old messages, and the newest come when it is back @webkit", async ({ server }) => {

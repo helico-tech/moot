@@ -63,18 +63,18 @@ export async function readPage(channel: number, where: { before?: number; after?
 }
 
 /** Puts the messages before the first one on top of what is cached when they arrive, not when they were asked for. */
-export async function loadOlder(qc: QueryClient, channel: number) {
+export async function loadOlder(qc: QueryClient, channel: number, signal?: AbortSignal) {
   const key = listKey(channel), first = qc.getQueryData<Page>(key)?.items[0];
   if (!first) return;
-  const older = await readPage(channel, { before: first.id }), before = older.items.filter((m) => m.id < first.id);
+  const older = await readPage(channel, { before: first.id }, signal), before = older.items.filter((m) => m.id < first.id);
   qc.setQueryData<Page>(key, (page) => page && (page.items[0]?.id === first.id ? { ...page, items: [...before, ...page.items], has_older: older.has_older } : page));
 }
 
 /** The same with the messages after the last one, at the end. */
-export async function loadNewer(qc: QueryClient, channel: number) {
+export async function loadNewer(qc: QueryClient, channel: number, signal?: AbortSignal) {
   const key = listKey(channel), known = qc.getQueryData<Page>(key);
   if (!known) return;
-  const last = known.items.at(-1)?.id ?? 0, newer = await readPage(channel, { after: last });
+  const last = known.items.at(-1)?.id ?? 0, newer = await readPage(channel, { after: last }, signal);
   // Up to here nothing is missing. What events have told of after that waits until the messages before it are there.
   const end = newer.has_newer ? (newer.items.at(-1)?.id ?? last) : Infinity;
   qc.setQueryData<Page>(key, (page) => {

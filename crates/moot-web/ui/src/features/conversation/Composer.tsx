@@ -66,7 +66,7 @@ export function Composer({ channel: { id, name }, boot }: { channel: Channel; bo
         aria-label={`Message #${name}`}
         onMouseDown={onMouseDown}
         // On a phone the line lies over it, so that its 44 px are all for the button.
-        className="relative flex cursor-text flex-col rounded-lg border border-input bg-card transition-colors has-[textarea:focus]:border-control sm:max-h-[40dvh] max-sm:flex-row max-sm:items-end max-sm:rounded-[22px] max-sm:border-0 max-sm:before:pointer-events-none max-sm:before:absolute max-sm:before:inset-0 max-sm:before:rounded-[inherit] max-sm:before:border max-sm:before:border-inherit"
+        className="relative flex cursor-text flex-col rounded-lg border border-input bg-card transition-colors has-[textarea:focus]:border-control max-sm:flex-row max-sm:items-end max-sm:rounded-[22px] max-sm:border-0 max-sm:before:pointer-events-none max-sm:before:absolute max-sm:before:inset-0 max-sm:before:rounded-[inherit] max-sm:before:border max-sm:before:border-inherit"
       >
         <BareTextarea
           ref={box}
