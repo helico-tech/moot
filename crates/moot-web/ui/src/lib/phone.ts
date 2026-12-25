@@ -2,12 +2,13 @@ import { useSyncExternalStore } from "react";
 
 /** Whether the window fits this, and again whenever that changes. */
 function watch(media: string) {
-  const query = matchMedia(media);
+  let query: MediaQueryList | undefined;
+  const now = () => (query ??= matchMedia(media)); // not before somebody asks: the unit tests have no window
   const subscribe = (changed: () => void) => {
-    query.addEventListener("change", changed);
-    return () => query.removeEventListener("change", changed);
+    now().addEventListener("change", changed);
+    return () => now().removeEventListener("change", changed);
   };
-  return () => useSyncExternalStore(subscribe, () => query.matches);
+  return () => useSyncExternalStore(subscribe, () => now().matches);
 }
 
 /* The breakpoints of tokens.css. Only for what a class cannot say: `max-sm:h-11` is enough for looks. */

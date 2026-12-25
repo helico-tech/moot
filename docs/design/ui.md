@@ -690,10 +690,10 @@ two become one: `Today · New`.
 | Part | Look |
 |---|---|
 | Paragraphs, lists, quotes | 4 px apart |
-| List | bulleted: indent 20 px; numbered: 24 px |
+| List | bulleted: indent 20 px; numbered: 24 px. A task has a 14 px box with a `--control` line in place of the dot, with a tick when it is done |
 | Quote | a 3 px `--border-strong` line at the left, 12 px padding, `--text-dim` |
 | Inline code | size `code` on `--code`, 1 px `--border`, radius 4, padding 1 and 4 px |
-| Code block | size `code` on `--code`, 1 px `--border`, radius 8, padding 8 and 12 px, scrolls sideways, Copy on hover |
+| Code block | size `code` on `--code`, 1 px `--border`, radius 8, padding 8 and 12 px, scrolls sideways, Copy on hover; on a touch screen it always shows, 28 px in its 44 |
 | Table | 1 px `--border`, cells 4 and 8 px, header 600, scrolls sideways. A table or a code block that is wider than its place is a Tab stop, so that the arrow keys can scroll it |
 
 **Links.** http, https and mailto only; anything else is plain text. Always underlined, 1 px, 2 px below the text, because colour never stands alone; chips are not. They open in a new tab (`noopener noreferrer`); links to this server open in place. When the text differs from the address, the tooltip shows the address.

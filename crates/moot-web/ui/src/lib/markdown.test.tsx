@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { HOSTILE } from "../../e2e/hostile";
+import { Icon } from "@/components/ui/icon";
 import { moment } from "./format";
 import { MessageText } from "./markdown";
 
@@ -14,6 +15,8 @@ const read = (text: string) =>
   html(text).replaceAll(/<br\/?>|<\/p>(?=.)/g, "\n").replaceAll(/<[^>]*>/g, "")
     .replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&#x27;", "'").replaceAll("&amp;", "&");
 const link = (href: string, text: string, title = "") => `<a href="${href}"${title && ` title="${title}"`} target="_blank" rel="noopener noreferrer">${text}</a>`;
+
+const TICK = renderToStaticMarkup(<Icon name="check" />).replace(/ class="[^"]*"/, "");
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -28,7 +31,7 @@ test.each<[string, string, string]>([
   ["a quote", "> one\n> two\n\nthree", "<blockquote><p>one<br/>two</p></blockquote><p>three</p>"],
   ["a list", "- one\n- two", "<ul><li>one</li><li>two</li></ul>"],
   ["a numbered list", "3. one\n4. two", `<ol start="3"><li>one</li><li>two</li></ol>`],
-  ["tasks", "- [x] one\n- [ ] two", `<ul><li><span role="img" aria-label="Done">☑</span> one</li><li><span role="img" aria-label="To do">☐</span> two</li></ul>`],
+  ["tasks", "- [x] one\n- [ ] two", `<ul><li><span role="img" aria-label="Done">${TICK}</span> one</li><li><span role="img" aria-label="To do"></span> two</li></ul>`],
   ["a heading is a bold line", "# One\n### Two", "<p><strong>One</strong></p><p><strong>Two</strong></p>"],
   ["a table", "|a|b|\n|-|-|\n|1|2|", `<table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>`],
   ["an address", "see https://a.example/x?b=1.", `<p>see ${link("https://a.example/x?b=1", "https://a.example/x?b=1")}.</p>`],
@@ -61,7 +64,7 @@ test("lines of code keep their spaces, and have a button to copy them", () => {
 test("a link to this server opens in place, but not one to a file", () => {
   vi.stubGlobal("location", { origin: "https://chat.example.com" });
   expect(html("https://chat.example.com/c/1?m=2")).toBe(`<p><a href="/c/1?m=2" data-discover="true">https://chat.example.com/c/1?m=2</a></p>`);
-  for (const other of ["https://chat.example.com/files/1/a.pdf", "https://chat.example.com.evil.example/c/1", "http://chat.example.com/c/1"]) expect(html(other)).toContain(`target="_blank"`);
+  for (const other of ["https://chat.example.com/files/1/a.pdf", "https://chat.example.com.evil.example/c/1", "http://chat.example.com/c/1", "https://chat.example.com//evil.example/c/1"]) expect(html(other)).toContain(`target="_blank"`);
 });
 
 test("(edited) stands after the last word", () => {
@@ -88,7 +91,7 @@ test.each(HOSTILE)("%j is only text", (text) => {
   expect(read(text)).toBe(text.startsWith("![") ? "x" : text.replace("\0", "\ufffd"));
 });
 
-const RUNS = ["*", "[", "[a](", "> ", "+ ", "1. ", "**", "_", "~", "`", "![", "|", "- [ ] ", "<", "&", "# ", "\\", ":a", "www.", "a@", "[a", "(", "*a_", "a*_", "[a]*b_", "***a_ ", "> - "];
+const RUNS = ["*", "[", "[a](", "> ", "+ ", "1. ", "**", "_", "~", "`", "![", "|", "- [ ] ", "<", "&", "# ", "\\", ":a", "www.", "a@", "[a", "(", "*a_", "a*_", "[a]*b_", "***a_ ", "> - ", "*_\n", "`` \\", "``\\", "`\\`", "``a\\", "``\n`"];
 test.each(RUNS)("%j over and over takes no time", (part) => {
   const text = part.repeat(Math.ceil(8000 / part.length)).slice(0, 8000), start = performance.now();
   const out = html(text);

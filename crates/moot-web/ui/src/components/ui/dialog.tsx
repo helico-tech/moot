@@ -1,6 +1,7 @@
 import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { Dialog as Base } from "@base-ui/react/dialog";
 import { type ReactElement, type ReactNode, use, useRef, useState } from "react";
+import { onTouch } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 import { Button } from "./button";
 import { firstControl, Form, type OnSubmit } from "./field";
@@ -30,7 +31,7 @@ type Props = {
 
 /** On top of the page, which waits. On a phone a sheet. A press beside it closes it, unless it asks something, was typed in, or shows what is shown once. */
 export function Dialog({ title, kind = "form", text, trigger, open, onOpenChange, once = false, back, onSubmit, buttons, children }: Props) {
-  const body = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLDivElement>(null), popup = useRef<HTMLDivElement>(null);
   const Root = kind === "confirm" ? AlertDialog.Root : Base.Root;
   const [here, setHere] = useState(false);
   // A press beside it is easily made on a phone, and must not cost what somebody typed, or has not copied yet.
@@ -61,10 +62,11 @@ export function Dialog({ title, kind = "form", text, trigger, open, onOpenChange
         {/* Where a press does not close it, it does not take the focus either. */}
         <Base.Backdrop onMouseDown={(event) => event.preventDefault()} className={cn(scrim, "z-50")} />
         <Base.Popup
+          ref={popup}
           render={alone}
           data-slot="dialog"
-          // The first field and not the ✕, which comes before it.
-          initialFocus={() => firstControl(body.current) ?? true}
+          // The first field and not the ✕, which comes before it. Without one, the first button; but a finger has no use for the ring that it may get.
+          initialFocus={() => firstControl(body.current) ?? (onTouch() ? popup.current : true)}
           finalFocus={back && (() => back() as HTMLElement | null | false)}
           className={cn(
             "fixed inset-x-0 top-[12vh] z-50 mx-auto flex max-h-[76vh] flex-col rounded-xl border bg-popover py-6 text-sm shadow-lg outline-none transition-[opacity,translate] duration-(--base) data-ending-style:opacity-0 data-ending-style:duration-(--fast) data-starting-style:-translate-y-1 data-starting-style:opacity-0 max-sm:top-auto max-sm:bottom-0 max-sm:sheet max-sm:pb-[max(24px,env(safe-area-inset-bottom))]",

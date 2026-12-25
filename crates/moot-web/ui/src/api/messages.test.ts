@@ -62,6 +62,12 @@ test("a message takes the place of the pending one with its nonce, and stands by
   expect(ids(put(mine, message(9, { user_id: 3, nonce: "a" })))).toEqual([1, 5, 8, 9]); // the nonce of another person
 });
 
+test("a new message that comes late does not undo its edit, nor bring it back", () => {
+  const two = message(2, { text: "new", edited_at: 50_000 }), gone = message(3, { text: "", deleted_at: 90_000, reply_count: 2 });
+  const start = { ...page([1]), items: [message(1), two, gone], has_newer: true, beyond: [message(9, { text: "new", edited_at: 50_000 })] };
+  for (const id of [2, 3, 9]) expect(patchPage(start, created(message(id)))).toBe(start);
+});
+
 test("what is outside the loaded messages waits until the reader is there", () => {
   const start = page([10, 11], { has_older: true, has_newer: true });
   expect(put(start, message(3))).toBe(start);

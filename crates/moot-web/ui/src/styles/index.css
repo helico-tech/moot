@@ -65,13 +65,13 @@
     :is(p, ul, ol, blockquote, table, [role="group"], hr) + :is(p, ul, ol, blockquote, table, [role="group"], hr) { margin-top: 4px; }
     ul { list-style: disc; padding-inline-start: 20px; }
     ol { list-style: decimal; padding-inline-start: 24px; }
-    li:has(> [role="img"], > p > [role="img"]) { list-style: none; margin-inline-start: -20px; } /* a task has its box in place of the dot */
+    li:has(> [role="img"], > p > [role="img"]) { list-style: none; } /* a task has its box in place of the dot */
     strong { font-weight: 600; }
     a { @apply rounded-sm text-link underline decoration-1 underline-offset-2; }
     blockquote { @apply border-input text-muted-foreground; border-inline-start-width: 3px; padding-inline-start: 12px; }
     code { @apply rounded-sm border bg-code px-1 py-px font-mono text-code; }
     pre, table { outline-offset: -2px; } /* a ring around it would be cut off by what scrolls */
-    pre { @apply overflow-x-auto rounded-lg border bg-code px-3 py-2 font-mono text-code; }
+    pre { @apply overflow-x-auto rounded-lg border bg-code px-3 py-2 font-mono text-code pointer-coarse:pe-11; } /* there the end of a line can be scrolled out from under the button */
     pre code { @apply rounded-none border-0 bg-transparent p-0; }
     table { @apply block w-fit overflow-x-auto; }
     th, td { @apply border px-2 py-1; overflow-wrap: normal; }

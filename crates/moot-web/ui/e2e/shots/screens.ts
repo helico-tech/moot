@@ -229,7 +229,16 @@ export const screens: Screen[] = [
       await long.evaluate((el) => el.scrollIntoView({ block: "center" }));
     },
   },
-  { id: "conversation/code", path: "/c/website", reach: (page) => page.getByRole("group", { name: "Code" }).waitFor() },
+  {
+    id: "conversation/code",
+    path: "/c/website",
+    // On a phone its first line, with the button, is above what shows.
+    reach: async (page) => {
+      const code = page.getByRole("group", { name: "Code" });
+      await code.waitFor();
+      await code.evaluate((el) => { if (el.getBoundingClientRect().top < el.closest("[role=log]")!.getBoundingClientRect().top) el.closest("article")!.scrollIntoView({ block: "start" }); });
+    },
+  },
   { id: "conversation/hover", path: "/c/general", only: "desktop", rest: (page) => message(page, TOMS) },
   { id: "conversation/hover-joined", path: "/c/general", only: "desktop", rest: (page) => message(page, MINE) },
   { id: "conversation/message-menu", path: "/c/general", reach: (page) => actions(page, MINE) },

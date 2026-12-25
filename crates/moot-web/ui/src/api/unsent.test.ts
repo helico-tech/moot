@@ -66,6 +66,22 @@ test("my own message shows once, whichever comes first: its event or its answer"
   }
 });
 
+test("an answer that comes after an edit or a delete of the message does not undo it", async () => {
+  for (const [type, more, left] of [["message.updated", { text: "three", edited_at: 5 }, ["1 three"]], ["message.deleted", { text: "", deleted_at: 5 }, []]] as const) {
+    disk.clear();
+    const { qc, unsent, sent } = browser(), asked = server();
+    send(qc, ME, 1, "thre");
+    send(qc, ME, 1, "next");
+    const { message, answer } = asked[0]!;
+    applyEvent(qc, created(message));
+    applyEvent(qc, { seq: 50, at: 5, type, data: { message: { ...message, ...more }, thread: null } });
+    expect(sent(), type).toEqual(left);
+    answer();
+    await settle();
+    expect([sent(), unsent(), asked.length], type).toEqual([left, ["next"], 2]);
+  }
+});
+
 test("messages go one after the other, in the order in which they were written", async () => {
   const { qc, unsent, sent } = browser(), asked = server();
   for (const text of ["one", "two", "three"]) send(qc, ME, 1, text);

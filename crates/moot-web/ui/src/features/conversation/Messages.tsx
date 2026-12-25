@@ -56,7 +56,7 @@ function useLoad(load: (signal: AbortSignal) => Promise<void>) {
 const later = () => {};
 
 export type MessagesHandle = {
-  /** Opens the last message of this person that is loaded, to change it. False when there is none. */
+  /** Opens the last message of this person, to change it. False when there is none, or it is not loaded. */
   editLast: () => boolean;
 };
 
@@ -197,8 +197,8 @@ function Shown({ ref, channel: { id, name, last_message_id, me: place, archived_
   const open = !!place && archived_at === null, admin = isAdmin(boot), box = useRef<HTMLDivElement>(null);
   useImperativeHandle(ref, () => ({
     editLast: () => {
-      // Not the one before a message that is still on its way.
-      const last = open && !unsent.some(({ failed }) => failed === false) ? page.items.findLast((message) => message.user_id === me && message.deleted_at === null) : undefined;
+      // Not the one before a message that is still on its way, and not an old one while the newest are not loaded.
+      const last = open && !page.has_newer && !unsent.some(({ failed }) => failed === false) ? page.items.findLast((message) => message.user_id === me && message.deleted_at === null) : undefined;
       if (!last) return false;
       setEditing({ id: last.id, keyed: false });
       list.current?.goTo(last.id);

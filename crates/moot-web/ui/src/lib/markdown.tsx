@@ -7,6 +7,7 @@ import remarkGfm from "remark-gfm";
 import type { Processor } from "unified";
 import type { VFile } from "vfile";
 import { CodeBlock } from "@/components/ui/code";
+import { Icon } from "@/components/ui/icon";
 import { Sideways } from "@/components/ui/sideways";
 import { moment } from "./format";
 
@@ -20,7 +21,12 @@ const ONLY_EMOJI = new RegExp(String.raw`^\s*(?:${FACE}\s*){1,3}$`, "u");
  * The parser calls itself for each level: 4 000 "> " in a row end the stack, and 8 000 characters of "+ " take more than a
  * second before that. Nobody writes 30 levels. Of marks without an end, such as "*a_*a_", it tries each with each.
  */
-const TOO_DEEP = /(?:(?:>|[-+*][ \t]|\d+[.)][ \t])[ \t]*){30}|[*_~]{100}|(?:[*_~[][^\n*_~[]{0,4}){300}/;
+const TOO_DEEP = /(?:(?:>|[-+*][ \t]|\d+[.)][ \t])[ \t]*){30}|[*_~]{100}|(?:[*_~[][^*_~[]{0,4}){300}/;
+/**
+ * It looks for the end of code up to the end of the text. Only where a backslash has taken the first of some backticks can it
+ * look in vain each time: "\``" is a letter and the start of code, but never an end.
+ */
+const tooMuch = (text: string) => TOO_DEEP.test(text) || text.split("\\``").length > 50;
 
 /** `:tada:` is the character. A name that is none stays as it is. */
 const withEmoji = (text: string) => text.replace(EMOJI, (typed, name: string) => (Object.hasOwn(nameToEmoji, name) ? nameToEmoji[name]! : typed));
@@ -102,7 +108,8 @@ function remarkChat(this: Processor, edited: number | null) {
 function here(href: string) {
   if (typeof location === "undefined" || !URL.canParse(href)) return;
   const { origin, pathname, search, hash } = new URL(href);
-  return origin === location.origin && !/^\/(api|files|hooks|mcp|healthz)(\/|$)/.test(pathname) ? pathname + search + hash : undefined;
+  // A path that starts with two slashes is, without what stands before it, the address of another server.
+  return origin === location.origin && !/^\/([\/\\]|(api|files|hooks|mcp|healthz)(\/|$))/.test(pathname) ? pathname + search + hash : undefined;
 }
 
 const components: Components = {
@@ -112,15 +119,19 @@ const components: Components = {
   },
   pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
   table: ({ children }) => <Sideways as="table">{children}</Sideways>,
-  // The box of a task shows how it stands. It is no control.
-  input: ({ checked }) => <span role="img" aria-label={checked ? "Done" : "To do"}>{checked ? "☑" : "☐"}</span>,
+  // The box of a task shows how it stands, where another list has its dot. It is no control.
+  input: ({ checked }) => (
+    <span role="img" aria-label={checked ? "Done" : "To do"} className="float-start -ms-5 me-1.5 mt-[calc((1lh-14px)/2)] grid size-3.5 place-items-center rounded-sm border border-control">
+      {checked && <Icon name="check" className="size-3" />}
+    </span>
+  ),
 };
 
 function render(text: string, edited: number | null): ReactNode {
   const mark = edited !== null && <> <span className={EDITED} title={at(edited)}>(edited)</span></>;
   const faces = withEmoji(text);
   if (ONLY_EMOJI.test(faces)) return <p><span data-slot="message-emoji">{faces}</span>{mark}</p>;
-  if (!TOO_DEEP.test(text)) {
+  if (!tooMuch(text)) {
     try {
       return Markdown({ remarkPlugins: [remarkGfm, [remarkChat, edited]], components, urlTransform: (url) => (ADDRESS.test(url) ? url : ""), children: text });
     } catch { /* still too deep: one message must not take the conversation with it */ }

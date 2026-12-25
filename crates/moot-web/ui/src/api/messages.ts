@@ -13,9 +13,15 @@ export type Page = Schema<"MessagePage"> & {
 export const listKey = (channel: number) => ["message.list", channel] as const;
 
 const shown = (m: Message) => m.deleted_at === null || m.reply_count > 0;
+const at = (m: Message) => m.deleted_at ?? m.edited_at ?? 0;
+const find = (page: Page, id: number) => [...page.items, ...(page.beyond ?? [])].find((m) => m.id === id);
+/** Whether the page knows more than what comes: a change that is newer, or that the message is gone. */
+const isLate = (message: Message, known: Message) => known.deleted_at !== null || (message.deleted_at === null && at(message) < at(known));
 
-/** Makes the page hold this message: in place of the one with its id, or of the pending one with its nonce. */
+/** Makes the page hold this message: in place of the one with its id, or of the pending one with its nonce. What comes late changes nothing. */
 export function put(page: Page, message: Message): Page {
+  const old = find(page, message.id);
+  if (old && isLate(message, old)) return page;
   const same = (m: Message) => m.id === message.id || (m.nonce !== null && m.nonce === message.nonce && m.user_id === message.user_id);
   const rest = page.items.filter((m) => !same(m)), known = rest.length < page.items.length;
   const first = page.items[0], last = page.items.at(-1);
@@ -31,9 +37,8 @@ export function put(page: Page, message: Message): Page {
 
 /** Makes the page hold this message as it is now, when it holds it at all. An older change that comes late changes nothing. */
 export function change(page: Page, message: Message): Page {
-  const at = (m: Message) => m.deleted_at ?? m.edited_at ?? 0;
-  const old = [...page.items, ...(page.beyond ?? [])].find(({ id }) => id === message.id);
-  if (!old || old.deleted_at !== null || (message.deleted_at === null && at(message) < at(old))) return page;
+  const old = find(page, message.id);
+  if (!old || isLate(message, old)) return page;
   const now = (all: Message[]) => all.flatMap((m) => (m.id !== message.id ? [m] : shown(message) ? [message] : []));
   return { ...page, items: now(page.items), ...(page.beyond && { beyond: now(page.beyond) }) };
 }

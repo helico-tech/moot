@@ -21,10 +21,11 @@ async function written(who: Person, page: Page, ...all: string[]) {
   for (const text of all) await who.api("message.send", { channel: 1, text });
   await expect(texts(page)).toHaveText(all);
 }
-/** A finger that stays on it, by the clock of the page, and then goes. */
-async function hold(page: Page, on: Locator, ms: number) {
-  const { x, y } = (await on.boundingBox())!, touch = await page.context().newCDPSession(page), touchPoints = [{ x: x + 8, y: y + 8 }];
-  await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints });
+/** A finger that stays on it, by the clock of the page, and then goes. `slip`: how far it moves first. */
+async function hold(page: Page, on: Locator, ms: number, slip = 0) {
+  const { x, y } = (await on.boundingBox())!, touch = await page.context().newCDPSession(page), at = (down: number) => [{ x: x + 8, y: y + 8 + down }];
+  await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(0) });
+  if (slip) await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(slip) });
   await page.clock.runFor(ms);
   await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 }
@@ -208,6 +209,19 @@ test("an edit stays open while one reads elsewhere, and goes with its message", 
   await expect(editor(page)).toHaveValue("number 44");
 });
 
+test("among old messages Up opens none of them", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/login");
+  for (let n = 1; n <= 120; n++) await mia.api("message.send", { channel: 1, text: `number ${n}` });
+  await page.goto("/c/1?m=30");
+  await expect(message(page, "number 30")).toBeInViewport();
+  await box(page).press("ArrowUp");
+  await expect(editor(page)).toHaveCount(0);
+  await button(page, "Jump to latest").click();
+  await expect(message(page, "number 120")).toBeInViewport();
+  await box(page).press("ArrowUp");
+  await expect(editor(page)).toHaveValue("number 120");
+});
+
 test("a message is copied, and so is its address", async ({ server, browserName }) => {
   test.skip(browserName !== "chromium", "only Chromium lets a test read the clipboard");
   const mia = await server.setup(), page = await mia.open("/"), clipboard = () => page.evaluate(() => navigator.clipboard.readText());
@@ -283,10 +297,14 @@ test("on a phone a message that is held has a sheet", async ({ server, browserNa
   await hold(page, texts(page).nth(1), 0);
   await page.clock.runFor(1000);
   await expect(sheet).toHaveCount(0);
+  // Nor does one that moves, as when somebody scrolls.
+  await hold(page, texts(page).nth(1), 400, 20); // Chromium keeps the first 15 px of a finger to itself
+  await expect(sheet).toHaveCount(0);
 
   await hold(page, first.getByRole("link"), 400); // the browser itself sees a short one, so a click would follow
   await expect(sheet).toBeVisible();
   await expect(items(page)).toHaveText(["Copy text", "Copy link", "Edit", "Delete"]);
+  await expect(sheet).toContainText(/^Mia Larsen\w+day, .+ [AP]MCopy text/);
   expect(await sheet.evaluate((el) => Math.round(el.getBoundingClientRect().bottom))).toBe(844);
   expect(page.context().pages()).toHaveLength(1);
   expect(await page.evaluate(() => getSelection()?.toString())).toBe("");
@@ -303,7 +321,29 @@ test("on a phone a message that is held has a sheet", async ({ server, browserNa
 
   await hold(page, texts(page).nth(1), 400);
   await expect(items(page)).toHaveText(["Copy text", "Copy link", "Delete"]);
+  await expect(sheet).toContainText(/^Ben Okafor/);
   await items(page).filter({ hasText: "Delete" }).tap();
+  await expect(sure(page)).toBeFocused(); // and no button has a ring
   await sure(page).getByRole("button", { name: "Delete" }).tap();
   await expect(texts(page)).toHaveText(["see\nthis (edited)"]);
+  await hold(page, first, 400);
+  await expect(sheet).toContainText(/^Mia Larsen\w+day, .+ [AP]M, edited \d+:\d\d [AP]MCopy text/);
+});
+
+test("on a phone code has its button without a hover, and all of a long line can be read", async ({ server, browserName }) => {
+  const mia = await server.setup(), page = await mia.open("/c/1", { size: "phone" });
+  await mia.api("message.send", { channel: 1, text: `\`\`\`\n${"a".repeat(80)}\n\`\`\`` });
+  const copy = button(page, "Copy code"), line = page.getByRole("group", { name: "Code" }).locator("pre");
+  await expect(copy).toHaveCSS("opacity", "1");
+  const right = await line.evaluate((pre) => {
+    pre.scrollLeft = pre.scrollWidth;
+    const range = document.createRange();
+    range.selectNodeContents(pre);
+    return range.getBoundingClientRect().right;
+  });
+  expect(right).toBeLessThanOrEqual((await copy.boundingBox())!.x + 8); // where one sees it begin
+  if (browserName !== "chromium") return; // only Chromium lets a test read the clipboard
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await copy.tap();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("a".repeat(80));
 });

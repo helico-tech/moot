@@ -2,7 +2,7 @@ import { type FocusEvent, type KeyboardEvent, memo, type PointerEvent, type Reac
 import type { Message as Of } from "@/api/messages";
 import { Avatar, type Face } from "@/components/ui/avatar";
 import { IconButton } from "@/components/ui/icon-button";
-import { Menu, MenuItem, MenuLine } from "@/components/ui/menu";
+import { Menu, MenuItem, MenuLine, MenuTitle } from "@/components/ui/menu";
 import { Tag } from "@/components/ui/tag";
 import { toast } from "@/components/ui/toast";
 import { copy } from "@/lib/copy";
@@ -10,6 +10,7 @@ import { front } from "@/lib/focus";
 import { moment, sameDay, shortTime, time } from "@/lib/format";
 import { onApple } from "@/lib/keys";
 import { MessageText } from "@/lib/markdown";
+import { usePhone } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 
 const JOINS = 5 * 60_000;
@@ -69,24 +70,26 @@ export const Message = memo(function Message({ message, author, joined, stop, li
       className={cn(
         "group/message relative flex gap-3 px-(--gutter) transition-colors -outline-offset-2 hover:bg-row-hover",
         joined ? "py-0.5" : "pt-2 pb-0.5",
+        open && "bg-row-hover", // or its menu could belong to the one above
         lit && "bg-selected [--text-faint:var(--text-dim)] hover:bg-selected",
         does && "pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]",
       )}
     >
       {does && over && (
         <div ref={actions} data-slot="message-actions" className="absolute -top-3.5 right-(--gutter) z-5 flex rounded-md bg-card shadow-sm max-sm:invisible">
-          <Actions message={message} whose={mine ? "your" : `${author.name}’s`} open={open} setOpen={setOpen} onEdit={onEdit} onDelete={onDelete} />
+          <Actions message={message} author={author.name} whose={mine ? "your" : `${author.name}’s`} open={open} setOpen={setOpen} onEdit={onEdit} onDelete={onDelete} />
         </div>
       )}
       {joined ? (
         // The name of the message says it, so this is for the eye alone.
         <span aria-hidden="true" className="flex h-[22px] w-9 shrink-0 items-center justify-end max-sm:h-6">
-          <time {...clock} className="text-xs text-faint tabular-nums opacity-0 group-hover/message:opacity-100 group-focus-visible/message:opacity-100">{shortTime(created_at)}</time>
+          <time {...clock} className={cn("text-xs text-faint tabular-nums opacity-0 group-hover/message:opacity-100 group-focus-visible/message:opacity-100", open && "opacity-100")}>{shortTime(created_at)}</time>
         </span>
       ) : gone ? <span className="mt-0.5 size-9 shrink-0 rounded-full bg-accent" /> : <Avatar user={author} className="mt-0.5" />}
       <div className="min-w-0 max-w-200 flex-1">
         {!joined && (
           <div className="flex h-5 items-baseline gap-2 max-sm:h-[22px]">
+            {gone && <span className="-mr-2 w-0 text-base">&nbsp;</span> /* the time stands as high as beside a name */}
             {!gone && <span data-slot="message-author" title={author.name} className="truncate text-base font-semibold">{author.name}</span>}
             {!gone && author.kind === "bot" && <Tag className="self-center">Bot</Tag>}
             <time {...clock} className="shrink-0 text-xs text-faint tabular-nums">{at}</time>
@@ -100,10 +103,11 @@ export const Message = memo(function Message({ message, author, joined, stop, li
   );
 });
 
-type ActionsProps = Pick<Props, "message" | "onEdit" | "onDelete"> & { whose: string; open: boolean; setOpen: (open: boolean | "closed") => void };
+type ActionsProps = Pick<Props, "message" | "onEdit" | "onDelete"> & { author: string; whose: string; open: boolean; setOpen: (open: boolean | "closed") => void };
 
 /** The toolbar of a message. On a phone only its menu shows, as a sheet. */
-function Actions({ message, whose, open, setOpen, onEdit, onDelete }: ActionsProps) {
+function Actions({ message, author, whose, open, setOpen, onEdit, onDelete }: ActionsProps) {
+  const phone = usePhone(), { created_at, edited_at } = message, edited = edited_at !== null && `, edited ${(sameDay(created_at, edited_at) ? time : moment)(edited_at)}`;
   // The focus is back at the button for who works with the keyboard. After a press it goes on to the page: with the mouse gone it would hold the toolbar here. An edit and the question take it themselves.
   const page = useRef<Element | null>(null), taken = useRef(false);
   const back = (how: string) => { const gone = taken.current; taken.current = false; return gone ? false : how === "keyboard" || front(page.current); };
@@ -120,6 +124,7 @@ function Actions({ message, whose, open, setOpen, onEdit, onDelete }: ActionsPro
       back={back}
       trigger={<IconButton ref={(button) => { page.current = button?.closest("main") ?? page.current; }} icon="more" label={`More about ${whose} message`} size="sm" variant="outline" className="data-popup-open:bg-accent" />}
     >
+      {phone && <MenuTitle title={author} text={moment(created_at) + (edited || "")} />}
       <MenuItem icon="copy" onClick={() => void take(message.text, "Copied.")}>Copy text</MenuItem>
       <MenuItem icon="link" onClick={() => void take(`${location.origin}/c/${message.channel_id}?m=${message.id}`, "Link copied.")}>Copy link</MenuItem>
       {onEdit && <MenuItem icon="edit" onClick={() => { taken.current = true; onEdit(message, false); }}>Edit</MenuItem>}

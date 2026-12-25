@@ -100,6 +100,8 @@ async function work(qc: QueryClient) {
     const { nonce, channel_id: channel, text } = next, late = new AbortController(), timer = setTimeout(() => late.abort(), ANSWER);
     try {
       const message = await call("message.send", { channel, text, nonce }, late.signal);
+      // When its event or a list was faster, it can be edited or deleted since. This answer does not know that.
+      if (!read(qc).some((one) => one.nonce === nonce && one.failed !== undefined)) continue;
       patchLists(qc, { type: "message.created", at: message.created_at, data: { message, thread: null } });
       arrived(qc, message);
     } catch (error) {
