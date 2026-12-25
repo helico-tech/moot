@@ -565,6 +565,27 @@ test.describe(() => {
     expect(opened.times).toBe(0);
   });
 
+  test("@clock who was taken out of the channel on the page meanwhile goes home, and is told", async ({ server }) => {
+    const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await mia.api("channel.create", { name: "money", kind: "private" });
+    await mia.api("channel.add_member", { channel: id, user: "ben" });
+    const page = await ben.open(`/c/${id}`), told: string[] = [];
+    ben.expectErrors(REFUSED, /ERR_INTERNET_DISCONNECTED/);
+    await page.clock.setFixedTime(NOW);
+    await expect(page.getByRole("main", { name: "#money" })).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    page.on("websocket", (socket) => socket.on("framereceived", ({ payload }) => told.push((JSON.parse(String(payload)) as { type: string }).type)));
+    await page.context().setOffline(true);
+    await mia.api("channel.remove_member", { channel: id, user: "ben" });
+    await mia.api("message.send", { channel: 1, text: "meanwhile" }); // the newest event is always kept
+    await server.stop();
+    await server.start({ MOOT_TEST_NOW: String(NOW + MONTH) });
+    await page.clock.setFixedTime(NOW + MONTH);
+    await page.context().setOffline(false);
+    await expect(page.getByText("You’re no longer in #money.")).toBeVisible();
+    await expect(page.getByRole("main", { name: "#general" })).toBeVisible();
+    expect(told[0]).toBe("reset");
+  });
+
   test("@clock who reads old messages keeps their place when the stream starts over", async ({ server }) => {
     const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/"), context = page.context();
     ben.expectErrors(REFUSED, /ERR_INTERNET_DISCONNECTED/);

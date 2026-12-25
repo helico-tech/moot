@@ -289,6 +289,53 @@ test("leaving a private channel asks first, and tells the last one that it ends 
   await expect(sure(hers)).toContainText("Nobody else is in it. Once you leave, nobody can read it any more.");
 });
 
+test("who leaves a private channel is out of it in every tab, also before the answer comes", async ({ server }) => {
+  await server.setup();
+  const ben = await server.join("ben", "Ben Okafor"), { id } = await ben.api("channel.create", { name: "money", kind: "private" });
+  const page = await ben.open(`/c/${id}`), tab = await ben.open(`/c/${id}`), answer = Promise.withResolvers<void>(), left = page.getByText("You left #money.");
+  await expect(box(tab, "money")).toBeVisible();
+  await page.route("**/api/v1/channel.leave", async (route) => { const response = await route.fetch(); await answer.promise; await route.fulfill({ response }); });
+  await inMenu(page, "Leave channel");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Leave" }).click();
+  for (const where of [page, tab]) await expect(chat(where, "general")).toBeVisible();
+  await expect(box(page)).toBeFocused();
+  await expect(left).toHaveCount(0);
+  // The answer takes nobody away from where they went meanwhile.
+  await page.getByRole("link", { name: "Browse channels" }).click();
+  await expect(page).toHaveURL("/channels");
+  answer.resolve();
+  await expect(left).toBeVisible();
+  await expect(page).toHaveURL("/channels");
+  await expect(tab.locator("[data-slot=toast]")).toHaveCount(0);
+});
+
+test("who is taken out while no page is open finds nothing left of what they wrote there", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), ids: Record<string, number> = {};
+  ben.expectErrors(/404/, /500/);
+  for (const [name, kind] of [["money", "private"], ["plans", "public"]] as const) {
+    const { id } = await mia.api("channel.create", { name, kind });
+    await mia.api("channel.add_member", { channel: id, user: "ben" });
+    ids[name] = id;
+  }
+  const page = await ben.open("/"), kept = (page: Page) => page.evaluate(() => JSON.stringify(localStorage));
+  await page.route("**/api/v1/message.send", (route) => route.fulfill({ status: 500 }));
+  for (const name of ["money", "plans"]) {
+    await page.goto(`/c/${ids[name]}`);
+    await send(page, `unsent in ${name}`);
+    await expect(page.getByText("Not sent.")).toBeVisible();
+    await box(page, name).pressSequentially(`draft in ${name}`);
+  }
+  for (const what of ["unsent in money", "draft in money", "unsent in plans", "draft in plans"]) expect(await kept(page)).toContain(what);
+  await page.close();
+  for (const id of Object.values(ids)) await mia.api("channel.remove_member", { channel: id, user: "ben" });
+
+  const next = await ben.open("/");
+  await expect.poll(() => kept(next)).not.toContain("in money");
+  // He can join that one again, and go on.
+  await next.waitForLoadState("networkidle");
+  for (const what of ["unsent in plans", "draft in plans"]) expect(await kept(next)).toContain(what);
+});
+
 test.describe("with the demo team", () => {
   test.use({ serve: { kind: "team" } });
   let mia: Person, priya: Person;
@@ -599,6 +646,10 @@ test.describe("with the demo team", () => {
     await expect(items(page)).toHaveText(["5 people", "Add people", "Edit channel", "Copy link", "Leave channel", "Archive channel"]);
     await items(page).filter({ hasText: "5 people" }).click();
     await expect(page.getByRole("complementary", { name: "People in #website" })).toBeVisible();
+    await button(page, "More about Priya Nair").click();
+    await expect(sheet).toHaveText("Priya Nair@priyaRemove from channel");
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
     await button(page, "Back to #website").click();
     await inMenu(page, "Leave channel");
     await expect(page.getByText("You left #website.")).toBeVisible();
