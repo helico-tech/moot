@@ -40,6 +40,8 @@ const SAMPLES: Record<Exclude<Check, "console">, Sample> = {
     good: [
       // A round button: its corners are empty, and what is behind them shows.
       `<div style="background:var(--hover);padding:20px">${button("+", "width:40px;height:40px;padding:0;border-radius:9999px", 'aria-label="Add"')}</div>`,
+      // The same over the messages, with an edge between two pixels, as a button has that stands in the middle of something wider.
+      `<div style="height:120px;background:var(--hover)"></div>${button("3 new messages", "position:absolute;left:40px;top:40px;box-sizing:border-box;width:157.3px;height:32px;border-radius:9999px")}`,
       // Under a menu on purpose, with the scrim that Base UI lays behind it.
       `${button("Send", "position:absolute;left:40px;top:80px")}<div role="presentation" style="position:fixed;inset:0"></div>
        <div role="menu" aria-label="More" style="position:absolute;left:50px;top:90px;background:var(--surface)"><div role="menuitem" tabindex="0" style="padding:6px 12px">Copy text</div></div>`,

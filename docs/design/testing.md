@@ -552,7 +552,7 @@ me" — its label is cut off`.
 
 | Check | Finds | Threshold |
 |---|---|---|
-| `covered` | a control with a corner under something else | any of four points, in from the corners by 4 px or by 0.3 × the corner radius, whichever is more. A round button is one of the good pages |
+| `covered` | a control with a corner under something else | any of four points, in from the corners by 4 px, or by 0.3 × the corner radius and 1 px, whichever is more. A round button is one of the good pages |
 | `overlap` | two controls on top of each other | more than 2×2 px |
 | `offscreen` | a control, heading, dialog or menu past the window's edge, outside anything that scrolls | more than 1 px |
 | `sideways` (new) | the page itself scrolls sideways | `scrollWidth` > `innerWidth` |

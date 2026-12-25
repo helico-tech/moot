@@ -334,7 +334,8 @@ function look({ part, theme, inter, unsure, TOKENS, TYPE, CODE, AVATARS, MARK, R
     // ---- covered: a point a little in from each corner. overlap: more than 2 × 2 px
     for (const el of controls) for (const b of inWindow(el)) {
       const { value, half } = radius(el, "border-top-left-radius");
-      const dx = Math.min(Math.max(4, 0.3 * Math.min(value, half)), wide(b) / 2), dy = Math.min(Math.max(4, 0.3 * Math.min(value, half)), high(b) / 2);
+      const inside = Math.max(4, 0.3 * Math.min(value, half) + 1); // that 1 px: the browser looks at whole ones, and 0.3 is only just past the curve
+      const dx = Math.min(inside, wide(b) / 2), dy = Math.min(inside, high(b) / 2);
       const points = [[b.left + dx, b.top + dy], [b.right - dx, b.top + dy], [b.left + dx, b.bottom - dy], [b.right - dx, b.bottom - dy]] as const;
       for (const [x, y] of points) {
         const on = lid(el, x, y);
