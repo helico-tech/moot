@@ -197,7 +197,10 @@ test("a link from the dialog lets somebody in, and everyone sees them at once @w
   await button(page, "Create link").click();
 
   await expect(button(page, "Copy")).toBeFocused(); // what was pressed is gone
-  await expect(dialog(page)).toContainText(/^Invite peopleThis link works only on this computer\. Put moot on an address others can open \(see “Run it for your team” in the README\), then make a new link\./);
+  await expect(dialog(page)).toContainText(/^Invite peopleThis link works only on this computer\. Put moot on an address others can open, then make a new link\./);
+  const how = dialog(page).getByRole("link", { name: "Run it for your team" }); // a part of the README
+  await expect(how).toHaveAttribute("href", "https://github.com/helico-tech/moot#run-it-for-your-team");
+  await expect(how).toHaveAttribute("target", "_blank");
   await expect(dialog(page)).toContainText(`Anyone with this link can join until ${inDays(30)}`);
   await expect(dialog(page)).toContainText(", 1 person at most. It is shown only once.");
   const url = (await link(page).textContent())!;
