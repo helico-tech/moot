@@ -25,7 +25,7 @@ Four rules hold everywhere:
 | End to end | people can do their work, together, live | `crates/moot-web/ui/e2e/` | Playwright, the built `moot` | 30 s a test, 5 min in all | pull request |
 | Screenshots and UX scan | every screen in every size and theme has no measurable fault | `crates/moot-web/ui/e2e/shots/` | Playwright, Chromium only | 10 min for each of 4 parts | pull request |
 | Speed | the numbers in section 10 | `crates/moot-server/tests/speed.rs`, `ui/e2e/speed.spec.ts` | `cargo test --release`, Playwright | 5 min | no: before each release, on the owner's Mac |
-| Designer review | it looks and works great | [`work/design-review/`](../../work/design-review/) | agents (section 8) | at most three rounds | no, once per milestone |
+| Designer review | it looks and works great | [`work/design-review/`](../../work/design-review/) | agents (section 8) | three rounds, at most four | no, once per milestone |
 
 Commands: `just ci` runs everything down to "Web unit" plus the UI build. `just e2e`, `just shots`
 and `just speed` run the others. Each builds what it needs first.
@@ -722,9 +722,10 @@ blocker, `done with help` a major.
    answers `gone` or `still there` for each.
 7. **Record.** Write the record (8.6). Set the gate: `node scripts/progress.mjs gate M1 design pass`.
 
-At most **three rounds**. If a blocker or major is still open after the third, the gate is `fail`, the
-open findings go to the owner with their pictures, and the milestone is not released until the owner
-decides. Minor and polish findings that remain become one issue in `work/issues/` per milestone.
+At most **three rounds**, and one extra round of fixing and checking when a blocker or major is still open
+after the third. With none left after it, the gate passes and the milestone is released. Is one still open
+then, the gate is `fail`, the open findings go to the owner with their pictures, and the milestone is not
+released until the owner decides. Minor and polish findings that remain become one issue in `work/issues/` per milestone.
 
 **Why nobody grades their own work.** Each round has new agents. A designer is not told that there was an
 earlier round, what changed or which rows were picked because of a fix. It reviews blind first and looks
