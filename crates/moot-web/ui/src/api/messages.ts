@@ -47,11 +47,16 @@ export function patchLists(qc: QueryClient, event: Event) {
   }
 }
 
-/** Reads a page, and lays the events on it that came in while it was on its way. */
+/** Events can have told of too little before this one: in the channel that somebody joins, and anywhere after a reset. */
+const gap = (event: Event, channel: number) => event.type === "reset" || (event.type === "member.joined" && event.data.channel.id === channel);
+
+/** Reads a page, and lays the events on it that came in while it was on its way. With a gap among them it reads once more. */
 export async function readPage(channel: number, where: { before?: number; after?: number; around?: number } = {}, signal?: AbortSignal): Promise<Page> {
   const last = recent.at(-1);
   let page: Page = await call("message.list", { channel, limit: 50, ...where }, signal);
-  for (const event of recent.slice(last ? recent.indexOf(last) + 1 : 0)) {
+  const since = recent.slice(last ? recent.indexOf(last) + 1 : 0);
+  if (since.some((event) => gap(event, channel))) return readPage(channel, where, signal);
+  for (const event of since) {
     if (event.type === "message.created" && event.data.message.channel_id === channel) page = patchPage(page, event);
   }
   return page;
@@ -92,7 +97,7 @@ export function lookAgain(qc: QueryClient, channel: number) {
   const queryKey = listKey(channel);
   const page = qc.getQueryData<Page>(queryKey);
   if (!page || qc.isFetching({ queryKey })) return readAgain(qc, { queryKey });
-  if (page.has_newer) return; // it does so anyway
+  if (page.has_newer) return; // the reader gets there by loadNewer or a jump, and readPage sees to one that is on its way
   // When that fails the list does it, as soon as somebody reads there.
   loadNewer(qc, channel).catch(() => qc.setQueryData<Page>(queryKey, (page) => page && { ...page, has_newer: true }));
 }

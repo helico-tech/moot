@@ -252,27 +252,55 @@ test("a channel that one only looks at is read again on the way back to it, and 
   await expect(texts(page)).toHaveText(["first", "second", "third", "fourth", "fifth"]);
 });
 
+/** Holds back the next answer with the newest messages. `read` is when the server has made it; `answer` lets it go. */
+async function holdNewest(page: Page) {
+  const read = Promise.withResolvers<void>(), late = Promise.withResolvers<void>();
+  let held = false;
+  await page.route(LIST, async (route) => {
+    if (held || /"(before|after|around)"/.test(route.request().postData()!)) return route.continue();
+    held = true;
+    const response = await route.fetch();
+    read.resolve();
+    await late.promise;
+    await route.fulfill({ response }).catch(() => {}); // when nobody waits for it any more
+  });
+  return { read: read.promise, answer: late.resolve };
+}
+
 test("joining a channel while its messages are still on their way misses none of them", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await mia.api("channel.create", { name: "plans" });
   const says = (text: string) => mia.api("message.send", { channel: id, text });
   await says("first");
-  const page = await ben.open("/channels"), read = Promise.withResolvers<void>(), late = Promise.withResolvers<void>();
-  await page.route(LIST, async (route) => {
-    const response = await route.fetch();
-    read.resolve();
-    await late.promise;
-    await route.fulfill({ response }).catch(() => {}); // by then nobody waits for it
-  }, { times: 1 });
+  const page = await ben.open("/channels"), { read, answer } = await holdNewest(page);
   await page.getByRole("main").getByRole("link", { name: "plans" }).click();
-  await read.promise;
+  await read;
   await says("second");
   const again = page.waitForRequest(LIST);
   await button(page, "Join channel").click();
   await again;
-  late.resolve();
+  answer();
   await expect(texts(page)).toHaveText(["first", "second"]);
   await says("third");
   await expect(texts(page)).toHaveText(["first", "second", "third"]);
+});
+
+test("joining a channel while one jumps to its newest messages misses none of them", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await mia.api("channel.create", { name: "plans" });
+  const says = (text: string) => mia.api("message.send", { channel: id, text }), ids = await fill([mia], 120, id);
+  const page = await ben.open("/kit/lists"), { read, answer } = await holdNewest(page), opens = page.waitForEvent("websocket"); // the kit has none
+  await page.goto(`/c/${id}?m=${ids[19]}`);
+  const events = await opens;
+  await button(page, "Jump to latest").click();
+  await read;
+  await says("second");
+  const told = events.waitForEvent("framereceived", ({ payload }) => String(payload).includes("member.joined"));
+  await button(page, "Join channel").click();
+  await told;
+  answer();
+  const last = () => texts(page).allTextContents().then((all) => all.slice(-2));
+  await expect.poll(last).toEqual(["number 120", "second"]);
+  await says("third");
+  await expect.poll(last).toEqual(["second", "third"]);
 });
 
 test("messages of one person close together are one group, and a text is what was typed", async ({ server }) => {

@@ -169,3 +169,24 @@ test("a list that is on its way starts over when events can have told of too lit
     stop();
   }
 });
+
+test("newer messages that are on their way are read once more when events can have told of too little", async () => {
+  const ways = {
+    "joining a channel": (qc: QueryClient) => {
+      qc.setQueryData<Boot>(BOOT, { me: { user: { id: 1 } }, channels: [] } as unknown as Boot);
+      applyEvent(qc, { seq: 1, at: 1, type: "member.joined", data: { channel: { id: 1, kind: "public" } as never, user_id: 1, by_id: 1 } });
+    },
+    "a reset": startOver,
+  };
+  for (const [name, again] of Object.entries(ways)) {
+    const { qc, now } = cache(page([10, 11], { has_newer: true })), { asked, answer } = server(page([12, 13]), page([12, 13, 14]));
+    const loading = loadNewer(qc, 1); // the server has read them, before number 14
+    await again(qc);
+    answer();
+    await vi.waitFor(() => expect(asked, name).toEqual(Array(2).fill({ channel: 1, limit: 50, after: 11 })));
+    answer();
+    await loading;
+    applyEvent(qc, created(message(15)));
+    expect([ids(now()), now()!.has_newer], name).toEqual([[10, 11, 12, 13, 14, 15], false]);
+  }
+});

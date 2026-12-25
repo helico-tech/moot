@@ -161,5 +161,6 @@ export function applyEvent(qc: QueryClient, event: Event) {
 /** After a `reset` events can be missing. Boot first, the lists after it: a list read before boot's seq can miss a message for good. */
 export async function startOver(qc: QueryClient) {
   await qc.refetchQueries({ queryKey: BOOT });
+  patchLists(qc, { type: "reset", at: Date.now(), data: {} }); // for the pages that are on their way
   readAgain(qc, { predicate: ({ queryKey }) => queryKey[0] !== BOOT[0] });
 }

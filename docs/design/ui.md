@@ -330,7 +330,7 @@ Built from these in `features/`: `message`, `message-list`, `composer`, `file-ti
 
 | Thing | Distances |
 |---|---|
-| Message | avatar at `--gutter`, 2 below the row's padding; the text column starts at gutter + 48. Name and time on one 20 px line, 8 apart, same baseline. 4 between paragraphs, lists and code; 8 above files; 4 above chips and the thread line. The gap one sees between groups is 10 |
+| Message | avatar at `--gutter`, 2 below the row's padding; the text column starts at gutter + 48. Name and time on one 20 px line (phone: 22), 8 apart, same baseline. 4 between paragraphs, lists and code; 8 above files; 4 above chips and the thread line. The gap one sees between groups is 10 |
 | Day line, unread line | 12 above, 4 below, 12 from label to hairline |
 | Composer | padding 8, 8, 6 (top, sides, bottom), text 4 further in, button row 28; 74 high with one line |
 | Sidebar | 8 at the sides, rows padded 8; search box 32 high, 8 above the first label; your row 60 high |
