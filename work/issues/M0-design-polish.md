@@ -2,7 +2,7 @@
 
 **Found in** the review of M0, [M0.md](../design-review/M0.md). **Pick up with** the next story that touches the file.
 
-65 problems are left. None is a blocker or major: the two majors that are open are in the record, and wait for the owner. An id names the round
+58 problems are left. None is a blocker or major: the two majors that are open are in the record, and wait for the owner. An id names the round
 and the finding; several ids are one problem that was found more than once. Where a line says that ui.md changes, change the page in the
 same commit. When a problem is fixed, take its line out, and delete this file with the last one.
 
@@ -35,17 +35,8 @@ same commit. When a problem is fixed, take its line out, and delete this file wi
   no press on the new page for about 300 ms.
 - **kit/dialog**, desktop and phone (minor; R2-46, R3-36). Esc throws away what was typed in a form, which a press beside it does
   not. **Do:** keep it for the next opening until it is sent or cancelled. Write it in ui.md, section 5.
-- **kit/dialog**, desktop light (minor; R1-46). With the focus on the ✕, the first Esc closes only the tooltip. **Do:** close both
-  with one press, as toasts do since 6d41c93.
-- **settings/list**, desktop light (minor; R1-51). Another open tab does not follow a change of the theme. **Do:** listen to
-  `storage` and change the colours and the chosen option.
-- **settings/list**, at 700 px (minor; R1-52). The focus is lost when the window crosses from the wide layout to the phone's.
-  **Do:** give it to the other way back.
 - **kit/overlays**, desktop light (minor; R2-47). A menu with a choice opens on its first row and not on the chosen one. **Do:**
   start at the chosen row, as a select does.
-- **settings/list**, desktop and phone (minor; R3-37). The first visit to Settings shows a skeleton until 325 to 355 ms after the
-  press, though its files are there after 49 ms. Tab leaves the page meanwhile. **Do:** fetch the files when the workspace menu
-  opens, and hold nothing back once it is there.
 - **`/kit/dialogs`, toasts**, desktop, both themes (minor; R3-39). The button of a toast is in the Tab order, which ui.md, section
   7, says it is not. **Do:** `tabindex=-1` until F6 has gone there, or change section 7.
 - **`/kit/dialogs`, New message**, desktop light (minor; R2-49). The list covers the error under the field only in part, and the
@@ -88,12 +79,6 @@ same commit. When a problem is fixed, take its line out, and delete this file wi
   ui.md, 5.2, draws a plus. **Do:** the plus.
 - **kit/lists**, every size and theme (polish; R1-08). Arabic initials join into what reads as a word, and look small. **Do:** a
   zero-width non-joiner between them, and a fallback font of Inter's height.
-- **`components/ui/list-row.tsx`**, phone (minor; R1-76). A one-line row that is not the first is 43 px high. **Do:** a hairline
-  that takes no height, and a second such row in the kit.
-- **kit/lists**, every size and theme (minor; R2-31). The first line of a list row has weight 500, where the type table allows it
-  only for buttons. **Do:** 400, or add the use to the table.
-- **kit/lists**, every size and theme (minor; R3-09). The private channel "money" has a button Join, which cannot exist. **Do:**
-  put Join on a public channel.
 - **kit/lists**, light, both sizes (polish; R3-11, R3-27). The hover of a sidebar row can hardly be seen (1.05:1), and skeleton
   lines there have the same grey. **Do:** a darker `--hover` in light, or one for the sidebar, with the contrasts checked again.
   Draw that skeleton on `--sidebar`.

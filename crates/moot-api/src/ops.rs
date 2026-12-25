@@ -4,7 +4,10 @@ use schemars::generate::SchemaSettings;
 use schemars::{Schema, SchemaGenerator};
 use serde_json::{Map, Value};
 
-use crate::{Boot, CompleteSetup, Login, Me, Nothing, ServerInfo};
+use crate::{
+    Boot, CompleteSetup, List, ListMembers, ListUsers, Login, Me, Member, Nothing, ServerInfo, ShowUser,
+    UpdateWorkspace, User, Workspace,
+};
 
 /// The table. Give it the name of a macro; that macro gets every row.
 ///
@@ -29,6 +32,18 @@ macro_rules! operations {
             /// Who you are, everyone, and your channels, as they are at one moment.
             /// moot client boot
             client.boot(): Query, Member, mcp: true, Nothing => Boot;
+            /// Gives the workspace another name.
+            /// moot workspace update "Harbour Bikes"
+            workspace.update(name): Edit, Admin, mcp: true, UpdateWorkspace => Workspace;
+            /// Everyone who has or had an account, bots too.
+            /// moot user list
+            user.list(): Query, Member, mcp: true, ListUsers => List<User>;
+            /// One person or bot.
+            /// moot user show mia
+            user.show(user): Query, Member, mcp: true, ShowUser => User;
+            /// Who is in a channel.
+            /// moot channel members general
+            channel.members(channel): Query, Member, mcp: true, ListMembers => List<Member>;
         }
     };
 }

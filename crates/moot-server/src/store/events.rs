@@ -11,6 +11,12 @@ pub struct Sent {
     pub body: EventBody,
 }
 
+impl Sent {
+    pub fn to_everyone(body: EventBody) -> Self {
+        Self { channel_id: None, user_id: None, body }
+    }
+}
+
 /// What a write leaves behind.
 #[derive(Debug, Default)]
 pub struct Out {

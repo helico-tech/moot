@@ -23,13 +23,14 @@ use tokio::sync::broadcast;
 
 use crate::{Clock, log};
 pub use channels::{
-    add_channel, add_member, channel, channels_of, membership, name_workspace, workspace, workspace_name,
+    add_channel, add_member, channel, channels_of, members, membership, name_workspace, readable, rename_workspace,
+    workspace, workspace_name,
 };
 pub use events::{Frame, Live, Out, Page, Sent, events_after, newest_seq};
 pub use invites::{add_setup_link, is_setup_link, remove_setup_link};
 pub use people::{
     NewUser, add_session, add_token, add_user, deactivate, end_old_sessions, end_session, has_users, is_deactivated,
-    lock_of, me, session_caller, set_status, still_fits, token_caller, use_key, users,
+    lock_of, me, session_caller, set_status, still_fits, token_caller, use_key, user, users,
 };
 
 /// File number N brings `PRAGMA user_version` to N.
@@ -211,6 +212,12 @@ fn connect(path: &Path, mode: OpenFlags) -> Result<Connection> {
     conn.pragma_update(None, "fullfsync", true)?;
     conn.pragma_update(None, "foreign_keys", true)?;
     Ok(conn)
+}
+
+/// The id in a typed reference. No handle and no name of a channel is digits alone.
+fn id_in(text: &str) -> Option<i64> {
+    let text = text.trim();
+    if text.bytes().all(|b| b.is_ascii_digit()) { text.parse().ok() } else { None }
 }
 
 fn version(conn: &Connection) -> Result<usize> {

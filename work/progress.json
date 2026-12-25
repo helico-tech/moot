@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-25T08:53:45.728Z",
+  "updated": "2026-12-25T09:19:26.054Z",
   "phase": "build",
-  "now": "M1-02: committing",
+  "now": "M1-03: committing",
   "milestones": [
     {
       "id": "M0",
@@ -123,7 +123,7 @@
         {
           "id": "M1-03",
           "title": "People and the workspace's name",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": true
         },
@@ -507,6 +507,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-25T08:53:56.389Z",
+      "text": "M1-03 doing"
+    },
+    {
       "at": "2026-12-25T08:53:45.727Z",
       "text": "M1-02 done"
     },
@@ -621,10 +625,6 @@
     {
       "at": "2026-12-24T19:18:09.372Z",
       "text": "M0-08 review"
-    },
-    {
-      "at": "2026-12-24T19:09:33.260Z",
-      "text": "M0-08 doing"
     }
   ]
 }

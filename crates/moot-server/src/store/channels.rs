@@ -1,8 +1,8 @@
-use moot_api::{Channel, ChannelKind, Membership, Time, Workspace};
-use rusqlite::{Row, Transaction, params};
+use moot_api::{ApiError, Channel, ChannelKind, ChannelRef, ErrorCode, Member, Membership, Time, Workspace};
+use rusqlite::{OptionalExtension, Row, Transaction, params};
 
-use super::Result;
 use super::people::notify_of;
+use super::{Result, id_in};
 
 /// `None` until it is set up.
 pub fn workspace_name(tx: &Transaction) -> Result<Option<String>> {
@@ -19,6 +19,11 @@ pub fn workspace(tx: &Transaction) -> Result<Workspace> {
 /// Names the workspace and says where everyone starts.
 pub fn name_workspace(tx: &Transaction, name: &str, general_id: i64) -> Result<()> {
     tx.execute("UPDATE workspace SET name = ?1, general_id = ?2", params![name, general_id])?;
+    Ok(())
+}
+
+pub fn rename_workspace(tx: &Transaction, name: &str) -> Result<()> {
+    tx.execute("UPDATE workspace SET name = ?1", [name])?;
     Ok(())
 }
 
@@ -42,6 +47,33 @@ pub fn add_member(tx: &Transaction, channel_id: i64, user_id: i64, now: Time) ->
         params![channel_id, user_id, now.0],
     )?;
     Ok(())
+}
+
+/// The channel that somebody means, when they can read it: it is public, or they are in it. Any other one does not exist for
+/// them, whatever their role is.
+pub fn readable(tx: &Transaction, channel: &ChannelRef, user_id: i64) -> Result<i64> {
+    let (id, name) = match channel {
+        ChannelRef::Id(id) => (Some(*id), None),
+        ChannelRef::Name(text) => {
+            let name = text.trim().to_lowercase();
+            (id_in(text), Some(name.strip_prefix('#').map(str::to_string).unwrap_or(name)))
+        }
+    };
+    let sql = "SELECT c.id FROM channels c WHERE (c.id = ?1 OR c.name = ?2) AND (
+                 c.kind = 'public' OR EXISTS (SELECT 1 FROM members m WHERE m.channel_id = c.id AND m.user_id = ?3))";
+    let id = tx.prepare_cached(sql)?.query_row(params![id, name, user_id], |r| r.get(0)).optional()?;
+    let nothing = || ApiError::new(ErrorCode::NotFound, "This conversation doesn’t exist, or you’re not in it.");
+    id.ok_or_else(|| nothing().into())
+}
+
+/// Who is in a channel and has an id above `after`, the first `most` of them. The deactivated are left out.
+pub fn members(tx: &Transaction, channel_id: i64, after: i64, most: u32) -> Result<Vec<Member>> {
+    let sql = "SELECT m.user_id, m.joined_at FROM members m JOIN users u ON u.id = m.user_id
+               WHERE m.channel_id = ?1 AND m.user_id > ?2 AND u.deactivated_at IS NULL
+               ORDER BY m.user_id LIMIT ?3";
+    let member = |r: &Row| Ok(Member { user_id: r.get(0)?, joined_at: Time(r.get(1)?) });
+    let mut all = tx.prepare_cached(sql)?;
+    Ok(all.query_map(params![channel_id, after, most], member)?.collect::<rusqlite::Result<_>>()?)
 }
 
 /// What a `Channel` is made from, in the order `channel_of` reads it.

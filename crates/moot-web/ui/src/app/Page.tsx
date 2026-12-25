@@ -8,6 +8,12 @@ import { useServer } from "./server";
 /** The way to the messages, from a page that has none. */
 export const HOME = { label: "Back to chat", to: "/" };
 
+/** The way back to `to`. In the browser's history when this page was opened from there, or the browser's own Back would open it again. */
+export function useLeave(to: string) {
+  const navigate = useNavigate(), { state } = useLocation();
+  return () => state?.from === to ? navigate(-1) : navigate(to, { replace: true });
+}
+
 type Props = {
   /** What it shows, for the browser's tab and for screen readers. Without one: the workspace's name. */
   title?: string;
@@ -23,15 +29,12 @@ type Props = {
 
 /** The main area. What is in it scrolls, and its header stays. */
 export function Page({ title, back, header, loading, className, children }: Props) {
-  const navigate = useNavigate();
-  const { pathname, state } = useLocation();
+  const { pathname } = useLocation();
   const { name, isPending } = useServer();
-  const { label, to } = back ?? HOME;
+  const { label, to } = back ?? HOME, leave = useLeave(to);
   useEffect(() => { document.title = title ? `${title} · ${name}` : name; }, [title, name]);
-  // Back in the browser's history when this page was opened from there, or the browser's own Back would open it again.
-  const leave = () => state?.from === to ? navigate(-1) : navigate(to, { replace: true });
   return (
-    <main aria-label={title ?? name} tabIndex={-1} className={cn("flex min-h-0 flex-1 flex-col bg-background pb-[env(safe-area-inset-bottom)] outline-none", className)}>
+    <main aria-label={title ?? name} tabIndex={-1} className={cn("flex min-h-0 min-w-0 flex-1 flex-col bg-background pb-[env(safe-area-inset-bottom)] outline-none", className)}>
       {(back || pathname !== "/") && (
         <header data-slot="page-header" className={cn("flex h-13 shrink-0 items-center gap-1 border-b max-sm:px-(--gutter)", header ? "px-(--gutter)" : "px-8", !back && "sm:hidden")}>
           {/* The arrow stands on the gutter; the 44 px that take the press begin at the edge of the screen. The title starts where the workspace's name does at home. */}

@@ -43,6 +43,18 @@ test("E0-08 the theme follows the system, or the choice", async ({ server }) => 
   expect(await barColours(page)).toEqual(["#f6f6f8", "#141518"]);
 });
 
+test("another tab follows a change of the theme", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/settings"), other = await mia.open("/settings");
+  await other.emulateMedia({ colorScheme: "light" });
+  await expect(other.getByRole("radio", { name: "System" })).toBeChecked();
+  await page.getByRole("radio", { name: "Dark" }).click();
+  await expect(other.getByRole("radio", { name: "Dark" })).toBeChecked();
+  expect(await ground(other)).toBe(DARK);
+  await page.getByRole("radio", { name: "System" }).click();
+  await expect(other.getByRole("radio", { name: "System" })).toBeChecked();
+  expect(await ground(other)).toBe(LIGHT);
+});
+
 test("where the browser keeps nothing the theme can be chosen, and `/` leads somewhere", async ({ server }) => {
   const page = await (await server.setup()).open("/kit/lists");
   await page.addInitScript(() => Object.defineProperty(window, "localStorage", { get: () => { throw new DOMException("no", "SecurityError"); } }));
@@ -192,8 +204,10 @@ test.describe("with the demo team", () => {
     await expect(system).toBeVisible(); // it loads after the frame of the page
     await page.keyboard.press(tab);
     await expect(system).toBeFocused();
-    await page.keyboard.press(`Shift+${tab}`);
-    await expect(page.getByRole("link", { name: "Back to chat" })).toBeFocused();
+    for (const name of ["Workspace", "On this device", "Back to chat"]) {
+      await page.keyboard.press(`Shift+${tab}`);
+      await expect(page.getByRole("link", { name })).toBeFocused();
+    }
     await page.keyboard.press("Enter");
     await expect(home(page)).toBeVisible();
     await expect(main).toBeFocused();
@@ -242,8 +256,50 @@ test.describe("with the demo team", () => {
     await expect(page.getByRole("navigation")).toBeVisible();
   });
 
+  test("the focus is not lost when the window crosses to the other layout", async ({ page }) => {
+    await page.goto("/settings");
+    const main = page.getByRole("main"), arrow = page.getByRole("button", { name: "Back to chat" });
+    await expect(page.getByRole("radio", { name: "System" })).toBeVisible();
+    await page.keyboard.press("Tab"); // nobody has pressed anything, so the page starts at its top
+    await expect(page.getByRole("link", { name: "Back to chat" })).toBeFocused();
+    await page.setViewportSize(PHONE);
+    await expect(main).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(arrow).toBeFocused();
+    await page.setViewportSize({ width: 1100, height: 900 });
+    await expect(main).toBeFocused();
+    // What is still there keeps it.
+    await page.getByRole("radio", { name: "System" }).focus();
+    await page.setViewportSize(PHONE);
+    await expect(arrow).toBeVisible();
+    await expect(page.getByRole("radio", { name: "System" })).toBeFocused();
+  });
+
+  test("settings are there at once when they are opened from the menu", async ({ page }) => {
+    await page.goto("/");
+    const file = page.waitForResponse("**/assets/Settings*");
+    await page.getByRole("button", { name: "Harbour Bikes" }).click();
+    await (await file).finished();
+    // How long the page says that it is loading. A skeleton shows after 150 ms, and React's own `lazy` would hold it for 300.
+    await page.evaluate(() => {
+      const seen = window as { busy?: number };
+      let since = 0;
+      seen.busy = 0;
+      new MutationObserver(() => {
+        const now = performance.now(), busy = document.querySelector("main [aria-busy=true]") !== null;
+        if (busy) since ||= now;
+        else if (since) { seen.busy = Math.max(seen.busy!, now - since); since = 0; }
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    await page.getByRole("menuitem", { name: "Settings" }).click();
+    await expect(page.getByRole("radio", { name: "System" })).toBeVisible();
+    await page.getByRole("link", { name: "Workspace" }).click();
+    await expect(page.getByRole("textbox", { name: "Name" })).toBeFocused();
+    expect(await page.evaluate(() => (window as { busy?: number }).busy)).toBeLessThan(150);
+  });
+
   test("the three layouts hold, and the window itself never scrolls", async ({ page }) => {
-    for (const path of ["/", "/c/general", "/settings", "/nothing/here"]) {
+    for (const path of ["/", "/c/general", "/settings", "/settings/workspace", "/nothing/here"]) {
       for (const [width, height] of [[1920, 1080], [1100, 900], [1099, 900], [700, 900], [699, 900], [390, 844], [320, 568], [844, 200]] as const) {
         await page.setViewportSize({ width, height });
         await page.goto(path);
@@ -255,7 +311,8 @@ test.describe("with the demo team", () => {
         else expect([x, y, wide, high, sidebar], at).toEqual([0, 0, width, height, path === "/" ? 1 : 0]);
         const { scrollWidth, scrollHeight } = await page.evaluate(() => ({ scrollWidth: document.documentElement.scrollWidth, scrollHeight: document.documentElement.scrollHeight }));
         expect([scrollWidth, scrollHeight], at).toEqual([width, height]);
-        expect(await main.evaluate((el) => [...el.querySelectorAll("div")].every((part) => part.scrollWidth <= part.clientWidth)), `${at}: nothing scrolls sideways`).toBe(true);
+        // The text of a field lies over the 1 px border of its box on purpose.
+        expect(await main.evaluate((el) => [...el.querySelectorAll("div:not([data-slot=input])")].every((part) => part.scrollWidth <= part.clientWidth)), `${at}: nothing scrolls sideways`).toBe(true);
       }
     }
   });

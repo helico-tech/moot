@@ -15,7 +15,7 @@ pub async fn boot(app: &App, cx: &Cx, _: Nothing) -> Result<Boot, ApiError> {
         Ok(Boot {
             me: store::me(tx, me)?,
             workspace: store::workspace(tx)?,
-            users: store::users(tx)?,
+            users: store::users(tx, 0, u32::MAX)?,
             channels: store::channels_of(tx, me)?,
             active_user_ids: Vec::new(), // nobody tells yet whether they are there
             seq: store::newest_seq(tx)?,

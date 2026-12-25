@@ -1,6 +1,7 @@
 import { Combobox as Base } from "@base-ui/react/combobox";
 import { use, useEffect, useEffectEvent, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { useFinder } from "@/lib/find";
 import { cn } from "@/lib/utils";
 import { Avatar, type Face } from "./avatar";
 import { SayError } from "./field";
@@ -37,7 +38,7 @@ const Start = ({ user, icon }: Choice) => (user ? <Avatar user={user} size={20} 
 
 /** One or more people or channels, found by typing. The first match is ready for Enter. Text that nobody was picked for stays, and is never sent as if it were not there. */
 export function Combobox({ options, placeholder, empty, disabled, className, "aria-label": name, ...props }: Props) {
-  const { contains, startsWith } = Base.useFilter({ sensitivity: "base" });
+  const { contains, startsWith } = useFinder();
   const byId = (one: number | null) => options.find(({ id }) => id === one);
   // In the order they were chosen, so that Backspace takes out the last one.
   const chosen = props.many ? props.value.flatMap((id) => byId(id) ?? []) : (byId(props.value) ?? null);

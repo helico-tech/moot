@@ -2,19 +2,20 @@ import { BrowserRouter, Route, Routes } from "react-router";
 import { Login } from "@/features/auth/Login";
 import { Setup } from "@/features/auth/Setup";
 import { Conversation } from "@/features/conversation/Conversation";
+import { People } from "@/features/people/People";
 import { FormSkeleton } from "@/features/settings/FormSkeleton";
+import { DEVICE, Settings, SETTINGS, WORKSPACE, Workspace } from "@/features/settings/pages";
 import { Home } from "./Home";
 import { NotFound } from "./NotFound";
 import { HOME, Page } from "./Page";
 import { late, Pane } from "./Pane";
-import { Booted, Shell } from "./Shell";
+import { Admins, Booted, Shell } from "./Shell";
 
 const Controls = late(() => import("@/features/kit/Controls"));
 const Dialogs = late(() => import("@/features/kit/Dialogs"));
 const Foundations = late(() => import("@/features/kit/Foundations"));
 const Lists = late(() => import("@/features/kit/Lists"));
 const Overlays = late(() => import("@/features/kit/Overlays"));
-const Settings = late(() => import("@/features/settings/Settings"));
 
 export function Pages() {
   return (
@@ -31,8 +32,13 @@ export function Pages() {
           <Route element={<Shell />}>
             <Route element={<Booted />}>
               <Route path="/" element={<Home />} />
-              <Route path="/c/:channel" element={<Conversation />} />
-              <Route path="/settings" element={<Page title="Settings" back={HOME} loading={<FormSkeleton />}><Settings /></Page>} />
+              <Route path="/c/:channel" element={<Conversation />}>
+                <Route path="people" element={<People />} />
+              </Route>
+              <Route path={DEVICE.to} element={<Page title="Settings" back={HOME} loading={<FormSkeleton heading />}><Settings /></Page>} />
+              <Route element={<Admins />}>
+                <Route path={WORKSPACE.to} element={<Page title={WORKSPACE.name} back={SETTINGS} loading={<FormSkeleton />}><Workspace /></Page>} />
+              </Route>
             </Route>
             <Route path="*" element={<NotFound />} />
           </Route>

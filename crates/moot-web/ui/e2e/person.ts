@@ -9,9 +9,11 @@ export const SIZES = {
 };
 export type Size = keyof typeof SIZES;
 
-type Who = { handle: string; password: string };
+export type Who = { handle: string; password: string };
 /** The owner of the demo team. */
 export const MIA: Who = { handle: "mia", password: "demo-team" };
+/** One of its members, who runs nothing. */
+export const PRIYA: Who = { handle: "priya", password: "demo-team" };
 /** The one of a server that `server.setup()` has set up. */
 export const OWNER: Who = { handle: "mia", password: "a password for tests" };
 

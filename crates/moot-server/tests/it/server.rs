@@ -5,6 +5,7 @@ use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method};
@@ -118,6 +119,19 @@ impl TestServer {
         let (id, now) = (client.id, self.clock().now());
         self.app.store.write(move |tx, _| store::deactivate(tx, id, now)).await.unwrap();
         client
+    }
+
+    /// A private channel with these people in it. The first one made it.
+    pub async fn private(&self, name: &'static str, people: &[i64]) -> i64 {
+        let (people, now) = (people.to_vec(), self.clock().now());
+        let add = self.app.store.write(move |tx, _| {
+            let id = store::add_channel(tx, ChannelKind::Private, name, people[0], now)?;
+            for user in people {
+                store::add_member(tx, id, user, now)?;
+            }
+            Ok(id)
+        });
+        add.await.unwrap()
     }
 
     /// Gives somebody a password that fits.
@@ -238,7 +252,7 @@ pub struct Client {
     kept: Option<reqwest::Client>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub struct ApiError {
     pub status: u16,
     pub code: String,
@@ -354,13 +368,22 @@ impl Client {
     pub async fn stream(&self, query: &str) -> Events {
         let mut request = format!("ws://{}/api/v1/events{query}", self.addr).into_client_request().unwrap();
         request.headers_mut().extend(self.headers.clone());
-        Events { socket: connect_async(request).await.unwrap().0 }
+        Events { socket: connect_async(request).await.unwrap().0, reader: self.clone() }
+    }
+
+    /// The first owner of the same server, signed in anew.
+    async fn owner(&self) -> Self {
+        let owner = "SELECT min(id) FROM users WHERE role = 'owner'";
+        let id = self.store.read(move |tx| Ok(tx.query_row(owner, [], |r| r.get(0))?)).await.unwrap();
+        Self { id, ..self.clone() }.with_token().await
     }
 }
 
 /// The real WebSocket. It answers the server's pings while a test reads from it, and only then.
 pub struct Events {
     socket: WebSocketStream<MaybeTlsStream<TcpStream>>,
+    /// Whose it is.
+    reader: Client,
 }
 
 impl Events {
@@ -396,6 +419,21 @@ impl Events {
                 return all;
             }
         }
+    }
+
+    /// Every event so far. The owner renames the workspace, of which everyone is told: what has not come before that was not
+    /// for this reader. Names that come from here for other readers are left out.
+    pub async fn up_to_now(&mut self) -> Vec<Value> {
+        const NAME: &str = "Up to now, ";
+        // Another one each time. The same one again would change nothing, and tell nobody.
+        static TIMES: AtomicU32 = AtomicU32::new(1);
+        let name = format!("{NAME}{}", TIMES.fetch_add(1, Ordering::Relaxed));
+        self.reader.owner().await.call("workspace.update", json!({"name": name})).await;
+        let all = timeout(SOON, self.until(|e| e["data"]["workspace"]["name"] == name.as_str()));
+        let mut all = all.await.expect("the new name did not come for 2 s");
+        let ours = |e: &Value| e["data"]["workspace"]["name"].as_str().is_some_and(|name| name.starts_with(NAME));
+        all.retain(|e| e["type"] != "ping" && !ours(e));
+        all
     }
 
     /// Reads on until the server closes: the code and the reason.

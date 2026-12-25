@@ -109,8 +109,7 @@ async fn junk_gets_an_answer() {
 
     // No lock and no writer died. With M1-06 this becomes a `message.send`.
     tell(&s, "still here").await;
-    let event = stream.next("workspace.updated").await;
-    assert_eq!(event["data"]["workspace"]["name"], "still here");
+    stream.until(|e| e["data"]["workspace"]["name"] == "still here").await;
 }
 
 /// The empty object with a `Content-Length` that is not its own, by hand: no client library sends that.

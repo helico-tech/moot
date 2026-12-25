@@ -21,7 +21,13 @@ type Props = Pick<Base.Root.Props, "open"> & Pick<Base.Positioner.Props, "side">
 /** For the mouse and the keyboard, not for touch and not for screen readers: the control has a name of its own. */
 export function Tooltip({ text, keys, open, side, whenCut = false, children }: Props) {
   return (
-    <Base.Root open={open} onOpenChange={(opens, event) => { if (opens && whenCut && !isCut(event.trigger)) event.cancel(); }}>
+    <Base.Root
+      open={open}
+      onOpenChange={(opens, event) => {
+        if (opens && whenCut && !isCut(event.trigger)) event.cancel();
+        if (event.reason === "escape-key") event.allowPropagation(); // nobody opened it, so the Esc is for what is below it too
+      }}
+    >
       <Base.Trigger render={children} />
       <Base.Portal>
         <Base.Positioner side={side} sideOffset={8} className="z-80">

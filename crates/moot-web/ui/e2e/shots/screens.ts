@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { TestServer } from "../fixtures";
-import { OWNER, signIn } from "../person";
+import { OWNER, PRIYA, signIn, type Who } from "../person";
 import type { Serve } from "../server";
 
 /**
@@ -15,7 +15,7 @@ export type Screen = {
   path: string | ((server: TestServer) => Promise<string>);
   /** Which server: the demo team, signed in as Mia, unless this and `as` say otherwise. */
   server?: Serve["kind"];
-  as?: "nobody";
+  as?: "nobody" | Who;
   env?: Serve["env"];
   /** Before the page opens: `page.route`, for an answer that is slow, wrong, or has a random link in it. */
   before?: (page: Page, server: TestServer) => Promise<unknown>;
@@ -104,7 +104,18 @@ export const screens: Screen[] = [
   },
   { id: "home/workspace-menu", path: "/", reach: (page) => page.getByRole("button", { name: "Harbour Bikes" }).click() },
   { id: "home/user-menu", path: "/", reach: (page) => page.getByRole("button", { name: "Mia Larsen" }).click() },
+  { id: "home/member", path: "/", as: PRIYA },
+  {
+    id: "conversation/people",
+    path: "/c/general",
+    // On a phone the name is that button, and has the count in its own name.
+    reach: async (page) => {
+      await page.getByRole("main").getByRole("button", { name: "11 people" }).click();
+      await page.getByRole("complementary", { name: "People in #general" }).getByRole("listitem").first().waitFor();
+    },
+  },
   { id: "settings/list", path: "/settings" },
+  { id: "settings/workspace", path: "/settings/workspace" },
   { id: "not-found/page", path: "/nothing/here" },
   { id: "no-ui/page", path: "/", server: "no-ui" },
   { id: "kit/foundations", path: "/kit/foundations" },
@@ -142,4 +153,4 @@ export const screens: Screen[] = [
 /** Also scanned, without a picture, at every width where the layout changes. Counts from the day the screen is in the list. */
 export const SWEPT = ["signin/empty", "conversation/long", "conversation/thread-open", "search/results", "settings/profile"];
 /** Also photographed at 900 × 900, where the right pane lies over the conversation. */
-export const IN_BETWEEN = ["conversation/long", "conversation/thread-open"];
+export const IN_BETWEEN = ["conversation/long", "conversation/thread-open", "conversation/people"];

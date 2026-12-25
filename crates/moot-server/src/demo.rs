@@ -46,7 +46,7 @@ pub async fn fill(app: &App) -> Result<()> {
 
         let general = store::add_channel(tx, ChannelKind::Public, "general", mia, start)?;
         store::name_workspace(tx, "Harbour Bikes", general)?;
-        for user in store::users(tx)? {
+        for user in store::users(tx, 0, u32::MAX)? {
             store::add_member(tx, general, user.id, start)?;
         }
         Ok(())

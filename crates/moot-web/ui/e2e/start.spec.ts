@@ -358,12 +358,7 @@ test("an event changes the page without a reload", async ({ server }) => {
   expect(JSON.parse(String(payload)).type, "the server's own stream").toBe("ping");
   const me = await mia.api("client.boot", {});
   expect(me.channels.map(({ name }) => name)).toEqual(["general"]);
-  // Nothing in this version changes a workspace that is set up, so the stream is ours here. M1-03 has the real thing.
-  const sent: ((event: object) => void)[] = [];
-  await page.routeWebSocket(/\/api\/v1\/events/, (socket) => { sent.push((event) => socket.send(JSON.stringify(event))); });
-  await page.reload();
-  await expect.poll(() => sent.length).toBe(1);
-  sent[0]!({ seq: me.seq + 1, at: 1, type: "workspace.updated", data: { workspace: { ...me.workspace, name: "Harbour Bikes" } } });
+  await mia.api("workspace.update", { name: "Harbour Bikes" });
   await expect(page.getByRole("button", { name: "Harbour Bikes" })).toBeVisible();
   await expect(page).toHaveTitle("#general · Harbour Bikes");
 });

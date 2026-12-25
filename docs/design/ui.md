@@ -133,7 +133,7 @@ Weights 400, 500, 600. Tabular numbers for times, counts and sizes. No capitals-
 |---|---|---|---|---|
 | `tag` | 11/16 | 12/16 | 500, pills 600 | count pill, tag, shortcut hint |
 | `small` | 12/16 | 13/18 | 400, labels 500 | times, hints, topic, section labels, day label, field labels |
-| `ui` | 14/20 | 16/22 | 400, buttons 500, the workspace's name and the heading of a group in a page 600 | sidebar, buttons, menus, inputs, dialogs, tables |
+| `ui` | 14/20 | 16/22 | 400, buttons and the first line of a list row 500, the workspace's name and the heading of a group in a page 600 | sidebar, buttons, menus, inputs, dialogs, tables |
 | `message` | 15/22 | 16/24 | 400, author 600 | message text and composer |
 | `code` | 13/20 | 14/20 | 400 | code |
 | `title` | 17/24 | 17/24 | 600 | page, pane and dialog titles, the workspace's name beside a back arrow |
@@ -226,7 +226,7 @@ The page never scrolls; only the lists do.
 ### In between, 700 to 1099 px
 
 The sidebar stays. The right pane covers the conversation instead of sitting
-beside it, with a back arrow in place of the ✕.
+beside it, with a back arrow in place of the ✕. Nobody gets to what is under it, and it keeps its place there.
 
 ### Phone, below 700 px
 
@@ -296,6 +296,7 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `combobox` | one, many (chosen ones as chips, `--hover` with a `--border-strong` line; a bot has its tag). A single one has its icon or face before its name | people and channels. What starts with the text comes first, and matched letters are 600, as in a `command-list`. The first match is highlighted. Enter picks the highlighted one, and so do Tab, which then goes on, and the button of the form, which then sends it. Typed text that nobody was picked for stays when the list closes, and the form does not go without it. When it matches somebody, Enter and the button open the closed list again. When it matches nothing they close the list, and the field shows its error; with somebody picked already the error is that nobody matches. The list opens 8 below the field, clear of its ring; above it only when there is no room. In a dialog on a phone the sheet grows once to have that room, and stays so. A hint or an error stands in it, 4 below the field as always, and does not show while the list is over it |
 | `checkbox`, `radio-group`, `switch` | one size | unchecked in `--control`; the whole label is the target |
 | `segmented` | 2 to 3 options | theme. On a phone as wide as a field |
+| `out-link` | | to a page that is not ours: `--link`, underlined, with the external icon; opens in a new tab |
 | `code` | | a command inside a line of text, with the look of section 6. It never breaks |
 | `form-notice` | `info`, `error`, `warn` | one line with an icon on the soft colour; top of a form or page |
 | `avatar` | 20, 28, 36, 48, 72; person (round), bot and webhook (22% radius) | picture or initials: two letters, at 20 px one; presence dot: active is filled `--ok`, away (also: no page open) a ring in `--control`; dot 8 px, 2 px gap. Initials are 11, 11, 13, 16, 24 px |
@@ -313,7 +314,7 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `page-bar` | `warn`, `info` | 36 px. In a conversation it lies over the top of the list, under the header, and moves nothing; on other pages it pushes content down. Its button is in `--link` on `info`, and in `--text` on `warn`. On a phone its text and button are `small`, so that the longest line fits |
 | `nav-item` | channel, person, action; `selected`, `unread`, `quiet` | 28 px high, icon 16 or avatar 20 in a 20 px column, 8 px gap |
 | `section-label` | with an action button | 28 px high, 8 px above |
-| `list-row` | one line 44 (phone, with actions: 56), two lines 56; actions right | hairline between rows, hover, optional press |
+| `list-row` | one line 44 (phone, with actions: 56), two lines 56; actions right | hairline between rows, which takes no height; optional press; hover when there is something to press. A row that leads a step further into the settings ends in a chevron |
 | `copy-field` | one line, block | read-only value, Copy button; becomes "Copied" with a tick for 2 s. Where the browser has no clipboard (plain HTTP) and copying fails, the text is selected and the button says "Press ⌘C" or "Press Ctrl C" |
 | `progress` | 2 px line | uploads |
 | `spinner` | 14, 20 | |
@@ -532,7 +533,10 @@ States: no replies yet (the divider says "No replies yet"; composer focused), lo
 
 **People pane** (`channel.members`): a filter field when there are more than 10, "Add people" row first (in `#general`: "Invite people"), then two-line rows: avatar with
 presence, name, handle; active first, then by name. A row opens the profile. On hover ⋯: "Remove from channel"
-(`channel.remove_member`, admin or creator; asks for private channels; not in `#general`).
+(`channel.remove_member`, admin or creator; asks for private channels; not in `#general`). The header says "People" and the channel's
+name; the people button of the conversation closes the pane too. The pane takes the focus as a whole: who opens it wants to
+read, and on a phone a keyboard would cover the list. The filter finds a part of a name or a handle, without capitals and accents.
+States: loading, failed, nobody found.
 
 **Profile pane** (`user.show`):
 
@@ -626,6 +630,9 @@ Workspace
 | Workspace | Name, "Save changes"; version and a link to the docs | `workspace.update` | saved |
 
 On a phone a table row keeps its first two facts and puts actions behind ⋯.
+
+Until Profile is there (M4), `/settings` itself is the page "On this device", under "You" in the navigation. On a phone, which has no
+navigation, a row below it leads an admin to Workspace.
 
 ### 5.14 When something is wrong
 
@@ -731,19 +738,20 @@ Order never changes afterwards. "Try again" sends the same nonce, so a message c
 | Alt+Shift+Up, Alt+Shift+Down | previous, next unread one |
 | Mod+/ | keyboard shortcuts |
 | F6, Shift+F6 | next, previous area: sidebar, conversation, composer, pane. While a toast shows: the toast, and again: back to where you were |
-| Esc | closes the top layer; then an edit; then the pane; then marks the conversation read |
+| Esc | closes the top layer, and a tooltip along with it; then an edit; then the pane; then marks the conversation read |
 | Enter, Shift+Enter | send, new line |
 | Mod+B, Mod+I | bold, italic |
 | Up (empty box) | edit your last message |
 | On a message: Up, Down · E · R · T · Delete | move · edit · react · reply in thread · delete (asks) |
 
-**Focus.** Tab order: "Skip to the conversation" link (visible on focus), sidebar, header, messages, composer, pane. The sidebar list, the message list, menus and grids are one stop each; arrows move inside. Opening a conversation or a thread focuses its composer (not on touch screens). Closing a pane focuses the message it came from. Every page has one first-level heading, or the title of its empty state is it; without a title of its own its `main` has the workspace's name. A toast is no heading. A page that does not start in a field takes the focus as a whole, without a ring: it would be lost with what was pressed. The message with focus shows its toolbar and a ring drawn 2 px inside the row. While a dialog is open the page behind it is inert, all but the toasts; a press beside a confirmation leaves the focus where it was. **Toasts** are not in the Tab order of the page. F6 gives the focus to the button of the newest one, or to the toast itself, with a ring around it, when it has no button; Tab goes on to the older ones. While the focus is there no toast goes away by itself. Esc closes the toast, and nothing behind it.
+**Focus.** Tab order: "Skip to the conversation" link (visible on focus), sidebar, header, messages, composer, pane. The sidebar list, the message list, menus and grids are one stop each; arrows move inside. Opening a conversation or a thread focuses its composer (not on touch screens). Closing a pane focuses the message it came from, or the button that opened it. When the window crosses to another layout and what had the focus is gone, the page gets it. Every page has one first-level heading, or the title of its empty state is it; without a title of its own its `main` has the workspace's name. A toast is no heading. A page that does not start in a field takes the focus as a whole, without a ring: it would be lost with what was pressed. The message with focus shows its toolbar and a ring drawn 2 px inside the row. While a dialog is open the page behind it is inert, all but the toasts; a press beside a confirmation leaves the focus where it was. **Toasts** are not in the Tab order of the page. F6 gives the focus to the button of the newest one, or to the toast itself, with a ring around it, when it has no button; Tab goes on to the older ones. While the focus is there no toast goes away by itself. Esc closes the toast, and nothing behind it.
 
 **Names and roles.**
 
 | Thing | Role and name |
 |---|---|
-| Areas | `nav` "Channels and direct messages", `main` "#general", `aside` "Thread in #general" |
+| Areas | `nav` "Channels and direct messages", `main` "#general", `aside` "Thread in #general", "People in #general" |
+| People button of a channel | "11 people", `aria-expanded`; on a phone, where it is the name: "general, 11 people" |
 | Sidebar row | link "website, 1 new for you", "deploys, unread", "Tom Becker, active"; `aria-current="page"` |
 | Message list | `role="log"`, `aria-live="off"`, "Messages in #general" |
 | Message | `role="article"`, "Tom Becker, 09:20" |
@@ -824,6 +832,12 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Channels none | No channel matches “{x}” |
 | Emoji none | No emoji for “{x}” |
 | People none | Nobody matches “{x}” · Everyone is already in #{general}. |
+| People failed | Can’t load these people · Check your connection and try again. |
+| Filter of people | Find someone (the placeholder) |
+| Person not found (the server) | That person doesn’t exist. |
+| Role too low (the server) | Only an admin can do this. |
+| Back arrow of a pane | Back to #{general} |
+| Workspace page | Save changes · moot {1.4.2} · Documentation |
 | Push off / on | Show notifications on this device, even when moot is closed. |
 | Push blocked | Your browser blocks notifications from moot. Allow them in the browser’s site settings. |
 | Push on HTTP | Needs HTTPS. Until then you’ll see counts in the sidebar and the tab. |
@@ -995,7 +1009,7 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `palette/typed` | `ma` | M1 |
 | `palette/none` | `zzz` | M1 |
 | `shortcuts/default` | Mod+/ | M1 |
-| `settings/list` | `/settings`. M0 to M3: "On this device" with Theme, on every size. From M4: the list on a phone, Profile when wider | M0 |
+| `settings/list` | `/settings`. M0 to M3: "On this device" with Theme, on every size. For an admin on a phone also the row Workspace. From M4: the list on a phone, Profile when wider | M0 |
 | `settings/profile` | `/settings/profile` | M4 |
 | `settings/profile-taken` | handle `tom`, Save | M4 |
 | `settings/profile-saved` | change the name, Save | M4 |

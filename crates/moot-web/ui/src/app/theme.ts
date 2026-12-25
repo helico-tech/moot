@@ -1,12 +1,15 @@
+import { useSyncExternalStore } from "react";
 import { keep } from "@/lib/kept";
 
 export type Theme = "system" | "light" | "dark";
 declare global {
-  interface Window { applyTheme: (theme: Theme) => void } // public/theme.js, which also sets it before the first paint
+  interface Window { applyTheme: (theme: Theme) => void } // public/theme.js, which also sets it before the first paint, and when another tab changes it
 }
 
-export function getTheme(): Theme {
-  const theme = document.documentElement.dataset.theme;
+const root = document.documentElement;
+
+function getTheme(): Theme {
+  const { theme } = root.dataset;
   return theme === "light" || theme === "dark" ? theme : "system";
 }
 
@@ -15,3 +18,11 @@ export function setTheme(theme: Theme) {
   window.applyTheme(theme);
   keep("theme", theme);
 }
+
+const subscribe = (changed: () => void) => {
+  const watch = new MutationObserver(changed);
+  watch.observe(root, { attributeFilter: ["data-theme"] });
+  return () => watch.disconnect();
+};
+
+export const useTheme = () => useSyncExternalStore(subscribe, getTheme);

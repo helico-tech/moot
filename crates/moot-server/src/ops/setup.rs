@@ -37,7 +37,7 @@ pub async fn complete(app: &App, cx: &Cx, input: CompleteSetup) -> Result<Me, Ap
             EventBody::UserCreated { user: me.user.clone() },
             EventBody::ChannelCreated { channel: store::channel(tx, general)? },
         ];
-        out.events.extend(bodies.map(|body| Sent { channel_id: None, user_id: None, body }));
+        out.events.extend(bodies.map(Sent::to_everyone));
         channel::join(tx, out, general, id, id, now)?;
         Ok(me)
     });

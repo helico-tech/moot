@@ -61,5 +61,8 @@ export function useStart(): Start {
   return { boot, failed: !boot && error !== null, end, again: () => void refetch(), signOut: () => void signOut() };
 }
 
+/** Whether you run the workspace, as its owner or as an admin. */
+export const isAdmin = ({ me }: Boot) => me.user.role !== "member";
+
 /** For every page that needs a sign-in: it is only shown once this is there. */
 export const useBoot = () => useOutletContext<Boot>();

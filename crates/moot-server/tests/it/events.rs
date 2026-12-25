@@ -1,11 +1,11 @@
-//! The event stream. No operation writes yet, so these tests put their events in through the store.
+//! The event stream. Most events here go in through the store: which ones there are, and for whom, is up to the test.
 
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use axum::http::Method;
 use futures_util::future::join_all;
-use moot_api::{ChannelKind, EventBody, Time, Workspace};
+use moot_api::{EventBody, Time, Workspace};
 use moot_server::events::Times;
 use moot_server::store::{self, Sent};
 use serde_json::{Value, json};
@@ -68,19 +68,6 @@ async fn hold_a_reader(s: &TestServer) -> mpsc::Sender<()> {
     free
 }
 
-/// A private channel with these people in it.
-async fn private(s: &TestServer, name: &'static str, people: Vec<i64>) -> i64 {
-    let now = s.clock().now();
-    let add = s.app.store.write(move |tx, _| {
-        let id = store::add_channel(tx, ChannelKind::Private, name, people[0], now)?;
-        for user in people {
-            store::add_member(tx, id, user, now)?;
-        }
-        Ok(id)
-    });
-    add.await.unwrap()
-}
-
 /// What a client that comes back with `since` gets until it is up to date, and its new place.
 async fn missed(client: &Client, since: i64) -> (Vec<Value>, i64) {
     let mut all = client.events_since(since).await.until(|e| e["type"] == "ping").await;
@@ -111,7 +98,7 @@ async fn read_out(events: &mut Events) -> (i64, (u16, String)) {
 
 /// Five events, each for other people. Ada may see 1, 2 and 5, Ben 1, 2, 3 and 4.
 async fn five(s: &TestServer, ada: &Client, ben: &Client) {
-    let secret = private(s, "secret", vec![ben.id]).await;
+    let secret = s.private("secret", &[ben.id]).await;
     let events = vec![
         event(None, None, "everyone"),
         event(Some(s.general), None, "general"),
@@ -156,17 +143,16 @@ async fn live_events_go_to_those_they_are_for() {
     let (ada, ben, bot) = (s.member("ada").await, s.member("ben").await, s.bot("bot").await);
     let mut open = [ada.events().await, ben.events().await, bot.events().await];
     five(&s, &ada, &ben).await;
-    tell(&s, "last").await;
 
     let mut got = Vec::new();
     for stream in &mut open {
-        got.push(stream.until(|e| e["data"]["workspace"]["name"] == "last").await);
+        got.push(stream.up_to_now().await);
     }
-    assert_eq!(names(&got[0]), ["everyone", "general", "secret and ada", "last"]);
-    assert_eq!(names(&got[1]), ["everyone", "general", "secret", "ben", "secret and ada", "last"]);
-    assert_eq!(names(&got[2]), ["everyone", "last"]);
+    assert_eq!(names(&got[0]), ["everyone", "general", "secret and ada"]);
+    assert_eq!(names(&got[1]), ["everyone", "general", "secret", "ben", "secret and ada"]);
+    assert_eq!(names(&got[2]), ["everyone"]);
     // Whoever comes later gets the same frames from the database.
-    assert_eq!(missed(&ben, 0).await.0, got[1]);
+    assert_eq!(missed(&ben, 0).await.0[..5], got[1]);
 
     let now = s.clock().now().0;
     let first = &got[0][0];

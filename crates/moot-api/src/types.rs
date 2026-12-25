@@ -126,6 +126,44 @@ pub struct Membership {
     pub counted_to: i64,
 }
 
+/// Somebody in a channel, as the others see it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Member {
+    pub user_id: i64,
+    pub joined_at: Time,
+}
+
+// One page of a list. Not `///`: schemars would copy it for every list as it is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "{T}List")]
+pub struct List<T> {
+    pub items: Vec<T>,
+    /// The length of `items`.
+    pub count: u32,
+    /// The most there could be.
+    pub limit: u32,
+    /// Whether more exist.
+    pub truncated: bool,
+    /// Send it back as `cursor` for the next page. `null` on the last one.
+    pub next_cursor: Option<String>,
+}
+
+/// A person's or a bot's id, or their handle.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(untagged, expecting = "expected somebody's id or their handle")]
+pub enum UserRef {
+    Id(i64),
+    Handle(String),
+}
+
+/// A channel's id, or its name.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(untagged, expecting = "expected a channel's id or its name")]
+pub enum ChannelRef {
+    Id(i64),
+    Name(String),
+}
+
 /// All that a client starts with, as it was at one moment.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Boot {
@@ -164,4 +202,45 @@ pub struct CompleteSetup {
 pub struct Login {
     pub handle: String,
     pub password: String,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateWorkspace {
+    /// The new name
+    pub name: String,
+}
+
+/// How long a page of a list is when nobody says so.
+fn page() -> u32 {
+    200
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListUsers {
+    /// How many at once, 1000 at most
+    #[serde(default = "page")]
+    pub limit: u32,
+    /// The next_cursor of the page before
+    pub cursor: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ShowUser {
+    /// A handle, or an id
+    pub user: UserRef,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListMembers {
+    /// The channel's name, or its id
+    pub channel: ChannelRef,
+    /// How many at once, 1000 at most
+    #[serde(default = "page")]
+    pub limit: u32,
+    /// The next_cursor of the page before
+    pub cursor: Option<String>,
 }

@@ -12,6 +12,7 @@ import { SectionLabel } from "@/components/ui/section-label";
 import { Loading, Skeleton } from "@/components/ui/skeleton";
 import { Tooltip } from "@/components/ui/tooltip";
 import { channelIcon, listed } from "@/features/conversation/channels";
+import { Settings } from "@/features/settings/pages";
 import { cn } from "@/lib/utils";
 import { usePhone } from "@/lib/phone";
 
@@ -59,8 +60,9 @@ function You({ user, faceOnly, className, ...props }: YouProps) {
 export function Sidebar({ start: { boot, failed, signOut } }: { start: Start }) {
   const navigate = useNavigate(), { pathname } = useLocation(), { version } = useServer(), phone = usePhone();
   const toSettings = () => navigate("/settings", { state: { from: pathname } });
+  const ahead = (open: boolean) => { if (open) Settings.fetch(); }; // it is there before the press on it
   const yours = boot && (
-    <Menu align={phone ? "end" : "start"} trigger={<You user={boot.me.user} faceOnly={phone} />}>
+    <Menu align={phone ? "end" : "start"} onOpenChange={ahead} trigger={<You user={boot.me.user} faceOnly={phone} />}>
       <MenuItem icon="settings" onClick={toSettings}>Settings</MenuItem>
       <MenuItem icon="leave" onClick={signOut}>Sign out</MenuItem>
     </Menu>
@@ -69,7 +71,7 @@ export function Sidebar({ start: { boot, failed, signOut } }: { start: Start }) 
   return (
     <nav aria-label="Channels and direct messages" className="flex h-full flex-col">
       <div className="flex h-13 shrink-0 items-center justify-between gap-2 px-2">
-        <Menu trigger={<Workspace />}>
+        <Menu onOpenChange={ahead} trigger={<Workspace />}>
           <MenuItem icon="settings" onClick={toSettings}>Settings</MenuItem>
           {version && <><MenuLine /><MenuNote>{`moot ${version}`}</MenuNote></>}
         </Menu>

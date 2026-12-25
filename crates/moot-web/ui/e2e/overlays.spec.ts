@@ -675,3 +675,14 @@ test.describe("on a phone", () => {
     await expect(page.getByText("Opened with Tom Becker.")).toBeVisible();
   });
 });
+
+test("one Esc closes a dialog and the tooltip of its button @webkit", async ({ page }) => {
+  await page.goto("/kit/dialogs");
+  const dialog = page.getByRole("dialog", { name: "New channel" }), tip = page.locator("[data-slot=tooltip]");
+  await button(page, "New channel").click();
+  await button(dialog, "Close").hover();
+  await expect(tip).toHaveText("Close");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(tip).toHaveCount(0);
+});

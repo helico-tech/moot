@@ -86,7 +86,7 @@ let s = s.restart().await;                    // same folder, same port, same cl
 | `Client::fails(id, input)` | returns `ApiError {status, code, message}`; fails the test on a 200 |
 | `Client::raw(request)` | any request, for headers, cookies and broken bodies |
 | `Client::upload(name, type, bytes)` | `POST /api/v1/files`; returns the file id. It comes with that route in M3-01, and so does `Options { max_upload }` |
-| `Events::up_to_now()` | the owner renames the workspace; everyone gets `workspace.updated`; returns all events before it |
+| `Events::up_to_now()` | the owner renames the workspace; everyone gets `workspace.updated`; returns all events before it, without pings and without such renames for other readers |
 
 `up_to_now()` is how a test proves that someone did **not** get an event, with no waiting.
 
@@ -521,7 +521,7 @@ export const screens: Screen[] = [
 | Picture | the window, not the full page, except the `kit` rows (at 1× where 2× is higher than the 16 384 px that Chromium can draw); animations off, no caret. A scrolled state is its own row |
 | Random text | links and tokens are the only random text. A screen that shows one replaces it in that call's answer with `demo-link-not-real` |
 | Width sweep | `signin/empty`, `conversation/long`, `conversation/thread-open`, `search/results` and `settings/profile` (each once it is built) are also scanned, without a picture, at 320, one below and at each breakpoint of ui.md, 1024 and 1920 px |
-| In between | `conversation/long` and `conversation/thread-open` are also photographed at 900×900, light and dark, as `<screen>--<state>--middle-<theme>.png`. They belong to the same row, and the visual designer reads them |
+| In between | `conversation/people`, `conversation/long` and `conversation/thread-open` are also photographed at 900×900, light and dark, as `<screen>--<state>--middle-<theme>.png`. They belong to the same row, and the visual designer reads them |
 
 **Files**
 

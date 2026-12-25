@@ -23,7 +23,8 @@ const WIDTHS = { desktop: [700, 1024, 1099, 1100, 1920], phone: [320, 699] };
 /** Fonts and images are there, nothing is busy, the mouse is out of the way, and the last frame is drawn. */
 async function settled(page: Page, busy = false) {
   await page.mouse.move(0, 0);
-  await expect(page.locator("main").first()).toBeVisible(); // a page that has not drawn yet passes every check
+  // A page that has not drawn yet passes every check. A right pane can lie over the `main`.
+  await expect(page.locator("main, aside").filter({ visible: true }).first()).toBeVisible();
   if (!busy) await expect(page.locator("[aria-busy=true]")).toHaveCount(0);
   await page.evaluate(async () => {
     const near = (img: HTMLImageElement) => {
@@ -70,7 +71,7 @@ for (const size of ["desktop", "phone"] as const) for (const screen of screens) 
       watch.allow(...(screen.allow ?? []));
       await watchLayout(context);
       await page.clock.setFixedTime(NOW);
-      if ((screen.server ?? "team") === "team" && screen.as !== "nobody") await signIn(context, server);
+      if ((screen.server ?? "team") === "team" && screen.as !== "nobody") await signIn(context, server, screen.as);
       await screen.before?.(page, server);
       await page.goto(typeof screen.path === "string" ? screen.path : await screen.path(server));
       await settled(page, screen.busy); // a person also waits for the page before pressing something

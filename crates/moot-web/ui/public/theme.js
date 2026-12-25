@@ -11,4 +11,6 @@
     for (const side of ["light", "dark"]) metas[side].content = colour[forced ?? side];
   };
   try { window.applyTheme(localStorage.getItem("moot.theme")); } catch { /* storage blocked: follow the system */ }
+  // Another tab chose one. Without a key it emptied everything.
+  addEventListener("storage", ({ key, newValue }) => { if (key === "moot.theme" || key === null) window.applyTheme(newValue); });
 }

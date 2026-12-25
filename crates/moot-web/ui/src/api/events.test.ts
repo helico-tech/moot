@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { expect, test } from "vitest";
 import type { Schema } from "./client";
-import { applyEvent, backoff, BOOT, type Boot, type Event, INFO } from "./events";
+import { applyEvent, backoff, BOOT, type Boot, type Event, INFO, MEMBERS } from "./events";
 
 const user = (id: number, name: string): Schema<"User"> => ({
   id, kind: "human", handle: name.toLowerCase(), name, role: "member", status: "", avatar_url: null, created_at: 1, deactivated_at: null,
@@ -61,6 +61,16 @@ test("a channel is mine with its place once both events are there", () => {
 
 test("the pages for everybody have the new name too", () => {
   expect(after(EVENTS["a workspace with a new name"]!.event).info).toEqual({ ...info, name: "Harbour Bikes" });
+});
+
+test("who joins a channel has the list of its people read again, and no other list", () => {
+  const qc = new QueryClient(), lists = [[...MEMBERS, 1], [...MEMBERS, 2]];
+  for (const list of lists) qc.setQueryData(list, { items: [] });
+  applyEvent(qc, EVENTS["a new person"]!.event);
+  const old = () => lists.map((list) => qc.getQueryState(list)?.isInvalidated);
+  expect(old()).toEqual([false, false]);
+  applyEvent(qc, EVENTS["somebody who joins my channel"]!.event);
+  expect(old()).toEqual([true, false]);
 });
 
 test("an event before anything is loaded is no fault", () => {

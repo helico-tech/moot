@@ -8,6 +8,8 @@ export type Boot = Schema<"Boot">;
 export const BOOT = ["client.boot"] as const;
 /** And that of server.info. */
 export const INFO = ["server.info"] as const;
+/** And who is in a channel, with its id behind it. */
+export const MEMBERS = ["channel.members"] as const;
 
 const SILENCE = 35_000; // the server sends a ping every 15 s
 const SETTLED = 30_000;
@@ -120,4 +122,6 @@ export function applyEvent(qc: QueryClient, event: Event) {
     const { name } = event.data.workspace;
     qc.setQueryData<Schema<"ServerInfo">>(INFO, (info) => info && { ...info, name });
   }
+  // Read again, and not written into it: a list that is on its way may have been read before this happened.
+  if (event.type === "member.joined") void qc.invalidateQueries({ queryKey: [...MEMBERS, event.data.channel.id] });
 }

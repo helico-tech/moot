@@ -1,8 +1,9 @@
-use moot_api::{Me, Notify, Role, Time, User, UserKind};
+use moot_api::{ApiError, ErrorCode, Me, Notify, Role, Time, User, UserKind, UserRef};
 use rusqlite::{OptionalExtension, Row, Transaction, params};
 
-use super::Result;
+use super::{Result, id_in};
 use crate::auth::{Caller, Key};
+use crate::text;
 
 /// A session that is not used for this long has ended.
 const SESSION: i64 = 90 * 86_400_000;
@@ -52,10 +53,21 @@ fn user_of(r: &Row) -> rusqlite::Result<User> {
     })
 }
 
-/// Everyone who has or had an account.
-pub fn users(tx: &Transaction) -> Result<Vec<User>> {
-    let mut all = tx.prepare_cached(&format!("SELECT {USER} FROM users ORDER BY id"))?;
-    Ok(all.query_map([], user_of)?.collect::<rusqlite::Result<_>>()?)
+/// Everyone who has or had an account and whose id is above `after`, the first `most` of them.
+pub fn users(tx: &Transaction, after: i64, most: u32) -> Result<Vec<User>> {
+    let mut all = tx.prepare_cached(&format!("SELECT {USER} FROM users WHERE id > ?1 ORDER BY id LIMIT ?2"))?;
+    Ok(all.query_map(params![after, most], user_of)?.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Whom somebody means. Everyone may see everyone, the deactivated too.
+pub fn user(tx: &Transaction, who: &UserRef) -> Result<User> {
+    let (id, handle) = match who {
+        UserRef::Id(id) => (Some(*id), None),
+        UserRef::Handle(text) => (id_in(text), text::handle(text).ok()),
+    };
+    let sql = format!("SELECT {USER} FROM users WHERE id = ?1 OR handle = ?2");
+    let user = tx.prepare_cached(&sql)?.query_row(params![id, handle], user_of).optional()?;
+    user.ok_or_else(|| ApiError::new(ErrorCode::NotFound, "That person doesn’t exist.").into())
 }
 
 /// A user, as they see themselves.

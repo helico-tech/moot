@@ -1,22 +1,30 @@
-import { Component, type ComponentType, lazy, type MouseEvent, type ReactNode, Suspense } from "react";
+import { Component, type ComponentType, createContext, type MouseEvent, type ReactNode, use, useEffect, useState } from "react";
 import { useLocation } from "react-router";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 
 type Load = () => Promise<{ default: ComponentType }>;
 
-/** The parts that did not come. Whoever says so clears this, so that the next try asks for them again: `lazy` keeps a failure for good. */
-const lost = new Set<() => void>();
+/** What stands in the place of a late part until it has come. */
+const Waiting = createContext<ReactNode>(null);
 
-/** A part of the app that is loaded when it is first shown, in a `Pane`. */
+/**
+ * A part of the app that is loaded when it is first shown, in a `Pane`. `fetch` gets it before that. Not React's `lazy`: that
+ * keeps a failure for good, and holds back for 300 ms what is there already.
+ */
 export function late(load: Load) {
-  const ask = () => lazy(() => load().catch(async (error: unknown) => {
-    if (await renew()) return new Promise<never>(() => {}); // this page is on its way out
-    lost.add(() => { Part = ask(); });
-    throw error;
-  }));
-  let Part = ask();
-  return () => <Part />;
+  let Part: ComponentType | undefined;
+  const get = async () => { Part ??= (await load()).default; };
+  function Late() {
+    const waiting = use(Waiting), [there, setThere] = useState(Part !== undefined), [failed, setFailed] = useState<{ why: unknown }>();
+    useEffect(() => {
+      if (there) return;
+      get().then(() => setThere(true), async (why: unknown) => { if (!(await renew())) setFailed({ why }); }); // else this page is on its way out
+    }, [there]);
+    if (failed) throw failed.why;
+    return there && Part ? <Part /> : waiting;
+  }
+  return Object.assign(Late, { fetch: () => void get().catch(() => {}) }); // whoever then shows it hears of a failure
 }
 
 /**
@@ -53,19 +61,14 @@ class Boundary extends Component<Props & { at: string }, State> {
   /** Another page is another try. */
   static getDerivedStateFromProps = ({ at }: { at: string }, state: State) => (at === state.at ? null : { at, broken: false });
 
-  componentDidCatch() {
-    for (const forget of lost) forget();
-    lost.clear();
-  }
-
   again = (event: MouseEvent) => {
-    event.currentTarget.closest("main")?.focus(); // the button goes, and the focus would go with it
+    event.currentTarget.closest<HTMLElement>("main, aside")?.focus(); // the button goes, and the focus would go with it
     this.setState({ broken: false });
   };
 
   render() {
     const { loading, as = "h1", whole = false, children } = this.props;
-    if (!this.state.broken) return <Suspense fallback={loading}>{children}</Suspense>;
+    if (!this.state.broken) return <Waiting value={loading}>{children}</Waiting>;
     const said = <EmptyState as={as} icon="warning" title="Something broke here" text="Try again. If it keeps happening, reload the page." action={<Button onClick={this.again}>Try again</Button>} />;
     return whole ? <main tabIndex={-1} className="h-dvh overflow-y-auto outline-none">{said}</main> : said;
   }

@@ -6,6 +6,7 @@ import { Field } from "@/components/ui/field";
 import { IconButton } from "@/components/ui/icon-button";
 import { Input, SearchInput } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
+import { OutLink } from "@/components/ui/out-link";
 import { PasswordInput } from "@/components/ui/password-input";
 import { Progress } from "@/components/ui/progress";
 import { RadioGroup } from "@/components/ui/radio-group";
@@ -72,6 +73,12 @@ export default function Controls() {
             <Shown state={`${size}, icon, loading`}><Button size={size} icon="plus" loading>Add people</Button></Shown>
           </Row>
         ))}
+      </Section>
+
+      <Section title="Link to another site">
+        <Row>
+          <li><OutLink href="https://github.com/helico-tech/moot#readme">Documentation</OutLink></li>
+        </Row>
       </Section>
 
       <Section title="Icon button">

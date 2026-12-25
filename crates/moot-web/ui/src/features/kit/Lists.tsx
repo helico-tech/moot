@@ -5,7 +5,7 @@ import { CountPill } from "@/components/ui/count-pill";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
-import { ListRow } from "@/components/ui/list-row";
+import { ListRow, ListSkeleton } from "@/components/ui/list-row";
 import { NavItem } from "@/components/ui/nav-item";
 import { SectionLabel } from "@/components/ui/section-label";
 import { Loading, Skeleton } from "@/components/ui/skeleton";
@@ -110,7 +110,9 @@ export default function Lists() {
           </ul>
           <ul>
             <ListRow start={<Icon name="hash" />} title="general" onClick={nothing} />
-            <ListRow start={<Icon name="lock" />} title="money" tags={<Tag>Private</Tag>} actions={<Button size="sm">Join</Button>} />
+            <ListRow start={<Icon name="lock" />} title="money" tags={<Tag>Private</Tag>} onClick={nothing} />
+            <ListRow start={<Icon name="hash" />} title="photography" actions={<Button size="sm">Join</Button>} />
+            <ListRow title="Workspace" text="Harbour Bikes" onClick={nothing} onward />
             <ListRow title="Firefox on Linux" text="Last used 2 March" actions={<Button size="sm">Sign out</Button>} />
             <ListRow title="Safari on iPhone" tags={<Tag>This device</Tag>} text="Active now" />
           </ul>
@@ -129,9 +131,7 @@ export default function Lists() {
           <Shown state="Block"><Loading><Skeleton shape="block" className="h-8 w-40" /></Loading></Shown>
           <Shown state="In the sidebar"><Loading>{["w-1/2", "w-4/5", "w-3/5"].map((width) => <span key={width} className="flex h-7 items-center px-2 max-sm:h-11"><Skeleton className={width} /></span>)}</Loading></Shown>
           <Shown state="In a list of people">
-            <Loading>{["w-24", "w-32"].map((width) => (
-              <span key={width} className="flex h-14 items-center gap-3 px-2"><Skeleton shape="circle" className="size-9" /><span className="grid gap-2"><Skeleton className={width} /><Skeleton className="w-16" /></span></span>
-            ))}</Loading>
+            <ListSkeleton rows={2} />
           </Shown>
           <Shown state="In a form"><Loading className="grid gap-2"><Skeleton className="w-20" /><Skeleton shape="block" className="h-8 w-full max-sm:h-11" /></Loading></Shown>
         </Grid>

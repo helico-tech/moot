@@ -8,6 +8,9 @@ What changed for people who use or host moot. Newest first.
 - Sign in with your handle and password, and sign out from your menu at the bottom of the sidebar. Signing out also ends it in your other tabs.
 - Too many wrong passwords, or too many requests, have to wait. The answer says how long.
 - `moot serve --demo` says how to sign in: as `mia`, with the password `demo-team`.
+- See who is in a channel: press the number of people at its top, or on a phone its name.
+- An admin can change the workspace's name, in Settings. Everyone sees the new name at once.
+- For scripts: `moot workspace update`, `moot user list`, `moot user show` and `moot channel members`.
 - The web app opens in `#general` and shows your channels. It keeps itself up to date.
 - A request that is never finished no longer keeps others out.
 
