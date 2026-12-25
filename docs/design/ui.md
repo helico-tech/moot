@@ -534,7 +534,8 @@ keywords. Name of the highlighted emoji under the grid. Picking closes it: `mess
 Header: "Thread", the channel's name (a link, `small`), ✕. Then the root message in full, a divider "4 replies", the replies,
 and a composer "Reply…" that sends `message.send` with `thread`. Reads `message.list` for that thread. Opens at the newest reply.
 States: no replies yet (the divider says "No replies yet"; composer focused), loading, failed, many (loads older on scroll,
-"Jump to latest" works), root deleted (its placeholder stays), root not found (closes with a toast), not a member (no composer, the join bar).
+"Jump to latest" works), root deleted (its placeholder stays), root not found (closes with a toast, and so it does when a deleted root loses its last reply), not a member (no composer, the join bar).
+A few replies stand at the top. There are no day lines: a time from another day has its date. The channel's name leads to the root in the channel. The address of a reply gives way to that of its root.
 
 ### 5.8 People and profile
 
@@ -685,7 +686,7 @@ two become one: `Today · New`.
 
 **Scrolling.** At the bottom (within 40 px) new messages keep you there. Anywhere else nothing moves: older pages load 400 px before the top and keep what you read in place. More than 400 px up, the pill "Jump to latest" floats 16 px above the composer; with new messages it says "3 new messages"; in a channel that opened at the unread line that is all that is unread, until you have been at the bottom. It is also there closer to the bottom when a new message came in below, and as long as newer pages are missing. Sending always goes to the bottom. After jumping to an old message newer pages load downward the same way. The last of them does not take you to the bottom. A page that does not come is asked for again after 3 seconds while you are near that end. On a phone the last 8 px of the list fade, because the composer below it is round. The first loaded message shows once the one before it is there: only then is it known whether it joins that one or starts a day.
 
-**Threads.** A root shows `◍◍ 4 replies  Last reply at 09:41` (up to 3 avatars; a full-width button, 28 px high, 44 on a phone). Replies are not in the channel. A thread with replies you have not seen that notify you: the text is 600 with an 8 px `--accent` dot, until you open the thread or reload. When you open a channel that has such threads, a pill at the top of the list says "New replies in a thread" (or "in 3 threads"); pressing it opens the first and goes on to the next.
+**Threads.** A root shows `◍◍ 4 replies  Last reply at 09:41` (up to 3 avatars; a button 28 px high; on a phone 44 and as wide as the column). Replies are not in the channel. A thread with replies you have not seen that notify you: the text is 600 with an 8 px `--accent` dot, until you open the thread or reload. When you open a channel that has such threads, a pill at the top of the list says "New replies in a thread" (or "in 3 threads"); pressing it opens the first and goes on to the next. It is there as long as there are such threads, also for a reply that comes in while you read the channel. When nothing else is unread in the channel, a reply that is on screen in its thread marks the channel read.
 
 **Edited.** " (edited)" in `small` `--text-faint` after the last word; tooltip with the time, "Edited Thursday, 12 March 2026, 9:24 AM". On the `--selected` flash times and hints are `--text-dim`.
 
@@ -776,9 +777,9 @@ F6 goes to the selected row of the sidebar, to a message, to the text of the com
 | Message list | `role="log"`, `aria-live="off"`, "Messages in #general" |
 | Message | `role="article"`, "Tom Becker, 09:20" |
 | Avatar and author of a message | desktop: the name is the button "Tom Becker", the avatar is pressable but hidden from screen readers and Tab; phone: the avatar is the button "Tom Becker" |
-| Composer | `role="group"`, "Message #general", "Reply in thread"; its buttons in a thread end in "to thread" ("Send to thread") |
+| Composer | `role="group"`, "Message #general", "Reply in thread"; its buttons in a thread say so ("Send to thread", "Mention someone in thread") |
 | Reaction | button, `aria-pressed`, "👍 4, you reacted" |
-| Icon buttons in a row | name what they act on: "React to Tom's message" |
+| Icon buttons in a row | name what they act on: "React to Tom's message", "Reply in thread to Tom's message" |
 | Day and unread lines | `role="separator"` with the label |
 
 **Live regions.** One polite region says new messages by others in the open conversation: "Tom Becker: can you check the numbers" (200 characters at most); three or more within half a second: "5 new messages". An assertive one says errors ("Message not sent") and "Connection lost", "Connected". Older pages are never announced.
@@ -834,7 +835,7 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Reconnecting | Reconnecting… · Can’t reach moot. Trying again in {8} s. |
 | Updated | moot was updated. · Reload |
 | Not sent | Not sent. · Try again · Delete |
-| In the list | Today · Yesterday · New · (edited) · {4} replies, 1 reply · Last reply at {09:41} · Jump to latest · {3} new messages, 1 new message · New replies in a thread, New replies in {3} threads |
+| In the list | Today · Yesterday · New · (edited) · {4} replies, 1 reply · Last reply at {09:41}, Last reply {2 March, 09:20} · Jump to latest · {3} new messages, 1 new message · New replies in a thread, New replies in {3} threads |
 | Thread | Thread · {4} replies · No replies yet · Can’t load this thread |
 | Under the composer | {Priya} is typing… · {Priya} and {Tom} are typing… · Several people are typing… · Shift+Enter for a new line · {120} characters left · {35} characters too long |
 | Presence, tags | Active · Away · Bot · Admin · Owner · Private · Archived · Deactivated |

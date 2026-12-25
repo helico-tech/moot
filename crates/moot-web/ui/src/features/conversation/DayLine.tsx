@@ -1,7 +1,7 @@
 import { cn } from "@/lib/utils";
 
 type Props = {
-  /** The day that starts here. */
+  /** The day that starts here, or what else does. */
   day?: string;
   /** What is below it is new. */
   unread?: boolean;

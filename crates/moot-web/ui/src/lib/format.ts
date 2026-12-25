@@ -33,6 +33,9 @@ export function day(at: number, now = Date.now()) {
 /** All of it, for whoever wants to know: "Monday, 2 March 2026, 09:20". */
 export const moment = (at: number, locale?: string) => `${weekday(at)}, ${date(at, 0)}, ${time(at, locale)}`;
 
+/** For what is of another day, where no line says which: "2 March, 09:20". */
+export const shortMoment = (at: number, now = Date.now(), locale?: string) => `${date(at, now)}, ${time(at, locale)}`;
+
 /** Above 99 nobody needs to know how many. */
 export const count = (n: number) => (n > 99 ? "99+" : String(n));
 

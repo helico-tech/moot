@@ -6,8 +6,8 @@ import { Menu, MenuItem, MenuLine, MenuTitle } from "@/components/ui/menu";
 import { Tag } from "@/components/ui/tag";
 import { toast } from "@/components/ui/toast";
 import { copy } from "@/lib/copy";
-import { front } from "@/lib/focus";
-import { moment, sameDay, shortTime, time } from "@/lib/format";
+import { front, pageOf } from "@/lib/focus";
+import { moment, sameDay, shortMoment, shortTime, time } from "@/lib/format";
 import { pressed } from "@/lib/keys";
 import { MessageText } from "@/lib/markdown";
 import { usePhone } from "@/lib/phone";
@@ -39,6 +39,10 @@ type Props = {
   mine?: boolean;
   /** It names you, or everyone in the channel. */
   forYou?: boolean;
+  /** Now, where no line above it says which day it is of. */
+  today?: number;
+  /** Opens its thread. Not in the thread itself. */
+  onThread?: Act;
   /** Without one it cannot be done, or not by this person. */
   onEdit?: Act;
   onDelete?: Act;
@@ -48,14 +52,15 @@ type Props = {
   children?: ReactNode;
 };
 
-export const Message = memo(function Message({ message, author, joined, stop, lit, sending = false, live = false, mine = false, forYou = false, onEdit, onDelete, editor, children }: Props) {
-  const { text, created_at, edited_at, deleted_at } = message, at = time(created_at), clock = { dateTime: new Date(created_at).toISOString(), title: moment(created_at) };
+export const Message = memo(function Message({ message, author, joined, stop, lit, sending = false, live = false, mine = false, forYou = false, today, onThread, onEdit, onDelete, editor, children }: Props) {
+  const { text, created_at, edited_at, deleted_at } = message, at = today === undefined || sameDay(created_at, today) ? time(created_at) : shortMoment(created_at, today), clock = { dateTime: new Date(created_at).toISOString(), title: moment(created_at) };
   const gone = deleted_at !== null, does = live && !gone && !editor;
   const { over, actions, open, setOpen, on } = useNear(does);
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (!does || event.target !== event.currentTarget) return;
-    const act = pressed(event, "E") ? onEdit : pressed(event, "Delete") ? onDelete : undefined;
+    if (event.target !== event.currentTarget) return;
+    // Of a deleted one there is still the thread.
+    const act = live && !editor && pressed(event, "T") ? onThread : !does ? undefined : pressed(event, "E") ? onEdit : pressed(event, "Delete") ? onDelete : undefined;
     if (!act) return;
     event.preventDefault();
     act(message, true);
@@ -82,7 +87,7 @@ export const Message = memo(function Message({ message, author, joined, stop, li
     >
       {does && over && (
         <div ref={actions} data-slot="message-actions" className="absolute -top-3.5 right-(--gutter) z-5 flex rounded-md bg-card shadow-sm max-sm:invisible">
-          <Actions message={message} author={author.name} whose={mine ? "your" : `${author.name}’s`} open={open} setOpen={setOpen} onEdit={onEdit} onDelete={onDelete} />
+          <Actions message={message} author={author.name} whose={mine ? "your" : `${author.name}’s`} open={open} setOpen={setOpen} onThread={onThread} onEdit={onEdit} onDelete={onDelete} />
         </div>
       )}
       {joined ? (
@@ -108,10 +113,10 @@ export const Message = memo(function Message({ message, author, joined, stop, li
   );
 });
 
-type ActionsProps = Pick<Props, "message" | "onEdit" | "onDelete"> & { author: string; whose: string; open: boolean; setOpen: (open: boolean | "closed") => void };
+type ActionsProps = Pick<Props, "message" | "onThread" | "onEdit" | "onDelete"> & { author: string; whose: string; open: boolean; setOpen: (open: boolean | "closed") => void };
 
 /** The toolbar of a message. On a phone only its menu shows, as a sheet. */
-function Actions({ message, author, whose, open, setOpen, onEdit, onDelete }: ActionsProps) {
+function Actions({ message, author, whose, open, setOpen, onThread, onEdit, onDelete }: ActionsProps) {
   const phone = usePhone(), { created_at, edited_at } = message, edited = edited_at !== null && `Edited ${(sameDay(created_at, edited_at) ? time : moment)(edited_at)}`;
   // The focus is back at the button for who works with the keyboard. After a press it goes on to the page: with the mouse gone it would hold the toolbar here. An edit and the question take it themselves.
   const page = useRef<Element | null>(null), taken = useRef(false);
@@ -120,23 +125,26 @@ function Actions({ message, author, whose, open, setOpen, onEdit, onDelete }: Ac
     if (await copy(what)) toast(said);
     else toast("That didn’t work. Try again.", { kind: "error" });
   };
-  return (
+  const { channel_id, id, thread_id } = message, address = thread_id === null ? `/c/${channel_id}?m=${id}` : `/c/${channel_id}/t/${thread_id}?m=${id}`;
+  return (<>
+    {onThread && !phone && <IconButton icon="comment" label={`Reply in thread to ${whose} message`} size="sm" variant="outline" onClick={() => onThread(message, false)} className="rounded-r-none border-r-0" />}
     <Menu
       align="end"
       open={open}
       onOpenChange={(opens) => setOpen(opens)}
       onOpenChangeComplete={(opens) => { if (!opens) setOpen("closed"); }}
       back={back}
-      trigger={<IconButton ref={(button) => { page.current = button?.closest("main") ?? page.current; }} icon="more" label={`More about ${whose} message`} size="sm" variant="outline" className="data-popup-open:bg-accent" />}
+      trigger={<IconButton ref={(button) => { page.current = pageOf(button) ?? page.current; }} icon="more" label={`More about ${whose} message`} size="sm" variant="outline" className={cn("data-popup-open:bg-accent", onThread && !phone && "rounded-l-none")} />}
     >
       {phone && <MenuTitle title={author} text={<>{moment(created_at)}{edited && <><br />{edited}</>}</>} />}
+      {phone && onThread && <MenuItem icon="comment" onClick={() => { taken.current = true; onThread(message, false); }}>Reply in thread</MenuItem>}
       <MenuItem icon="copy" onClick={() => void take(message.text, "Copied.")}>Copy text</MenuItem>
-      <MenuItem icon="link" onClick={() => void take(`${location.origin}/c/${message.channel_id}?m=${message.id}`, "Link copied.")}>Copy link</MenuItem>
+      <MenuItem icon="link" onClick={() => void take(`${location.origin}${address}`, "Link copied.")}>Copy link</MenuItem>
       {onEdit && <MenuItem icon="edit" onClick={() => { taken.current = true; onEdit(message, false); }}>Edit</MenuItem>}
       {onDelete && <MenuLine />}
       {onDelete && <MenuItem icon="trash" danger onClick={() => { taken.current = true; onDelete(message, false); }}>Delete</MenuItem>}
     </Menu>
-  );
+  </>);
 }
 
 /** Whether somebody is at a message: with the mouse, with the focus that a key gave it, or in its menu, which a finger opens that stays on it. */

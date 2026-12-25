@@ -6,7 +6,7 @@ import { changed, type Message } from "@/api/messages";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { taken } from "@/lib/esc";
-import { focusPage } from "@/lib/focus";
+import { focusPage, pageOf } from "@/lib/focus";
 import type { Channel } from "./channels";
 import { useCompletions } from "./useCompletions";
 import { measure, WriteBox } from "./WriteBox";
@@ -36,7 +36,7 @@ export function Editor({ message, channel, boot, keyed, onDone, onEmpty }: Props
 
   const leave = () => {
     if (keyed) box.current?.closest("article")?.focus();
-    else focusPage(box.current?.closest("main"));
+    else focusPage(pageOf(box.current));
     onDone();
   };
   const save = async () => {

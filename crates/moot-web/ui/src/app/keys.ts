@@ -27,6 +27,7 @@ export const SHORTCUTS: { where: string; list: Shortcut[] }[] = [
     list: [
       { keys: ["Up", "Down"], does: "Previous, next message" },
       { keys: ["E"], does: "Edit" },
+      { keys: ["T"], does: "Reply in thread" },
       { keys: ["Delete"], does: "Delete" },
     ],
   },

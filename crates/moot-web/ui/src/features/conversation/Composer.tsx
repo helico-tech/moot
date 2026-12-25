@@ -13,40 +13,42 @@ import { measure, WriteBox } from "./WriteBox";
 type Props = {
   channel: Channel;
   boot: Boot;
+  /** Writes in the thread of this message. */
+  thread?: number;
   /** Up in the empty box. Says whether there is something to edit. */
   onEditLast: () => boolean;
 };
 
-/** What one writes in. What is typed stays, with its channel, until it is sent. */
-export function Composer({ channel, boot, onEditLast }: Props) {
+/** What one writes in. What is typed stays, with its channel or its thread, until it is sent. */
+export function Composer({ channel, boot, thread, onEditLast }: Props) {
   const { id, name } = channel, qc = useQueryClient(), box = useRef<HTMLTextAreaElement>(null);
-  const [text, setText] = useState(() => kept(`draft.${id}`) ?? "");
+  const draft = thread === undefined ? `draft.${id}` : `draft.${id}.${thread}`, [text, setText] = useState(() => kept(draft) ?? "");
   const { shown } = measure(text, boot), completing = useCompletions(box, channel, boot);
-  const type = (now: string) => { setText(now); keep(`draft.${id}`, now); };
+  const type = (now: string) => { setText(now); keep(draft, now); };
   const submit = () => {
-    send(qc, boot.me.user.id, id, shown);
+    send(qc, boot.me.user.id, id, shown, thread);
     type("");
     if (!onTouch()) box.current?.focus();
   };
 
-  // Who opens a conversation can write at once, unless they are somewhere already.
+  // Who opens a conversation can write at once, unless they are somewhere already. Who opens a thread comes from there.
   useEffect(() => {
     const field = box.current!;
     field.setSelectionRange(field.value.length, field.value.length); // after the draft
-    if (!onTouch() && document.activeElement?.matches("body, main")) field.focus();
+    if (!onTouch() && (thread !== undefined || document.activeElement?.matches("body, main"))) field.focus();
   }, []);
 
   const onKey = (event: KeyboardEvent) => {
     if (!text && pressed(event, "Up") && onEditLast()) event.preventDefault();
   };
 
-  return <ComposerBox box={box} boot={boot} name={name} text={text} onText={type} onSubmit={submit} onKey={onKey} completing={completing} />;
+  return <ComposerBox box={box} boot={boot} name={name} inThread={thread !== undefined} text={text} onText={type} onSubmit={submit} onKey={onKey} completing={completing} />;
 }
 
-type BoxProps = Pick<ComponentProps<typeof WriteBox>, "box" | "boot" | "text" | "onText" | "onSubmit" | "onKey" | "completing"> & Pick<Channel, "name">;
+type BoxProps = Pick<ComponentProps<typeof WriteBox>, "box" | "boot" | "text" | "onText" | "onSubmit" | "onKey" | "completing"> & Pick<Channel, "name"> & { inThread?: boolean };
 
 /** What it looks like. `onSubmit` comes only with a text that can go. */
-export function ComposerBox({ name, text, onSubmit, ...props }: BoxProps) {
+export function ComposerBox({ name, inThread = false, text, onSubmit, ...props }: BoxProps) {
   const { shown, left } = measure(text, props.boot), ready = shown !== "" && left >= 0, submit = () => { if (ready) onSubmit(); };
   const mention = () => {
     const field = props.box.current!;
@@ -57,8 +59,8 @@ export function ComposerBox({ name, text, onSubmit, ...props }: BoxProps) {
     <div className="shrink-0 px-(--gutter) max-sm:pb-2">
       <WriteBox
         {...props}
-        label={`Message #${name}`}
-        placeholder={`Message #${name}`}
+        label={inThread ? "Reply in thread" : `Message #${name}`}
+        placeholder={inThread ? "Reply…" : `Message #${name}`}
         text={text}
         onSubmit={submit}
         // On a phone the line lies over it, so that its 44 px are all for the button.
@@ -67,9 +69,9 @@ export function ComposerBox({ name, text, onSubmit, ...props }: BoxProps) {
         lineClass="max-sm:hidden"
       >
         <div className="flex shrink-0 justify-between sm:px-2 sm:pb-1.5">
-          <IconButton icon="at" label="Mention someone" size="sm" onClick={mention} className="max-sm:hidden" />
+          <IconButton icon="at" label={inThread ? "Mention someone in thread" : "Mention someone"} size="sm" onClick={mention} className="max-sm:hidden" />
           {/* On a phone a circle of 36 px in the 44 px that take the press. */}
-          <IconButton icon="send" label="Send" size="sm" variant="primary" disabled={!ready} onClick={submit} className="max-sm:rounded-full max-sm:border-4 max-sm:bg-clip-padding" />
+          <IconButton icon="send" label={inThread ? "Send to thread" : "Send"} size="sm" variant="primary" disabled={!ready} onClick={submit} className="max-sm:rounded-full max-sm:border-4 max-sm:bg-clip-padding" />
         </div>
       </WriteBox>
     </div>

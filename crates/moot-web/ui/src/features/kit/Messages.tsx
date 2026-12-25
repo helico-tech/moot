@@ -8,6 +8,8 @@ import { DayLine } from "@/features/conversation/DayLine";
 import { EditorBox } from "@/features/conversation/Editor";
 import { Message } from "@/features/conversation/Message";
 import { NotSent } from "@/features/conversation/Messages";
+import { ThreadLine } from "@/features/thread/ThreadLine";
+import { ThreadSkeleton } from "@/features/thread/ThreadSkeleton";
 import { type Names, NamesContext } from "@/lib/mentions";
 import { bot, jonas, lucia, maximiliane, omar, pictured, priya, tom } from "./people";
 
@@ -59,7 +61,6 @@ const PLAIN: Row[] = [
   { message: of("السائق الجديد يصل غدًا في الساعة التاسعة صباحًا."), author: omar },
   { message: of("🎉 :bike:"), author: lucia },
   { message: of("Somebody was sent to this one."), author: jonas, lit: true },
-  { message: of("", 0, { deleted_at: NINE + MINUTE, reply_count: 2 }), author: priya },
 ];
 const MARKS: Row[] = [
   { message: of(TEXT), author: jonas },
@@ -81,6 +82,13 @@ const FOR_YOU: Row[] = [
   { message: of("And this one is for @tom and @workshop-bot alone."), author: jonas },
 ].map((row, i) => ({ ...row, message: { ...row.message, mentions: i < 2 ? [1, 2] : [2, 12] }, forYou: i < 2 }));
 
+const THREADS: [Of, Face[], boolean][] = [
+  [of("One answer.", 0, { reply_count: 1, last_reply_at: NINE + 5 * MINUTE }), [tom], false],
+  [of("Many, and some are new to you.", 0, { reply_count: 128, last_reply_at: NINE + 50 * MINUTE }), [omar, lucia, bot], true],
+  [of("The last one was on another day.", 0, { reply_count: 4, last_reply_at: NINE - 10 * 24 * 60 * MINUTE }), [jonas, pictured], false],
+  [of("", 0, { deleted_at: NINE + MINUTE, reply_count: 2, last_reply_at: NINE + 5 * MINUTE }), [maximiliane, tom], false],
+];
+
 /** One that one can type in. It has no server. */
 function Write({ name, text: first, limit = 8000 }: { name: string; text: string; limit?: number }) {
   const box = useRef<HTMLTextAreaElement>(null), [text, setText] = useState(first);
@@ -99,7 +107,7 @@ const Part = ({ title, children }: { title: string; children: ReactNode }) => (
   </section>
 );
 
-/** `/kit/messages`: what a conversation is made of. Reactions, files and threads come with their milestones. */
+/** `/kit/messages`: what a conversation is made of. Reactions and files come with their milestones. */
 export default function Messages() {
   return (
     <main className="mx-auto max-w-260 py-8">
@@ -117,6 +125,11 @@ export default function Messages() {
       <Part title="Names">
         <NamesContext value={NAMES}>{FOR_YOU.map((row) => <Shown key={row.message.id} {...row} />)}</NamesContext>
       </Part>
+      <Part title="Threads">
+        {THREADS.map(([root, users, news]) => (
+          <Shown key={root.id} message={root} author={priya}><ThreadLine root={root} users={users} today={NINE + 60 * MINUTE} news={news} onOpen={() => {}} /></Shown>
+        ))}
+      </Part>
       <Part title="Text">{MARKS.map((row) => <Shown key={row.message.id} {...row} />)}</Part>
       <Part title="Your own">
         <Shown message={of("On its way for a while.")} author={pictured} live={false} sending />
@@ -132,6 +145,7 @@ export default function Messages() {
         </div>
       </Part>
       <Part title="Loading"><ConversationSkeleton /></Part>
+      <Part title="Loading a thread"><div className="max-w-100"><ThreadSkeleton /></div></Part>
     </main>
   );
 }

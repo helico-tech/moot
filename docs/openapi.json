@@ -1453,6 +1453,14 @@
             "description": "What it says, in Markdown",
             "default": ""
           },
+          "thread": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "A message's id: this answers it, in its thread"
+          },
           "nonce": {
             "type": [
               "string",
@@ -1472,6 +1480,14 @@
           "channel": {
             "$ref": "#/components/schemas/ChannelRef",
             "description": "The channel's name, or its id"
+          },
+          "thread": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "A message's id: its replies, and not the channel's own messages"
           },
           "before": {
             "type": [

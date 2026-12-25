@@ -8,6 +8,7 @@ import { People } from "@/features/people/People";
 import { FormSkeleton } from "@/features/settings/FormSkeleton";
 import { InvitesSkeleton } from "@/features/settings/InvitesSkeleton";
 import { DEVICE, Invites, INVITES, Settings, SETTINGS, WORKSPACE, Workspace } from "@/features/settings/pages";
+import { Thread } from "@/features/thread/Thread";
 import { Home } from "./Home";
 import { NotFound } from "./NotFound";
 import { HOME, Page } from "./Page";
@@ -40,6 +41,7 @@ export function Pages() {
               <Route path="/" element={<Home />} />
               <Route path="/c/:channel" element={<Conversation />}>
                 <Route path="people" element={<People />} />
+                <Route path="t/:root" element={<Thread />} />
               </Route>
               <Route path="/channels" element={<Channels />} />
               <Route path={DEVICE.to} element={<Page title="Settings" back={HOME} loading={<FormSkeleton heading />}><Settings /></Page>} />

@@ -1,6 +1,8 @@
 //! What people write, and how it is read back.
 
 mod send {
+    use std::time::Duration;
+
     use serde_json::json;
 
     use crate::ops::{hidden_from_outsiders, is, no_such_channel, refused_without_a_session, types};
@@ -147,6 +149,138 @@ mod send {
         assert_eq!((counts(&ben).await, counts(&cara).await), ([100, 1], [100, 100]));
     }
 
+    /// A reply is in the thread of its root, and what the root shows of that follows.
+    #[tokio::test]
+    async fn a_reply() {
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        ada.call("message.send", json!({"channel": "general", "text": "Lunch?"})).await;
+        let mut events = ben.events().await;
+        let reply = async |client: &crate::server::Client, thread: i64| {
+            s.clock().advance(Duration::from_secs(1));
+            client
+                .call(
+                    "message.send",
+                    json!({"channel": "general", "text": "Yes", "thread": thread, "nonce": thread.to_string()}),
+                )
+                .await
+        };
+
+        // A reply to a reply goes to the root.
+        for (id, client, to, users) in [
+            (2, &ben, 1, json!([ben.id])),
+            (3, &ada, 2, json!([ada.id, ben.id])),
+            (4, &ben, 3, json!([ben.id, ada.id])),
+        ] {
+            let sent = reply(client, to).await;
+            assert_eq!((&sent["id"], &sent["thread_id"], &sent["reply_count"]), (&json!(id), &json!(1), &json!(0)));
+            let thread =
+                json!({"id": 1, "reply_count": id - 1, "last_reply_at": sent["created_at"], "reply_user_ids": users});
+            assert_eq!(events.next("message.created").await["data"], json!({"message": sent, "thread": thread}));
+            let root = ada.call("message.show", json!({"message_id": 1})).await;
+            for (key, value) in thread.as_object().unwrap() {
+                assert_eq!(&root[key], value);
+            }
+        }
+        // The same one again counts once.
+        assert_eq!(reply(&ben, 1).await["id"], 2);
+        assert_eq!(ada.call("message.show", json!({"message_id": 1})).await["reply_count"], 3);
+
+        // It is not in the channel, and nobody has something unread there. For who is in the thread it counts.
+        let list = ada.call("message.list", json!({"channel": "general"})).await;
+        assert_eq!((&list["count"], &list["items"][0]["reply_count"]), (&json!(1), &json!(3)));
+        let general = ada.call("channel.show", json!({"channel": "general"})).await;
+        assert_eq!((&general["last_message_id"], &general["me"]["counted_to"]), (&json!(4), &json!(4)));
+        assert_eq!((&general["me"]["unread_count"], &general["me"]["mention_count"]), (&json!(0), &json!(2)));
+    }
+
+    /// contract.md, section 6, "Who a message is for", the reason `thread`, and "Unread and mention counts".
+    #[tokio::test]
+    async fn the_people_of_a_thread() {
+        let s = TestServer::start().await;
+        let (ada, ben, cara) = (s.member("ada").await, s.member("ben").await, s.member("cara").await);
+        let (dan, eve, bot) = (s.member("dan").await, s.member("eve").await, s.bot("bot").await);
+        bot.call("channel.join", json!({"channel": "general"})).await;
+        let say = async |client: &crate::server::Client, text: &str, thread: Option<i64>| {
+            client.call("message.send", json!({"channel": "general", "text": text, "thread": thread})).await
+        };
+        let place = async |client: &crate::server::Client| {
+            let me = client.call("channel.show", json!({"channel": "general"})).await["me"].clone();
+            (
+                me["unread_count"].as_i64().unwrap(),
+                me["mention_count"].as_i64().unwrap(),
+                me["unread_thread_ids"].clone(),
+            )
+        };
+        let for_whom = |message: &serde_json::Value| (message["mentions"].clone(), message["notifies"].clone());
+
+        // The root's author, and whoever is named there. Not everybody because of an @channel.
+        say(&ada, "@ben look, and @channel too", None).await;
+        assert_eq!(for_whom(&say(&cara, "one", Some(1)).await), (json!([]), json!([ada.id, ben.id])));
+        // Whoever has written in it, a bot too, and whoever is named in a reply.
+        say(&bot, "two", Some(1)).await;
+        let named = say(&ada, "@dan three", Some(1)).await;
+        assert_eq!(for_whom(&named), (json!([dan.id]), json!([ben.id, cara.id, dan.id, bot.id])));
+        let all = json!([ada.id, cara.id, dan.id, bot.id]);
+        assert_eq!(for_whom(&say(&ben, "four", Some(1)).await), (json!([]), all));
+        assert_eq!(place(&eve).await, (1, 1, json!([])));
+        assert_eq!(place(&dan).await, (1, 3, json!([1])));
+
+        // The first reason that fits.
+        let both = say(&ada, "@channel, @ben", Some(1)).await;
+        assert_eq!(both["mentions"].as_array().unwrap().len(), 5, "the owner, Ben, Cara, Dan and Eve");
+        let reasons = "SELECT json_group_object(handle, reason) FROM (SELECT handle, reason FROM mentions JOIN users ON users.id = user_id
+                       WHERE message_id = 6 AND handle IN ('ben', 'cara', 'eve', 'bot'))";
+        let expected = json!({"ben": "user", "cara": "channel", "eve": "channel", "bot": "thread"});
+        assert_eq!(s.ask(reasons).await, expected);
+
+        // Who has taken back their only reply has nothing to do with it any more.
+        cara.call("message.delete", json!({"message_id": 2})).await;
+        assert_eq!(for_whom(&say(&bot, "six", Some(1)).await).1, json!([ada.id, ben.id, dan.id]));
+
+        // An edit works it out again. The root is somebody's also when it is deleted, and those that it named are not.
+        let edited = ada.call("message.edit", json!({"message_id": 4, "text": "@eve three"})).await;
+        assert_eq!(for_whom(&edited), (json!([eve.id]), json!([ben.id, eve.id, bot.id])));
+        ada.call("message.delete", json!({"message_id": 1})).await;
+        assert_eq!(for_whom(&say(&bot, "seven", Some(1)).await).1, json!([ada.id, ben.id, eve.id]));
+
+        // Which threads: after my mark, and only those that are for me.
+        for (id, text) in [(9, "another"), (10, "a third"), (11, "a fourth")] {
+            assert_eq!(say(&ada, text, None).await["id"], id);
+        }
+        for thread in [11, 9, 9, 10] {
+            say(&ben, "hm", Some(thread)).await;
+        }
+        assert_eq!(place(&ada).await.2, json!([1, 9, 10, 11]));
+        let boot = ada.call("client.boot", nothing()).await;
+        assert_eq!(boot["channels"][0]["me"]["unread_thread_ids"], json!([1, 9, 10, 11]));
+        let marked = ada.call("channel.mark_read", json!({"channel": "general", "message_id": 12})).await;
+        assert_eq!((&marked["unread_thread_ids"], &marked["mention_count"]), (&json!([9, 10]), &json!(3)));
+        assert_eq!(place(&cara).await.2, json!([1]), "what was said before she took hers back");
+    }
+
+    /// A thread that is not in this channel, or whose root is gone.
+    #[tokio::test]
+    async fn no_such_thread() {
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        let secret = s.private("secret", &[ben.id]).await;
+        ben.call("message.send", json!({"channel": secret, "text": "Psst"})).await;
+        ada.call("message.send", json!({"channel": "general", "text": "Hello"})).await;
+        ada.call("message.delete", json!({"message_id": 2})).await;
+        let mut events = ada.events().await;
+        for thread in [1, 2, 0, -1, 999] {
+            for op in ["message.send", "message.list"] {
+                let mut input = json!({"channel": "general", "thread": thread});
+                if op == "message.send" {
+                    input["text"] = json!("Hello");
+                }
+                is(ada.fails(op, input).await, 404, "That message is gone.");
+            }
+        }
+        assert!(events.up_to_now().await.is_empty());
+    }
+
     /// The answer was lost, and the client sends it once more.
     #[tokio::test]
     async fn twice() {
@@ -215,8 +349,8 @@ mod send {
             assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (400, "invalid", message));
             assert_eq!(e.field.as_deref(), Some(field));
         }
-        // Replies come with M2 and files with M3. Until then nobody may think that they were sent.
-        for (field, value) in [("thread", json!(1)), ("files", json!([])), ("text", json!(5)), ("nonce", json!(5))] {
+        // Files come with M3. Until then nobody may think that they were sent.
+        for (field, value) in [("thread", json!("x")), ("files", json!([])), ("text", json!(5)), ("nonce", json!(5))] {
             let mut input = json!({"channel": "general", "text": "Hello"});
             input[field] = value;
             let e = ada.fails("message.send", input).await;
@@ -239,11 +373,11 @@ mod list {
 
     /// The ids of a page, and whether there are older and newer ones.
     async fn page(client: &Client, input: Value) -> (Vec<i64>, bool, bool) {
-        let page = client.call("message.list", input).await;
+        let page = client.call("message.list", input.clone()).await;
         let ids: Vec<_> = page["items"].as_array().unwrap().iter().map(|m| m["id"].as_i64().unwrap()).collect();
         let (older, newer) = (page["has_older"] == true, page["has_newer"] == true);
         assert_eq!((&page["count"], &page["truncated"]), (&json!(ids.len()), &json!(older || newer)));
-        assert_eq!(page["root"], json!(null));
+        assert_eq!(page["root"]["id"], input["thread"]);
         (ids, older, newer)
     }
 
@@ -299,6 +433,50 @@ mod list {
             assert_eq!(page(&client, json!({"channel": "plans", "limit": 3})).await, (vec![4, 6, 8], true, false));
         }
         assert!(events.up_to_now().await.is_empty());
+    }
+
+    /// Only the replies, with their root apart. Everybody who can read the channel can read them.
+    #[tokio::test]
+    async fn a_thread() {
+        let s = TestServer::start().await;
+        let ada = nine(&s).await;
+        let say = async |thread: i64| {
+            let input = json!({"channel": "general", "text": "Hm", "thread": thread});
+            ada.call("message.send", input).await["id"].as_i64().unwrap()
+        };
+        assert_eq!(page(&ada, json!({"channel": "general", "thread": 3})).await, (vec![], false, false));
+        let ids = [say(3).await, say(5).await, say(3).await, say(3).await];
+        assert_eq!(ids, [10, 11, 12, 13]);
+        for (part, ids, older, newer) in [
+            (json!({}), vec![10, 12, 13], false, false),
+            (json!({"limit": 2}), vec![12, 13], true, false),
+            (json!({"before": 12}), vec![10], false, true),
+            (json!({"after": 10, "limit": 1}), vec![12], true, true),
+            (json!({"around": 12, "limit": 2}), vec![12, 13], true, false),
+            (json!({"around": 3}), vec![10, 12, 13], false, false),
+        ] {
+            let mut input = part;
+            input["channel"] = json!("general");
+            input["thread"] = json!(3);
+            assert_eq!(page(&ada, input.clone()).await, (ids.clone(), older, newer), "{input}");
+            assert_eq!(page(&s.owner(), input.clone()).await.0, ids);
+        }
+        let of_reply = ada.call("message.list", json!({"channel": "general", "thread": 12})).await;
+        assert_eq!((&of_reply["root"]["id"], &of_reply["root"]["reply_count"]), (&json!(3), &json!(3)));
+        assert_eq!(page(&ada, json!({"channel": "general", "after": 9})).await, (vec![], true, false));
+
+        // Without its first message it goes on, until its last reply goes.
+        for id in [3, 12, 13] {
+            ada.call("message.delete", json!({"message_id": id})).await;
+        }
+        assert_eq!(page(&ada, json!({"channel": "general", "thread": 3})).await, (vec![10], false, false));
+        assert_eq!(say(3).await, 14);
+        assert_eq!(page(&ada, json!({"channel": "general"})).await.0, [1, 3, 5, 7, 9]);
+        for id in [10, 14] {
+            ada.call("message.delete", json!({"message_id": id})).await;
+        }
+        assert_eq!(ada.fails("message.list", json!({"channel": "general", "thread": 3})).await.status, 404);
+        assert_eq!(page(&ada, json!({"channel": "general"})).await.0, [1, 5, 7, 9]);
     }
 
     #[tokio::test]
@@ -370,7 +548,7 @@ mod list {
             assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (400, "invalid", message));
             assert_eq!(e.field.as_deref(), field);
         }
-        for input in [json!({"thread": 1}), json!({"before": "x"}), json!({"limit": -1})] {
+        for input in [json!({"thread": "x"}), json!({"before": "x"}), json!({"limit": -1})] {
             let mut input = input;
             input["channel"] = json!("general");
             let e = ada.fails("message.list", input).await;
@@ -642,24 +820,16 @@ mod delete {
         assert_eq!(ada.call("message.list", json!({"channel": "plans"})).await["count"], 0);
     }
 
-    /// contract.md, section 6, "Deleting a message". Replies are written straight into the store until `message.send` can.
+    /// contract.md, section 6, "Deleting a message".
     #[tokio::test]
     async fn a_thread_counts_what_is_left() {
         let s = TestServer::start().await;
         let (ada, ben) = (s.member("ada").await, s.member("ben").await);
         for (i, client) in [&ada, &ada, &ben, &ada].into_iter().enumerate() {
             s.clock().advance(Duration::from_secs(1));
-            client.call("message.send", json!({"channel": "general", "text": format!("Message {i}")})).await;
+            let thread = (i > 0).then_some(1);
+            client.call("message.send", json!({"channel": "general", "text": "Hello", "thread": thread})).await;
         }
-        let change = s.app.store.write(|tx, _| {
-            tx.execute_batch(
-                "UPDATE messages SET thread_id = 1 WHERE id > 1;
-                 UPDATE messages SET reply_count = 3, last_reply_at = (SELECT created_at FROM messages WHERE id = 4)
-                 WHERE id = 1;",
-            )?;
-            Ok(())
-        });
-        change.await.unwrap();
         let mut events = ben.events().await;
         let time = async |id: i64| ben.call("message.show", json!({"message_id": id})).await["created_at"].clone();
         let (second, third) = (time(2).await, time(3).await);

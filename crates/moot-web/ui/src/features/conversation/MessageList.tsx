@@ -35,6 +35,8 @@ type Props<T extends Row> = {
   top: ReactNode;
   /** That stands in the middle of the height which the messages leave free, and not right above them. */
   middle?: boolean;
+  /** A few stand at the top of the list, and not at its end. */
+  fromTop?: boolean;
   start: Start;
   hasOlder: boolean;
   loadOlder: () => void;
@@ -48,7 +50,7 @@ type Props<T extends Row> = {
 };
 
 /** Messages that can be ten thousand, with the newest at the bottom. Only those on the screen are in the page. */
-export function MessageList<T extends Row>({ label, messages, row, top, middle = false, start, hasOlder, loadOlder, held, hasNewer, loadNewer, onPlace, ref }: Props<T>) {
+export function MessageList<T extends Row>({ label, messages, row, top, middle = false, fromTop = false, start, hasOlder, loadOlder, held, hasNewer, loadNewer, onPlace, ref }: Props<T>) {
   const scroller = useRef<HTMLDivElement>(null);
   // Whether the first loaded one joins the one before it, or starts a day, is known once that is loaded. It waits for that, or it would change under the reader's eyes.
   const lead = hasOlder ? 1 : -1, count = Math.max(0, messages.length - lead), at = (index: number) => messages[index + lead];
@@ -196,7 +198,7 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
       className="flex h-full scroll-py-1 max-sm:scroll-pb-2 flex-col overflow-x-hidden overflow-y-auto max-sm:mask-[linear-gradient(to_top,transparent,black_8px)]"
     >
       {/* A few messages stand at the bottom. */}
-      <div className={cn("relative w-full shrink-0", middle ? "grow" : "mt-auto")} style={{ height: total }}>
+      <div className={cn("relative w-full shrink-0", middle ? "grow" : !fromTop && "mt-auto")} style={{ height: total }}>
         {items.map((item) => {
           const message = at(item.index);
           // Measured is what it needs, and not what it gets: its place depends on the height of the others.

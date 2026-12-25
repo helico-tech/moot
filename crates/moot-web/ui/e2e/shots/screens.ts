@@ -101,6 +101,29 @@ const act = (text: string, item: string) => async (page: Page) => { await action
 const MINE = "And Lee has started on the window. Go and see it from the street.", TOMS = "Helmets, please. Both of you.", EDITED = "We say 15. (edited)";
 const SENT = "I’ll bring the spare battery.";
 
+/** The thread in `#general` with so many replies. */
+const threadOf = (count: number) => async (server: TestServer) => {
+  const api = callerOf(server, MIA), { id } = await api("channel.show", { channel: "general" }), { items } = await api("message.list", { channel: id, limit: 60 });
+  return `/c/${id}/t/${items.find(({ reply_count }) => reply_count === count)!.id}`;
+};
+const pane = (page: Page) => page.getByRole("complementary", { name: "Thread in #general" });
+const inThread = (page: Page) => pane(page).locator("[data-slot=message-text]").last().waitFor();
+/** The mouse goes to the toolbar of a message, and a finger to its sheet. */
+const replyTo = (text: string) => async (page: Page) => {
+  if (await page.evaluate(() => matchMedia("(pointer: coarse)").matches)) await act(text, "Reply in thread")(page);
+  else { await message(page, text).hover(); await message(page, text).getByRole("button", { name: /^Reply in thread/ }).click(); }
+  await pane(page).getByRole("separator", { name: "No replies yet" }).waitFor();
+};
+/** Tom answers in a thread of Mia while she is somewhere else, and then she goes there. */
+const threadNews = async (page: Page, server: TestServer) => {
+  const api = callerOf(server, TOM), { id: channel } = await api("channel.show", { channel: "general" }), { items } = await api("message.list", { channel, limit: 60 });
+  await api("message.send", { channel, thread: items.find(({ text }) => text === MINE)!.id, text: "The lamp is in. It looks great." });
+  const back = page.getByRole("button", { name: "Back to your conversations" });
+  if (await back.isVisible()) await back.click();
+  await page.getByRole("link", { name: "general, 1 new for you" }).click();
+  await page.getByRole("button", { name: "New replies in a thread" }).waitFor();
+};
+
 /** One page up in `#general`, and then Tom writes. */
 const scrolledUp = async (page: Page, server: TestServer) => {
   await page.getByRole("log").evaluate((el) => { el.scrollTop -= el.clientHeight; });
@@ -265,6 +288,26 @@ export const screens: Screen[] = [
       await page.getByRole("complementary", { name: "People in #general" }).getByRole("listitem").first().waitFor();
     },
   },
+  { id: "conversation/thread-open", path: threadOf(14), reach: inThread },
+  { id: "conversation/thread-one", path: threadOf(1), reach: inThread },
+  { id: "conversation/thread-empty", path: "/c/general", reach: replyTo(TOMS) },
+  {
+    id: "conversation/thread-scrolled-up",
+    path: threadOf(14),
+    reach: async (page) => {
+      await inThread(page);
+      await pane(page).getByRole("log").evaluate((el) => { el.scrollTop = 0; });
+      await pane(page).getByRole("separator", { name: "14 replies" }).waitFor();
+    },
+  },
+  { id: "conversation/thread-deleted", path: threadOf(2), reach: inThread },
+  {
+    id: "conversation/thread-loading",
+    path: threadOf(14),
+    busy: true,
+    before: (page) => page.route("**/api/v1/message.list", (route) => ((route.request().postDataJSON() as { thread?: number }).thread === undefined ? route.continue() : undefined)),
+  },
+  { id: "conversation/thread-news", path: "/c/website", reach: threadNews },
   {
     id: "conversation/sending",
     path: "/c/general",

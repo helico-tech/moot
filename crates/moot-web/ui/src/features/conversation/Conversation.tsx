@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type MouseEvent, useEffect, useEffectEvent, useId, useRef, useState } from "react";
-import { Navigate, useLocation, useNavigate, useOutlet, useParams } from "react-router";
+import { type MouseEvent, useCallback, useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { Navigate, useLocation, useMatch, useNavigate, useOutlet, useParams } from "react-router";
 import type { Boot } from "@/api/events";
 import { isAdmin, useBoot } from "@/app/boot";
 import { Page, useLeave } from "@/app/Page";
@@ -12,12 +12,14 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { useChannelForm } from "@/features/channels/ChannelForm";
 import { ChannelMenu } from "@/features/channels/ChannelMenu";
 import { useInvite } from "@/features/invites/InvitePeople";
+import { useNews } from "@/features/thread/news";
 import { taken } from "@/lib/esc";
+import { focusPage, pageOf } from "@/lib/focus";
 import { useNarrow, usePhone } from "@/lib/phone";
 import { bringBack, type Channel as Of, channelIcon, join, people as peopleOf, setLast, useChannel } from "./channels";
 import { Composer } from "./Composer";
 import { ConversationSkeleton } from "./ConversationSkeleton";
-import { CantLoad, Messages, type MessagesHandle } from "./Messages";
+import { CantLoad, idIn, Messages, type MessagesHandle } from "./Messages";
 
 const BACK = { label: "Back to your conversations", to: "/" };
 
@@ -35,15 +37,25 @@ export function Conversation() {
 function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
   const { name, topic, member_count: count, me, archived_at } = channel, icon = channelIcon(channel), to = `/c/${channel.id}`;
   const { invite, dialog } = useInvite(), { ask: edit, dialog: editor } = useChannelForm(channel);
-  const navigate = useNavigate(), phone = usePhone(), narrow = useNarrow(), pane = useOutlet(boot), open = pane !== null, close = useLeave(to);
+  const navigate = useNavigate(), phone = usePhone(), narrow = useNarrow(), pane = useOutlet(boot), open = pane !== null, close = useLeave(to), { state } = useLocation();
+  const inPeople = useMatch("/c/:channel/people") !== null, thread = idIn(useMatch("/c/:channel/t/:root")?.params.root), news = useNews(channel, thread);
+  /** Opens a pane, in place of the one that is open: each of them closes to the conversation. */
+  const show = useCallback((pane: string) => void navigate(`${to}/${pane}`, open ? { replace: true, state } : { state: { from: to } }), [navigate, to, open, state]);
+  const openThread = useCallback((root: number) => {
+    if (root === thread) focusPage(frame.current!.querySelector("aside"));
+    else show(`t/${root}`);
+  }, [thread, show]);
 
   const messages = useRef<MessagesHandle>(null);
-  // What opened the pane has the focus again when it closes.
-  const opener = useRef<HTMLButtonElement>(null), was = useRef(open);
+  // What opened the pane has the focus again when it closes: the button, or the message that the thread hangs on.
+  const frame = useRef<HTMLDivElement>(null), opener = useRef<HTMLButtonElement>(null), was = useRef({ open, thread });
   useEffect(() => {
-    if (was.current && !open) opener.current?.focus();
-    was.current = open;
-  }, [open]);
+    const before = was.current;
+    was.current = { open, thread };
+    if (!before.open || open) return;
+    if (before.thread === undefined) opener.current?.focus();
+    else if (!messages.current?.focusOn(before.thread)) focusPage(frame.current!.querySelector("main"));
+  }, [open, thread]);
 
   // The last thing that Esc does, when there is nothing to close: RightPane has the same exceptions.
   const onEsc = useEffectEvent((event: KeyboardEvent) => {
@@ -55,9 +67,9 @@ function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
   }, []);
 
   const people = peopleOf(channel), menu = <ChannelMenu channel={channel} boot={boot} onEdit={edit} onInvite={invite} />;
-  const toPeople = { ref: opener, variant: "ghost", "aria-expanded": open, onClick: () => open ? close() : navigate(`${to}/people`, { state: { from: to } }) } as const;
+  const toPeople = { ref: opener, variant: "ghost", "aria-expanded": inPeople, onClick: () => inPeople ? close() : show("people") } as const;
   return (
-    <div className="relative flex min-h-0 flex-1">
+    <div ref={frame} className="relative flex min-h-0 flex-1">
       <Page
         fill
         title={`#${name}`}
@@ -86,7 +98,7 @@ function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
           </div>
         )}
       >
-        <Messages ref={messages} channel={channel} boot={boot} covered={open && narrow} top={<Top channel={channel} boot={boot} onEdit={edit} onInvite={invite} />} />
+        <Messages ref={messages} channel={channel} boot={boot} covered={open && narrow} onThread={openThread} news={news} top={<Top channel={channel} boot={boot} onEdit={edit} onInvite={invite} />} />
         {me && archived_at === null ? <Composer channel={channel} boot={boot} onEditLast={() => messages.current?.editLast() ?? false} /> : <Closed channel={channel} boot={boot} />}
       </Page>
       {pane}
@@ -119,10 +131,10 @@ function Top({ channel, boot, onEdit, onInvite }: TopProps) {
 }
 
 /** In place of the composer, with its lower edge and its text column, where one cannot write: why, and what to do about it. */
-function Closed({ channel, boot }: { channel: Of; boot: Boot }) {
+export function Closed({ channel, boot }: { channel: Of; boot: Boot }) {
   const qc = useQueryClient(), [sending, setSending] = useState(false), { id, name, archived_at } = channel;
   const press = (run: () => Promise<void>) => async (event: MouseEvent) => {
-    event.currentTarget.closest("main")?.focus(); // the button goes, and the focus would go with it
+    pageOf(event.currentTarget)?.focus(); // the button goes, and the focus would go with it
     setSending(true);
     await run();
     setSending(false);

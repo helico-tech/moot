@@ -34,7 +34,7 @@ pub use invites::{
 };
 pub use messages::{
     Part, add_message, channel_of_message, delete_message, edit_message, message, message_for, message_with_nonce,
-    messages, newest_message, set_mentions, thread_of,
+    messages, newest_message, root_of, set_mentions, thread_of,
 };
 pub use people::{
     NewUser, add_session, add_token, add_user, deactivate, end_old_sessions, end_session, has_users, is_deactivated,

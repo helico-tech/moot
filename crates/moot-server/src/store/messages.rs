@@ -8,12 +8,15 @@ use crate::mentions::Named;
 const MESSAGE: &str =
     "m.id, m.channel_id, m.user_id, m.text, m.thread_id, m.nonce, m.created_at, m.edited_at, m.deleted_at,
     m.reply_count, m.last_reply_at,
+    iif(m.reply_count = 0, '[]', (SELECT json_group_array(user_id ORDER BY newest DESC) FROM (
+      SELECT user_id, max(id) AS newest FROM messages WHERE thread_id = m.id AND deleted_at IS NULL
+      GROUP BY user_id ORDER BY newest DESC LIMIT 3))),
     (SELECT json_group_array(user_id) FROM mentions WHERE message_id = m.id AND reason IN ('user', 'channel')),
     (SELECT json_group_array(user_id) FROM mentions WHERE message_id = m.id)";
 /// A deleted one still shows when it has replies.
 const SHOWN: &str = "(m.deleted_at IS NULL OR m.reply_count > 0)";
 
-// shortcut: nothing writes replies, files and reactions yet, upgrade when M2 and M3 bring their tables
+// shortcut: nothing writes files and reactions yet, upgrade when M2 and M3 bring them
 fn message_of(r: &Row) -> rusqlite::Result<Message> {
     let time = |column| Ok::<_, rusqlite::Error>(r.get::<_, Option<i64>>(column)?.map(Time));
     let ids = |column| {
@@ -32,28 +35,53 @@ fn message_of(r: &Row) -> rusqlite::Result<Message> {
         deleted_at: time(8)?,
         reply_count: r.get(9)?,
         last_reply_at: time(10)?,
-        reply_user_ids: Vec::new(),
+        reply_user_ids: ids(11)?,
         files: Vec::new(),
         reactions: Vec::new(),
-        mentions: ids(11)?,
-        notifies: ids(12)?,
+        mentions: ids(12)?,
+        notifies: ids(13)?,
     })
 }
 
-/// Its id.
+/// Its id. `thread` is the root that it answers.
 pub fn add_message(
     tx: &Transaction,
     channel_id: i64,
     user_id: i64,
     text: &str,
+    thread: Option<i64>,
     nonce: Option<&str>,
     now: Time,
 ) -> Result<i64> {
     tx.execute(
-        "INSERT INTO messages (channel_id, user_id, text, nonce, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![channel_id, user_id, text, nonce, now.0],
+        "INSERT INTO messages (channel_id, user_id, text, thread_id, nonce, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![channel_id, user_id, text, thread, nonce, now.0],
     )?;
-    Ok(tx.last_insert_rowid())
+    let id = tx.last_insert_rowid();
+    if thread.is_some() {
+        count_replies(tx, id)?;
+    }
+    Ok(id)
+}
+
+/// Works out again what the root of this reply shows of its thread.
+fn count_replies(tx: &Transaction, reply: i64) -> Result<()> {
+    tx.execute(
+        "UPDATE messages SET (reply_count, last_reply_at) =
+           (SELECT count(*), max(created_at) FROM messages r WHERE r.thread_id = messages.id AND r.deleted_at IS NULL)
+         WHERE id = (SELECT thread_id FROM messages WHERE id = ?1)",
+        [reply],
+    )?;
+    Ok(())
+}
+
+/// The root of the thread that this message of the channel is in, or starts. `None` when it is somewhere else, or no longer shows.
+pub fn root_of(tx: &Transaction, channel_id: i64, id: i64) -> Result<Option<i64>> {
+    let sql = format!(
+        "SELECT m.id FROM messages m WHERE {SHOWN}
+           AND m.id = (SELECT ifnull(thread_id, id) FROM messages WHERE id = ?1 AND channel_id = ?2)"
+    );
+    Ok(tx.prepare_cached(&sql)?.query_row([id, channel_id], |r| r.get(0)).optional()?)
 }
 
 pub fn edit_message(tx: &Transaction, id: i64, text: &str, now: Time) -> Result<()> {
@@ -62,20 +90,27 @@ pub fn edit_message(tx: &Transaction, id: i64, text: &str, now: Time) -> Result<
 }
 
 /// Works out who a message is for, in place of what it was before: contract.md, section 6, "Who a message is for". Whoever is
-/// named by handle has that reason, also when the text has `@channel`.
-// shortcut: nobody is told because of a thread or a direct message, upgrade when M2 brings those
-pub fn set_mentions(tx: &Transaction, id: i64, named: &Named) -> Result<()> {
+/// named by handle has that reason, also when the text has `@channel`. A reply (`thread` is its root) is also for whoever wrote
+/// in the thread or was named there.
+// shortcut: nobody is told because of a direct message, upgrade when M2-06 brings those
+pub fn set_mentions(tx: &Transaction, id: i64, thread: Option<i64>, named: &Named) -> Result<()> {
     tx.execute("DELETE FROM mentions WHERE message_id = ?1", [id])?;
-    if *named == Named::default() {
+    if thread.is_none() && *named == Named::default() {
         return Ok(());
     }
     let sql = "INSERT INTO mentions (user_id, channel_id, message_id, reason)
-               SELECT u.id, m.channel_id, m.id, iif(u.handle IN (SELECT value FROM json_each(?2)), 'user', 'channel')
+               WITH named (handle) AS (SELECT value FROM json_each(?2)),
+                 thread (id) AS (SELECT id FROM messages WHERE id = ?4 UNION SELECT id FROM messages WHERE thread_id = ?4),
+                 inside (id) AS (
+                   SELECT user_id FROM messages WHERE id IN thread AND (id = ?4 OR deleted_at IS NULL)
+                   UNION SELECT user_id FROM mentions WHERE message_id IN thread AND reason = 'user')
+               SELECT u.id, m.channel_id, m.id, CASE
+                 WHEN u.handle IN named THEN 'user' WHEN ?3 AND u.kind = 'human' THEN 'channel' ELSE 'thread' END
                FROM messages m JOIN channels c ON c.id = m.channel_id
                  JOIN members p ON p.channel_id = m.channel_id JOIN users u ON u.id = p.user_id
                WHERE m.id = ?1 AND u.id <> m.user_id AND u.deactivated_at IS NULL
-                 AND (u.handle IN (SELECT value FROM json_each(?2)) OR (?3 AND c.kind <> 'dm' AND u.kind = 'human'))";
-    tx.prepare_cached(sql)?.execute(params![id, serde_json::to_string(&named.handles)?, named.channel])?;
+                 AND (u.handle IN named OR (?3 AND c.kind <> 'dm' AND u.kind = 'human') OR u.id IN inside)";
+    tx.prepare_cached(sql)?.execute(params![id, serde_json::to_string(&named.handles)?, named.channel, thread])?;
     Ok(())
 }
 
@@ -83,23 +118,14 @@ pub fn set_mentions(tx: &Transaction, id: i64, named: &Named) -> Result<()> {
 pub fn delete_message(tx: &Transaction, id: i64, now: Time) -> Result<()> {
     tx.execute("UPDATE messages SET text = '', deleted_at = ?1 WHERE id = ?2", params![now.0, id])?;
     tx.execute("DELETE FROM mentions WHERE message_id = ?1", [id])?;
-    tx.execute(
-        "UPDATE messages SET (reply_count, last_reply_at) =
-           (SELECT count(*), max(created_at) FROM messages r WHERE r.thread_id = messages.id AND r.deleted_at IS NULL)
-         WHERE id = (SELECT thread_id FROM messages WHERE id = ?1)",
-        [id],
-    )?;
-    Ok(())
+    count_replies(tx, id)
 }
 
 /// What the thread of a reply is now. A message that stands in the channel itself has none to tell of.
 pub fn thread_of(tx: &Transaction, message: &Message) -> Result<Option<ThreadState>> {
     let Some(id) = message.thread_id else { return Ok(None) };
-    let sql = "SELECT user_id FROM messages WHERE thread_id = ?1 AND deleted_at IS NULL
-               GROUP BY user_id ORDER BY max(id) DESC LIMIT 3";
-    let users = tx.prepare_cached(sql)?.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-    let Message { reply_count, last_reply_at, .. } = self::message(tx, id)?;
-    Ok(Some(ThreadState { id, reply_count, last_reply_at, reply_user_ids: users }))
+    let Message { reply_count, last_reply_at, reply_user_ids, .. } = self::message(tx, id)?;
+    Ok(Some(ThreadState { id, reply_count, last_reply_at, reply_user_ids }))
 }
 
 /// The one that somebody sent with this nonce.
@@ -143,8 +169,8 @@ pub enum Part {
     Around(i64),
 }
 
-/// The messages that stand in the channel itself, and not in a thread.
-pub fn messages(tx: &Transaction, channel_id: i64, part: Part, limit: u32) -> Result<MessagePage> {
+/// The messages that stand in the channel itself, or the replies to one of them, its `thread`.
+pub fn messages(tx: &Transaction, channel_id: i64, thread: Option<i64>, part: Part, limit: u32) -> Result<MessagePage> {
     // So many up to a place, and so many after it.
     let (place, older, newer) = match part {
         Part::Newest => (i64::MAX, limit, 0),
@@ -152,17 +178,21 @@ pub fn messages(tx: &Transaction, channel_id: i64, part: Part, limit: u32) -> Re
         Part::After(id) => (id, 0, limit),
         Part::Around(id) => (id, limit.div_ceil(2), limit / 2),
     };
-    let from = format!("FROM messages m WHERE m.channel_id = ?1 AND m.thread_id IS NULL AND {SHOWN}");
+    let (list, of) = match thread {
+        Some(root) => (root, "m.thread_id = ?1"),
+        None => (channel_id, "m.channel_id = ?1 AND m.thread_id IS NULL"),
+    };
+    let from = format!("FROM messages m WHERE {of} AND {SHOWN}");
     let read = |sql: &str, count: u32| -> Result<Vec<Message>> {
         let mut found = tx.prepare_cached(&format!("SELECT {MESSAGE} {from} {sql} LIMIT ?3"))?;
-        Ok(found.query_map(params![channel_id, place, count], message_of)?.collect::<rusqlite::Result<_>>()?)
+        Ok(found.query_map(params![list, place, count], message_of)?.collect::<rusqlite::Result<_>>()?)
     };
     let mut items = read("AND m.id <= ?2 ORDER BY m.id DESC", older)?;
     items.reverse();
     items.extend(read("AND m.id > ?2 ORDER BY m.id", newer)?);
 
     let there_is = |sql: &str, id: i64| -> Result<bool> {
-        Ok(tx.prepare_cached(&format!("SELECT 1 {from} {sql}"))?.exists([channel_id, id])?)
+        Ok(tx.prepare_cached(&format!("SELECT 1 {from} {sql}"))?.exists([list, id])?)
     };
     let has_older = match items.first() {
         Some(first) => there_is("AND m.id < ?2", first.id)?,
@@ -170,5 +200,6 @@ pub fn messages(tx: &Transaction, channel_id: i64, part: Part, limit: u32) -> Re
     };
     let has_newer = there_is("AND m.id > ?2", items.last().map_or(place, |last| last.id))?;
     let count = items.len() as u32;
-    Ok(MessagePage { items, count, limit, truncated: has_older || has_newer, has_older, has_newer, root: None })
+    let root = thread.map(|id| message(tx, id)).transpose()?;
+    Ok(MessagePage { items, count, limit, truncated: has_older || has_newer, has_older, has_newer, root })
 }

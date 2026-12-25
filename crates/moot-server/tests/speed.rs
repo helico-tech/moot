@@ -149,7 +149,7 @@ async fn fill(db: &Path) -> Vec<String> {
             let text = format!("Message {n}: the van leaves at eight, and there is **room** for two more people.");
             let (channel, person) = (channels[(n % CHANNELS) as usize], people[(n % 29) as usize]);
             // One every ten seconds.
-            store::add_message(tx, channel, person, &text, None, Time(now.0 - (MESSAGES - n) * 10_000))?;
+            store::add_message(tx, channel, person, &text, None, None, Time(now.0 - (MESSAGES - n) * 10_000))?;
         }
         Ok(())
     });

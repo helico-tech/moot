@@ -116,7 +116,7 @@ async fn the_messages() {
         let channel = ChannelRef::Name(name.into());
         let read = app.store.read(move |tx| {
             let id = store::readable(tx, &channel, 1)?;
-            store::messages(tx, id, Part::Newest, 1000)
+            store::messages(tx, id, None, Part::Newest, 1000)
         });
         read.await.unwrap().items
     };
@@ -135,6 +135,9 @@ async fn the_messages() {
     has("an edited one", &|m| m.edited_at.is_some_and(|at| at > m.created_at) && m.text == "We say 15.");
     has("a mention of Mia", &|m| m.text.contains("@mia"));
     has("a mention of Tom", &|m| m.text.contains("@tom"));
+    has("a thread of 14", &|m| m.user_id == 1 && m.reply_count == 14);
+    has("a thread of one", &|m| m.deleted_at.is_none() && m.reply_count == 1);
+    has("a deleted one whose thread remains", &|m| m.deleted_at.is_some() && m.reply_count == 2);
     has("one of Noor’s", &|m| m.user_id == 11);
     let marks =
         ["\n# ", "**", "*almost*", "~~", "`HB-200`", "\n```\n", "\n> ", "\n- ", "\n1. ", "](https://", "\n|---"];
