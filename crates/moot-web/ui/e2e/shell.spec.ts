@@ -325,6 +325,29 @@ test.describe("with the demo team", () => {
     await expect(page.getByRole("radio", { name: "System" })).toBeFocused();
   });
 
+  test("a dialog stays, with what is typed in it, when the window crosses to the other layout @webkit", async ({ page }) => {
+    await page.setViewportSize(PHONE);
+    await page.goto("/");
+    const form = page.getByRole("dialog", { name: "New channel" }), name = form.getByRole("textbox", { name: "Name" });
+    await page.getByRole("button", { name: "New channel" }).click();
+    await name.fill("plans");
+    await page.setViewportSize({ width: 850, height: 400 });
+    await expect(page.locator("[data-slot=composer]")).toBeAttached(); // behind it a wide window has a conversation
+    await expect(name).toHaveValue("plans");
+    await expect(name).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(form).toHaveCount(0);
+    await expect(page.locator(":focus")).toBeVisible(); // what opened it is gone
+
+    // A link that is shown only once.
+    await page.getByRole("navigation").getByRole("button", { name: "Invite people" }).click();
+    await page.getByRole("button", { name: "Create link" }).click();
+    const link = page.getByRole("dialog", { name: "Invite people" }).getByRole("group", { name: "Invite link" }).locator("code"), made = await link.textContent();
+    await page.setViewportSize(PHONE);
+    await expect(page.locator("[data-slot=composer] textarea")).toBeVisible();
+    await expect(link).toHaveText(made!);
+  });
+
   test("settings are there at once when they are opened from the menu", async ({ page }) => {
     await page.goto("/");
     const file = page.waitForResponse("**/assets/Settings*");

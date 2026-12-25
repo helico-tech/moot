@@ -1,11 +1,13 @@
-import { type MouseEvent, useEffect, useEffectEvent, useRef, useState } from "react";
+import { type MouseEvent, type Ref, useEffect, useEffectEvent, useImperativeHandle, useRef, useState } from "react";
 import { Navigate, Outlet, useLocation, useMatch, useNavigate, useNavigationType, useOutletContext } from "react-router";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SkipLink } from "@/components/ui/skip-link";
 import { Toasts } from "@/components/ui/toast";
+import { useChannelForm } from "@/features/channels/ChannelForm";
 import { ConversationSkeleton } from "@/features/conversation/ConversationSkeleton";
 import { listed } from "@/features/conversation/channels";
+import { useInvite } from "@/features/invites/InvitePeople";
 import { Palette } from "@/features/palette/Palette";
 import { Shortcuts } from "@/features/palette/Shortcuts";
 import { SettingsNav } from "@/features/settings/SettingsNav";
@@ -32,6 +34,8 @@ function lost() {
 /** What opens over any page, by a key or from the sidebar. */
 type Over = "palette" | "shortcuts";
 export type Open = (over: Over, event: MouseEvent) => void;
+/** Opens a dialog that makes something. What was pressed has the focus again when it closes. */
+export type Make = Record<"invite" | "newChannel", (event: { currentTarget: Element | null }) => void>;
 
 /** The frame of every page: the sidebar and the main area. A phone shows one of them at a time, and its home page is the sidebar. The window itself never scrolls. */
 export function Shell() {
@@ -77,7 +81,9 @@ export function Shell() {
   };
   const open: Open = (over, { currentTarget }) => show(over, currentTarget);
   const layer = (name: Over) => ({ open: over === name, onOpenChange: (opens: boolean) => setOver(opens ? name : undefined), opener });
-  useEffect(() => setOver(undefined), [pathname]); // such as with the browser's Back
+  useEffect(() => setOver(undefined), [pathname]);
+
+  const makes = useRef<Make>(null), make: Make = { invite: (event) => makes.current?.invite(event), newChannel: (event) => makes.current?.newChannel(event) };
 
   /** To the conversation above or below this one in the sidebar. From elsewhere: the first or the last. */
   const goBy = (step: 1 | -1) => {
@@ -110,18 +116,26 @@ export function Shell() {
     <ConnectionContext value={connection}>
       <div ref={frame} className="flex h-dvh overflow-hidden bg-sidebar pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
         {!phone && talk && <SkipLink onSkip={() => front()?.focus()}>Skip to the conversation</SkipLink>}
-        {!phone && !end && <div className="w-64 shrink-0 border-r"><Pane as="h2">{inSettings ? <SettingsNav boot={boot} /> : <Sidebar start={start} open={open} />}</Pane></div>}
+        {!phone && !end && <div className="w-64 shrink-0 border-r"><Pane as="h2">{inSettings ? <SettingsNav boot={boot} /> : <Sidebar start={start} open={open} {...make} />}</Pane></div>}
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-          {list ? <main aria-label={name} tabIndex={-1} className="min-h-0 flex-1 outline-none"><Pane><Sidebar start={start} open={open} /></Pane></main> : <Pane whole><Outlet context={start} /></Pane>}
+          {list ? <main aria-label={name} tabIndex={-1} className="min-h-0 flex-1 outline-none"><Pane><Sidebar start={start} open={open} {...make} /></Pane></main> : <Pane whole><Outlet context={start} /></Pane>}
           {/* Below the header, the bar when there is one, and on the home page of a phone the search box. */}
           <Toasts className={cn("absolute inset-x-0", list ? (hasBar(connection) ? "top-37" : "top-28") : hasBar(connection) ? "top-24" : "top-15")} />
         </div>
         <Voice connection={connection} />
-        {!end && <Palette {...layer("palette")} start={start} onShortcuts={() => setOver("shortcuts")} />}
+        {!end && <Palette {...layer("palette")} start={start} onShortcuts={() => setOver("shortcuts")} {...make} />}
         <Shortcuts {...layer("shortcuts")} />
+        <Makes ref={makes} />
       </div>
     </ConnectionContext>
   );
+}
+
+/** Beside the frame, and not in the sidebar: that is another one after the window has crossed to another layout, and a dialog would go with it. */
+function Makes({ ref }: { ref: Ref<Make> }) {
+  const { invite, dialog: inviting } = useInvite(), { ask: newChannel, dialog: making } = useChannelForm();
+  useImperativeHandle(ref, () => ({ invite, newChannel }));
+  return <>{inviting}{making}</>;
 }
 
 /** To the sign-in page, and from there back to this one. Who chose to sign out was going nowhere. */

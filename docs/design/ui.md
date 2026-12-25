@@ -355,7 +355,7 @@ Built from these in `features/`: `message`, `message-list`, `composer`, `file-ti
 ## 5. Screens and dialogs
 
 Rules for all: the first field of a dialog or page has focus, and a dialog without one has it as a whole, but a confirmation at its first button; Enter submits a form; a press beside a dialog closes it, but not a confirmation, not a form that was typed in, and not what is shown only once; Esc closes the top layer and gives
-focus back to what opened it; a form button is enabled unless the form is sending (errors show on
+focus back to what opened it, or to the page when that is gone; a dialog stays, with all that is in it, when the window crosses to another layout; a form button is enabled unless the form is sending (errors show on
 press, not while typing); after an error, focus goes to the first wrong field. An unexpected failure of an
 operation outside a form is an error toast. "Loading" means the skeleton after 150 ms. A menu item, palette action,
 header button or settings row appears only from the milestone that builds what it opens (section 10 has the

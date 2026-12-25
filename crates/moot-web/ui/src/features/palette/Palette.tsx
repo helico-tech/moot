@@ -1,13 +1,12 @@
 import { type RefObject, useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
 import type { Start } from "@/app/boot";
+import type { Make } from "@/app/Shell";
 import { setTheme, useTheme } from "@/app/theme";
 import type { Command, CommandGroup } from "@/components/ui/command-list";
 import type { IconName } from "@/components/ui/icon";
 import { Palette as Box } from "@/components/ui/palette";
-import { useChannelForm } from "@/features/channels/ChannelForm";
 import { byName, type Channel, channelIcon, listed, useChannelsWith } from "@/features/conversation/channels";
-import { useInvite } from "@/features/invites/InvitePeople";
 import { Settings } from "@/features/settings/pages";
 import { useFinder } from "@/lib/find";
 import { front } from "@/lib/focus";
@@ -19,7 +18,7 @@ const THEMES = [["light", "sun"], ["dark", "moon"], ["system", "screen"]] as con
 export const JUMP = "Jump to or search";
 
 type Action = Command & { icon: IconName; run: () => void };
-type Props = {
+type Props = Make & {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   start: Start;
@@ -31,9 +30,8 @@ type Props = {
 const row = (channel: Channel): Command => ({ id: `c${channel.id}`, label: channel.name ?? "", icon: channelIcon(channel) });
 
 /** Mod+K, or the box at the top of the sidebar: to any conversation or action with a few letters. */
-export function Palette({ open, onOpenChange, start: { boot, signOut }, onShortcuts, opener }: Props) {
+export function Palette({ open, onOpenChange, start: { boot, signOut }, onShortcuts, opener, invite, newChannel }: Props) {
   const navigate = useNavigate(), { pathname } = useLocation(), theme = useTheme(), { contains, startsWith } = useFinder();
-  const { invite, dialog } = useInvite(), { ask: newChannel, dialog: channelDialog } = useChannelForm();
   const { channels } = useChannelsWith(boot?.channels ?? [], open && boot !== undefined);
   const went = useRef<"here" | "away">(undefined);
 
@@ -81,19 +79,15 @@ export function Palette({ open, onOpenChange, start: { boot, signOut }, onShortc
   };
 
   return (
-    <>
-      <Box
-        open={open}
-        onOpenChange={onOpenChange}
-        label={JUMP}
-        list="Channels and actions"
-        find={find}
-        none={(typed) => `Nothing found for “${typed}”`}
-        onPick={pick}
-        back={back}
-      />
-      {dialog}
-      {channelDialog}
-    </>
+    <Box
+      open={open}
+      onOpenChange={onOpenChange}
+      label={JUMP}
+      list="Channels and actions"
+      find={find}
+      none={(typed) => `Nothing found for “${typed}”`}
+      onPick={pick}
+      back={back}
+    />
   );
 }

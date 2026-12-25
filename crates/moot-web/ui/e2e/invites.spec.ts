@@ -430,6 +430,24 @@ test.describe("with the demo team", () => {
     await mia.close();
   });
 
+  test("after the first open invite the page has the focus: its button is gone", async ({ page, context, server }) => {
+    await signIn(context, server, PRIYA);
+    await page.goto("/settings/invites");
+    const main = page.getByRole("main"), revoke = main.getByRole("button", { name: "Revoke" });
+    for (;;) {
+      await expect(main.getByRole("button", { name: "New invite" })).toBeVisible();
+      if (await revoke.count() === 0) break;
+      const left = await revoke.count();
+      await revoke.first().click();
+      await page.getByRole("alertdialog").getByRole("button", { name: "Revoke" }).click();
+      await expect(revoke).toHaveCount(left - 1);
+    }
+    await main.getByRole("button", { name: "New invite" }).click();
+    await page.getByRole("button", { name: "Create link" }).click();
+    await page.getByRole("button", { name: "Done" }).click();
+    await expect(main).toBeFocused();
+  });
+
   test("invites that do not come: say so, and try again", async ({ page, context, server, expectErrors }) => {
     await signIn(context, server);
     expectErrors(/500/);

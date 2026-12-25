@@ -2,7 +2,7 @@ import { useLocation, useMatch, useNavigate } from "react-router";
 import type { Schema } from "@/api/client";
 import type { Start } from "@/app/boot";
 import { ConnectionBar } from "@/app/ConnectionBar";
-import type { Open } from "@/app/Shell";
+import type { Make, Open } from "@/app/Shell";
 import { useServer } from "@/app/server";
 import { Avatar } from "@/components/ui/avatar";
 import { Button, type ButtonProps } from "@/components/ui/button";
@@ -14,9 +14,7 @@ import { NavItem, NavList } from "@/components/ui/nav-item";
 import { SectionLabel } from "@/components/ui/section-label";
 import { Loading, Skeleton } from "@/components/ui/skeleton";
 import { Tooltip } from "@/components/ui/tooltip";
-import { useChannelForm } from "@/features/channels/ChannelForm";
 import { channelIcon, listed } from "@/features/conversation/channels";
-import { useInvite } from "@/features/invites/InvitePeople";
 import { JUMP } from "@/features/palette/Palette";
 import { Settings } from "@/features/settings/pages";
 import { cn } from "@/lib/utils";
@@ -63,9 +61,8 @@ function You({ user, faceOnly, className, ...props }: YouProps) {
 }
 
 /** The left column; on a phone the home page. */
-export function Sidebar({ start: { boot, failed, signOut }, open: show }: { start: Start; open: Open }) {
+export function Sidebar({ start: { boot, failed, signOut }, open: show, invite, newChannel }: { start: Start; open: Open } & Make) {
   const navigate = useNavigate(), { pathname } = useLocation(), { version } = useServer(), phone = usePhone();
-  const { invite, dialog } = useInvite(), { ask: newChannel, dialog: channelDialog } = useChannelForm();
   const toChannels = () => navigate("/channels", { state: { from: pathname } });
   const toSettings = () => navigate("/settings", { state: { from: pathname } });
   const ahead = (open: boolean) => { if (open) Settings.fetch(); }; // it is there before the press on it
@@ -120,8 +117,6 @@ export function Sidebar({ start: { boot, failed, signOut }, open: show }: { star
           </div>
         </div>
       )}
-      {dialog}
-      {channelDialog}
     </nav>
   );
 }

@@ -40,6 +40,11 @@ export function Dialog({ title, kind = "form", text, trigger, open, onOpenChange
     if (details.reason === "outside-press" && (once || body.current?.dataset.typed)) details.cancel();
     else onOpenChange?.(opens);
   };
+  // Whatever `back` says: when what opened it is gone by now, the page has the focus, and not nobody.
+  const changed = (opens: boolean) => {
+    setHere(opens);
+    if (!opens) setTimeout(() => { if (document.activeElement === document.body) document.querySelector("main")?.focus({ preventScroll: true }); }); // the dialog is still there
+  };
   const content = (
     <>
       <Grab className="absolute inset-x-0 top-0" />
@@ -57,7 +62,7 @@ export function Dialog({ title, kind = "form", text, trigger, open, onOpenChange
     </>
   );
   return (
-    <Root open={open} onOpenChange={change} onOpenChangeComplete={setHere}>
+    <Root open={open} onOpenChange={change} onOpenChangeComplete={changed}>
       {trigger && <Base.Trigger render={trigger} />}
       <Base.Portal container={use(Layer)}>
         {/* Where a press does not close it, it does not take the focus either. */}
