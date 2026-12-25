@@ -2,6 +2,7 @@ import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, expect, test, vi } from "vitest";
 import { applyEvent, BOOT, type Boot, type Event, startOver } from "./events";
 import { listKey, loadNewer, loadOlder, lookAgain, type Message, type Page, patchPage, put, readPage } from "./messages";
+import { UNSENT } from "./unsent";
 
 const message = (id: number, more: Partial<Message> = {}): Message => ({
   id, channel_id: 1, user_id: 2, text: `number ${id}`, thread_id: null, nonce: null, created_at: id * 1000, edited_at: null, deleted_at: null,
@@ -186,6 +187,7 @@ test("newer messages that are on their way are read once more when events can ha
   };
   for (const [name, again] of Object.entries(ways)) {
     const { qc, now } = cache(page([10, 11], { has_newer: true })), { asked, answer } = server(page([12, 13]), page([12, 13, 14]));
+    const stop = new QueryObserver(qc, { queryKey: listKey(1), queryFn: () => new Promise<Page>(() => {}), staleTime: Infinity }).subscribe(() => {}); // somebody looks at it
     const loading = loadNewer(qc, 1); // the server has read them, before number 14
     await again(qc);
     answer();
@@ -194,7 +196,21 @@ test("newer messages that are on their way are read once more when events can ha
     await loading;
     applyEvent(qc, created(message(15)));
     expect([ids(now()), now()!.has_newer], name).toEqual([[10, 11, 12, 13, 14, 15], false]);
+    stop();
   }
+});
+
+test("after a reset a list that nobody looked at is read from the server, and has no hole", async () => {
+  const { qc, now } = cache(page([1, 2])), { asked, answer } = server(page([1, 2, 3, 4, 5])), mine = [message(9, { nonce: "a" })];
+  qc.setQueryData(UNSENT, mine);
+  await startOver(qc);
+  applyEvent(qc, created(message(5)));
+  const stop = new QueryObserver(qc, { queryKey: listKey(1), queryFn: ({ signal }) => readPage(1, {}, signal), staleTime: Infinity }).subscribe(() => {});
+  expect(asked.length).toBe(1);
+  answer();
+  await vi.waitFor(() => expect(ids(now())).toEqual([1, 2, 3, 4, 5]));
+  expect(qc.getQueryData(UNSENT)).toBe(mine);
+  stop();
 });
 
 const edited = (m: Message): Event => ({ seq: 100, at: 1, type: "message.updated", data: { message: m, thread: null } });

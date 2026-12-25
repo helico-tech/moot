@@ -2,7 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { isOthers } from "@/lib/kept";
 import type { Schema } from "./client";
 import { lookAgain, patchLists, readAgain } from "./messages";
-import { arrived } from "./unsent";
+import { arrived, UNSENT } from "./unsent";
 
 export type Event = Schema<"Event">;
 export type Boot = Schema<"Boot">;
@@ -178,6 +178,8 @@ export function applyEvent(qc: QueryClient, event: Event) {
 export async function startOver(qc: QueryClient) {
   await qc.refetchQueries({ queryKey: BOOT });
   patchLists(qc, { type: "reset", at: Date.now(), data: {} }); // for the pages that are on their way
+  // A list that nobody looks at goes: the next event in it would make it look up to date, with a hole. Nobody else has what is not sent.
+  qc.removeQueries({ predicate: (query) => query.getObserversCount() === 0 && ![BOOT[0], UNSENT[0]].includes(query.queryKey[0] as never) });
   readAgain(qc, { predicate: ({ queryKey }) => queryKey[0] !== BOOT[0] });
 }
 
