@@ -164,6 +164,7 @@ export function applyEvent(qc: QueryClient, event: Event) {
   if (event.type === "workspace.updated") {
     const { name } = event.data.workspace;
     qc.setQueryData<Schema<"ServerInfo">>(INFO, (info) => info && { ...info, name });
+    if (qc.isFetching({ queryKey: INFO })) readAgain(qc, { queryKey: INFO }); // that answer may have been read before this happened
   }
   // Read again, and not written into it: a list that is on its way may have been read before this happened.
   if (!("channel" in event.data)) return;

@@ -1,4 +1,4 @@
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { expect, test } from "vitest";
 import type { Schema } from "./client";
 import { applyEvent, backoff, BOOT, type Boot, CHANNELS, type Event, INFO, MEMBERS, putChannel } from "./events";
@@ -118,6 +118,19 @@ test("the list of all channels is read again when one of them changes", () => {
     applyEvent(qc, EVENTS[name]!.event);
     expect(qc.getQueryState(CHANNELS)?.isInvalidated, name).toBe(again);
   }
+});
+
+test("an answer that was read before the workspace got its new name does not bring the old one back", async () => {
+  const qc = new QueryClient(), answers: ((name: string) => void)[] = [];
+  qc.setQueryData(INFO, info);
+  const queryFn = () => new Promise((then) => answers.push((name) => then({ ...info, name })));
+  const stop = new QueryObserver(qc, { queryKey: INFO, queryFn }).subscribe(() => {});
+  applyEvent(qc, EVENTS["a workspace with a new name"]!.event);
+  answers[0]!("Test");
+  await expect.poll(() => answers.length).toBe(2);
+  answers[1]!("Harbour Bikes");
+  await expect.poll(() => [qc.isFetching(), qc.getQueryData(INFO)]).toEqual([0, { ...info, name: "Harbour Bikes" }]);
+  stop();
 });
 
 test("an event before anything is loaded is no fault", () => {
