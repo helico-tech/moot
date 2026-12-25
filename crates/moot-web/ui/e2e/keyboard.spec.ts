@@ -100,6 +100,21 @@ test("new messages, a failure and the connection are said to who hears the page"
   await expect(voice(page, "assertive")).toContainText("Connected", { timeout: 15_000 });
 });
 
+test("the keys that work everywhere work from Send too, while there is nothing to send @webkit", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/"), send = page.getByRole("button", { name: "Send", exact: true });
+  await expect(box(page)).toBeFocused();
+  await send.focus();
+  await expect(send).toBeDisabled();
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(palette(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(send).toBeFocused();
+  for (const key of ["Enter", "Space"]) await page.keyboard.press(key);
+  await expect(page.getByRole("article")).toHaveCount(0);
+  await page.keyboard.press("F6");
+  await expect(page.getByRole("navigation").locator(":focus")).toBeVisible();
+});
+
 test("while messages keep coming, who hears the page is told in between", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/");
   await expect(box(page)).toBeFocused();
