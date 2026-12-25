@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-25T11:56:27.667Z",
+  "updated": "2026-12-25T12:30:43.850Z",
   "phase": "build",
   "now": "M1-06: second round of review fixes is in",
   "milestones": [
@@ -144,8 +144,8 @@
         {
           "id": "M1-06",
           "title": "Messages and the list",
-          "status": "review",
-          "note": "",
+          "status": "done",
+          "note": "1 findings carried to the gate",
           "ui": true
         },
         {
@@ -507,6 +507,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-25T12:30:43.849Z",
+      "text": "M1-06 done: 1 findings carried to the gate"
+    },
+    {
       "at": "2026-12-25T11:48:38.111Z",
       "text": "M1-06: the review's findings are fixed"
     },
@@ -621,10 +625,6 @@
     {
       "at": "2026-12-24T21:28:48.409Z",
       "text": "M0 design fail"
-    },
-    {
-      "at": "2026-12-24T21:06:16.583Z",
-      "text": "M0 e2e pass"
     }
   ]
 }
