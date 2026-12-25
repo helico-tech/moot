@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-25T07:29:50.609Z",
+  "updated": "2026-12-25T07:34:27.133Z",
   "phase": "build",
-  "now": "Releasing 0.1.0: Homebrew builds it for the first time",
+  "now": "Releasing 0.1.0: pushing the commit",
   "milestones": [
     {
       "id": "M0",
@@ -504,6 +504,22 @@
   ],
   "log": [
     {
+      "at": "2026-12-25T07:34:20.170Z",
+      "text": "M0 e2e pass"
+    },
+    {
+      "at": "2026-12-25T07:33:11.055Z",
+      "text": "M0 ci pass"
+    },
+    {
+      "at": "2026-12-25T07:32:32.953Z",
+      "text": "M0 e2e fail"
+    },
+    {
+      "at": "2026-12-25T07:31:59.375Z",
+      "text": "M0 ci pass"
+    },
+    {
       "at": "2026-12-25T07:29:44.013Z",
       "text": "M0-10 doing"
     },
@@ -606,22 +622,6 @@
     {
       "at": "2026-12-24T17:06:44.485Z",
       "text": "M0-05 review"
-    },
-    {
-      "at": "2026-12-24T16:43:46.699Z",
-      "text": "M0-05 doing"
-    },
-    {
-      "at": "2026-12-24T16:43:32.157Z",
-      "text": "M0-04 done"
-    },
-    {
-      "at": "2026-12-24T16:38:17.369Z",
-      "text": "M0-04 review"
-    },
-    {
-      "at": "2026-12-24T16:24:15.197Z",
-      "text": "M0-04 doing"
     }
   ]
 }
