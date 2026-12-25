@@ -14,6 +14,6 @@ pub use types::{
     AcceptInvite, Boot, Channel, ChannelKind, ChannelRef, CompleteSetup, CreateChannel, CreateInvite, EditMessage,
     File, Invite, InviteShown, List, ListChannels, ListMembers, ListMessages, ListUsers, Login, MarkRead, Me, Member,
     Membership, Message, MessagePage, NewChannelKind, NewInvite, Nothing, Notify, OneChannel, OneMember, OneMessage,
-    Reaction, RevokeInvite, Role, SendMessage, ServerInfo, ShowInvite, ShowUser, ThreadState, Time, UpdateChannel,
-    UpdateWorkspace, User, UserKind, UserRef, Workspace,
+    OpenDm, Reaction, RevokeInvite, Role, SendMessage, ServerInfo, ShowInvite, ShowUser, ThreadState, Time,
+    UpdateChannel, UpdateWorkspace, User, UserKind, UserRef, Workspace,
 };

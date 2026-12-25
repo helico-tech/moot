@@ -63,18 +63,16 @@ pub fn edit_message(tx: &Transaction, id: i64, text: &str, now: Time) -> Result<
 
 /// Works out who a message is for, in place of what it was before: contract.md, section 6, "Who a message is for". Whoever is
 /// named by handle has that reason, also when the text has `@channel`.
-// shortcut: nobody is told because of a thread or a direct message, upgrade when M2 brings those
+// shortcut: nobody is told because of a thread, upgrade when M2 brings those
 pub fn set_mentions(tx: &Transaction, id: i64, named: &Named) -> Result<()> {
     tx.execute("DELETE FROM mentions WHERE message_id = ?1", [id])?;
-    if *named == Named::default() {
-        return Ok(());
-    }
     let sql = "INSERT INTO mentions (user_id, channel_id, message_id, reason)
-               SELECT u.id, m.channel_id, m.id, iif(u.handle IN (SELECT value FROM json_each(?2)), 'user', 'channel')
+               SELECT u.id, m.channel_id, m.id, CASE WHEN u.handle IN (SELECT value FROM json_each(?2)) THEN 'user'
+                      WHEN c.kind = 'dm' THEN 'dm' ELSE 'channel' END
                FROM messages m JOIN channels c ON c.id = m.channel_id
                  JOIN members p ON p.channel_id = m.channel_id JOIN users u ON u.id = p.user_id
                WHERE m.id = ?1 AND u.id <> m.user_id AND u.deactivated_at IS NULL
-                 AND (u.handle IN (SELECT value FROM json_each(?2)) OR (?3 AND c.kind <> 'dm' AND u.kind = 'human'))";
+                 AND (u.handle IN (SELECT value FROM json_each(?2)) OR c.kind = 'dm' OR (?3 AND u.kind = 'human'))";
     tx.prepare_cached(sql)?.execute(params![id, serde_json::to_string(&named.handles)?, named.channel])?;
     Ok(())
 }

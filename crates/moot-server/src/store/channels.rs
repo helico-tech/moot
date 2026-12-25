@@ -48,6 +48,19 @@ pub fn add_channel(
     Ok(tx.last_insert_rowid())
 }
 
+/// The direct message with this `dm_key`, everyone in it: contract.md, section 6, "Direct messages".
+pub fn dm(tx: &Transaction, key: &str) -> Result<Option<i64>> {
+    let sql = "SELECT id FROM channels WHERE dm_key = ?1";
+    Ok(tx.prepare_cached(sql)?.query_row([key], |r| r.get(0)).optional()?)
+}
+
+/// A new one, with nobody in it yet.
+pub fn add_dm(tx: &Transaction, key: &str, created_by: i64, now: Time) -> Result<i64> {
+    let sql = "INSERT INTO channels (kind, dm_key, created_by, created_at) VALUES ('dm', ?1, ?2, ?3)";
+    tx.execute(sql, params![key, created_by, now.0])?;
+    Ok(tx.last_insert_rowid())
+}
+
 /// Whether a channel has this name: an archived one too, and one that is not for whoever asks.
 pub fn is_channel(tx: &Transaction, name: &str) -> Result<bool> {
     Ok(tx.prepare_cached("SELECT 1 FROM channels WHERE name = ?1")?.exists([name])?)
@@ -148,7 +161,7 @@ const CHANNEL: &str = "c.id, c.kind, c.name, c.topic, c.created_by, c.created_at
     (SELECT count(*) FROM members m JOIN users u ON u.id = m.user_id
      WHERE m.channel_id = c.id AND u.deactivated_at IS NULL),
     (SELECT max(id) FROM messages WHERE channel_id = c.id),
-    (SELECT created_at FROM messages WHERE channel_id = c.id ORDER BY id DESC LIMIT 1)";
+    (SELECT created_at FROM messages WHERE channel_id = c.id ORDER BY id DESC LIMIT 1), c.dm_key";
 /// What a `Membership` is made from, after its channel: contract.md, section 6, "Unread and mention counts".
 // shortcut: nobody is told of a thread, upgrade when M2 brings those
 const PLACE: &str = "me.last_read_id, me.notify,
@@ -174,7 +187,7 @@ fn channel_of(r: &Row) -> rusqlite::Result<Channel> {
         created_at: Time(r.get(5)?),
         archived_at: r.get::<_, Option<i64>>(6)?.map(Time),
         member_count: r.get(7)?,
-        member_ids: None,
+        member_ids: r.get_ref(10)?.as_str_or_null()?.map(|key| key.split('-').flat_map(str::parse).collect()),
         last_message_id: r.get(8)?,
         last_message_at: r.get::<_, Option<i64>>(9)?.map(Time),
         me: None,
@@ -221,8 +234,8 @@ pub fn channel_for(tx: &Transaction, channel_id: i64, user_id: i64) -> Result<Ch
 /// What `CHANNEL` and `PLACE` make. Without a read mark they are not a member.
 fn channel_and_place(r: &Row) -> rusqlite::Result<Channel> {
     let channel = channel_of(r)?;
-    let is_in = r.get::<_, Option<i64>>(10)?.is_some();
-    let me = is_in.then(|| place_of(channel.id, r, 10)).transpose()?;
+    let is_in = r.get::<_, Option<i64>>(11)?.is_some();
+    let me = is_in.then(|| place_of(channel.id, r, 11)).transpose()?;
     Ok(Channel { me, ..channel })
 }
 

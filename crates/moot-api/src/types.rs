@@ -422,6 +422,13 @@ pub struct OneMember {
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct OpenDm {
+    /// Their handles, or their ids: 1 to 8. You are in it anyway
+    pub users: Vec<UserRef>,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SendMessage {
     /// The channel's name, or its id
     pub channel: ChannelRef,

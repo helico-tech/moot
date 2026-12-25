@@ -3,6 +3,7 @@
 mod auth;
 mod channel;
 mod client;
+mod dm;
 mod invite;
 mod message;
 mod server;

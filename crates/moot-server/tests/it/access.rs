@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use crate::mcp;
 use crate::samples::sample;
-use crate::server::{ApiError, Client, TestServer, nothing};
+use crate::server::{ApiError, Client, Events, TestServer, nothing};
 
 /// Who may call an operation: testing.md, section 9.1.
 #[derive(Debug, PartialEq)]
@@ -42,7 +42,7 @@ fn rule(id: &str) -> Rule {
         "setup.complete" => Rule::AnyoneWith("moot is already set up."),
         "auth.login" => Rule::AnyoneWith("That handle and password don’t match."),
         "auth.logout" | "invite.create" => Rule::WithASession,
-        "client.boot" | "user.list" | "user.show" | "channel.create" | "channel.list" => Rule::SignedIn,
+        "client.boot" | "user.list" | "user.show" | "channel.create" | "channel.list" | "dm.open" => Rule::SignedIn,
         "workspace.update" => Rule::Admin,
         "channel.show" | "channel.members" | "channel.join" | "channel.leave" | "message.list" | "message.show" => {
             Rule::CanRead
@@ -252,6 +252,48 @@ async fn a_private_channel_leaves_no_trace() {
         "channel.archived",
     ];
     assert_eq!(told, all);
+    no_trace(&outsiders, heard, &[id.clone(), json!("merger")], &said, &["takeover", "merger", "nobody"]).await;
+
+    // And when she has left it, it is gone for her too: nobody can reach it any more.
+    ada.call("channel.leave", json!({"channel": id})).await;
+    let none = ada.fails("channel.show", json!({"channel": 999})).await;
+    assert_eq!((none.status, none.code.as_str()), (404, "not_found"));
+    for channel in [id, json!("merger")] {
+        assert_eq!(ada.fails("channel.show", json!({"channel": channel})).await, none);
+        assert_eq!(ada.fails("message.list", json!({"channel": channel})).await, none);
+    }
+    let gone = ada.fails("message.show", json!({"message_id": said})).await;
+    assert_eq!(gone, ada.fails("message.show", json!({"message_id": 999})).await);
+    assert_eq!(ada.call("channel.list", json!({"archived": true})).await["count"], 1);
+}
+
+/// The same for a direct message: it does not exist for anyone who is not in it, an admin and the owner too.
+#[tokio::test]
+async fn a_direct_message_leaves_no_trace() {
+    let s = TestServer::start().await;
+    let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+    let outsiders = [s.member("cara").await, s.admin("cleo").await, s.owner(), s.bot("bot").await];
+    let mut heard = Vec::new();
+    for outsider in &outsiders {
+        heard.push(outsider.events().await);
+    }
+    let id = ada.call("dm.open", json!({"users": ["ben"]})).await["id"].clone();
+    let said = ada.call("message.send", json!({"channel": id, "text": "Nobody hears this"})).await["id"].clone();
+    ada.call("message.edit", json!({"message_id": said, "text": "Still nobody"})).await;
+    ben.call("channel.mark_read", json!({"channel": id})).await;
+    no_trace(&outsiders, heard, std::slice::from_ref(&id), &said, &["\"dm\"", "nobody"]).await;
+
+    // Who asks for the same two people is in what they get, so it is another one.
+    for outsider in &outsiders {
+        let theirs = outsider.call("dm.open", json!({"users": ["ada", "ben"]})).await;
+        assert_ne!(theirs["id"], id);
+        assert_eq!(outsider.call("message.list", json!({"channel": theirs["id"]})).await["count"], 0);
+    }
+}
+
+/// Nothing of a channel shows for these people: not in what they heard, nor at the start, in a list, or for an agent.
+/// `names`: what one can call it. `words`: what only those in it know.
+async fn no_trace(outsiders: &[Client], heard: Vec<Events>, names: &[Value], said: &Value, words: &[&str]) {
     for (outsider, mut live) in outsiders.iter().zip(heard) {
         assert_eq!(json!(live.up_to_now().await), json!([]));
         let missed = outsider.events_since(0).await.until(|e| e["type"] == "ping").await;
@@ -275,31 +317,19 @@ async fn a_private_channel_leaves_no_trace() {
             if input.get("channel").or(input.get("message_id")).is_some() {
                 let none = ask(&json!(999), &json!(999)).await;
                 assert_eq!(none["isError"], true, "{none}");
-                for channel in [&id, &json!("merger")] {
-                    assert_eq!(ask(channel, &said).await, none, "{}", op.id);
+                for channel in names {
+                    assert_eq!(ask(channel, said).await, none, "{}", op.id);
                 }
             } else if op.kind == Kind::Query {
                 answers.push(ask(&Value::Null, &Value::Null).await);
             }
         }
         for text in answers.iter().map(Value::to_string) {
-            for word in ["takeover", "merger", "nobody"] {
+            for word in words {
                 assert!(!text.to_lowercase().contains(word), "{word} is in {text}");
             }
         }
     }
-
-    // And when she has left it, it is gone for her too: nobody can reach it any more.
-    ada.call("channel.leave", json!({"channel": id})).await;
-    let none = ada.fails("channel.show", json!({"channel": 999})).await;
-    assert_eq!((none.status, none.code.as_str()), (404, "not_found"));
-    for channel in [id, json!("merger")] {
-        assert_eq!(ada.fails("channel.show", json!({"channel": channel})).await, none);
-        assert_eq!(ada.fails("message.list", json!({"channel": channel})).await, none);
-    }
-    let gone = ada.fails("message.show", json!({"message_id": said})).await;
-    assert_eq!(gone, ada.fails("message.show", json!({"message_id": 999})).await);
-    assert_eq!(ada.call("channel.list", json!({"archived": true})).await["count"], 1);
 }
 
 /// The id of a new invite by this person.

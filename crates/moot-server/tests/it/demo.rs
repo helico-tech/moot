@@ -49,18 +49,22 @@ async fn the_team() {
 
     let general = app.store.read(|tx| {
         let general = store::workspace(tx)?.general_id;
-        Ok((store::channel(tx, general)?, store::channels_of(tx, 11)?.len()))
+        Ok((store::channel(tx, general)?, store::channels_of(tx, 11)?))
     });
     let (general, of_noor) = general.await.unwrap();
     assert_eq!((general.name.as_deref(), general.kind, general.created_by), (Some("general"), ChannelKind::Public, 1));
     // Everyone is in it. Noor is not counted, because she is deactivated.
-    assert_eq!((general.member_count, of_noor), (11, 1));
+    assert_eq!((general.member_count, of_noor.len()), (11, 2));
     assert!(!general.topic.is_empty());
 
     // All of them as Mia sees them: how many are in each, whether she is, and whether it is archived.
     let channels = app.store.read(|tx| store::channels(tx, 1, true, 0, 100)).await.unwrap();
+    let direct: Vec<_> = channels.iter().filter_map(|c| c.member_ids.clone()).collect();
+    // Tom, Noor, Maximiliane, and Priya with Jonas: in the order in which they were opened.
+    assert_eq!(direct, [vec![1, 2], vec![1, 11], vec![1, 10], vec![1, 3, 4]]);
     let channels: Vec<_> = channels
         .iter()
+        .filter(|c| c.kind != ChannelKind::Dm)
         .map(|c| (c.name.as_deref().unwrap(), c.member_count, c.me.is_some(), c.archived_at.is_some()))
         .collect();
     let long = "customer-support-and-warranty-claims-europe-2026";
@@ -86,7 +90,7 @@ async fn the_team() {
                 let count = channel.me.map_or((0, 0), |me| (me.unread_count, me.mention_count));
                 // Noor has gone. A count stops at 100, so the bot's messages are counted below.
                 if count > (0, 0) && user != 11 {
-                    all.push((user, channel.name.unwrap(), count));
+                    all.push((user, channel.name.unwrap_or("dm".into()), count));
                 }
             }
         }
@@ -95,7 +99,7 @@ async fn the_team() {
                    WHERE c.name = 'deploys' AND me.user_id = 1 AND m.id > me.last_read_id AND m.user_id = 12";
         Ok((all, tx.query_row(sql, [], |r| r.get::<_, i64>(0))?))
     });
-    let new = [(1, "website", (3, 1)), (1, "deploys", (100, 0)), (1, "random", (6, 0))]
+    let new = [(1, "website", (3, 1)), (1, "deploys", (100, 0)), (1, "random", (6, 0)), (1, "dm", (1, 1))]
         .map(|(id, name, n)| (id, name.to_string(), n));
     assert_eq!(unread.await.unwrap(), (new.to_vec(), 128));
 

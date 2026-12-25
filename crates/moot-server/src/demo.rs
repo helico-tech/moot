@@ -61,6 +61,14 @@ const TALK: &[(&str, &str)] = &[
     ("photography", include_str!("../demo/photography.txt")),
 ];
 
+/// The direct messages: who opened each, and with whom. It was opened just before the first thing in it.
+const DIRECT: &[(&str, &[&str], &str)] = &[
+    ("mia", &["tom"], include_str!("../demo/dm-tom.txt")),
+    ("priya", &["mia", "jonas"], include_str!("../demo/dm-priya-jonas.txt")),
+    ("maximiliane-hohenberg", &["mia"], include_str!("../demo/dm-maximiliane.txt")),
+    ("noor", &["mia"], include_str!("../demo/dm-noor.txt")),
+];
+
 /// How long ago Mia last read a channel in which something is new since: 3 messages, 128 and a few. Everybody has read the rest.
 const LEFT_BY_MIA: &[(&str, i64)] = &[("website", DAY), ("deploys", 110 * DAY), ("random", 3 * DAY)];
 
@@ -125,6 +133,20 @@ pub async fn fill(app: &App) -> Result<()> {
             deeds.push((ago, handle, "message.send", json!({"channel": channel, "text": text})));
         }
     }
+    // Its id is known once it is there, so until then a deed has its place in `DIRECT`.
+    for (i, &(opener, others, talk)) in DIRECT.iter().enumerate() {
+        let talk = messages(talk);
+        let start = talk.first().map_or(0, |(ago, ..)| *ago);
+        deeds.push((start + 1, opener, "dm.open", json!({"dm": i, "users": others})));
+        for (ago, handle, text) in talk {
+            deeds.push((ago, handle, "message.send", json!({"dm": i, "text": text})));
+        }
+        for handle in others.iter().copied().chain([opener]) {
+            // Tom’s last one is new for her.
+            let ago = if (handle, opener, i) == ("mia", "mia", 0) { 30 * MINUTE } else { 0 };
+            deeds.push((ago, handle, "channel.mark_read", json!({"dm": i})));
+        }
+    }
     // He puts right what he said half a minute before.
     deeds.push((33 * MINUTE + MINUTE / 2, "tom", "message.edit", json!({"text": "We say 15."})));
     deeds.push((DAY, "tom", "invite.create", json!({})));
@@ -140,7 +162,16 @@ pub async fn fill(app: &App) -> Result<()> {
     // In the order in which it happened: the ids of the messages are their order too.
     deeds.sort_by_key(|(ago, ..)| Reverse(*ago));
     let mut last = Value::Null;
+    let mut direct = vec![Value::Null; DIRECT.len()];
     for (ago, handle, op, mut input) in deeds {
+        let dm = input.as_object_mut().and_then(|input| input.remove("dm")).and_then(|i| i.as_u64());
+        if let Some(channel) = dm.and_then(|i| direct.get_mut(i as usize)) {
+            if op == "dm.open" {
+                *channel = did(app, ago, handle, op, input).await?["id"].take();
+                continue;
+            }
+            input["channel"] = channel.clone();
+        }
         if op == "message.edit" {
             input["message_id"] = last["id"].take();
         }

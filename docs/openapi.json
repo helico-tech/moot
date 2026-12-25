@@ -841,6 +841,47 @@
         }
       }
     },
+    "/api/v1/dm.open": {
+      "post": {
+        "operationId": "dm.open",
+        "summary": "The direct message with these people, made if it is new.",
+        "tags": [
+          "dm"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenDm"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Channel"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/message.send": {
       "post": {
         "operationId": "message.send",
@@ -1540,6 +1581,22 @@
           "channel"
         ],
         "description": "A place in a channel: everything up to it has been read."
+      },
+      "OpenDm": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "users": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UserRef"
+            },
+            "description": "Their handles, or their ids: 1 to 8. You are in it anyway"
+          }
+        },
+        "required": [
+          "users"
+        ]
       },
       "SendMessage": {
         "type": "object",

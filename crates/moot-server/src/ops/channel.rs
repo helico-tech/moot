@@ -239,7 +239,7 @@ fn runs(channel: &Channel, name: &str, me: i64, role: Role) -> Result<(), ApiErr
 }
 
 /// Tells everyone who can read a channel what it is now.
-fn tell(tx: &Transaction, out: &mut Out, id: i64, body: fn(Channel) -> EventBody) -> store::Result<()> {
+pub fn tell(tx: &Transaction, out: &mut Out, id: i64, body: fn(Channel) -> EventBody) -> store::Result<()> {
     let channel = store::channel(tx, id)?;
     let channel_id = (channel.kind != ChannelKind::Public).then_some(id);
     out.events.push(Sent { channel_id, user_id: None, body: body(channel) });
