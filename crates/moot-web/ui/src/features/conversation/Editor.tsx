@@ -7,10 +7,13 @@ import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { taken } from "@/lib/esc";
 import { focusPage } from "@/lib/focus";
+import type { Channel } from "./channels";
+import { useCompletions } from "./useCompletions";
 import { measure, WriteBox } from "./WriteBox";
 
 type Props = {
   message: Message;
+  channel: Channel;
   boot: Boot;
   /** Somebody came here from the message, with a key: it has the focus again. Else the page has, to write on. */
   keyed: boolean;
@@ -20,9 +23,9 @@ type Props = {
 };
 
 /** In place of the text of a message, while one changes it. */
-export function Editor({ message, boot, keyed, onDone, onEmpty }: Props) {
+export function Editor({ message, channel, boot, keyed, onDone, onEmpty }: Props) {
   const qc = useQueryClient(), box = useRef<HTMLTextAreaElement>(null), [text, setText] = useState(message.text), [sending, setSending] = useState(false);
-  const { shown, left } = measure(text, boot);
+  const { shown, left } = measure(text, boot), completing = useCompletions(box, channel, boot);
 
   useEffect(() => {
     const field = box.current!;
@@ -61,10 +64,10 @@ export function Editor({ message, boot, keyed, onDone, onEmpty }: Props) {
     return () => window.removeEventListener("keydown", onEsc);
   }, []);
 
-  return <EditorBox box={box} boot={boot} text={text} onText={setText} onSubmit={() => void save()} onCancel={leave} busy={sending} />;
+  return <EditorBox box={box} boot={boot} text={text} onText={setText} onSubmit={() => void save()} onCancel={leave} busy={sending} completing={completing} />;
 }
 
-type BoxProps = Pick<ComponentProps<typeof WriteBox>, "box" | "boot" | "text" | "onText" | "onSubmit" | "busy"> & { onCancel: () => void };
+type BoxProps = Pick<ComponentProps<typeof WriteBox>, "box" | "boot" | "text" | "onText" | "onSubmit" | "busy" | "completing"> & { onCancel: () => void };
 
 /** What it looks like. */
 export function EditorBox({ onCancel, ...props }: BoxProps) {

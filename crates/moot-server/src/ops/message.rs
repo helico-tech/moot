@@ -6,7 +6,7 @@ use moot_api::{
 use super::channel::can_write;
 use super::{Cx, invalid};
 use crate::store::{self, Part, Sent, Transaction};
-use crate::{App, text};
+use crate::{App, mentions, text};
 
 /// The longest page of messages. Whoever asks for more gets this.
 const LONGEST: u32 = 200;
@@ -26,6 +26,7 @@ pub async fn send(app: &App, cx: &Cx, input: SendMessage) -> Result<Message, Api
         }
         can_write(tx, channel, me)?;
         let id = store::add_message(tx, channel, me, &text, input.nonce.as_deref(), now)?;
+        store::set_mentions(tx, id, &mentions::named(&text))?;
         let message = store::message(tx, id)?;
         out.events.push(Sent {
             channel_id: Some(channel),
@@ -76,6 +77,7 @@ pub async fn edit(app: &App, cx: &Cx, input: EditMessage) -> Result<Message, Api
             return Ok(old);
         }
         store::edit_message(tx, old.id, &text, now)?;
+        store::set_mentions(tx, old.id, &mentions::named(&text))?;
         let message = store::message(tx, old.id)?;
         out.events.push(Sent {
             channel_id: Some(message.channel_id),

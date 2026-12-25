@@ -83,9 +83,9 @@ async fn the_team() {
         let mut all = Vec::new();
         for user in 1..=12 {
             for channel in store::channels_of(tx, user)? {
-                let count = channel.me.map_or(0, |me| me.unread_count);
+                let count = channel.me.map_or((0, 0), |me| (me.unread_count, me.mention_count));
                 // Noor has gone. A count stops at 100, so the bot's messages are counted below.
-                if count > 0 && user != 11 {
+                if count > (0, 0) && user != 11 {
                     all.push((user, channel.name.unwrap(), count));
                 }
             }
@@ -95,7 +95,8 @@ async fn the_team() {
                    WHERE c.name = 'deploys' AND me.user_id = 1 AND m.id > me.last_read_id AND m.user_id = 12";
         Ok((all, tx.query_row(sql, [], |r| r.get::<_, i64>(0))?))
     });
-    let new = [(1, "website", 3), (1, "deploys", 100), (1, "random", 6)].map(|(id, name, n)| (id, name.to_string(), n));
+    let new = [(1, "website", (3, 1)), (1, "deploys", (100, 0)), (1, "random", (6, 0))]
+        .map(|(id, name, n)| (id, name.to_string(), n));
     assert_eq!(unread.await.unwrap(), (new.to_vec(), 128));
 
     let with_bot = app.store.read(|tx| store::channels_of(tx, 12)).await.unwrap();

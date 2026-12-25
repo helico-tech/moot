@@ -8,6 +8,7 @@ import { DayLine } from "@/features/conversation/DayLine";
 import { EditorBox } from "@/features/conversation/Editor";
 import { Message } from "@/features/conversation/Message";
 import { NotSent } from "@/features/conversation/Messages";
+import { type Names, NamesContext } from "@/lib/mentions";
 import { bot, jonas, lucia, maximiliane, omar, pictured, priya, tom } from "./people";
 
 const NINE = Date.UTC(2026, 2, 12, 9, 20), MINUTE = 60_000;
@@ -44,7 +45,7 @@ const of = (text: string, minutes = 0, more: Partial<Unsent> = {}): Unsent => ({
   thread_id: null, reply_count: 0, last_reply_at: null, reply_user_ids: [], reactions: [], mentions: [], notifies: [], files: [], ...more,
 });
 
-type Row = { message: Of; author: Face; joined?: boolean; lit?: boolean; live?: boolean; sending?: boolean; editor?: ReactNode; children?: ReactNode };
+type Row = { message: Of; author: Face; joined?: boolean; lit?: boolean; forYou?: boolean; live?: boolean; sending?: boolean; editor?: ReactNode; children?: ReactNode };
 const Shown = ({ joined = false, lit = false, live = true, ...row }: Row) => <Message joined={joined} lit={lit} live={live} stop {...row} />;
 
 const failed = of("Is anybody at the shop?", 0, { failed: true });
@@ -66,6 +67,19 @@ const MARKS: Row[] = [
   { message: of(LONG), author: maximiliane },
   { message: of("<img src=x onerror=alert(1)> is shown as text, as it should be."), author: jonas },
 ];
+
+/** Of the team, and of `#general`. */
+const NAMES: Names = {
+  me: 1,
+  people: new Map([["mia", pictured], ["tom", tom], ["workshop-bot", bot]].map(([handle, user]) => [handle as string, { ...(user as Face), deactivated_at: null }])),
+  channels: new Map([["general", 1]]),
+  everyone: true,
+};
+const FOR_YOU: Row[] = [
+  { message: of("@mia can you check the numbers? @tom has the list, and @nobody is only text."), author: tom },
+  { message: of("`@mia` in code is nobody. This one follows, and is for everybody in #general: @channel", 1), author: tom, joined: true },
+  { message: of("And this one is for @tom and @workshop-bot alone."), author: jonas },
+].map((row, i) => ({ ...row, message: { ...row.message, mentions: i < 2 ? [1, 2] : [2, 12] }, forYou: i < 2 }));
 
 /** One that one can type in. It has no server. */
 function Write({ name, text: first, limit = 8000 }: { name: string; text: string; limit?: number }) {
@@ -99,6 +113,9 @@ export default function Messages() {
         <Shown message={of("Nobody has read this one yet.")} author={tom} />
         <DayLine day="Today" unread />
         <Shown message={of("Nor this one, and it is also the first of its day.")} author={priya} />
+      </Part>
+      <Part title="Names">
+        <NamesContext value={NAMES}>{FOR_YOU.map((row) => <Shown key={row.message.id} {...row} />)}</NamesContext>
       </Part>
       <Part title="Text">{MARKS.map((row) => <Shown key={row.message.id} {...row} />)}</Part>
       <Part title="Your own">

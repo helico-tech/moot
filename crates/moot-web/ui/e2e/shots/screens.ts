@@ -200,6 +200,7 @@ export const screens: Screen[] = [
   { id: "conversation/long", path: "/c/general" },
   { id: "conversation/unread", path: "/c/deploys" },
   { id: "conversation/private", path: "/c/money" },
+  { id: "conversation/mentioned", path: "/c/website", reach: (page) => page.getByRole("article").filter({ hasText: "@mia" }).waitFor() },
   { id: "conversation/first-message", path: "/c/general", reach: toStart },
   { id: "conversation/scrolled-up", path: "/c/general", reach: scrolledUp },
   { id: "conversation/empty", path: "/c/ideas" },
@@ -325,6 +326,11 @@ export const screens: Screen[] = [
   { id: "conversation/channel-menu", path: "/c/website", reach: (page) => page.getByRole("main").getByRole("button", { name: "More", exact: true }).click() },
   { id: "composer/text", path: "/c/general", reach: (page) => box(page).fill("The van leaves at eight.\nFirst stop is the harbour office, then the school.\nWho comes along?\nI need two people for the cargo bikes.") },
   { id: "composer/too-long", path: "/c/general", reach: async (page) => { await box(page).fill(`${"The van leaves at eight. ".repeat(320)}!`); await page.reload(); await page.getByText("1 character too long").waitFor(); } }, // it is a draft
+  ...([["at", "@m"], ["at-channel", "@ch"], ["hash", "#w"]] as const).map(([state, text]): Screen => ({
+    id: `composer/${state}`,
+    path: "/c/general",
+    reach: async (page) => { await box(page).pressSequentially(text); await page.getByRole("listbox").waitFor(); },
+  })),
   { id: "channel-new/empty", path: "/", reach: newChannel },
   {
     id: "channel-new/taken",

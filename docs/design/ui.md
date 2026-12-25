@@ -312,7 +312,7 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `sheet` | bottom | phone only |
 | `palette` | | a field with a `command-list` below it, on top of the page; on a phone a page of its own, with an arrow that closes it. The field has the focus at once, so nothing is lost of what is typed right behind the keys |
 | `skip-link` | | "Skip to the conversation": the first stop of Tab, and seen only while it has the focus |
-| `command-list` | palette, `@` `#` `:` completions | 36 px rows, first one highlighted with `--selected`; matched letters 600. In a narrow row, here and in a `combobox`, the handle is cut before the name, and left out when less than 48 px of it would show |
+| `command-list` | palette, `@` `#` `:` completions | 36 px rows, first one highlighted with `--selected`; matched letters 600, in the handle 500. In a narrow row, here and in a `combobox`, the handle is cut before the name, and left out when less than 48 px of it would show |
 | `toast` | `info`, `error`; optional action | top centre of the main area, 8 px under the header (under the `page-bar` when there is one, and on the home page of a phone under the search box), on every size, so it never covers the composer; 5 s, errors 10 s and a ✕; at most 3 |
 | `page-bar` | `warn`, `info` | 36 px. In a conversation it lies over the top of the list, under the header, and moves nothing; on other pages it pushes content down. Its button is in `--link` on `info`, and in `--text` on `warn`. On a phone its text and button are `small`, so that the longest line fits |
 | `nav-item` | channel, person, action; `selected`, `unread`, `quiet` | 28 px high, icon 16 or avatar 20 in a 20 px column, 8 px gap |
@@ -427,7 +427,7 @@ Direct messages        +  new message
 - **Selected** follows the route; in settings, search and the channel browser nothing is selected, except "Browse channels" on its page.
 - The rows are a list, and the start of a conversation is a group with the conversation's name: "Invite people" is in both, and in the people pane, and one who hears the page must know which it is. For the same reason the rows with their "+" are the group "Channels": "New channel" is also in the header of `/channels`.
 - **Workspace menu:** Invite people, People, Browse channels, Settings, Keyboard shortcuts, then "moot 1.4.2" as plain text. **Your menu:** Set a status (profile settings with that field focused), Settings, Sign out (`auth.logout`).
-- **Browser tab:** `(3) #general · Harbour Bikes`, the number being all pills together; on other pages their title, `Settings · Harbour Bikes`. The favicon gets a red dot (`--danger-fill`, 10 of 32 units, top right) while it is above 0.
+- **Browser tab:** `(3) #general · Harbour Bikes`, the number being all pills together; on other pages their title, `Settings · Harbour Bikes`, with the number too. The favicon gets a red dot (`--danger-fill`, 10 of 32 units, top right) while it is above 0.
 
 | State | Look |
 |---|---|
@@ -493,10 +493,10 @@ lines break where they will once the message is sent.
 |---|---|
 | Keys | Enter sends, Shift+Enter is a new line. On touch screens Enter is a new line and the button sends. Enter while an input method is composing never sends. Mod+B and Mod+I put `**` and `_` around the selection. Up in an empty box edits your last message, if it is loaded |
 | Send button | disabled while there is neither text nor a file. `message.send` |
-| `@` | at the start or after a space: people in the channel first, then the others (marked "not in this channel"); matches name and handle; inserts `@handle `. Last row, not in a direct message: `@channel`, "Everyone in #general" |
-| `#` | at the start or after a space: channels you are in and public ones; inserts `#name ` |
+| `@` | at the start or after a space: people in the channel first, then the others (marked "not in this channel"); matches name and handle; inserts `@handle `. Last row, not in a direct message: `@channel`, "Everyone in #general". You and the deactivated are not offered. The button "Mention someone" writes the `@` |
+| `#` | at the start or after a space: channels you are in and public ones, not the archived; inserts `#name ` |
 | `:` | after two letters: emoji by short name; inserts the character. `:tada:` typed in full becomes the character |
-| Completion list | above the box, up to 8 rows, box width up to 400 px. Up, Down, Enter or Tab, Esc. Closes when nothing matches. Phone: the full width of the screen |
+| Completion list | above the box, up to 8 rows, box width up to 400 px. Up, Down, Enter or Tab, Esc, which closes it for this name. Closes when nothing matches. Opens only for who types, and not in a block of code. What starts with the text comes first. It is there in the box of an edit too. Phone: the full width of the screen |
 | Files | button, paste, or drop anywhere on the conversation (a `--accent` dashed frame, "Drop files to add them to #general"). Up to 10. Each uploads at once (`POST /api/v1/files`) and shows as a 56 px tile: small picture or type icon, name, size, ✕, a progress line. Failed: `--danger` text and "Try again". Too big: never uploaded, says the limit |
 | Send during an upload | remembered: the button spins, the box is read-only, and the message goes when the last file is in. Esc takes it back |
 | Too long | from 500 characters before the limit a counter appears on the line below; past it the counter is `--danger` and send is disabled. It counts as the server does: a face is one character, and spaces at the end do not count |
@@ -692,7 +692,7 @@ two become one: `Today · New`.
 
 **Reactions.** Chips under the text, 24 px high, 4 px apart, oldest emoji first, wrapping. Phone: 32 px high, at least 44 wide, 4 px apart in a row and 12 between rows, so each has its own 44 px target. On `--surface` with a `--border` line; yours: `--accent-soft`, an `--accent` line, count in `--link`. Press toggles (`message.react`, `message.unreact`), shown at once and undone with a toast if refused. The tooltip names people: "Tom, Priya and you reacted with 🎉" (phone: a long press opens a list). A ☺ chip at the end adds one. 20 different ones are the most.
 
-**Mentions.** `@handle` is a chip when the server says it is one (the person's id is in `Message.mentions`; contract, section 6): `--link` on `--accent-soft`, weight 500, 4 px radius and side padding; shows the handle as written, opens the profile, tooltip with the name. Your own: white on `--accent-fill`. `@channel` is a chip that opens nothing. A message that mentions you, `@channel` too: `--accent-soft` behind the whole row and a 2 px `--accent` bar at its left edge; other people's chips in it sit on `--bg`, so they stay readable. `#name` of a channel you may see is a link. Anything else stays plain text. Inside code nothing is a mention.
+**Mentions.** `@handle` is a chip when the server says it is one (the person's id is in `Message.mentions`; contract, section 6): `--link` on `--accent-soft`, weight 500, 4 px radius and side padding; shows the handle as written, opens the profile (from M2-06), tooltip with the name. Your own: white on `--accent-fill`. `@channel` is a chip that opens nothing. A message that mentions you, `@channel` too: `--accent-soft` behind the whole row and a 2 px `--accent` bar at its left edge; other people's chips in it sit on `--bg`, so they stay readable. `#name` of a channel you may see is a link. Anything else stays plain text. Inside code nothing is a mention.
 
 **Text.** Markdown: bold, italic, strikethrough, code, code blocks, quotes, lists, links, tables. A single line break is a line break. Headings show as a bold line of normal size. `![](…)` shows as a link; nothing is loaded from other servers. A message of 1 to 3 emoji only is 28 px. Long words and addresses break. Right-to-left text follows its own direction (`dir="auto"`).
 
@@ -821,6 +821,7 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Start of a channel | #{website} · This is the start of #{website}. |
 | Start of a direct message | {Tom Becker} · This is the start of your messages with {Tom Becker}. Only you two can read them. (more people: Only the people here can read them. With a bot: Admins can read what a bot can read.) |
 | `@channel` in the list | @channel · Everyone in #{general} |
+| Somebody else in the list, and the button | not in this channel · Mention someone |
 | Bot picked for a private channel | Admins can read what a bot can read. |
 | Not joined | You’re looking at #{photography}. · Join channel |
 | Archived | This channel is archived. Nobody can write here. · Bring it back |
