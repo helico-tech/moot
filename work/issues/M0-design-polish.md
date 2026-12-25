@@ -2,7 +2,7 @@
 
 **Found in** the review of M0, [M0.md](../design-review/M0.md). **Pick up with** the next story that touches the file.
 
-46 problems are left. None is a blocker or major: the two majors that are open are in the record, and wait for the owner. An id names the round
+45 problems are left. None is a blocker or major: the two majors that are open are in the record, and wait for the owner. An id names the round
 and the finding; several ids are one problem that was found more than once. Where a line says that ui.md changes, change the page in the
 same commit. When a problem is fixed, take its line out, and delete this file with the last one.
 
@@ -51,8 +51,6 @@ same commit. When a problem is fixed, take its line out, and delete this file wi
   `max-sm:py-2.5` beside `max-sm:min-h-11`.
 - **kit/controls, kit/dialog**, every size and theme (polish; R1-16, R2-11). The ring of a field takes all 4 px between it and its
   label or error. **Do:** draw the ring on the border, or make the gap 8 px.
-- **kit/controls**, phone, both themes (minor; R3-02, R3-23). The segmented control is as wide as its words in the kit, and as
-  wide as a field in Settings. **Do:** put the width into the component.
 - **kit/controls**, desktop, both themes (polish; R2-39). The list of a select opens 4 px below its field, that of a combobox 8
   px. **Do:** 8 px for both.
 - **kit/controls**, desktop, both themes (polish; R3-41). The focus ring starts in the colour of the text and fades to blue in 100
