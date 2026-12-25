@@ -183,6 +183,20 @@ test("what breaks says so in its own place, and the rest goes on @webkit", async
   await expect(main.getByText("Still here")).toBeVisible();
 });
 
+test("a page that is left while a part of it is on its way does not say that the part failed @webkit", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/c/1"), asked = Promise.withResolvers<void>(), late = Promise.withResolvers<void>();
+  await page.route(/\/assets\/Lists-/, async (route) => {
+    asked.resolve();
+    await late.promise;
+    await route.continue().catch(() => {}); // nobody waits for it any more
+  });
+  await page.goto("/kit/lists");
+  await asked.promise;
+  await page.goto("/c/1");
+  await expect(box(page)).toBeVisible();
+  late.resolve();
+}); // and nothing on the console: `server` looks
+
 test("a part of the app that is gone after an upgrade brings the new app", async ({ server }) => {
   const mia = await server.setup(), page = await mia.open("/kit/lists");
   mia.expectErrors(/404/, /import/);

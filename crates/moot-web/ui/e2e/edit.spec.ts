@@ -34,6 +34,7 @@ async function hold(page: Page, on: Locator, ms: number, slip = 0) {
 test("E1-10 edit and delete @webkit", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await mia.open("/"), his = await ben.open("/");
   for (const text of ["one", "two", "thre"]) await send(page, text);
+  await expect(texts(his)).toHaveText(["one", "two", "thre"]); // or his can be there before hers
   await send(his, "four");
   await expect(texts(page)).toHaveText(["one", "two", "thre", "four"]);
 

@@ -40,7 +40,10 @@ export async function renew() {
     if (!(await fetch("/", { method: "HEAD", signal: AbortSignal.timeout(5000) })).ok) return false;
     sessionStorage.setItem("moot.renewed", app);
   } catch {
-    return false; // no answer, or a browser that keeps nothing
+    // No answer, or a browser that keeps nothing. Or somebody has gone on to another page: WebKit then ends what is on its way
+    // with an error, and in a moment this one is not there to say so.
+    await new Promise((then) => setTimeout(then, 300));
+    return false;
   }
   location.reload();
   return true;
