@@ -30,17 +30,18 @@ export function Card({ title, text, children }: Props) {
   );
 }
 
-/** Such a page before it is known what it says: a title, a line, and the fields of a new account. */
+/** Such a page before it is known what it says: a title, a line, and the fields of a new account with their hints. */
 export const CardSkeleton = () => (
   <Frame name="moot">
     <Loading className="mt-4">
-      <div className="flex h-8 items-center"><Skeleton shape="block" className="h-6 w-3/4" /></div>
-      <div className="mt-1 flex h-5 items-center"><Skeleton className="w-1/2" /></div>
+      <div className="flex h-7 items-center"><Skeleton shape="block" className="h-6 w-3/4" /></div>
+      <div className="mt-1 flex h-5 items-center max-sm:h-[22px]"><Skeleton className="w-1/2" /></div>
       <div className="mt-6 flex flex-col gap-4">
-        {["w-16", "w-12", "w-14"].map((width) => (
-          <div key={width} className="flex flex-col gap-1">
-            <div className="flex h-4 items-center"><Skeleton className={width} /></div>
+        {[["w-16"], ["w-12", "w-40"], ["w-14", "w-32"]].map(([label, hint]) => (
+          <div key={label} className="flex flex-col gap-1">
+            <div className="flex h-4 items-center max-sm:h-[18px]"><Skeleton className={label} /></div>
             <Skeleton shape="block" className="h-10 max-sm:h-11" />
+            {hint && <div className="flex h-4 items-center max-sm:h-[18px]"><Skeleton className={hint} /></div>}
           </div>
         ))}
         <Skeleton shape="block" className="mt-2 h-10 max-sm:h-11" />

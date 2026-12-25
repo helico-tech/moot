@@ -29,8 +29,8 @@ export function Settings() {
         <Segmented options={[...THEMES]} value={theme} onValueChange={setTheme} />
       </Field>
       {phone && (
-        <ul className="-mx-2 mt-6 border-t pt-2">
-          <ListRow title={INVITES.name} text="Links that let people in" to={INVITES.to} onward />
+        <ul className="-mx-2 mt-6">
+          <ListRow title={INVITES.name} text="Links that let people in" to={INVITES.to} onward lined />
           {isAdmin(boot) && <ListRow title={WORKSPACE.name} text={boot.workspace.name} to={WORKSPACE.to} onward />}
         </ul>
       )}

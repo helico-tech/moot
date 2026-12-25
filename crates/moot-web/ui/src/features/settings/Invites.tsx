@@ -33,52 +33,55 @@ export function Invites() {
   ) : <InvitesSkeleton />;
 
   const by = ({ created_by }: Invite) => created_by === me.user.id ? "you" : users.find(({ id }) => id === created_by)?.name;
-  const ask = (id: number) => ({ currentTarget }: MouseEvent) => { setAsked({ id, opener: currentTarget }); setAsks(true); };
   // An item of a menu is gone by then, and the button of the menu had the focus before. A row that has gone took its button along: then it is the start of the page.
   const back = () => {
     if (!data.items.some(({ id }) => id === asked?.id)) return document.querySelector("main");
     return asked?.opener.isConnected ? asked.opener : null;
   };
-  const start = <Button variant="primary" onClick={invite}>New invite</Button>;
+  const start = <Button variant="primary" icon="plus" onClick={invite}>New invite</Button>;
   return (
     <>
       {data.items.length === 0 ? <EmptyState icon="link" title="No open invites" text="Create a link and send it to someone." action={start} /> : (
         <Content>
           {start}
           <ul aria-label="Open invites" className="-mx-2 mt-4">
-            {data.items.map((one) => (
-              <ListRow
-                key={one.id}
-                title={`Made by ${by(one)}`}
-                text={`${one.uses} of ${one.max_uses} used · Ends ${until(one.expires_at)}`}
-                actions={phone ? (
-                  <Menu align="end" trigger={<IconButton icon="more" label="More" />}>
-                    <MenuItem icon="trash" danger onClick={ask(one.id)}>Revoke</MenuItem>
-                  </Menu>
-                ) : <Button size="sm" onClick={ask(one.id)}>Revoke</Button>}
-              />
-            ))}
+            {data.items.map((one) => {
+              const made = `Made by ${by(one)}`, used = `${one.uses} of ${one.max_uses} used`, ends = until(one.expires_at);
+              const ask = ({ currentTarget }: MouseEvent) => { setAsked({ id: one.id, which: `${made}, ${used}, ends ${ends}.`, opener: currentTarget }); setAsks(true); };
+              return (
+                <ListRow
+                  key={one.id}
+                  title={made}
+                  text={`${used} · Ends ${ends}`}
+                  actions={phone ? (
+                    <Menu align="end" trigger={<IconButton icon="more" label="More" />}>
+                      <MenuItem icon="trash" danger onClick={ask}>Revoke</MenuItem>
+                    </Menu>
+                  ) : <Button size="sm" onClick={ask}>Revoke</Button>}
+                />
+              );
+            })}
           </ul>
         </Content>
       )}
       {dialog}
-      <Revoke id={asked?.id} open={asks} onClose={() => setAsks(false)} back={back} />
+      <Revoke asked={asked} open={asks} onClose={() => setAsks(false)} back={back} />
     </>
   );
 }
 
-/** Which one is to go, and the button that says so. */
-type Asked = { id: number; opener: Element };
-type Props = { id: number | undefined; open: boolean; onClose: () => void; back: () => Element | null };
+/** The one that is to go, what its row said, and the button that asked for it. */
+type Asked = { id: number; which: string; opener: Element };
+type Props = { asked: Asked | undefined; open: boolean; onClose: () => void; back: () => Element | null };
 
-function Revoke({ id, open, onClose, back }: Props) {
+function Revoke({ asked, open, onClose, back }: Props) {
   const qc = useQueryClient(), [sending, setSending] = useState(false);
   const revoke = async () => {
-    if (id === undefined) return;
+    if (!asked) return;
     setSending(true);
     try {
-      await call("invite.revoke", { invite_id: id });
-      qc.setQueryData<Output<"invite.list">>(INVITES, (list) => list && { ...list, items: list.items.filter((one) => one.id !== id) });
+      await call("invite.revoke", { invite_id: asked.id });
+      qc.setQueryData<Output<"invite.list">>(INVITES, (list) => list && { ...list, items: list.items.filter(({ id }) => id !== asked.id) });
       onClose();
     } catch (error) {
       toast(words(error), { kind: "error" });
@@ -89,7 +92,7 @@ function Revoke({ id, open, onClose, back }: Props) {
     <Dialog
       kind="confirm"
       title="Revoke this invite?"
-      text="Nobody can join with it any more."
+      text={asked && `${asked.which} Nobody can join with it any more.`}
       open={open}
       onOpenChange={onClose}
       back={back}

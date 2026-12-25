@@ -3,10 +3,10 @@ import { date, until } from "./format";
 
 const now = new Date(2026, 2, 12, 14, 30).getTime(), MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 
-test("a date is the same in every browser, and has the year when it is another one", () => {
-  expect(date(new Date(2026, 11, 31, 23, 59).getTime(), now)).toBe("31 December");
-  expect(date(new Date(2027, 0, 1).getTime(), now)).toBe("1 January 2027");
-  expect(date(new Date(2025, 2, 2).getTime(), now)).toBe("2 March 2025");
+test("a date is the same in every browser, has the year when it is another one, and stays on one line", () => {
+  expect(date(new Date(2026, 11, 31, 23, 59).getTime(), now)).toBe("31\u00a0December");
+  expect(date(new Date(2027, 0, 1).getTime(), now)).toBe("1\u00a0January\u00a02027");
+  expect(date(new Date(2025, 2, 2).getTime(), now)).toBe("2\u00a0March\u00a02025");
 });
 
 test("how long until then", () => {

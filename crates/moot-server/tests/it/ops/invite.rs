@@ -263,6 +263,7 @@ mod accept {
 
     use serde_json::{Value, json};
     use tokio::join;
+    use tokio::time::timeout;
 
     use super::DAY;
     use crate::server::{TestServer, nothing};
@@ -392,6 +393,20 @@ mod accept {
         }
         assert!(hers.up_to_now().await.is_empty());
         s.nobody().sign_in("invite.accept", input(&token, "ben")).await;
+    }
+
+    /// contract.md, section 10: who has no link that works cannot keep the server busy with hashing.
+    #[tokio::test]
+    async fn junk_costs_no_hash() {
+        let s = TestServer::start().await;
+        let olga = s.owner();
+        let (token, cancelled) = (olga.invite(nothing()).await, olga.invite(nothing()).await);
+        olga.call("invite.revoke", json!({"invite_id": 2})).await;
+        let _turns = s.app.hashers.clone().acquire_many_owned(4).await.unwrap(); // nobody else gets one
+        for (token, handle, status) in [("nothing", "ben", 404), (&cancelled, "ben", 410), (&token, "olga", 409)] {
+            let answer = timeout(Duration::from_secs(2), s.nobody().fails("invite.accept", input(token, handle))).await;
+            assert_eq!(answer.expect("it waits for a turn to hash").status, status);
+        }
     }
 
     /// Two who send the form at the same moment, with a password that takes a while to hash.

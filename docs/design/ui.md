@@ -72,7 +72,7 @@ class ([testing](testing.md#3-web-unit-tests)).
 | `--surface` | #FFFFFF | #232429 | inputs, menus, dialogs, chips |
 | `--code` | #F4F4F6 | #232429 | inline code, code blocks, file cards |
 | `--border` | #E6E6EA | #2E3036 | hairlines |
-| `--border-strong` | #D2D2D8 | #3D4048 | inputs, secondary buttons |
+| `--border-strong` | #D2D2D8 | #3D4048 | inputs, copy fields, secondary buttons |
 | `--control` | #7E818B | #767983 | unchecked box, radio, switch track, away ring (never text) |
 | `--text` | #1E1F24 | #E8E9ED | text |
 | `--text-dim` | #4D5059 | #B4B7C0 | secondary text, icons in controls, read channels |
@@ -314,8 +314,8 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `page-bar` | `warn`, `info` | 36 px. In a conversation it lies over the top of the list, under the header, and moves nothing; on other pages it pushes content down. Its button is in `--link` on `info`, and in `--text` on `warn`. On a phone its text and button are `small`, so that the longest line fits |
 | `nav-item` | channel, person, action; `selected`, `unread`, `quiet` | 28 px high, icon 16 or avatar 20 in a 20 px column, 8 px gap |
 | `section-label` | with an action button | 28 px high, 8 px above |
-| `list-row` | one line 44 (phone, with actions: 56), two lines 56; actions right | hairline between rows, which takes no height; optional press; hover when there is something to press. A row that leads a step further into the settings ends in a chevron |
-| `copy-field` | one line, block | read-only value, Copy button; becomes "Copied" with a tick for 2 s. Where the browser has no clipboard (plain HTTP) and copying fails, the text is selected and the button says "Press ⌘C" or "Press Ctrl C" |
+| `list-row` | one line 44 (phone, with actions: 56), two lines 56; actions right | hairline between rows, which takes no height and is as wide as what is in the row, while the hover reaches 8 px further; optional press; hover when there is something to press. A row that leads a step further into the settings ends in a chevron |
+| `copy-field` | one line, block | read-only value on `--code` with a `--border-strong` line, Copy button; becomes "Copied" with a tick for 2 s. Where the browser has no clipboard (plain HTTP) and copying fails, the text is selected and the button says "Press ⌘C" or "Press Ctrl C" |
 | `progress` | 2 px line | uploads |
 | `spinner` | 14, 20 | |
 | `skeleton` | line, circle, block | `--hover`, a slow 1.6 s fade; appears only after 150 ms. Shapes below |
@@ -343,11 +343,11 @@ Built from these in `features/`: `message`, `message-list`, `composer`, `file-ti
 | Sidebar | 8 lines in 28 px rows, 50 to 80% wide |
 | Conversation | 6 messages: a 36 px circle, a 96 px name line, 1 or 2 text lines |
 | Thread | 1 message, the divider, 3 messages |
-| People, settings lists | 6 `list-row`s with a circle and two lines |
+| People, settings lists | 6 `list-row`s with a circle and two lines; no circle where the rows have no face. A button above the rows has its place too, or is there already |
 | Profile | a 72 px circle and 3 lines |
 | Search, channel browser | 4 rows of their own height |
 | Settings form | a label line and a 32 px block (phone: 44) per field |
-| Invite page | the mark, a title, a line, 3 fields and the button |
+| Invite page | the mark, a title, a line, 3 fields, the hints below the last two, and the button |
 
 ## 5. Screens and dialogs
 
@@ -533,12 +533,12 @@ States: no replies yet (the divider says "No replies yet"; composer focused), lo
 
 ### 5.8 People and profile
 
-**People pane** (`channel.members`): a filter field when there are more than 10, "Add people" row first (in `#general`: "Invite people"), then two-line rows: avatar with
+**People pane** (`channel.members`): a filter field when there are more than 10, "Add people" row first, 56 px high like the others (in `#general`: "Invite people"), then two-line rows: avatar with
 presence, name, handle; active first, then by name. A row opens the profile. On hover ⋯: "Remove from channel"
 (`channel.remove_member`, admin or creator; asks for private channels; not in `#general`). The header says "People" and the channel's
 name; the people button of the conversation closes the pane too. The pane takes the focus as a whole: who opens it wants to
 read, and on a phone a keyboard would cover the list. The filter finds a part of a name or a handle, without capitals and accents.
-States: loading, failed, nobody found.
+States: loading and failed, both below the filter and the first row, which are there at once; nobody found.
 
 **Profile pane** (`user.show`):
 
@@ -658,7 +658,7 @@ is less than 5 minutes after that message, and nothing sits between them (day li
 Joined: 2 px above and below, no avatar; its time shows in the avatar column on hover (`small`, right aligned, without AM or PM: "10:24").
 
 **Times.** `09:20` in the browser's own 12 or 24 hour form, always local. The full date and time is the tooltip. In search and thread rows from another day: `2 March, 09:20`. Only the clock follows
-the browser: dates are always written by `lib/format` as here. The screenshots run in `en-US`, so their times read `9:20 AM`.
+the browser: dates are always written by `lib/format` as here, and never break over two lines. The screenshots run in `en-US`, so their times read `9:20 AM`.
 
 **Day line.** Before the first message of each local day: Today, Yesterday, `Monday, 2 March`, and with the year when it is another one. It updates at midnight.
 
@@ -852,7 +852,7 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Tokens none | No tokens yet · A token lets the CLI, a script or an agent act as you. |
 | Shown once | Copy it now. You won’t see it again. |
 | Revoke token | Revoke “{laptop}”? · Anything using it stops working at once. |
-| Revoke invite | Revoke this invite? · Nobody can join with it any more. |
+| Revoke invite | Revoke this invite? · Made by {Priya Nair}, {0 of 1 used}, ends {in 21 hours}. Nobody can join with it any more. |
 | Delete webhook | Delete “{Workshop bot}”? · Its address stops working at once. (outgoing: Events are no longer sent to {address}.) |
 | Leaving with changes | Leave without saving? · Leave · Stay |
 | Bots none | No bots yet · A bot is an account for a program. It posts with a token. |

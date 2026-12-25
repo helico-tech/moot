@@ -1,6 +1,9 @@
 mod complete {
+    use std::time::Duration;
+
     use serde_json::{Value, json};
     use tokio::join;
+    use tokio::time::timeout;
 
     use crate::server::{Options, TestServer, nothing};
 
@@ -129,6 +132,16 @@ mod complete {
         assert_eq!((&info["needs_setup"], &info["name"]), (&json!(true), &json!(null)));
     }
 
+    /// contract.md, section 10: who does not have the link cannot keep the server busy with hashing.
+    #[tokio::test]
+    async fn junk_costs_no_hash() {
+        let s = empty().await;
+        s.setup_token().await;
+        let _turns = s.app.hashers.clone().acquire_many_owned(4).await.unwrap(); // nobody else gets one
+        let answer = timeout(Duration::from_secs(2), s.nobody().fails("setup.complete", input("nothing"))).await;
+        assert_eq!(answer.expect("it waits for a turn to hash").status, 404);
+    }
+
     #[tokio::test]
     async fn two_at_once_make_one_owner() {
         let s = empty().await;
@@ -142,7 +155,7 @@ mod complete {
             nobody.raw(nobody.request(axum::http::Method::POST, "/api/v1/setup.complete").json(&input))
         };
         let free = async {
-            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            tokio::time::sleep(Duration::from_millis(200)).await;
             drop(turns);
         };
         let (one, two, ()) = join!(call("mia"), call("tom"), free);

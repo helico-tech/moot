@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { MIA, Person, PRIYA, signIn, SIZES } from "./person";
 
@@ -20,6 +20,15 @@ const join = async (page: Page, name: string, handle?: string) => {
   await field(page, "Password").fill("ten or more");
   await button(page, "Join").click();
 };
+/** Holds back what this operation answers, until the function that it gives is called. */
+const holdBack = async (page: Page, op: string) => {
+  let go = () => {};
+  const held = new Promise<void>((then) => { go = then; });
+  await page.route(`**/api/v1/${op}`, async (route) => { await held; await route.continue(); });
+  return go;
+};
+/** The left edge and the middle of each of them, in the order of the page. */
+const places = (of: Locator) => of.evaluateAll((all) => all.map((el) => { const { x, y, height } = el.getBoundingClientRect(); return [x, y + height / 2] as const; }));
 const howMany = async (mia: Person) => (await mia.api("user.list", {})).count;
 
 test.describe("a link that has ended", () => {
@@ -273,7 +282,7 @@ test.describe("with the demo team", () => {
     // Asks first, and Cancel is Cancel.
     const asks = page.getByRole("alertdialog", { name: "Revoke this invite?" }), revoke = invites(page).nth(1).getByRole("button", { name: "Revoke" });
     await revoke.click();
-    await expect(asks).toHaveAccessibleDescription("Nobody can join with it any more.");
+    await expect(asks).toHaveAccessibleDescription("Made by Priya Nair, 0 of 1 used, ends in 21 hours. Nobody can join with it any more.");
     await asks.getByRole("button", { name: "Cancel" }).click();
     await expect(asks).toHaveCount(0);
     await expect(revoke).toBeFocused();
@@ -317,6 +326,30 @@ test.describe("with the demo team", () => {
     await expect(page.getByRole("link", { name: "Invites" })).toBeVisible();
     expect(priya.watch.take()).toEqual([]);
     await priya.close();
+  });
+
+  for (const size of ["desktop", "phone"] as const) test(`what comes takes the place of its skeleton, ${size}`, async ({ browser, server, page: nobody, expectErrors }) => {
+    const mia = new Person(browser, server, MIA), { url } = await mia.api("invite.create", {}), page = await mia.open("/settings", { size });
+    expectErrors(/401/);
+    await nobody.setViewportSize(SIZES[size].viewport);
+    /** Opens it, and compares the pieces of the skeleton with the parts that come there. */
+    const check = async (page: Page, op: string, path: string, area: string, parts: string) => {
+      const go = await holdBack(page, op), pieces = page.locator(`${area} [data-slot=skeleton]`);
+      await page.goto(path);
+      await expect(pieces.first()).toBeVisible();
+      const before = await places(pieces);
+      go();
+      await expect(pieces).toHaveCount(0);
+      const after = (await places(page.locator(area).locator(parts))).slice(0, before.length);
+      expect(after.length, path).toBeGreaterThan(4);
+      const far = after.map(([x, y], i) => Math.max(Math.abs(x - before[i]![0]), Math.abs(y - before[i]![1])));
+      expect(far.filter((px) => px > 4), `${path}: ${far.map(Math.round).join(" ")}`).toEqual([]); // ui.md, section 11, item 24
+    };
+    await check(page, "invite.list", "/settings/invites", "main", "button:text('New invite'), li [title]");
+    await check(page, "channel.members", "/c/general/people", "aside", "ul[aria-label=People] :is([data-slot=avatar], [title])");
+    await check(nobody, "invite.show", url, "main", "h1, h1 + p, label, [data-slot=input], [data-slot=password-input], [data-slot=field] p, button[type=submit]");
+    expect(mia.watch.take()).toEqual([]);
+    await mia.close();
   });
 
   test("invites that do not come: say so, and try again", async ({ page, context, server, expectErrors }) => {

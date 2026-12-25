@@ -45,14 +45,14 @@ export function CopyField({ label, value, block = false, says: shown, className 
       aria-label={label}
       data-slot="copy-field"
       onCopy={() => setLast({ says: "copied" })}
-      className={cn("w-full rounded-md border bg-code", !block && "flex h-8 items-center max-sm:h-11", className)}
+      className={cn("w-full rounded-md border border-input bg-code", !block && "flex h-8 items-center max-sm:h-11", className)}
     >
       <Button
         variant="ghost"
         size="sm"
         icon={says === "copied" ? "check" : "copy"}
         onClick={copy}
-        className={cn("m-px min-w-22 justify-end max-sm:-m-px max-sm:min-w-29", block ? "float-right" : "order-last", says === "copied" && "[&_svg]:text-ok")}
+        className={cn("m-px min-w-22 max-sm:-m-px max-sm:min-w-29", block ? "float-right" : "order-last", says === "copied" && "[&_svg]:text-ok")}
       >
         <span aria-live="polite">{says === "copied" ? "Copied" : says === "press" ? `Press ${shortcut("Mod+C")}` : "Copy"}</span>
       </Button>

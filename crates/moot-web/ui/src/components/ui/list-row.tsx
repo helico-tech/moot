@@ -19,11 +19,13 @@ type Props = {
   /** It leads one step further into the settings: a chevron says so. */
   onward?: boolean;
   onClick?: (event: MouseEvent) => void;
+  /** It has a hairline above it also when it is the first one: something else stands there. */
+  lined?: boolean;
   className?: string;
 };
 
 /** A row of a list, in a `<ul>`. All of it but its buttons can be pressed when it goes somewhere. */
-export function ListRow({ title, start, tags, text, actions, to, onward = false, onClick, className }: Props) {
+export function ListRow({ title, start, tags, text, actions, to, onward = false, onClick, lined = false, className }: Props) {
   const from = useLocation().pathname; // so that the arrow on a phone goes back, and not on
   const body = {
     className: cn("flex h-full min-w-0 flex-1 items-center gap-3 pl-2 text-left outline-none max-sm:[&>svg]:size-5", !actions && "pr-2"),
@@ -43,9 +45,9 @@ export function ListRow({ title, start, tags, text, actions, to, onward = false,
   };
   const press = { ...body, "data-press": "", onClick };
   return (
-    // The hairline is on the `<li>`, so that it stays straight above the round corners of the row. It lies over the row: a phone's are 44 px high with it.
+    // The hairline is as wide as what is in the row, and the hover is wider. It lies over the row: a phone's are 44 px high with it.
     // With buttons a phone's row is higher: they are 44 px high themselves.
-    <li className={cn("relative not-first:before:absolute not-first:before:inset-x-0 not-first:before:top-0 not-first:before:border-t not-first:before:border-border", text !== undefined ? "h-14" : actions ? "h-11 max-sm:h-14" : "h-11", className)}>
+    <li className={cn("relative before:absolute before:inset-x-2 before:top-0 before:border-t before:border-border", !lined && "first:before:hidden", text !== undefined ? "h-14" : actions ? "h-11 max-sm:h-14" : "h-11", className)}>
       <div
         data-slot="list-row"
         // The row wears the ring of the part that is pressed.
@@ -61,12 +63,23 @@ export function ListRow({ title, start, tags, text, actions, to, onward = false,
   );
 }
 
-/** Where a list of rows with a face and two lines comes. */
-export const ListSkeleton = ({ rows = 6, className }: { rows?: number; className?: string }) => (
+type SkeletonProps = {
+  /** Six at most. */
+  rows?: number;
+  /** Whether the rows that come have one. */
+  face?: boolean;
+  className?: string;
+  /** The place of what stands above the rows and comes with them. */
+  children?: ReactNode;
+};
+
+/** Where a list of rows with two lines comes. */
+export const ListSkeleton = ({ rows = 6, face = true, className, children }: SkeletonProps) => (
   <Loading className={className}>
+    {children}
     {["w-24", "w-32", "w-28", "w-40", "w-24", "w-36"].slice(0, rows).map((width, i) => (
       <span key={i} className="flex h-14 items-center gap-3 px-2">
-        <Skeleton shape="circle" className="size-9 shrink-0" />
+        {face && <Skeleton shape="circle" className="size-9 shrink-0" />}
         <span className="grid gap-2"><Skeleton className={width} /><Skeleton className="w-16" /></span>
       </span>
     ))}

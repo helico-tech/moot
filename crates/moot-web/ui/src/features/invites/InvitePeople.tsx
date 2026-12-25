@@ -16,7 +16,7 @@ const DAYS = [{ value: "1", label: "1 day" }, { value: "7", label: "7 days" }, {
 const USES = [{ value: "1", label: "1" }, { value: "10", label: "10" }, { value: "100", label: "100" }];
 
 /** Whether only this computer can open it. */
-const isLocal = (url: string) => ["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname);
+export const isLocal = (url: string) => ["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname);
 
 /** The dialog that makes an invite link: `dialog` stands beside what opens it, and `invite` opens it. */
 export function useInvite() {

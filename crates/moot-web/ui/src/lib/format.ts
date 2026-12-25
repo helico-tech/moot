@@ -1,9 +1,9 @@
 const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 
-/** "31 December", and with the year when it is another one. Every browser shows a date like this (ui.md, section 6). */
+/** "31 December", and with the year when it is another one. Every browser shows a date like this (ui.md, section 6), and never on two lines. */
 export function date(at: number, now = Date.now()) {
   const day = new Date(at), year = day.getFullYear() === new Date(now).getFullYear() ? undefined : "numeric";
-  return day.toLocaleDateString("en-GB", { day: "numeric", month: "long", year });
+  return day.toLocaleDateString("en-GB", { day: "numeric", month: "long", year }).replaceAll(" ", "\u00a0");
 }
 
 const ahead = new Intl.RelativeTimeFormat("en-GB");
