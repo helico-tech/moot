@@ -1,5 +1,6 @@
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { type KeyboardEvent, type ReactNode, type Ref, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import { pressed } from "@/lib/keys";
 import { cn } from "@/lib/utils";
 
 /** So near the end still counts as the end, in px. */
@@ -154,8 +155,8 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
     if (!message.contains(document.activeElement)) message.focus({ preventScroll: true }); // else what is in it has taken it
   });
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    const step = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
-    if (!step || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !(event.target as HTMLElement).matches("article")) return;
+    const step = pressed(event, "Up") ? -1 : pressed(event, "Down") ? 1 : 0;
+    if (!step || !(event.target as HTMLElement).matches("article")) return;
     event.preventDefault();
     go(kept + step);
   };

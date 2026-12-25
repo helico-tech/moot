@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { box, message, send, toStart } from "./chat";
 import { expect, test } from "./fixtures";
-import { MIA, Person, PRIYA, signIn, SIZES } from "./person";
+import { MIA, OWNER, Person, PRIYA, signIn, SIZES } from "./person";
 
 // How people get in (ui.md, 5.1, 5.9 and 5.13; docs/design/testing.md, section 4.4).
 
@@ -93,6 +93,55 @@ test("E1-01 invite to first message", async ({ page: ben, server, expectErrors }
   await expect(message(page, "Hello everyone!")).toHaveAccessibleName(/^Ben Okafor, /);
   await button(page, "2 people").click();
   await expect(page.getByRole("complementary").getByRole("list", { name: "People" }).getByRole("listitem")).toHaveText([/Ben Okafor@ben/, /Mia Larsen/]);
+});
+
+test("E1-20 plain HTTP on a network", async ({ page: mia, browser, server, watch, expectErrors }) => {
+  // shortcut: plain HTTP on a name of the network is only in Chromium here
+  await server.setup();
+  expectErrors(/401/);
+  await mia.goto(server.lanUrl);
+  await field(mia, "Handle").fill(OWNER.handle);
+  await field(mia, "Password").fill(OWNER.password);
+  await button(mia, "Sign in").click();
+  await expect(box(mia)).toBeFocused();
+  expect(await mia.evaluate(() => [isSecureContext, "clipboard" in navigator, "randomUUID" in crypto])).toEqual([false, false, false]);
+
+  await mia.keyboard.press("ControlOrMeta+k");
+  await mia.keyboard.type("invite");
+  await mia.keyboard.press("Enter");
+  await button(mia, "Create link").click();
+  const url = (await link(mia).textContent())!;
+  expect(url).toMatch(new RegExp(`^${server.lanUrl}/invite#`));
+  await expect(dialog(mia)).not.toContainText("only on this computer");
+  await button(mia, "Copy").click();
+  await expect(button(mia, "Copied")).toBeVisible();
+  await button(mia, "Done").click();
+  await expect(box(mia)).toBeFocused();
+  await mia.keyboard.press("ControlOrMeta+v"); // what was copied, as a paste shows it
+  await expect(box(mia)).toHaveValue(url);
+  await box(mia).fill("");
+
+  // Where the browser does not even have the old way, the text is selected for the person's own keys.
+  await mia.evaluate(() => { document.execCommand = () => false; });
+  await button(mia, "Invite people").first().click();
+  await button(mia, "Create link").click();
+  await button(mia, "Copy").click();
+  await expect(dialog(mia).getByRole("button", { name: /^Press (⌘C|Ctrl C)$/ })).toBeVisible();
+  expect(await mia.evaluate(() => String(getSelection()))).toBe(await link(mia).textContent());
+  await button(mia, "Done").click();
+
+  const context = await browser.newContext(), ben = await context.newPage();
+  watch.listen(context);
+  await ben.goto(url);
+  await join(ben, "Ben Okafor", "ben");
+  await expect(box(ben)).toBeFocused();
+  await send(ben, "Hello from the workshop");
+  await expect(message(mia, "Hello from the workshop")).toHaveAccessibleName(/^Ben Okafor, /);
+  await send(mia, "Hello from the office");
+  await expect(message(ben, "Hello from the office")).toBeVisible();
+  await ben.reload();
+  await expect(message(ben, "Hello from the office")).toBeVisible(); // still signed in
+  await context.close();
 });
 
 test("E1-03 a handle that is taken @webkit", async ({ page, server, expectErrors }) => {

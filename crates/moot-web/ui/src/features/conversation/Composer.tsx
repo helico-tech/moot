@@ -4,6 +4,7 @@ import type { Boot } from "@/api/events";
 import { send } from "@/api/unsent";
 import { IconButton } from "@/components/ui/icon-button";
 import { keep, kept } from "@/lib/kept";
+import { pressed } from "@/lib/keys";
 import { onTouch } from "@/lib/phone";
 import type { Channel } from "./channels";
 import { measure, WriteBox } from "./WriteBox";
@@ -35,8 +36,7 @@ export function Composer({ channel: { id, name }, boot, onEditLast }: Props) {
   }, []);
 
   const onKey = (event: KeyboardEvent) => {
-    if (event.key !== "ArrowUp" || text || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    if (onEditLast()) event.preventDefault();
+    if (!text && pressed(event, "Up") && onEditLast()) event.preventDefault();
   };
 
   return <ComposerBox box={box} boot={boot} name={name} text={text} onText={type} onSubmit={submit} onKey={onKey} />;

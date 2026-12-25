@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type MouseEvent, useEffect, useId, useRef, useState } from "react";
+import { type MouseEvent, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { Navigate, useLocation, useNavigate, useOutlet, useParams } from "react-router";
 import type { Boot } from "@/api/events";
 import { isAdmin, useBoot } from "@/app/boot";
@@ -12,6 +12,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { useChannelForm } from "@/features/channels/ChannelForm";
 import { ChannelMenu } from "@/features/channels/ChannelMenu";
 import { useInvite } from "@/features/invites/InvitePeople";
+import { taken } from "@/lib/esc";
 import { usePhone } from "@/lib/phone";
 import { bringBack, type Channel as Of, channelIcon, join, people as peopleOf, setLast, useChannel } from "./channels";
 import { Composer } from "./Composer";
@@ -43,6 +44,15 @@ function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
     if (was.current && !open) opener.current?.focus();
     was.current = open;
   }, [open]);
+
+  // The last thing that Esc does, when there is nothing to close.
+  const onEsc = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key === "Escape" && !event.isComposing && !open && !taken.has(event) && !document.querySelector("article [data-slot=composer]")) messages.current?.toNewest();
+  });
+  useEffect(() => {
+    window.addEventListener("keydown", onEsc);
+    return () => window.removeEventListener("keydown", onEsc);
+  }, []);
 
   const people = peopleOf(channel), menu = <ChannelMenu channel={channel} boot={boot} onEdit={edit} onInvite={invite} />;
   const toPeople = { ref: opener, variant: "ghost", "aria-expanded": open, onClick: () => open ? close() : navigate(`${to}/people`, { state: { from: to } }) } as const;

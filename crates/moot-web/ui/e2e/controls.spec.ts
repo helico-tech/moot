@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
+import { SIZES } from "./person";
 
 // How the controls of ui.md, section 4, behave, on the page that shows them all. How they look is in the pictures of `kit/controls`.
 
@@ -40,6 +41,18 @@ test("a copy field that may not copy selects the text and says which keys to pre
   }
   await page.keyboard.press("ControlOrMeta+c");
   await expect(button).toHaveText("Copied");
+});
+
+test("on a touch screen there are no keys to press: it says to hold the text", async ({ browser, server, watch }) => {
+  const context = await browser.newContext({ ...SIZES.phone, baseURL: server.url }), page = await context.newPage();
+  watch.listen(context);
+  await page.goto(`${server.lanUrl}/kit/controls`);
+  await page.evaluate(() => { document.execCommand = () => false; });
+  const button = sample(page, "Copy field", "At rest").getByRole("button");
+  await button.tap();
+  await expect(button).toHaveText("Hold to copy");
+  expect(await selected(page)).toMatch(LINK);
+  await context.close();
 });
 
 test("each press on Copy starts the two seconds again", async ({ page, server }) => {

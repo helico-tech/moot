@@ -1,20 +1,27 @@
-import { useEffect, useRef } from "react";
-import { Navigate, Outlet, useLocation, useMatch, useNavigationType, useOutletContext } from "react-router";
+import { type MouseEvent, useEffect, useEffectEvent, useRef, useState } from "react";
+import { Navigate, Outlet, useLocation, useMatch, useNavigate, useNavigationType, useOutletContext } from "react-router";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { SkipLink } from "@/components/ui/skip-link";
 import { Toasts } from "@/components/ui/toast";
 import { ConversationSkeleton } from "@/features/conversation/ConversationSkeleton";
+import { listed } from "@/features/conversation/channels";
+import { Palette } from "@/features/palette/Palette";
+import { Shortcuts } from "@/features/palette/Shortcuts";
 import { SettingsNav } from "@/features/settings/SettingsNav";
 import { Sidebar } from "@/features/sidebar/Sidebar";
 import { focusPage } from "@/lib/focus";
+import { pressed } from "@/lib/keys";
 import { useNarrow, usePhone } from "@/lib/phone";
 import { cn } from "@/lib/utils";
+import { goToArea } from "./areas";
 import { type End, isAdmin, type Start, useBoot, useStart, type Way } from "./boot";
 import { ConnectionContext, hasBar } from "./connection";
 import { NotFound } from "./NotFound";
 import { Page } from "./Page";
 import { Pane } from "./Pane";
 import { useServer } from "./server";
+import { Voice } from "./Voice";
 
 /** Whether what had the focus is gone. */
 function lost() {
@@ -22,10 +29,14 @@ function lost() {
   return on === body || !on?.checkVisibility({ visibilityProperty: true });
 }
 
+/** What opens over any page, by a key or from the sidebar. */
+type Over = "palette" | "shortcuts";
+export type Open = (over: Over, event: MouseEvent) => void;
+
 /** The frame of every page: the sidebar and the main area. A phone shows one of them at a time, and its home page is the sidebar. The window itself never scrolls. */
 export function Shell() {
   const { pathname } = useLocation(), how = useNavigationType(), phone = usePhone(), narrow = useNarrow(), { name } = useServer();
-  const inSettings = useMatch("/settings/*") !== null;
+  const inSettings = useMatch("/settings/*") !== null, talk = useMatch("/c/:channel/*")?.params.channel;
   const start = useStart(), { boot, failed, end, connection } = start;
   const list = phone && pathname === "/" && !failed && !end;
   const frame = useRef<HTMLDivElement>(null);
@@ -34,18 +45,18 @@ export function Shell() {
   const front = () => frame.current?.querySelector("aside") ?? frame.current?.querySelector("main");
 
   // A new page takes the focus with it, or it would be lost with what was pressed. Unless the page has put it somewhere itself.
-  const at = useRef<string>(undefined), pressed = useRef(false);
+  const at = useRef<string>(undefined), moved = useRef(false);
   useEffect(() => {
     if (at.current === pathname) return;
     const first = at.current === undefined;
     if (first && pathname === "/" && !phone) return; // it goes on to a conversation, and nobody has pressed anything
     at.current = pathname;
-    if (!first && how !== "REPLACE") pressed.current = true;
+    if (!first && how !== "REPLACE") moved.current = true;
     const page = front();
     if (first || !page) return;
     // When an address gives way to another one, as a channel's name does to its id, nobody has gone anywhere.
-    const takes = pressed.current || lost();
-    pressed.current = false;
+    const takes = moved.current || lost();
+    moved.current = false;
     if (takes && !page.contains(document.activeElement)) focusPage(page);
   }, [pathname, how, phone]);
 
@@ -59,16 +70,55 @@ export function Shell() {
 
   useEffect(() => { if (list) document.title = name; }, [list, name]);
 
+  const navigate = useNavigate(), [over, setOver] = useState<Over>(), opener = useRef<Element>(null);
+  const show = (next: Over, from = document.activeElement) => {
+    if (!over) opener.current = from; // from one to the other: what had it before both
+    setOver(next);
+  };
+  const open: Open = (over, { currentTarget }) => show(over, currentTarget);
+  const layer = (name: Over) => ({ open: over === name, onOpenChange: (opens: boolean) => setOver(opens ? name : undefined), opener });
+  useEffect(() => setOver(undefined), [pathname]); // such as with the browser's Back
+
+  /** To the conversation above or below this one in the sidebar. From elsewhere: the first or the last. */
+  const goBy = (step: 1 | -1) => {
+    const all = boot ? listed(boot) : [], at = all.findIndex(({ id }) => String(id) === talk);
+    const next = at < 0 && step < 0 ? all.at(-1) : all[at + step];
+    if (next) navigate(`/c/${next.id}`, { state: { from: pathname } });
+  };
+  // Those of `SHORTCUTS` that work everywhere. Esc is with what it closes.
+  const onKey = useEffectEvent((event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.isComposing) return;
+    const is = (keys: string) => pressed(event, keys), opens = is("Mod+K") ? "palette" : is("Mod+/") ? "shortcuts" : undefined;
+    const by = is("Alt+Up") ? -1 : is("Alt+Down") ? 1 : undefined, area = is("F6") ? 1 : is("Shift+F6") ? -1 : undefined;
+    if (opens || by) event.preventDefault(); // also when there is nothing to do: the browser has something else on them
+    // What asks something, or is a choice, comes first.
+    if (!over && document.querySelector("[role=dialog], [role=alertdialog], [role=menu], [role=listbox]")) return;
+    if (opens) return over === opens ? setOver(undefined) : show(opens);
+    if (over) return;
+    if (by) goBy(by);
+    // While a toast shows F6 is for that, and it listens itself.
+    if (area && !document.querySelector("[data-slot=toast]:not([data-ending-style])") && goToArea(frame.current!, area)) event.preventDefault();
+  });
+  useEffect(() => {
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   // Whoever was signed in goes, wherever they are. A page that needs no sign-in stays for who is not.
   if (end && boot) return <ToLogin why={end} />;
   return (
     <ConnectionContext value={connection}>
       <div ref={frame} className="flex h-dvh overflow-hidden bg-sidebar pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
-        {!phone && !end && <div className="w-64 shrink-0 border-r"><Pane as="h2">{inSettings ? <SettingsNav boot={boot} /> : <Sidebar start={start} />}</Pane></div>}
+        {!phone && talk && <SkipLink onSkip={() => front()?.focus()}>Skip to the conversation</SkipLink>}
+        {!phone && !end && <div className="w-64 shrink-0 border-r"><Pane as="h2">{inSettings ? <SettingsNav boot={boot} /> : <Sidebar start={start} open={open} />}</Pane></div>}
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-          {list ? <main aria-label={name} tabIndex={-1} className="min-h-0 flex-1 outline-none"><Pane><Sidebar start={start} /></Pane></main> : <Pane whole><Outlet context={start} /></Pane>}
-          <Toasts className={cn("absolute inset-x-0", hasBar(connection) ? "top-24" : "top-15")} />
+          {list ? <main aria-label={name} tabIndex={-1} className="min-h-0 flex-1 outline-none"><Pane><Sidebar start={start} open={open} /></Pane></main> : <Pane whole><Outlet context={start} /></Pane>}
+          {/* Below the header, the bar when there is one, and on the home page of a phone the search box. */}
+          <Toasts className={cn("absolute inset-x-0", list ? (hasBar(connection) ? "top-37" : "top-28") : hasBar(connection) ? "top-24" : "top-15")} />
         </div>
+        <Voice connection={connection} />
+        {!end && <Palette {...layer("palette")} start={start} onShortcuts={() => setOver("shortcuts")} />}
+        <Shortcuts {...layer("shortcuts")} />
       </div>
     </ConnectionContext>
   );

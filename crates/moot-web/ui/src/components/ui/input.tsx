@@ -1,8 +1,9 @@
 import { Input as Base } from "@base-ui/react/input";
-import { type ReactNode, useRef } from "react";
+import { type ComponentProps, type ReactNode, useRef } from "react";
 import { cn } from "@/lib/utils";
 import { Icon, type IconName } from "./icon";
 import { IconButton } from "./icon-button";
+import { Kbd } from "./kbd";
 
 /** The box around a line of text: it has the border, the ground and the ring. */
 export const frame = {
@@ -53,6 +54,15 @@ export function Input({ size = "md", prefix, icon, suffix, className, ...props }
 /** Holds the button at the end of the box. On a phone it lies over the border, so that it is 44 px high like the box; its ground does not. A box that is off dims it already. */
 export const Suffix = ({ size, inert, children }: { size: "md" | "lg"; inert?: boolean; children: ReactNode }) => (
   <span inert={inert} className={cn("flex items-center pr-px in-[:has(>:disabled)]:*:opacity-100 max-sm:-m-px max-sm:pr-0 max-sm:*:bg-clip-padding", size === "lg" && "pr-1")}>{children}</span>
+);
+
+/** Looks like an input to search with, and opens what one searches in. `keys` opens it too. */
+export const SearchButton = ({ label, keys, className, ...props }: { label: string; keys?: string } & Omit<ComponentProps<"button">, "children">) => (
+  <button type="button" aria-haspopup="dialog" data-slot="search-button" className={cn(frame.base, frame.md, "items-center gap-2 px-2 text-left text-faint select-none active:bg-pressed max-sm:px-3", className)} {...props}>
+    <Icon name="search" className="text-muted-foreground max-sm:size-5" />
+    <span className="flex-1 truncate">{label}</span>
+    {keys && <span aria-hidden="true" className="max-sm:hidden"><Kbd keys={keys} /></span>}
+  </button>
 );
 
 type SearchProps = Omit<InputProps, "prefix" | "icon" | "suffix" | "value" | "defaultValue" | "onValueChange" | "ref"> & {

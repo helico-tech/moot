@@ -9,7 +9,7 @@ import type { Serve } from "../server";
  * The last milestone whose rows of the catalogue are all in `screens`. The story that builds the last screen of a milestone
  * raises it, not the first one (docs/design/testing.md, section 3).
  */
-export const MILESTONE: `M${number}` = "M0";
+export const MILESTONE: `M${number}` = "M1";
 
 export type Screen = {
   /** The row in the screen catalogue of docs/design/ui.md, section 10. */
@@ -63,6 +63,13 @@ const createLink = async (page: Page) => {
   await page.getByRole("group", { name: "Invite link" }).waitFor();
 };
 
+/** The palette with this in its field. A phone has no keys, but the box at the top of the list. */
+const jump = (text = "") => async (page: Page) => {
+  await page.getByRole("button", { name: "Jump to or search" }).click();
+  await page.getByRole("option").first().waitFor();
+  await page.waitForLoadState("networkidle"); // the channels that one is not in
+  if (text) await page.getByRole("combobox", { name: "Jump to or search" }).fill(text);
+};
 const newChannel = async (page: Page) => {
   await page.getByRole("button", { name: "New channel" }).click();
   await page.getByRole("dialog", { name: "New channel" }).waitFor();
@@ -329,6 +336,10 @@ export const screens: Screen[] = [
   { id: "channels/archived", path: "/channels", reach: (page) => page.getByRole("checkbox", { name: "Show archived" }).click() },
   { id: "channels/none", path: "/channels", reach: (page) => page.getByRole("textbox", { name: "Find a channel" }).fill("zzz") },
   { id: "channels/loading", path: "/channels", busy: true, before: (page) => page.route("**/api/v1/channel.list", () => {}) },
+  { id: "palette/empty", path: "/", reach: jump() },
+  { id: "palette/typed", path: "/", reach: jump("w") },
+  { id: "palette/none", path: "/", reach: jump("zzz") },
+  { id: "shortcuts/default", path: "/", reach: (page) => page.keyboard.press("ControlOrMeta+/") },
   { id: "settings/list", path: "/settings" },
   { id: "settings/invites", path: "/settings/invites" },
   { id: "settings/invites-member", path: "/settings/invites", as: PRIYA },

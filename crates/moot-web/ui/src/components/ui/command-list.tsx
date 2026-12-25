@@ -2,6 +2,7 @@ import { Autocomplete as Base } from "@base-ui/react/autocomplete";
 import type { ReactElement, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { Avatar, type Face } from "./avatar";
+import { EmptyState } from "./empty-state";
 import { Icon, type IconName } from "./icon";
 import { Input } from "./input";
 import { Kbd } from "./kbd";
@@ -33,12 +34,16 @@ type Props = {
   onPick: (command: Command) => void;
   /** The floating list of the composer's completions: a card of up to 8 rows. */
   floating?: boolean;
+  /** What it says when there is nothing. */
+  none?: string;
+  /** Of the list. */
+  className?: string;
   /** The field that is typed in, a `CommandInput`. It keeps the focus: arrows move in the list, Enter picks. */
   children: ReactNode;
 };
 
 /** What can be done or opened, below a field. The first row is always ready for Enter. */
-export function CommandList({ label, groups, value, onValueChange, match = value, onPick, floating = false, children }: Props) {
+export function CommandList({ label, groups, value, onValueChange, match = value, onPick, floating = false, none, className, children }: Props) {
   return (
     <Base.Root
       open
@@ -52,10 +57,11 @@ export function CommandList({ label, groups, value, onValueChange, match = value
       keepHighlight
     >
       {children}
+      {none && <Base.Empty><EmptyState inline icon="search" title={none} /></Base.Empty>}
       <Base.List
         aria-label={label}
         data-slot="command-list"
-        className={cn("overflow-y-auto overscroll-contain text-sm", floating && "max-h-[298px] max-w-100 rounded-lg border bg-popover p-1 shadow-md max-sm:max-w-none")}
+        className={cn("overflow-y-auto overscroll-contain text-sm", floating && "max-h-[298px] max-w-100 rounded-lg border bg-popover p-1 shadow-md max-sm:max-w-none", className)}
       >
         {groups.map(({ label, items }, i) => (
           <Base.Group key={label ?? i} items={items}>

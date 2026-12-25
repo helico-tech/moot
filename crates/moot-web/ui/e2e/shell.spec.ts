@@ -234,7 +234,7 @@ test.describe("with the demo team", () => {
     await expect(box(page)).toBeFocused();
     await tabBack(page, workspace, tab);
     await page.keyboard.press("Enter");
-    await expect(menu.getByRole("menuitem")).toHaveText(["Invite people", "Browse channels", "Settings"]);
+    await expect(menu.getByRole("menuitem")).toHaveText(["Invite people", "Browse channels", "Settings", "Keyboard shortcuts"]);
     await expect(menu).toContainText(`moot ${version}`);
     await page.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);

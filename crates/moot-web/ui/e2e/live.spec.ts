@@ -530,8 +530,8 @@ test("E1-13 reconnect after a restart @webkit", async ({ server }) => {
   await message(page, "wait for me").getByRole("button", { name: "Try again" }).click();
   await expect(page.getByText("Not sent.")).toHaveCount(0);
   await expect(texts(page)).toHaveText([...three, "wait for me"]);
-  const { items } = await mia.api("message.list", { channel: 1 });
-  expect(items.map(({ text }) => text)).toEqual([...three, "wait for me"]);
+  // The page shows it before the server has it.
+  await expect.poll(async () => (await mia.api("message.list", { channel: 1 })).items.map(({ text }) => text)).toEqual([...three, "wait for me"]);
   expect(opened.times).toBe(0);
 });
 
@@ -648,7 +648,7 @@ test("after 30 seconds the bar says when it tries again, and one can do it at on
   await page.clock.install();
   await page.goto("/c/1/people");
   const pane = page.getByRole("complementary"), now = button(page, "Try now");
-  await expect(pane.getByRole("listitem")).toHaveCount(1);
+  await expect(pane.getByRole("list", { name: "People" }).getByRole("listitem")).toHaveCount(1);
   await page.waitForLoadState("networkidle");
   await server.stop();
   await expect(bar(page)).toHaveText("Reconnecting…");

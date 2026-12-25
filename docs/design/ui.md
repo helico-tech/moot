@@ -310,13 +310,15 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `popover` | | 8 px from its trigger |
 | `dialog` | `form` 480, `confirm` 400 | title left, no ✕ on `confirm`; buttons right, primary last; phone: sheet, buttons fill the width, primary on top |
 | `sheet` | bottom | phone only |
+| `palette` | | a field with a `command-list` below it, on top of the page; on a phone a page of its own, with an arrow that closes it. The field has the focus at once, so nothing is lost of what is typed right behind the keys |
+| `skip-link` | | "Skip to the conversation": the first stop of Tab, and seen only while it has the focus |
 | `command-list` | palette, `@` `#` `:` completions | 36 px rows, first one highlighted with `--selected`; matched letters 600. In a narrow row, here and in a `combobox`, the handle is cut before the name, and left out when less than 48 px of it would show |
-| `toast` | `info`, `error`; optional action | top centre of the main area, 8 px under the header (under the `page-bar` when there is one), on every size, so it never covers the composer; 5 s, errors 10 s and a ✕; at most 3 |
+| `toast` | `info`, `error`; optional action | top centre of the main area, 8 px under the header (under the `page-bar` when there is one, and on the home page of a phone under the search box), on every size, so it never covers the composer; 5 s, errors 10 s and a ✕; at most 3 |
 | `page-bar` | `warn`, `info` | 36 px. In a conversation it lies over the top of the list, under the header, and moves nothing; on other pages it pushes content down. Its button is in `--link` on `info`, and in `--text` on `warn`. On a phone its text and button are `small`, so that the longest line fits |
 | `nav-item` | channel, person, action; `selected`, `unread`, `quiet` | 28 px high, icon 16 or avatar 20 in a 20 px column, 8 px gap |
 | `section-label` | with an action button | 28 px high, 8 px above |
 | `list-row` | one line 44 (phone, with actions: 56), two lines 56; actions right | hairline between rows, which takes no height and is as wide as what is in the row, while the hover reaches 8 px further; optional press; hover when there is something to press. A row that leads a step further into the settings ends in a chevron |
-| `copy-field` | one line, block | read-only value on `--code` with a `--border-strong` line, Copy button; becomes "Copied" with a tick for 2 s. Where the browser has no clipboard (plain HTTP) and copying fails, the text is selected and the button says "Press ⌘C" or "Press Ctrl C" |
+| `copy-field` | one line, block | read-only value on `--code` with a `--border-strong` line, Copy button; becomes "Copied" with a tick for 2 s. Where the browser has no clipboard (plain HTTP) and copying fails, the text is selected and the button says "Press ⌘C" or "Press Ctrl C", and on a touch screen "Hold to copy" |
 | `progress` | 2 px line | uploads |
 | `spinner` | 14, 20 | |
 | `skeleton` | line, circle, block | `--hover`, a slow 1.6 s fade; appears only after 150 ms. Shapes below |
@@ -566,7 +568,7 @@ avatar anywhere (message, reaction list, mention) opens this pane. Long names wr
 | Add people | combobox of people and bots who are not in it, chips, "Add". With a bot picked for a private channel, a line: "Admins can read what a bot can read." | `channel.add_member` for each. Everyone is in it: says so, with "Invite people" |
 | New message | combobox of people and bots, chips; "Open" | `dm.open`, opens it. Mod+Shift+K. One person and Enter twice is enough |
 | Invite people | Expires after (1, 7 or 30 days; default 7), People who can use it (1, 10, 100; default 10), "Create link". Then: the link in a `copy-field`, "Anyone with this link can join until 31 December, 10 people at most. It is shown only once.", "Done". When the link's host is `localhost`, `127.0.0.1` or `::1`: a `warn` notice above it, because the link works only on this computer | `invite.create` |
-| Keyboard shortcuts | the table of section 7 in two columns | none |
+| Keyboard shortcuts | the table of section 7 in two columns: what a key does, and the key | none |
 | Image viewer | the picture on `--scrim-image`, at most its own size; name, author, time; Download, ✕; arrows between the message's pictures | none |
 
 ### 5.10 Channel browser, `/channels`
@@ -602,6 +604,12 @@ thread. Up, Down and Enter work from the field; back returns to the same results
 
 Actions: New message, New channel, Browse channels, Invite people, People, Notifications, Settings, Keyboard shortcuts, Use the light / dark / system theme, Sign out.
 A person opens with `dm.open`. The first row is selected; Enter opens it. Nothing matches: only the search row.
+
+- **Recent** are the conversations with the newest messages, without the one that is open and the unread ones above it.
+- **Channels** are yours and the public ones, but not the archived ones. What starts with the text comes before what has it further on. With `#` in front there are channels only.
+- **The theme that it has** is not offered.
+- Mod+K again closes it, and so does going to another page. It does not open over a dialog or a menu. An action that opens a dialog gives the focus back to what had it before the palette.
+- Until people are in it (M2-06) the group is called "Channels". Until it can search (M3-04) it says "Nothing found for “zzz”" when nothing matches.
 
 ### 5.13 Settings
 
@@ -747,13 +755,16 @@ Messages go out one after the other, so that none overtakes another. When one ge
 | Alt+Shift+Up, Alt+Shift+Down | previous, next unread one |
 | Mod+/ | keyboard shortcuts |
 | F6, Shift+F6 | next, previous area: sidebar, conversation, composer, pane. While a toast shows: the toast, and again: back to where you were |
-| Esc | closes the top layer, and a tooltip along with it; then an edit; then the pane; then marks the conversation read |
+| Esc | closes the top layer, and a tooltip along with it; then an edit; then the pane; then marks the conversation read (from M2) and goes to the newest message |
 | Enter, Shift+Enter | send, new line |
 | Mod+B, Mod+I | bold, italic |
 | Up (empty box) | edit your last message |
 | On a message: Up, Down · E · R · T · Delete | move · edit · react · reply in thread · delete (asks) |
 
-**Focus.** Tab order: "Skip to the conversation" link (visible on focus), sidebar, header, messages, composer, pane. The sidebar list, the message list, menus and grids are one stop each; arrows move inside. Opening a conversation or a thread focuses its composer (not on touch screens), and so do "Join channel" and the buttons of a message that was not sent. An address that gives way to another, as a channel's name does to its id, takes the focus from nothing. Closing a pane focuses the message it came from, or the button that opened it. When the window crosses to another layout and what had the focus is gone, the page gets it. Every page has one first-level heading, or the title of its empty state is it; without a title of its own its `main` has the workspace's name. A toast is no heading. A page that does not start in a field takes the focus as a whole, without a ring: it would be lost with what was pressed. The message with focus shows its toolbar and a ring drawn 2 px inside the row. While a dialog is open the page behind it is inert, all but the toasts; a press beside a confirmation leaves the focus where it was. **Toasts** are not in the Tab order of the page. F6 gives the focus to the button of the newest one, or to the toast itself, with a ring around it, when it has no button; Tab goes on to the older ones. While the focus is there no toast goes away by itself. Esc closes the toast, and nothing behind it.
+The dialog "Keyboard shortcuts" lists those that are built, by place: Everywhere, In the message box, On a message. The list is `app/keys.ts`. The keys that work everywhere do nothing while a dialog or a menu is open.
+F6 goes to the selected row of the sidebar, to a message, to the text of the composer, and to the pane as a whole. Alt+Up and Alt+Down stop at the first and the last conversation; from a page without one they go to the last and the first.
+
+**Focus.** Tab order: "Skip to the conversation" link (visible on focus), sidebar, header, messages, composer, pane. The sidebar list, the message list, menus and grids are one stop each; arrows move inside, and in the sidebar Home and End too. The link is only there with a conversation, and not on a phone. Opening a conversation or a thread focuses its composer (not on touch screens), and so do "Join channel" and the buttons of a message that was not sent. An address that gives way to another, as a channel's name does to its id, takes the focus from nothing. Closing a pane focuses the message it came from, or the button that opened it. When the window crosses to another layout and what had the focus is gone, the page gets it. Every page has one first-level heading, or the title of its empty state is it; without a title of its own its `main` has the workspace's name. A toast is no heading. A page that does not start in a field takes the focus as a whole, without a ring: it would be lost with what was pressed. The message with focus shows its toolbar and a ring drawn 2 px inside the row. While a dialog is open the page behind it is inert, all but the toasts; a press beside a confirmation leaves the focus where it was. **Toasts** are not in the Tab order of the page. F6 gives the focus to the button of the newest one, or to the toast itself, with a ring around it, when it has no button; Tab goes on to the older ones. While the focus is there no toast goes away by itself. Esc closes the toast, and nothing behind it.
 
 **Names and roles.**
 
@@ -770,7 +781,7 @@ Messages go out one after the other, so that none overtakes another. When one ge
 | Icon buttons in a row | name what they act on: "React to Tom's message" |
 | Day and unread lines | `role="separator"` with the label |
 
-**Live regions.** One polite region says new messages by others in the open conversation: "Tom Becker: can you check the numbers"; three or more at once: "5 new messages". An assertive one says errors ("Message not sent") and "Connection lost", "Connected". Older pages are never announced.
+**Live regions.** One polite region says new messages by others in the open conversation: "Tom Becker: can you check the numbers" (200 characters at most); three or more within half a second: "5 new messages". An assertive one says errors ("Message not sent") and "Connection lost", "Connected". Older pages are never announced.
 
 **Also.** Colour never stands alone: unread is bold, errors have text, presence has a name. Works at 200% zoom (it becomes the phone layout). `forced-colors`: borders and the ring stay visible. There a ground of our own is gone, so what is on, chosen or done also has an edge or one of the system's colours. Desktop targets are at least 24 × 24 px (an author's name and the channel link in a pane's header get padding). No text is under 11 px.
 
@@ -861,6 +872,10 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Push on HTTP | Needs HTTPS. Until then you’ll see counts in the sidebar and the tab. |
 | Push on iPhone | Add moot to your Home Screen first: Share, then Add to Home Screen. |
 | Tokens none | No tokens yet · A token lets the CLI, a script or an agent act as you. |
+| Copying failed | Press ⌘C, Press Ctrl C, on a touch screen: Hold to copy |
+| Palette | Jump to or search · Recent · Channels · Actions · Use the {light} theme · Nothing found for “{zzz}” |
+| Keyboard shortcuts | Everywhere: Jump to a conversation or an action · Previous, next conversation · Next, previous area · Close, or go to the newest message · Keyboard shortcuts. In the message box: Send · New line · Bold · Italic · Edit your last message (empty box). On a message: Previous, next message · Edit · Delete |
+| For screen readers | {Tom Becker}: {the text} · {5} new messages · Message not sent · Connection lost · Connected |
 | Shown once | Copy it now. You won’t see it again. |
 | Revoke token | Revoke “{laptop}”? · Anything using it stops working at once. |
 | Revoke invite | Revoke this invite? · Made by {Priya Nair}, {0 of 1 used}, ends {in 21 hours}. Nobody can join with it any more. |
@@ -1030,7 +1045,7 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `search/loading` | `search.messages` held back | M3 |
 | `search/failed` | `search.messages` answers 500 | M3 |
 | `palette/empty` | Mod+K (phone: the search box) | M1 |
-| `palette/typed` | `ma` | M1 |
+| `palette/typed` | `w`; from M2, with people in it, `ma` | M1 |
 | `palette/none` | `zzz` | M1 |
 | `shortcuts/default` | Mod+/ | M1 |
 | `settings/list` | `/settings`. M0 to M3: "On this device" with Theme, on every size. For an admin on a phone also the row Workspace. From M4: the list on a phone, Profile when wider | M0 |

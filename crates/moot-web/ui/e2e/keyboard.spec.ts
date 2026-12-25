@@ -1,0 +1,284 @@
+import type { Page } from "@playwright/test";
+import { box, message, send } from "./chat";
+import { expect, test } from "./fixtures";
+import { MIA, OWNER, Person, signIn } from "./person";
+
+/* Everything without a mouse: docs/design/ui.md, sections 5.12 and 7. */
+
+const palette = (page: Page) => page.getByRole("dialog", { name: "Jump to or search" });
+const rows = (page: Page) => palette(page).getByRole("option");
+const heading = (page: Page, name: string) => page.getByRole("heading", { name, exact: true });
+const voice = (page: Page, how: "polite" | "assertive") => page.locator(`[data-slot=voice][aria-live=${how}]`);
+
+test("E1-17 keyboard only @webkit", async ({ page, context, server }) => {
+  const mia = await server.setup(), keys = page.keyboard;
+  await mia.api("channel.create", { name: "random", topic: "" });
+  await context.clearCookies();
+  await page.goto("/login");
+  await expect(page.getByRole("textbox", { name: "Handle" })).toBeFocused();
+  await keys.type(OWNER.handle);
+  await keys.press("Tab");
+  await keys.type(OWNER.password);
+  await keys.press("Enter");
+  await expect(box(page)).toBeFocused();
+
+  await keys.press("ControlOrMeta+k");
+  await expect(page.getByRole("combobox", { name: "Jump to or search" })).toBeFocused();
+  await keys.press("Escape");
+  await expect(palette(page)).toHaveCount(0);
+  await expect(box(page)).toBeFocused();
+
+  await keys.press("ControlOrMeta+k");
+  await keys.type("ran");
+  await expect(rows(page)).toHaveText(["random"]);
+  await keys.press("Enter");
+  await expect(palette(page)).toHaveCount(0);
+  await expect(box(page, "random")).toBeFocused();
+  await keys.type("Without a mouse");
+  await keys.press("Enter");
+  await expect(message(page, "Without a mouse")).toBeVisible();
+
+  // A dialog that the palette opens gives the focus back to the box.
+  const dialog = page.getByRole("dialog", { name: "New channel" });
+  const newChannel = async () => {
+    await keys.press("ControlOrMeta+k");
+    await keys.type("new ch");
+    await keys.press("Enter");
+    await expect(palette(page)).toHaveCount(0);
+    await expect(dialog.getByRole("textbox", { name: "Name" })).toBeFocused();
+  };
+  await newChannel();
+  await keys.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(box(page, "random")).toBeFocused();
+  await newChannel();
+  await keys.type("plans");
+  await keys.press("Enter");
+  await expect(dialog).toHaveCount(0);
+  await expect(box(page, "plans")).toBeFocused();
+
+  await keys.press("ControlOrMeta+/");
+  await expect(heading(page, "Keyboard shortcuts")).toBeVisible();
+  await keys.press("Escape");
+  await expect(heading(page, "Keyboard shortcuts")).toHaveCount(0);
+  await expect(box(page, "plans")).toBeFocused();
+});
+
+test("what is typed right behind the keys of the palette is in its field @webkit", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/");
+  await expect(box(page)).toBeFocused();
+  const has = await page.evaluate(async () => {
+    const apple = /Mac/.test(navigator.platform);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: apple, ctrlKey: !apple }));
+    await new Promise((then) => { const { port1, port2 } = new MessageChannel(); port1.onmessage = then; port2.postMessage(0); }); // before the next frame
+    return document.activeElement?.getAttribute("role");
+  });
+  expect(has).toBe("combobox");
+});
+
+test("new messages, a failure and the connection are said to who hears the page", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await mia.api("message.send", { channel: 1, text: "from before" });
+  const page = await ben.open("/");
+  await expect(message(page, "from before")).toBeVisible();
+  await mia.api("message.send", { channel: 1, text: "can you check the numbers" });
+  await expect(voice(page, "polite")).toHaveText("Mia Larsen: can you check the numbers");
+  await expect(voice(page, "polite")).toHaveText(""); // it goes again, or one would come upon it later
+  await send(page, "my own");
+  for (let n = 1; n <= 4; n++) await mia.api("message.send", { channel: 1, text: `number ${n}` });
+  await expect(voice(page, "polite")).toHaveText("4 new messages");
+
+  ben.expectErrors(/500/, /ERR_CONNECTION_REFUSED/);
+  await page.route("**/api/v1/message.send", (route) => route.fulfill({ status: 500 }));
+  await send(page, "lost");
+  await expect(voice(page, "assertive")).toHaveText("Message not sent");
+  await expect(voice(page, "assertive")).toHaveText("", { timeout: 10_000 });
+  await page.waitForLoadState("networkidle");
+  await server.stop();
+  await expect(voice(page, "assertive")).toHaveText("Connection lost", { timeout: 10_000 });
+  await server.start();
+  await expect(voice(page, "assertive")).toContainText("Connected", { timeout: 15_000 });
+});
+
+test.describe("with the demo team", () => {
+  test.use({ serve: { kind: "team" } });
+  test.beforeEach(({ context, server }) => signIn(context, server));
+
+  test("the palette finds channels and actions, best match first, and says when there is nothing", async ({ page, context }) => {
+    await page.goto("/");
+    const keys = page.keyboard, field = page.getByRole("combobox", { name: "Jump to or search" }), ready = rows(page).and(page.locator("[data-highlighted]"));
+    await expect(box(page)).toBeFocused();
+    await page.getByRole("button", { name: "Jump to or search" }).click();
+    await expect(field).toBeFocused();
+    await expect(palette(page).getByRole("group")).toHaveCount(2);
+    await expect(palette(page).getByRole("group", { name: "Recent" }).getByRole("option", { name: "general" })).toHaveCount(0); // one is there
+    await expect(palette(page).getByRole("group", { name: "Actions" }).getByRole("option")).toHaveText([/New channel/, /Browse channels/, /Invite people/, /Settings/, /Keyboard shortcuts/, /light theme/, /dark theme/, /Sign out/]);
+    await keys.type("wO");
+    await expect(rows(page)).toHaveText(["workshop"]);
+    await expect(rows(page).locator("b")).toHaveText("wo");
+    await field.fill("w"); // the last one has it, and does not start with it
+    await expect(rows(page)).toHaveText(["website", "workshop", /^customer-support/, /New channel/, /Browse channels/]);
+    await field.fill("photo"); // a public one that Mia is not in
+    await expect(rows(page)).toHaveText(["photography"]);
+    await field.fill("summer"); // archived
+    await expect(palette(page)).toContainText("Nothing found for “summer”");
+    await keys.press("Enter"); // does nothing
+    await expect(field).toBeFocused();
+    await field.fill("#");
+    await expect(palette(page).getByRole("group")).toHaveCount(1);
+
+    // Each opening starts anew, and the box has the focus again.
+    await keys.press("Escape");
+    await expect(palette(page)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Jump to or search" })).toBeFocused();
+    await keys.press("ControlOrMeta+k");
+    await expect(field).toHaveValue("");
+    await expect(ready).toHaveCount(1);
+    await keys.press("ControlOrMeta+k"); // and the same keys close it
+    await expect(palette(page)).toHaveCount(0);
+
+    const does = async (text: string) => { await keys.press("ControlOrMeta+k"); await field.fill(text); await expect(ready).toHaveText(new RegExp(text)); await keys.press("Enter"); await expect(palette(page)).toHaveCount(0); };
+    await does("dark theme");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    await does("Settings");
+    await expect(heading(page, "On this device")).toBeVisible();
+    await does("Invite people");
+    await expect(page.getByRole("dialog", { name: "Invite people" })).toBeVisible();
+    await keys.press("ControlOrMeta+k"); // nothing opens over a dialog
+    await expect(palette(page)).toHaveCount(0);
+    await keys.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0); // until it is gone it is still a dialog
+    await does("general"); // from another page
+    await expect(box(page)).toBeFocused();
+    await does("general"); // and from itself
+    await expect(box(page)).toBeFocused();
+    await does("shortcuts");
+    await expect(heading(page, "Keyboard shortcuts")).toBeVisible();
+    await page.goBack();
+    await expect(heading(page, "Keyboard shortcuts")).toHaveCount(0);
+    await does("Sign out");
+    await expect(page).toHaveURL("/login");
+    expect((await context.cookies()).length).toBe(0);
+  });
+
+  test("the keys go from conversation to conversation, and Esc to the newest message", async ({ page }) => {
+    await page.goto("/");
+    const keys = page.keyboard, names = await page.getByRole("group", { name: "Channels" }).getByRole("link").allTextContents(), title = page.getByRole("main");
+    await expect(box(page)).toBeFocused();
+    await box(page).fill("half a message");
+    await keys.press("Alt+ArrowUp");
+    await expect(title).toHaveAccessibleName("#deploys");
+    await expect(box(page, "deploys")).toBeFocused();
+    await keys.press("Alt+ArrowDown");
+    await expect(box(page)).toHaveValue("half a message");
+    await keys.press("Alt+ArrowUp");
+    await expect(title).toHaveAccessibleName("#deploys");
+    for (let n = 0; n < names.length; n++) await keys.press("Alt+ArrowUp"); // it stops at the first
+    await expect(page.getByRole("navigation").getByRole("link").first()).toHaveAttribute("aria-current", "page");
+    await page.goto("/settings");
+    await expect(page.getByRole("radio", { name: "System" })).toBeVisible();
+    await keys.press("Alt+ArrowDown");
+    await expect(page.getByRole("navigation").getByRole("link").first()).toHaveAttribute("aria-current", "page");
+
+    await page.goto("/c/general");
+    const latest = page.getByRole("button", { name: "Jump to latest" });
+    await expect(box(page)).toBeFocused();
+    await page.getByRole("log").evaluate((el) => { el.scrollTop = el.scrollHeight / 2; });
+    await expect(latest).toBeVisible();
+    await page.getByRole("main").getByRole("button", { name: "More", exact: true }).click();
+    await expect(page.getByRole("menu")).toBeVisible();
+    await keys.press("ControlOrMeta+k"); // nor over a menu
+    await keys.press("Escape"); // closes that and nothing else
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await expect(palette(page)).toHaveCount(0);
+    await expect(latest).toBeVisible();
+    await keys.press("Escape");
+    await expect(latest).toHaveCount(0);
+  });
+
+  test("F6 goes from area to area, and Tab in the order of the screen @webkit", async ({ page, browserName }) => {
+    const tab = browserName === "webkit" ? "Alt+Tab" : "Tab"; // Safari's way to the links
+    await page.goto("/c/general/people");
+    const keys = page.keyboard, side = page.getByRole("navigation"), pane = page.getByRole("complementary"), general = side.getByRole("link", { name: "general" });
+    const last = page.getByRole("log").getByRole("article").last();
+    await expect(pane.getByRole("listitem").nth(1)).toBeVisible();
+    await expect(last).toBeInViewport();
+    await box(page).focus();
+    for (const area of [pane, general, last, box(page), pane]) { await keys.press("F6"); await expect(area).toBeFocused(); }
+    for (const area of [box(page), last, general, pane]) { await keys.press("Shift+F6"); await expect(area).toBeFocused(); }
+
+    await page.getByRole("button", { name: "Close" }).click();
+    await page.getByRole("main").getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Copy link" }).click();
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await expect(page.locator("[data-slot=toast]")).toBeVisible();
+    await box(page).focus();
+    await keys.press("F6"); // a toast comes first
+    await expect(page.locator("[data-slot=toast]")).toBeFocused();
+    await keys.press("F6");
+    await expect(box(page)).toBeFocused();
+
+    // The list is one stop, and the arrows go through it.
+    await general.focus();
+    await keys.press("ArrowDown");
+    await expect(general).not.toBeFocused();
+    await expect(side.locator("li a:focus")).toHaveCount(1);
+    await keys.press("End");
+    await expect(side.getByRole("button", { name: "Invite people" })).toBeFocused();
+    await keys.press("ArrowDown");
+    await expect(side.getByRole("button", { name: "Invite people" })).toBeFocused();
+    await keys.press(tab);
+    await expect(side.getByRole("button", { name: "Mia Larsen" })).toBeFocused();
+    await keys.press(`Shift+${tab}`);
+    await expect(general).toBeFocused();
+
+    // From the top of the page.
+    await page.reload();
+    await expect(box(page)).toBeFocused();
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    const skip = page.getByRole("link", { name: "Skip to the conversation" }), main = page.getByRole("main");
+    await skip.focus();
+    await expect(skip).toBeInViewport({ ratio: 1 });
+    for (const next of [side.getByRole("button", { name: "Harbour Bikes" }), side.getByRole("button", { name: "Jump to or search" }), side.getByRole("button", { name: "New channel" }), general]) {
+      await keys.press(tab);
+      await expect(next).toBeFocused();
+    }
+    await skip.focus();
+    await keys.press("Enter");
+    await expect(main).toBeFocused();
+    await keys.press(tab);
+    await expect(main.getByRole("button", { name: "11 people" })).toBeFocused();
+    await keys.press(tab);
+    await keys.press(tab);
+    await expect(last).toBeFocused();
+  });
+
+  test("the shortcuts open from the menu too, and list what there is", async ({ page }) => {
+    await page.goto("/");
+    const workspace = page.getByRole("button", { name: "Harbour Bikes" }), dialog = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+    await workspace.click();
+    await page.getByRole("menuitem", { name: "Keyboard shortcuts" }).click();
+    await expect(dialog.getByRole("heading", { level: 3 })).toHaveText(["Everywhere", "In the message box", "On a message"]);
+    for (const later of ["Search messages", "New message", "React", "Reply in thread", "unread"]) await expect(dialog).not.toContainText(later); // from M2 and M3
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(workspace).toBeFocused();
+  });
+
+  test("on a phone the palette is a page of its own, and leads on @webkit", async ({ browser, server }) => {
+    const mia = new Person(browser, server, MIA), page = await mia.open("/", { size: "phone" });
+    await page.getByRole("button", { name: "Jump to or search" }).tap();
+    const { x, y, width, height } = (await palette(page).boundingBox())!;
+    expect([x, y, width, height]).toEqual([0, 0, 390, 844]);
+    await palette(page).getByRole("button", { name: "Close" }).tap();
+    await expect(palette(page)).toHaveCount(0);
+    await page.getByRole("button", { name: "Jump to or search" }).tap();
+    await page.getByRole("combobox", { name: "Jump to or search" }).fill("web");
+    await rows(page).first().tap();
+    await expect(page.getByRole("main")).toHaveAccessibleName("#website");
+    await page.goBack();
+    await expect(page.getByRole("button", { name: "Jump to or search" })).toBeVisible();
+    await mia.close();
+    expect(mia.watch.take()).toEqual([]);
+  });
+});

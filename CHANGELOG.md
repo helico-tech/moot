@@ -21,6 +21,8 @@ What changed for people who use or host moot. Newest first.
 - Read a channel: its messages are there, the newest at the bottom, and new ones come in by themselves. Scroll up and the older ones load while you read, without a jump. "Jump to latest" brings you back, and says how many are new.
 - Write a message: press Enter and it is there. Shift+Enter is a new line, and on a phone Enter is, where the button sends. What does not get through says "Not sent.", with "Try again" and "Delete", also after a reload. What you were writing is kept for each channel until you sign out, and nobody else who signs in on the same browser sees it.
 - Look at a public channel before you join it: you see its messages, and "Join channel". An archived channel says that it is archived, and an admin can bring it back there.
+- Jump anywhere with ⌘K, or Ctrl K: type a few letters of a channel or an action and press Enter. The box at the top of the sidebar opens it too, also on a phone.
+- Everything works without a mouse. "Keyboard shortcuts" in the workspace menu, or ⌘/ (Ctrl /), lists the keys: from channel to channel, from one part of the page to the next, and to the newest message. A screen reader is told of new messages, of one that was not sent, and of the connection.
 - When the connection breaks moot says so, tries again by itself, and brings what you missed. "Try now" does not wait. After an upgrade of the server open tabs offer to reload.
 - When one part of the page breaks the rest goes on, and that part has "Try again".
 - When somebody else signs in to the same browser, in another tab, the tabs that are open become theirs.

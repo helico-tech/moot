@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-25T15:46:23.836Z",
+  "updated": "2026-12-25T16:16:53.795Z",
   "phase": "build",
-  "now": "M1-09: ready for review",
+  "now": "M2-03: the server works out who a message is for",
   "milestones": [
     {
       "id": "M0",
@@ -172,7 +172,7 @@
         {
           "id": "M1-10",
           "title": "Command palette, keyboard and plain HTTP",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": true
         },
@@ -202,21 +202,21 @@
         {
           "id": "M2-01",
           "title": "Unread counts and read marks",
-          "status": "todo",
+          "status": "review",
           "note": "",
           "ui": true
         },
         {
           "id": "M2-02",
           "title": "Private channels and their people",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": true
         },
         {
           "id": "M2-03",
           "title": "Mentions",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": true
         },
@@ -507,6 +507,26 @@
   ],
   "log": [
     {
+      "at": "2026-12-25T16:12:32.666Z",
+      "text": "M2-02 doing"
+    },
+    {
+      "at": "2026-12-25T16:12:28.625Z",
+      "text": "M2-03 doing"
+    },
+    {
+      "at": "2026-12-25T16:10:53.969Z",
+      "text": "M2-01 review"
+    },
+    {
+      "at": "2026-12-25T15:47:45.660Z",
+      "text": "M2-01 doing"
+    },
+    {
+      "at": "2026-12-25T15:46:58.223Z",
+      "text": "M1-10 doing"
+    },
+    {
       "at": "2026-12-25T15:46:23.835Z",
       "text": "M1-09 done"
     },
@@ -605,26 +625,6 @@
     {
       "at": "2026-12-25T08:25:31.159Z",
       "text": "M1-02 doing"
-    },
-    {
-      "at": "2026-12-25T08:25:19.935Z",
-      "text": "M1-01 done"
-    },
-    {
-      "at": "2026-12-25T08:18:32.278Z",
-      "text": "M1-01 review"
-    },
-    {
-      "at": "2026-12-25T07:44:18.942Z",
-      "text": "M1-01 doing"
-    },
-    {
-      "at": "2026-12-25T07:44:18.910Z",
-      "text": "M1 doing"
-    },
-    {
-      "at": "2026-12-25T07:43:32.968Z",
-      "text": "M0-10 done"
     }
   ]
 }

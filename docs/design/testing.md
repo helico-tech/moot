@@ -204,7 +204,7 @@ Vitest runs in Node, with no browser and no fake DOM. Markdown is tested by rend
 | `lib/format` | times, "Today", "Yesterday" and day lines in UTC, Asia/Tokyo and America/New_York; sizes; counts (`99+`); lists of names |
 | `lib/markdown`, `lib/mentions` | a table of source and expected HTML for each supported mark; mentions at the start, the end, beside punctuation, inside code (not a mention), of an unknown handle; every string of section 9.2; 8 000 characters of each of `*`, `[`, `[a](`, `> `, `+ ` and `1. ` in under 500 ms (the slowest took 140 ms) |
 | `lib/emoji` | search by name; order of results |
-| `app/keys` | no two shortcuts clash in one place |
+| `app/keys`, `lib/keys` | no two shortcuts clash in one place; which press is which shortcut, on Apple systems and elsewhere |
 | `styles/tokens.css` | in both themes: every text and background pair that ui.md allows has a contrast of 4.5:1 or more; ring, `--control` and `--ok` have 3:1 on `--bg` and `--sidebar` |
 | class names | reads every `src/**/*.tsx` and fails on a class that starts with `bg-`, `text-`, `border-`, `ring-`, `shadow-` or `rounded-` and names neither a token nor one of Tailwind's own words (`text-center`, `border-t`, `rounded-full`, …). Tailwind says nothing about such a class; it only makes no CSS |
 | the catalogue | every id in `e2e/shots/screens.ts` is in ui.md's screen catalogue, and every row up to the constant `MILESTONE` in `screens.ts` has its entry there. While a milestone is being built its rows are not all there, so the last story that builds screens raises `MILESTONE`, not the first |
@@ -322,7 +322,7 @@ open page, without reloading.
 `e2e/controls.spec.ts` and `e2e/overlays.spec.ts` have no scenario: they hold how each control, and everything that opens, behaves, on the
 pages of the kit.
 
-**E1: `e2e/invites.spec.ts`, `channels.spec.ts`, `messages.spec.ts`, `live.spec.ts`**
+**E1: `e2e/invites.spec.ts`, `channels.spec.ts`, `messages.spec.ts`, `live.spec.ts`, `keyboard.spec.ts`**
 
 | Id | Steps | Asserts |
 |---|---|---|
@@ -342,7 +342,7 @@ pages of the kit.
 | E1-14 `@clock` a very old tab | Ben's page goes offline; Mia posts 3; the server stops and starts 31 days later; Ben's page comes back online | Mia's 3 messages show with no reload (the stream answered `reset`); Ben is still signed in |
 | E1-15 silent connection | the relay stops passing Ben's bytes; Mia sends; `page.clock.runFor` moves his browser's time; the relay goes on | nothing shows at 30 s; "Reconnecting" shows after 35 s of silence and the 3 s of ui.md 5.14; the message appears after |
 | E1-16 W phone | list, channel, send, back | one pane at a time; the message box stays in view; the browser's Back does the same as the app's |
-| E1-17 keyboard only | sign in; Mod+K to `#random`; send; make a channel; Esc | no mouse; focus returns to the message box after each dialog |
+| E1-17 W keyboard only | sign in; Mod+K to `#random`; send; make a channel; Esc | no mouse; focus returns to the message box after each dialog |
 | E1-18 too long, empty | paste one character over the limit; send spaces | says how many characters too long, keeps the text; nothing is sent |
 | E1-19 fast typing | 20 messages with Enter, as fast as Playwright types | all 20, in order, once each, on both pages |
 | E1-20 plain HTTP on a network | on `server.lanUrl`: join by invite, send, copy an invite link, upload (from M3) | all work; Copy puts the link on the clipboard, or shows it selected and says to copy it |

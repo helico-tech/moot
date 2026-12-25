@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type MouseEvent, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { call, type Output, words } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { CopyField } from "@/components/ui/copy-field";
@@ -30,8 +30,8 @@ export function useInvite() {
   const link = useRef<HTMLDivElement>(null);
   useEffect(() => { if (made) link.current?.querySelector("button")?.focus(); }, [made]);
 
-  const invite = (event: MouseEvent) => {
-    opener.current = event.currentTarget;
+  const invite = ({ currentTarget }: { currentTarget: Element | null }) => {
+    opener.current = currentTarget;
     setDays("7");
     setUses("10");
     setMade(undefined);

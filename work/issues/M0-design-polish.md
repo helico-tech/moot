@@ -2,7 +2,7 @@
 
 **Found in** the review of M0, [M0.md](../design-review/M0.md). **Pick up with** the next story that touches the file.
 
-52 problems are left. None is a blocker or major: the two majors that are open are in the record, and wait for the owner. An id names the round
+47 problems are left. None is a blocker or major: the two majors that are open are in the record, and wait for the owner. An id names the round
 and the finding; several ids are one problem that was found more than once. Where a line says that ui.md changes, change the page in the
 same commit. When a problem is fixed, take its line out, and delete this file with the last one.
 
@@ -10,8 +10,6 @@ same commit. When a problem is fixed, take its line out, and delete this file wi
 
 - **`styles/classes.test.ts`** (minor; R1-67, R2-58). Raw values pass: `bg-[#ff0000]`, `text-[13px]`, `bg-(--nope)`. **Do:**
   report a value in square brackets and an unknown `(--name)` too, and allow the few that are meant by name.
-- **`e2e/overlays.spec.ts`, "a sidebar row says what one sees"** (minor; R3-43). The test sleeps for 600 ms. **Do:** use
-  `page.clock.install()` and `page.clock.runFor(600)`.
 
 ## Pages and scripts
 
@@ -34,8 +32,6 @@ same commit. When a problem is fixed, take its line out, and delete this file wi
   not. **Do:** keep it for the next opening until it is sent or cancelled. Write it in ui.md, section 5.
 - **kit/overlays**, desktop light (minor; R2-47). A menu with a choice opens on its first row and not on the chosen one. **Do:**
   start at the chosen row, as a select does.
-- **`/kit/dialogs`, toasts**, desktop, both themes (minor; R3-39). The button of a toast is in the Tab order, which ui.md, section
-  7, says it is not. **Do:** `tabindex=-1` until F6 has gone there, or change section 7.
 - **`/kit/dialogs`, New message**, desktop light (minor; R2-49). The list covers the error under the field only in part, and the
   field stays red while one puts it right. **Do:** clear the error at the first letter. Goes with R3-32.
 - **kit/dialog**, every size and theme (polish; R2-50). An error under a field without a hint makes the dialog grow by 20 px, and
@@ -55,8 +51,6 @@ same commit. When a problem is fixed, take its line out, and delete this file wi
   **Do:** the same space below an option with a hint.
 - **`components/ui/choice.tsx`**, phone (minor; R1-74). When a label takes two lines, the hint lies over the second. **Do:**
   `max-sm:py-2.5` beside `max-sm:min-h-11`.
-- **kit/controls**, phone, both themes (minor; R1-05, R1-73, R2-17). When copying fails, a phone says "Press ⌘C". **Do:** words
-  for touch, such as "Hold to copy", in ui.md, sections 4 and 8, and in the copy field.
 - **kit/controls, kit/dialog**, every size and theme (polish; R1-16, R2-11). The ring of a field takes all 4 px between it and its
   label or error. **Do:** draw the ring on the border, or make the gap 8 px.
 - **kit/controls**, phone, both themes (minor; R3-02, R3-23). The segmented control is as wide as its words in the kit, and as

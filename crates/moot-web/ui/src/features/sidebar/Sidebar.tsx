@@ -2,19 +2,22 @@ import { useLocation, useMatch, useNavigate } from "react-router";
 import type { Schema } from "@/api/client";
 import type { Start } from "@/app/boot";
 import { ConnectionBar } from "@/app/ConnectionBar";
+import type { Open } from "@/app/Shell";
 import { useServer } from "@/app/server";
 import { Avatar } from "@/components/ui/avatar";
 import { Button, type ButtonProps } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
+import { SearchButton } from "@/components/ui/input";
 import { Menu, MenuItem, MenuLine, MenuNote } from "@/components/ui/menu";
-import { NavItem } from "@/components/ui/nav-item";
+import { NavItem, NavList } from "@/components/ui/nav-item";
 import { SectionLabel } from "@/components/ui/section-label";
 import { Loading, Skeleton } from "@/components/ui/skeleton";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useChannelForm } from "@/features/channels/ChannelForm";
 import { channelIcon, listed } from "@/features/conversation/channels";
 import { useInvite } from "@/features/invites/InvitePeople";
+import { JUMP } from "@/features/palette/Palette";
 import { Settings } from "@/features/settings/pages";
 import { cn } from "@/lib/utils";
 import { usePhone } from "@/lib/phone";
@@ -60,7 +63,7 @@ function You({ user, faceOnly, className, ...props }: YouProps) {
 }
 
 /** The left column; on a phone the home page. */
-export function Sidebar({ start: { boot, failed, signOut } }: { start: Start }) {
+export function Sidebar({ start: { boot, failed, signOut }, open: show }: { start: Start; open: Open }) {
   const navigate = useNavigate(), { pathname } = useLocation(), { version } = useServer(), phone = usePhone();
   const { invite, dialog } = useInvite(), { ask: newChannel, dialog: channelDialog } = useChannelForm();
   const toChannels = () => navigate("/channels", { state: { from: pathname } });
@@ -80,23 +83,25 @@ export function Sidebar({ start: { boot, failed, signOut } }: { start: Start }) 
           {boot && <MenuItem icon="plus" onClick={invite}>Invite people</MenuItem>}
           {boot && <MenuItem icon="search" onClick={toChannels}>Browse channels</MenuItem>}
           <MenuItem icon="settings" onClick={toSettings}>Settings</MenuItem>
+          <MenuItem icon="info" onClick={(event) => show("shortcuts", event)}>Keyboard shortcuts</MenuItem>
           {version && <><MenuLine /><MenuNote>{`moot ${version}`}</MenuNote></>}
         </Menu>
         {phone && yours}
       </div>
       {phone && <ConnectionBar />}
+      <div className="shrink-0 px-2 max-sm:pt-2"><SearchButton label={JUMP} keys="Mod+K" onClick={(event) => show("palette", event)} /></div>
       <div className="min-h-0 flex-1 overflow-y-auto pb-[max(8px,env(safe-area-inset-bottom))]">
         {boot ? (
           // A group: its button is also on the page of all channels.
           <div role="group" aria-label="Channels" className="px-2">
             <SectionLabel action={<IconButton icon="plus" label="New channel" size="sm" onClick={newChannel} />}>Channels</SectionLabel>
-            <ul>
+            <NavList>
               {listed(boot).map((channel) => (
                 <li key={channel.id}><NavItem name={channel.name ?? ""} icon={channelIcon(channel)} to={`/c/${channel.id}`} selected={open === String(channel.id)} /></li>
               ))}
               <li><NavItem icon="search" name="Browse channels" to="/channels" selected={pathname === "/channels"} /></li>
               <li><NavItem icon="plus" name="Invite people" onClick={invite} /></li>
-            </ul>
+            </NavList>
           </div>
         ) : !failed && (
           <Loading className="mt-2 px-4">

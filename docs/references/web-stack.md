@@ -263,53 +263,18 @@ A trigger takes our button through `render`:
 <TooltipTrigger render={<Button variant="ghost" size="icon" aria-label="More" />}><Icon name="more" /></TooltipTrigger>
 ```
 
-`<TooltipProvider delay={400}>` goes around the app once. Esc, the return of focus to the trigger, focus in
-the palette's field and its arrow keys work with no code of ours.
+`<TooltipProvider delay={400}>` goes around the app once. Esc, the return of focus to the trigger, and the arrow keys of
+the palette work with no code of ours.
 
 ### The command palette
 
-`components/ui/palette.tsx`: Base UI's Autocomplete, always open, in our dialog. Typing filters, arrows move, Enter runs.
+`components/ui/palette.tsx`: Base UI's Autocomplete, always open (`open inline`), in Base UI's Dialog. The list itself is `command-list.tsx`,
+which the completions of the composer share. What there is comes from `features/palette/`, which also searches: `mode="none"`.
 
-```tsx
-export type Command = { id: string; label: string; keys?: string; run: () => void };
-export type CommandGroup = { value: string; items: Command[] };
-
-type Props = { open: boolean; onOpenChange: (open: boolean) => void; groups: CommandGroup[] };
-
-/** Mod+K. Base UI's Autocomplete, always open, inside our Dialog. */
-export function Palette({ open, onOpenChange, groups }: Props) {
-  const run = (command: Command) => { onOpenChange(false); command.run(); };
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent showCloseButton={false} className="top-1/3 translate-y-0 gap-0 overflow-hidden p-1">
-        <DialogTitle className="sr-only">Command palette</DialogTitle>
-        <DialogDescription className="sr-only">Type to find a channel, a person or an action.</DialogDescription>
-        <Autocomplete.Root open inline items={groups} itemToStringValue={(c: Command) => c.label} autoHighlight="always" keepHighlight>
-          <div className="flex h-9 items-center gap-2 px-2 max-md:h-12">
-            <Icon name="search" className="size-4 text-muted-foreground" />
-            <Autocomplete.Input aria-label="Command" placeholder="Type a command" className="h-full flex-1 bg-transparent outline-none max-md:text-sm" />
-          </div>
-          <Autocomplete.Empty><p className="p-6 text-center text-muted-foreground">Nothing found.</p></Autocomplete.Empty>
-          <Autocomplete.List className="max-h-72 overflow-y-auto">
-            {(group: CommandGroup) => (
-              <Autocomplete.Group key={group.value} items={group.items}>
-                <Autocomplete.GroupLabel className="px-2 py-1.5 text-xs font-medium text-muted-foreground">{group.value}</Autocomplete.GroupLabel>
-                <Autocomplete.Collection>
-                  {(command: Command) => (
-                    <Autocomplete.Item key={command.id} value={command} onClick={() => run(command)} className="flex cursor-default items-center rounded-md px-2 py-1.5 select-none max-md:min-h-11 data-highlighted:bg-selected">
-                      {command.label}{command.keys && <kbd className="ml-auto font-sans text-xs text-muted-foreground">{command.keys}</kbd>}
-                    </Autocomplete.Item>
-                  )}
-                </Autocomplete.Collection>
-              </Autocomplete.Group>
-            )}
-          </Autocomplete.List>
-        </Autocomplete.Root>
-      </DialogContent>
-    </Dialog>
-  );
-}
-```
+- Base UI gives a dialog the focus a frame after it opens. Who types on right behind Mod+K would lose a letter (seen in WebKit), so the field takes it
+  in a layout effect. Base UI then takes the field for what had the focus before, so `finalFocus` has to say what really had it.
+- `Autocomplete.Empty` shows only when `items` has no group at all: leave out the empty ones.
+- `Combobox.useFilter({ sensitivity: "base" })` does not see punctuation: every label "contains" `#`.
 
 The row in use is `bg-selected`, as in every `command-list` of the UI page.
 

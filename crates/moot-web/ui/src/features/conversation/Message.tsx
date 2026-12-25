@@ -8,7 +8,7 @@ import { toast } from "@/components/ui/toast";
 import { copy } from "@/lib/copy";
 import { front } from "@/lib/focus";
 import { moment, sameDay, shortTime, time } from "@/lib/format";
-import { onApple } from "@/lib/keys";
+import { pressed } from "@/lib/keys";
 import { MessageText } from "@/lib/markdown";
 import { usePhone } from "@/lib/phone";
 import { cn } from "@/lib/utils";
@@ -52,8 +52,8 @@ export const Message = memo(function Message({ message, author, joined, stop, li
   const { over, actions, open, setOpen, on } = useNear(does);
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (!does || event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    const act = event.key === "e" || event.key === "E" ? onEdit : event.key === "Delete" || (onApple && event.key === "Backspace") ? onDelete : undefined; // that is the key on which a Mac has "delete"
+    if (!does || event.target !== event.currentTarget) return;
+    const act = pressed(event, "E") ? onEdit : pressed(event, "Delete") ? onDelete : undefined;
     if (!act) return;
     event.preventDefault();
     act(message, true);

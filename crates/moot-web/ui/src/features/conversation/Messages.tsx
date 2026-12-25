@@ -11,6 +11,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { toast } from "@/components/ui/toast";
 import { focusPage, front } from "@/lib/focus";
 import { count, day, sameDay } from "@/lib/format";
+import { say } from "@/lib/say";
 import { useToday } from "@/lib/today";
 import type { Channel } from "./channels";
 import { ConversationSkeleton } from "./ConversationSkeleton";
@@ -50,14 +51,20 @@ function useLoad(load: (signal: AbortSignal) => Promise<void>) {
     if (busy.current) return;
     const mine = busy.current = new AbortController();
     const done = () => { if (busy.current === mine) { busy.current = undefined; setRound((n) => n + 1); } }; // another function: the list then asks whether it needs more
-    load(mine.signal).then(done, () => setTimeout(done, AGAIN));
+    // Not before the list has what came, which the cache tells it a moment later: it would ask for one page too many.
+    load(mine.signal).then(() => setTimeout(done), () => setTimeout(done, AGAIN));
   }, [load, round]);
 }
 const later = () => {};
 
+const TOGETHER = 500; // ms: what comes within that is said at once
+const READ = 200; // characters of a message: nobody can skip what is read out
+
 export type MessagesHandle = {
   /** Opens the last message of this person, to change it. False when there is none, or it is not loaded. */
   editLast: () => boolean;
+  /** Goes to the newest message. */
+  toNewest: () => void;
 };
 
 type Props = {
@@ -198,6 +205,8 @@ function Shown({ ref, channel: { id, name, last_message_id, me: place, archived_
   }, [page, unsent, view.at, me]);
   const messages = useMemo<(Of | Unsent)[]>(() => [...page.items, ...mine], [page.items, mine]);
 
+  const end = () => { if (page.has_newer) jump(); else list.current?.toEnd(); };
+
   // One at a time.
   // shortcut: a jump to messages that are not loaded makes another list, and an edit starts again there; keep its text when somebody misses it
   const [editing, setEditing] = useState<{ id: number; keyed: boolean }>(), stop = () => setEditing(undefined);
@@ -213,6 +222,7 @@ function Shown({ ref, channel: { id, name, last_message_id, me: place, archived_
       list.current?.goTo(last.id);
       return true;
     },
+    toNewest: end,
   }));
   // Once the question is answered a message has the focus again when a key asked: this one, or its neighbour when it is gone. The event can take it away before the answer comes.
   const around = useRef<(Element | null | undefined)[]>([]), next = useRef<HTMLElement>(null);
@@ -233,6 +243,20 @@ function Shown({ ref, channel: { id, name, last_message_id, me: place, archived_
   const [seen, setSeen] = useState(() => Math.max(newest, last_message_id ?? 0));
   useEffect(() => { if (atEnd && !page.has_newer) setSeen(newest); }, [atEnd, page.has_newer, newest]);
   const fresh = useMemo(() => [...page.items, ...(page.beyond ?? [])].filter((message) => message.id > seen && message.user_id !== me).length, [page, seen, me]);
+
+  // Who hears the page is told what others write here, and not what was there before.
+  const told = useRef(seen), names = useRef(users);
+  useEffect(() => { names.current = users; }, [users]);
+  useEffect(() => {
+    if (newest <= told.current) return;
+    const timer = setTimeout(() => {
+      const news = [...page.items, ...(page.beyond ?? [])].filter((message) => message.id > told.current && message.user_id !== me && message.deleted_at === null);
+      told.current = newest;
+      if (news.length > 2) say(`${count(news.length)} new messages`);
+      else for (const { user_id, text } of news) say(`${names.current.get(user_id)?.name ?? "Somebody"}: ${text.length > READ ? `${text.slice(0, READ)}…` : text}`);
+    }, TOGETHER);
+    return () => clearTimeout(timer);
+  }, [page, newest, me]);
 
   return (
     <>
@@ -278,7 +302,7 @@ function Shown({ ref, channel: { id, name, last_message_id, me: place, archived_
           <Button
             icon="arrow-down"
             className="pointer-events-auto rounded-full shadow-sm"
-            onClick={(event) => { event.currentTarget.closest("main")?.focus(); if (page.has_newer) jump(); else list.current?.toEnd(); }}
+            onClick={(event) => { event.currentTarget.closest("main")?.focus(); end(); }}
           >
             {fresh > 0 ? `${count(fresh)} new ${fresh === 1 ? "message" : "messages"}` : "Jump to latest"}
           </Button>

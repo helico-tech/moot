@@ -1,5 +1,6 @@
-import type { MouseEvent } from "react";
+import { type KeyboardEvent, type MouseEvent, type ReactNode, useLayoutEffect, useRef } from "react";
 import { Link, useLocation } from "react-router";
+import { pressed } from "@/lib/keys";
 import { cn } from "@/lib/utils";
 import { Avatar, type Face } from "./avatar";
 import { CountPill } from "./count-pill";
@@ -63,4 +64,25 @@ export function NavItem({ name, icon, user, presence, state = "read", count = 0,
       {to === undefined ? <button type="button" {...row} /> : <Link to={to} state={{ from }} aria-current={selected ? "page" : undefined} {...row} />}
     </Tooltip>
   );
+}
+
+const STEPS = { Up: -1, Down: 1, Home: -Infinity, End: Infinity };
+
+/** Rows of the sidebar, each a `NavItem` in an `li`. One stop for Tab, at the one that is selected; the arrows go from row to row. */
+export function NavList({ children }: { children: ReactNode }) {
+  const list = useRef<HTMLUListElement>(null);
+  const rows = () => [...list.current!.querySelectorAll<HTMLElement>("[data-slot=nav-item]")];
+  // On the elements themselves: the rows do not know of each other.
+  const settle = () => {
+    const all = rows(), stop = all.find((row) => row === document.activeElement) ?? all.find((row) => row.ariaCurrent) ?? all[0];
+    for (const row of all) row.tabIndex = row === stop ? 0 : -1;
+  };
+  useLayoutEffect(settle);
+  const onKeyDown = (event: KeyboardEvent) => {
+    const step = Object.entries(STEPS).find(([keys]) => pressed(event, keys))?.[1], all = rows(), at = all.indexOf(event.target as HTMLElement);
+    if (step === undefined || at < 0) return;
+    event.preventDefault();
+    all[Math.min(all.length - 1, Math.max(0, at + step))]!.focus();
+  };
+  return <ul ref={list} onKeyDown={onKeyDown} onFocus={settle} onBlur={settle}>{children}</ul>;
 }
