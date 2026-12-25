@@ -144,7 +144,7 @@ export default function Overlays() {
         <Stage className="h-80">
           <Sheet label="Message by Tom Becker" open modal={false}>
             <p className="font-semibold">Tom Becker</p>
-            <p className="text-xs text-faint">Monday, 2 March, 09:20 · edited 09:25</p>
+            <p className="text-xs text-faint">Monday, 2 March, 09:20<br />Edited 09:25</p>
             <p className="mt-3 pb-4">The new front rack is in.</p>
           </Sheet>
         </Stage>
