@@ -1,0 +1,88 @@
+import { useRef, useState } from "react";
+import { call, type Schema, words } from "@/api/client";
+import { useBoot } from "@/app/boot";
+import { Button } from "@/components/ui/button";
+import { Combobox } from "@/components/ui/combobox";
+import { Dialog, DialogClose } from "@/components/ui/dialog";
+import { Field } from "@/components/ui/field";
+import { FormNotice } from "@/components/ui/form-notice";
+import { useFinder } from "@/lib/find";
+import { useMembers } from "./members";
+
+type Opened = { currentTarget: Element | null };
+type Props = { channel: Schema<"Channel">; /** Opens the dialog for a link, when everyone is in the channel already. */ invite: (event: Opened) => void };
+
+/** The dialog that puts people in a channel: `dialog` stands beside what opens it, and `add` opens it. */
+export function useAddPeople({ channel, invite }: Props) {
+  const { id, name, kind, member_count } = channel, { users } = useBoot(), { contains } = useFinder();
+  const [open, setOpen] = useState(false), [picked, setPicked] = useState<number[]>([]), [wrong, setWrong] = useState<string>(), [failure, setFailure] = useState<string>(), [sending, setSending] = useState(false), [everyone, setEveryone] = useState(false);
+  // What was pressed to open it: an item of a menu is gone by then. The dialog for a link takes the focus itself.
+  const opener = useRef<Element>(null), goesOn = useRef(false);
+  const back = () => goesOn.current ? false : opener.current?.isConnected ? opener.current : null;
+
+  // Until it is known who is in it, or when that does not come, all of them are there: to add somebody twice changes nothing.
+  const { data } = useMembers(id, open), inside = new Set(data?.items.map(({ user_id }) => user_id));
+  const active = users.filter(({ deactivated_at }) => deactivated_at === null);
+  const options = active.filter((user) => !inside.has(user.id)).sort((a, b) => a.name.localeCompare(b.name));
+  const chosen = options.filter((user) => picked.includes(user.id));
+
+  const add = ({ currentTarget }: Opened) => {
+    opener.current = currentTarget;
+    goesOn.current = false;
+    setPicked([]);
+    setWrong(undefined);
+    setFailure(undefined);
+    setEveryone(member_count >= active.length); // as it was then: the last one who is added does not change the dialog
+    setOpen(true);
+  };
+  const pick = (next: number[]) => { setPicked(next); setWrong(undefined); };
+  const send = async () => {
+    setFailure(undefined);
+    if (chosen.length === 0) { setWrong("Pick at least one person."); return false; }
+    setSending(true);
+    let left = chosen.map((user) => user.id);
+    try {
+      for (const user of left) {
+        await call("channel.add_member", { channel: id, user });
+        left = left.filter((one) => one !== user);
+      }
+      setOpen(false);
+    } catch (error) {
+      setPicked(left); // the others are in it by now
+      setFailure(words(error));
+    }
+    setSending(false);
+    return left.length === 0;
+  };
+  const nobody = (typed: string) => {
+    const wanted = typed.trim(), one = active.find((user) => contains(user.name, wanted) || contains(`@${user.handle}`, wanted));
+    if (!wanted) return "You picked everyone.";
+    return !one ? `Nobody matches “${wanted}”` : `${one.name} is already ${picked.includes(one.id) ? "picked" : `in #${name}`}.`;
+  };
+
+  const dialog = everyone ? (
+    <Dialog
+      title="Add people"
+      text={`Everyone is already in #${name}.`}
+      open={open}
+      onOpenChange={setOpen}
+      back={back}
+      buttons={<Button variant="primary" onClick={() => { goesOn.current = true; setOpen(false); invite({ currentTarget: opener.current }); }}>Invite people</Button>}
+    />
+  ) : (
+    <Dialog
+      title="Add people"
+      open={open}
+      onOpenChange={setOpen}
+      onSubmit={send}
+      back={back}
+      buttons={<><DialogClose /><Button type="submit" variant="primary" loading={sending}>Add</Button></>}
+    >
+      {failure && <FormNotice kind="error">{failure}</FormNotice>}
+      <Field label="People" error={wrong} hint={kind === "private" && chosen.some((user) => user.kind === "bot") && "Admins can read what a bot can read."}>
+        <Combobox many options={options.map((user) => ({ id: user.id, name: user.name, note: `@${user.handle}`, user }))} placeholder="Name or handle" empty={nobody} value={picked} onValueChange={pick} />
+      </Field>
+    </Dialog>
+  );
+  return { add, dialog };
+}

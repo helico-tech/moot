@@ -1,8 +1,8 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { isOthers } from "@/lib/kept";
+import { isOthers, keep } from "@/lib/kept";
 import { call, type Schema } from "./client";
-import { lookAgain, type Message, patchLists, readAgain } from "./messages";
-import { arrived } from "./unsent";
+import { listKey, lookAgain, type Message, patchLists, readAgain } from "./messages";
+import { arrived, dropAll } from "./unsent";
 
 export type Event = Schema<"Event">;
 export type Boot = Schema<"Boot">;
@@ -179,6 +179,14 @@ export const putChannel = (qc: QueryClient, channel: Schema<"Channel">) =>
     return { ...boot, channels: put(boot.channels, { ...channel, ...newer, ...place }) };
   });
 
+/** Takes a private channel that you are out of off this browser: its name, its messages, its people and what you were writing there. */
+export function dropChannel(qc: QueryClient, channel: number) {
+  qc.setQueryData<Boot>(BOOT, (boot) => boot && { ...boot, channels: boot.channels.filter(({ id }) => id !== channel) });
+  for (const queryKey of [listKey(channel), [...MEMBERS, channel]]) qc.removeQueries({ queryKey });
+  dropAll(qc, channel);
+  keep(`draft.${channel}`, "");
+}
+
 const placeIn = (qc: QueryClient, channel: number) => qc.getQueryData<Boot>(BOOT)?.channels.find(({ id }) => id === channel)?.me;
 
 /** My own place in a channel, as an answer has it. Not where I have left since. */
@@ -202,6 +210,8 @@ function recount(qc: QueryClient, channel: number) {
 export function applyEvent(qc: QueryClient, event: Event) {
   qc.setQueryData<Boot>(BOOT, (boot) => boot && patchBoot(boot, event));
   patchLists(qc, event);
+  const me = qc.getQueryData<Boot>(BOOT)?.me.user.id;
+  if (event.type === "member.left" && event.data.user_id === me && event.data.channel.kind !== "public") return dropChannel(qc, event.data.channel.id);
   if (event.type === "message.created") arrived(qc, event.data.message); // my own, before its answer
   if (event.type === "message.updated" || event.type === "message.deleted") {
     const { id, channel_id } = event.data.message, place = placeIn(qc, channel_id);
@@ -216,12 +226,15 @@ export function applyEvent(qc: QueryClient, event: Event) {
   readAgain(qc, { queryKey: CHANNELS });
   if (event.type === "member.joined" || event.type === "member.left") readAgain(qc, { queryKey: [...MEMBERS, event.data.channel.id] });
   // From now on the events tell you of each message there, and not of those since you read the list.
-  if (event.type === "member.joined" && event.data.user_id === qc.getQueryData<Boot>(BOOT)?.me.user.id) lookAgain(qc, event.data.channel.id);
+  if (event.type === "member.joined" && event.data.user_id === me) lookAgain(qc, event.data.channel.id);
 }
 
 /** After a `reset` events can be missing. Boot first, the lists after it: a list read before boot's seq can miss a message for good. */
 export async function startOver(qc: QueryClient) {
+  const secret = qc.getQueryData<Boot>(BOOT)?.channels.filter(({ kind }) => kind !== "public") ?? [];
   await qc.refetchQueries({ queryKey: BOOT });
+  // One of the events that are missing can have been that somebody took you out.
+  for (const { id } of secret) if (!placeIn(qc, id)) dropChannel(qc, id);
   patchLists(qc, { type: "reset", at: Date.now(), data: {} }); // for the pages that are on their way
   readAgain(qc, { predicate: ({ queryKey }) => queryKey[0] !== BOOT[0] });
 }

@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 use crate::{
     AcceptInvite, Boot, Channel, CompleteSetup, CreateChannel, CreateInvite, EditMessage, Invite, InviteShown, List,
     ListChannels, ListMembers, ListMessages, ListUsers, Login, MarkRead, Me, Member, Membership, Message, MessagePage,
-    NewInvite, Nothing, OneChannel, OneMessage, RevokeInvite, SendMessage, ServerInfo, ShowInvite, ShowUser,
+    NewInvite, Nothing, OneChannel, OneMember, OneMessage, RevokeInvite, SendMessage, ServerInfo, ShowInvite, ShowUser,
     UpdateChannel, UpdateWorkspace, User, Workspace,
 };
 
@@ -70,6 +70,12 @@ macro_rules! operations {
             /// Who is in a channel.
             /// moot channel members general
             channel.members(channel): Query, Member, mcp: true, ListMembers => List<Member>;
+            /// Puts somebody in a channel that you are in. They can read all of its past.
+            /// moot channel add-member plans ben
+            channel.add_member(channel, user): Edit, Member, mcp: true, OneMember => Member;
+            /// Takes somebody out of a channel. You made it, or you are an admin.
+            /// moot channel remove-member plans ben
+            channel.remove_member(channel, user): Destructive, Member, mcp: true, OneMember => Nothing;
             /// Marks what is in a channel as read, up to a message. It never goes back.
             /// moot channel mark-read general
             channel.mark_read(channel): Edit, Member, mcp: true, MarkRead => Membership;

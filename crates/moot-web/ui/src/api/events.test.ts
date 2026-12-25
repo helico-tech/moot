@@ -1,7 +1,8 @@
 import { QueryClient } from "@tanstack/react-query";
 import { expect, test, vi } from "vitest";
 import type { Schema } from "./client";
-import { applyEvent, backoff, BOOT, type Boot, CHANNELS, type Event, INFO, MEMBERS, putChannel } from "./events";
+import { listKey } from "./messages";
+import { applyEvent, backoff, BOOT, type Boot, CHANNELS, type Event, INFO, MEMBERS, putChannel, startOver } from "./events";
 
 const user = (id: number, name: string): Schema<"User"> => ({
   id, kind: "human", handle: name.toLowerCase(), name, role: "member", status: "", avatar_url: null, created_at: 1, deactivated_at: null,
@@ -109,6 +110,31 @@ test("who joins a channel has the list of its people read again, and no other li
   expect(old()).toEqual([true, false]);
   applyEvent(qc, left(channel(2, "random"), 2));
   expect(old()).toEqual([true, true]);
+});
+
+test("who is out of a private channel keeps nothing of it, and who is out of a public one keeps what they can still read", () => {
+  for (const [kind, rest] of [["private", [false, true]], ["public", [true, true]]] as const) {
+    const qc = new QueryClient(), of = (id: number) => [listKey(id), [...MEMBERS, id]];
+    qc.setQueryData<Boot>(BOOT, start);
+    for (const key of [...of(1), ...of(2)]) qc.setQueryData(key, { items: [] });
+    applyEvent(qc, left({ ...channel(1, "general"), kind }, 2)); // somebody else
+    expect(of(1).every((key) => qc.getQueryData(key)), kind).toBe(true);
+    applyEvent(qc, left({ ...channel(1, "general"), kind }, 1));
+    expect([1, 2].map((id) => of(id).every((key) => qc.getQueryData(key))), kind).toEqual(rest);
+  }
+});
+
+test("who was taken out of a private channel while events were missed keeps nothing of it either", async () => {
+  const qc = new QueryClient(), boot: Boot = { ...start, channels: [{ ...channel(1, "general"), kind: "private", me: place(1) }] };
+  let now = boot;
+  qc.setQueryDefaults(BOOT, { queryFn: () => now });
+  qc.setQueryData<Boot>(BOOT, boot);
+  qc.setQueryData(listKey(1), { items: [] });
+  await startOver(qc);
+  expect(qc.getQueryData(listKey(1))).toBeDefined();
+  now = { ...boot, channels: [] };
+  await startOver(qc);
+  expect(qc.getQueryData(listKey(1))).toBeUndefined();
 });
 
 test("the list of all channels is read again when one of them changes", () => {

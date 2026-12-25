@@ -69,6 +69,6 @@ pub async fn no_such_channel(id: &str, mut input: Value) {
         assert_eq!((e.status, e.code.as_str(), e.field), (400, "invalid", None), "{input}");
     }
     input["channel"] = json!("general");
-    input["user"] = json!(1);
+    input["no_such_field"] = json!(1);
     assert_eq!(olga.fails(id, input).await.status, 400);
 }

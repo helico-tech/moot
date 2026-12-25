@@ -1,8 +1,8 @@
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { useOutletContext } from "react-router";
+import { matchPath, useNavigate, useOutletContext } from "react-router";
 import { ApiError, call, onSignedOut, words } from "@/api/client";
-import { applyEvent, BOOT, type Boot, connect, readFailed, startOver } from "@/api/events";
+import { applyEvent, BOOT, type Boot, connect, type Event, readFailed, startOver } from "@/api/events";
 import { toast } from "@/components/ui/toast";
 import { belongTo, forget, inUse, isOthers } from "@/lib/kept";
 import { type Connection, useTrouble } from "./connection";
@@ -39,9 +39,16 @@ function leave() {
   return new Promise<never>(() => {});
 }
 
+/** The name of the channel on this page, when it is the one that somebody else has just taken you out of. */
+function takenOutOf(event: Event, me: number | undefined) {
+  if (event.type !== "member.left" || event.data.user_id !== me || event.data.by_id === me) return;
+  const { id, name } = event.data.channel;
+  return matchPath("/c/:channel/*", location.pathname)?.params.channel === String(id) ? name : undefined;
+}
+
 /** client.boot, then the stream from its seq. Called once, above every screen that reads. */
 export function useStart(): Start {
-  const qc = useQueryClient();
+  const qc = useQueryClient(), navigate = useNavigate();
   // Nobody keeps it up to date once the app's frame is gone, so it goes with it.
   const { data: boot, error, refetch } = useQuery({ queryKey: BOOT, queryFn: ({ signal }) => read(qc, signal), staleTime: Infinity, gcTime: 0 });
   const [end, setEnd] = useState<End>(), [round, setRound] = useState(0), leaving = useRef(false);
@@ -58,7 +65,13 @@ export function useStart(): Start {
     if (!ready || from === undefined) return;
     let down = false;
     const { stop } = stream.current = connect(from, {
-      event: (event) => applyEvent(qc, event),
+      event: (event) => {
+        applyEvent(qc, event);
+        const name = takenOutOf(event, qc.getQueryData<Boot>(BOOT)?.me.user.id);
+        if (!name) return;
+        navigate("/", { replace: true });
+        toast(`You’re no longer in #${name}.`);
+      },
       live: (now) => {
         setRetryAt(undefined);
         setOutdated(now !== version);
