@@ -42,6 +42,7 @@ export function AccountForm({ page, workspace: first = false, button, send, stop
   const [wrong, setWrong] = useState<Wrong>({}), [failure, setFailure] = useState<string>(), [sending, setSending] = useState(false);
   // Suggested from the name, until somebody types one; who empties the field has done that too.
   const handle = own ? typed : handleFrom(name), setHandle = (now: string) => { setOwn(true); type(now); };
+  const [judged, setJudged] = useState(""); // what is wrong with the handle is about this one: with another name it can be another one
   const shown = handle.replace("@", "").toLowerCase();
 
   const start = async () => {
@@ -52,6 +53,7 @@ export function AccountForm({ page, workspace: first = false, button, send, stop
     if (!handle.trim()) missing.handle = "Enter a handle.";
     if (minPassword && [...password].length < minPassword) missing.password = `Use at least ${minPassword} characters.`;
     setWrong(missing);
+    setJudged(handle);
     setFailure(undefined);
     if (Object.keys(missing).length > 0) return false;
 
@@ -81,7 +83,7 @@ export function AccountForm({ page, workspace: first = false, button, send, stop
       <Field label="Your name" error={wrong.name}>
         <Input size="lg" autoFocus={!first} autoComplete="name" value={name} onValueChange={setName} />
       </Field>
-      <Field label="Handle" hint={shown ? `You sign in with it: @${shown}` : "You sign in with it."} error={wrong.handle}>
+      <Field label="Handle" hint={shown ? `You sign in with it: @${shown}` : "You sign in with it."} error={judged === handle ? wrong.handle : undefined}>
         <Input size="lg" prefix="@" autoComplete="username" autoCapitalize="none" spellCheck={false} value={handle} onValueChange={setHandle} />
       </Field>
       <Field label="Password" hint={minPassword && `At least ${minPassword} characters.`} error={wrong.password}>

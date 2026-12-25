@@ -168,6 +168,21 @@ test("E1-03 a handle that is taken @webkit", async ({ page, server, expectErrors
   await expect(button(page, "Ben Okafor")).toBeVisible();
 });
 
+test("what was wrong with a handle goes with it, also when the name brings another one", async ({ page, server, expectErrors }) => {
+  const mia = await server.setup(), { url } = await mia.api("invite.create", { max_uses: 1 }), wrong = page.getByRole("main").locator("[data-slot=field][data-invalid]");
+  await server.join("tom-okafor", "Tom Okafor");
+  expectErrors(/401/, /409/);
+  await page.goto(url);
+  await join(page, "Tom Okafor");
+  await expect(field(page, "Handle")).toHaveAccessibleDescription("That handle is taken.");
+  await field(page, "Your name").fill("Tom Obi");
+  await expect(field(page, "Handle")).toHaveValue("tom-obi");
+  await expect(field(page, "Handle")).toHaveAccessibleDescription("You sign in with it: @tom-obi");
+  await expect(wrong).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(box(page)).toBeFocused();
+});
+
 test("a link from the dialog lets somebody in, and everyone sees them at once @webkit", async ({ page: ben, server, expectErrors }) => {
   const mia = await server.setup(), page = await mia.open("/");
   await expect(general(page)).toBeVisible();
