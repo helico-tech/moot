@@ -1,5 +1,6 @@
 use moot_api::{Message, MessagePage, ThreadState, Time};
 use rusqlite::{OptionalExtension, Row, Transaction, params, types::Type};
+use serde::de::DeserializeOwned;
 
 use super::{Result, channels::can_read};
 use crate::mentions::Named;
@@ -9,17 +10,16 @@ const MESSAGE: &str =
     "m.id, m.channel_id, m.user_id, m.text, m.thread_id, m.nonce, m.created_at, m.edited_at, m.deleted_at,
     m.reply_count, m.last_reply_at,
     (SELECT json_group_array(user_id) FROM mentions WHERE message_id = m.id AND reason IN ('user', 'channel')),
-    (SELECT json_group_array(user_id) FROM mentions WHERE message_id = m.id)";
+    (SELECT json_group_array(user_id) FROM mentions WHERE message_id = m.id),
+    (SELECT json_group_array(json_object('emoji', emoji, 'user_ids', json(users)) ORDER BY first)
+     FROM (SELECT emoji, min(created_at) AS first, json_group_array(user_id ORDER BY created_at) AS users
+           FROM reactions WHERE message_id = m.id GROUP BY emoji))";
 /// A deleted one still shows when it has replies.
 const SHOWN: &str = "(m.deleted_at IS NULL OR m.reply_count > 0)";
 
-// shortcut: nothing writes replies, files and reactions yet, upgrade when M2 and M3 bring their tables
+// shortcut: nothing writes replies and files yet, upgrade when M2 and M3 bring their tables
 fn message_of(r: &Row) -> rusqlite::Result<Message> {
     let time = |column| Ok::<_, rusqlite::Error>(r.get::<_, Option<i64>>(column)?.map(Time));
-    let ids = |column| {
-        let wrong = |e| rusqlite::Error::FromSqlConversionFailure(column, Type::Text, Box::new(e));
-        serde_json::from_str(r.get_ref(column)?.as_str()?).map_err(wrong)
-    };
     Ok(Message {
         id: r.get(0)?,
         channel_id: r.get(1)?,
@@ -34,10 +34,16 @@ fn message_of(r: &Row) -> rusqlite::Result<Message> {
         last_reply_at: time(10)?,
         reply_user_ids: Vec::new(),
         files: Vec::new(),
-        reactions: Vec::new(),
-        mentions: ids(11)?,
-        notifies: ids(12)?,
+        reactions: list(r, 13)?,
+        mentions: list(r, 11)?,
+        notifies: list(r, 12)?,
     })
+}
+
+/// A column that is a list in JSON.
+fn list<T: DeserializeOwned>(r: &Row, column: usize) -> rusqlite::Result<Vec<T>> {
+    let wrong = |e| rusqlite::Error::FromSqlConversionFailure(column, Type::Text, Box::new(e));
+    serde_json::from_str(r.get_ref(column)?.as_str()?).map_err(wrong)
 }
 
 /// Its id.
@@ -79,10 +85,11 @@ pub fn set_mentions(tx: &Transaction, id: i64, named: &Named) -> Result<()> {
     Ok(())
 }
 
-/// The row stays, without its text, and is for nobody any more. The thread that a reply was in counts what is left.
+/// The row stays, without its text and its reactions, and is for nobody any more. The thread that a reply was in counts what is left.
 pub fn delete_message(tx: &Transaction, id: i64, now: Time) -> Result<()> {
     tx.execute("UPDATE messages SET text = '', deleted_at = ?1 WHERE id = ?2", params![now.0, id])?;
     tx.execute("DELETE FROM mentions WHERE message_id = ?1", [id])?;
+    tx.execute("DELETE FROM reactions WHERE message_id = ?1", [id])?;
     tx.execute(
         "UPDATE messages SET (reply_count, last_reply_at) =
            (SELECT count(*), max(created_at) FROM messages r WHERE r.thread_id = messages.id AND r.deleted_at IS NULL)

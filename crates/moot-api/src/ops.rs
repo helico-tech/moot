@@ -7,8 +7,8 @@ use serde_json::{Map, Value};
 use crate::{
     AcceptInvite, Boot, Channel, CompleteSetup, CreateChannel, CreateInvite, EditMessage, Invite, InviteShown, List,
     ListChannels, ListMembers, ListMessages, ListUsers, Login, MarkRead, Me, Member, Membership, Message, MessagePage,
-    NewInvite, Nothing, OneChannel, OneMessage, RevokeInvite, SendMessage, ServerInfo, ShowInvite, ShowUser,
-    UpdateChannel, UpdateWorkspace, User, Workspace,
+    NewInvite, Nothing, OneChannel, OneMessage, ReactToMessage, RevokeInvite, SendMessage, ServerInfo, ShowInvite,
+    ShowUser, UpdateChannel, UpdateWorkspace, User, Workspace,
 };
 
 /// The table. Give it the name of a macro; that macro gets every row.
@@ -88,6 +88,12 @@ macro_rules! operations {
             /// Deletes a message for everyone. You wrote it, or you are an admin.
             /// moot message delete 4210
             message.delete(message_id): Destructive, Member, mcp: true, OneMessage => Nothing;
+            /// Adds an emoji to a message, as you. Once it is there nothing changes.
+            /// moot message react 4210 🎉
+            message.react(message_id, emoji): Edit, Member, mcp: true, ReactToMessage => Message;
+            /// Takes your emoji off a message.
+            /// moot message unreact 4210 🎉
+            message.unreact(message_id, emoji): Edit, Member, mcp: true, ReactToMessage => Message;
             /// Makes a link that lets people in.
             /// moot invite create --days 7 --max-uses 10
             invite.create(): Edit, Member, mcp: false, CreateInvite => NewInvite;

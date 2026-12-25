@@ -470,6 +470,15 @@ pub struct EditMessage {
     pub text: String,
 }
 
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReactToMessage {
+    /// Its id
+    pub message_id: i64,
+    /// One emoji: 🎉
+    pub emoji: String,
+}
+
 /// How many days an invite works when nobody says so.
 fn week() -> u32 {
     7
