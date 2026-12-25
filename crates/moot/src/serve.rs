@@ -118,6 +118,9 @@ async fn serve(data: Option<&Path>, addr: &str, url: Option<String>) -> Result<(
     if let Some(token) = setup {
         say(format!("Set up moot: {}", links::setup_url(&home(app.url.as_deref(), &local.to_string()), &token)));
     }
+    if data.is_none() {
+        say("Sign in as mia, password demo-team".into());
+    }
 
     // A small frame goes out at once and does not wait for the answer to the one before.
     let listener = listener.tap_io(|tcp| drop(tcp.set_nodelay(true)));

@@ -180,3 +180,58 @@ mod login {
         assert_eq!(old.fails("client.boot", nothing()).await.status, 401);
     }
 }
+
+mod logout {
+    use axum::http::Method;
+    use moot_server::store::newest_seq;
+    use serde_json::json;
+
+    use crate::server::{Client, TestServer, nothing};
+
+    /// Signs out: the `Set-Cookie` of the answer.
+    async fn sign_out(client: &Client) -> String {
+        let res = client.raw(client.request(Method::POST, "/api/v1/auth.logout").json(&nothing())).await;
+        assert_eq!(res.status(), 200);
+        let cookie = res.headers()["set-cookie"].to_str().unwrap().to_string();
+        assert_eq!(res.json::<serde_json::Value>().await.unwrap(), json!({}));
+        cookie
+    }
+
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let ada = s.member("ada").await;
+        let (other, token) = (ada.with_session().await, ada.with_token().await);
+        // So that this call would also note that the session is used, and send the cookie again.
+        s.clock().advance(std::time::Duration::from_secs(3600));
+        assert_eq!(sign_out(&ada).await, "moot_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0");
+
+        // The cookie is worth nothing, also to who kept it.
+        for op in ["client.boot", "auth.logout"] {
+            let e = ada.fails(op, nothing()).await;
+            assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (401, "unauthorized", "Sign in to go on."));
+        }
+        other.call("client.boot", nothing()).await;
+        token.call("client.boot", nothing()).await;
+        assert_eq!(s.app.store.read(newest_seq).await.unwrap(), 0, "it writes no event");
+
+        let secure = other.header("cookie").replace("moot_session", "__Host-moot_session");
+        let other = other.with("cookie", &secure).with("x-forwarded-proto", "https");
+        assert_eq!(sign_out(&other).await, "__Host-moot_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure");
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        let s = TestServer::start().await;
+        let ada = s.member("ada").await;
+        for (client, status, message) in [
+            (s.nobody(), 401, "Sign in to go on."),
+            (ada.with_token().await, 403, "Sign in with a browser to do this."),
+            (s.bot("bot").await, 403, "Sign in with a browser to do this."),
+        ] {
+            let e = client.fails("auth.logout", nothing()).await;
+            assert_eq!((e.status, e.message.as_str()), (status, message));
+        }
+        ada.call("client.boot", nothing()).await;
+    }
+}

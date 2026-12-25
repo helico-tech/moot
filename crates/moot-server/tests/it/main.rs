@@ -7,6 +7,7 @@ mod demo;
 mod events;
 mod hostile;
 mod http;
+mod limits;
 mod mcp;
 mod ops;
 mod samples;

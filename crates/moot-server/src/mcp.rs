@@ -1,8 +1,9 @@
 //! `/mcp`: the operations that are MCP tools, over Streamable HTTP with a bearer token.
 
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 
-use axum::extract::{Request, State};
+use axum::extract::{ConnectInfo, Request, State};
 use axum::http::header::WWW_AUTHENTICATE;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
@@ -49,11 +50,24 @@ pub fn service(app: App) -> StreamableHttpService<Mcp, NeverSessionManager> {
     StreamableHttpService::new(move || Ok(server.clone()), Arc::new(NeverSessionManager::default()), config)
 }
 
+/// Who asks, and from where: `admit` puts it on the HTTP request.
+#[derive(Clone)]
+struct Asks {
+    caller: Caller,
+    address: IpAddr,
+}
+
 /// Lets in who has a token. A cookie counts for nothing here.
-pub async fn admit(State(app): State<App>, mut req: Request, next: Next) -> Result<Response, Fail> {
+pub async fn admit(
+    State(app): State<App>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    mut req: Request,
+    next: Next,
+) -> Result<Response, Fail> {
     match auth::token_caller(&app, req.headers()).await? {
         Some(caller) => {
-            req.extensions_mut().insert(caller);
+            let address = auth::address(&app, req.headers(), peer.ip());
+            req.extensions_mut().insert(Asks { caller, address });
             Ok(next.run(req).await)
         }
         None => Ok(([(WWW_AUTHENTICATE, "Bearer")], Fail::from(auth::sign_in_first())).into_response()),
@@ -82,10 +96,10 @@ impl ServerHandler for Mcp {
         let tool = OPS.iter().find(|op| op.mcp && op.tool == req.name).and_then(|op| ops::find(op.id));
         let row =
             tool.ok_or_else(|| ErrorData::invalid_params(format!("There is no tool called {}.", req.name), None))?;
-        // `admit` put the caller on the HTTP request.
         let parts = ctx.extensions.get::<http::request::Parts>();
-        let caller = parts.and_then(|parts| parts.extensions.get::<Caller>()).cloned();
-        let cx = Cx { caller, browser: Browser::default() };
+        let asks = parts.and_then(|parts| parts.extensions.get::<Asks>()).cloned();
+        let Asks { caller, address } = asks.ok_or_else(|| ErrorData::internal_error("Nobody asks.", None))?;
+        let cx = Cx { caller: Some(caller), address, browser: Browser::default() };
         let input = Value::Object(req.arguments.unwrap_or_default());
         // A failed operation is a tool error and not a protocol error, so that the agent can read it.
         Ok(match ops::call(&self.app, &cx, row, Ok(input)).await {

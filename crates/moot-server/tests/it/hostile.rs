@@ -72,12 +72,15 @@ async fn send(client: &Client, id: &str, kind: &str, body: impl Into<reqwest::Bo
 #[tokio::test]
 async fn junk_gets_an_answer() {
     let s = TestServer::start().await;
-    let olga = s.owner();
+    let mut olga = s.owner();
     let mut stream = olga.events().await;
     for op in OPS {
         for body in bodies() {
             let what = format!("the body {:?}", String::from_utf8_lossy(&body[..body.len().min(20)]));
-            send(&olga, op.id, JSON, body, &what).await;
+            if send(&olga, op.id, JSON, body, &what).await == 200 {
+                // What works may have signed her out, and then all that follows is a 401.
+                olga = olga.with_session().await;
+            }
         }
 
         let sample = sample(op.id);
@@ -92,6 +95,9 @@ async fn junk_gets_an_answer() {
                 let status = send(&olga, op.id, JSON, body, &what).await;
                 // `null` is a field left out.
                 assert!(status != 200 || field != "no_such_field" || value == "null", "{} took {what}", op.id);
+                if status == 200 {
+                    olga = olga.with_session().await;
+                }
             }
         }
 

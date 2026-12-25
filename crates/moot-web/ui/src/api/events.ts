@@ -19,7 +19,8 @@ type Handlers = {
   event: (event: Event) => void;
   /** Call client.boot, then connect again. */
   reset: () => void;
-  signedOut: () => void;
+  /** `signed out` or `deactivated` */
+  signedOut: (reason: string) => void;
 };
 
 /** Opens the event stream after `since` and keeps it open, until what it returns is called. */
@@ -58,9 +59,9 @@ export function connect(since: number, on: Handlers) {
       if (event.type !== "ping" && (event.seq == null || event.seq > seq)) on.event(event); // else: applied before
       seq = Math.max(seq, event.seq ?? 0);
     };
-    ws.onclose = ({ code }) => {
+    ws.onclose = ({ code, reason }) => {
       if (ws !== socket) return;
-      if (code === 4401) { stop(); on.signedOut(); }
+      if (code === 4401) { stop(); on.signedOut(reason); }
       else if (code === 4400) restart();
       else lost(code === 4429 ? 30_000 : undefined);
     };

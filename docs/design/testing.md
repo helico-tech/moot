@@ -513,7 +513,7 @@ export const screens: Screen[] = [
 | Matter | Rule |
 |---|---|
 | Server | each screen and size gets its own new `moot serve --demo` (or an empty one), because opening a channel changes what is unread |
-| Getting there | sign in over the API (on the demo team as Mia, unless the entry says `as`), open `path`, wait until it is settled, then `reach` clicks and types as a person would. Never by setting state inside the app |
+| Getting there | sign in over the API (on the demo team as Mia, unless the entry says `as`; `as: "nobody"` stays signed out), open `path`, wait until it is settled, then `reach` clicks and types as a person would. Never by setting state inside the app |
 | States that need a fault | `page.route` (slow, 500), `server.stop()`. Loading states hold the answer back until the picture is taken. A state that needs seconds to pass uses `page.clock.runFor` |
 | Sizes | `desktop` 1440×900 at 1× (at `SHOT_SCALE` when it is set, which only `just site` does), `phone` 390×844 at 2× with touch |
 | Themes | the state is reached once per size; light is taken, then `page.emulateMedia` flips to dark in place |

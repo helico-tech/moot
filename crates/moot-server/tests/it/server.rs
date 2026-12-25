@@ -1,12 +1,14 @@
 //! A real server on a port of its own with a temporary data folder, and what tests drive it with.
 
 use std::fs;
-use std::net::SocketAddr;
+use std::io;
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method};
+use axum::serve::Listener;
 use futures_util::{SinkExt, StreamExt};
 use moot_api::{ChannelKind, Role, Time, UserKind};
 use moot_server::events::Times;
@@ -30,6 +32,8 @@ pub struct Options {
     /// Where the clock stands. Without it: at the time of the start. Either way it moves only when told.
     pub now: Option<i64>,
     pub limits: bool,
+    /// The address that everybody seems to come from. Without it: 127.0.0.1.
+    pub from: Option<IpAddr>,
     pub times: Times,
     /// `MOOT_URL`
     pub url: Option<String>,
@@ -178,11 +182,32 @@ fn run(listener: TcpListener, db: PathBuf, clock: Clock, o: &Options) -> (App, o
     let store = Store::open(&db, clock.clone()).unwrap();
     let app = App { limits: o.limits, times: o.times, url: o.url.clone(), ..App::new(store, clock) };
     let (stop, stopped) = oneshot::channel();
+    let listener = From { tcp: listener, from: o.from };
     let serve = http::serve(listener, app.clone(), http::router(app.clone()), async {
         let _ = stopped.await;
     });
     let task = tokio::spawn(serve);
     (app, stop, task)
+}
+
+/// Says of every connection that it is from this address.
+struct From {
+    tcp: TcpListener,
+    from: Option<IpAddr>,
+}
+
+impl Listener for From {
+    type Io = TcpStream;
+    type Addr = SocketAddr;
+
+    async fn accept(&mut self) -> (TcpStream, SocketAddr) {
+        let (io, peer) = Listener::accept(&mut self.tcp).await;
+        (io, SocketAddr::new(self.from.unwrap_or(peer.ip()), peer.port()))
+    }
+
+    fn local_addr(&self) -> io::Result<SocketAddr> {
+        self.tcp.local_addr()
+    }
 }
 
 /// Writes someone straight into the store, with a session as a browser has it.
@@ -198,8 +223,7 @@ async fn person(app: &App, addr: SocketAddr, handle: &str, kind: UserKind, role:
         }
         Ok(id)
     });
-    let client = Client::new(app, addr, id.await.unwrap());
-    client.with("cookie", &format!("moot_session={cookie}")).with("sec-fetch-site", "same-origin")
+    Client::new(app, addr, id.await.unwrap()).in_browser(&cookie)
 }
 
 /// Someone who talks to the server over HTTP.
@@ -210,6 +234,8 @@ pub struct Client {
     store: Arc<Store>,
     clock: Clock,
     headers: HeaderMap,
+    /// Keeps its connections, for `keeping`.
+    kept: Option<reqwest::Client>,
 }
 
 #[derive(Debug)]
@@ -218,12 +244,13 @@ pub struct ApiError {
     pub code: String,
     pub message: String,
     pub field: Option<String>,
+    pub retry_after: Option<u64>,
 }
 
 impl Client {
     /// Without any header, so not signed in.
     fn new(app: &App, addr: SocketAddr, id: i64) -> Self {
-        Self { id, addr, store: app.store.clone(), clock: app.clock.clone(), headers: HeaderMap::new() }
+        Self { id, addr, store: app.store.clone(), clock: app.clock.clone(), headers: HeaderMap::new(), kept: None }
     }
 
     /// The same person with a token instead of a cookie.
@@ -234,10 +261,28 @@ impl Client {
         Self { headers: HeaderMap::new(), ..self.clone() }.with("authorization", &format!("Bearer {token}"))
     }
 
+    /// The same person in another browser: with a session of its own.
+    pub async fn with_session(&self) -> Self {
+        let cookie = auth::secret().unwrap();
+        let (id, hash, now) = (self.id, auth::hash(&cookie), self.clock.now());
+        self.store.write(move |tx, _| store::add_session(tx, id, &hash, "a test", now)).await.unwrap();
+        self.clone().in_browser(&cookie)
+    }
+
+    fn in_browser(self, cookie: &str) -> Self {
+        self.with("cookie", &format!("moot_session={cookie}")).with("sec-fetch-site", "same-origin")
+    }
+
     /// The same client with another header, in the place of an earlier one of that name.
     pub fn with(mut self, name: &'static str, value: &str) -> Self {
         self.headers.insert(HeaderName::from_static(name), HeaderValue::from_bytes(value.as_bytes()).unwrap());
         self
+    }
+
+    /// The same client on a connection that it keeps. For who asks hundreds of times: each connection takes one of the
+    /// machine's ports, for half a minute.
+    pub fn keeping(self) -> Self {
+        Self { kept: Some(reqwest::Client::new()), ..self }
     }
 
     pub fn without(mut self, name: &str) -> Self {
@@ -262,11 +307,14 @@ impl Client {
     pub async fn fails(&self, id: &str, input: Value) -> ApiError {
         let res = self.raw(self.request(Method::POST, &format!("/api/v1/{id}")).json(&input)).await;
         let status = res.status().as_u16();
+        let wait = res.headers().get("retry-after").map(|v| v.to_str().unwrap().parse::<u64>().unwrap());
         let body: Value = res.json().await.unwrap();
         assert_ne!(status, 200, "{id}: {body}");
+        let retry_after = body["error"]["retry_after"].as_u64();
+        assert_eq!((wait, retry_after.is_some()), (retry_after, status == 429), "{id}: {body}");
         let text = |name: &str| body["error"][name].as_str().unwrap().to_string();
         let field = body["error"]["field"].as_str().map(str::to_string);
-        ApiError { status, code: text("code"), message: text("message"), field }
+        ApiError { status, code: text("code"), message: text("message"), field, retry_after }
     }
 
     /// Calls an operation that signs a browser in: the answer, its `Set-Cookie`, and the client with that cookie.
@@ -282,8 +330,9 @@ impl Client {
 
     /// The start of any request, with this client's headers.
     pub fn request(&self, method: Method, path: &str) -> reqwest::RequestBuilder {
-        // No connection is kept: it would not live through a restart of the server.
-        let http = reqwest::Client::builder().pool_max_idle_per_host(0).build().unwrap();
+        // Else no connection is kept: it would not live through a restart of the server.
+        let once = || reqwest::Client::builder().pool_max_idle_per_host(0).build().unwrap();
+        let http = self.kept.clone().unwrap_or_else(once);
         http.request(method, format!("http://{}{path}", self.addr)).headers(self.headers.clone())
     }
 

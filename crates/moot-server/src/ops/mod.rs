@@ -7,24 +7,35 @@ mod client;
 mod server;
 mod setup;
 
+use std::net::IpAddr;
 use std::pin::Pin;
 
 use moot_api::{ApiError, Boot, CompleteSetup, ErrorCode, Login, Me, Nothing, OPS, Op, Role, ServerInfo, Who};
 use serde_json::Value;
 
 use crate::App;
-use crate::auth::{Browser, Caller, sign_in_first, touch};
+use crate::auth::{Browser, Caller, Key, sign_in_first, touch};
 
 /// What a handler knows of the request.
 pub struct Cx {
     /// `None`: nobody is signed in.
     pub caller: Option<Caller>,
+    /// Where they are: see [`crate::auth::address`].
+    pub address: IpAddr,
     pub browser: Browser,
 }
 
 impl Cx {
     pub fn caller(&self) -> Result<&Caller, ApiError> {
         self.caller.as_ref().ok_or_else(sign_in_first)
+    }
+
+    /// The id of the session, for what a leaked token must not reach.
+    pub fn session(&self) -> Result<i64, ApiError> {
+        match self.caller()?.key {
+            Key::Session(id) => Ok(id),
+            Key::Token(_) => Err(ApiError::new(ErrorCode::Forbidden, "Sign in with a browser to do this.")),
+        }
     }
 }
 
@@ -56,6 +67,12 @@ pub fn find(id: &str) -> Option<Row> {
 
 /// Runs an operation for whoever asks. HTTP and MCP both go through here.
 pub async fn call(app: &App, cx: &Cx, (op, handler): Row, input: Result<Value, ApiError>) -> Result<Value, ApiError> {
+    if op.who != Who::Anyone {
+        cx.caller()?;
+    }
+    if app.limits {
+        app.buckets.check(cx, op.id, input.as_ref().unwrap_or(&Value::Null))?;
+    }
     admit(cx, op.who)?;
     // Only an object: serde would also fill the fields of a type from a list.
     let Value::Object(mut fields) = input? else { return Err(invalid("Send a JSON object.")) };
@@ -83,14 +100,16 @@ pub fn invalid(message: impl Into<String>) -> ApiError {
 
 #[cfg(test)]
 mod tests {
+    use std::net::Ipv4Addr;
+
     use super::*;
-    use crate::auth::Key;
 
     #[test]
     fn admit_asks_for_a_session_and_then_for_the_role() {
         let refusal = |role: Option<Role>, who| {
             let caller = role.map(|role| Caller { id: 1, role, key: Key::Session(1), used_at: None });
-            admit(&Cx { caller, browser: Browser::default() }, who).err().map(|e| e.code)
+            let cx = Cx { caller, address: Ipv4Addr::LOCALHOST.into(), browser: Browser::default() };
+            admit(&cx, who).err().map(|e| e.code)
         };
         let signed_in = [Role::Member, Role::Admin, Role::Owner].map(Some);
         for role in signed_in.into_iter().chain([None]) {

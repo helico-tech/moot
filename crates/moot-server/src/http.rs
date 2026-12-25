@@ -1,20 +1,21 @@
 //! The router: every address of the server but the web app's files, which the binary adds.
 
-use std::fmt::Debug;
 use std::future::poll_fn;
+use std::net::SocketAddr;
 use std::pin::pin;
 use std::sync::LazyLock;
 use std::time::Duration;
 
 use axum::body::{Body, HttpBody};
 use axum::extract::rejection::PathRejection;
-use axum::extract::{Path, State};
+use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, any_service, get, post};
 use axum::serve::Listener;
 use axum::{Json, Router, middleware};
 use hyper::server::conn::http1;
+use hyper::service::{Service, service_fn};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::service::TowerToHyperService;
 use moot_api::{ApiError, ErrorBody, ErrorCode};
@@ -44,7 +45,8 @@ impl From<ApiError> for Fail {
 impl IntoResponse for Fail {
     fn into_response(self) -> Response {
         let status = StatusCode::from_u16(self.0.code.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-        (status, [(header::CACHE_CONTROL, "no-store")], Json(ErrorBody { error: self.0 })).into_response()
+        let wait = self.0.retry_after.map(|seconds| [(header::RETRY_AFTER, HeaderValue::from(seconds))]);
+        (status, [(header::CACHE_CONTROL, "no-store")], wait, Json(ErrorBody { error: self.0 })).into_response()
     }
 }
 
@@ -55,6 +57,7 @@ async fn nothing() -> Fail {
 /// `POST /api/v1/<noun>.<verb>`: every operation of the table.
 async fn operation(
     State(app): State<App>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     id: Result<Path<String>, PathRejection>,
     headers: HeaderMap,
     body: Body,
@@ -62,7 +65,11 @@ async fn operation(
     // Before any refusal: a client that is still sending when the connection closes does not see the answer.
     let body = timeout(app.times.body, read(body)).await.unwrap_or_else(|_| Err(broke_off()));
     let Some(row) = id.ok().and_then(|Path(id)| ops::find(&id)) else { return Err(nothing().await) };
-    let cx = Cx { caller: auth::identify(&app, &headers).await?, browser: Browser::of(&app, &headers) };
+    let cx = Cx {
+        caller: auth::identify(&app, &headers).await?,
+        address: auth::address(&app, &headers, peer.ip()),
+        browser: Browser::of(&app, &headers),
+    };
     let mut res = match ops::call(&app, &cx, row, input(&headers, body)).await {
         Ok(output) => ([(header::CACHE_CONTROL, "no-store")], Json(output)).into_response(),
         Err(e) => Fail(e).into_response(),
@@ -139,7 +146,7 @@ async fn headers(mut res: Response) -> Response {
 
 /// Answers until `stop` ends. Then it takes nothing new, closes the streams with 1001 and lets open requests finish.
 /// Not `axum::serve`, which waits for ever for the headers of a request.
-pub async fn serve<L: Listener<Addr: Debug>>(
+pub async fn serve<L: Listener<Addr = SocketAddr>>(
     mut listener: L,
     app: App,
     router: Router,
@@ -151,12 +158,17 @@ pub async fn serve<L: Listener<Addr: Debug>>(
     let mut open = JoinSet::new();
     let mut stop = pin!(stop);
     loop {
-        let (io, _) = tokio::select! {
+        let (io, peer) = tokio::select! {
             accepted = listener.accept() => accepted,
             Some(_) = open.join_next() => continue,
             () = &mut stop => break,
         };
-        let connection = http.serve_connection(TokioIo::new(io), service.clone()).with_upgrades();
+        let service = service.clone();
+        let service = service_fn(move |mut req: hyper::Request<_>| {
+            req.extensions_mut().insert(ConnectInfo(peer));
+            service.call(req)
+        });
+        let connection = http.serve_connection(TokioIo::new(io), service).with_upgrades();
         let app = app.clone();
         open.spawn(async move {
             let mut connection = pin!(connection);

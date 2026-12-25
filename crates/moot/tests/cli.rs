@@ -263,7 +263,8 @@ fn run(home: &Path, args: &[&str]) -> (Option<i32>, String, String) {
 async fn the_demo_is_in_memory() {
     let home = tempfile::tempdir().unwrap();
     let data = home.path().join("data");
-    let server = Server::start_ready(home.path(), &["--demo"], &[("MOOT_DATA", data.to_str().unwrap())]);
+    let mut server = Server::start_ready(home.path(), &["--demo"], &[("MOOT_DATA", data.to_str().unwrap())]);
+    assert_eq!(server.line(), "Sign in as mia, password demo-team\n");
     let url = format!("http://{}", server.addr);
 
     let version = env!("CARGO_PKG_VERSION");
@@ -290,15 +291,84 @@ async fn the_demo_is_in_memory() {
     assert_eq!(made, ["log"], "it wrote something");
 }
 
-/// Opens a setup link as the page does: the status, and what is said.
-async fn set_up(server: &Server, link: &str) -> (u16, Value) {
+/// Calls an operation as the web app does, with this cookie.
+async fn post(server: &Server, op: &str, cookie: &str, body: String) -> reqwest::Response {
+    let request = reqwest::Client::new().post(format!("http://{}/api/v1/{op}", server.addr)).body(body);
+    let request = request.header("content-type", "application/json").header("cookie", cookie);
+    request.header("sec-fetch-site", "same-origin").send().await.unwrap()
+}
+
+/// Opens a setup link as the page does.
+async fn open_setup_link(server: &Server, link: &str) -> reqwest::Response {
     let input = json!({
         "token": link.split_once("/setup#").unwrap().1, "workspace_name": "Harbour Bikes", "handle": "mia",
         "name": "Mia Larsen", "password": "ten or more",
     });
-    let url = format!("http://{}/api/v1/setup.complete", server.addr);
-    let res = reqwest::Client::new().post(url).json(&input).send().await.unwrap();
+    post(server, "setup.complete", "", input.to_string()).await
+}
+
+/// The status, and what is said.
+async fn set_up(server: &Server, link: &str) -> (u16, Value) {
+    let res = open_setup_link(server, link).await;
     (res.status().as_u16(), res.json().await.unwrap())
+}
+
+/// testing.md, section 9.5, the last row. A backup and a log that somebody reads let nobody in.
+#[tokio::test]
+async fn no_secret_is_written_down() {
+    let home = tempfile::tempdir().unwrap();
+    let data = home.path().join("data");
+    let server = Server::start(home.path(), &["--data", data.to_str().unwrap()], &[]);
+    let link = server.setup_link.clone().unwrap();
+    let cookie = |res: &reqwest::Response| {
+        let cookie = res.headers()["set-cookie"].to_str().unwrap();
+        cookie.split(';').next().unwrap().to_string()
+    };
+    let sign_in = |password: &str| json!({"handle": "mia", "password": password}).to_string();
+
+    let first = cookie(&open_setup_link(&server, &link).await);
+    assert_eq!(open_setup_link(&server, &link).await.status(), 409);
+    // Also where they do not belong, and in what cannot be read.
+    let (wrong, broken) = ("a wrong password", "{\"password\": \"a broken password\"");
+    let bearer = format!("Bearer {}", first.split_once('=').unwrap().1);
+    let res = post(&server, "auth.login", "", sign_in("ten or more")).await;
+    assert_eq!(res.status(), 200);
+    let second = cookie(&res);
+    for (op, cookie, body, status) in [
+        ("auth.login", &first, sign_in(wrong), 401),
+        ("auth.login", &first, broken.into(), 400),
+        ("ten or more", &first, "{}".into(), 404),
+        ("client.boot", &first, "{}".into(), 200),
+        ("client.boot", &bearer, "{}".into(), 401),
+        ("auth.logout", &first, "{}".into(), 200),
+        ("client.boot", &first, "{}".into(), 401),
+        ("client.boot", &second, "{}".into(), 200),
+    ] {
+        assert_eq!(post(&server, op, cookie, body).await.status(), status, "{op}");
+    }
+    // Something for the log: a database that lost a table.
+    let store = Store::open(&data.join("moot.db"), Clock::default()).unwrap();
+    store.write(|tx, _| Ok(tx.execute_batch("ALTER TABLE users RENAME COLUMN password_hash TO x")?)).await.unwrap();
+    assert_eq!(post(&server, "auth.login", &second, sign_in("ten or more")).await.status(), 500);
+
+    let secrets = [link.split_once('#').unwrap().1, "ten or more", wrong, "a broken password"];
+    let cookies = [&first, &second].map(|cookie| cookie.split_once('=').unwrap().1);
+    // While it runs, what is new is in the second file. The end moves it into the first.
+    drop(store);
+    let wal = fs::read(data.join("moot.db-wal")).unwrap();
+    let (_, stdout, log) = server.end("-TERM").await;
+    assert_eq!(stdout, "");
+    let db = fs::read(data.join("moot.db")).unwrap();
+    // Each with something that must be in it.
+    for (name, bytes, known) in
+        [("moot.db-wal", wal, "Mia Larsen"), ("moot.db", db, "Mia Larsen"), ("the log", log.into(), "password_hash")]
+    {
+        let has = |what: &str| bytes.windows(what.len()).any(|part| part == what.as_bytes());
+        assert!(has(known), "{name} has no {known:?}");
+        for secret in secrets.iter().chain(&cookies) {
+            assert!(!has(secret), "{name} has {secret:?}");
+        }
+    }
 }
 
 #[tokio::test]

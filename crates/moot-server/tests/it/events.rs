@@ -14,7 +14,7 @@ use tokio::net::TcpStream;
 use tokio::sync::oneshot;
 use tokio::time::timeout;
 
-use crate::server::{Client, Events, Options, TestServer, names};
+use crate::server::{Client, Events, Options, TestServer, names, nothing};
 
 const PING: Duration = Duration::from_millis(50);
 
@@ -406,6 +406,19 @@ async fn ends_with_its_session() {
     for stream in [&mut next, &mut token] {
         assert_eq!(names(&stream.until(|e| e["seq"] == 2).await), ["all 50 work", "the others stay"]);
     }
+
+    // `auth.logout`: all streams of this browser, and no other.
+    let browser = ada.with_session().await;
+    let (mut tab, mut other_tab) = (browser.events().await, browser.events().await);
+    browser.call("auth.logout", nothing()).await;
+    for stream in [&mut tab, &mut other_tab] {
+        assert_eq!(stream.closed().await, close(4401, "signed out"));
+    }
+    assert_eq!(browser.stream("").await.closed().await, close(4401, "signed out"));
+    tell(&s, "nor does this").await;
+    for stream in [&mut next, &mut token] {
+        assert_eq!(names(&[stream.next("workspace.updated").await]), ["nor does this"]);
+    }
 }
 
 #[tokio::test]
@@ -583,33 +596,37 @@ async fn what_a_client_says_is_ignored_up_to_4_kb() {
     assert!(events.broke().await);
 }
 
+/// Requests of one person, as a browser sends them from here and from other sites, and whether they are let in.
+pub async fn from_sites(person: &Client) -> Vec<(Client, bool)> {
+    let (ada, token) = (person.clone().without("sec-fetch-site"), person.with_token().await);
+    let (host, other) = (format!("http://{}", person.addr), "http://attacker.example");
+    let site = "sec-fetch-site";
+    vec![
+        (ada.clone(), false),
+        (ada.clone().with("origin", other), false),
+        (ada.clone().with("origin", "http://127.0.0.1:1"), false),
+        (ada.clone().with("origin", "null"), false),
+        (ada.clone().with("origin", other).with(site, "same-origin"), false),
+        (ada.clone().with("origin", &host).with(site, "same-site"), false),
+        (ada.clone().with(site, "cross-site"), false),
+        (ada.clone().with(site, "none"), false),
+        // Browsers leave `Sec-Fetch-Site` out on plain HTTP away from localhost.
+        (ada.clone().with("origin", &host), true),
+        (ada.clone().with("origin", &host).with(site, "same-origin"), true),
+        // TLS ends at the proxy in front, so the scheme may differ.
+        (ada.with("origin", &host.replace("http", "https")), true),
+        // No page can send a token it does not have.
+        (token.clone(), true),
+        (token.with("origin", other).with(site, "cross-site"), true),
+    ]
+}
+
 #[tokio::test]
 async fn an_upgrade_from_another_site_is_a_403() {
     let s = TestServer::start().await;
-    let ada = s.member("ada").await.without("sec-fetch-site");
-    let token = ada.with_token().await;
-    let (host, other) = (format!("http://{}", s.addr), "http://attacker.example");
-    let site = "sec-fetch-site";
-
-    let cases = [
-        (ada.clone(), 403),
-        (ada.clone().with("origin", other), 403),
-        (ada.clone().with("origin", "http://127.0.0.1:1"), 403),
-        (ada.clone().with("origin", "null"), 403),
-        (ada.clone().with("origin", other).with(site, "same-origin"), 403),
-        (ada.clone().with("origin", &host).with(site, "same-site"), 403),
-        (ada.clone().with(site, "cross-site"), 403),
-        (ada.clone().with(site, "none"), 403),
-        // Browsers leave `Sec-Fetch-Site` out on plain HTTP away from localhost.
-        (ada.clone().with("origin", &host), 101),
-        (ada.clone().with("origin", &host).with(site, "same-origin"), 101),
-        // TLS ends at the proxy in front, so the scheme may differ.
-        (ada.clone().with("origin", &host.replace("http", "https")), 101),
-        // No page can send a token it does not have.
-        (token.clone(), 101),
-        (token.with("origin", other).with(site, "cross-site"), 101),
-    ];
-    for (i, (client, status)) in cases.into_iter().enumerate() {
+    let ada = s.member("ada").await;
+    for (i, (client, ours)) in from_sites(&ada).await.into_iter().enumerate() {
+        let status = if ours { 101 } else { 403 };
         let request = client
             .request(Method::GET, "/api/v1/events")
             .header("connection", "upgrade")

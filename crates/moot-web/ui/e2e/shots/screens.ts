@@ -13,8 +13,10 @@ export type Screen = {
   /** The row in the screen catalogue of docs/design/ui.md, section 10. */
   id: string;
   path: string | ((server: TestServer) => Promise<string>);
-  /** Which server: the demo team, signed in as Mia, unless this says otherwise. */
+  /** Which server: the demo team, signed in as Mia, unless this and `as` say otherwise. */
   server?: Serve["kind"];
+  as?: "nobody";
+  env?: Serve["env"];
   /** Before the page opens: `page.route`, for an answer that is slow, wrong, or has a random link in it. */
   before?: (page: Page, server: TestServer) => Promise<unknown>;
   /** From the open page to the state: clicks and types as a person would. Never sets state inside the app. */
@@ -26,6 +28,11 @@ export type Screen = {
 };
 
 const start = (page: Page) => page.getByRole("button", { name: "Start moot" }).click();
+const wrongPassword = async (page: Page) => {
+  await page.getByRole("textbox", { name: "Handle" }).fill("mia");
+  await page.getByRole("textbox", { name: "Password" }).fill("not the right one");
+  await page.getByRole("button", { name: "Sign in" }).click();
+};
 
 export const screens: Screen[] = [
   { id: "setup/empty", path: (server) => server.setupLink, server: "empty" },
@@ -44,6 +51,42 @@ export const screens: Screen[] = [
     },
     allow: [/404/],
   },
+  { id: "signin/empty", path: "/login", as: "nobody" },
+  {
+    id: "signin/wrong-password",
+    path: "/login",
+    as: "nobody",
+    reach: async (page) => { await wrongPassword(page); await page.getByText("don’t match").waitFor(); },
+    allow: [/401/],
+  },
+  {
+    id: "signin/limited",
+    path: "/login",
+    as: "nobody",
+    env: { MOOT_TEST_LIMITS: "on" },
+    reach: async (page) => {
+      for (let left = 10; left > 0; left--) {
+        const answer = page.waitForResponse("**/api/v1/auth.login");
+        await wrongPassword(page);
+        await answer;
+      }
+      await wrongPassword(page);
+      await page.getByText("Too many tries.").waitFor();
+    },
+    allow: [/401/, /429/],
+  },
+  {
+    id: "signin/signed-out",
+    path: "/",
+    reach: async (page) => {
+      const tab = await page.context().newPage();
+      await tab.goto("/");
+      await tab.getByRole("button", { name: "Mia Larsen" }).click();
+      await tab.getByRole("menuitem", { name: "Sign out" }).click();
+      await page.getByText("You were signed out.").waitFor();
+      await tab.close();
+    },
+  },
   { id: "home/default", path: "/" },
   { id: "home/loading", path: "/", busy: true, before: (page) => page.route("**/api/v1/client.boot", () => {}) },
   {
@@ -60,6 +103,7 @@ export const screens: Screen[] = [
     before: async (page, server) => { await server.setup(); await signIn(page.context(), server, OWNER); },
   },
   { id: "home/workspace-menu", path: "/", reach: (page) => page.getByRole("button", { name: "Harbour Bikes" }).click() },
+  { id: "home/user-menu", path: "/", reach: (page) => page.getByRole("button", { name: "Mia Larsen" }).click() },
   { id: "settings/list", path: "/settings" },
   { id: "not-found/page", path: "/nothing/here" },
   { id: "no-ui/page", path: "/", server: "no-ui" },

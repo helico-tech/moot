@@ -1,3 +1,5 @@
+import { keep } from "@/lib/kept";
+
 export type Theme = "system" | "light" | "dark";
 declare global {
   interface Window { applyTheme: (theme: Theme) => void } // public/theme.js, which also sets it before the first paint
@@ -11,5 +13,5 @@ export function getTheme(): Theme {
 /** For this browser, and kept in it. */
 export function setTheme(theme: Theme) {
   window.applyTheme(theme);
-  try { localStorage.setItem("moot.theme", theme); } catch { /* storage blocked: it holds until the page is closed */ }
+  keep("theme", theme);
 }

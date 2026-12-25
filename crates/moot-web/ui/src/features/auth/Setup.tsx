@@ -11,7 +11,7 @@ import { FormNotice } from "@/components/ui/form-notice";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
 import { handleFrom } from "@/lib/handle";
-import { Card } from "./Card";
+import { Card, Submit } from "./Card";
 
 const NEW_LINK = <>Run <Code>moot setup-link</Code> on the server for a new one.</>;
 
@@ -89,7 +89,7 @@ function SetupForm({ token, onRefused }: { token: string; onRefused: () => void 
       <Field label="Password" hint={minPassword && `At least ${minPassword} characters.`} error={wrong.password}>
         <PasswordInput size="lg" autoComplete="new-password" value={password} onValueChange={setPassword} />
       </Field>
-      <Button type="submit" variant="primary" size="lg" loading={sending} className="mt-2 w-full">Start moot</Button>
+      <Submit loading={sending}>Start moot</Submit>
     </Form>
   );
 }

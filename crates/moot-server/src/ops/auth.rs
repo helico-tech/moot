@@ -1,4 +1,4 @@
-use moot_api::{ApiError, ErrorCode, Login, Me};
+use moot_api::{ApiError, ErrorCode, Login, Me, Nothing};
 
 use super::Cx;
 use crate::{App, auth, store, text};
@@ -32,4 +32,16 @@ pub async fn login(app: &App, cx: &Cx, input: Login) -> Result<Me, ApiError> {
     let me = me.await?.ok_or_else(wrong)?;
     cx.browser.keep(&session);
     Ok(me)
+}
+
+pub async fn logout(app: &App, cx: &Cx, _: Nothing) -> Result<Nothing, ApiError> {
+    let (session, user_id) = (cx.session()?, cx.caller()?.id);
+    let end = app.store.write(move |tx, out| {
+        store::end_session(tx, session)?;
+        out.check.push(user_id);
+        Ok(())
+    });
+    end.await?;
+    cx.browser.forget();
+    Ok(Nothing {})
 }

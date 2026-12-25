@@ -1,5 +1,6 @@
 //! Who is asking: a browser by its session cookie, a program by its bearer token.
 
+use std::net::{IpAddr, Ipv6Addr};
 use std::sync::OnceLock;
 
 use argon2::{Argon2, PasswordHasher, PasswordVerifier, password_hash::phc::PasswordHash};
@@ -32,7 +33,7 @@ pub struct Caller {
 }
 
 /// What somebody is signed in with, by its id.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Key {
     Session(i64),
     Token(i64),
@@ -62,8 +63,17 @@ impl Browser {
 
     /// Sends the cookie of a session with the answer: the browser keeps it for 90 days from now. The first one counts.
     pub fn keep(&self, session: &str) {
+        self.send(session, 7_776_000);
+    }
+
+    /// The browser throws its cookie away.
+    pub fn forget(&self) {
+        self.send("", 0);
+    }
+
+    fn send(&self, value: &str, seconds: u32) {
         let (name, secure) = if self.https { (SECURE_COOKIE, "; Secure") } else { (COOKIE, "") };
-        let cookie = format!("{name}={session}; Path=/; HttpOnly; SameSite=Lax; Max-Age=7776000{secure}");
+        let cookie = format!("{name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={seconds}{secure}");
         if let Ok(cookie) = HeaderValue::from_str(&cookie) {
             let _ = self.cookie.set(cookie);
         }
@@ -157,6 +167,27 @@ async fn slowly<T: Send + 'static>(app: &App, f: impl FnOnce() -> T + Send + 'st
     Ok(done.await.map_err(|e| store::Error::Other(e.to_string()))?)
 }
 
+/// Where a request comes from, for the limits: a whole /64 counts as one, because that is what one person gets. It is the
+/// address of the connection, or what the proxy in front says it was. Only a connection from this machine is a proxy, and
+/// one from a private address when `MOOT_URL` is https: anybody else could write there what they like.
+pub fn address(app: &App, headers: &HeaderMap, peer: IpAddr) -> IpAddr {
+    // `::ffff:10.0.0.1` is what an IPv4 address looks like to a server that listens on `[::]`.
+    let peer = peer.to_canonical();
+    let private = match peer {
+        IpAddr::V4(ip) => ip.is_private(),
+        IpAddr::V6(ip) => ip.is_unique_local(),
+    };
+    let https = app.url.as_deref().is_some_and(|url| url.starts_with("https://"));
+    let proxy = peer.is_loopback() || (private && https);
+    // The last one is what our own proxy added; those before it came with the request.
+    let last = headers.get_all("x-forwarded-for").into_iter().next_back().filter(|_| proxy);
+    let said = last.and_then(|v| v.to_str().ok()?.rsplit(',').next()?.trim().parse::<IpAddr>().ok());
+    match said.map_or(peer, |ip| ip.to_canonical()) {
+        IpAddr::V6(ip) => Ipv6Addr::from_bits(ip.to_bits() >> 64 << 64).into(),
+        ip => ip,
+    }
+}
+
 pub fn sign_in_first() -> ApiError {
     ApiError::new(ErrorCode::Unauthorized, "Sign in to go on.")
 }
@@ -210,6 +241,49 @@ fn same_origin(headers: &HeaderMap) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Clock;
+    use crate::store::Store;
+
+    #[test]
+    fn the_address_of_whoever_asks() {
+        let clock = Clock::default();
+        let mut app = App::new(Store::in_memory(clock.clone()).unwrap(), clock);
+        let none: &[&str] = &[];
+        let https = Some("https://chat.example.com");
+        for (url, peer, forwarded, from) in [
+            (None, "203.0.113.9", none, "203.0.113.9"),
+            (None, "203.0.113.9", &["198.51.100.1"], "203.0.113.9"),
+            (https, "203.0.113.9", &["198.51.100.1"], "203.0.113.9"),
+            // A proxy on this machine.
+            (None, "127.0.0.1", none, "127.0.0.1"),
+            (None, "127.0.0.1", &["198.51.100.1"], "198.51.100.1"),
+            (None, "::1", &["198.51.100.1"], "198.51.100.1"),
+            (None, "::ffff:127.0.0.1", &["198.51.100.1"], "198.51.100.1"),
+            (None, "127.0.0.1", &["10.9.9.9, 198.51.100.1"], "198.51.100.1"),
+            (None, "127.0.0.1", &["10.9.9.9", "10.9.9.8 ,198.51.100.1 "], "198.51.100.1"),
+            (None, "127.0.0.1", &["198.51.100.1, nonsense"], "127.0.0.1"),
+            (None, "127.0.0.1", &[""], "127.0.0.1"),
+            // One beside it, such as Caddy in Docker: only when somebody set up HTTPS.
+            (None, "172.18.0.2", &["198.51.100.1"], "172.18.0.2"),
+            (Some("http://chat.example.com"), "172.18.0.2", &["198.51.100.1"], "172.18.0.2"),
+            (https, "172.18.0.2", &["198.51.100.1"], "198.51.100.1"),
+            (https, "::ffff:172.18.0.2", &["198.51.100.1"], "198.51.100.1"),
+            (https, "fd00::2", &["198.51.100.1"], "198.51.100.1"),
+            (https, "172.18.0.2", none, "172.18.0.2"),
+            // One person has as many as they like of these.
+            (None, "2001:db8:1:2:3:4:5:6", none, "2001:db8:1:2::"),
+            (None, "127.0.0.1", &["2001:db8:1:2:ffff::1"], "2001:db8:1:2::"),
+            (None, "::ffff:203.0.113.9", none, "203.0.113.9"),
+        ] {
+            app.url = url.map(str::to_string);
+            let mut headers = HeaderMap::new();
+            for line in forwarded {
+                headers.append("x-forwarded-for", HeaderValue::from_str(line).unwrap());
+            }
+            let got = address(&app, &headers, peer.parse().unwrap());
+            assert_eq!(got, from.parse::<IpAddr>().unwrap(), "{url:?}, {peer}, {forwarded:?}");
+        }
+    }
 
     /// One that cannot be read would be refused at once, and tell which handles exist.
     #[test]

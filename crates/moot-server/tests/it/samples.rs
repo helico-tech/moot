@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 pub fn sample(id: &str) -> Value {
     match id {
-        "server.info" | "client.boot" => json!({}),
+        "server.info" | "auth.logout" | "client.boot" => json!({}),
         "setup.complete" => json!({
             "token": "nothing", "workspace_name": "Test", "handle": "olga", "name": "Olga", "password": "ten or more",
         }),

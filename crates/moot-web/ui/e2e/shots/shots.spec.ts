@@ -55,7 +55,7 @@ async function photograph(page: Page, screen: Screen, size: Size, theme: Theme):
 }
 
 for (const size of ["desktop", "phone"] as const) for (const screen of screens) test.describe(() => {
-  test.use({ ...SIZES[size], colorScheme: "light", serve: { kind: screen.server ?? "team", env: { MOOT_TEST_NOW: String(NOW) } } });
+  test.use({ ...SIZES[size], colorScheme: "light", serve: { kind: screen.server ?? "team", env: { MOOT_TEST_NOW: String(NOW), ...screen.env } } });
 
   test(`${screen.id} ${size}`, async ({ page, context, server, watch }, info) => {
     mkdirSync(FOLDER, { recursive: true });
@@ -70,7 +70,7 @@ for (const size of ["desktop", "phone"] as const) for (const screen of screens) 
       watch.allow(...(screen.allow ?? []));
       await watchLayout(context);
       await page.clock.setFixedTime(NOW);
-      if (!screen.server || screen.server === "team") await signIn(context, server);
+      if ((screen.server ?? "team") === "team" && screen.as !== "nobody") await signIn(context, server);
       await screen.before?.(page, server);
       await page.goto(typeof screen.path === "string" ? screen.path : await screen.path(server));
       await settled(page, screen.busy); // a person also waits for the page before pressing something

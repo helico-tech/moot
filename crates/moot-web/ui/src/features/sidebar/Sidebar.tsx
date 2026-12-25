@@ -1,14 +1,19 @@
 import { useLocation, useMatch, useNavigate } from "react-router";
-import type { Boot } from "@/api/events";
+import type { Schema } from "@/api/client";
+import type { Start } from "@/app/boot";
 import { useServer } from "@/app/server";
+import { Avatar } from "@/components/ui/avatar";
 import { Button, type ButtonProps } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
+import { IconButton } from "@/components/ui/icon-button";
 import { Menu, MenuItem, MenuLine, MenuNote } from "@/components/ui/menu";
 import { NavItem } from "@/components/ui/nav-item";
 import { SectionLabel } from "@/components/ui/section-label";
 import { Loading, Skeleton } from "@/components/ui/skeleton";
 import { Tooltip } from "@/components/ui/tooltip";
 import { channelIcon, listed } from "@/features/conversation/channels";
+import { cn } from "@/lib/utils";
+import { usePhone } from "@/lib/phone";
 
 /** The mark and the workspace's name. */
 function Workspace(props: ButtonProps) {
@@ -25,23 +30,50 @@ function Workspace(props: ButtonProps) {
   );
 }
 
-type Props = {
-  /** Without it the rows are on their way, or they did not come. */
-  boot: Boot | undefined;
-  failed: boolean;
-};
+type YouProps = ButtonProps & { user: Schema<"User">; faceOnly: boolean };
+
+/** Your face, and beside it your name with your status below. */
+function You({ user, faceOnly, className, ...props }: YouProps) {
+  const { name, status } = user;
+  return (
+    <Tooltip text={status ? `${name}, ${status}` : name} side="right" whenCut>
+      <Button
+        variant="ghost" size="lg"
+        // The face stands below the mark of the workspace.
+        className={cn("data-popup-open:bg-accent", faceOnly ? "aspect-square px-0 max-sm:px-0" : "min-w-0 flex-1 justify-start gap-2 pr-2 pl-[3px]", className)}
+        {...props}
+      >
+        <Avatar user={user} size={faceOnly ? 28 : 36} />
+        {faceOnly ? <span className="sr-only">{name}</span> : (
+          <span className="grid min-w-0 text-left">
+            <span className="truncate">{name}</span>
+            {status && <span className="truncate text-xs font-normal text-muted-foreground">{status}</span>}
+          </span>
+        )}
+      </Button>
+    </Tooltip>
+  );
+}
 
 /** The left column; on a phone the home page. */
-export function Sidebar({ boot, failed }: Props) {
-  const navigate = useNavigate(), { pathname } = useLocation(), { version } = useServer();
+export function Sidebar({ start: { boot, failed, signOut } }: { start: Start }) {
+  const navigate = useNavigate(), { pathname } = useLocation(), { version } = useServer(), phone = usePhone();
+  const toSettings = () => navigate("/settings", { state: { from: pathname } });
+  const yours = boot && (
+    <Menu align={phone ? "end" : "start"} trigger={<You user={boot.me.user} faceOnly={phone} />}>
+      <MenuItem icon="settings" onClick={toSettings}>Settings</MenuItem>
+      <MenuItem icon="leave" onClick={signOut}>Sign out</MenuItem>
+    </Menu>
+  );
   const open = useMatch("/c/:channel/*")?.params.channel;
   return (
     <nav aria-label="Channels and direct messages" className="flex h-full flex-col">
-      <div className="flex h-13 shrink-0 items-center px-2">
+      <div className="flex h-13 shrink-0 items-center justify-between gap-2 px-2">
         <Menu trigger={<Workspace />}>
-          <MenuItem icon="settings" onClick={() => navigate("/settings", { state: { from: pathname } })}>Settings</MenuItem>
+          <MenuItem icon="settings" onClick={toSettings}>Settings</MenuItem>
           {version && <><MenuLine /><MenuNote>{`moot ${version}`}</MenuNote></>}
         </Menu>
+        {phone && yours}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-[max(8px,env(safe-area-inset-bottom))]">
         {boot ? (
@@ -59,6 +91,15 @@ export function Sidebar({ boot, failed }: Props) {
           </Loading>
         )}
       </div>
+      {!phone && !failed && (
+        <div className="shrink-0 pb-[env(safe-area-inset-bottom)]">
+          <div className="flex h-15 items-center gap-1 border-t px-2">
+            {yours ? (
+              <>{yours}<IconButton icon="settings" label="Settings" onClick={toSettings} /></>
+            ) : <Loading className="flex items-center gap-2 pl-1"><Skeleton shape="circle" className="size-9" /><Skeleton className="w-24" /></Loading>}
+          </div>
+        </div>
+      )}
     </nav>
   );
 }

@@ -116,6 +116,11 @@ pub fn still_fits(tx: &Transaction, user_id: i64, password_hash: &str) -> Result
     Ok(tx.prepare_cached(sql)?.exists(params![user_id, password_hash])?)
 }
 
+pub fn end_session(tx: &Transaction, id: i64) -> Result<()> {
+    tx.execute("DELETE FROM sessions WHERE id = ?1", [id])?;
+    Ok(())
+}
+
 /// Ends the sessions that one person has too many, those that were used longest ago. Says whether there were any.
 pub fn end_old_sessions(tx: &Transaction, user_id: i64) -> Result<bool> {
     let ended = tx.execute(

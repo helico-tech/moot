@@ -1,0 +1,126 @@
+//! Who asks too often has to wait. The buckets themselves are tested beside them, in `limits.rs`.
+
+use serde_json::{Value, json};
+
+use crate::mcp;
+use crate::server::{Client, Options, TestServer, nothing};
+
+const PASSWORD: &str = "ten or more";
+const TOO_MANY: &str = "Too many tries. Wait ";
+
+fn input(handle: &str, password: &str) -> Value {
+    json!({"handle": handle, "password": password})
+}
+
+/// A server that counts, with an `ada` who has a password.
+async fn counting(options: Options) -> TestServer {
+    let s = TestServer::with(Options { limits: true, ..options }).await;
+    s.set_password(&s.member("ada").await, PASSWORD).await;
+    s
+}
+
+/// Tries this handle with a wrong password: how many of the tries were looked at. After the first refusal all are refused.
+async fn guesses(client: impl Fn(u8) -> Client, handle: &str, tries: u8) -> u8 {
+    let mut heard = 0;
+    for i in 0..tries {
+        let e = client(i).fails("auth.login", input(handle, "a wrong one")).await;
+        if e.status == 401 {
+            assert_eq!(heard, i, "it was refused before, and then looked at");
+            heard += 1;
+        } else {
+            assert_eq!((e.status, e.code.as_str()), (429, "rate_limited"));
+            assert!(e.message.starts_with(TOO_MANY), "{}", e.message);
+            assert!((1..=60).contains(&e.retry_after.unwrap()), "{e:?}");
+        }
+    }
+    heard
+}
+
+#[tokio::test]
+async fn a_hundred_wrong_passwords() {
+    let s = counting(Options::default()).await;
+    // Through a proxy on the same machine, as Caddy is.
+    let at = |address: &str| s.nobody().keeping().with("x-forwarded-for", address);
+    let (attacker, ada) = (at("203.0.113.9"), at("198.51.100.1"));
+    assert_eq!(guesses(|_| attacker.clone(), " @Ada", 100).await, 10);
+    // The right one does not get in from there now, which would tell that it is the right one.
+    assert_eq!(attacker.fails("auth.login", input("ada", PASSWORD)).await.status, 429);
+    // She does, from where she is.
+    ada.sign_in("auth.login", input("ada", PASSWORD)).await;
+
+    // Other handles from the same address, also one that nobody can have, up to 30 in all.
+    assert_eq!(guesses(|_| attacker.clone(), "ben", 20).await, 10);
+    assert_eq!(guesses(|_| attacker.clone(), "no handle", 20).await, 10);
+    assert_eq!(guesses(|_| attacker.clone(), "cara", 1).await, 0);
+    ada.sign_in("auth.login", input("ada", PASSWORD)).await;
+}
+
+/// Without a proxy, `X-Forwarded-For` is what the client wrote there.
+#[tokio::test]
+async fn a_made_up_address_does_not_help() {
+    let from = Some("192.168.1.20".parse().unwrap());
+    let s = counting(Options { from, ..Default::default() }).await;
+    let another = |i: u8| s.nobody().with("x-forwarded-for", &format!("203.0.113.{i}"));
+    assert_eq!(guesses(another, "ada", 11).await, 10);
+
+    // With HTTPS in front there is a proxy, and it is the one that wrote it.
+    let s = counting(Options { from, url: Some("https://chat.example.com".into()), ..Default::default() }).await;
+    let another = |i: u8| s.nobody().with("x-forwarded-for", &format!("203.0.113.{i}"));
+    assert_eq!(guesses(another, "ada", 11).await, 11);
+}
+
+/// Calls until it is refused: how often it was not. A slow machine gets a few more, because 20 a second come back meanwhile.
+async fn calls(client: &Client, op: &str, input: Value) -> usize {
+    let client = client.clone().keeping();
+    for i in 0..2000 {
+        let res = client.raw(client.request(axum::http::Method::POST, &format!("/api/v1/{op}")).json(&input)).await;
+        if res.status() == 429 {
+            let body: Value = res.json().await.unwrap();
+            assert_eq!(body["error"]["message"], "Too many tries. Wait 1 second and try again.");
+            assert_eq!(body["error"]["retry_after"], 1);
+            return i;
+        }
+    }
+    panic!("{op} is never refused");
+}
+
+#[tokio::test]
+async fn every_other_operation_counts_per_session_or_token() {
+    let s = counting(Options::default()).await;
+    let bea = s.member("bea").await;
+    let (other, token) = (bea.with_session().await, bea.with_token().await);
+    assert!((300..1000).contains(&calls(&bea, "client.boot", nothing()).await));
+    // One bucket for all operations: a second one would have 300 more.
+    assert!(calls(&bea, "server.info", nothing()).await < 200);
+
+    // The same person's other browser and token, somebody else, and nobody are not held up.
+    other.call("client.boot", nothing()).await;
+    s.nobody().call("server.info", nothing()).await;
+    // A token has one bucket for HTTP and MCP, too.
+    let mcp = mcp::connect(&token).await;
+    assert!((300..1000).contains(&calls(&token, "server.info", nothing()).await));
+    let mut heard = 0;
+    loop {
+        let answer = mcp.call_tool(rmcp::model::CallToolRequestParams::new("server_info")).await.unwrap();
+        if answer.structured_content.unwrap()["error"]["code"] == "rate_limited" {
+            break;
+        }
+        heard += 1;
+        assert!(heard < 200, "MCP has a bucket of its own");
+    }
+
+    // Nobody counts per address, and a wrong setup link apart from the rest.
+    assert!((299..1000).contains(&calls(&s.nobody(), "server.info", nothing()).await));
+    assert!((120..200).contains(&calls(&s.nobody(), "setup.complete", crate::samples::sample("setup.complete")).await));
+}
+
+/// The order of contract.md, section 1: who is not signed in hears that, however often they ask.
+#[tokio::test]
+async fn who_is_not_signed_in_hears_that_first() {
+    let s = counting(Options::default()).await;
+    let nobody = s.nobody().keeping();
+    for _ in 0..310 {
+        assert_eq!(nobody.fails("client.boot", nothing()).await.status, 401);
+    }
+    s.nobody().call("server.info", nothing()).await;
+}

@@ -23,6 +23,9 @@ macro_rules! operations {
             /// Signs a browser in.
             /// moot auth login --handle mia --password "ten or more"
             auth.login(): Edit, Anyone, mcp: false, Login => Me;
+            /// Signs this browser out.
+            /// moot auth logout
+            auth.logout(): Edit, Member, mcp: false, Nothing => Nothing;
             /// Who you are, everyone, and your channels, as they are at one moment.
             /// moot client boot
             client.boot(): Query, Member, mcp: true, Nothing => Boot;

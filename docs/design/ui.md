@@ -375,9 +375,12 @@ The mark (40 px), a `hero` title, one line in `--text-dim`, fields 16 px apart, 
 | Page | Calls | States |
 |---|---|---|
 | Setup | `server.info`, then `setup.complete` → `#general` | no token in the link: says where to find it, no form. Token refused on submit: the same, in place of the form. Already set up: says so, with "Sign in". Field errors |
-| Sign in | `server.info` for the name, `auth.login` → where you were going, else `/` | wrong pair: notice, password emptied and focused. Too many tries: notice with the wait, button disabled until then. "You were signed out" and "Password changed" as an info notice. Not set up yet: says so instead of a form |
+| Sign in | `server.info` for the name, `auth.login` → where you were going, else `/` | wrong pair: notice, password emptied and focused. Too many tries: notice with the wait, button disabled until then, and what was typed stays. "You were signed out" and "Password changed" as an info notice. Not set up yet: says so instead of a form |
 | Invite | `invite.show`, then `invite.accept` → `#general` | loading. Ended: a title that says how (expired, used, cancelled) and a sentence, no form. Handle taken: field error. Already signed in: says as whom, with "Open moot" |
 | Reset password | `auth.reset_password` → `/login`, with the handle from the answer filled in | one field: new password. A link that has ended is noticed on submit: it is said in place of the form |
+
+On a phone the button of Setup and Sign in sticks to the bottom of the screen while the form is longer than that, so it
+is in view beside a keyboard too.
 
 The handle is suggested from the name while the person has not typed one: lower case, spaces to `-`, only allowed
 characters. Tokens are read from the `#` part, then removed from the address bar. For password managers: a handle has
@@ -633,7 +636,7 @@ On a phone a table row keeps its first two facts and puts actions behind ⋯.
 | Longer than 30 s | the same bar: "Can't reach moot. Trying again in 8 s." and "Try now". Everything loaded stays readable; the composer works, and what you send says "Not sent." with "Try again" (section 6) |
 | Back again | the bar goes away. The stream sends what was missed, or `reset` and then `client.boot`; your place and drafts stay |
 | Server was updated (the `version` in a `ping` differs from the one in the first `client.boot` of this page load) | `page-bar` (info): "moot was updated." and "Reload". A part of the app that loads late and is gone after an upgrade reloads the page by itself: once, and only when the server answers. After that it is a screen that crashed |
-| Any call answers "not signed in" | `/login` with "You were signed out.", or that the account is deactivated; signing in returns to the same page; drafts stay (a new person's sign-in clears them) |
+| Any call answers "not signed in" | `/login` with "You were signed out.", or that the account is deactivated; signing in returns to the same page; drafts stay (a new person's sign-in clears them). Who was not signed in in this browser before gets the plain sign-in page, without the notice |
 | A settings page for admins, opened by someone else | the not-found page; when you stop being an admin the pages go away at once |
 | Unknown address | main area (or a plain page when signed out): "This page doesn't exist", why, "Go to your messages". On a phone the header has the back arrow and the workspace's name |
 | A screen crashes, or a part of it does not load | an error boundary per pane: "Something broke here", "Try again"; its header and the other panes go on. "Try again" asks for the part again and does not reload the page |
@@ -779,7 +782,7 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Already signed in | You’re signed in as {Mia Larsen}. · Open moot |
 | Reset | Choose a new password · Reset link ended: This link has ended · Ask an admin for a new one. |
 | Password changed | Your password is changed. Sign in with the new one. |
-| Field errors | Enter a name. · Enter a handle. · That handle is taken. · Use letters, numbers, dots, dashes and underscores. · Start with a letter, and end with a letter or a number. · Use at least {10} characters. · Use at most {300} characters. · That’s not your current password. · There is already a channel called #{website}. · Pick at least one person. · Pick a channel. |
+| Field errors | Enter a name. · Enter a handle. · Enter a password. (Sign in) · That handle is taken. · Use letters, numbers, dots, dashes and underscores. · Start with a letter, and end with a letter or a number. · Use at least {10} characters. · Use at most {300} characters. · That’s not your current password. · There is already a channel called #{website}. · Pick at least one person. · Pick a channel. |
 | Channel of a webhook | Channel name (the placeholder) · Where its messages go. (the hint) |
 | Password hint | At least {10} characters. |
 | Handle hint | People use it to mention you: @{mia} |

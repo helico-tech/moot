@@ -13,7 +13,7 @@ export function FormNotice({ kind = "info", className, children }: { kind?: keyo
   return (
     <div role={kind === "error" ? "alert" : "status"} data-slot="form-notice" className={cn("flex gap-2 rounded-md px-3 py-2 text-sm forced-colors:border", LOOK[kind], className)}>
       <Icon name={kind === "info" ? "info" : "warning"} className="mt-0.5 max-sm:mt-[3px]" />
-      <p className="min-w-0 wrap-anywhere">{children}</p>
+      <p className="min-w-0 text-pretty wrap-anywhere">{children}</p>
     </div>
   );
 }

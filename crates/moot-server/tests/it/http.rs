@@ -69,10 +69,19 @@ async fn an_operation_takes_a_json_object() {
 async fn a_call_with_a_cookie_must_come_from_our_own_pages() {
     let s = TestServer::start().await;
     let ada = s.member("ada").await;
-    let e = ada.clone().without("sec-fetch-site").fails("server.info", nothing()).await;
-    assert_eq!((e.status, e.code.as_str()), (403, "forbidden"));
-    let token = ada.with_token().await;
-    token.with("origin", "https://elsewhere.example").call("server.info", nothing()).await;
+    for (i, (client, ours)) in crate::events::from_sites(&ada).await.into_iter().enumerate() {
+        println!("case {i}"); // shown when the call below fails
+        if ours {
+            client.call("server.info", nothing()).await;
+        } else {
+            for op in ["server.info", "auth.logout"] {
+                let e = client.fails(op, nothing()).await;
+                let other = "This request came from another site.";
+                assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (403, "forbidden", other));
+            }
+        }
+    }
+    ada.call("client.boot", nothing()).await;
 }
 
 #[tokio::test]

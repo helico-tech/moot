@@ -5,6 +5,7 @@ mod clock;
 pub mod demo;
 pub mod events;
 pub mod http;
+mod limits;
 mod mcp;
 mod ops;
 pub mod store;
@@ -30,6 +31,7 @@ pub struct App {
     pub url: Option<String>,
     /// Whether rate limits count. Only a test switches them off.
     pub limits: bool,
+    pub buckets: Arc<limits::Limits>,
     pub times: events::Times,
     /// One permit for each password that may be hashed at the same time.
     pub hashers: Arc<Semaphore>,
@@ -45,6 +47,7 @@ impl App {
             clock,
             url: None,
             limits: true,
+            buckets: Default::default(),
             times: Default::default(),
             hashers: Arc::new(Semaphore::new(auth::HASHERS)),
             streams: Default::default(),
