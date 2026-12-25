@@ -8,6 +8,7 @@ import { BEHIND } from "@/app/RightPane";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Icon } from "@/components/ui/icon";
+import { Tag } from "@/components/ui/tag";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useChannelForm } from "@/features/channels/ChannelForm";
 import { ChannelMenu } from "@/features/channels/ChannelMenu";
@@ -54,6 +55,7 @@ function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
     return () => window.removeEventListener("keydown", onEsc);
   }, []);
 
+  const archived = archived_at !== null && <Tag>Archived</Tag>;
   const people = peopleOf(channel), menu = <ChannelMenu channel={channel} boot={boot} onEdit={edit} onInvite={invite} />;
   const toPeople = { ref: opener, variant: "ghost", "aria-expanded": open, onClick: () => open ? close() : navigate(`${to}/people`, { state: { from: to } }) } as const;
   return (
@@ -66,18 +68,22 @@ function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
         header={phone ? (
           // All of it is the way to the people.
           <div className="-mr-3 flex min-w-0 flex-1 items-center justify-between">
-            <h1 className="flex min-w-0">
-              <Button aria-label={`${name}, ${people}`} className="min-w-0 shrink justify-start gap-2 text-title font-semibold max-sm:pr-2 max-sm:pl-0" {...toPeople}>
-                <Icon name={icon} className="text-muted-foreground max-sm:size-5" />
-                <span className="truncate">{name}</span>
-              </Button>
-            </h1>
+            <div className="flex min-w-0 items-center">
+              <h1 className="flex min-w-0">
+                <Button aria-label={`${name}, ${people}`} className="min-w-0 shrink justify-start gap-2 text-title font-semibold max-sm:pr-2 max-sm:pl-0" {...toPeople}>
+                  <Icon name={icon} className="text-muted-foreground max-sm:size-5" />
+                  <span className="truncate">{name}</span>
+                </Button>
+              </h1>
+              {archived}
+            </div>
             {menu}
           </div>
         ) : (
           <div className="-mr-2 flex min-w-0 flex-1 items-center gap-2">
             <Icon name={icon} className="text-muted-foreground" />
             <h1 title={name ?? undefined} className="truncate text-title">{name}</h1>
+            {archived}
             {topic && <p title={topic} className="ml-1 min-w-12 flex-1 truncate text-xs text-muted-foreground">{topic}</p>}
             <Tooltip text="People">
               <Button icon="users" aria-label={people} className="ml-auto px-2 text-muted-foreground tabular-nums aria-expanded:bg-accent" {...toPeople}>{count}</Button>

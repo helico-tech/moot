@@ -250,7 +250,7 @@ One pane at a time. Each pane is a route, so the browser's back works. The arrow
 - **The back arrow carries a pill** with the sum of the pills of all other conversations.
 - **Nothing needs a hover.** The sheet of a pressed message starts with its author, full date and time, and "Edited 09:25" on a line of its own when it was. Copy on code and Download on files are always visible.
 - Every control measures 44 × 44 px or more. A smaller drawing sits inside it: a reaction (32 px high), an avatar beside a message (36 px). An author's name is not a control here; the avatar is.
-- Dialogs, menus, popovers and the emoji picker are bottom sheets (12 px top radius, a 36 × 4 px grab bar, height at most 90%). The profile, the people list and search are full pages.
+- Dialogs, menus, popovers and the emoji picker are bottom sheets (12 px top radius, a 36 × 4 px grab bar, height at most 90%). The text of a menu starts 16 px from the edge, that of a dialog 24 px, as on a desktop: a menu keeps the 16 px for its rows, whose ground goes to 8. The profile, the people list and search are full pages.
 - Safe areas come from `env(safe-area-inset-*)`. The viewport has `interactive-widget=resizes-content`; on iOS the shell's height follows `visualViewport.height`, so the composer sits on the keyboard.
 - Text fields are 16 px, so iOS does not zoom. Nothing scrolls sideways except code blocks and tables.
 
@@ -463,7 +463,7 @@ Priya is typing…                                  Shift+Enter for a new line
 
 | Part | What |
 |---|---|
-| Header, channel | `#` or lock, name (`title`), topic (`small`, one line, "…", full text in a tooltip); people button with the count (opens the people pane), bell (notify menu), ⋯ |
+| Header, channel | `#` or lock, name (`title`), the tag "Archived" when it is, topic (`small`, one line, "…", full text in a tooltip); people button with the count (opens the people pane), bell (notify menu), ⋯ |
 | Header, direct message | avatar 28 with presence, name (opens the profile), status text; with more people: names, people button. Bell, ⋯ (Copy link only) |
 | Channel menu ⋯ | Add people, Edit channel, Copy link, then Leave channel, Archive channel (admin or creator) or Bring it back (admin, archived). In `#general`, which everyone is in: Invite people, Edit channel, Copy link, and nothing else |
 | Bell menu | radio: Every message, Mentions, Nothing → `channel.set_notify`. The icon is bell-off for Nothing |
