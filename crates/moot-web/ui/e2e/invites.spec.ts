@@ -399,6 +399,7 @@ test.describe("with the demo team", () => {
     await page.getByRole("menuitem", { name: "Revoke" }).tap();
     await page.getByRole("alertdialog", { name: "Revoke this invite?" }).getByRole("button", { name: "Revoke" }).tap();
     await expect(page.getByRole("heading", { name: "No open invites" })).toBeVisible();
+    await expect(button(page, "Back to settings")).toBeFocused(); // what was pressed is gone
     await button(page, "Back to settings").tap();
     await expect(page.getByRole("link", { name: "Invites" })).toBeVisible();
     expect(priya.watch.take()).toEqual([]);

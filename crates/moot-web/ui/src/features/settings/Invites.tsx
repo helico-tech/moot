@@ -33,9 +33,9 @@ export function Invites() {
   ) : <InvitesSkeleton />;
 
   const by = ({ created_by }: Invite) => created_by === me.user.id ? "you" : users.find(({ id }) => id === created_by)?.name;
-  // An item of a menu is gone by then, and the button of the menu had the focus before. A row that has gone took its button along: then it is the start of the page.
+  // An item of a menu is gone by then, and the button of the menu had the focus before. A row that has gone took its button along: then it is the first control of the page.
   const back = () => {
-    if (!data.items.some(({ id }) => id === asked?.id)) return document.querySelector("main");
+    if (!data.items.some(({ id }) => id === asked?.id)) return [...document.querySelectorAll("main button")].find((one) => one.checkVisibility()) ?? null; // the arrow is only seen on a phone
     return asked?.opener.isConnected ? asked.opener : null;
   };
   const start = <Button variant="primary" icon="plus" onClick={invite}>New invite</Button>;

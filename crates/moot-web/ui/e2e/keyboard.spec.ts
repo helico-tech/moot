@@ -162,6 +162,16 @@ test.describe("with the demo team", () => {
     await expect(page.getByRole("main")).toBeFocused();
     await does("Browse channels"); // from itself
     await expect(page.getByRole("main")).toBeFocused();
+    // A dialog gives it back as it was: to all of the page.
+    const gives = async (name: string) => {
+      await expect(page.getByRole("dialog", { name })).toBeVisible();
+      await keys.press("Escape");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(page.getByRole("main")).toBeFocused();
+    };
+    await keys.press("ControlOrMeta+/");
+    await gives("Keyboard shortcuts");
+    for (const name of ["Invite people", "New channel"]) { await does(name); await gives(name); }
     await does("photography"); // no box to write in
     await expect(page.getByRole("main", { name: "#photography" })).toBeFocused();
     await does("Invite people");

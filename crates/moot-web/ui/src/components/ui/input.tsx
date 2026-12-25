@@ -58,7 +58,7 @@ export const Suffix = ({ size, inert, children }: { size: "md" | "lg"; inert?: b
 
 /** Looks like an input to search with, and opens what one searches in. `keys` opens it too. Its icon and its text stand right above those of the sidebar's rows. */
 export const SearchButton = ({ label, keys, className, ...props }: { label: string; keys?: string } & Omit<ComponentProps<"button">, "children">) => (
-  <button type="button" aria-haspopup="dialog" data-slot="search-button" className={cn(frame.base, frame.md, "items-center gap-2.5 pr-2 pl-[9px] text-left text-faint select-none active:bg-pressed max-sm:gap-2 max-sm:px-3", className)} {...props}>
+  <button type="button" aria-haspopup="dialog" data-slot="search-button" className={cn(frame.base, frame.md, "items-center gap-2.5 pr-2 pl-[9px] text-left text-faint select-none active:bg-pressed max-sm:gap-2 max-sm:pr-3 max-sm:pl-[7px]", className)} {...props}>
     <Icon name="search" className="text-muted-foreground max-sm:size-5" />
     <span className="flex-1 truncate">{label}</span>
     {keys && <span aria-hidden="true" className="max-sm:hidden"><Kbd keys={keys} /></span>}

@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-25T16:30:47.107Z",
+  "updated": "2026-12-25T16:43:38.414Z",
   "phase": "build",
-  "now": "M1-10: review findings fixed",
+  "now": "M2-06: direct messages, on the server",
   "milestones": [
     {
       "id": "M0",
@@ -209,35 +209,35 @@
         {
           "id": "M2-02",
           "title": "Private channels and their people",
-          "status": "doing",
+          "status": "review",
           "note": "",
           "ui": true
         },
         {
           "id": "M2-03",
           "title": "Mentions",
-          "status": "doing",
+          "status": "review",
           "note": "",
           "ui": true
         },
         {
           "id": "M2-04",
           "title": "Threads",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": true
         },
         {
           "id": "M2-05",
           "title": "Reactions and the emoji picker",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": true
         },
         {
           "id": "M2-06",
           "title": "Direct messages and profiles",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": true
         },
@@ -507,6 +507,30 @@
   ],
   "log": [
     {
+      "at": "2026-12-25T16:43:38.413Z",
+      "text": "M1-10: a dialog gives the focus back to the page as a whole"
+    },
+    {
+      "at": "2026-12-25T16:42:11.846Z",
+      "text": "M2-05 doing"
+    },
+    {
+      "at": "2026-12-25T16:41:54.840Z",
+      "text": "M2-04 doing"
+    },
+    {
+      "at": "2026-12-25T16:40:55.301Z",
+      "text": "M2-06 doing"
+    },
+    {
+      "at": "2026-12-25T16:39:08.145Z",
+      "text": "M2-03 review"
+    },
+    {
+      "at": "2026-12-25T16:37:16.504Z",
+      "text": "M2-02 review"
+    },
+    {
       "at": "2026-12-25T16:17:17.749Z",
       "text": "M1-10 review"
     },
@@ -601,30 +625,6 @@
     {
       "at": "2026-12-25T09:47:09.814Z",
       "text": "M1-04 review"
-    },
-    {
-      "at": "2026-12-25T09:24:22.937Z",
-      "text": "M1-04 doing"
-    },
-    {
-      "at": "2026-12-25T09:24:11.474Z",
-      "text": "M1-03 done"
-    },
-    {
-      "at": "2026-12-25T09:19:26.149Z",
-      "text": "M1-03 review"
-    },
-    {
-      "at": "2026-12-25T08:53:56.389Z",
-      "text": "M1-03 doing"
-    },
-    {
-      "at": "2026-12-25T08:53:45.727Z",
-      "text": "M1-02 done"
-    },
-    {
-      "at": "2026-12-25T08:47:40.129Z",
-      "text": "M1-02 review"
     }
   ]
 }
