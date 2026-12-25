@@ -7,6 +7,7 @@ pub mod events;
 pub mod http;
 mod limits;
 mod mcp;
+mod mentions;
 mod ops;
 pub mod store;
 mod text;
