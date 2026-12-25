@@ -85,6 +85,57 @@ test("the page of all channels is live, also of those one is not in", async ({ s
   await expect(names(page)).toHaveText(["general", "ideas"]);
 });
 
+test("a channel that one has left says who is in it now", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), cleo = await server.join("cleo", "Cleo Marsh");
+  const { id } = await mia.api("channel.create", { name: "plans" });
+  for (const { api } of [ben, cleo]) await api("channel.join", { channel: id });
+  const page = await ben.open(`/c/${id}`);
+  await expect(button(page, "3 people")).toBeVisible();
+  await inMenu(page, "Leave channel");
+  await expect(chat(page, "general")).toBeVisible();
+  await cleo.api("channel.leave", { channel: id }); // he hears nothing of that any more
+  await page.getByRole("link", { name: "Browse channels" }).click();
+  await expect(row(page, "plans")).toContainText("1 person");
+  await row(page, "plans").getByRole("link").click();
+  await expect(button(page, "1 person")).toBeVisible();
+  await button(page, "Join channel").click();
+  await expect(button(page, "2 people")).toBeVisible();
+});
+
+test("an Undo that comes too late changes nothing", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  const { id } = await mia.api("channel.create", { name: "plans" });
+  await ben.api("channel.join", { channel: id });
+  const page = await ben.open(`/c/${id}`);
+  await inMenu(page, "Leave channel");
+  await expect(chat(page, "general")).toBeVisible();
+  await mia.api("channel.archive", { channel: id });
+  ben.expectErrors(/409/);
+  await button(page, "Undo").click();
+  await expect(page.getByText("#plans is archived.")).toBeVisible();
+  await button(page, "Close").click(); // it lies over the check box
+  await expect(mine(page)).toHaveText(["general", "Browse channels", "Invite people"]);
+  await page.getByRole("link", { name: "Browse channels" }).click();
+  await page.getByRole("checkbox", { name: "Show archived" }).click();
+  await row(page, "plans").getByRole("link").click();
+  await expect(chat(page, "plans")).toContainText("This channel is archived. Nobody can write here.");
+  await expect(button(page, "Join channel")).toHaveCount(0);
+  await expect(button(page, "1 person")).toBeVisible();
+});
+
+test("an address with nothing stays that while others make channels, until one has its name", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/c/plans"), go = button(page, "Go to your messages");
+  await expect(nothing(page)).toBeVisible();
+  await go.focus();
+  const again = page.waitForResponse("**/api/v1/channel.list");
+  await mia.api("channel.create", { name: "ideas" });
+  await (await again).finished();
+  await expect(mine(page)).toHaveText(["general", "ideas", "Browse channels", "Invite people"]);
+  await expect(go).toBeFocused();
+  await mia.api("channel.create", { name: "plans" });
+  await expect(chat(page, "plans")).toBeVisible();
+});
+
 test("a private channel does not exist for who is not in it", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
   const page = await mia.open("/channels"), his = await ben.open("/");
@@ -156,6 +207,22 @@ test.describe("with the demo team", () => {
     await field(page, "Topic (optional)").fill("");
     await create.click();
     await expect(chat(page, "straße_1")).toBeFocused();
+
+    // A dash that was a space goes when nobody types on, and one that was typed stays.
+    await newChannel(page);
+    for (const [typed, left] of [["bike-", "bike-"], [" tours  ", "bike--tours"]] as const) {
+      await name.press("End");
+      await page.keyboard.type(typed);
+      await expect(name).toHaveValue(/-$/);
+      await page.keyboard.press("Tab");
+      await expect(name).toHaveValue(left);
+      await name.focus();
+    }
+    await name.fill("");
+    await page.keyboard.type("Bike tours ");
+    await expect(name).toHaveValue("bike-tours-");
+    await page.keyboard.press("Enter");
+    await expect(chat(page, "bike-tours")).toBeFocused();
 
     // The next one starts over, and Cancel leads back to what was pressed.
     await newChannel(page);
@@ -300,8 +367,20 @@ test.describe("with the demo team", () => {
     expect(channel).toMatch(new RegExp(`^${server.lanUrl}/c/\\d+$`));
     const paper = await context.newPage();
     await paper.goto(`${server.lanUrl}/channels`);
-    await paper.getByRole("textbox", { name: "Find a channel" }).press("ControlOrMeta+v");
-    await expect(paper.getByRole("textbox", { name: "Find a channel" })).toHaveValue(channel);
+    const line = paper.getByRole("textbox", { name: "Find a channel" });
+    await line.press("ControlOrMeta+v");
+    await expect(line).toHaveValue(channel);
+
+    // From a dialog too, where the page behind it takes neither a press nor a selection.
+    await lan.bringToFront();
+    await lan.getByRole("navigation").getByRole("button", { name: "Invite people" }).click();
+    await button(lan, "Create link").click();
+    await button(lan, "Copy").click();
+    await expect(button(lan, "Copied")).toBeFocused();
+    await paper.bringToFront();
+    await line.fill("");
+    await line.press("ControlOrMeta+v");
+    await expect(line).toHaveValue(/\/invite#[\w-]{43}$/);
   });
 
   test("on a phone all of it is in the sheet of ⋯, and leaving leads to the list @webkit", async () => {

@@ -77,7 +77,7 @@ export function Sidebar({ start: { boot, failed, signOut } }: { start: Start }) 
       <div className="flex h-13 shrink-0 items-center justify-between gap-2 px-2">
         <Menu onOpenChange={ahead} trigger={<Workspace />}>
           {boot && <MenuItem icon="plus" onClick={invite}>Invite people</MenuItem>}
-          {boot && <MenuItem icon="hash" onClick={toChannels}>Browse channels</MenuItem>}
+          {boot && <MenuItem icon="search" onClick={toChannels}>Browse channels</MenuItem>}
           <MenuItem icon="settings" onClick={toSettings}>Settings</MenuItem>
           {version && <><MenuLine /><MenuNote>{`moot ${version}`}</MenuNote></>}
         </Menu>
@@ -92,7 +92,7 @@ export function Sidebar({ start: { boot, failed, signOut } }: { start: Start }) 
               {listed(boot).map((channel) => (
                 <li key={channel.id}><NavItem name={channel.name ?? ""} icon={channelIcon(channel)} to={`/c/${channel.id}`} selected={open === String(channel.id)} /></li>
               ))}
-              <li><NavItem icon="plus" name="Browse channels" to="/channels" selected={pathname === "/channels"} /></li>
+              <li><NavItem icon="search" name="Browse channels" to="/channels" selected={pathname === "/channels"} /></li>
               <li><NavItem icon="plus" name="Invite people" onClick={invite} /></li>
             </ul>
           </div>

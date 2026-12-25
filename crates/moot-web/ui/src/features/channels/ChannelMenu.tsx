@@ -85,7 +85,7 @@ function Archive({ channel: { id, name }, open, onClose }: { channel: Channel; o
       text="Nobody can write in it any more. Everyone can still read and search it."
       open={open}
       onOpenChange={onClose}
-      buttons={<><DialogClose /><Button variant="danger" loading={sending} onClick={() => void archive()}>Archive</Button></>}
+      buttons={<><DialogClose /><Button variant="primary" loading={sending} onClick={() => void archive()}>Archive</Button></>}
     />
   );
 }

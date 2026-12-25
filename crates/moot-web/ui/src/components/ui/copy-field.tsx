@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { copy } from "@/lib/copy";
 import { shortcut } from "@/lib/keys";
 import { cn } from "@/lib/utils";
 import { Button } from "./button";
@@ -28,15 +29,10 @@ export function CopyField({ label, value, block = false, says: shown, className 
     return () => clearTimeout(timer);
   }, [last]);
 
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(value);
-      setLast({ says: "copied" });
-    } catch {
-      // On plain HTTP a browser has no clipboard for us. The old way mostly works; if not, the text is selected for the person.
-      getSelection()?.selectAllChildren(text.current!);
-      setLast({ says: document.execCommand("copy") ? "copied" : "press" });
-    }
+  async function press() {
+    const done = await copy(value);
+    if (!done) getSelection()?.selectAllChildren(text.current!); // for the person, who then presses the keys
+    setLast({ says: done ? "copied" : "press" });
   }
 
   return (
@@ -51,7 +47,7 @@ export function CopyField({ label, value, block = false, says: shown, className 
         variant="ghost"
         size="sm"
         icon={says === "copied" ? "check" : "copy"}
-        onClick={copy}
+        onClick={press}
         className={cn("m-px min-w-22 max-sm:-m-px max-sm:min-w-29", block ? "float-right" : "order-last", says === "copied" && "[&_svg]:text-ok")}
       >
         <span aria-live="polite">{says === "copied" ? "Copied" : says === "press" ? `Press ${shortcut("Mod+C")}` : "Copy"}</span>

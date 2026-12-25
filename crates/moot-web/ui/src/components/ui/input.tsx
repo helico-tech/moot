@@ -12,7 +12,7 @@ export const frame = {
 };
 /** The text itself. It lies over the border of the box too, so that every pixel of it can be pressed. */
 export const line = {
-  base: "-m-px min-w-0 flex-1 rounded-md border border-transparent outline-none placeholder:text-faint placeholder:text-ellipsis max-sm:px-3",
+  base: "-m-px min-w-0 flex-1 rounded-md border border-transparent text-ellipsis outline-none placeholder:text-faint placeholder:text-ellipsis max-sm:px-3",
   md: "px-2",
   lg: "px-3",
 };

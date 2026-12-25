@@ -28,18 +28,35 @@ export function useChannelForm(channel?: Channel) {
   const [name, setName] = useState(""), [topic, setTopic] = useState(""), [wrong, setWrong] = useState<{ field: string | null; text: string }>();
   // What was there when it opened, and what was pressed to open it: an item of a menu is gone by the time it closes.
   const before = useRef({ name: "", topic: "" }), opener = useRef<Element>(null), made = useRef(false);
+  // The name up to a dash at its end that was a space: the keyboard of a phone puts one behind each word.
+  const spaced = useRef("");
   const back = () => made.current ? false : opener.current?.isConnected ? opener.current : null;
 
   const ask = (event: MouseEvent) => {
     opener.current = event.currentTarget;
     made.current = false;
     before.current = { name: channel?.name ?? "", topic: channel?.topic ?? "" };
+    spaced.current = "";
     setName(before.current.name);
     setTopic(before.current.topic);
     setWrong(undefined);
     setOpen(true);
   };
+  const type = (field: HTMLInputElement) => {
+    const space = /\s$/.test(field.value);
+    putRight(field);
+    if (space) spaced.current = field.value;
+    else if (!field.value.startsWith(spaced.current)) spaced.current = "";
+    setName(field.value);
+  };
+  /** Nobody types on: the name without a space at its end, as the server takes it too. */
+  const finish = () => {
+    const whole = name === spaced.current ? name.replace(/-+$/, "") : name;
+    setName(whole);
+    return whole;
+  };
   const send = async () => {
+    const name = finish();
     if (!name) { setWrong({ field: "name", text: "Enter a name." }); return false; }
     setWrong(undefined);
     setSending(true);
@@ -82,10 +99,11 @@ export function useChannelForm(channel?: Channel) {
           value={name}
           onChange={({ target, nativeEvent }) => {
             // An input method still works on what is there: that is put right when it is done.
-            if (!(nativeEvent as InputEvent).isComposing) putRight(target);
-            setName(target.value);
+            if ((nativeEvent as InputEvent).isComposing) setName(target.value);
+            else type(target);
           }}
-          onCompositionEnd={({ currentTarget }) => { putRight(currentTarget); setName(currentTarget.value); }}
+          onCompositionEnd={({ currentTarget }) => type(currentTarget)}
+          onBlur={finish}
         />
       </Field>
       <Field label="Topic (optional)" hint="What is this channel for?" error={of("topic")}><Input value={topic} onValueChange={setTopic} /></Field>

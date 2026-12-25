@@ -61,7 +61,7 @@ function List({ channel }: { channel: Schema<"Channel"> }) {
             text="Check your connection and try again."
             action={<Button onClick={(event) => { event.currentTarget.closest("aside")?.focus(); void refetch(); }}>Try again</Button>}
           />
-        ) : !data ? <ListSkeleton rows={channel.member_count} /> : found.length > 0 ? (
+        ) : !data ? <ListSkeleton rows={channel.member_count} start="face" /> : found.length > 0 ? (
           <ul aria-label="People">
             {found.map((user) => <ListRow key={user.id} start={<Avatar user={user} />} title={user.name} tags={user.kind === "bot" && <Tag>Bot</Tag>} text={`@${user.handle}`} lined={general} />)}
           </ul>

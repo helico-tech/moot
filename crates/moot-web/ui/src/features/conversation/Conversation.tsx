@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type MouseEvent, useEffect, useId, useRef } from "react";
+import { type MouseEvent, useEffect, useId, useRef, useState } from "react";
 import { Navigate, useLocation, useNavigate, useOutlet, useParams } from "react-router";
 import type { Boot } from "@/api/events";
 import { useBoot } from "@/app/boot";
@@ -21,10 +21,10 @@ const BACK = { label: "Back to your conversations", to: "/" };
 /** `/c/<channel>`: the id, or the name, which gives way to the id. What the address has after that is in the right pane. */
 export function Conversation() {
   const boot = useBoot(), { channel: at } = useParams(), { pathname } = useLocation();
-  const { channel, loading, failed, again } = useChannel(at), mine = channel?.me ? channel.id : undefined;
+  const { channel, ...list } = useChannel(at), mine = channel?.me ? channel.id : undefined;
   useEffect(() => { if (mine !== undefined) setLast(mine); }, [mine]);
 
-  if (!channel) return loading ? <Page><ConversationSkeleton /></Page> : failed ? <Failed again={again} /> : <Nothing />;
+  if (!channel) return <Missing key={at} {...list} />;
   if (String(channel.id) !== at) return <Navigate to={pathname.replace(/^\/c\/[^/]+/, `/c/${channel.id}`)} replace />;
   return <Channel key={channel.id} channel={channel} boot={boot} />;
 }
@@ -101,6 +101,13 @@ function Start({ channel, boot, onEdit, onInvite }: StartProps) {
       {me && <Button onClick={onEdit}>Edit channel</Button>}
     </div>
   );
+}
+
+/** An address without a channel, until the list is there or for good. The list is read again with each change: what was found missing stays so meanwhile. */
+function Missing({ loading, failed, again }: { loading: boolean; failed: boolean; again: () => void }) {
+  const [sure, setSure] = useState(false), none = sure || !(loading || failed);
+  if (none && !sure) setSure(true);
+  return none ? <Nothing /> : loading ? <Page><ConversationSkeleton /></Page> : <Failed again={again} />;
 }
 
 function Failed({ again }: { again: () => void }) {

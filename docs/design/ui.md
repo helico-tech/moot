@@ -401,7 +401,7 @@ Channels               +  new channel
 ⚿ money
 # random                  quiet (notify: nothing)
 # website             (1) messages for you
-+ Browse channels         /channels
+⌕ Browse channels         /channels
 Direct messages        +  new message
 ◍ Tom Becker          (1)
 ◍ Maximiliane von Hoh…
@@ -479,7 +479,7 @@ Priya is typing…                                  Shift+Enter for a new line
 | Removed from it while open | goes to `/` with a toast |
 
 Leaving a public channel happens at once (`channel.leave`) with a toast and "Undo" (`channel.join`); leaving a private one asks first.
-Archiving asks first (`channel.archive`). Who leaves goes to `/`: the conversation that was open last, and on a phone the list.
+Archiving asks first (`channel.archive`), with a `primary` button: nothing is lost. Who leaves goes to `/`: the conversation that was open last, and on a phone the list.
 Until M2-02 a private channel has no "Leave channel", because the question that it needs comes with its people.
 
 ### 5.4 Composer
@@ -560,7 +560,7 @@ avatar anywhere (message, reaction list, mention) opens this pane. Long names wr
 
 | Dialog | Contents | Calls |
 |---|---|---|
-| New channel | Name (prefix `#`; becomes lower case with `-` for spaces as you type, and drops a `#` in front), Topic (optional), switch "Private" with its hint, "Create channel" | `channel.create`, opens it. Name taken: field error |
+| New channel | Name (prefix `#`; becomes lower case with `-` for spaces as you type, and drops a `#` in front; a space at the end goes when you leave the field or send), Topic (optional), switch "Private" with its hint, "Create channel" | `channel.create`, opens it. Name taken: field error |
 | Edit channel | Name, Topic, "Save" | `channel.update` |
 | Add people | combobox of people and bots who are not in it, chips, "Add". With a bot picked for a private channel, a line: "Admins can read what a bot can read." | `channel.add_member` for each. Everyone is in it: says so, with "Invite people" |
 | New message | combobox of people and bots, chips; "Open" | `dm.open`, opens it. Mod+Shift+K. One person and Enter twice is enough |

@@ -8,7 +8,7 @@ type Props = {
   title: string;
   /** An avatar or an icon, before the title. */
   start?: ReactNode;
-  /** A `Tag` or two, after the title. */
+  /** A `Tag` or two, after the title. Plain text there gets `self-baseline`: it stands on the line of the title. */
   tags?: ReactNode;
   /** The second line. With it the row is 56 px high. */
   text?: string;
@@ -34,7 +34,7 @@ export function ListRow({ title, start, tags, text, actions, to, onward = false,
         {start}
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2">
-            <span title={title} className="truncate font-medium">{title}</span>
+            <span title={title} className="self-baseline truncate font-medium">{title}</span>
             {tags}
           </span>
           {text !== undefined && <span title={text} className="block truncate text-xs text-muted-foreground">{text}</span>}
@@ -66,20 +66,20 @@ export function ListRow({ title, start, tags, text, actions, to, onward = false,
 type SkeletonProps = {
   /** Six at most. */
   rows?: number;
-  /** Whether the rows that come have one. */
-  face?: boolean;
+  /** What the rows that come start with. */
+  start?: "face" | "icon";
   className?: string;
   /** The place of what stands above the rows and comes with them. */
   children?: ReactNode;
 };
 
 /** Where a list of rows with two lines comes. */
-export const ListSkeleton = ({ rows = 6, face = true, className, children }: SkeletonProps) => (
+export const ListSkeleton = ({ rows = 6, start, className, children }: SkeletonProps) => (
   <Loading className={className}>
     {children}
     {["w-24", "w-32", "w-28", "w-40", "w-24", "w-36"].slice(0, rows).map((width, i) => (
       <span key={i} className="flex h-14 items-center gap-3 px-2">
-        {face && <Skeleton shape="circle" className="size-9 shrink-0" />}
+        {start && <Skeleton shape={start === "face" ? "circle" : "block"} className={cn("shrink-0", start === "face" ? "size-9" : "size-4 max-sm:size-5")} />}
         <span className="grid gap-2"><Skeleton className={width} /><Skeleton className="w-16" /></span>
       </span>
     ))}

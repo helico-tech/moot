@@ -549,6 +549,22 @@ mod leave {
         assert_eq!(ada.call("channel.show", json!({"channel": "plans"})).await["member_count"], 0);
     }
 
+    /// Who comes back starts over: how far they had read and what they wanted to hear of it left with them.
+    #[tokio::test]
+    async fn forgets_your_place() {
+        let s = TestServer::start().await;
+        let ada = s.member("ada").await;
+        let new = ada.call("channel.create", json!({"name": "plans"})).await;
+        let set = "UPDATE members SET last_read_id = 7, notify = 'none' WHERE channel_id = ?1 AND user_id = ?2";
+        let (plans, id) = (new["id"].as_i64().unwrap(), ada.id);
+        assert_eq!(s.app.store.write(move |tx, _| Ok(tx.execute(set, [plans, id])?)).await.unwrap(), 1);
+        let me = ada.call("channel.show", json!({"channel": "plans"})).await["me"].clone();
+        assert_eq!((&me["last_read_id"], &me["notify"]), (&json!(7), &json!("none")));
+
+        ada.call("channel.leave", json!({"channel": "plans"})).await;
+        assert_eq!(ada.call("channel.join", json!({"channel": "plans"})).await["me"], new["me"]);
+    }
+
     #[tokio::test]
     async fn refused() {
         refused_without_a_session("channel.leave", json!({"channel": "general"})).await;

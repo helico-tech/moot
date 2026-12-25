@@ -43,7 +43,7 @@ function List({ wanted, archived, none }: { wanted: string; archived: boolean; n
       text="Check your connection and try again."
       action={<Button onClick={(event) => { event.currentTarget.closest("main")?.focus(); again(); }}>Try again</Button>}
     />
-  ) : <ListSkeleton rows={4} face={false} />;
+  ) : <ListSkeleton rows={4} start="icon" />;
 
   const found = channels
     .filter(({ kind, name, topic, archived_at }) => kind !== "dm" && (archived || archived_at === null) && (contains(name ?? "", wanted) || contains(topic, wanted)))
@@ -62,7 +62,7 @@ function Row({ channel }: { channel: Channel }) {
         <>
           {kind === "private" && <Tag>Private</Tag>}
           {archived_at !== null && <Tag>Archived</Tag>}
-          {me && <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground"><Icon name="check" />Joined</span>}
+          {me && <span className="flex shrink-0 items-baseline gap-1 self-baseline text-xs text-muted-foreground"><Icon name="check" className="self-center" />Joined</span>}
         </>
       )}
       text={[people(channel), topic].filter(Boolean).join(" · ")}

@@ -131,7 +131,7 @@ export default function Lists() {
           <Shown state="Block"><Loading><Skeleton shape="block" className="h-8 w-40" /></Loading></Shown>
           <Shown state="In the sidebar"><Loading>{["w-1/2", "w-4/5", "w-3/5"].map((width) => <span key={width} className="flex h-7 items-center px-2 max-sm:h-11"><Skeleton className={width} /></span>)}</Loading></Shown>
           <Shown state="In a list of people">
-            <ListSkeleton rows={2} />
+            <ListSkeleton rows={2} start="face" />
           </Shown>
           <Shown state="In a form"><Loading className="grid gap-2"><Skeleton className="w-20" /><Skeleton shape="block" className="h-8 w-full max-sm:h-11" /></Loading></Shown>
         </Grid>

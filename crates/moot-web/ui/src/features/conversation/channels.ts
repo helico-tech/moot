@@ -1,6 +1,6 @@
 import { type QueryClient, useQuery } from "@tanstack/react-query";
 import { call, type Schema, words } from "@/api/client";
-import { type Boot, CHANNELS, putChannel } from "@/api/events";
+import { BOOT, type Boot, CHANNELS, putChannel } from "@/api/events";
 import { useBoot } from "@/app/boot";
 import { toast } from "@/components/ui/toast";
 import { keep, kept } from "@/lib/kept";
@@ -37,19 +37,25 @@ export function useChannels(enabled = true) {
 
 /** The channel of an address: yours, or a public one that you look at. */
 export function useChannel(at: string | undefined) {
-  const { channels: mine } = useBoot(), known = channelAt(mine, at), rest = useChannels(!known);
-  return { ...rest, channel: known ?? channelAt(rest.channels, at) };
+  const { channels: known } = useBoot(), yours = channelAt(known.filter(({ me }) => me), at), rest = useChannels(!yours);
+  // One that you have left is known too, but nobody tells you who came and went since. It is here until the list has it.
+  return { ...rest, channel: yours ?? channelAt(rest.channels, at) ?? channelAt(known, at) };
 }
 
 /** Puts you in a public channel: here at once, and out of it again when the server says no. */
 export async function join(qc: QueryClient, channel: Channel) {
   const read = channel.last_message_id ?? 0;
-  const me = { channel_id: channel.id, last_read_id: read, notify: null, unread_count: 0, mention_count: 0, unread_thread_ids: [], counted_to: read };
-  putChannel(qc, { ...channel, member_count: channel.member_count + 1, me });
+  // Only your place in it is new: `channel` can be old by now, as after an "Undo", and the events have said more since.
+  const place = (member_count: number, me: Channel["me"]) => {
+    const now = qc.getQueryData<Boot>(BOOT)?.channels.find(({ id }) => id === channel.id);
+    putChannel(qc, { ...channel, ...now, member_count, me });
+  };
+  place(channel.member_count + 1, { channel_id: channel.id, last_read_id: read, notify: null, unread_count: 0, mention_count: 0, unread_thread_ids: [], counted_to: read });
   try {
     putChannel(qc, await call("channel.join", { channel: channel.id }));
   } catch (error) {
-    putChannel(qc, channel);
+    place(channel.member_count, null);
+    void qc.invalidateQueries({ queryKey: CHANNELS });
     toast(words(error), { kind: "error" });
   }
 }
