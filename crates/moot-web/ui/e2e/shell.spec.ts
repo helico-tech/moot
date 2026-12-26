@@ -511,7 +511,11 @@ test.describe("with the demo team", () => {
     await expect(page.getByRole("main", { name: "#website" })).toBeVisible();
     await page.getByRole("button", { name: "More", exact: true }).tap();
     await expect(menu).toBeVisible();
-    await page.evaluate(() => history.back());
+    // Once one sees that it has closed, the browser is back at this page, and the next Back can come.
+    expect(await page.evaluate(() => new Promise<string>((done) => {
+      new MutationObserver(() => { if (!document.querySelector("[role=menu][data-open]")) done(location.pathname); }).observe(document.body, { subtree: true, childList: true, attributes: true });
+      history.back();
+    }))).toBe(`${server.workspace}/c/3`);
     await expect(menu).toHaveCount(0);
     await expect(page.getByRole("main", { name: "#website" })).toBeVisible();
     await page.goBack();
@@ -537,6 +541,7 @@ test.describe("with the demo team", () => {
     // Closed in another way, it takes no Back along. Nor does one that led to another page.
     await desktop.goto("/kit/foundations");
     await desktop.goto("/c/1");
+    await expect(box(desktop)).toBeFocused(); // the keys do nothing before moot is there
     const palette = desktop.getByRole("combobox");
     await desktop.keyboard.press("ControlOrMeta+k");
     await expect(palette).toBeFocused();
@@ -545,6 +550,7 @@ test.describe("with the demo team", () => {
     await expect(desktop).toHaveURL(server.at("/c/1"));
     await desktop.keyboard.press("ControlOrMeta+k");
     await palette.fill("ideas");
+    await expect(desktop.getByRole("option").and(desktop.locator("[data-highlighted]"))).toHaveText("ideas");
     await desktop.keyboard.press("Enter");
     await expect(desktop.getByRole("main", { name: "#ideas" })).toBeVisible();
     await back(desktop);

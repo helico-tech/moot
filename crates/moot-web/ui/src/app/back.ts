@@ -10,14 +10,16 @@ let pressed = ""; // with what somebody pressed last: `mouse`, `touch` or `pen`.
 
 function onBack(event: PopStateEvent) {
   const layer = [...document.querySelectorAll(LAYERS)].at(-1), to = event.state?.idx, under = to === at && !event.state?.step;
-  if (returning) returning = false;
-  else if (at === undefined || typeof to !== "number") return;
+  if (returning) {
+    // It closes once the browser is back where it was: whoever sees that it has closed can go back again.
+    returning = false;
+    const how = { bubbles: true, cancelable: true };
+    // An Esc. Base UI shows a ring at what has the focus next when a key closed the layer: with `pointerType` it goes by that, as after a press beside it.
+    layer?.dispatchEvent(pressed ? Object.assign(new Event("keydown", how), { key: "Escape", pointerType: pressed }) : new KeyboardEvent("keydown", { key: "Escape", ...how }));
+  } else if (at === undefined || typeof to !== "number") return;
   else if (layer && (to !== at || under)) {
     returning = true;
     history.go(at - to || 1);
-    const how = { bubbles: true, cancelable: true };
-    // An Esc. Base UI shows a ring at what has the focus next when a key closed the layer: with `pointerType` it goes by that, as after a press beside it.
-    layer.dispatchEvent(pressed ? Object.assign(new Event("keydown", how), { key: "Escape", pointerType: pressed }) : new KeyboardEvent("keydown", { key: "Escape", ...how }));
   } else if (under) history.back(); // the step of a layer that has closed since: nobody sees it, so it takes no Back of its own
   else return;
   event.stopImmediatePropagation();
