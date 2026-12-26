@@ -855,6 +855,7 @@ test("a bar moves no message, and none is out of reach below it @webkit", async 
   await expect(button(page, "Jump to latest")).toBeVisible();
   const reading = page.getByRole("article").nth(12), text = (await reading.locator("[data-slot=message-text]").textContent())!, before = await top(text);
   await server.start();
+  await page.evaluate(() => dispatchEvent(new Event("online"))); // it tries at once: by itself that can be 8 s away
   await expect(bar(page)).toHaveCount(0);
   await expect.poll(async () => Math.abs(await top(text) - before)).toBeLessThanOrEqual(1);
 });
