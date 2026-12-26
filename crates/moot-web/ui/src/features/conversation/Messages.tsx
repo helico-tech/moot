@@ -310,7 +310,7 @@ function Shown({ ref, channel, boot, top, covered = false, thread, onThread, onL
   useImperativeHandle(ref, () => ({
     readAll: () => {
       if (!again) markAll();
-      end();
+      if (page.has_newer) jump(); else list.current?.toNewest();
     },
     focusOn: (id) => {
       const message = rowOf(id)?.querySelector("article");

@@ -28,6 +28,8 @@ export type MessageListHandle = {
   /** Scrolls as little as needed, and gives it the focus. */
   goTo: (id: number) => void;
   toEnd: () => void;
+  /** The same, and the focus goes to the newest message when it is in the list. */
+  toNewest: () => void;
 };
 
 type Row = { id: number; user_id: number; nonce: string | null };
@@ -196,6 +198,13 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
     setFocused(keyOf(message));
     scroll((options) => list.scrollToIndex(index, { align: "auto", ...options }));
   };
+  const toNewest = () => {
+    if (kept >= 0) {
+      wanted.current = count - 1;
+      setFocused(keyOf(at(count - 1)));
+    }
+    toEnd();
+  };
   useLayoutEffect(() => {
     if (wanted.current < 0) return;
     const message = scroller.current!.querySelector<HTMLElement>(`[data-index="${wanted.current}"] article`);
@@ -227,7 +236,7 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
     const is = (...keys: string[]) => keys.some((key) => pressed(event, key));
     const by = is("PageUp", "Shift+ ") ? -1 : is("PageDown", " ") ? 1 : is("Home") ? -Infinity : is("End") ? Infinity : 0;
     if (by) turn(by);
-    else if (!turned.current || event.key === "Tab") return;
+    else if (!turned.current || event.key === "Tab" || event.key === "Escape") return;
     event.preventDefault();
     event.stopPropagation();
   };
@@ -237,7 +246,7 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
     event.preventDefault();
     go(kept + step);
   };
-  useImperativeHandle(ref, () => ({ jumpTo, toEnd, goTo: (id) => go(loaded((m) => m.id === id)) }));
+  useImperativeHandle(ref, () => ({ jumpTo, toEnd, toNewest, goTo: (id) => go(loaded((m) => m.id === id)) }));
 
   // While the focus is in the list, Tab leaves it. From outside Tab comes to the lowest one on the screen.
   const stop = kept >= 0 ? kept : list.range?.endIndex;

@@ -294,6 +294,23 @@ test.describe("with the demo team", () => {
     await expect(on).toBeInViewport({ ratio: 1 });
   });
 
+  test("Esc takes the focus of a message along to the newest one @webkit", async ({ page }) => {
+    await page.goto("/c/general");
+    const keys = page.keyboard, log = page.getByRole("log"), last = log.getByRole("article").last(), on = log.locator("article:focus"), id = () => on.getAttribute("data-message").then(Number);
+    await expect(last).toBeInViewport();
+    await last.focus();
+    const newest = await id();
+    for (const key of ["PageUp", "PageUp"]) await keys.press(key);
+    await expect.poll(id).toBeLessThan(newest);
+    await keys.press("Escape");
+    await expect.poll(id).toBe(newest);
+    await expect(on).toBeInViewport({ ratio: 1 });
+    await keys.press("Escape"); // there already, and the keys still work
+    await keys.press("ArrowUp");
+    await expect.poll(id).toBeLessThan(newest);
+    await expect(page.getByRole("button", { name: "Jump to latest" })).toHaveCount(0);
+  });
+
   test("from a toast the way back is to the message whose button said it @webkit", async ({ page }) => {
     await page.goto("/c/general");
     const keys = page.keyboard, last = page.getByRole("log").getByRole("article").last(), toasts = page.locator("[data-slot=toast]");
