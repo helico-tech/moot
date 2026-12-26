@@ -47,11 +47,7 @@ mod list {
 
     #[tokio::test]
     async fn refused() {
-        let s = TestServer::start().await;
-        for client in [s.nobody(), s.gone("gus").await] {
-            let e = client.fails("user.list", nothing()).await;
-            assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (401, "unauthorized", "Sign in to go on."));
-        }
+        crate::ops::refused_without_a_session("user.list", nothing()).await;
     }
 
     #[tokio::test]
@@ -98,13 +94,9 @@ mod show {
 
     #[tokio::test]
     async fn refused() {
-        let s = TestServer::start().await;
-        for client in [s.nobody(), s.gone("gus").await] {
-            // The same for somebody who is not there.
-            for user in ["olga", "nobody"] {
-                let e = client.fails("user.show", json!({"user": user})).await;
-                assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (401, "unauthorized", "Sign in to go on."));
-            }
+        // The same for somebody who is not there.
+        for user in ["olga", "nobody"] {
+            crate::ops::refused_without_a_session("user.show", json!({"user": user})).await;
         }
     }
 

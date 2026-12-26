@@ -230,19 +230,17 @@ A test holds this page against the code, so what is still in the code is listed.
 
 ## Routes outside the table
 
-The whole list. A test compares the router to the table plus this list. From M2.5 all but the last three rows are under
-`/{workspace}`: `/{workspace}/api/v1/events`, `/{workspace}/files/{id}/{name}`, `/{workspace}/hooks/{token}`, `/{workspace}/mcp`.
-M2.5-01 writes them so in the table.
+The whole list. A test compares the router to the table plus this list.
 
 | Route | Why it is not an operation |
 |---|---|
-| `GET /api/v1/events` | a WebSocket, not a request and an answer |
-| `POST /api/v1/files` | the body is the file's bytes |
-| `GET /files/{id}/{name}` | answers with bytes; checked like `file.show` |
-| `POST /hooks/{token}` | an incoming webhook; accepts Slack's `{"text": …}` shape |
-| `/mcp` | MCP's own protocol |
+| `GET /{workspace}/api/v1/events` | a WebSocket, not a request and an answer |
+| `POST /{workspace}/api/v1/files` | the body is the file's bytes |
+| `GET /{workspace}/files/{id}/{name}` | answers with bytes; checked like `file.show` |
+| `POST /{workspace}/hooks/{token}` | an incoming webhook; accepts Slack's `{"text": …}` shape |
+| `/{workspace}/mcp` | MCP's own protocol |
 | `GET /api/v1/openapi.json`, `GET /healthz` | plain reads for tools and probes, of the server |
-| `/api` and `/api/*`, anything else | answers 404 as JSON, so a wrong API path never gets the web page |
+| `/api` and `/api/*`, `/{workspace}/api` and `/{workspace}/api/*`, anything else | answers 404 as JSON, so a wrong API path never gets the web page |
 | everything else | the web app's files, with `index.html` for unknown paths |
 
 ## Events

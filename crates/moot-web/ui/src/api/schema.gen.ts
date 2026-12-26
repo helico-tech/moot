@@ -13,7 +13,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Name, version and whether setup is needed. */
+        /** Version and whether setup is needed. */
         post: operations["server.info"];
         delete?: never;
         options?: never;
@@ -30,7 +30,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Names the workspace and makes its first owner. */
+        /** Makes the first account and the first workspace, and signs this browser in. */
         post: operations["setup.complete"];
         delete?: never;
         options?: never;
@@ -64,7 +64,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Signs this browser out. */
+        /** Signs this browser out of all workspaces. */
         post: operations["auth.logout"];
         delete?: never;
         options?: never;
@@ -72,11 +72,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/client.boot": {
+    "/api/v1/account.show": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Who you are, and your workspaces with what is new in each. */
+        post: operations["account.show"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspace.create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Makes a workspace, with you as its owner. */
+        post: operations["workspace.create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/client.boot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -89,11 +125,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/workspace.update": {
+    "/{workspace}/api/v1/workspace.update": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -106,11 +144,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/user.list": {
+    "/{workspace}/api/v1/user.list": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -123,11 +163,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/user.show": {
+    "/{workspace}/api/v1/user.show": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -140,11 +182,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/channel.create": {
+    "/{workspace}/api/v1/channel.create": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -157,11 +201,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/channel.list": {
+    "/{workspace}/api/v1/channel.list": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -174,11 +220,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/channel.show": {
+    "/{workspace}/api/v1/channel.show": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -191,11 +239,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/channel.update": {
+    "/{workspace}/api/v1/channel.update": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -208,11 +258,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/channel.archive": {
+    "/{workspace}/api/v1/channel.archive": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -225,11 +277,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/channel.unarchive": {
+    "/{workspace}/api/v1/channel.unarchive": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -242,11 +296,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/channel.join": {
+    "/{workspace}/api/v1/channel.join": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -259,11 +315,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/channel.leave": {
+    "/{workspace}/api/v1/channel.leave": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -276,11 +334,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/channel.members": {
+    "/{workspace}/api/v1/channel.members": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -293,11 +353,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/channel.add_member": {
+    "/{workspace}/api/v1/channel.add_member": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -310,11 +372,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/channel.remove_member": {
+    "/{workspace}/api/v1/channel.remove_member": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -327,11 +391,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/channel.mark_read": {
+    "/{workspace}/api/v1/channel.mark_read": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -344,11 +410,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/channel.set_notify": {
+    "/{workspace}/api/v1/channel.set_notify": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -361,11 +429,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/dm.open": {
+    "/{workspace}/api/v1/dm.open": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -378,11 +448,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/message.send": {
+    "/{workspace}/api/v1/message.send": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -395,11 +467,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/message.list": {
+    "/{workspace}/api/v1/message.list": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -412,11 +486,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/message.show": {
+    "/{workspace}/api/v1/message.show": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -429,11 +505,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/message.edit": {
+    "/{workspace}/api/v1/message.edit": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -446,11 +524,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/message.delete": {
+    "/{workspace}/api/v1/message.delete": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -463,11 +543,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/message.react": {
+    "/{workspace}/api/v1/message.react": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -480,11 +562,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/message.unreact": {
+    "/{workspace}/api/v1/message.unreact": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -497,11 +581,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/invite.create": {
+    "/{workspace}/api/v1/invite.create": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -514,11 +600,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/invite.list": {
+    "/{workspace}/api/v1/invite.list": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -531,11 +619,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/invite.revoke": {
+    "/{workspace}/api/v1/invite.revoke": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -548,11 +638,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/invite.show": {
+    "/{workspace}/api/v1/invite.show": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -565,11 +657,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/invite.accept": {
+    "/{workspace}/api/v1/invite.accept": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -592,6 +686,8 @@ export interface components {
             /** @description What stands behind `#` in the setup link */
             token: string;
             workspace_name: string;
+            /** @description Where it is: 2 to 32 small letters, digits and dashes. It cannot be changed later */
+            workspace_address: string;
             /** @description What people type after @ to mention you */
             handle: string;
             name: string;
@@ -600,6 +696,11 @@ export interface components {
         Login: {
             handle: string;
             password: string;
+        };
+        CreateWorkspace: {
+            name: string;
+            /** @description 2 to 32 small letters, digits and dashes. It cannot be changed later */
+            address: string;
         };
         UpdateWorkspace: {
             /** @description The new name */
@@ -864,6 +965,12 @@ export interface components {
             };
         } | {
             /** @constant */
+            type: "user.updated";
+            data: {
+                user: components["schemas"]["User"];
+            };
+        } | {
+            /** @constant */
             type: "message.created";
             data: {
                 message: components["schemas"]["Message"];
@@ -998,7 +1105,7 @@ export interface components {
             role: components["schemas"]["Role"];
             /** @description Empty when it is not set. */
             status: string;
-            /** @description From the server's root: `/files/12/anna.png`. */
+            /** @description From the workspace's address: `/files/12/anna.png`. */
             avatar_url: string | null;
             /**
              * Format: unix-ms
@@ -1094,7 +1201,7 @@ export interface components {
             width: number | null;
             /** Format: uint32 */
             height: number | null;
-            /** @description From the server's root: `/files/12/plan.pdf`. */
+            /** @description From the workspace's address: `/files/12/plan.pdf`. */
             url: string;
             /**
              * Format: unix-ms
@@ -1192,8 +1299,6 @@ export interface components {
             counted_to: number;
         };
         ServerInfo: {
-            /** @description The workspace's name. `null` until it is set up. */
-            name: string | null;
             version: string;
             /** @description Whether nobody has an account yet: the setup link makes the first one. */
             needs_setup: boolean;
@@ -1203,14 +1308,70 @@ export interface components {
              */
             min_password: number;
         };
-        Me: {
-            user: components["schemas"]["User"];
-            /** @description The level for channels without their own. */
-            notify: components["schemas"]["Notify"];
+        SetupDone: {
+            account: components["schemas"]["Account"];
+            workspace: components["schemas"]["MyWorkspace"];
+        };
+        /** @description A person on this server. In each workspace that they are in they are a `User`. */
+        Account: {
+            /** Format: int64 */
+            id: number;
+            /** @description The same in every workspace. */
+            handle: string;
+            name: string;
+            server_admin: boolean;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            created_at: number;
+        };
+        /** @description A workspace that you are in, and whether something is new there. */
+        MyWorkspace: {
+            /** Format: int64 */
+            id: number;
+            /** @description What stands behind the server's address: `harbour-bikes`. */
+            address: string;
+            name: string;
+            role: components["schemas"]["Role"];
+            /** @description Whether one of your channels has something new, but for those of which you hear nothing. */
+            unread: boolean;
+            /**
+             * Format: uint32
+             * @description The messages for you in the same channels. 100 means "100 or more".
+             */
+            mention_count: number;
+        };
+        AccountShown: {
+            account: components["schemas"]["Account"];
+            /** @description Those that you are in, by name. */
+            workspaces: components["schemas"]["MyWorkspaceList"];
+        };
+        MyWorkspaceList: {
+            items: components["schemas"]["MyWorkspace"][];
+            /**
+             * Format: uint32
+             * @description The length of `items`.
+             */
+            count: number;
+            /**
+             * Format: uint32
+             * @description The most there could be.
+             */
+            limit: number;
+            /** @description Whether more exist. */
+            truncated: boolean;
+            /** @description Send it back as `cursor` for the next page. `null` on the last one. */
+            next_cursor: string | null;
         };
         /** @description All that a client starts with, as it was at one moment. */
         Boot: {
             me: components["schemas"]["Me"];
+            /**
+             * Format: int64
+             * @description On the server. What a browser keeps for this workspace is under it.
+             */
+            workspace_id: number;
             workspace: components["schemas"]["Workspace"];
             /** @description Everyone, the deactivated too. */
             users: components["schemas"]["User"][];
@@ -1235,6 +1396,11 @@ export interface components {
              * @description The most bytes in a file.
              */
             max_upload: number;
+        };
+        Me: {
+            user: components["schemas"]["User"];
+            /** @description The level for channels without their own. */
+            notify: components["schemas"]["Notify"];
         };
         UserList: {
             items: components["schemas"]["User"][];
@@ -1327,7 +1493,7 @@ export interface components {
             /** Format: int64 */
             id: number;
             /** Format: int64 */
-            created_by: number | null;
+            created_by: number;
             /**
              * Format: unix-ms
              * @description Unix milliseconds, UTC.
@@ -1367,7 +1533,7 @@ export interface components {
         InviteShown: {
             workspace_name: string;
             /** @description The name of the person who made it. */
-            invited_by: string | null;
+            invited_by: string;
             /**
              * Format: unix-ms
              * @description Unix milliseconds, UTC.
@@ -1435,7 +1601,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Me"];
+                    "application/json": components["schemas"]["SetupDone"];
                 };
             };
             /** @description Not done */
@@ -1468,7 +1634,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Me"];
+                    "application/json": components["schemas"]["Account"];
                 };
             };
             /** @description Not done */
@@ -1515,11 +1681,79 @@ export interface operations {
             };
         };
     };
-    "client.boot": {
+    "account.show": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Nothing"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountShown"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "workspace.create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateWorkspace"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyWorkspace"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "client.boot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -1552,7 +1786,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -1585,7 +1821,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -1618,7 +1856,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -1651,7 +1891,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -1684,7 +1926,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -1717,7 +1961,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -1750,7 +1996,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -1783,7 +2031,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -1816,7 +2066,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -1849,7 +2101,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -1882,7 +2136,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -1915,7 +2171,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -1948,7 +2206,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -1981,7 +2241,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2014,7 +2276,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2047,7 +2311,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2080,7 +2346,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2113,7 +2381,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2146,7 +2416,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2179,7 +2451,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2212,7 +2486,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2245,7 +2521,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2278,7 +2556,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2311,7 +2591,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2344,7 +2626,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2377,7 +2661,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2410,7 +2696,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2443,7 +2731,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2476,7 +2766,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2491,7 +2783,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Me"];
+                    "application/json": components["schemas"]["Account"];
                 };
             };
             /** @description Not done */

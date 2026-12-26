@@ -11,8 +11,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
-use moot_api::{Role, UserKind};
-use moot_server::store::{self, NewUser, Store};
+use moot_api::{OPS, Role, Scope};
+use moot_server::store::{self, Kind, NewUser, Store};
 use moot_server::{Clock, auth};
 use serde_json::{Value, json};
 use tokio_tungstenite::connect_async;
@@ -59,9 +59,11 @@ impl Server {
         let stdout = BufReader::new(child.stdout.take().unwrap());
         let mut server = Self { child, stdout, addr: String::new(), setup_link: None, log };
         let line = server.line();
-        let addr = line.strip_prefix("Listening on http://").and_then(|l| l.strip_suffix('\n'));
+        let port = line.strip_prefix("Listening on http://localhost:").and_then(|l| l.strip_suffix('\n'));
         let log = || fs::read_to_string(&server.log).unwrap();
-        server.addr = addr.unwrap_or_else(|| panic!("{line:?}, log: {}", log())).to_string();
+        let port = port.unwrap_or_else(|| panic!("{line:?}, log: {}", log()));
+        // What it listens on. The name can stand for more than that.
+        server.addr = format!("127.0.0.1:{port}");
         server
     }
 
@@ -85,6 +87,11 @@ impl Server {
         let mut rest = String::new();
         self.stdout.read_to_string(&mut rest).unwrap();
         (status, rest, fs::read_to_string(&self.log).unwrap())
+    }
+
+    /// Where people open it.
+    fn url(&self) -> String {
+        format!("http://{}", self.addr.replace("127.0.0.1", "localhost"))
     }
 
     async fn healthz(&self) -> String {
@@ -140,22 +147,23 @@ async fn sigterm() {
         let env = [("MOOT_DATA", data.to_str().unwrap()), ("MOOT_TEST_NOW", &now.to_string())];
         let server = Server::start(home.path(), &[], &env);
         let server_link = server.setup_link.clone().unwrap();
+        assert_eq!(set_up(&server, &server_link).await.0, 200);
 
         // No operation makes a token yet, so it goes into the database beside the server.
         let token = format!("moot_{}", auth::secret().unwrap());
         let hash = auth::hash(&token);
-        let store = Store::open(&data.join("moot.db"), Clock::default()).unwrap();
+        let db = data.join("workspaces/1/moot.db");
+        let store = Store::open(&db, Kind::Workspace, Clock::default()).unwrap();
         let add = store.write(move |tx, _| {
             let now = Clock::default().now();
-            let bot =
-                NewUser { kind: UserKind::Bot, handle: "bot", name: "Bot", role: Role::Member, password_hash: None };
+            let bot = NewUser { account: None, handle: "bot", name: "Bot", role: Role::Member };
             let id = store::add_user(tx, &bot, now)?;
             store::add_token(tx, id, "a test", &hash, id, now)
         });
         add.await.unwrap();
         drop(store);
 
-        let mut request = format!("ws://{}/api/v1/events", server.addr).into_client_request().unwrap();
+        let mut request = format!("ws://{}/harbour-bikes/api/v1/events", server.addr).into_client_request().unwrap();
         request.headers_mut().insert("authorization", format!("Bearer {token}").parse().unwrap());
         let (mut stream, _) = connect_async(request).await.unwrap();
         let Some(Ok(Message::Text(ping))) = stream.next().await else { panic!("no ping") };
@@ -172,7 +180,9 @@ async fn sigterm() {
         assert_eq!(stdout, "");
         let setup = server_link.split_once('#').unwrap().1;
         assert!(!log.contains(&token) && !log.contains(setup), "{log}");
-        assert!(!data.join("moot.db-wal").exists(), "the database was not closed");
+        for db in ["server.db-wal", "workspaces/1/moot.db-wal"] {
+            assert!(!data.join(db).exists(), "a database was not closed: {db}");
+        }
     }
 }
 
@@ -194,7 +204,7 @@ async fn one_server_per_folder() {
 
     // A command that works beside it does.
     let (code, link, _) = run(home.path(), &["setup-link"]);
-    assert!(code == Some(0) && link.starts_with("http://127.0.0.1:8484/setup#"), "{link}");
+    assert!(code == Some(0) && link.starts_with("http://localhost:8484/setup#"), "{link}");
 
     // Another folder is no trouble, but the port is. The first one gone, its folder is free again.
     let other = home.path().join("other");
@@ -221,14 +231,19 @@ async fn a_folder_open_to_others_has_private_files() {
     let mut files: Vec<_> = fs::read_dir(&data).unwrap().map(|entry| mode(entry.unwrap())).collect();
     files.sort();
     let private = |name: &str| (name.to_string(), 0o600);
-    assert_eq!(files, ["moot.db", "moot.db-shm", "moot.db-wal", "moot.lock"].map(private));
+    assert_eq!(files, ["moot.lock", "server.db", "server.db-shm", "server.db-wal"].map(private));
+    let link = server.setup_link.clone().unwrap();
+    assert_eq!(set_up(&server, &link).await.0, 200);
+    for (path, private) in [("workspaces", 0o700), ("workspaces/1", 0o700), ("workspaces/1/moot.db", 0o600)] {
+        assert_eq!(fs::metadata(data.join(path)).unwrap().permissions().mode() & 0o777, private, "{path}");
+    }
 }
 
 #[tokio::test]
 async fn a_newer_database_is_refused() {
     let home = tempfile::tempdir().unwrap();
-    let file = home.path().join("moot.db");
-    let store = Store::open(&file, Clock::default()).unwrap();
+    let file = home.path().join("server.db");
+    let store = Store::open(&file, Kind::Server, Clock::default()).unwrap();
     store.write(|tx, _| Ok(tx.execute_batch("PRAGMA user_version = 1000")?)).await.unwrap();
     drop(store);
     let before = fs::read(&file).unwrap();
@@ -238,6 +253,74 @@ async fn a_newer_database_is_refused() {
     assert!(error.starts_with("This data is from a newer moot (database version 1000, this moot knows "), "{error}");
     refused(out, &error);
     assert!(fs::read(&file).unwrap() == before, "the file changed");
+}
+
+/// Which files are missed is tested in `moot-server`: here that it ends there.
+#[tokio::test]
+async fn a_missing_database_ends_the_start() {
+    let home = tempfile::tempdir().unwrap();
+    let data = home.path().join("data");
+    let folder = ["--data", data.to_str().unwrap()];
+    let server = Server::start(home.path(), &folder, &[]);
+    let link = server.setup_link.clone().unwrap();
+    assert_eq!(set_up(&server, &link).await.0, 200);
+    server.end("-TERM").await;
+    let db = data.join("workspaces/1/moot.db");
+    fs::remove_file(&db).unwrap();
+    let out = must_end(moot(home.path()).args(["serve", "--addr", "127.0.0.1:0"]).args(folder));
+    let why = format!("The data of /harbour-bikes is missing: {}. Put it back from a backup.\n", db.display());
+    refused(out, &why);
+}
+
+/// Where everything goes is tested in `moot-server`: here what whoever starts it reads.
+#[tokio::test]
+async fn a_folder_from_before_0_4_0() {
+    let home = tempfile::tempdir().unwrap();
+    let data = home.path().join("data");
+    fs::create_dir(&data).unwrap();
+    let old = Path::new(env!("CARGO_MANIFEST_DIR")).join("../moot-server/tests/data/v0.3.0.db");
+    fs::copy(&old, data.join("moot.db")).unwrap();
+    let folder = ["--data", data.to_str().unwrap()];
+    let (code, stdout, stderr) = run(home.path(), &["setup-link", folder[0], folder[1]]);
+    assert_eq!((code, stdout.as_str()), (Some(1), ""));
+    assert_eq!(stderr, "This folder is from before 0.4.0. Run moot serve on it once.\n");
+
+    let server = Server::start(home.path(), &folder, &[]);
+    let link = server.setup_link.clone().unwrap();
+    assert_eq!(set_up(&server, &link).await.0, 200);
+    let aside = data.join("before-0.4.0");
+    let line =
+        format!("Data from before 0.4.0 is now in {}. This moot starts new and does not use it.\n", aside.display());
+    let log = server.end("-TERM").await.2;
+    assert_eq!(log.matches(&line).count(), 1, "{log}");
+    assert!(fs::read(aside.join("moot.db")).unwrap() == fs::read(old).unwrap());
+    let (_, _, log) = Server::start_ready(home.path(), &folder, &[]).end("-TERM").await;
+    assert!(!log.contains("0.4.0"), "it did something at the second start: {log}");
+}
+
+/// Browsers have no passkeys at an address of numbers, and a cookie of `localhost` is not one of `127.0.0.1`.
+#[tokio::test]
+async fn says_localhost() {
+    let home = tempfile::tempdir().unwrap();
+    // `start` looks for it in the first line.
+    let server = Server::start(home.path(), &[], &[]);
+    let link = server.setup_link.clone().unwrap();
+    assert!(link.starts_with(&format!("{}/setup#", server.url())), "{link}");
+
+    // A page at the number goes there, and whoever wrote a program for it is left alone.
+    let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap();
+    let at = format!("http://{}", server.addr);
+    for path in ["/", "/setup", "/harbour-bikes/c/7?message=3"] {
+        let res = http.get(format!("{at}{path}")).send().await.unwrap();
+        assert_eq!(
+            (res.status().as_u16(), res.headers()["location"].to_str().unwrap()),
+            (307, &*format!("{}{path}", server.url()))
+        );
+        assert_eq!(http.get(format!("{}{path}", server.url())).send().await.unwrap().status(), 200);
+    }
+    assert_eq!(http.post(format!("{at}/api/v1/server.info")).json(&json!({})).send().await.unwrap().status(), 200);
+    assert_eq!(http.get(format!("{at}/api/nothing")).send().await.unwrap().status(), 404);
+    assert_eq!(server.healthz().await, "ok");
 }
 
 #[test]
@@ -265,11 +348,10 @@ async fn the_demo_is_in_memory() {
     let data = home.path().join("data");
     let mut server = Server::start_ready(home.path(), &["--demo"], &[("MOOT_DATA", data.to_str().unwrap())]);
     assert_eq!(server.line(), "Sign in as mia, password demo-team\n");
-    let url = format!("http://{}", server.addr);
+    let url = server.url();
 
     let version = env!("CARGO_PKG_VERSION");
-    let line =
-        format!("{{\"name\":\"Harbour Bikes\",\"version\":\"{version}\",\"needs_setup\":false,\"min_password\":10}}\n");
+    let line = format!("{{\"version\":\"{version}\",\"needs_setup\":false,\"min_password\":10}}\n");
     let compact = run(home.path(), &["server", "info", "--json", "--server", &url]);
     assert_eq!(compact, (Some(0), line.clone(), String::new()));
     // Without --json the same, laid out for people. The flag may also come first.
@@ -278,6 +360,15 @@ async fn the_demo_is_in_memory() {
     assert!(stdout.starts_with("{\n") && stdout.ends_with("}\n"), "{stdout}");
     let same = |text: &str| serde_json::from_str::<Value>(text).unwrap();
     assert_eq!(same(&stdout), same(&line));
+
+    // What is of a workspace needs one, and it is the last part of the address. Nobody has signed in here.
+    let (code, stdout, stderr) = run(home.path(), &["user", "list", "--server", &url]);
+    assert_eq!((code, stdout.as_str()), (Some(2), ""));
+    assert_eq!(stderr, format!("Say which workspace: --server {url}/<workspace>\n"));
+    let (code, _, stderr) = run(home.path(), &["user", "list", "--server", &format!("{url}/harbour-bikes/")]);
+    assert_eq!((code, stderr.as_str()), (Some(3), "Sign in to go on.\n"));
+    let with_one = run(home.path(), &["server", "info", "--json", "--server", &format!("{url}/harbour-bikes")]);
+    assert_eq!(with_one.1, line);
 
     // Every other address is the web app, or the page that says it is not in this build.
     let page = reqwest::get(format!("{url}/nothing/here")).await.unwrap();
@@ -293,7 +384,9 @@ async fn the_demo_is_in_memory() {
 
 /// Calls an operation as the web app does, with this cookie.
 async fn post(server: &Server, op: &str, cookie: &str, body: String) -> reqwest::Response {
-    let request = reqwest::Client::new().post(format!("http://{}/api/v1/{op}", server.addr)).body(body);
+    let ours = OPS.iter().any(|row| row.id == op && row.scope == Scope::Server);
+    let workspace = if ours { "" } else { "/harbour-bikes" };
+    let request = reqwest::Client::new().post(format!("http://{}{workspace}/api/v1/{op}", server.addr)).body(body);
     let request = request.header("content-type", "application/json").header("cookie", cookie);
     request.header("sec-fetch-site", "same-origin").send().await.unwrap()
 }
@@ -301,8 +394,8 @@ async fn post(server: &Server, op: &str, cookie: &str, body: String) -> reqwest:
 /// Opens a setup link as the page does.
 async fn open_setup_link(server: &Server, link: &str) -> reqwest::Response {
     let input = json!({
-        "token": link.split_once("/setup#").unwrap().1, "workspace_name": "Harbour Bikes", "handle": "mia",
-        "name": "Mia Larsen", "password": "ten or more",
+        "token": link.split_once("/setup#").unwrap().1, "workspace_name": "Harbour Bikes",
+        "workspace_address": "harbour-bikes", "handle": "mia", "name": "Mia Larsen", "password": "ten or more",
     });
     post(server, "setup.complete", "", input.to_string()).await
 }
@@ -327,7 +420,7 @@ async fn kill_9() {
     let (taken, mut accepted) = tokio::sync::mpsc::unbounded_channel();
     for writer in 0..4 {
         let (url, cookie, taken) =
-            (format!("http://{}/api/v1/message.send", server.addr), cookie.clone(), taken.clone());
+            (format!("http://{}/harbour-bikes/api/v1/message.send", server.addr), cookie.clone(), taken.clone());
         tokio::spawn(async move {
             let http = reqwest::Client::new();
             for n in 0.. {
@@ -409,8 +502,8 @@ async fn no_secret_is_written_down() {
         assert_eq!(post(&server, op, cookie, body).await.status(), status, "{op}");
     }
     // Something for the log: a database that lost a table.
-    let store = Store::open(&data.join("moot.db"), Clock::default()).unwrap();
-    store.write(|tx, _| Ok(tx.execute_batch("ALTER TABLE users RENAME COLUMN password_hash TO x")?)).await.unwrap();
+    let store = Store::open(&data.join("server.db"), Kind::Server, Clock::default()).unwrap();
+    store.write(|tx, _| Ok(tx.execute_batch("ALTER TABLE accounts RENAME COLUMN password_hash TO x")?)).await.unwrap();
     assert_eq!(post(&server, "auth.login", &second, sign_in("ten or more")).await.status(), 500);
 
     let setup = link.split_once('#').unwrap().1;
@@ -418,14 +511,14 @@ async fn no_secret_is_written_down() {
     let cookies = [&first, &second, &ben].map(|cookie| cookie.split_once('=').unwrap().1);
     // While it runs, what is new is in the second file. The end moves it into the first.
     drop(store);
-    let wal = fs::read(data.join("moot.db-wal")).unwrap();
+    let dbs = ["server.db", "workspaces/1/moot.db"];
+    let mut all = dbs.map(|db| (format!("{db}-wal"), fs::read(data.join(format!("{db}-wal"))).unwrap())).to_vec();
     let (_, stdout, log) = server.end("-TERM").await;
     assert_eq!(stdout, "");
-    let db = fs::read(data.join("moot.db")).unwrap();
+    all.extend(dbs.map(|db| (db.to_string(), fs::read(data.join(db)).unwrap())));
     // Each with something that must be in it.
-    for (name, bytes, known) in
-        [("moot.db-wal", wal, "Mia Larsen"), ("moot.db", db, "Mia Larsen"), ("the log", log.into(), "password_hash")]
-    {
+    let all = all.into_iter().map(|(name, bytes)| (name, bytes, "Mia Larsen"));
+    for (name, bytes, known) in all.chain([("the log".to_string(), log.into(), "password_hash")]) {
         let has = |what: &str| bytes.windows(what.len()).any(|part| part == what.as_bytes());
         assert!(has(known), "{name} has no {known:?}");
         for secret in secrets.iter().chain(&cookies) {
@@ -447,7 +540,7 @@ async fn setup_link() {
     let first = Server::start(home.path(), &folder, &[]).setup_link.clone().unwrap();
     let server = Server::start(home.path(), &folder, &[]);
     let second = server.setup_link.clone().unwrap();
-    assert!(second.starts_with(&format!("http://{}/setup#", server.addr)) && second != first, "{second}");
+    assert!(second.starts_with(&format!("{}/setup#", server.url())) && second != first, "{second}");
     let made = |env: &[(&str, &str)]| {
         let out = moot(home.path()).args(["setup-link"]).args(folder).envs(env.iter().copied()).output().unwrap();
         assert_eq!((out.status.code(), text(out.stderr).as_str()), (Some(0), ""));
@@ -484,9 +577,9 @@ async fn setup_link() {
 #[tokio::test]
 async fn setup_link_leaves_an_older_database_as_it_is() {
     let home = tempfile::tempdir().unwrap();
-    let file = home.path().join("moot.db");
-    drop(Store::open(&file, Clock::default()).unwrap());
-    let store = Store::open(&file, Clock::default()).unwrap();
+    let file = home.path().join("server.db");
+    drop(Store::open(&file, Kind::Server, Clock::default()).unwrap());
+    let store = Store::open(&file, Kind::Server, Clock::default()).unwrap();
     store.write(|tx, _| Ok(tx.execute_batch("PRAGMA user_version = 0")?)).await.unwrap();
     drop(store);
     let before = fs::read(&file).unwrap();
@@ -518,7 +611,11 @@ async fn exit_codes() {
     fails(&["server", "info", "--nmae"], 2, "invalid", None, "unexpected argument '--nmae' found");
     fails(&["server", "nothing"], 2, "invalid", None, "unrecognized subcommand 'nothing'");
     let no_url = ["server", "info", "--server", "chat.example.com"];
-    fails(&no_url, 2, "invalid", None, "write it like https://chat.example.com");
+    fails(&no_url, 2, "invalid", None, "write it like https://chat.example.com/harbour-bikes");
+    let deeper = ["server", "info", "--server", "https://chat.example.com/harbour-bikes/c/7"];
+    fails(&deeper, 2, "invalid", None, "write it like https://chat.example.com/harbour-bikes");
+    let nowhere = ["user", "list", "--server", "https://chat.example.com"];
+    fails(&nowhere, 2, "invalid", None, "Say which workspace: --server https://chat.example.com/<workspace>");
 
     let (code, _, stderr) = run(home.path(), &["server", "--server", "http://127.0.0.1:1"]);
     assert!(code == Some(2) && stderr.contains("requires a subcommand"), "{code:?} {stderr}");
@@ -548,8 +645,8 @@ async fn exit_codes() {
     // What the server says went wrong is passed on.
     let data = home.path().join("data");
     let server = Server::start(home.path(), &["--data", data.to_str().unwrap()], &[]);
-    let store = Store::open(&data.join("moot.db"), Clock::default()).unwrap();
-    store.write(|tx, _| Ok(tx.execute_batch("DROP TABLE workspace")?)).await.unwrap();
-    let url = format!("http://{}", server.addr);
+    let store = Store::open(&data.join("server.db"), Kind::Server, Clock::default()).unwrap();
+    store.write(|tx, _| Ok(tx.execute_batch("ALTER TABLE accounts RENAME TO gone")?)).await.unwrap();
+    let url = server.url();
     fails(&["server", "info", "--server", &url], 1, "internal", Some(500), "That didn’t work. Try again.");
 }

@@ -1,4 +1,4 @@
-//! `/mcp`: the operations that are MCP tools, over Streamable HTTP with a bearer token.
+//! `/<workspace>/mcp`: the operations that are MCP tools, over Streamable HTTP with a bearer token.
 
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
@@ -7,7 +7,7 @@ use axum::extract::{ConnectInfo, Request, State};
 use axum::http::header::WWW_AUTHENTICATE;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use moot_api::{ErrorBody, Kind, OPS};
+use moot_api::{ErrorBody, Kind, OPS, Scope};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, Implementation, ListToolsResult, PaginatedRequestParams,
     ServerCapabilities, ServerConfig, Tool, ToolAnnotations,
@@ -19,18 +19,18 @@ use rmcp::transport::streamable_http_server::{
 use rmcp::{ErrorData, RoleServer, ServerHandler};
 use serde_json::{Value, json};
 
-use crate::auth::{self, Browser, Caller};
-use crate::http::{Fail, MAX_BODY};
-use crate::ops::{self, Cx};
-use crate::{App, VERSION};
+use crate::auth::{self, Asks, Browser};
+use crate::http::{At, Fail, MAX_BODY};
+use crate::ops::{self, Cx, Place};
+use crate::{App, Server, VERSION};
 
 #[derive(Clone)]
 pub struct Mcp {
-    app: App,
+    server: Server,
     tools: Arc<Vec<Tool>>,
 }
 
-pub fn service(app: App) -> StreamableHttpService<Mcp, NeverSessionManager> {
+pub fn service(server: Server) -> StreamableHttpService<Mcp, NeverSessionManager> {
     let tools = OPS.iter().filter(|op| op.mcp).map(|op| {
         let hints = ToolAnnotations::new()
             .read_only(op.kind == Kind::Query)
@@ -38,7 +38,7 @@ pub fn service(app: App) -> StreamableHttpService<Mcp, NeverSessionManager> {
             .open_world(true); // The text in the answers comes from others.
         Tool::new(op.tool, op.summary(), op.input_schema()).with_annotations(hints)
     });
-    let server = Mcp { app, tools: Arc::new(tools.collect()) };
+    let server = Mcp { server, tools: Arc::new(tools.collect()) };
     let config = StreamableHttpServerConfig::default()
         // Every POST stands alone and gets plain JSON, so a restart breaks no client.
         .with_legacy_session_mode(false)
@@ -50,24 +50,26 @@ pub fn service(app: App) -> StreamableHttpService<Mcp, NeverSessionManager> {
     StreamableHttpService::new(move || Ok(server.clone()), Arc::new(NeverSessionManager::default()), config)
 }
 
-/// Who asks, and from where: `admit` puts it on the HTTP request.
+/// Which workspace is asked, by whom, and from where: `admit` puts it on the HTTP request.
 #[derive(Clone)]
-struct Asks {
-    caller: Caller,
+struct Call {
+    app: App,
+    asks: Asks,
     address: IpAddr,
 }
 
 /// Lets in who has a token. A cookie counts for nothing here.
 pub async fn admit(
-    State(app): State<App>,
+    State(server): State<Server>,
+    At(app): At,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     mut req: Request,
     next: Next,
 ) -> Result<Response, Fail> {
     match auth::token_caller(&app, req.headers()).await? {
         Some(caller) => {
-            let address = auth::address(&app, req.headers(), peer.ip());
-            req.extensions_mut().insert(Asks { caller, address });
+            let address = auth::address(&server, req.headers(), peer.ip());
+            req.extensions_mut().insert(Call { app, asks: Asks { account: None, caller: Some(caller) }, address });
             Ok(next.run(req).await)
         }
         None => Ok(([(WWW_AUTHENTICATE, "Bearer")], Fail::from(auth::sign_in_first())).into_response()),
@@ -97,12 +99,16 @@ impl ServerHandler for Mcp {
         let row =
             tool.ok_or_else(|| ErrorData::invalid_params(format!("There is no tool called {}.", req.name), None))?;
         let parts = ctx.extensions.get::<http::request::Parts>();
-        let asks = parts.and_then(|parts| parts.extensions.get::<Asks>()).cloned();
-        let Asks { caller, address } = asks.ok_or_else(|| ErrorData::internal_error("Nobody asks.", None))?;
-        let cx = Cx { caller: Some(caller), address, browser: Browser::default() };
+        let call = parts.and_then(|parts| parts.extensions.get::<Call>()).cloned();
+        let Call { app, asks, address } = call.ok_or_else(|| ErrorData::internal_error("Nobody asks.", None))?;
+        let cx = Cx { asks, address, browser: Browser::default() };
+        let place = match row.0.scope {
+            Scope::Server => Place::Server(self.server.clone()),
+            Scope::Workspace => Place::Workspace(app),
+        };
         let input = Value::Object(req.arguments.unwrap_or_default());
         // A failed operation is a tool error and not a protocol error, so that the agent can read it.
-        Ok(match ops::call(&self.app, &cx, row, Ok(input)).await {
+        Ok(match ops::call(&place, &cx, row, Ok(input)).await {
             Ok(output) => CallToolResult::structured(output),
             Err(error) => CallToolResult::structured_error(json!(ErrorBody { error })),
         }

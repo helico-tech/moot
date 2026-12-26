@@ -22,6 +22,8 @@ pub enum EventBody {
     WorkspaceUpdated { workspace: Workspace },
     #[serde(rename = "user.created")]
     UserCreated { user: User },
+    #[serde(rename = "user.updated")]
+    UserUpdated { user: User },
     /// `thread` is there when it is a reply: what the thread is now.
     #[serde(rename = "message.created")]
     MessageCreated { message: Message, thread: Option<ThreadState> },

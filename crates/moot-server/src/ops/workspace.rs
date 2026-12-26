@@ -1,8 +1,47 @@
-use moot_api::{ApiError, EventBody, UpdateWorkspace, Workspace};
+use moot_api::{
+    ApiError, ChannelKind, CreateWorkspace, EventBody, MyWorkspace, Role, Time, UpdateWorkspace, Workspace,
+};
 
-use super::Cx;
-use crate::store::{self, Sent};
-use crate::{App, text};
+use super::{Cx, account, channel};
+use crate::folder::Owner;
+use crate::store::{self, NewUser, Out, Sent, Transaction};
+use crate::{App, Server, auth, log, text};
+
+pub async fn create(server: &Server, cx: &Cx, input: CreateWorkspace) -> Result<MyWorkspace, ApiError> {
+    let name = text::name(&input.name).map_err(|e| e.at("name"))?;
+    let address = text::address(&input.address).map_err(|e| e.at("address"))?;
+    let me = cx.account()?;
+    let id = me.id;
+    let account = server.accounts.read(move |tx| store::account(tx, id)).await?;
+    make(server, Owner::of(&account, me.uid), name, address).await
+}
+
+/// Makes a workspace, in turn with everything else that writes a handle. It goes on when whoever asked has gone.
+pub async fn make(server: &Server, owner: Owner, name: String, address: String) -> Result<MyWorkspace, ApiError> {
+    let (server, uid) = (server.clone(), owner.uid);
+    auth::to_the_end(async move {
+        let _turn = server.turn.clone().lock_owned().await;
+        let app = server.make(owner, name, address).await?;
+        let mine = account::mine(&app, uid).await?;
+        Ok(mine.ok_or_else(|| store::Error::Other("a new workspace has no owner".into()))?)
+    })
+    .await
+}
+
+/// What is in a new workspace: its name, its owner and `general`.
+pub fn first_things(tx: &Transaction, out: &mut Out, owner: &Owner, name: &str, now: Time) -> store::Result<()> {
+    let user = NewUser { account: Some(owner.uid), handle: &owner.handle, name: &owner.name, role: Role::Owner };
+    let id = store::add_user(tx, &user, now)?;
+    let general = store::add_channel(tx, ChannelKind::Public, "general", "", id, now)?;
+    store::name_workspace(tx, name, general)?;
+    let bodies = [
+        EventBody::WorkspaceUpdated { workspace: store::workspace(tx)? },
+        EventBody::UserCreated { user: store::me(tx, id)?.user },
+        EventBody::ChannelCreated { channel: store::channel(tx, general)? },
+    ];
+    out.events.extend(bodies.map(Sent::to_everyone));
+    channel::enter(tx, out, general, id, id, now)
+}
 
 pub async fn update(app: &App, _: &Cx, input: UpdateWorkspace) -> Result<Workspace, ApiError> {
     let name = text::name(&input.name).map_err(|e| e.at("name"))?;
@@ -16,5 +55,12 @@ pub async fn update(app: &App, _: &Cx, input: UpdateWorkspace) -> Result<Workspa
         out.events.push(Sent::to_everyone(EventBody::WorkspaceUpdated { workspace: workspace.clone() }));
         Ok(workspace)
     });
-    Ok(workspace.await?)
+    let workspace = workspace.await?;
+    app.step().await;
+    let (id, name) = (app.id, workspace.name.clone());
+    // The next start puts the copy right, so nothing has failed for whoever asked.
+    if let Err(e) = app.accounts.write(move |tx, _| store::call_workspace(tx, id, &name)).await {
+        log(format_args!("The server still has the old name of /{}: {e}", app.address));
+    }
+    Ok(workspace)
 }

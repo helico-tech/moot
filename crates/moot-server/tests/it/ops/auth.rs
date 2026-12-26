@@ -1,6 +1,8 @@
 mod login {
     use std::time::Duration;
 
+    use axum::http::Method;
+    use moot_server::auth;
     use moot_server::store::newest_seq;
     use serde_json::{Value, json};
     use tokio::time::sleep;
@@ -21,16 +23,22 @@ mod login {
     }
 
     async fn sessions(s: &TestServer) -> Value {
-        s.ask("SELECT json_group_array(user_id) FROM sessions").await
+        s.ask_server("SELECT json_group_array(account_id) FROM (SELECT account_id FROM sessions ORDER BY id)").await
     }
 
     #[tokio::test]
     async fn works() {
         let s = TestServer::start().await;
         let ada = ada(&s).await;
-        let (me, _, again) = s.nobody().sign_in("auth.login", input(" @Ada", PASSWORD)).await;
-        assert_eq!((&me["user"]["handle"], me["user"]["id"].as_i64()), (&json!("ada"), Some(ada.id)));
-        assert_eq!(again.call("client.boot", nothing()).await["me"], me);
+        let (account, _, again) = s.nobody().sign_in("auth.login", input(" @Ada", PASSWORD)).await;
+        let now = s.clock().now();
+        let hers = json!({"id": ada.account, "handle": "ada", "name": "ada", "server_admin": false, "created_at": now});
+        assert_eq!(account, hers);
+        assert_eq!(again.call("client.boot", nothing()).await["me"]["user"]["id"], ada.id);
+        // The one cookie is for all workspaces.
+        let other = s.workspace("other").await;
+        other.member("ada").await;
+        again.at("other").call("client.boot", nothing()).await;
 
         // With a session: a new one is made, and the old one stays.
         let (_, _, third) = again.sign_in("auth.login", input("ada", PASSWORD)).await;
@@ -38,7 +46,7 @@ mod login {
         for client in [&ada, &again, &third] {
             client.call("client.boot", nothing()).await;
         }
-        assert_eq!(sessions(&s).await, json!([1, ada.id, ada.id, ada.id]));
+        assert_eq!(sessions(&s).await, json!([1, ada.account, ada.account, 3, ada.account, ada.account]));
         assert_eq!(s.app.store.read(newest_seq).await.unwrap(), 0, "it writes no event");
     }
 
@@ -60,7 +68,6 @@ mod login {
             ("no handle", PASSWORD),
             ("", ""),
             ("bot", PASSWORD),
-            // Not that they are deactivated: only the right password tells that.
             ("gus", "ten or morE"),
         ] {
             let e = nobody.fails("auth.login", input(handle, password)).await;
@@ -70,10 +77,6 @@ mod login {
                 "{handle}"
             );
         }
-        let e = nobody.fails("auth.login", input("gus", PASSWORD)).await;
-        let deactivated = "This account is deactivated. Ask an admin.";
-        assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (403, "forbidden", deactivated));
-
         let e = nobody.fails("auth.login", input("ada", &"x".repeat(201))).await;
         assert_eq!(
             (e.status, e.message.as_str(), e.field.as_deref()),
@@ -83,6 +86,11 @@ mod login {
             assert_eq!(nobody.fails("auth.login", wrong).await.code, "invalid");
         }
         assert_eq!(sessions(&s).await, before);
+
+        // Who is deactivated in a workspace still has an account, and that is all.
+        let (_, _, gus) = nobody.sign_in("auth.login", input("gus", PASSWORD)).await;
+        assert_eq!(gus.fails("client.boot", nothing()).await.status, 404);
+        assert_eq!(gus.call("account.show", nothing()).await["workspaces"]["items"], json!([]));
     }
 
     #[tokio::test]
@@ -128,31 +136,30 @@ mod login {
     async fn what_changes_while_the_password_is_checked_counts() {
         let s = TestServer::start().await;
         let ada = ada(&s).await;
-        for change in ["UPDATE users SET password_hash = 'another'", "UPDATE users SET deactivated_at = 1"] {
-            // The sign-in must have read the hash before the change. Too early is seen, and then it waits longer.
-            for wait in [100, 1000, 5000] {
-                s.app
-                    .store
-                    .write(|tx, _| Ok(tx.execute_batch("UPDATE users SET deactivated_at = NULL")?))
-                    .await
-                    .unwrap();
-                s.set_password(&ada, PASSWORD).await;
-                let before = sessions(&s).await;
-                let turns = s.app.hashers.clone().acquire_many_owned(4).await.unwrap();
-                let nobody = s.nobody();
-                let ask = tokio::spawn(async move { nobody.fails("auth.login", input("ada", PASSWORD)).await });
-                sleep(Duration::from_millis(wait)).await;
-                s.app.store.write(move |tx, _| Ok(tx.execute_batch(change)?)).await.unwrap();
-                drop(turns);
-                let e = ask.await.unwrap();
+        // The same password, kept anew: it fits, so a sign-in that reads the hash after the change is let in. The one here must
+        // have read it before. Too early is seen, and then it waits longer.
+        for wait in [100, 1000, 5000] {
+            let before = sessions(&s).await;
+            let new = auth::hash_password(&s.app, PASSWORD.into()).await.unwrap();
+            let turns = s.app.hashers.clone().acquire_many_owned(4).await.unwrap();
+            let nobody = s.nobody();
+            let ask = tokio::spawn(async move {
+                let request = nobody.request(Method::POST, "/api/v1/auth.login");
+                let res = nobody.raw(request.json(&input("ada", PASSWORD))).await;
+                (res.status().as_u16(), res.json::<Value>().await.unwrap()["error"]["message"].clone())
+            });
+            sleep(Duration::from_millis(wait)).await;
+            let (sql, id) = ("UPDATE accounts SET password_hash = ?1 WHERE id = ?2", ada.account);
+            s.server.accounts.write(move |tx, _| Ok(tx.execute(sql, (new, id))?)).await.unwrap();
+            drop(turns);
+            let got = ask.await.unwrap();
+            if got.0 != 200 {
+                assert_eq!(got, (401, json!(WRONG)));
                 assert_eq!(sessions(&s).await, before);
-                if e.status != 403 {
-                    assert_eq!((e.status, e.message.as_str()), (401, WRONG), "{change}");
-                    break;
-                }
-                assert!(wait < 5000, "it never read the hash");
+                return;
             }
         }
+        panic!("it never read the hash");
     }
 
     #[tokio::test]
@@ -170,10 +177,10 @@ mod login {
             s.clock().advance(second);
             s.nobody().sign_in("auth.login", input("ada", PASSWORD)).await;
         }
-        assert_eq!(s.ask("SELECT json(count(*)) FROM sessions WHERE user_id = 2").await, 50);
+        assert_eq!(s.ask_server("SELECT json(count(*)) FROM sessions WHERE account_id = 2").await, 50);
         s.clock().advance(second);
         let (_, _, new) = s.nobody().sign_in("auth.login", input("ada", PASSWORD)).await;
-        assert_eq!(s.ask("SELECT json(count(*)) FROM sessions WHERE user_id = 2").await, 50);
+        assert_eq!(s.ask_server("SELECT json(count(*)) FROM sessions WHERE account_id = 2").await, 50);
         for client in [&ada, &new, &ben] {
             client.call("client.boot", nothing()).await;
         }
@@ -226,8 +233,9 @@ mod logout {
         let ada = s.member("ada").await;
         for (client, status, message) in [
             (s.nobody(), 401, "Sign in to go on."),
-            (ada.with_token().await, 403, "Sign in with a browser to do this."),
-            (s.bot("bot").await, 403, "Sign in with a browser to do this."),
+            // A token belongs to a user of one workspace.
+            (ada.with_token().await, 401, "Sign in to go on."),
+            (s.bot("bot").await, 401, "Sign in to go on."),
         ] {
             let e = client.fails("auth.logout", nothing()).await;
             assert_eq!((e.status, e.message.as_str()), (status, message));
