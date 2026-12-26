@@ -230,6 +230,11 @@ test("who does not wait for a new conversation is not taken to it later", async 
   await keys.press("Enter");
   await keys.press("Enter");
   await expect(dialog.getByRole("button", { name: "Open" })).toHaveAttribute("aria-busy", "true");
+  // It is asked for those who were in it, so nobody comes to them any more.
+  await keys.type("ben");
+  await page.getByRole("option", { name: "Ben Okafor" }).click();
+  await expect(dialog.getByRole("button", { name: "Remove Cara Lind" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Remove Ben Okafor" })).toHaveCount(0);
   await keys.press("Escape");
   await expect(dialog).toHaveCount(0);
   await stays("Cara Lind", "from the dialog");

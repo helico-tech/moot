@@ -30,7 +30,8 @@ export function NewMessage({ open, onOpenChange, opener, boot: { users, me } }: 
     setWas(open);
     if (open) { setPicked([]); setWrong(undefined); setFailure(undefined); setSending(false); }
   }
-  const pick = (next: number[]) => { setPicked(next); setWrong(undefined); };
+  // Not while the conversation is asked for: who came to it now would not be in it.
+  const pick = (next: number[]) => { if (!sending) { setPicked(next); setWrong(undefined); } };
   const send = async () => {
     setFailure(undefined);
     if (picked.length === 0) { setWrong("Pick at least one person."); return false; }
