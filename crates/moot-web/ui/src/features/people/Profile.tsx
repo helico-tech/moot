@@ -24,10 +24,13 @@ export function Profile() {
 }
 
 function Shown({ person, mine }: { person: Person; mine: boolean }) {
-  const { id, name, handle, kind, status, deactivated_at } = person, open = useOpenDirect(), [sending, setSending] = useState(false), gone = deactivated_at !== null;
+  const { id, name, handle, kind, status, deactivated_at } = person, find = useOpenDirect(), [sending, setSending] = useState(false), gone = deactivated_at !== null;
   const write = async () => {
     setSending(true);
-    try { await open([id]); } catch (error) { toast(words(error), { kind: "error" }); }
+    try {
+      const go = await find([id]);
+      if (!document.activeElement?.matches("input, textarea")) go?.(); // who writes somewhere by now is not taken away from it
+    } catch (error) { toast(words(error), { kind: "error" }); }
     setSending(false);
   };
   return (

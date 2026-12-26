@@ -20,7 +20,8 @@ type BodyProps = {
   find: (typed: string) => Found;
   /** What it says when there is nothing. */
   none: (typed: string) => string;
-  onPick: (command: Command) => void;
+  /** What takes a while says at its end whether it is done. Until then its row is busy, and nothing else is typed or picked. */
+  onPick: (command: Command) => void | Promise<boolean>;
 };
 type Props = BodyProps & {
   open: boolean;
@@ -42,7 +43,7 @@ export function Palette({ open, onOpenChange, back, ...body }: Props) {
           data-slot="dialog"
           initialFocus={() => popup.current?.querySelector("input") ?? true}
           finalFocus={() => giveBack(back() as HTMLElement | null | false)}
-          className="fixed inset-x-0 top-[12vh] z-50 mx-auto flex max-h-[76vh] w-140 flex-col rounded-xl border bg-popover text-sm shadow-lg outline-none transition-[opacity,translate] duration-(--base) data-ending-style:opacity-0 data-ending-style:duration-(--fast) data-starting-style:-translate-y-1 data-starting-style:opacity-0 max-sm:inset-0 max-sm:max-h-none max-sm:w-auto max-sm:rounded-none max-sm:border-0 max-sm:bg-background max-sm:pt-[env(safe-area-inset-top)] max-sm:shadow-none"
+          className="fixed inset-x-0 top-(--dialog-top) z-50 mx-auto flex max-h-(--dialog-height) w-140 flex-col rounded-xl border bg-popover text-sm shadow-lg outline-none transition-[opacity,translate] duration-(--base) data-ending-style:opacity-0 data-ending-style:duration-(--fast) data-starting-style:-translate-y-1 data-starting-style:opacity-0 max-sm:inset-0 max-sm:max-h-none max-sm:w-auto max-sm:rounded-none max-sm:border-0 max-sm:bg-background max-sm:pt-[max(env(safe-area-inset-top),var(--toasts))] max-sm:shadow-none"
         >
           <Step />
           <Base.Title className="sr-only">{body.label}</Base.Title>
@@ -59,13 +60,19 @@ function Body({ label, list, find, none, onPick }: BodyProps) {
   const top = useRef<HTMLDivElement>(null);
   const focus = () => top.current?.querySelector("input")?.focus();
   useLayoutEffect(focus, []);
-  const [text, setText] = useState(""), { groups, match } = find(text);
+  const [text, setText] = useState(""), { groups, match } = find(text), [busy, setBusy] = useState<string>();
+  const pick = async (command: Command) => {
+    const done = onPick(command);
+    if (!done) return;
+    setBusy(command.id);
+    if (!(await done)) setBusy(undefined);
+  };
   return (
-    <CommandList label={list} groups={groups} value={text} match={match} onValueChange={setText} onPick={onPick} none={none(text.trim())} className="px-2 pb-2 max-sm:flex-1 max-sm:pb-[max(8px,env(safe-area-inset-bottom))]">
+    <CommandList label={list} groups={groups} value={text} match={match} onValueChange={setText} onPick={pick} busy={busy} none={none(text.trim())} className="px-2 pb-2 max-sm:flex-1 max-sm:pb-[max(8px,env(safe-area-inset-bottom))]">
       <div ref={top} className="flex shrink-0 items-center p-2 max-sm:h-15 max-sm:border-b max-sm:pr-(--gutter) max-sm:pl-0">
         {/* The arrow stands where that of every page does. */}
         <Base.Close render={<IconButton icon="chevron-left" label="Close" className="justify-start max-sm:pl-[5px] sm:hidden" />} />
-        <CommandInput label={label} placeholder={label} onClear={text ? () => { setText(""); focus(); } : undefined} />
+        <CommandInput label={label} placeholder={label} onClear={text ? () => { if (!busy) setText(""); focus(); } : undefined} />
       </div>
     </CommandList>
   );

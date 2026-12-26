@@ -1,21 +1,28 @@
 import { Toast as Base } from "@base-ui/react/toast";
-import { type FocusEvent, type ReactNode, useState } from "react";
+import { type FocusEvent, type ReactNode, useCallback, useState } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "./button";
 import { Icon } from "./icon";
 import { IconButton } from "./icon-button";
 
-type Data = { action?: { label: string; run: () => void } };
+type Data = { action?: { label: string; run: () => void }; nth?: number };
 type Manager = ReturnType<typeof Base.createToastManager<Data>>;
 
-type Options = Data & { kind?: "info" | "error" };
+type Options = Pick<Data, "action"> & {
+  kind?: "info" | "error";
+  /** What an error is about, when the same words can be about something else: where its action leads. */
+  about?: string;
+};
 
 export const newToaster = () => Base.createToastManager<Data>();
 const app = newToaster();
+let nth = 0;
 
-/** Says that something is done, or went wrong, from anywhere in the app: `toast("Saved.")`. 5 seconds; an error 10, and it can be closed. */
-export function toast(text: string, { kind = "info", action }: Options = {}) {
-  app.add({ title: text, type: kind, timeout: kind === "error" ? 10_000 : 5_000, data: { action } });
+/** Says that something is done, or went wrong, from anywhere in the app: `toast("Saved.")`. 5 seconds; an error 10, and it can be closed. The same error again takes the place of the first one. */
+export function toast(text: string, { kind = "info", action, about = "" }: Options = {}) {
+  const id = kind === "error" ? `${text} ${about}` : undefined;
+  if (id) app.close(id); // and not only changed: it comes in on top, and is said again
+  app.add({ id, title: text, type: kind, timeout: kind === "error" ? 10_000 : 5_000, data: { action, nth: ++nth } });
 }
 
 /** Around the app once. The shell puts `Toasts` in it. */
@@ -31,13 +38,23 @@ function enter({ target, currentTarget: area, relatedTarget }: FocusEvent<HTMLEl
   to?.focus({ preventScroll: true });
 }
 
-/** Where they show: the newest on top, three at most. `className` gives the place, 8 px under the header, in the middle of the main area. */
+/**
+ * Where they show: the newest on top, three at most. `className` gives the place, 8 px under the header, in the middle of the
+ * main area. While a dialog is open they are at the top of the window, and what is open makes room for them (`--toasts` in index.css).
+ */
 export function Toasts({ className }: { className?: string }) {
   const { toasts, close } = Base.useToastManager<Data>();
   // Tab comes past the buttons only for who is there already.
   const [inside, setInside] = useState(false), tabIndex = inside ? 0 : -1;
+  const measured = useCallback((el: HTMLDivElement) => {
+    const { style } = document.documentElement, none = () => style.removeProperty("--toasts");
+    const look = new ResizeObserver(() => { if (el.offsetHeight) style.setProperty("--toasts", `calc(${el.offsetHeight + 16}px + env(safe-area-inset-top))`); else none(); });
+    look.observe(el);
+    return () => { look.disconnect(); none(); };
+  }, []);
   return (
     <Base.Viewport
+      ref={measured}
       onFocus={(event) => { setInside(true); enter(event); }}
       onBlur={({ currentTarget, relatedTarget }) => { if (!currentTarget.contains(relatedTarget)) setInside(false); }}
       className={cn("pointer-events-none z-70 flex flex-col items-center gap-2 px-(--gutter) outline-none", className)}
@@ -46,7 +63,7 @@ export function Toasts({ className }: { className?: string }) {
         const error = toast.type === "error", action = toast.data?.action;
         return (
           <Base.Root
-            key={toast.id}
+            key={toast.data?.nth ?? toast.id}
             toast={toast}
             swipeDirection={[]}
             // Not the dialog that Base UI makes of it: it is something said. An error is said at once.
@@ -68,7 +85,7 @@ export function Toasts({ className }: { className?: string }) {
             {/* Not the heading that Base UI makes of it: it is no part of the page. */}
             <Base.Title render={<p />} className="min-w-0 flex-1 text-pretty wrap-anywhere">{toast.title}</Base.Title>
             {action && <Button tabIndex={tabIndex} variant="ghost" size="sm" className="-my-1 -mr-2 text-link max-sm:-my-3 max-sm:-mr-4" onClick={() => { close(toast.id); action.run(); }}>{action.label}</Button>}
-            {error && <IconButton tabIndex={tabIndex} icon="close" label="Close" size="sm" className="-my-1 -mr-2 max-sm:-my-3 max-sm:-mr-3.5" onClick={() => close(toast.id)} />}
+            {error && <IconButton tabIndex={tabIndex} icon="close" label="Close notice" size="sm" className="-my-1 -mr-2 max-sm:-my-3 max-sm:-mr-3.5" onClick={() => close(toast.id)} />}
           </Base.Root>
         );
       })}

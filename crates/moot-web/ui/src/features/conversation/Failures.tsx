@@ -28,7 +28,7 @@ export function Failures({ boot }: { boot: Boot }) {
     if (failed.some(shows)) say("Message not sent", { now: true });
     for (const [to, some] of away) {
       const channel = boot.channels.find(({ id }) => id === some[0]!.channel_id), what = some.length > 1 ? `${some.length} messages` : "Message";
-      toast(`${what} not sent${channel ? ` ${channel.kind === "dm" ? "to" : "in"} ${nameOf(channel, boot)}` : ""}.`, { kind: "error", action: { label: "Open", run: () => navigate(to, { state: { from: here() } }) } });
+      toast(`${what} not sent${channel ? ` ${channel.kind === "dm" ? "to" : "in"} ${nameOf(channel, boot)}` : ""}.`, { kind: "error", about: to, action: { label: "Open", run: () => navigate(to, { state: { from: here() } }) } });
     }
   });
   useEffect(() => tell(), [all]);

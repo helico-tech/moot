@@ -82,7 +82,7 @@ export function Dialog({ title, kind = "form", text, trigger, open, onOpenChange
           initialFocus={() => firstControl(body.current) ?? (kind === "form" || onTouch() ? popup.current : true)}
           finalFocus={back && (() => giveBack(back() as HTMLElement | null | false))}
           className={cn(
-            "fixed inset-x-0 top-[12vh] z-50 mx-auto flex max-h-[76vh] flex-col rounded-xl border bg-popover py-6 text-sm shadow-lg outline-none transition-[opacity,translate] duration-(--base) data-ending-style:opacity-0 data-ending-style:duration-(--fast) data-starting-style:-translate-y-1 data-starting-style:opacity-0 max-sm:top-auto max-sm:bottom-0 max-sm:sheet max-sm:pb-[max(24px,env(safe-area-inset-bottom))]",
+            "fixed inset-x-0 top-(--dialog-top) z-50 mx-auto flex max-h-(--dialog-height) flex-col rounded-xl border bg-popover py-6 text-sm shadow-lg outline-none transition-[opacity,translate] duration-(--base) data-ending-style:opacity-0 data-ending-style:duration-(--fast) data-starting-style:-translate-y-1 data-starting-style:opacity-0 max-sm:top-auto max-sm:bottom-0 max-sm:sheet max-sm:pb-[max(24px,env(safe-area-inset-bottom))]",
             kind === "confirm" ? "w-100" : "w-120",
           )}
         >

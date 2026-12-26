@@ -206,7 +206,7 @@ test("an Undo that comes too late changes nothing", async ({ server }) => {
   ben.expectErrors(/409/);
   await button(page, "Undo").click();
   await expect(page.getByText("#plans is archived.")).toBeVisible();
-  await button(page, "Close").click(); // it lies over the check box
+  await button(page, "Close notice").click(); // it lies over the check box
   await expect(mine(page)).toHaveText(["general", "Browse channels"]);
   await page.getByRole("link", { name: "Browse channels" }).click();
   await page.getByRole("checkbox", { name: "Show archived" }).click();
