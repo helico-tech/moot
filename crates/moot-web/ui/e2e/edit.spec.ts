@@ -389,6 +389,17 @@ test("nobody changes what stands in an archived channel, but it can go", async (
   await expect(items(his)).toHaveText(["Copy text", "Copy link", "Delete"]);
 });
 
+test("the focus is not lost with the box when somebody archives the channel", async ({ server }) => {
+  const mia = await server.setup(), { id } = await mia.api("channel.create", { name: "plans" }), page = await mia.open(`/c/${id}`), main = page.getByRole("main", { name: "#plans" });
+  await expect(box(page, "plans")).toBeFocused();
+  await page.keyboard.type("half a thou");
+  await mia.api("channel.archive", { channel: id });
+  await expect(main.getByText("This channel is archived. Nobody can write here.")).toBeVisible();
+  await expect(main).toBeFocused();
+  await mia.api("channel.unarchive", { channel: id });
+  await expect(box(page, "plans")).toHaveValue("half a thou");
+});
+
 test("a message that has replies leaves its place", async ({ server }) => {
   const mia = await server.setup(), page = await mia.open("/login"), LIST = "**/api/v1/message.list";
   await mia.api("message.send", { channel: 1, text: "one" });
