@@ -39,6 +39,8 @@ Not chosen:
   somebody runs into it.
 - A passkey belongs to a host name. A server that gets another name keeps its data, but everybody needs a sign-in link once.
   The host starts with `moot sign-in-link`.
+- A server signs people in at one name, that of `MOOT_URL`, and at its own port of `localhost`. What a request says about its
+  address is not believed.
 - Whoever loses all devices needs a server admin, or the person at the server.
 - A script or a test has no authenticator. Programs use a token made in the browser; tests use a sign-in link, or an authenticator
   in software.

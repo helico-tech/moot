@@ -36,10 +36,8 @@ In the rest of this page a path that belongs to a workspace is written without t
   `assets`, `files`, `healthz`, `hooks`, `invite`, `kit`, `link`, `login`, `mcp`, `new`, `oidc`, `server`, `settings`, `setup`,
   `static`, `workspaces`. A test compares the list with the first part of every route of the server and every page of the app. A
   file of the app has a dot in its name, so it is never in the way.
-- **Another address** (`workspace.set_address`) works at once, and the old one stops at once and is free. Nothing leads from the
-  old to the new. Links in old messages, bookmarks, the addresses of webhooks and of MCP clients, and `moot login` have to be
-  changed by hand; the app says so before. Tokens and sessions keep working. The open streams of the workspace close with 1001;
-  the web app then gets `not_found` and loads `/`.
+- **An address stays.** One picks it when the workspace is made, and there is no way to change it: links in messages, webhooks,
+  MCP clients and the pushes of a browser all have it in them. So an address never leads to another workspace than before.
 - **A workspace that somebody is not in does not exist for them.** Signed in, but no active user there: 404 `not_found`, "There is
   no workspace here, or you are not in it.", word for word what an address gives that nobody has. Not signed in: 401 for both. So
   nobody can find out which workspaces there are. The app's pages are the same files for every address and tell nothing either.
@@ -221,7 +219,7 @@ The data folder:
   moot.lock
   server.db                 accounts, passkeys, sessions, links, workspaces
   workspaces/
-    1/                      the id of the workspace, so a new address moves nothing
+    1/                      the id of the workspace; 1.new/ while it is being made
       moot.db               everything else
       files/                uploads (section 7)
   before-0.4.0/             only where an older moot was before
@@ -230,7 +228,8 @@ The data folder:
 There are two sets of migrations, in `crates/moot-server/migrations/server/` and `…/workspace/`. In each, file number N brings
 `PRAGMA user_version` to N. All new files of a database run in one transaction: all of them, or none. Before it, `serve` makes a
 copy of a database that already has tables ([release.md](release.md#upgrades)). It looks at every database first: when one is from
-a newer moot, it stops and has changed none. A table is created whole, with columns that later milestones use.
+a newer moot, or is not there, it stops and has changed none ([below](#when-a-write-needs-both-databases)). A table is created
+whole, with columns that later milestones use.
 
 | Milestone | File | Adds |
 |---|---|---|
@@ -250,7 +249,7 @@ disk; macOS needs the second one, and it costs 3 ms a write), `foreign_keys=ON` 
 **One server per folder.** `serve` opens `<data>/moot.lock` and calls `File::try_lock()`. When it is held it
 prints `Another moot is already using <folder>.` and exits 1. `backup`, `setup-link` and `sign-in-link` run beside
 the server and do not take it. `serve` makes the folder with mode 0700. A folder that is already there keeps
-its mode, so moot makes every file in it with mode 0600 and every folder with 0700. It makes a database file before
+its mode, so moot makes every file in it with mode 0600 and every folder with 0700. It makes the file of a new database before
 SQLite opens it; SQLite gives `-wal` and `-shm` the mode of the main file.
 
 ```sql
@@ -307,7 +306,7 @@ CREATE TABLE workspaces (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,      -- also the name of its folder: never used again
   address    TEXT    NOT NULL UNIQUE,
   name       TEXT    NOT NULL,                       -- a copy of workspace.name
-  ready      INTEGER NOT NULL DEFAULT 0 CHECK (ready IN (0, 1)),  -- 0 while its folder is being made
+  ready      INTEGER NOT NULL DEFAULT 0 CHECK (ready IN (0, 1)),  -- 0 while it is being made
   created_at INTEGER NOT NULL
 ) STRICT;
 
@@ -517,8 +516,14 @@ CREATE TABLE webhooks (
 - `users.account` is the account's 16 random bytes and not its number. After a backup is put back, the two databases can be of
   different moments. A number could then belong to somebody else; these bytes cannot.
 - **A handle belongs to the account.** Each workspace has a copy in `users.handle`, so a mention is found without the server's
-  database. No bot can get a handle that an account has. When somebody joins a workspace whose bot has their handle, or takes that
-  handle, the bot gets `-2`, `-3` and so on: a person's handle is the same everywhere.
+  database. No bot can get a handle that an account has. A person's handle is the same everywhere.
+- **A handle that is in the way.** Somebody else in a workspace can have the handle that a person gets there: a bot, or a person
+  whose copy is old. One function deals with it wherever a person's handle is written (`invite.finish`, `invite.join`,
+  `account.update`, the repair below), in the same transaction. A person gets the handle that their account has now, for which
+  somebody else may have to give way in turn. A bot, and a user whose account is not in the server's database, gets `-2`, `-3` and
+  so on: the first that no account and nobody here has, made to fit the handle rule. Where people have each other's, a placeholder
+  comes first. Each user that changed has a `user.updated`. These operations run one at a time in the process, so the handles of the
+  accounts stand still meanwhile.
 - Name, picture, role, status and notify level belong to the user, so they can differ per workspace. `accounts.name` follows the
   last change anywhere.
 - No answer of a workspace has the account's number, and nothing in it says that somebody is a server admin or in which other
@@ -532,7 +537,7 @@ in who should not be, and that the same person can simply do it again.
 | Action | In this order | When it stops halfway |
 |---|---|---|
 | `setup.finish` | server: account (server admin), passkey, session; the setup row goes. Then as `workspace.create` | The person has an account and no workspace. They sign in with the passkey they just made and get "New workspace" |
-| `workspace.create` | server: the `workspaces` row with `ready` 0, which holds the address. Folder, database, name, owner, `general`. Server: `ready` 1 and the membership | The next start removes the row that is not ready, with its folder: nobody was ever in it. When a step fails without a crash, the operation does so itself |
+| `workspace.create` | server: the `workspaces` row with `ready` 0, which holds the address. Its id is above every id ever used and above every number in `workspaces/`. A new folder `<id>.new/` with the database, name, owner, `general`. The database is closed and the folder becomes `<id>/`. Server: `ready` 1 and the membership | The next start looks at each row that is not ready. With `<id>/` there the workspace is whole and becomes ready. Else the row goes, with `<id>.new/`: nobody was ever in it. When a step fails without a crash, the operation itself removes what it just made |
 | `invite.finish` | server: account, passkey, session. Workspace: the invite's use, the user, `general`, events. Server: the membership | An account in no workspace can do nothing. They sign in, open the invite again and press "Join" |
 | `invite.join` | workspace: the use, the user, events. Server: the membership | They are in, and the switcher does not show it until they press "Join" again or the server starts |
 | `user.deactivate` | workspace: the user is out, with everything of section 4. Server: the membership goes | They are out. The switcher asks each workspace, so it does not show it |
@@ -540,19 +545,30 @@ in who should not be, and that the same person can simply do it again.
 | `account.update` | server: the handle. Then each workspace where the account has a user, deactivated or not, with `user.updated` | Some workspaces have the old handle until the next start |
 | `workspace.update`, and `user.update` of one's own name | workspace, then the copy in the server's database | the copy is old until the next start; a person's name until they change it again |
 
-**The repair at each start**, before the server listens: it removes what is not `ready`; it makes `memberships` what the active
-users of each workspace say; it copies the name of each workspace; and it gives each user the handle of their account, with
-`user.updated` (in one transaction, first a placeholder for all that are wrong, so two people who swapped handles are no trouble).
-A user whose account is not there, or a folder that no row names, comes from a backup of another moment: one line in the log, and
-nothing is changed.
+**A database that is not there** stops `serve` with one line and exit 1, before it has made or changed anything. It never makes an
+empty one in its place:
+
+| Missing | Says |
+|---|---|
+| `server.db`, while there is something in `workspaces/` | `server.db is missing in <folder>. Put it back from a backup.` |
+| the `moot.db` of a workspace that is `ready` | `The data of /harbour-bikes is missing: <folder>/workspaces/1/moot.db. Put it back from a backup.` |
+
+Only `workspace.create` makes a workspace's database, and `serve` makes a `server.db` only where there are no workspaces.
+
+**The repair at each start**, before the server listens: it finishes or removes what is not `ready`, as in the table; it makes
+`memberships` what the active users of each workspace say; it copies the name of each workspace; and it gives each user the handle of
+their account, by the rule [above](#accounts-and-users). A user whose account is not there, or a folder that no row names, comes from
+a backup of another moment: one line in the log. The folder is never opened, changed or removed, and the user only gives way with
+their handle.
 
 ### A folder from before 0.4.0
 
 A `moot.db` directly in the data folder is from an older moot. `serve`, with the lock held and before it opens anything:
 
-1. takes `before-0.4.0/`, or when a finished one is there, `before-0.4.0-2/`, and so on. Finished means that it has a `moot.db`;
-2. moves what the older moot had (`moot.db-wal`, `moot.db-shm`, `moot.db.v*`, `files/`) into it, each with one rename, and
-   **`moot.db` last**. Then it syncs both folders;
+1. takes `before-0.4.0/`; or when that has a `moot.db`, or anything else that is still to be moved, `before-0.4.0-2/`, and so on. So
+   nothing is ever put in the place of something that is there;
+2. moves what the older moot had (`moot.db-wal`, `moot.db-shm`, `moot.db.v*`, `files/`) into it, each with one rename, and syncs both
+   folders. Then it moves **`moot.db`, last**, and syncs both again;
 3. prints `Data from before 0.4.0 is now in <folder>/before-0.4.0. This moot starts new and does not use it.`;
 4. goes on as always: without a `server.db` that is a new server with a setup link.
 
@@ -610,6 +626,7 @@ struct ServerWorkspace { id: Id, address: String, name: String, member_count: u3
 
 struct Passkey {
   id: Id, name: String,
+  current: bool,                  // the one this session was last opened with; none has it when that was a link
   host: String, works_here: bool, // the host name it was made at; whether that is the one of this request
   created_at: Time, last_used_at: Time,
 }
@@ -621,7 +638,7 @@ struct Workspace { name: String, general_id: Id, created_at: Time }
 struct User {
   id: Id, kind: UserKind, handle: String, name: String, role: Role,
   status: String,                 // "" when not set
-  avatar_url: String?,            // "/files/12/anna.png", from the workspace's address, so that a new address changes no stored event
+  avatar_url: String?,            // "/files/12/anna.png", from the workspace's address
   created_at: Time,
   deactivated_at: Time?,          // set: not let in here, not offered for mentions, old messages stay
 }
@@ -745,7 +762,7 @@ without a sign-in needs one too: there a token is `unauthorized`.
 **What an admin can still do**, and the app says so where it matters: make a token for a bot and read what that
 bot reads; and take somebody out of the workspace. An admin cannot reach anybody's account.
 
-**What a server admin can do**: make workspaces, change their addresses, see who is on the server and in which workspace, make
+**What a server admin can do**: make workspaces, see who is on the server and in which workspace, make
 server admins, and make a sign-in link for anybody. With such a link one can sign in as that person, and so read what they read.
 It ends no session, so the app shows the person each new passkey in their list, and the server's log has a line for every link
 made: who made it, for whom.
@@ -756,7 +773,7 @@ person, which gives their open clients the `Membership`.
 
 ### server, setup
 
-Everything up to `workspace.set_address` is **of the server**: at `/api/v1/`, about accounts. It has no events.
+Everything up to `workspace.create` is **of the server**: at `/api/v1/`, about accounts. It has no events.
 
 **`server.info`** — In: nothing. Out: `ServerInfo`. Who: anyone. It does not say which workspaces there are.
 
@@ -810,6 +827,7 @@ stored. [Passkeys](#passkeys) has the rules, and the errors that all of them hav
 **`auth.revoke_session`**
 - In: `<session_id>: Id`. Out: `{}`. Who: account; own sessions only, else `not_found`.
 - As `auth.logout` for that session. The current one is allowed.
+- An open sign-in link of the account goes in the same transaction: whoever was in that session may have made it.
 
 ### account
 
@@ -848,9 +866,10 @@ start, when the tab is shown again, when the switcher opens, and once a minute w
 
 **`passkey.remove`**
 - In: `<passkey_id>: Id`. Out: `{}`. Who: account; fresh.
-- Errors: `conflict`, "This is your last passkey here. Add another one first.", for the only one that works at the host name of
-  this request. One that was made at another host name can always go.
-- Ends every session that was opened with it, but not the current one. So this is what somebody does who lost a phone.
+- Errors: `conflict`, "This is your last passkey here. Add another one first.", unless one that works at the host name of this
+  request is left. So one of an old host name can go once there is one of the new name.
+- Ends every session that was opened with it, but not the current one, and removes an open sign-in link of the account, in the same
+  transaction. So this is what somebody does who lost a phone.
 
 ### workspace, on the server
 
@@ -864,10 +883,6 @@ none.
 - Makes the folder and the database, the owner (the caller, with the name and handle of their account) and the public channel
   `general` with the owner in it. Its first events are `workspace.updated`, `user.created`, `channel.created`, `member.joined`,
   `read.updated`.
-
-**`workspace.set_address`**
-- In: `<workspace_id>: Id`, `<address>: string`. Out: `ServerWorkspace`. Who: server admin. Errors: as `workspace.create`.
-- What it changes for everybody: [addresses](#addresses).
 
 ### invite
 
@@ -885,9 +900,9 @@ member; the ones they made, an admin all.
 **`invite.revoke`** — In: `<invite_id>: Id`. Out: `{}`. Who: member; one they made, an admin any; else
 `not_found`. Events: none. One that no longer works: nothing changes.
 
-**`invite.show`** — In: `token: string`. Out: `{workspace_name: string, invited_by: string, expires_at: Time, joined: bool}`
-(`invited_by` is a name; `joined`: the account signed in here is in already). Who: anyone with the link. Errors: `not_found`, also
-at an address without a workspace; `gone`, unless `joined`.
+**`invite.show`** — In: `token: string`. Out: `{workspace_name: string, invited_by: string, expires_at: Time, me: "none" | "in" | "out"}`
+(`invited_by` is a name; `me` is about the account signed in here: `in` when it is in already, `out` when it was taken out, else
+`none`). Who: anyone with the link. Errors: `not_found`, also at an address without a workspace; `gone`, unless `me` is `in`.
 
 **`invite.start`** — In: `token: string`, `name: string`, `handle: string`. Out: `Start`. Who: anyone with the link. Errors:
 `not_found`, `gone`; `conflict`, field `handle`, "That handle is taken.", when an account has it.
@@ -895,7 +910,8 @@ at an address without a workspace; `gone`, unless `joined`.
 **`invite.finish`**
 - In: `attempt`, `credential`. Out: `Account`, and the session cookie.
 - Who: as `invite.start`; its checks are made again.
-- Events: `user.created`, then `member.joined` and `read.updated` for `general`.
+- Events: `user.created`, then `member.joined` and `read.updated` for `general`; and `user.updated` for whoever
+  [gave way](#accounts-and-users) with a handle.
 - The new user has the role `member` and is in `general` only. The use is counted in the transaction that makes the user: of two
   people racing for the last use one gets `gone`. That one has an account in no workspace, which can do nothing until somebody
   invites them.
@@ -921,7 +937,7 @@ member.
 ### workspace, inside
 
 **`workspace.update`** — In: `<name>: string`. Out: `Workspace`. Who: admin. Events:
-`workspace.updated`. The address stays: that is for a server admin.
+`workspace.updated`. The address stays.
 
 ### user
 
@@ -956,7 +972,8 @@ deactivated users too. Who: member.
 - Errors: `conflict` for yourself, and for the last active owner.
 - Events: `user.deactivated`.
 - In the same transaction: removes their tokens, every token they made for a bot (`tokens.created_by`) and their push
-  subscriptions here; withdraws every invite they made. Then their membership goes from the server's database. Their streams of
+  subscriptions here; withdraws **every open invite** of the workspace, whoever made it. Who is out could open one that they still
+  have, signed out, and come in as somebody new. Then their membership goes from the server's database. Their streams of
   this workspace close with 4401. Their memberships, messages, files and handle stay. An
   incoming webhook whose bot is deactivated answers 404. The outgoing webhooks they made stop (section 8).
 
@@ -1269,7 +1286,7 @@ one without an answer for 45 seconds. On `SIGTERM` it closes every socket with 1
 | 1000 | `reset` | calls `client.boot`, opens the stream with the new `seq` |
 | 1001 | `restarting`: the server stops, or could not read its database | connects again |
 | 4400 | `bad since` | as for 1000 |
-| 4401 | `signed out`, `deactivated` | stops; the web app goes to sign in, or for `deactivated` to `/`, and says which. The CLI exits 3 |
+| 4401 | `signed out`, `deactivated` | stops; the web app goes to sign in and says so, or for `deactivated` the page "There’s no workspace here for you" ([ui.md, 5.14](ui.md#514-when-something-is-wrong)). The CLI exits 3 |
 | 4408 | `too slow`: more than 1 024 events behind | connects again with its last `seq` |
 | 4429 | `too many streams`: over 20 for one user | waits 30 seconds, connects again |
 | anything else, or no connection | | connects again |
@@ -1286,7 +1303,8 @@ What a client must do:
   first, then every list on screen again.
 - Ignore types it does not know.
 - When `version` differs from the one in the first `client.boot` of this page load: offer to reload the page.
-- When `client.boot` answers `not_found`: the workspace has another address, or one was taken out of it. Load `/`.
+- When `client.boot` answers `not_found`: the address is wrong, or one was taken out of the workspace. Show the page that ui.md, 5.14
+  has for it.
 - Before it connects, and when `client.boot` answers: look whether this browser has somebody else by now. The cookie is theirs, and
   the server cannot know that the page is not. The web app then loads the page again.
 - Apply every event as "make it so", never as "one more": a client's own change arrives both as the answer
@@ -1503,12 +1521,14 @@ WebAuthn through `webauthn-rs`; how, is in [passkeys.md](../references/passkeys.
 Browsers allow them on HTTPS with a name, and on `http://localhost` with any port. Never on an IP address, and not on other plain
 HTTP.
 
-- **Which address counts** is that of the request, as in "Lifetimes and secrets" below. So with `MOOT_URL` set,
-  `http://localhost:8484` on the machine itself keeps working beside it, with passkeys of its own.
-- Everything that can sign somebody in (`setup.*`, `auth.start`, `auth.finish`, `auth.use_link`, `passkey.start`,
-  `passkey.finish`, `invite.start`, `invite.finish`) is `invalid` at any other address: "Passkeys need HTTPS and a name. Open moot
-  at its https address, or on this computer at http://localhost:8484." A link is not used up by that. `auth.demo` works
-  everywhere.
+- **Two addresses count, and no other:** that of `MOOT_URL`, when it is https with a name or `http://localhost`; and
+  `http://localhost:` with the port that moot listens on, with passkeys of its own. A caller can write anything into `Host` and
+  `X-Forwarded-Proto`. So `Host` only says which of the two it is, and the origin that a passkey must be for is never made from the
+  request. Where a browser sees another port of `localhost` (a container, Vite), `MOOT_URL` has that one.
+- Everything that signs somebody in (`setup.*`, `auth.start`, `auth.finish`, `auth.use_link`, `auth.demo`, `passkey.start`,
+  `passkey.finish`, `invite.start`, `invite.finish`), and what needs a [fresh session](#a-fresh-session), is `invalid` at any other
+  address: "Passkeys do not work at this address. Open moot at https://chat.example.com. Whoever runs it sets the address with
+  MOOT_URL." (without a `MOOT_URL` that counts it names the one on `localhost`). A link is not used up by that.
 - **Every address that moot prints for this machine says `localhost`**, whatever loopback address it listens on.
 - **A page asked for at `http://127.0.0.1:<port>` or `http://[::1]:<port>`** is answered with 307 to the same path at
   `http://localhost:<port>`. The browser keeps what is behind `#`. The API there answers as ever, for programs.
@@ -1518,8 +1538,8 @@ HTTP.
   the same where somebody opens it ([ui.md, 5.1](ui.md#51-signed-out-pages)). It starts all the same.
 - **When the host name changes**, every passkey stops working: a passkey belongs to a name, and nobody can move it. Sessions of
   the old address are cookies of the old address, so they are gone too. The data stays. The host sets the new `MOOT_URL`, starts
-  moot and runs `moot sign-in-link <their handle>`; that browser makes a new passkey. Then a link for everybody else, from the
-  server settings. `serve` says so at the start when `MOOT_URL` has a name for which there is no passkey, and there are some for
+  moot and runs `moot sign-in-link --url <the new address> <their handle>`; that browser makes a new passkey. Then a link for
+  everybody else, from the server settings. `serve` says so at the start when `MOOT_URL` has a name for which there is no passkey, and there are some for
   another. When the old name comes back, the old passkeys work again. The same goes for a server that was set up on `localhost`
   and gets a name later.
 
@@ -1527,8 +1547,11 @@ HTTP.
 
 What hands an account to somebody (`passkey.start`, `passkey.remove`, `account.sign_in_link`, `account.set_admin`) needs a session
 that showed a passkey, or came in with a link, in the last 10 minutes (`sessions.verified_at`). Otherwise somebody at an unlocked
-laptop could make the account theirs for good. The app then runs `auth.start` and `auth.finish` and calls the operation again. An
-account that has no passkey for this host name is let through: it has nothing to show. In the demo every session is fresh.
+laptop could make the account theirs for good. The app then runs `auth.start` and `auth.finish` and calls the operation again.
+
+One session is let through without: one that came in with a link (`passkey_id` is null), of an account that has no passkey for the
+host name of the server (that of `MOOT_URL`, else `localhost`). It has nothing to show. The request's `Host` plays no part in this,
+and a session that was opened with a passkey always has one to show. In the demo every session is fresh.
 
 ### Lifetimes and secrets
 
@@ -1541,14 +1564,14 @@ only the SHA-256 of it. The one exception is an outgoing webhook's signing key.
 | API token | `moot_` + 43 characters, `Authorization: Bearer` | removed. It has its user's rights, in its workspace; in another one it is unknown |
 | Setup link | `<url>/setup#<token>` | setup is done, or a new link is made. `moot serve` makes and prints one at each start while there is no account; `moot setup-link` makes another. Only the latest works |
 | Invite link | `<url>/<workspace>/invite#<token>` | 1 to 30 days (7), 1 to 100 uses (10), or withdrawn |
-| Sign-in link | `<url>/link#<token>` | 1 hour, one use, or a newer one for the same account. The same from `moot sign-in-link <handle>` on the server |
+| Sign-in link | `<url>/link#<token>` | 1 hour, one use, or a newer one for the same account. Or until a passkey of the account is removed or a session of it is ended by hand. The same from `moot sign-in-link <handle>` on the server |
 | Attempt at a passkey | 43 characters, in the answer of `start` | 5 minutes, one use. In memory only |
 | Incoming webhook | `<url>/<workspace>/hooks/<token>` | deleted |
 
 - The token is behind `#`, so it is in no log and no `Referer`; the page sends it in the body.
-- `<url>` is `MOOT_URL`, or else the scheme and `Host` of the request; on the command line, `http://localhost:` and the
-  port.
-- A request is on HTTPS when `X-Forwarded-Proto` is `https`, or when `MOOT_URL` is an https address and the
+- `<url>` is `MOOT_URL`, or else the scheme and `Host` of the request; on the command line `--url` or `MOOT_URL`, or else
+  `http://localhost:` and the port. A terminal does not know the `MOOT_URL` of a Homebrew service, so there it is `--url`.
+- For the cookie and these links, a request is on HTTPS when `X-Forwarded-Proto` is `https`, or when `MOOT_URL` is an https address and the
   request's `Host` is its host. So `http://localhost:8484` on the machine itself keeps working beside it.
 - `setup-link` and `sign-in-link` write to `server.db` while the server runs. They touch `links` only, so nothing
   is missed.
@@ -1732,9 +1755,9 @@ The columns are about the account. Being an admin or owner of a workspace change
 | `passkey.start` | no | yes | yes | no | fresh; own |
 | `passkey.finish` | no | yes | yes | no | the session that started it |
 | `passkey.list`, `passkey.rename` | no | yes | yes | no | own |
-| `passkey.remove` | no | yes | yes | no | fresh; own; not the last that works here |
+| `passkey.remove` | no | yes | yes | no | fresh; own; one that works here is left |
 | `workspace.list` | no | no | yes | no | names and counts only |
-| `workspace.create`, `workspace.set_address` | no | no | yes | no | |
+| `workspace.create` | no | no | yes | no | |
 
 ### Of a workspace
 

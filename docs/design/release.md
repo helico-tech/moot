@@ -207,10 +207,13 @@ installs. Homebrew installs that way too, so the UI must build without install s
   leaving out `ui/` and `target/`. 200 ms after the last change it runs `cargo build -p moot`. When
   that works it stops the server and starts the new one. When it fails the old server keeps running.
 - Ctrl-C stops both. If one exits, the other is stopped too.
+- From M2.5 it sets `MOOT_URL` to `http://localhost:5173` when it is not set: that is the address the browser sees, and the only
+  other one at which moot signs anybody in is its own port.
 - It sets `MOOT_ADDR` to `127.0.0.1:8585` when it is not set, so it never meets an installed moot on 8484. When the
   port is taken it says so, names `MOOT_ADDR=127.0.0.1:8686 just dev`, and stops.
 
-Vite proxies `/api` (with `ws: true`), `/files/`, `/hooks/`, `/mcp` and `/healthz` to
+Vite proxies `/api` (with `ws: true`), `/files/`, `/hooks/`, `/mcp` and `/healthz`, from M2.5
+`^/([a-z][a-z0-9-]*/)?api/v1/` (with `ws: true`), `^/[a-z][a-z0-9-]*/(files/|hooks/|mcp$)` and `/healthz`, to
 `http://${process.env.MOOT_ADDR ?? "127.0.0.1:8585"}`. It leaves `Host` alone (`changeOrigin: false`), so the server's same-origin check passes on :5173.
 
 **Toolchains.** Keep these three on the same Rust release. Homebrew builds with its own newest Rust.
@@ -630,7 +633,9 @@ brew services restart moot
 Settings for the service go in `~/.homebrew/services/moot.env` (in
 `$XDG_CONFIG_HOME/homebrew/services/moot.env` when that variable is set), one `NAME=value` a line. The
 file must not be writable by others. Then `brew services restart moot`. The first time after that, everybody needs a passkey for
-the new name: `moot sign-in-link <your handle>` first ([below](#when-the-address-changes)).
+the new name: `moot sign-in-link --url https://chat.example.com <your handle>` first ([below](#when-the-address-changes)). Only the
+service reads this file, so a command in a terminal needs `--url`, `moot setup-link` too: else the link, and the passkey made
+there, are for `localhost`.
 
 ```sh
 MOOT_URL=https://chat.example.com
@@ -766,7 +771,8 @@ A fix release (0.2.1) records `release M1 v0.2.1 brew`, so the milestone shows i
 | 9 or 10, the formula is wrong | Fix the formula in the tap, run again |
 | 10, the source is wrong; 12 | Go back (below) and release the next number |
 
-**Going back** on this Mac: `brew services stop moot`; put the database's copy back (section 8, Upgrades); `git revert`
+**Going back** on this Mac: `brew services stop moot`; put the databases' copies back, and take out a workspace that was made after
+the upgrade (section 8, Upgrades); `git revert`
 the commit in the tap and push it; `brew update`; `brew uninstall moot`; install again; start. Messages written after
 the upgrade are lost, so do it at once or fix forward. When the new version brought no migration, the database stays as
 it is and nothing is lost.
@@ -956,7 +962,7 @@ The end-to-end scenario E6-03 needs the last released binary. On Linux and in CI
 | Docker | the volume `moot-data`, at `/data` | `docker compose logs moot` |
 | By hand | the same on a Mac; `~/.local/share/moot` on Linux | the terminal |
 
-It holds `server.db`, `moot.lock`, and for each workspace `workspaces/<id>/` with `moot.db` and `files/`; beside each database a
+It holds `server.db`, `moot.lock`, and for each workspace `workspaces/<id>/` with `moot.db` and `files/` (`<id>.new/` while it is being made); beside each database a
 `-wal` and a `-shm`, and after an upgrade a copy such as `moot.db.v<number>`. Everything is in it: accounts, the public halves of
 passkeys, messages, the push keys. Never copy a database alone from a running server: the newest messages are in its `-wal`. Which
 folder is which workspace, the server's settings and `moot backup` say; `sqlite3 server.db 'SELECT id, address FROM workspaces'`
@@ -969,8 +975,9 @@ The folder must be on a local disk, not on a network share or in a synced folder
 
 1. refuses when `<folder>` exists, and writes into `<folder>.part` with mode 0700;
 2. for each workspace runs `VACUUM INTO` for its `moot.db`: one consistent moment, no `-wal` file, `user_version` kept. Then the
-   same for `server.db`, **last**, so that every account that a workspace names is in it; then for any workspace that is in that
-   copy and was made meanwhile. Two databases of slightly different moments are no trouble: the next start puts right what differs
+   same for `server.db`. When that copy names a workspace that is ready and not copied yet, because it was made meanwhile, it copies
+   that one and then `server.db` again, until none is missing. So `server.db` is always the **last** copy, and every account that a
+   workspace names is in it. Two databases of slightly different moments are no trouble: the next start puts right what differs
    ([contract.md](contract.md#when-a-write-needs-both-databases));
 3. starts the events of each copied workspace over, in one transaction (the SQL is in
    [contract.md, section 5](contract.md#stored-events)): one
@@ -1038,6 +1045,15 @@ What came after the backup is gone. Not one workspace alone: its people are in `
 - **Going back:** stop the server; for each database that has such a copy move the copy to its place and remove its `-wal` and
   `-shm`; start the old
   version. What was written after the upgrade is gone. Uploads stay.
+  A workspace that was made after the upgrade has no copy and cannot go back: the old moot refuses its database. Take it out before
+  you start, folder and rows, here for the one with the id 3 (its messages stay in the folder, for the newer moot):
+
+  ```sh
+  mv workspaces/3 ../moot-workspace-3
+  sqlite3 server.db 'DELETE FROM memberships WHERE workspace_id = 3; DELETE FROM workspaces WHERE id = 3'
+  ```
+- A database that is missing stops the start as well: moot never makes an empty one in its place
+  ([contract.md](contract.md#when-a-write-needs-both-databases)).
 - A database from a newer moot is refused and not changed: `This data is from
   a newer moot (database version 7, this moot knows 6). Install the newer version, or restore a backup.` Exit
   code 1.
@@ -1084,10 +1100,12 @@ A passkey belongs to the host name it was made at. Nobody can move it, moot neit
 When it changes all the same, also from `localhost` to a real one:
 
 1. Set the new `MOOT_URL` and restart moot. Everything is still there; nobody is signed in.
-2. `moot sign-in-link <your handle>` on the server prints a link. Open it and make a passkey.
+2. `moot sign-in-link --url https://chat.example.com <your handle>` on the server prints a link. Open it and make a passkey. With
+   Docker leave `--url` out: the container knows its `MOOT_URL`.
 3. In the server's settings, under People, make a link for each of the others and send it to them.
 
-At the old name the old passkeys go on working, for as long as moot can be reached there too.
+moot signs people in at one name only, so at the old one nobody gets in any more, also when it still leads to moot. Set it back, and
+the old passkeys work again.
 
 ### Checklist for a host
 
@@ -1098,7 +1116,7 @@ At the old name the old passkeys go on working, for as long as moot can be reach
    `moot serve --data <copy> --addr 127.0.0.1:8585`.
 5. Something watches `https://chat.example.com/healthz`.
 6. There are two server admins, and two owners in each workspace. Everybody has a passkey on two devices, or one that their
-   devices share. When nobody can get in: `moot sign-in-link <handle>` on the server, with Docker
+   devices share. When nobody can get in: `moot sign-in-link --url <your address> <handle>` on the server, with Docker
    `docker compose exec moot moot sign-in-link <handle>`.
 7. You watch the repository's releases on GitHub, and back up before you upgrade.
 8. Nothing you do not trust runs on the same host name, on any port. Browsers send moot's sign-in cookie to every port of

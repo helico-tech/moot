@@ -160,7 +160,6 @@ names them.
 | `passkey.remove` | destructive | account | never the last one | no |
 | `workspace.list` | query | server admin | every workspace | no |
 | `workspace.create` | edit | server admin | a new workspace; its maker is the owner | no |
-| `workspace.set_address` | edit | server admin | another address | no |
 
 ### Of a workspace, at `/<workspace>/api/v1/`
 

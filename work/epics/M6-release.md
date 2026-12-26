@@ -29,7 +29,7 @@ Every story also meets "Done means" in [AGENTS.md](../../AGENTS.md).
 
 - [ ] The story starts with `node scripts/progress.mjs milestone M6 doing`.
 - [ ] `moot backup <folder>` does the five steps of release 8 ("Backup"), beside a running server: each workspace, then
-      `server.db`. It prints the folder, a line per workspace with the number of messages and
+      `server.db`, which is always the last copy. It prints the folder, a line per workspace with the number of messages and
       files, and the size.
 - [ ] It refuses a folder that exists. A folder without `.part` is always a whole backup.
 - [ ] The events of the copy are started over, as in contract 5. The code is that of the copy before a migration (M1-09).
@@ -51,6 +51,7 @@ Every story also meets "Done means" in [AGENTS.md](../../AGENTS.md).
 **Done when**
 
 - [ ] A folder from every version since 0.4.0 opens with this one, and nothing is missing. One from before is put aside.
+- [ ] Going back as release 8 says works, also with a workspace that was made after the upgrade.
 - [ ] E6-03 finds the last released binary by itself, in this order:
 
       | | The binary |

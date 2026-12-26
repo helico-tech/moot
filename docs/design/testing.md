@@ -59,7 +59,7 @@ the end. It makes the workspace "Test" at `/test` with an owner `olga`, who is a
 It writes people straight into the two stores with an account and a session, and without a passkey. A person's client sends the
 session's cookie and `Sec-Fetch-Site: same-origin`, as a browser does;
 `ada.with_token()` gives a client with a token, which the test writes into the store, and a bot always has one. Tests of sign-in use the
-operations and the authenticator of `passkey.rs`, with the host `localhost`. `Options { empty: true }` leaves all that out: a
+operations and the authenticator of `passkey.rs`, with `Host: localhost:<port>`, and with `MOOT_URL` set for a name with HTTPS. `Options { empty: true }` leaves all that out: a
 server that nobody has set up.
 
 ```rust
@@ -166,8 +166,9 @@ event, which shows that no lock or writer died.
 | `boot_then_stream_misses_nothing` | 200 messages are sent while 20 clients boot and connect; each ends with all 200, once each |
 | `reset` | send 3 messages, move the clock 31 days, restart; `since=1` gets one frame of type `reset`, then a close with 1000 |
 | `ends_with_its_session` | a session or token that ends closes its stream with 4401, once for each operation in contract.md, section 5; a session's in both workspaces; the person's other streams stay, and after `user.deactivate` those in the other workspace |
-| `between_two_databases` | for each row of contract.md, "When a write needs both databases": stop after each step (a hook in the test build, one place), start again on the folder. Nobody is in who should not be, the person can do it again, and the switcher, the names and the handles are right |
-| `before_0_4_0` | a folder with `v0.3.0.db` as `moot.db`, a `-wal`, a copy and a file: all of it is in `before-0.4.0/` byte for byte, one line says so, and the setup link works. The same when it stops after each rename and starts again. A second start moves nothing. A `moot.db` that comes back later goes to `before-0.4.0-2/`, and the workspaces are untouched |
+| `between_two_databases` | for each row of contract.md, "When a write needs both databases": stop after each step (a hook in the test build, one place), start again on the folder. Nobody is in who should not be, the person can do it again, and the switcher, the names and the handles are right. For a new workspace also with a folder `workspaces/7/` that no row names: the new one is 8, and 7 is byte for byte as it was. For the handle also with a bot, and with a user without an account, that has the new one: they give way, with `user.updated` |
+| `a_missing_database_stops_the_start` | no `server.db` but a workspace; a ready workspace without its folder, or without `moot.db` in it: `serve` says which file and ends with exit 1, and has made and changed nothing |
+| `before_0_4_0` | a folder with `v0.3.0.db` as `moot.db`, a `-wal`, a copy and a file: all of it is in `before-0.4.0/` byte for byte, one line says so, and the setup link works. The same when it stops after each rename and starts again. A second start moves nothing. When it stopped halfway and an older moot made a new `-wal`, that goes to the next folder and the first one stays. A `moot.db` that comes back later goes to `before-0.4.0-2/`, and the workspaces are untouched |
 | `silent_client` | a client that answers no ping is dropped, one that only answers pings stays (ping, silence and write at 50 ms, 1 s and 100 ms: a very busy machine can stop a test for half a second, and then the client cannot have answered) |
 | `sigterm` (in `crates/moot`, M0) | with a stream open: the client gets 1001, the process ends with exit 0 within 10 s |
 | `a_failed_operation_writes_nothing` | an error after the first write rolls back both data and events |
@@ -409,7 +410,7 @@ E1-20 was about plain HTTP on a network. M2.5 takes it away: E7-10 says what hap
 |---|---|---|
 | E5-01 profile | Ben changes name, picture and status | live for Mia, on old messages too |
 | E5-02 roles | Mia makes Ben an admin, then a member; Cara opens the admin address | Ben's admin pages come and go live; Cara gets "not found"; over the API, the last owner cannot step down (409) |
-| E5-03 a deactivated user | Mia deactivates Ben, who is in two workspaces, while he has a page of each open | that of this workspace goes to `/` and says why, the other goes on; an invite does not let him back in; his messages stay, marked; `@ben` is no longer offered; reactivating lets him in |
+| E5-03 a deactivated user | Mia deactivates Ben, who is in two workspaces, while he has a page of each open | that of this workspace shows the page of ui.md, 5.14, and its button leads to the other, which goes on; the invite he joined with, opened signed out, says that it was cancelled; his messages stay, marked; `@ben` is no longer offered; reactivating lets him in |
 | E5-05 sessions | Ben is signed in on two browsers; ends the other | that browser goes to sign in |
 | E5-07 push | allow notifications; turn push on; deliver a push to the service worker with the DevTools command `ServiceWorker.deliverPushMessage` | `push.subscribe` was called; `getNotifications()` has one that names the person and channel and carries the message's address. This test allows service workers, and replaces `PushManager.prototype.subscribe`, because the real one needs the browser maker's push service. The made-up endpoint is `https://fcm.googleapis.com/fcm/send/test`, and nobody writes to Ben, so the server sends nothing. To know that the push arrived, wrap `registration.showNotification` in the worker and wait for the call |
 | E5-08 push for one workspace | Ben is in two; he turns push on in one | the other says off; the browser has a subscription with the scope of the first only; signing out takes it away |
@@ -433,7 +434,6 @@ E1-20 was about plain HTTP on a network. M2.5 takes it away: E7-10 says what hap
 | E7-03 W join with an account | Ben, signed in, opens an invite of "Other" and presses Join; Cara has an account and is signed out: she opens the invite, signs in, joins | nobody types a name or makes a second account; the page came back to the invite after signing in; Mia sees them live |
 | E7-04 W signing out | Ben has a page of each workspace open and signs out in one | both go to sign in, at once |
 | E7-05 the wrong workspace | Ben, who is only in "Test", opens `/other/c/1`, then `/nothing/` | word for word the same page, with a way to his workspaces |
-| E7-06 another address | Mia changes the address of "Test" while Ben reads it | Ben's page goes to `/` and from there into the workspace at its new address; his draft is there |
 | E7-07 a second device | Ben makes a link in Account; opens it in another browser; makes a passkey there; signs out and in with it; removes the first passkey | the link works once; Account lists two, named after browser and system; the browser of the removed one is signed out |
 | E7-08 the last passkey, and a fresh one | Ben has one passkey; 11 minutes later (`@clock`) he presses Add a device | the last one has no Remove; "Use your passkey again" comes first, and Cancel makes no link |
 | E7-09 lost everything | Mia, a server admin, makes a link for Ben in the server's settings; Tom, an admin of "Test", looks for such a thing | Ben gets in and makes a passkey; Tom finds none, and the operation refuses him |
@@ -467,7 +467,7 @@ It has two workspaces, so that the switcher can be seen.
   in with `auth.demo`. Mia has two rows of made-up ones, for the page that lists them.
 - Nothing is random. Texts are written by hand, in a fixed order.
 - It makes no request to anyone: outgoing webhooks and Web Push are stored and shown, but never sent.
-- It prints `Open http://localhost:<port> and pick somebody.` There, on plain HTTP in a network too, one goes in as any of them.
+- It prints `Open http://localhost:<port> and pick somebody.` There one goes in as any of them.
 
 **The team: Harbour Bikes**, at `/harbour-bikes`, a workshop that builds cargo bikes. The accounts are those of the first eleven.
 
@@ -894,8 +894,10 @@ some browsers leave that header out. A bearer token needs neither.
 | an invite that is expired, revoked or used up; two people using the last use at the same moment | refused; one of the two gets in |
 | a sign-in link used twice; by two browsers at the same moment; one made before a newer one; one after an hour | refused; one of the two gets in |
 | a sign-in link as an invite, an invite as a sign-in link, the setup token as either | refused |
-| a cookie after sign out, and after the passkey it was opened with is removed | 401 in every workspace; its open event streams close |
+| a sign-in link made before a passkey of that account was removed, or before a session of it was ended by hand | refused |
+| a cookie after sign out, after it was ended from another device, and after the passkey it was opened with is removed | 401 in every workspace; its open event streams close |
 | a cookie after deactivation | 404 in that workspace, its stream there closes; the others go on |
+| any invite of the workspace that was open when somebody was deactivated, opened signed out | `gone`; no account and no user is made |
 | a token after revoking it; a deactivated person's or bot's token; a bot's token whose maker is deactivated or no longer an admin | 401; its open event stream closes; the next MCP call gets 401 |
 | a passkey that is removed while a sign-in with it is being checked | 401, no session is written |
 | a cookie value as a bearer token, and the other way round | 401 |
@@ -927,6 +929,9 @@ looked up in the wrong place finds something.
 | `passkey.finish` in another session than its `start` | refused |
 | a credential that is registered already, for another account | `conflict` |
 | `passkey.start`, `passkey.remove`, `account.sign_in_link`, `account.set_admin` 11 minutes after the last passkey | 403 with the field `session` |
+| the same with a copied cookie and `Host: localhost:<port>`, on a server with an https `MOOT_URL`: a session that a passkey opened, and one that a link opened, of an account with a passkey for the real name | 403 with the field `session` |
+| `auth.start` and `auth.finish` with `Host: chat.example.com:9999`, another name or an IP address, with and without `X-Forwarded-Proto: https`; the same for each operation that contract.md names there | `invalid`; no attempt is kept and no link is used up |
+| `passkey.remove` for the only one that works here; for one of an old name with none of this name left; for that same one after a new one was made here | `conflict`, `conflict`, removed |
 | `setup.finish` twice at once | one account and one workspace |
 
 ## 10. Speed

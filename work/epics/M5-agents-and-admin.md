@@ -3,7 +3,7 @@
 **Goal.** Programs take part like people do, through the same operations, and the people who run a workspace can look after it from
 the browser.
 
-**At the end a person can** see and end their own sign-ins, and use moot from a terminal, a script or an agent. An
+**At the end a person can** use moot from a terminal, a script or an agent. An
 admin can change roles, let someone go, and set up bots and webhooks. A host can let people in with the login provider they have.
 
 "contract 4" means section 4 of [contract.md](../../docs/design/contract.md); the same for
@@ -12,7 +12,6 @@ Every story also meets "Done means" in [AGENTS.md](../../AGENTS.md).
 
 | Story | | Screens change |
 |---|---|---|
-| M5-01 | Where you are signed in | yes |
 | M5-02 | People and roles | yes |
 | M5-04 | Access tokens and the CLI | yes |
 | M5-05 | Read the events: `event.list` and `moot watch` | |
@@ -22,43 +21,24 @@ Every story also meets "Done means" in [AGENTS.md](../../AGENTS.md).
 | M5-10 | Sign in with a login provider | yes |
 | M5-09 | Release 0.7.0 | |
 
-There is no M5-03: it was the reset link for a password. The sign-in link of M2.5-02 and M2.5-06 is in its place. M5-10 is built
+There is no M5-01 and no M5-03. The first was the list of sessions, which M2.5-06 has now. The other was the reset link for a
+password: the sign-in link of M2.5-02 and M2.5-06 is in its place. M5-10 is built
 before M5-09, which keeps its number.
 
-## M5-01 Where you are signed in
+## M5-02 People and roles
 
-**Goal.** See where you are signed in, and end what you do not know.
+**Goal.** An admin can give and take the role of admin, and let someone go without losing what they wrote.
 
 **Depends on:** M4-06
 
 **Done when**
 
 - [ ] The story starts with `node scripts/progress.mjs milestone M5 doing`.
-- [ ] `auth.sessions` and `auth.revoke_session` do what contract 4 says. They are of the server: one list for all workspaces.
-- [ ] A session that ends closes its streams with 4401 at once in every workspace, and its push subscriptions go with it.
-- [ ] `/settings/account` has the list "Where you are signed in" of ui 5.13.
-- [ ] The demo has 3 sessions of Mia.
-
-**Test**
-
-- Operations: `auth.sessions`, `auth.revoke_session`
-- `events.rs`: one more case in `ends_with_its_session`.
-- End to end: E5-05
-- Screens: `settings/account` again
-
-## M5-02 People and roles
-
-**Goal.** An admin can give and take the role of admin, and let someone go without losing what they wrote.
-
-**Depends on:** M5-01
-
-**Done when**
-
 - [ ] `user.set_role`, `user.deactivate` and `user.reactivate` do what contract 4 says, with everything that ends in the same transaction. An
       admin cannot act on an owner. The last active owner stays.
 - [ ] They write `user.updated` and `user.deactivated`. Deactivating is about this workspace: the person's streams here close with
-      4401 `deactivated`, the app goes to `/` and says why, and their account and other workspaces stay. No invite lets them back
-      in.
+      4401 `deactivated`, the app shows the page of ui 5.14, and their account and other workspaces stay. Every open invite of
+      the workspace is withdrawn, so none that they still have lets them back in.
 - [ ] `/settings/people` is that of ui 5.13: as a member, as an admin, as an owner. Nothing there reaches an account.
 - [ ] Admin pages come and go at once with the role. Anyone else who opens one gets the not-found page.
 - [ ] A deactivated person is not offered for mentions. Their messages stay. A direct message with them has the note of ui 5.3 in place of the
@@ -242,7 +222,7 @@ up.
 
 **Goal.** Version 0.7.0 is out and runs on the owner's Mac. Everything the spine lists is built.
 
-**Depends on:** M5-01 to M5-08, M5-10
+**Depends on:** M5-02 to M5-08, M5-10
 
 **Done when**
 

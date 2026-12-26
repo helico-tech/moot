@@ -91,7 +91,7 @@ because the notifications page of M4-04 needs `user.update` too.
 - [ ] Title, body, tag, address, lifetime and urgency are those of contract 6 ("Who is notified"). 404 or 410 removes the
       subscription; any other failure is one line in the log.
 - [ ] Sending never slows `message.send` down.
-- [ ] Signing out ends the pushes of that session in every workspace. Before it sends, the server looks whether the session still
+- [ ] A session that ends, by signing out, from another device or with its passkey, ends its pushes in every workspace. Before it sends, the server looks whether the session still
       exists. Two workspaces of one person have a subscription each; the title names the workspace. The demo never sends one.
 
 **Test**
