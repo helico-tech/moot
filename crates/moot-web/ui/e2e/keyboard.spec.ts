@@ -305,8 +305,12 @@ test.describe("with the demo team", () => {
     await expect.poll(id).toBeLessThan(above);
     await expect(on).toBeInViewport({ ratio: 1 });
     // What is pressed right behind them is not for the message that is gone from the screen.
-    await keys.press("End");
-    await keys.press("Delete");
+    await on.evaluate((el) => new Promise<void>((done) => {
+      const press = (key: string) => el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })), { port1, port2 } = new MessageChannel();
+      port1.onmessage = () => { if (document.activeElement !== el) return done(); press("Delete"); port2.postMessage(0); };
+      press("End");
+      port2.postMessage(0);
+    })); // at every moment until the focus has come along
     await expect.poll(id).toBeGreaterThan(above);
     await expect(on).toBeInViewport({ ratio: 1 });
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
