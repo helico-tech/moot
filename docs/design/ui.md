@@ -3,8 +3,9 @@
 The design of the web app. Build from this page; judge screenshots against it. The spine is
 [architecture](../architecture.md); what we do not build is in [vision](../vision.md); the demo team,
 the screenshot suite, the scan and the review are in [testing](testing.md).
+Several workspaces and passkeys come with M2.5; until then there is one workspace at `/`, and a sign-in with a password.
 Where a wireframe and the wording table (section 8) differ, the table wins. In the wireframes ▣ is the
-mark, ◍ an avatar, ⌕ search, ⌾ attach, ☺ emoji, ♢ the bell, ▤ reply, ⚇ people, ⚿ a lock, ◉ show password, ➤ send.
+mark, ◍ an avatar, ⌕ search, ⌾ attach, ☺ emoji, ♢ the bell, ▤ reply, ⚇ people, ⚿ a lock, ➤ send.
 
 1 [Principles](#1-principles) · 2 [Tokens](#2-tokens) · 3 [Layout](#3-layout) ·
 4 [Components](#4-components) · 5 [Screens](#5-screens-and-dialogs) ·
@@ -192,7 +193,7 @@ smile, device, sun, moon, play. `more` is drawn with a 2 px stroke. New ones:
 | UI text 14 px, messages 15 px (house: 13) | reading is the job; 13 px beside 15 px looks like two apps |
 | Section labels in sentence case, 12 px | plain English, and there are only two |
 | Sidebar 256 px (house: 240) | channel names at 14 px |
-| No status bar, no toolbar, no rail | nothing to count; connection shows only when it is lost; one server is one workspace |
+| No status bar, no toolbar, no rail | nothing to count; connection shows only when it is lost. The workspaces are in the menu behind the name: most people have one |
 | Phone starts on the list, not on a sheet over the content | people open a chat app to see who wrote |
 | Toasts on `--surface`, not inverted | they sit over message text for longer here |
 
@@ -256,21 +257,35 @@ One pane at a time. Each pane is a route, so the browser's back works. The arrow
 
 ### Routes
 
+Of the server:
+
 | Path | Shows |
 |---|---|
-| `/setup#<token>`, `/login`, `/invite#<token>`, `/reset#<token>` | the signed-out pages |
+| `/` | signed out: goes to `/login`. With one workspace: goes to it. With more: to the last one this browser had, else the list of 5.15. With none: says so |
+| `/setup#<token>`, `/login`, `/link#<token>` | the signed-out pages |
+| `/server`, `/server/<page>` with `workspaces`, `people` | the server's settings, for a server admin |
+| `/kit/<part>` | every component, in six parts; not linked, loaded on its own, needs no sign-in |
+
+Of a workspace. All of them are behind its address, which this page leaves out: `/c/7` is `/harbour-bikes/c/7`. The router has `/<workspace>` as its base.
+
+| Path | Shows |
+|---|---|
+| `/invite#<token>` | joining this workspace |
 | `/` | phone: home. Wider: goes to the last conversation, else `#general`, else the first channel |
 | `/c/<channel>` | a channel or a direct message; `?m=<message>` jumps to a message. `<channel>` is the id; a name works too and is replaced by the id |
 | `/c/<channel>/t/<root>` | the thread in the right pane; `?m=` jumps to a reply |
 | `/c/<channel>/people`, `/c/<channel>/u/<user>` | people, a profile, in the right pane |
 | `/channels` | channel browser |
 | `/search?q=&in=&from=&since=` | search |
-| `/settings`, `/settings/<page>` with `profile`, `notifications`, `sessions`, `tokens`, `people`, `invites`, `bots`, `webhooks`, `workspace` | settings; `/settings` is the list on a phone and Profile when wider |
-| `/kit/<part>` | every component, in six parts; not linked, loaded on its own, needs no sign-in |
+| `/settings`, `/settings/<page>` with `profile`, `account`, `notifications`, `tokens`, `people`, `invites`, `bots`, `webhooks`, `workspace` | settings; `/settings` is the list on a phone and Profile when wider |
 | anything else | not found |
 
-Kept in the browser (`localStorage`, prefix `moot.`): `theme`, `user` (the id of the person whose all the rest is), `last` (conversation), `draft.<channel>` and `draft.<channel>.<root>`, `edit.<channel>.<message>` (a change that is not saved), `unsent` (messages the server has not taken), `emoji` (recent). Signing out clears all but
-`theme`. In the tab alone (`sessionStorage`): the link of `/setup` and `/invite`, and what was typed there but for the password, until there is an account.
+**Another workspace is another page load.** The switcher is a list of links, and none of them stays inside the app: the cache, the stream and what was typed belong to one
+workspace, and so nothing of one can show in another.
+
+Kept in the browser (`localStorage`, prefix `moot.`): `theme`, `user` (the id of the account whose all the rest is), `workspace` (the address of the last one). For each workspace, with its id in the name (`moot.3.last`), so that a new
+address loses nothing: `last` (conversation), `draft.<channel>` and `draft.<channel>.<root>`, `edit.<channel>.<message>` (a change that is not saved), `unsent` (messages the server has not taken), `emoji` (recent). Signing out clears all but
+`theme`, for every workspace. In the tab alone (`sessionStorage`): the link of `/setup`, `/link` and `/invite`, and what was typed there, until there is an account.
 
 ## 4. Components
 
@@ -290,7 +305,6 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `button` | `primary`, `secondary` (border), `ghost`, `danger`; `sm` `md` `lg`; optional icon left | padding 12 (`sm` 8, `lg` 16); at most one primary per view |
 | `icon-button` | `ghost`, `outline`, `primary` (send); 28, 32, phone 44 | always a name and a tooltip. On a phone the ring of a `ghost` is drawn inside its 44 px, because they may end at the edge of the screen |
 | `input` | text, search (icon, clear), with prefix (`#`, `@`: their icons, not typed letters), with suffix button; `md` `lg` | placeholder never replaces the label |
-| `password-input` | `md` `lg` | an eye button "Show password" / "Hide password" |
 | `textarea` | grows with its text | |
 | `field` | label, control, hint, error | error takes the hint's place, and goes away at the first letter that is typed; linked with `aria-describedby`; a press on the label gives the control the focus and changes nothing. A `Form` around the fields gives the first wrong one the focus. It is sent once: until there is an answer, and after a good one, it takes no other press. An answer that is late says nothing about a field that was typed in since |
 | `select` | `md` | list as wide as the trigger; phone: sheet |
@@ -306,7 +320,7 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `count-pill` | `accent` | 18 px high; "99+" above 99 |
 | `kbd` | | the shortcut, for this system: ⌘K or Ctrl K |
 | `tooltip` | text, text and `kbd` | after 400 ms, at once when moving between; `--text` behind, `--bg` text; not on touch, also not when the focus comes to its control |
-| `menu` | the button that opened it keeps `--hover` behind it while it is open; actions, with icons, `danger` item last after a line, radio group, a note of plain text (the version), submenu-free | 32 px rows, 4 px padding, at least 200 px wide; phone: sheet with 48 px rows. A sheet that is about one thing starts with its name (`title`) and a line about it |
+| `menu` | rows may be links, with a tick for the one that one is at and a `count-pill` at the right; the button that opened it keeps `--hover` behind it while it is open; actions, with icons, `danger` item last after a line, radio group, a note of plain text (the version), submenu-free | 32 px rows, 4 px padding, at least 200 px wide; phone: sheet with 48 px rows. A sheet that is about one thing starts with its name (`title`) and a line about it |
 | `popover` | | 8 px from its trigger |
 | `dialog` | `form` 480, `confirm` 400 | title left, no ✕ on `confirm`; buttons right, primary last; phone: sheet, buttons fill the width, primary on top |
 | `sheet` | bottom | phone only |
@@ -350,7 +364,7 @@ Built from these in `features/`: `message`, `message-list`, `composer`, `file-ti
 | Profile | a 72 px circle and 3 lines |
 | Search, channel browser | 4 rows of their own height |
 | Settings form | a label line and a 32 px block (phone: 44) per field |
-| Invite page | the mark, a title, a line, 3 fields, the hints below the last two, and the button |
+| Invite page | the mark, a title, a line, 2 fields, the hint below the last, and the button |
 
 ## 5. Screens and dialogs
 
@@ -367,36 +381,47 @@ One card, 400 px wide, no border, on `--bg`, its top at 20vh; phone: 24 px from 
 The mark (40 px), a `hero` title, one line in `--text-dim`, fields 16 px apart, a full-width `lg` primary button.
 
 ```
-        ▣
-        Set up moot                       Join Harbour Bikes         Sign in to Harbour Bikes
+        ▣                                 ▣                          ▣
+        Set up moot                       Join Harbour Bikes         Sign in to moot
         Name your workspace…              Mia Larsen invited you.
-        Workspace name [            ]     Your name  [          ]    Handle    [@         ]
-        Your name      [            ]     Handle     [@         ]    Password  [        ◉]
-        Handle         [@           ]     Password   [        ◉]    [      Sign in       ]
-        Password       [          ◉]     [        Join        ]    Forgot your password? …
-        [      Start moot           ]
+        Workspace name [            ]     Your name  [          ]    [   Sign in with a passkey   ]
+        Address  chat.example.com/[  ]    Handle     [@         ]
+        Your name      [            ]     [   Make a passkey    ]    No passkey on this device? …
+        Handle         [@           ]     Already have an account?   New here? Ask for an invite.
+        [      Make a passkey       ]     Sign in
 ```
+
+"Make a passkey" checks the fields with `….start`, then opens the browser's own window, then calls `….finish`. While that window is open the button is loading and says "Look at your browser…".
 
 | Page | Calls | States |
 |---|---|---|
-| Setup | `server.info`, then `setup.complete` → `#general` | no token in the link: says where to find it, no form. Token refused on submit: the same, in place of the form. Already set up: says so, with "Sign in". Field errors |
-| Sign in | `server.info` for the name, `auth.login` → where you were going, else `/` | wrong pair: notice, password emptied and focused. Too many tries: notice with the wait, button disabled until then, and what was typed stays. "You were signed out" and "Password changed" as an info notice. Not set up yet: says so instead of a form |
-| Invite | `invite.show`, then `invite.accept` → `#general` | loading. No token in the link: says where the link is, no form. Ended: a title that says how (expired, used, cancelled) and a sentence, no form; the same for a link that never worked, and when it ends while somebody types. Handle taken: field error, which also says to sign in when it is yours. Below the form: the way to Sign in. Already signed in, whatever the link: where, as whom, and "Open moot". Not loaded: says so, with "Try again" |
-| Reset password | `auth.reset_password` → `/login`, with the handle from the answer filled in | one field: new password. A link that has ended is noticed on submit: it is said in place of the form |
+| Setup | `server.info`, then `setup.start`, `setup.finish` → `#general` of the new workspace | no token in the link: says where to find it, no form. Token refused: the same, in place of the form. Already set up: says so, with "Sign in". Field errors. The passkey was not made |
+| Sign in | `auth.start`, `auth.finish` → where you were going, else `/` | the browser gave none: notice. moot does not know the passkey: notice. Too many tries: notice with the wait, button disabled until then. "You were signed out" as an info notice. Not set up yet: says so, no button. The demo: one row for each of the made-up people instead of the button, `auth.demo` |
+| Sign-in link | `auth.use_link`; then `passkey.start`, `passkey.finish` → `/` | first a button "Sign in on this device", so that opening the page does not use the link up; then "Make a passkey" with "Not on this device" beside it. Ended or wrong: says so, no button. The passkey was not made: notice, and one is signed in all the same |
+| Invite, no account here | `invite.show`, then `invite.start`, `invite.finish` → `#general` | loading. No token in the link: says where the link is, no form. Ended: a title that says how (expired, used, cancelled) and a sentence, no form; the same for a link that never worked, and when it ends while somebody types. Handle taken: field error, which also says to sign in when it is yours. Below the form: "Already have an account? Sign in", which comes back to this page. Not loaded: says so, with "Try again" |
+| Invite, signed in | `invite.show`, then `invite.join` → `#general` | "Join Harbour Bikes", as whom, and one button "Join". In it already, whatever the link: says so, and "Open moot". Taken out of it: says so, no button |
 
-On a phone the button of Setup, Invite and Sign in sticks to the bottom of the screen while the form is longer than that, so it
+**When passkeys cannot work here.** These pages, all but the demo's, look before they draw a form. They show one of two notices in its place:
+
+| What is wrong | How the page knows |
+|---|---|
+| The address: plain HTTP that is not localhost, or an IP address | `isSecureContext` is false, or the host is an address of numbers. (`127.0.0.1` goes to `localhost` by itself; contract, section 6.) |
+| The browser is too old | there is no `PublicKeyCredential`, or it lacks `parseCreationOptionsFromJSON` |
+
+**Use your passkey again.** Any call can answer that a fresh passkey is needed (`forbidden`, field `session`). One place in the app deals with it: a `confirm` dialog with one button "Use passkey", then the same call again. Cancel leaves everything as it was. When another account's passkey was
+used, the page loads again and is theirs.
+
+On a phone the button of these pages sticks to the bottom of the screen while the form is longer than that, so it
 is in view beside a keyboard too.
 
 The handle is suggested from the name while the person has not typed one: lower case, spaces to `-`, only allowed
-characters. Tokens are read from the `#` part, then removed from the address bar. The tab keeps the token, and what was typed but for
-the password, until there is an account: a phone reloads a page by itself when one comes back from another app. For password managers: a handle has
-`autocomplete="username"`; a password `current-password` on Sign in, and `new-password` on Setup, Invite, Reset
-and Change password.
+characters; the address from the workspace's name in the same way. Tokens are read from the `#` part, then removed from the address bar. The tab keeps the token, and what was typed,
+until there is an account: a phone reloads a page by itself when one comes back from another app. A new passkey is named after the browser and the system: "Safari on iPhone".
 
 ### 5.2 Shell and sidebar
 
 ```
-▣ Harbour Bikes ▾         workspace menu
+▣ Harbour Bikes ▾ ●       workspace menu; the dot: something new in another one
 [⌕ Find a channel…   ⌘K]  opens the palette
 Channels               +  new channel
 # deploys                 unread: bold
@@ -428,7 +453,23 @@ Direct messages        +  new message
 - **Selected** follows the route; in settings, search and the channel browser nothing is selected, except "Browse channels" on its page.
 - "Browse channels" stands 8 px below the last channel: from there on the rows do something.
 - The rows are a list, and the start of a conversation is a group with the conversation's name: "Invite people" is in both, and in the people pane, and one who hears the page must know which it is. For the same reason the rows with their "+" are the group "Channels": "New channel" is also in the header of `/channels`.
-- **Workspace menu:** Invite people, People, Browse channels, Settings, Keyboard shortcuts, then "moot 1.4.2" as plain text. **Your menu:** Set a status (profile settings with that field focused), Settings, Sign out (`auth.logout`).
+- **Switching.** With more than one workspace the menu starts with them, by name: a tick at the one you are in, **bold** with something unread, a pill with what is for you, as in the sidebar. A press opens the
+  workspace, at the conversation you had there last. What it shows comes from `account.show`, asked at the start, when the tab is shown, when the menu opens, and once a minute while the tab is shown.
+- **The dot** (8 px, `--accent`) stands behind the name while another workspace has something for you or unread. It is not on a phone's back arrow, and not in the tab's title: those are about this workspace.
+
+  ```
+  ✓ Harbour Bikes
+    Canal Rowing Club      2
+  ─────────────────────────
+    Invite people
+    People …
+    Keyboard shortcuts
+  ─────────────────────────
+    New workspace              a server admin only
+    Server settings            a server admin only
+    moot 1.4.2
+  ```
+- **Workspace menu:** the workspaces, then Invite people, People, Browse channels, Settings, Keyboard shortcuts; for a server admin New workspace and Server settings; then "moot 1.4.2" as plain text. **Your menu:** Set a status (profile settings with that field focused), Settings, Sign out (`auth.logout`; it ends the sign-in for all your workspaces in this browser).
 - **Browser tab:** `(3) #general · Harbour Bikes`, the number being all pills together; on other pages their title, `Settings · Harbour Bikes`. The favicon gets a red dot (`--danger-fill`, 10 of 32 units, top right) while it is above 0.
 
 | State | Look |
@@ -568,7 +609,8 @@ avatar anywhere (message, reaction list, mention) opens this pane. Long names wr
 | Edit channel | Name, Topic, "Save" | `channel.update` |
 | Add people | combobox of people and bots who are not in it, chips, "Add". With a bot picked for a private channel, a line: "Admins can read what a bot can read." | `channel.add_member` for each. What does not get through stays picked, with the reason above it. Everyone is in it: says so, with "Invite people" |
 | New message | combobox of people and bots, chips; "Open" | `dm.open`, opens it. Mod+Shift+K. One person and Enter twice is enough |
-| Invite people | Expires after (1, 7 or 30 days; default 7), People who can use it (1, 10, 100; default 10), "Create link". Then: the link in a `copy-field`, "Anyone with this link can join until 31 December, 10 people at most. It is shown only once.", "Done". When the link's host is `localhost`, `127.0.0.1` or `::1`: a `warn` notice above it, because the link works only on this computer | `invite.create` |
+| Invite people | Expires after (1, 7 or 30 days; default 7), People who can use it (1, 10, 100; default 10), "Create link". Then: the link in a `copy-field`, "Anyone with this link can join until 31 December, 10 people at most. It is shown only once.", "Done". When the link's host is `localhost`: a `warn` notice above it, because the link works only on this computer | `invite.create` |
+| New workspace | Name, Address (with the server's address as its prefix; suggested from the name), "Create workspace". For a server admin | `workspace.create`, opens it. Address taken or refused: field error |
 | Keyboard shortcuts | the table of section 7 in two columns: what a key does, and the key | none |
 | Image viewer | the picture on `--scrim-image`, at most its own size; name, author, time; Download, ✕; arrows between the message's pictures | none |
 
@@ -621,8 +663,8 @@ The sidebar becomes the navigation; the conversation is one press away. Every pa
 ‹ Back to chat        Notifications
 You                   ─────────────────────────────
   Profile
-  Notifications       content, 720 px at most
-  Password and sessions
+  Account             content, 720 px at most
+  Notifications
   Access tokens
 Workspace
   People
@@ -634,20 +676,27 @@ Workspace
 
 | Page | Contents | Calls | States beyond loading and failed |
 |---|---|---|---|
-| Profile | Picture (72 px, "Change picture", "Remove"; the browser crops to a square of at most 512 px before upload), Name, Handle, Status (80 characters), "Save changes"; below a line, "On this device": Theme (System, Light, Dark) | `POST /api/v1/files`, `user.update` | handle taken, saved toast, leaving with changes asks |
-| Notifications | "On this device": a switch. "Notify me about": Mentions, direct messages and my threads / Every message / Nothing. "Set one channel apart with the bell at its top." | `push.key`, `push.subscribe`, `push.unsubscribe`, `user.update` | off, on, blocked in the browser, not possible on plain HTTP, iPhone not installed |
-| Password and sessions | Current password, New password, "Change password"; then rows: "Firefox on Linux", "Active now" or "Last used 2 March", the "This device" tag, "Sign out" | `auth.change_password`, `auth.sessions`, `auth.revoke_session` | wrong password, only this one |
-| Access tokens | what they are for; rows: name, "Last used today", "Revoke" (asks); "New token" → name → shown once in a `copy-field`, with "`moot login <address> --token`, then paste the token" and the MCP address `<address>/mcp` below | `token.list`, `token.create`, `token.revoke` | none yet, just made |
-| People | search; rows: avatar, name, handle, role tag, "Message" (`dm.open`); "Invite people". Admins also get ⋯: Make admin or Make member, Password reset link (shown once), Deactivate (asks), and a "Deactivated" group with Reactivate. An owner also gets Make owner, and ⋯ on other owners | `user.list`, `user.set_role`, `user.reset_link`, `user.deactivate`, `user.reactivate` | as a member, as an admin, very many. Your own row has no ⋯; for an admin an owner's row has none |
+| Profile | Picture (72 px, "Change picture", "Remove"; the browser crops to a square of at most 512 px before upload), Name, Status (80 characters), "Save changes", and the line "For Harbour Bikes only." when one is in more than one workspace; below a line, "On this device": Theme (System, Light, Dark) | `POST /api/v1/files`, `user.update` | saved toast, leaving with changes asks |
+| Notifications | "On this device": a switch. "Notify me about": Mentions, direct messages and my threads / Every message / Nothing. "Set one channel apart with the bell at its top." | `push.key`, `push.subscribe`, `push.unsubscribe`, `user.update` | off, on, blocked in the browser, iPhone not installed. With more than one workspace: "For Harbour Bikes only." |
+| Account | "The same in all your workspaces." Handle, "Save". **Passkeys**: rows with the name, "This device" for the one of this session, "Last used today", for one of another host name "Made at chat.old.example. It does not work here."; ⋯ Rename, Remove (asks). "Make a passkey here" while this session came in by a link, and "Add a device", which makes a sign-in link: shown once in a `copy-field`, with what to do with it. From M5 **Where you are signed in**: rows "Firefox on Linux", "Active now" or "Last used 2 March", the "This device" tag, "Sign out" | `account.update`, `passkey.*`, `account.sign_in_link`; `auth.sessions`, `auth.revoke_session` | handle taken, the last passkey (no Remove, and why), link made, only this session |
+| Access tokens | what they are for; rows: name, "Last used today", "Revoke" (asks); "New token" → name → shown once in a `copy-field`, with "`moot login <address>`, then paste the token" and the MCP address `<address>/mcp` below; `<address>` has the workspace in it. "For Harbour Bikes only." | `token.list`, `token.create`, `token.revoke` | none yet, just made |
+| People | search; rows: avatar, name, handle, role tag, "Message" (`dm.open`); "Invite people". Admins also get ⋯: Make admin or Make member, Deactivate (asks), and a "Deactivated" group with Reactivate. An owner also gets Make owner, and ⋯ on other owners | `user.list`, `user.set_role`, `user.deactivate`, `user.reactivate` | as a member, as an admin, very many. Your own row has no ⋯; for an admin an owner's row has none |
 | Invites | for everyone; an admin sees all, others their own. "New invite" above the rows. A row: "Made by Tom Becker" or "Made by you", below it "3 of 10 used · Ends in 6 days" (on the last day in hours, in the last hour in minutes), and "Revoke" (asks). After it the first control of the page has the focus | `invite.list`, `invite.create`, `invite.revoke` | none open |
 | Bots | one card per bot: avatar, name, handle, its tokens (name, last used, Revoke), "New token", ⋯ Edit (Name, Handle, Picture), Deactivate; "New bot" (Name, Handle) then its first token, shown once | `user.list`, `user.create_bot`, `user.update`, `token.*`, `user.deactivate` | none yet, just made |
 | Webhooks | two groups. "Incoming": name, channel. "Outgoing": address, "Made by Tom"; when its maker is no longer an active admin, in `--danger`: "Stopped, because Tom is no longer an admin. Make a new one." Delete (asks). "New incoming webhook": Name, Channel → its address, shown once, with a `curl` line. "New outgoing webhook": Address, with the hint "It gets everything that happens in public channels." → its signing secret, shown once | `webhook.list`, `webhook.create`, `webhook.delete` | none yet, just made, stopped |
-| Workspace | Name, "Save changes"; version and a link to the docs | `workspace.update` | saved |
+| Workspace | Name, "Save changes"; its address as text, which a server admin can change in the server's settings; version and a link to the docs | `workspace.update` | saved |
 
 On a phone a table row keeps its first two facts and puts actions behind ⋯.
 
 Until Profile is there (M4), `/settings` itself is the page "On this device", under "You" in the navigation. On a phone, which has no
-navigation, rows below it lead to Invites and, for an admin, to Workspace.
+navigation, rows below it lead to Account (from M2.5), Invites and, for an admin, to Workspace.
+
+**Server settings**, `/server`. The same page with its own navigation, "Workspaces" and "People", and "‹ Back to Harbour Bikes" (or "‹ Back" when one is in none).
+
+| Page | Contents | Calls | States beyond loading and failed |
+|---|---|---|---|
+| Workspaces | "New workspace". Rows: name, address, "12 people"; "Open" when it is yours, and nothing in its place when not; ⋯ Change address: a dialog that says what stops, Address, "Change address". Below the rows: "You see the workspaces, not what is in them. To get in, ask somebody there for an invite." | `workspace.list`, `workspace.create`, `workspace.set_address` | address taken |
+| People | search; rows: name, handle, the workspaces they are in (or "In no workspace"), tag "Server admin"; ⋯ Make a sign-in link (asks, then shown once), Make server admin, or No longer server admin | `account.list`, `account.sign_in_link`, `account.set_admin` | very many, link made, the last server admin (no such action) |
 
 ### 5.14 When something is wrong
 
@@ -660,11 +709,19 @@ navigation, rows below it lead to Invites and, for an admin, to Workspace.
 | Back again | the bar goes away, and a focus on its button goes to the page. What could not load meanwhile loads now. The stream sends what was missed, or `reset` and then `client.boot`; your place and drafts stay |
 | Server was updated (the `version` in a `ping` differs from the one in the first `client.boot` of this page load) | `page-bar` (info): "moot was updated." and "Reload". A part of the app that loads late and is gone after an upgrade reloads the page by itself: once, and only when the server answers. After that it is a screen that crashed |
 | Somebody else has signed in to this browser, in another tab | the page loads again, and is theirs. A tab that slept through it does the same before it connects |
-| Any call answers "not signed in" | `/login` with "You were signed out.", or that the account is deactivated; signing in returns to the same page; drafts stay (a new person's sign-in clears them). Who was not signed in in this browser before gets the plain sign-in page, without the notice |
+| Any call answers "not signed in" | `/login` with "You were signed out."; signing in returns to the same page; drafts stay (a new person's sign-in clears them). Who was not signed in in this browser before gets the plain sign-in page, without the notice |
+| The workspace is not there for you: a wrong address, a new one, or you were taken out of it | a page of the server, without a sidebar: "There’s no workspace here for you", why, and "Go to your workspaces", which is `/`. While you are in it and it happens: the same page, at once |
 | A settings page for admins, opened by someone else | the not-found page; when you stop being an admin the pages go away at once |
 | Unknown address | main area (or a plain page when signed out): "This page doesn't exist", why, "Go to your messages". On a phone the header has the back arrow and the workspace's name |
 | A screen crashes, or a part of it does not load | an error boundary per pane: "Something broke here", "Try again"; its header and the other panes go on. "Try again" asks for the part again, and for what the server had answered, and does not reload the page. The sidebar is a pane too |
 | A binary built without the web app | the server's own page: `<title>moot</title>`, the mark, "The web app is not in this build", "Run `npm ci && npm run build` in `crates/moot-web/ui`, then build moot again.", "The API and the CLI work." System font, `color-scheme: light dark`, text column 480 px, no script |
+
+### 5.15 Your workspaces, `/`
+
+A card as in 5.1: the mark, "Your workspaces", and a row for each of `account.show`: its name, below it its address, bold and a pill as in the switcher. A press opens it. Below them "New workspace" for a server admin, and "Signed in as Mia Larsen. Sign out".
+
+It shows only when there is something to choose: more than one, and none that this browser had before. So one sees it right after signing in. **In no workspace:** "You’re in no workspace", "Ask somebody for an invite." and "Sign out"; for a server admin
+"Make a workspace, or ask somebody for an invite." and "New workspace".
 
 ## 6. Conversation behaviour
 
@@ -792,33 +849,56 @@ F6 goes to the selected row of the sidebar, to a message, to the text of the com
 Sentence case, no exclamation marks, no "please", no "oops". "you", never "the user". Curly quotes and "…" in one character.
 Buttons say what they do; a confirmation's button repeats its verb (Delete, Leave, Revoke), next to Cancel. An error says what happened, then what to do. `{x}` is filled in. A message that comes from the server is shown as it is; the server uses the texts of this table.
 
-**Words.** channel, direct message (sidebar title), message, thread, reply, handle, workspace, people (not users, members), admin, sign in, sign out, archive, access token, incoming webhook, outgoing webhook.
+**Words.** channel, direct message (sidebar title), message, thread, reply, handle, workspace, people (not users, members), admin, server admin, passkey, sign-in link, account (what is the same everywhere; not for a person in one workspace), sign in, sign out, archive, access token, incoming webhook, outgoing webhook.
 
 | Where | Text |
 |---|---|
-| **Buttons** | Sign in · Join · Start moot · Send · Save · Save changes · Cancel · Delete · Try again · Try now · Reload · Copy / Copied · Done · Create channel · Join channel · Add people · Invite people · Create link · Message · Open · Add |
-| Setup title, line | Set up moot · Name your workspace and make your account. You can change the workspace’s name later. (from M4, when a person has a page for theirs: You can change both later.) |
+| **Buttons** | Sign in with a passkey · Make a passkey · Not on this device · Use passkey · Join · Create workspace · Send · Save · Save changes · Cancel · Delete · Try again · Try now · Reload · Copy / Copied · Done · Create channel · Join channel · Add people · Invite people · Create link · Message · Open · Add |
+| Setup title, line | Set up moot · Name your first workspace and make your account. You can change all of it later. |
 | Setup, no token | Open the setup link · The server printed it when it started. Run `moot setup-link` on the server for a new one. |
 | Setup, bad token | This setup link doesn’t work · Run `moot setup-link` on the server for a new one. |
 | Setup, already done | moot is already set up · Sign in |
-| Sign in, below the form | Forgot your password? Ask an admin for a reset link. If you run this server: `moot reset-link <handle>`. (both from M5) New here? Ask for an invite. |
+| Passkey hint, on Setup and Invite | You sign in with your finger, your face or a PIN. There is no password. |
+| Sign in | Sign in to moot |
+| Sign in, below the button | No passkey on this device? On a device where you are signed in, open Settings, Account, and press Add a device. Lost them all? Ask a server admin for a sign-in link. If you run this server: `moot sign-in-link <handle>`. New here? Ask for an invite. |
+| The demo | Look around as · {Mia Larsen}, {owner} · This is a made-up team. Nothing you do here is kept. |
+| While the browser asks | Look at your browser… |
+| No passkey was used | No passkey was used. Try again, or see below. (making one: No passkey was made. Try again.) |
+| It has one already | This device already has a passkey for you. |
+| Passkey, refused (the server) | moot does not know this passkey. It may have been removed, or made at another address. · That took too long. Try again. · That passkey did not work. Try again. |
+| No HTTPS | moot needs HTTPS here · You sign in with a passkey, and browsers allow that only on a secure address with a name. On the computer that runs moot, open http://localhost:{8484}. For everybody else, put HTTPS in front of it. · How to do that (a link to the README) |
+| Old browser | This browser can’t use passkeys · Update it, or open moot in a new Chrome, Edge, Firefox or Safari. |
+| Sign-in link | Sign in on this device · This link works once, for one hour. · Sign in on this device (the button) |
+| Sign-in link, then | You’re signed in, {Mia} · Make a passkey, so that you can sign in here again. (Not on this device: when it is not yours.) |
+| Sign-in link, ended | This link doesn’t work any more · It works once, for one hour. Make a new one where you are signed in, or ask a server admin. |
+| Passkey again | Use your passkey again · So that nobody else can do this while you are away from your screen. |
+| Your workspaces | Your workspaces · Signed in as {Mia Larsen}. · Sign out |
+| In no workspace | You’re in no workspace · Ask somebody for an invite. (a server admin: Make a workspace, or ask somebody for an invite.) |
+| Workspace not found | There’s no workspace here for you · The address may be wrong or have changed, or you were taken out of it. · Go to your workspaces |
+| Something new elsewhere, for screen readers | {Harbour Bikes}, something new in another workspace |
+| New workspace | New workspace · Its address: {chat.example.com/}{canal-rowing} · You’ll be its owner. Invite people from there. |
+| Address, field errors | Enter an address. · Use small letters, numbers and dashes. · Start with a letter, and end with a letter or a number. · Use {2} to {32} characters. · moot needs this address itself. Choose another. · There is already a workspace at this address. |
+| Change address | Change the address of {Harbour Bikes}? · The old address stops at once. Links in messages, webhooks, agents and command lines that use it must be changed by hand. People stay signed in. |
+| Add a device | Add a device · Open this link on the other device. It signs you in there once, within one hour. · Send it only to yourself: whoever opens it is you. |
+| Sign-in link for somebody | Make a sign-in link for {Noor de Vries}? · Whoever opens it is signed in as {Noor}, in every workspace {Noor} is in. Give it to {Noor} and nobody else. It works once, for one hour. |
+| Remove a passkey | Remove “{Safari on iPhone}”? · You can’t sign in with it any more, and where it was used you are signed out. |
+| The last passkey | This is your last passkey here. Add another one first. |
+| Handle, in Account | You are @{mia} in all your workspaces. |
+| Server admin | Make {Tom Becker} a server admin? · Server admins make workspaces and sign-in links. · Make someone else a server admin first. (the server) · Only a server admin can do this. (the server) |
 | Invite, below the form | Already have an account? Sign in |
-| Sign in, wrong | That handle and password don’t match. |
 | Too many tries | Too many tries. Wait {2 minutes} and try again. |
 | Signed out | You were signed out. Sign in to go on. |
 | Not set up | This server isn’t set up yet. Open the setup link it printed, or run `moot setup-link`. |
+| Invite, with an account | You’re signed in as {Mia Larsen}. · Join · Not you? Sign out |
+| Invite, taken out | You were taken out of this workspace. Ask an admin to let you back in. |
 | Invite | Join {workspace} · {Tom Becker} invited you to the team chat. |
 | Invite, no token | Open the invite link · It is in the message that somebody sent you. Ask them for a new one if it is gone. |
 | Invite ended | This invite has expired · This invite was already used · This invite was cancelled · This invite link doesn’t work (it never was one) · Ask the person who sent it for a new one to join {Harbour Bikes}. |
 | Invite, not loaded | Can’t open this invite · That didn’t work. Try again. (the button: Try again) |
-| Deactivated | This account is deactivated. Ask an admin. |
 | Already signed in | You’re already in {Harbour Bikes} · You’re signed in as {Mia Larsen}. · Open moot |
-| Reset | Choose a new password · Reset link ended: This link has ended · Ask an admin for a new one. |
-| Password changed | Your password is changed. Sign in with the new one. |
-| Field errors | Enter a name. · Enter a name for the workspace. (Setup) · Enter a handle. · Enter a password. (Sign in) · That handle is taken. (on Invite also: If it is yours, sign in.) · Use letters, numbers, dots, dashes and underscores. · Start with a letter, and end with a letter or a number. · Use at least {10} characters. · Use at most {300} characters. · That’s not your current password. · There is already a channel called #{website}. · Use letters, numbers, dashes and underscores. · Start with a letter or a number. · Use at least one letter. · Pick at least one person. · Pick a channel. |
+| Field errors | Enter a name. · Enter a name for the workspace. (Setup) · Enter a handle. · That handle is taken. (on Invite also: If it is yours, sign in.) · Use letters, numbers, dots, dashes and underscores. · Start with a letter, and end with a letter or a number. · Use at most {300} characters. · There is already a channel called #{website}. · Use letters, numbers, dashes and underscores. · Start with a letter or a number. · Use at least one letter. · Pick at least one person. · Pick a channel. |
 | Channel of a webhook | Channel name (the placeholder) · Where its messages go. (the hint) |
-| Password hint | At least {10} characters. |
-| Handle hint | You sign in with it: @{mia} (while the field is empty: You sign in with it.) From M2, when mentions work: You sign in with it, and people use it to mention you: @{mia} |
+| Handle hint | People use it to mention you: @{mia} (while the field is empty: People use it to mention you.) |
 | Topic | Topic (optional) · What is this channel for? (the hint) |
 | Private hint | Only people you add can find and read it. |
 | Composer | Message #{general} · Message {Tom Becker} · Reply… |
@@ -844,7 +924,7 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Invite people | Expires after · 1 day, 7 days, 30 days · People who can use it · 1, 10, 100 · Create link |
 | Invite made | Anyone with this link can join until {31 December}, {10 people} at most. It is shown only once. (one: 1 person at most) · Done |
 | Invite, too many or not found (the server) | There are already 100 open invites. Revoke one first. · That invite doesn’t exist. · Choose 1 to 30 days. · Choose 1 to 100 people. |
-| Invite on this computer only | This link works only on this computer. Put moot on an address others can open, then make a new link. Below it the link "Run it for your team", to that part of the README |
+| Invite on this computer only | This link works only on this computer. Give moot an address with HTTPS that others can open, then make a new link. Below it the link "Run it for your team", to that part of the README |
 | Upload | {photo.png} is too big. The limit is {50 MB}. · Upload failed. · You can add 10 files at a time. · The server’s disk is full. Ask the person who runs it to make room. |
 | Deleted | This message was deleted. |
 | Message link gone (and the server) | That message is gone. |
@@ -872,7 +952,6 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Workspace page | Save changes · moot {1.4.2} · Documentation |
 | Push off / on | Show notifications on this device, even when moot is closed. |
 | Push blocked | Your browser blocks notifications from moot. Allow them in the browser’s site settings. |
-| Push on HTTP | Needs HTTPS. Until then you’ll see counts in the sidebar and the tab. |
 | Push on iPhone | Add moot to your Home Screen first: Share, then Add to Home Screen. |
 | Tokens none | No tokens yet · A token lets the CLI, a script or an agent act as you. |
 | Copying failed | Press ⌘C, Press Ctrl C, on a touch screen: Hold to copy |
@@ -880,6 +959,7 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Keyboard shortcuts | Everywhere: Jump to a conversation or an action · Previous, next conversation · Previous, next unread conversation · Next, previous area · Close, or go to the newest message · Keyboard shortcuts. In the message box: Send · New line · Bold · Italic · Edit your last message (empty box). On a message: Previous, next message · Edit · Delete |
 | For screen readers | {Tom Becker}: {the text} · {5} new messages · Message not sent · Connection lost · Connected |
 | Shown once | Copy it now. You won’t see it again. |
+| For one workspace | For {Harbour Bikes} only. |
 | Revoke token | Revoke “{laptop}”? · Anything using it stops working at once. |
 | Revoke invite | Revoke this invite? · Made by {Priya Nair}, {0 of 1 used}, ends {in 21 hours}. Nobody can join with it any more. |
 | Delete webhook | Delete “{Workshop bot}”? · Its address stops working at once. (outgoing: Events are no longer sent to {address}.) |
@@ -889,9 +969,9 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Invites none | No open invites · Create a link and send it to someone. |
 | Invites failed | Can’t load the invites · Check your connection and try again. |
 | Invites, on a phone in Settings | Links that let people in |
-| Deactivate | Deactivate {Noor de Vries}? · They are signed out everywhere and can’t come back until you reactivate them. Their messages stay. Bots whose token they made, and outgoing webhooks they made, stop until an admin makes new ones. |
+| Deactivate | Deactivate {Noor de Vries}? · They can’t open {Harbour Bikes} until you reactivate them. Other workspaces they are in stay open to them. Their messages stay. Bots whose token they made, and outgoing webhooks they made, stop until an admin makes new ones. |
 | Webhook stopped | Stopped, because {Tom} is no longer an admin. Make a new one. |
-| Push title | {Tom} in #{website} · {Tom} |
+| Push title | {Tom} in #{website} · {Tom} (in more than one workspace: {Tom} in #{website} · {Harbour Bikes}) |
 | Saved | Saved. |
 | Link of a channel or a message | Copy link · Link copied. |
 | Text and code of a message | Copy text · Copied. · Copy code (the button on a code block) |
@@ -919,7 +999,10 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | `icon-maskable-512.png` | full tile, the bubbles at 80% |
 | `badge-96.png` | the two bubbles in white on nothing, for Android notifications |
 
-- The mark is the workspace's picture too (24 px in the sidebar, 40 px on sign-in pages). The manifest has name `moot`, `display: standalone`, `background_color` and `theme_color` #F6F6F8.
+- The mark is the picture of every workspace too (24 px in the sidebar, 40 px on sign-in pages); the name tells them apart.
+- **The app on a home screen is the server, not a workspace** (from M4): one app, with `id`, `start_url` and `scope` `/`, so switching stays inside it, and it opens the workspace one had last. Pushes are per workspace: the page registers the one `/sw.js` with
+  the scope `/<workspace>/`, so the browser keeps a subscription for each, and a press on a notification opens a window of that workspace.
+- The manifest has name `moot`, `display: standalone`, `background_color` and `theme_color` #F6F6F8.
 - **moot.helico.app** uses the same `tokens.css`, Inter, mark, buttons, radii and both themes. One page, at most 1040 px wide: wordmark and a GitHub link; a 40/44 px 600 headline; one sentence; the install command in a `copy-field`; one large screenshot from the screenshot suite, light or dark to match the visitor; six short facts from the vision; how to run it; a footer. No illustrations, no gradients, no tracking, no claims we cannot show. Its text follows section 8.
 
 ## 10. Screen catalogue
@@ -928,31 +1011,46 @@ The list the screenshot suite photographs, and the unit of design review: every 
 phone 390×844} × {light, dark}. A row is a screen in one state. Its id is `<screen>/<state>` and stable: file names, issues and
 reviews use it. A new screen or state gets a row here first. "From" is the milestone that builds it.
 
-The server is `moot serve --demo` signed in as Mia, unless the row says otherwise. People, channels and
+The server is `moot serve --demo` signed in as Mia, unless the row says otherwise. From M2.5 a path is one of `/harbour-bikes`, unless it is one of the server. People, channels and
 messages are the demo team in [testing](testing.md), section 5; how a state is reached and held is its section 6. `kit` rows are photographed at full length, the one exception to
 "the window only"; each shows what is built so far.
 
 | Id | How to reach it | From |
 |---|---|---|
 | `setup/empty` | an empty server, its setup link | M1 |
-| `setup/errors` | press "Start moot" with nothing filled in | M1 |
+| `setup/errors` | press "Make a passkey" (before M2.5 "Start moot") with nothing filled in | M1 |
 | `setup/no-token` | `/setup` | M1 |
 | `setup/bad-token` | `/setup#wrong`, fill in, submit | M1 |
-| `signin/empty` | signed out, `/login` | M1 |
-| `signin/wrong-password` | sign in as `mia` with a wrong one | M1 |
-| `signin/limited` | the same until it is refused | M1 |
+| `setup/passkey-failed` | fill in, submit, the authenticator refuses | M2.5 |
+| `signin/empty` | signed out, `/login`, on a server that was set up; not the demo | M1 |
+| `signin/wrong-password` | sign in as `mia` with a wrong one. M2.5-03 takes this row out, with the password | M1 |
+| `signin/limited` | press Sign in, `auth.start` answers 429 | M1 |
+| `signin/failed` | press Sign in, the authenticator refuses | M2.5 |
+| `signin/unknown` | sign in with a passkey that the server does not have | M2.5 |
+| `signin/demo` | the demo, signed out, `/login` | M2.5 |
+| `signin/needs-https` | a server that was set up, at `http://moot.test:<port>/login` | M2.5 |
+| `signin/old-browser` | `/login` in a browser without `PublicKeyCredential` | M2.5 |
+| `link/ready` | a sign-in link for Mia | M2.5 |
+| `link/passkey` | then "Sign in on this device" | M2.5 |
+| `link/ended` | the same link again | M2.5 |
+| `start/choose` | signed in as Mia, `/`, nothing kept in this browser | M2.5 |
+| `start/none` | signed in as somebody who was taken out of their only workspace, `/` | M2.5 |
+| `start/none-admin` | the same, a server admin | M2.5 |
 | `signin/signed-out` | signed in on a page, session ended elsewhere | M1 |
 | `invite/empty` | signed out, a new invite link | M1 |
 | `invite/handle-taken` | join as `tom` | M1 |
 | `invite/ended` | a cancelled invite link | M1 |
-| `invite/signed-in` | a new invite link as Mia | M1 |
-| `reset/empty` | a reset link for Priya | M5 |
-| `reset/ended` | the same link, used: fill in, submit | M5 |
+| `invite/signed-in` | a new invite link as Mia, who is in already | M1 |
+| `invite/join` | a new invite link of Harbour Bikes, as Vera, who is only in Canal Rowing Club | M2.5 |
+| `invite/taken-out` | the same as Noor, who was deactivated | M2.5 |
 | `home/default` | `/` (wider than a phone this goes on to `#general`) | M0 |
 | `home/loading` | `client.boot` held back | M1 |
 | `home/failed` | `client.boot` answers 500 | M1 |
 | `home/first-day` | `/` on an empty server just after setup | M1 |
-| `home/workspace-menu` | press the workspace name | M0 |
+| `home/workspace-menu` | press the workspace name; from M2.5 with two workspaces, one with something new | M0 |
+| `home/workspace-menu-member` | the same as Priya, who has one and is no server admin | M2.5 |
+| `workspace-new/empty` | New workspace | M2.5 |
+| `workspace-new/taken` | name `Harbour Bikes`, Create workspace | M2.5 |
 | `home/user-menu` | press your name (phone: your avatar) | M1 |
 | `home/member` | as Priya | M1 |
 | `conversation/long` | `#general`, at the newest message | M1 |
@@ -1051,21 +1149,28 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `palette/typed` | `w`; from M2, with people in it, `ma` | M1 |
 | `palette/none` | `zzz` | M1 |
 | `shortcuts/default` | Mod+/ | M1 |
+| `settings/account` | `/settings/account`, with two passkeys, one of another host name; from M5 with the list of sessions | M2.5 |
+| `settings/account-taken` | handle `tom`, Save | M2.5 |
+| `settings/account-link` | signed in by a link, no passkey yet | M2.5 |
+| `settings/add-device` | Add a device | M2.5 |
+| `settings/passkey-rename` | Rename on one | M2.5 |
+| `settings/passkey-remove` | Remove on one | M2.5 |
+| `settings/passkey-again` | Add a device, `account.sign_in_link` answers that a passkey is needed first | M2.5 |
+| `server/workspaces` | `/server/workspaces` | M2.5 |
+| `server/address` | ⋯ on Canal Rowing Club, Change address | M2.5 |
+| `server/people` | `/server/people` | M2.5 |
+| `server/people-menu` | ⋯ on Tom | M2.5 |
+| `server/sign-in-link` | then Make a sign-in link, and yes | M2.5 |
 | `settings/list` | `/settings`. M0 to M3: "On this device" with Theme, on every size. For an admin on a phone also the row Workspace. From M4: the list on a phone, Profile when wider | M0 |
 | `settings/profile` | `/settings/profile` | M4 |
-| `settings/profile-taken` | handle `tom`, Save | M4 |
 | `settings/profile-saved` | change the name, Save | M4 |
 | `settings/notifications` | permission not asked yet | M4 |
 | `settings/notifications-on` | switched on | M4 |
 | `settings/notifications-blocked` | permission denied | M4 |
-| `settings/notifications-http` | over plain HTTP, not localhost | M4 |
-| `settings/sessions` | `/settings/sessions` | M5 |
-| `settings/sessions-wrong` | a wrong current password | M5 |
 | `settings/people` | `/settings/people` | M5 |
 | `settings/people-member` | the same as Priya | M5 |
 | `settings/people-menu` | ⋯ on Tom | M5 |
 | `settings/people-deactivate` | then Deactivate | M5 |
-| `settings/people-reset` | then Password reset link | M5 |
 | `settings/invites` | `/settings/invites` | M1 |
 | `settings/invites-member` | the same as Priya: only her own | M1 |
 | `settings/invites-empty` | the same on a server just set up | M1 |
@@ -1084,6 +1189,7 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `settings/webhook-created` | make the incoming one | M5 |
 | `not-found/page` | `/nothing/here` | M0 |
 | `not-found/conversation` | `/c/99999` | M1 |
+| `not-found/workspace` | `/nothing-here/`, signed in | M2.5 |
 | `no-ui/page` | the binary built without `ui/dist` | M0 |
 | `kit/foundations` | `/kit/foundations`: every colour with its name and pair, type, spacing, radii, shadows, all icons, the mark at 16, 24, 40, 180 px | M0 |
 | `kit/controls` | `/kit/controls`: buttons, fields, selects, switches in every variant, size and state | M0 |
@@ -1164,7 +1270,7 @@ Each line is needed by a behaviour above. If the contract page differs, one of t
 | Need | For |
 |---|---|
 | `client.boot`, per channel: read mark, `unread_count` (top-level messages), `mention_count` (messages for me, replies too), newest message time, my notify level | sidebar, unread line, tab title |
-| `setup.complete` makes `#general`; everyone who joins is in it | the first screen is never empty |
+| `setup.finish` and `workspace.create` make `#general`; everyone who joins is in it | the first screen is never empty |
 | `channel.list`: number of people, topic, whether I am in it. Tokens and sessions: when last used | channel browser, settings |
 | `client.boot`, per channel: ids of the threads with replies for me after my read mark | "New replies in a thread" |
 | On a root message: reply count, last reply time, up to 3 people who replied | thread line |
@@ -1176,11 +1282,15 @@ Each line is needed by a behaviour above. If the contract page differs, one of t
 | A picture used as an avatar is not swept after a day, and every signed-in person may read it | avatars |
 | An admin may change a bot's name, handle and picture, and make, list and revoke its tokens | Bots |
 | `invite.create`, `token.create`, `webhook.create` answer with the secret once; lists never do | "shown once" |
-| Limits: message length and upload size in `client.boot`, password length in `server.info` | counter, hints |
+| Limits: message length and upload size in `client.boot` | counter, hints |
+| `account.show`: my workspaces with address, name, whether something is unread, and how much is for me | switcher, the dot, `/` |
+| `forbidden` with the field `session` when a passkey is needed first | "Use your passkey again", in one place |
+| `Passkey.works_here`; for a server admin the workspaces of each person | Account, Server settings |
 | The version, in `client.boot` and in each `ping` | "moot was updated" |
 
 ## 13. Not in v1
 
+A picture for a workspace · going to a workspace with a key · leaving or deleting a workspace · a push for all workspaces with one switch · signing in through autofill ·
 Sound and a setting for it · `@here` · mark as unread · "also send to the channel" · emoji skin tones · syntax colours ·
 collapsing long messages · hiding the sidebar · panes one can resize · a pop-up for a new message · swipe gestures · a QR code for invites · "joined" and "left" lines in a conversation ·
 setting yourself away · a sheet of all files in a channel · a formatting toolbar · an app badge count.

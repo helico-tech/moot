@@ -588,7 +588,7 @@ struct DemoPerson { handle: String, name: String }
 struct Account { id: Id, handle: String, name: String, server_admin: bool, created_at: Time }
 
 struct MyWorkspace {
-  address: String, name: String, role: Role,
+  id: Id, address: String, name: String, role: Role,
   unread: bool,                   // a channel of mine there is bold, by the rules of the sidebar
   mention_count: u32,             // over all my channels there that are not on `none`; stops at 100
 }
@@ -680,7 +680,8 @@ struct Webhook {
 struct Event { seq: Id?, type: String, at: Time, data: <by type, section 5> }
 
 struct Boot {
-  me: Me, workspace: Workspace, users: Vec<User>,     // everyone, deactivated too
+  me: Me, workspace_id: Id,                           // on the server: what this browser keeps for it is under this id
+  workspace: Workspace, users: Vec<User>,             // everyone, deactivated too
   channels: Vec<Channel>,                             // mine, archived and DMs too, each with `me`
   active_user_ids: Vec<Id>,                           // presence: every other person is away; bots have none
   seq: Id,                                            // open the stream with since = this
@@ -1482,7 +1483,7 @@ Browsers allow them on HTTPS with a name, and on `http://localhost` with any por
 
 What hands an account to somebody (`passkey.start`, `passkey.remove`, `account.sign_in_link`, `account.set_admin`) needs a session that showed a passkey, or came in with a link, in the last 10 minutes
 (`sessions.verified_at`). Otherwise somebody at an unlocked laptop could make the account theirs for good. The app then runs `auth.start` and `auth.finish` and calls the operation again. An account that has no passkey
-for this host name is let through: it has nothing to show.
+for this host name is let through: it has nothing to show. In the demo every session is fresh.
 
 ### Lifetimes and secrets
 
