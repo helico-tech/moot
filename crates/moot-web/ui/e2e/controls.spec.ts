@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
+import { SIZES } from "./person";
 
 // How the controls of ui.md, section 4, behave, on the page that shows them all. How they look is in the pictures of `kit/controls`.
 
@@ -42,6 +43,18 @@ test("a copy field that may not copy selects the text and says which keys to pre
   await expect(button).toHaveText("Copied");
 });
 
+test("on a touch screen there are no keys to press: it says to hold the text", async ({ browser, server, watch }) => {
+  const context = await browser.newContext({ ...SIZES.phone, baseURL: server.url }), page = await context.newPage();
+  watch.listen(context);
+  await page.goto(`${server.lanUrl}/kit/controls`);
+  await page.evaluate(() => { document.execCommand = () => false; });
+  const button = sample(page, "Copy field", "At rest").getByRole("button");
+  await button.tap();
+  await expect(button).toHaveText("Hold to copy");
+  expect(await selected(page)).toMatch(LINK);
+  await context.close();
+});
+
 test("each press on Copy starts the two seconds again", async ({ page, server }) => {
   await page.clock.install({ time: 0 });
   await page.goto(`${server.lanUrl}/kit/controls`); // without a clipboard to wait for, the press is done when `click` is
@@ -72,7 +85,7 @@ test("an error belongs to its control", async ({ page }) => {
     await expect(control, part).toHaveAccessibleDescription(error);
     await expect(control, part).toHaveAttribute("aria-invalid", "true");
   }
-  await expect(sample(page, "Input", "Prefix, hint").getByRole("textbox")).toHaveAccessibleDescription("People use it to mention you: @mia");
+  await expect(sample(page, "Input", "Prefix, hint").getByRole("textbox")).toHaveAccessibleDescription("You sign in with it, and people use it to mention you: @mia");
 });
 
 test("with the system's own colours one still sees what is on, chosen and done", async ({ page }) => {

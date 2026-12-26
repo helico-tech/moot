@@ -1,8 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
 import { type AriaAttributes, type KeyboardEvent, type ReactNode, type RefObject, useId, useRef, useState } from "react";
-import { call } from "@/api/client";
-import { type Boot, MEMBERS } from "@/api/events";
+import type { Boot } from "@/api/events";
 import { Completions, type Offered, rowId } from "@/components/ui/completions";
+import { useMembers } from "@/features/people/members";
 import { useFinder } from "@/lib/find";
 import { type Typed, typedAt } from "@/lib/typed";
 import { byName, type Channel, channelIcon, useChannels } from "./channels";
@@ -27,9 +26,7 @@ type Offer = Offered & { insert: string };
 /** The names that can be meant, best first. None until it is known who is in the channel: the order would change under one's fingers. */
 function useOffers(typed: Typed | undefined, channel: Channel, boot: Boot): Offer[] {
   const { contains, startsWith } = useFinder(), { sign, name = "" } = typed ?? {};
-  // shortcut: the first 1000 people of a channel, get the next page when a team is larger than that
-  const members = useQuery({ queryKey: [...MEMBERS, channel.id], queryFn: ({ signal }) => call("channel.members", { channel: channel.id, limit: 1000 }, signal), enabled: sign === "@" });
-  const all = useChannels(sign === "#");
+  const members = useMembers(channel.id, sign === "@"), all = useChannels(sign === "#");
   /** Those that have it, and first those that start with it. */
   const best = <T,>(from: T[], names: (one: T) => string[]) =>
     from.filter((one) => names(one).some((text) => contains(text, name))).sort((a, b) => Number(names(b).some((text) => startsWith(text, name))) - Number(names(a).some((text) => startsWith(text, name))));

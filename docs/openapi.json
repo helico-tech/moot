@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "moot",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "servers": [
     {
@@ -701,6 +701,88 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MemberList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/channel.add_member": {
+      "post": {
+        "operationId": "channel.add_member",
+        "summary": "Puts somebody in a channel that you are in. They can read all of its past.",
+        "tags": [
+          "channel"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OneMember"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Member"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/channel.remove_member": {
+      "post": {
+        "operationId": "channel.remove_member",
+        "summary": "Takes somebody out of a channel. You made it, or you are an admin.",
+        "tags": [
+          "channel"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OneMember"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Nothing"
                 }
               }
             }
@@ -1417,6 +1499,25 @@
         "required": [
           "channel"
         ]
+      },
+      "OneMember": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "$ref": "#/components/schemas/ChannelRef",
+            "description": "The channel's name, or its id"
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserRef",
+            "description": "The person's handle, or their id"
+          }
+        },
+        "required": [
+          "channel",
+          "user"
+        ],
+        "description": "Somebody in a channel, or somebody who will be."
       },
       "MarkRead": {
         "type": "object",

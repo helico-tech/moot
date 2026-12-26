@@ -9,7 +9,7 @@ import type { Serve } from "../server";
  * The last milestone whose rows of the catalogue are all in `screens`. The story that builds the last screen of a milestone
  * raises it, not the first one (docs/design/testing.md, section 3).
  */
-export const MILESTONE: `M${number}` = "M0";
+export const MILESTONE: `M${number}` = "M1";
 
 export type Screen = {
   /** The row in the screen catalogue of docs/design/ui.md, section 10. */
@@ -63,6 +63,13 @@ const createLink = async (page: Page) => {
   await page.getByRole("group", { name: "Invite link" }).waitFor();
 };
 
+/** The palette with this in its field. A phone has no keys, but the box at the top of the list. */
+const jump = (text = "") => async (page: Page) => {
+  await page.getByRole("button", { name: "Find a channel or action" }).click();
+  await page.getByRole("option").first().waitFor();
+  await page.waitForLoadState("networkidle"); // the channels that one is not in
+  if (text) await page.getByRole("combobox", { name: "Find a channel or action" }).fill(text);
+};
 const newChannel = async (page: Page) => {
   await page.getByRole("button", { name: "New channel" }).click();
   await page.getByRole("dialog", { name: "New channel" }).waitFor();
@@ -193,6 +200,7 @@ export const screens: Screen[] = [
   { id: "conversation/long", path: "/c/general" },
   { id: "conversation/unread", path: "/c/deploys" },
   { id: "conversation/mentioned", path: "/c/website", reach: (page) => page.getByRole("article").filter({ hasText: "@mia" }).waitFor() },
+  { id: "conversation/private", path: "/c/money" },
   { id: "conversation/first-message", path: "/c/general", reach: toStart },
   { id: "conversation/scrolled-up", path: "/c/general", reach: scrolledUp },
   { id: "conversation/empty", path: "/c/ideas" },
@@ -256,6 +264,15 @@ export const screens: Screen[] = [
     reach: async (page) => {
       await page.getByRole("main").getByRole("button", { name: "11 people" }).click();
       await page.getByRole("complementary", { name: "People in #general" }).getByRole("listitem").first().waitFor();
+    },
+  },
+  {
+    id: "conversation/people-menu",
+    path: "/c/website",
+    reach: async (page) => {
+      await page.getByRole("main").getByRole("button", { name: "5 people" }).click();
+      await page.getByRole("button", { name: "More about Priya Nair" }).click();
+      await page.getByRole("menu").waitFor();
     },
   },
   {
@@ -326,7 +343,22 @@ export const screens: Screen[] = [
     },
     allow: [/409/],
   },
+  { id: "channel-new/private", path: "/", reach: async (page) => { await newChannel(page); await page.getByRole("switch", { name: "Private" }).click(); } },
   { id: "channel-edit/default", path: "/c/general", reach: inMenu("Edit channel") },
+  {
+    id: "channel-add-people/picked",
+    path: "/c/money",
+    // One of them a bot, which has a line of its own.
+    reach: async (page) => {
+      await inMenu("Add people")(page);
+      for (const name of ["Priya Nair", "Workshop bot"]) {
+        await page.getByRole("combobox", { name: "People" }).fill(name);
+        await page.getByRole("option", { name }).click();
+      }
+    },
+  },
+  { id: "channel-add-people/everyone", path: "/c/random", reach: inMenu("Add people") },
+  { id: "channel-leave/confirm", path: "/c/money", reach: inMenu("Leave channel") },
   { id: "channel-leave/undo", path: "/c/random", reach: async (page) => { await inMenu("Leave channel")(page); await page.getByText("You left #random.").waitFor(); } },
   { id: "channel-archive/confirm", path: "/c/website", reach: inMenu("Archive channel") },
   { id: "invite-people/empty", path: "/", reach: invitePeople },
@@ -336,6 +368,10 @@ export const screens: Screen[] = [
   { id: "channels/archived", path: "/channels", reach: (page) => page.getByRole("checkbox", { name: "Show archived" }).click() },
   { id: "channels/none", path: "/channels", reach: (page) => page.getByRole("textbox", { name: "Find a channel" }).fill("zzz") },
   { id: "channels/loading", path: "/channels", busy: true, before: (page) => page.route("**/api/v1/channel.list", () => {}) },
+  { id: "palette/empty", path: "/", reach: jump() },
+  { id: "palette/typed", path: "/", reach: jump("w") },
+  { id: "palette/none", path: "/", reach: jump("zzz") },
+  { id: "shortcuts/default", path: "/", reach: (page) => page.keyboard.press("ControlOrMeta+/") },
   { id: "settings/list", path: "/settings" },
   { id: "settings/invites", path: "/settings/invites" },
   { id: "settings/invites-member", path: "/settings/invites", as: PRIYA },

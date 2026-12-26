@@ -6,9 +6,9 @@ import { Menu, MenuItem, MenuLine, MenuTitle } from "@/components/ui/menu";
 import { Tag } from "@/components/ui/tag";
 import { toast } from "@/components/ui/toast";
 import { copy } from "@/lib/copy";
-import { front } from "@/lib/focus";
+import { front, Reach } from "@/lib/focus";
 import { moment, sameDay, shortTime, time } from "@/lib/format";
-import { onApple } from "@/lib/keys";
+import { pressed } from "@/lib/keys";
 import { MessageText } from "@/lib/markdown";
 import { usePhone } from "@/lib/phone";
 import { cn } from "@/lib/utils";
@@ -51,11 +51,11 @@ type Props = {
 export const Message = memo(function Message({ message, author, joined, stop, lit, sending = false, live = false, mine = false, forYou = false, onEdit, onDelete, editor, children }: Props) {
   const { text, created_at, edited_at, deleted_at } = message, at = time(created_at), clock = { dateTime: new Date(created_at).toISOString(), title: moment(created_at) };
   const gone = deleted_at !== null, does = live && !gone && !editor;
-  const { over, actions, open, setOpen, on } = useNear(does);
+  const { over, inside, actions, open, setOpen, on } = useNear(does);
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (!does || event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    const act = event.key === "e" || event.key === "E" ? onEdit : event.key === "Delete" || (onApple && event.key === "Backspace") ? onDelete : undefined; // that is the key on which a Mac has "delete"
+    if (!does || event.target !== event.currentTarget) return;
+    const act = pressed(event, "E") ? onEdit : pressed(event, "Delete") ? onDelete : undefined;
     if (!act) return;
     event.preventDefault();
     act(message, true);
@@ -73,7 +73,7 @@ export const Message = memo(function Message({ message, author, joined, stop, li
       className={cn(
         "group/message relative flex gap-3 px-(--gutter) transition-colors -outline-offset-2 hover:bg-row-hover",
         joined ? "py-0.5" : "pt-2 pb-0.5",
-        open && "bg-row-hover", // or its menu could belong to the one above
+        open && "bg-row-hover max-sm:bg-accent", // or its menu could belong to the one above. Under the scrim of a sheet the lighter one hardly shows
         // The bar is a border: that stays where a system has colours of its own.
         forYou && "bg-brand-soft before:absolute before:inset-y-0 before:left-0 before:border-l-2 before:border-brand hover:bg-brand-soft",
         lit && "bg-selected [--text-faint:var(--text-dim)] hover:bg-selected",
@@ -88,7 +88,7 @@ export const Message = memo(function Message({ message, author, joined, stop, li
       {joined ? (
         // The name of the message says it, so this is for the eye alone.
         <span aria-hidden="true" className="flex h-[22px] w-9 shrink-0 items-center justify-end max-sm:h-6">
-          <time {...clock} className={cn("text-xs text-faint tabular-nums opacity-0 group-hover/message:opacity-100 group-focus-visible/message:opacity-100", open && "opacity-100")}>{shortTime(created_at)}</time>
+          <time {...clock} className={cn("text-xs text-faint tabular-nums opacity-0 group-hover/message:opacity-100 group-focus-visible/message:opacity-100", open && "sm:opacity-100") /* a sheet says when it was */}>{shortTime(created_at)}</time>
         </span>
       ) : gone ? <span className="mt-0.5 size-9 shrink-0 rounded-full bg-accent" /> : <Avatar user={author} className="mt-0.5" />}
       <div className="min-w-0 max-w-200 flex-1">
@@ -101,7 +101,7 @@ export const Message = memo(function Message({ message, author, joined, stop, li
           </div>
         )}
         {gone ? <p className="text-base text-faint italic">This message was deleted.</p>
-          : editor || <MessageText text={text} edited={edited_at} named={live ? message.mentions : undefined} className={cn(sending && "animate-sending text-muted-foreground")} />}
+          : editor || <Reach value={inside}><MessageText text={text} edited={edited_at} named={live ? message.mentions : undefined} className={cn(sending && "animate-sending text-muted-foreground")} /></Reach>}
         {children}
       </div>
     </article>
@@ -141,7 +141,7 @@ function Actions({ message, author, whose, open, setOpen, onEdit, onDelete }: Ac
 
 /** Whether somebody is at a message: with the mouse, with the focus that a key gave it, or in its menu, which a finger opens that stays on it. */
 function useNear(does: boolean) {
-  const [mouse, setMouse] = useState(false), [focus, setFocus] = useState(false), [menu, setMenu] = useState<"closed" | "open" | "closing">("closed");
+  const [mouse, setMouse] = useState(false), [focus, setFocus] = useState(false), [inside, setInside] = useState(false), [menu, setMenu] = useState<"closed" | "open" | "closing">("closed");
   const actions = useRef<HTMLDivElement>(null), finger = useRef<{ x: number; y: number; timer: ReturnType<typeof setTimeout>; held: boolean }>(undefined);
 
   const lift = () => { clearTimeout(finger.current?.timer); finger.current = undefined; };
@@ -150,14 +150,16 @@ function useNear(does: boolean) {
 
   return {
     over: mouse || focus || menu !== "closed",
+    /** The focus is in it, however it came there. */
+    inside,
     actions,
     open: menu === "open",
     setOpen,
     on: {
       onPointerEnter: ({ pointerType }: PointerEvent) => { if (pointerType !== "touch") setMouse(true); },
       onPointerLeave: () => setMouse(false),
-      onFocus: ({ target }: FocusEvent) => setFocus(target.matches(":focus-visible") || !!actions.current?.contains(target)),
-      onBlur: ({ currentTarget, relatedTarget }: FocusEvent) => { if (!currentTarget.contains(relatedTarget)) setFocus(false); }, // else Tab would find the toolbar gone
+      onFocus: ({ target }: FocusEvent) => { setInside(true); setFocus(target.matches(":focus-visible") || !!actions.current?.contains(target)); },
+      onBlur: ({ currentTarget, relatedTarget }: FocusEvent) => { if (!currentTarget.contains(relatedTarget)) { setInside(false); setFocus(false); } }, // else Tab would find the toolbar gone
       onTouchStart: ({ touches, target }: TouchEvent) => {
         lift();
         if (!does || touches.length > 1 || (target as Element).closest("button, textarea")) return;

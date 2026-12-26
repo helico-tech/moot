@@ -410,6 +410,16 @@ pub struct ListMembers {
     pub cursor: Option<String>,
 }
 
+/// Somebody in a channel, or somebody who will be.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OneMember {
+    /// The channel's name, or its id
+    pub channel: ChannelRef,
+    /// The person's handle, or their id
+    pub user: UserRef,
+}
+
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SendMessage {

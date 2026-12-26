@@ -1,5 +1,5 @@
 import { Toast as Base } from "@base-ui/react/toast";
-import type { FocusEvent, ReactNode } from "react";
+import { type FocusEvent, type ReactNode, useState } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "./button";
 import { Icon } from "./icon";
@@ -34,8 +34,14 @@ function enter({ target, currentTarget: area, relatedTarget }: FocusEvent<HTMLEl
 /** Where they show: the newest on top, three at most. `className` gives the place, 8 px under the header, in the middle of the main area. */
 export function Toasts({ className }: { className?: string }) {
   const { toasts, close } = Base.useToastManager<Data>();
+  // Tab comes past the buttons only for who is there already.
+  const [inside, setInside] = useState(false), tabIndex = inside ? 0 : -1;
   return (
-    <Base.Viewport onFocus={enter} className={cn("pointer-events-none z-70 flex flex-col items-center gap-2 px-(--gutter) outline-none", className)}>
+    <Base.Viewport
+      onFocus={(event) => { setInside(true); enter(event); }}
+      onBlur={({ currentTarget, relatedTarget }) => { if (!currentTarget.contains(relatedTarget)) setInside(false); }}
+      className={cn("pointer-events-none z-70 flex flex-col items-center gap-2 px-(--gutter) outline-none", className)}
+    >
       {toasts.map((toast) => {
         const error = toast.type === "error", action = toast.data?.action;
         return (
@@ -61,8 +67,8 @@ export function Toasts({ className }: { className?: string }) {
             {error && <Icon name="warning" className="mt-0.5 self-start text-destructive max-sm:mt-[3px]" />}
             {/* Not the heading that Base UI makes of it: it is no part of the page. */}
             <Base.Title render={<p />} className="min-w-0 flex-1 text-pretty wrap-anywhere">{toast.title}</Base.Title>
-            {action && <Button variant="ghost" size="sm" className="-my-1 -mr-2 text-link max-sm:-my-3 max-sm:-mr-4" onClick={() => { close(toast.id); action.run(); }}>{action.label}</Button>}
-            {error && <IconButton icon="close" label="Close" size="sm" className="-my-1 -mr-2 max-sm:-my-3 max-sm:-mr-3.5" onClick={() => close(toast.id)} />}
+            {action && <Button tabIndex={tabIndex} variant="ghost" size="sm" className="-my-1 -mr-2 text-link max-sm:-my-3 max-sm:-mr-4" onClick={() => { close(toast.id); action.run(); }}>{action.label}</Button>}
+            {error && <IconButton tabIndex={tabIndex} icon="close" label="Close" size="sm" className="-my-1 -mr-2 max-sm:-my-3 max-sm:-mr-3.5" onClick={() => close(toast.id)} />}
           </Base.Root>
         );
       })}

@@ -1,5 +1,5 @@
 import { Combobox as Base } from "@base-ui/react/combobox";
-import { use, useEffect, useEffectEvent, useRef, useState } from "react";
+import { use, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useFinder } from "@/lib/find";
 import { cn } from "@/lib/utils";
@@ -46,6 +46,9 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
   const shown = Array.isArray(chosen) ? "" : (chosen?.name ?? "");
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState(shown);
+  // Base UI keeps the first one ready for Enter when the text is erased, and lets go only of a list with nobody in it. So it has nobody for a moment that is never drawn.
+  const [cleared, setCleared] = useState(false);
+  useLayoutEffect(() => { if (cleared) setCleared(false); }, [cleared]);
   const wanted = typed === shown ? "" : typed.trim();
   // What was typed and not picked stays, whatever closes the list. Base UI would put back what stood there before.
   const field = useRef<HTMLInputElement>(null), before = useRef<string>(null);
@@ -53,6 +56,7 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
     if (details.reason === "input-change") before.current = shown;
     else if (details.reason === "escape-key" || text === before.current) return details.cancel();
     setTyped(text);
+    setCleared(!text.trim() && !!typed.trim());
   };
   /** Picks the one that is highlighted, if there is one. */
   const take = () => {
@@ -133,13 +137,13 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
       }}
       placeholder={Array.isArray(chosen) && chosen.length > 0 ? undefined : placeholder}
       // The text stands where that of an input and a select does: the padding at the left, and that below, which lifts it by 1 px.
-      className={cn("h-6 min-w-16 flex-1 bg-transparent pr-1 pb-0.5 pl-[5px] outline-none placeholder:text-faint placeholder:text-ellipsis max-sm:-my-1.5 max-sm:h-11 max-sm:pr-2 max-sm:pb-0 max-sm:pl-[9px]", held && "pl-0 max-sm:pl-0")}
+      className={cn("h-6 min-w-16 flex-1 bg-transparent pr-1 pb-0.5 pl-[5px] outline-none placeholder:text-faint placeholder:text-ellipsis max-sm:-my-1.5 max-sm:h-11 max-sm:pr-2 max-sm:pb-0 max-sm:pl-[9px]", held && "pl-0 max-sm:pl-0", Array.isArray(chosen) && chosen.length > 0 && "max-sm:pl-[7px]")}
     />
   );
   return (
     <Base.Root<Choice, boolean>
       multiple={props.many ?? false}
-      items={items}
+      items={cleared ? [] : items}
       itemToStringLabel={(choice) => choice.name}
       isItemEqualToValue={(a, b) => a.id === b.id}
       filter={has}
@@ -152,8 +156,8 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
         if (details.reason === "outside-press" && sends(details.event)) details.cancel();
         else setOpen(opens);
       }}
-      // "always" as in its Autocomplete, which is the same code: a list that opens again with the text still there has one ready too.
-      autoHighlight={(wanted ? "always" : true) as boolean}
+      // Nobody is ready for Enter while nothing is typed. "always" as in its Autocomplete, which is the same code: a list that opens again with the text still there has one ready too.
+      autoHighlight={(wanted ? "always" : false) as boolean}
       disabled={disabled}
     >
       <Base.InputGroup
@@ -166,7 +170,7 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
         )}
       >
         {Array.isArray(chosen) ? (
-          <Base.Chips aria-label={chosen.length > 0 ? "Chosen" : undefined} className="flex min-w-0 flex-1 flex-wrap items-center gap-1 max-sm:gap-y-3">
+          <Base.Chips aria-label={chosen.length > 0 ? "Chosen" : undefined} className={cn("flex min-w-0 flex-1 flex-wrap items-center gap-1 max-sm:gap-y-3", chosen.length > 0 && "max-sm:pl-0.5")}>
             {chosen.map((choice) => (
               <Base.Chip
                 key={choice.id}
@@ -205,6 +209,7 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
                 <Base.Item key={choice.id} value={choice} className={found}>
                   <Start {...choice} />
                   <Found name={choice.name} note={choice.note} match={wanted} />
+                  {choice.user?.kind === "bot" && <Tag>Bot</Tag>}
                   <Base.ItemIndicator className="ml-auto"><Icon name="check" /></Base.ItemIndicator>
                 </Base.Item>
               )}

@@ -1,9 +1,9 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { ApiError, call } from "./client";
+import { againIn, call } from "./client";
 import { BOOT, type Boot, putPlace } from "./events";
 import type { Message, Page } from "./messages";
 
-const SECOND = 1000, AGAIN = 3000; // ms
+const SECOND = 1000; // ms
 
 /** The channels whose mark went out less than a second ago, or has no answer yet, and how far they are read by now. */
 const marking = new Map<number, number>();
@@ -22,8 +22,7 @@ export function markRead(qc: QueryClient, channel: number, to: number) {
   }, wait);
   call("channel.mark_read", { channel, message_id: to }).then(
     (place) => { putPlace(qc, place); next(SECOND, false); },
-    // What the server refuses it refuses again.
-    (error) => { const refused = error instanceof ApiError && error.status >= 400 && error.status < 500; next(refused ? SECOND : AGAIN, !refused); },
+    (error) => { const wait = againIn(error); next(wait ?? SECOND, wait !== undefined); },
   );
 }
 

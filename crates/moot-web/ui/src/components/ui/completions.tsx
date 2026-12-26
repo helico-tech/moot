@@ -35,7 +35,7 @@ export function CompletionList({ id, label, items, at, onAt, match, onPick }: Pr
       id={id}
       role="listbox"
       aria-label={label}
-      data-slot="command-list"
+      data-slot="completions"
       onMouseDown={(event) => event.preventDefault()} // the field keeps the focus
       className="max-h-[inherit] overflow-y-auto overscroll-contain rounded-lg border bg-popover p-1 text-sm shadow-md max-sm:rounded-none max-sm:border-x-0"
     >

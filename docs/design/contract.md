@@ -797,7 +797,8 @@ only moves forward; an older message changes nothing. A reply's id and a deleted
 - `thread` may be a reply's id: the reply goes to that reply's root. A deleted root that still shows
   (section 6) can be replied to.
 - `nonce` makes a retry safe: a second send with the same nonce by the same user returns the first
-  message as it is now, and writes nothing. Clients always send one.
+  message as it is now, and writes nothing. Is that in a channel that they can no longer read, it is
+  `not_found`. Clients always send one.
 - Sending does not move the sender's read mark; your own messages never count as unread.
 - In a DM with a deactivated user: allowed, and it reaches nobody.
 - After the commit: push notifications (section 6), then `typing` is over for clients that see the

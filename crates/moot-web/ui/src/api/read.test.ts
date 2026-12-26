@@ -48,16 +48,21 @@ test("one that does not get through goes out again, and one that is refused does
   markRead(qc, 1, 3);
   await vi.advanceTimersByTimeAsync(2900);
   expect(sent).toEqual([3]);
-  answer = () => Response.json({}, { status: 403 });
+  answer = () => Response.json({ error: { code: "rate_limited", message: "", field: null, retry_after: 6 } }, { status: 429 });
   await vi.advanceTimersByTimeAsync(200);
   expect(sent).toEqual([3, 3]);
-  await vi.advanceTimersByTimeAsync(5000);
+  answer = () => Response.json({}, { status: 403 });
+  await vi.advanceTimersByTimeAsync(5800); // it said when
   expect(sent).toEqual([3, 3]);
+  await vi.advanceTimersByTimeAsync(200);
+  expect(sent).toEqual([3, 3, 3]);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(sent).toEqual([3, 3, 3]);
 
   answer = () => Response.json({}, { status: 503 });
   markRead(qc, 1, 4);
   await vi.advanceTimersByTimeAsync(100);
   qc.setQueryData(BOOT, cache(2).getQueryData(BOOT));
   await vi.advanceTimersByTimeAsync(5000);
-  expect(sent).toEqual([3, 3, 4]);
+  expect(sent).toEqual([3, 3, 3, 4]);
 });

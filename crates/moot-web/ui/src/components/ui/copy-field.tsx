@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { copy } from "@/lib/copy";
 import { shortcut } from "@/lib/keys";
+import { onTouch } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 import { Button } from "./button";
 
@@ -50,7 +51,7 @@ export function CopyField({ label, value, block = false, says: shown, className 
         onClick={press}
         className={cn("m-px min-w-22 max-sm:-m-px max-sm:min-w-29", block ? "float-right" : "order-last", says === "copied" && "[&_svg]:text-ok")}
       >
-        <span aria-live="polite">{says === "copied" ? "Copied" : says === "press" ? `Press ${shortcut("Mod+C")}` : "Copy"}</span>
+        <span aria-live="polite">{says === "copied" ? "Copied" : says === "press" ? (onTouch() ? "Hold to copy" : `Press ${shortcut("Mod+C")}`) : "Copy"}</span>
       </Button>
       <code
         ref={text}

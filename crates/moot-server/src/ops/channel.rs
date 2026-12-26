@@ -1,6 +1,6 @@
 use moot_api::{
     ApiError, Channel, ChannelKind, ChannelRef, CreateChannel, ErrorCode, EventBody, List, ListChannels, ListMembers,
-    MarkRead, Member, Membership, NewChannelKind, Nothing, OneChannel, Role, Time, UpdateChannel,
+    MarkRead, Member, Membership, NewChannelKind, Nothing, OneChannel, OneMember, Role, Time, UpdateChannel,
 };
 
 use super::{Cx, Page, invalid};
@@ -64,10 +64,7 @@ pub async fn archive(app: &App, cx: &Cx, input: OneChannel) -> Result<Channel, A
     let now = app.clock.now();
     let channel = app.store.write(move |tx, out| {
         let (channel, name) = named(tx, &input.channel, me)?;
-        if role == Role::Member && channel.created_by != me {
-            let text = format!("Only an admin can do this, or the person who made #{name}.");
-            return Err(ApiError::new(ErrorCode::Forbidden, text).into());
-        }
+        runs(&channel, &name, me, role)?;
         if channel.id == store::workspace(tx)?.general_id {
             let text = format!("Everyone starts in #{name}. It stays open.");
             return Err(ApiError::new(ErrorCode::Conflict, text).into());
@@ -114,20 +111,7 @@ pub async fn leave(app: &App, cx: &Cx, input: OneChannel) -> Result<Nothing, Api
     let me = cx.caller()?.id;
     let left = app.store.write(move |tx, out| {
         let (channel, name) = named(tx, &input.channel, me)?;
-        if channel.id == store::workspace(tx)?.general_id {
-            let text = format!("Everyone starts in #{name}. Nobody can leave it.");
-            return Err(ApiError::new(ErrorCode::Conflict, text).into());
-        }
-        if channel.me.is_none() {
-            return Ok(());
-        }
-        store::remove_member(tx, channel.id, me)?;
-        out.events.push(Sent {
-            channel_id: Some(channel.id),
-            user_id: Some(me),
-            body: EventBody::MemberLeft { channel: store::channel(tx, channel.id)?, user_id: me, by_id: me },
-        });
-        Ok(())
+        exit(tx, out, channel.id, &name, me, me)
     });
     left.await?;
     Ok(Nothing {})
@@ -141,6 +125,40 @@ pub async fn members(app: &App, cx: &Cx, input: ListMembers) -> Result<List<Memb
         store::members(tx, channel, page.after, page.most())
     });
     Ok(page.list(members.await?, |member| member.user_id))
+}
+
+pub async fn add_member(app: &App, cx: &Cx, input: OneMember) -> Result<Member, ApiError> {
+    let (me, now) = (cx.caller()?.id, app.clock.now());
+    let member = app.store.write(move |tx, out| {
+        let (channel, _) = named(tx, &input.channel, me)?;
+        can_write(tx, channel.id, me)?;
+        let user = store::user(tx, &input.user)?;
+        if user.deactivated_at.is_some() {
+            let text = format!("{} is deactivated.", user.name);
+            return Err(ApiError::new(ErrorCode::Conflict, text).into());
+        }
+        if let Some(member) = store::member(tx, channel.id, user.id)? {
+            return Ok(member);
+        }
+        enter(tx, out, channel.id, user.id, me, now)?;
+        Ok(Member { user_id: user.id, joined_at: now })
+    });
+    Ok(member.await?)
+}
+
+pub async fn remove_member(app: &App, cx: &Cx, input: OneMember) -> Result<Nothing, ApiError> {
+    let (me, role) = (cx.caller()?.id, cx.caller()?.role);
+    let removed = app.store.write(move |tx, out| {
+        let (channel, name) = named(tx, &input.channel, me)?;
+        let user = store::user(tx, &input.user)?.id;
+        // Yourself is the same as `channel.leave`.
+        if user != me {
+            runs(&channel, &name, me, role)?;
+        }
+        exit(tx, out, channel.id, &name, user, me)
+    });
+    removed.await?;
+    Ok(Nothing {})
 }
 
 pub async fn mark_read(app: &App, cx: &Cx, input: MarkRead) -> Result<Membership, ApiError> {
@@ -189,6 +207,34 @@ pub fn enter(
     });
     let membership = store::membership(tx, channel_id, user_id)?;
     out.events.push(Sent { channel_id: None, user_id: Some(user_id), body: EventBody::ReadUpdated { membership } });
+    Ok(())
+}
+
+/// Takes somebody out of a channel. Who is not in it stays out of it, and nobody hears of that.
+fn exit(tx: &Transaction, out: &mut Out, channel_id: i64, name: &str, user_id: i64, by_id: i64) -> store::Result<()> {
+    if channel_id == store::workspace(tx)?.general_id {
+        let text = format!("Everyone starts in #{name}. Nobody can leave it.");
+        return Err(ApiError::new(ErrorCode::Conflict, text).into());
+    }
+    if store::member(tx, channel_id, user_id)?.is_none() {
+        return Ok(());
+    }
+    store::remove_member(tx, channel_id, user_id)?;
+    let channel = store::channel(tx, channel_id)?;
+    out.events.push(Sent {
+        channel_id: Some(channel_id),
+        user_id: Some(user_id),
+        body: EventBody::MemberLeft { channel, user_id, by_id },
+    });
+    Ok(())
+}
+
+/// Fails for who is no admin and did not make the channel.
+fn runs(channel: &Channel, name: &str, me: i64, role: Role) -> Result<(), ApiError> {
+    if role == Role::Member && channel.created_by != me {
+        let text = format!("Only an admin can do this, or the person who made #{name}.");
+        return Err(ApiError::new(ErrorCode::Forbidden, text));
+    }
     Ok(())
 }
 

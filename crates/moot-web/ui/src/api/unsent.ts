@@ -1,5 +1,6 @@
 import { type QueryClient, queryOptions, useQuery } from "@tanstack/react-query";
 import { keep, kept } from "@/lib/kept";
+import { say } from "@/lib/say";
 import { ApiError, call } from "./client";
 import { listKey, type Message, type Page, patchLists } from "./messages";
 
@@ -91,6 +92,15 @@ export function drop(qc: QueryClient, nonces: (string | null)[]) {
   change(qc, (all) => all.filter((one) => !known.includes(one)));
 }
 
+/** The channels that the browser keeps some of. */
+export const unsentIn = () => stored().map(({ channel }) => channel);
+
+/** Nobody may read here any more what was written in this channel. The cache has none before a channel is opened, and the browser can. */
+export function dropAll(qc: QueryClient, channel: number) {
+  for (const one of stored()) if (one.channel === channel) store(one.nonce);
+  change(qc, (all) => all.filter((one) => one.channel_id !== channel));
+}
+
 const working = new WeakSet<QueryClient>();
 
 /** One at a time, or a later one could overtake an earlier one. */
@@ -109,6 +119,7 @@ async function work(qc: QueryClient) {
       // Without an answer the ones behind it would not get through either.
       const refused = error instanceof ApiError && error.code !== "network";
       change(qc, (all) => all.map((one) => (one.failed === false && (one.nonce === nonce || !refused) ? { ...one, failed: true } : one)));
+      say("Message not sent", { now: true });
     } finally {
       clearTimeout(timer);
     }

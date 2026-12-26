@@ -2,27 +2,27 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type MouseEvent, useState } from "react";
 import { useNavigate } from "react-router";
 import { call, type Schema, words } from "@/api/client";
-import { type Boot, putChannel } from "@/api/events";
-import { isAdmin } from "@/app/boot";
+import { type Boot, dropChannel, putChannel } from "@/api/events";
+import { isAdmin, isAt } from "@/app/boot";
 import { useLeave } from "@/app/Page";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose } from "@/components/ui/dialog";
 import { IconButton } from "@/components/ui/icon-button";
 import { Menu, MenuItem, MenuLine, MenuTitle } from "@/components/ui/menu";
 import { toast } from "@/components/ui/toast";
 import { bringBack, join, people } from "@/features/conversation/channels";
 import { copy } from "@/lib/copy";
 import { usePhone } from "@/lib/phone";
+import { Ask } from "./Ask";
 
 type Channel = Schema<"Channel">;
-type Props = { channel: Channel; boot: Boot; onEdit: (event: MouseEvent) => void; onInvite: (event: MouseEvent) => void };
+type Press = (event: MouseEvent) => void;
+type Props = { channel: Channel; boot: Boot; onEdit: Press; onInvite: Press; onAdd: Press };
 
 const sorry = (error: unknown) => toast(words(error), { kind: "error" });
 
 /** The ⋯ in the header of a channel. */
-export function ChannelMenu({ channel, boot, onEdit, onInvite }: Props) {
-  const { id, name, topic, me, archived_at } = channel, to = `/c/${id}`, open = archived_at === null;
-  const qc = useQueryClient(), navigate = useNavigate(), phone = usePhone(), away = useLeave("/"), [asks, setAsks] = useState(false);
+export function ChannelMenu({ channel, boot, onEdit, onInvite, onAdd }: Props) {
+  const { id, name, topic, me, archived_at, member_count } = channel, secret = channel.kind === "private", to = `/c/${id}`, open = archived_at === null;
+  const qc = useQueryClient(), navigate = useNavigate(), phone = usePhone(), away = useLeave("/"), [asks, setAsks] = useState<"leave" | "archive">(), answered = () => setAsks(undefined);
   const general = id === boot.workspace.general_id, admin = isAdmin(boot);
 
   const copyLink = async () => {
@@ -30,17 +30,18 @@ export function ChannelMenu({ channel, boot, onEdit, onInvite }: Props) {
     else sorry(undefined);
   };
   const leave = async () => {
-    try { await call("channel.leave", { channel: id }); } catch (error) { return sorry(error); }
-    const left = { ...channel, member_count: channel.member_count - 1, me: null };
-    putChannel(qc, left);
-    away();
-    toast(`You left #${name}.`, { action: { label: "Undo", run: () => void join(qc, left) } });
+    await call("channel.leave", { channel: id });
+    const left = { ...channel, member_count: member_count - 1, me: null };
+    if (secret) dropChannel(qc, id);
+    else putChannel(qc, left);
+    if (isAt(id)) away(); // the event can have been faster, and this page is another one by now
+    toast(`You left #${name}.`, secret ? {} : { action: { label: "Undo", run: () => void join(qc, left) } });
   };
 
   const last = general ? [] : [
-    // A private one asks first, and has no way back. That comes with its people (M2-02).
-    me && channel.kind === "public" && <MenuItem key="leave" icon="leave" onClick={() => void leave()}>Leave channel</MenuItem>,
-    open && (admin || channel.created_by === boot.me.user.id) && <MenuItem key="archive" icon="archive" onClick={() => setAsks(true)}>Archive channel</MenuItem>,
+    // There is no way back into a private one, so that asks first.
+    me && <MenuItem key="leave" icon="leave" onClick={() => secret ? setAsks("leave") : void leave().catch(sorry)}>Leave channel</MenuItem>,
+    open && (admin || channel.created_by === boot.me.user.id) && <MenuItem key="archive" icon="archive" onClick={() => setAsks("archive")}>Archive channel</MenuItem>,
     !open && admin && <MenuItem key="back" icon="archive" onClick={() => void bringBack(qc, id)}>Bring it back</MenuItem>,
   ].filter(Boolean);
   return (
@@ -53,36 +54,29 @@ export function ChannelMenu({ channel, boot, onEdit, onInvite }: Props) {
           </>
         )}
         {general && <MenuItem icon="plus" onClick={onInvite}>Invite people</MenuItem>}
+        {!general && me && open && <MenuItem icon="plus" onClick={onAdd}>Add people</MenuItem>}
         {me && open && <MenuItem icon="edit" onClick={onEdit}>Edit channel</MenuItem>}
         <MenuItem icon="link" onClick={() => void copyLink()}>Copy link</MenuItem>
         {last.length > 0 && <MenuLine />}
         {last}
       </Menu>
-      <Archive channel={channel} open={asks} onClose={() => setAsks(false)} />
+      <Ask
+        title={`Leave #${name}?`}
+        text={member_count > 1 ? "You can come back only when someone adds you." : "Nobody else is in it. Once you leave, nobody can read it any more."}
+        verb="Leave"
+        open={asks === "leave"}
+        onClose={answered}
+        onYes={leave}
+      />
+      <Ask
+        title={`Archive #${name}?`}
+        text="Nobody can write in it any more. Everyone can still read and search it."
+        verb="Archive"
+        safe
+        open={asks === "archive"}
+        onClose={answered}
+        onYes={async () => { putChannel(qc, await call("channel.archive", { channel: id })); }}
+      />
     </>
-  );
-}
-
-function Archive({ channel: { id, name }, open, onClose }: { channel: Channel; open: boolean; onClose: () => void }) {
-  const qc = useQueryClient(), [sending, setSending] = useState(false);
-  const archive = async () => {
-    setSending(true);
-    try {
-      putChannel(qc, await call("channel.archive", { channel: id }));
-      onClose();
-    } catch (error) {
-      sorry(error);
-    }
-    setSending(false);
-  };
-  return (
-    <Dialog
-      kind="confirm"
-      title={`Archive #${name}?`}
-      text="Nobody can write in it any more. Everyone can still read and search it."
-      open={open}
-      onOpenChange={onClose}
-      buttons={<><DialogClose /><Button variant="primary" loading={sending} onClick={() => void archive()}>Archive</Button></>}
-    />
   );
 }

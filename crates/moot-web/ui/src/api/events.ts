@@ -1,8 +1,8 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { isOthers } from "@/lib/kept";
-import { call, type Schema } from "./client";
-import { lookAgain, type Message, patchLists, readAgain } from "./messages";
-import { arrived } from "./unsent";
+import { isOthers, unwrite, writtenIn } from "@/lib/kept";
+import { againIn, ApiError, call, type Schema } from "./client";
+import { listKey, lookAgain, type Message, patchLists, readAgain } from "./messages";
+import { arrived, dropAll, UNSENT, unsentIn } from "./unsent";
 
 export type Event = Schema<"Event">;
 export type Boot = Schema<"Boot">;
@@ -179,6 +179,26 @@ export const putChannel = (qc: QueryClient, channel: Schema<"Channel">) =>
     return { ...boot, channels: put(boot.channels, { ...channel, ...newer, ...place }) };
   });
 
+/** Takes a private channel that you are out of off this browser: its name, its messages, its people and what you were writing there. */
+export function dropChannel(qc: QueryClient, channel: number) {
+  qc.setQueryData<Boot>(BOOT, (boot) => boot && { ...boot, channels: boot.channels.filter(({ id }) => id !== channel) });
+  for (const queryKey of [listKey(channel), [...MEMBERS, channel]]) qc.removeQueries({ queryKey });
+  wipe(qc, channel);
+}
+
+function wipe(qc: QueryClient, channel: number) {
+  dropAll(qc, channel);
+  unwrite(channel);
+}
+
+/** The same for what was written, once at the start: no page may have been open to hear that you are out. Only the server knows of which channels, for a public one that you have left keeps it. */
+export async function tidy(qc: QueryClient) {
+  for (const channel of new Set([...writtenIn(), ...unsentIn()])) {
+    if (placeIn(qc, channel)) continue;
+    await call("channel.show", { channel }).catch((error: unknown) => { if (error instanceof ApiError && error.status === 404) wipe(qc, channel); });
+  }
+}
+
 const placeIn = (qc: QueryClient, channel: number) => qc.getQueryData<Boot>(BOOT)?.channels.find(({ id }) => id === channel)?.me;
 
 /** My own place in a channel, as an answer has it. Not where I have left since. */
@@ -195,13 +215,18 @@ function recount(qc: QueryClient, channel: number) {
     if (!me || !known) return;
     if (fits(me, known)) putPlace(qc, me);
     else recount(qc, channel); // a message has come in since it was counted
-  }, () => {}); // the next message or read mark has the count again
+  }, (error) => { // of one that a later one has cancelled too: then there is nothing to wait for
+    const wait = againIn(error);
+    if (wait !== undefined) setTimeout(() => { if (placeIn(qc, channel)) recount(qc, channel); }, wait);
+  });
 }
 
 /** Every change of server data that somebody else can make goes through here. */
 export function applyEvent(qc: QueryClient, event: Event) {
   qc.setQueryData<Boot>(BOOT, (boot) => boot && patchBoot(boot, event));
   patchLists(qc, event);
+  const me = qc.getQueryData<Boot>(BOOT)?.me.user.id;
+  if (event.type === "member.left" && event.data.user_id === me && event.data.channel.kind !== "public") return dropChannel(qc, event.data.channel.id);
   if (event.type === "message.created") arrived(qc, event.data.message); // my own, before its answer
   if (event.type === "message.updated" || event.type === "message.deleted") {
     const { id, channel_id } = event.data.message, place = placeIn(qc, channel_id);
@@ -210,20 +235,28 @@ export function applyEvent(qc: QueryClient, event: Event) {
   if (event.type === "workspace.updated") {
     const { name } = event.data.workspace;
     qc.setQueryData<Schema<"ServerInfo">>(INFO, (info) => info && { ...info, name });
+    if (qc.isFetching({ queryKey: INFO })) readAgain(qc, { queryKey: INFO }); // that answer may have been read before this happened
   }
   // Read again, and not written into it: a list that is on its way may have been read before this happened.
   if (!("channel" in event.data)) return;
   readAgain(qc, { queryKey: CHANNELS });
   if (event.type === "member.joined" || event.type === "member.left") readAgain(qc, { queryKey: [...MEMBERS, event.data.channel.id] });
   // From now on the events tell you of each message there, and not of those since you read the list.
-  if (event.type === "member.joined" && event.data.user_id === qc.getQueryData<Boot>(BOOT)?.me.user.id) lookAgain(qc, event.data.channel.id);
+  if (event.type === "member.joined" && event.data.user_id === me) lookAgain(qc, event.data.channel.id);
 }
 
-/** After a `reset` events can be missing. Boot first, the lists after it: a list read before boot's seq can miss a message for good. */
+/** After a `reset` events can be missing. Boot first, the lists after it: a list read before boot's seq can miss a message for good. Gives the channels that you are out of since. */
 export async function startOver(qc: QueryClient) {
+  const mine = qc.getQueryData<Boot>(BOOT)?.channels.filter(({ me }) => me) ?? [];
   await qc.refetchQueries({ queryKey: BOOT });
+  // One of the events that are missing can have been that somebody took you out.
+  const gone = qc.getQueryData(BOOT) ? mine.filter(({ id }) => !placeIn(qc, id)) : []; // without one the app's frame is gone: nobody has said anything of the channels
+  for (const { id, kind } of gone) if (kind !== "public") dropChannel(qc, id);
   patchLists(qc, { type: "reset", at: Date.now(), data: {} }); // for the pages that are on their way
+  // A list that nobody looks at goes: the next event in it would make it look up to date, with a hole. Nobody else has what is not sent.
+  qc.removeQueries({ predicate: (query) => query.getObserversCount() === 0 && ![BOOT[0], UNSENT[0]].includes(query.queryKey[0] as never) });
   readAgain(qc, { predicate: ({ queryKey }) => queryKey[0] !== BOOT[0] });
+  return gone;
 }
 
 /** Reads what could not be read without a connection, now that there is one. Never client.boot: the events since then are on it. */

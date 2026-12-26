@@ -116,6 +116,7 @@ test("Esc keeps what was chosen, and still closes the dialog", async ({ page }) 
   await button(page, "New message").click();
   const dialog = page.getByRole("dialog"), to = dialog.getByRole("combobox", { name: "To" });
   await to.fill("priya");
+  await expect(page.getByRole("option", { name: "Priya Nair" })).toHaveAttribute("data-highlighted"); // Enter picks nobody who is not in sight
   await to.press("Enter");
   await expect(button(dialog, "Remove Priya Nair")).toBeVisible();
   await to.press("Escape");
@@ -243,11 +244,29 @@ test("one person and Enter twice is enough @webkit", async ({ page }) => {
   await expect(page.getByText("Opened with Priya Nair.")).toBeVisible();
 });
 
+test("nobody is ready for Enter while nothing is typed", async ({ page }) => {
+  await page.goto("/kit/dialogs");
+  await button(page, "New message").click();
+  const dialog = page.getByRole("dialog"), to = dialog.getByRole("combobox", { name: "To" }), ready = page.locator("[role=option][data-highlighted]");
+  await to.fill("tom");
+  await expect(ready).toHaveCount(1);
+  await to.fill("");
+  await expect(page.getByRole("option")).not.toHaveCount(1);
+  await expect(ready).toHaveCount(0);
+  await to.press("Enter");
+  await expect(to).toHaveAccessibleDescription("Pick at least one person.");
+  await expect(button(dialog, "Remove Mia Larsen")).toHaveCount(0);
+  await to.press("ArrowDown"); // whoever goes to somebody has them ready
+  await to.press("ArrowDown");
+  await expect(ready).toHaveCount(1);
+});
+
 test("Enter sends nothing while the text matches nobody", async ({ page }) => {
   await page.goto("/kit/dialogs");
   await button(page, "New message").click();
   const dialog = page.getByRole("dialog"), to = dialog.getByRole("combobox", { name: "To" });
   await to.fill("pri");
+  await expect(page.getByRole("option", { name: "Priya Nair" })).toHaveAttribute("data-highlighted"); // Enter picks nobody who is not in sight
   await to.press("Enter");
   await expect(button(dialog, "Remove Priya Nair")).toBeVisible();
   await to.pressSequentially("tmo");
@@ -358,6 +377,7 @@ test("the button of a form takes who is highlighted along, and says so when the 
   };
   await isRefused("zzz", "Pick at least one person.");
   await to.fill("priya");
+  await expect(page.getByRole("option", { name: "Priya Nair" })).toHaveAttribute("data-highlighted"); // Enter picks nobody who is not in sight
   await to.press("Enter");
   await expect(button(dialog, "Remove Priya Nair")).toBeVisible();
   await isRefused("tmo", "Nobody matches “tmo”"); // somebody was picked, so that is not what is wrong
@@ -378,7 +398,7 @@ test("people are chosen, leave the list, and can be taken out again", async ({ p
     await expect(button(dialog, `Remove ${name}`)).toBeVisible();
   }
   await to.fill("tom");
-  await expect(page.getByText("Nobody matches “tom”")).toBeVisible();
+  await expect(page.getByText("Tom Becker is already picked.")).toBeVisible();
   await to.fill("");
   await to.press("Backspace"); // the last one
   await expect(button(dialog, "Remove Mia Larsen")).toHaveCount(0);
@@ -402,7 +422,7 @@ test("a list that opened upwards goes below its field when the window has room f
 
 test("a command list: the field keeps the focus, the first row is ready, arrows move and Enter picks", async ({ page }) => {
   await page.goto("/kit/overlays");
-  const field = page.getByRole("combobox", { name: "Jump to or search" }), list = page.getByRole("listbox", { name: "Channels, people and actions" });
+  const field = page.getByRole("combobox", { name: "Find a channel or action" }), list = page.getByRole("listbox", { name: "Channels, people and actions" });
   const ready = list.locator("[data-highlighted]");
   await expect(ready).toHaveText(/Mia Larsen/);
   await field.press("ArrowDown");
@@ -484,6 +504,27 @@ test("F6 goes to the button of the newest toast, and back @webkit", async ({ pag
   await expect(name).toBeFocused();
 });
 
+test("Tab goes past the toasts, and from one to the next once one is there @webkit", async ({ page, browserName }) => {
+  const tab = browserName === "webkit" ? "Alt+Tab" : "Tab";
+  await page.goto("/kit/dialogs");
+  const keys = page.keyboard, toasts = page.locator("[data-slot=toast]"), last = button(page, "Leave #random"); // of the page
+  await button(page, "Say an error").click();
+  await last.click();
+  await expect(toasts).toHaveCount(2);
+  await last.focus();
+  for (let n = 0; n < 4; n++) {
+    await keys.press(tab);
+    await expect(toasts.locator(":focus")).toHaveCount(0);
+  }
+  await last.focus();
+  await keys.press("F6");
+  await expect(button(toasts, "Undo")).toBeFocused();
+  await keys.press(tab);
+  await expect(button(toasts, "Close")).toBeFocused();
+  await keys.press("F6");
+  await expect(last).toBeFocused();
+});
+
 test("Esc on a toast closes that toast and nothing else @webkit", async ({ page }) => {
   await page.goto("/kit/dialogs");
   const keys = page.keyboard, toasts = page.locator("[data-slot=toast]"), tip = page.locator("[data-slot=tooltip]");
@@ -516,6 +557,7 @@ test("Esc on a toast closes that toast and nothing else @webkit", async ({ page 
 });
 
 test("a sidebar row says what one sees, and shows a name that is cut whole", async ({ page }) => {
+  await page.clock.install();
   await page.goto("/kit/lists");
   for (const name of ["deploys, unread", "website, 3 new for you", "random, quiet", "Tom Becker, 1 new for you, active", "Workshop bot"]) {
     await expect(page.getByRole("link", { name, exact: true }), name).toHaveCount(1);
@@ -523,9 +565,10 @@ test("a sidebar row says what one sees, and shows a name that is cut whole", asy
   await expect(page.getByRole("link", { name: "general", exact: true })).toHaveAttribute("aria-current", "page");
   const tip = page.locator("[data-slot=tooltip]");
   await page.getByRole("link", { name: "website, 3 new for you" }).hover();
-  await page.waitForFunction(() => new Promise((done) => setTimeout(() => done(true), 600))); // longer than a tooltip takes
+  await page.clock.runFor(600); // longer than a tooltip takes
   await expect(tip).toHaveCount(0);
   await page.getByRole("link", { name: /^customer-support/ }).hover();
+  await page.clock.runFor(600);
   await expect(tip).toHaveText("customer-support-and-warranty-claims-europe-2026");
 });
 

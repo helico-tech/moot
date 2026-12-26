@@ -1,5 +1,6 @@
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
-import { type KeyboardEvent, type ReactNode, type Ref, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, type Ref, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { pressed } from "@/lib/keys";
 import { cn } from "@/lib/utils";
 
 /** So near the end still counts as the end, in px. */
@@ -60,7 +61,7 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
   useLayoutEffect(() => { open.current = hasNewer; }, [hasNewer]);
 
   // Where it opens a quarter from the top, so much is above it until it stands there.
-  const above = useRef(0);
+  const leading = useRef(0);
   const list = useVirtualizer({
     count,
     getScrollElement: () => scroller.current,
@@ -68,7 +69,7 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
     estimateSize: () => 56,
     overscan: 8,
     paddingEnd: 16,
-    scrollPaddingStart: above.current,
+    scrollPaddingStart: leading.current,
     anchorTo: "end", // older rows on top, and rows that grow, leave the view in place
     followOnAppend: !hasNewer && !open.current, // a new last row is followed, but only from the end
     scrollEndThreshold: END,
@@ -79,6 +80,15 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
     },
   });
 
+  // From the element, not list.isAtEnd(): React calls onScroll before the virtualizer has heard the scroll.
+  const [place, setPlace] = useState({ top: false, bottom: true, atEnd: true });
+  const look = useCallback(() => {
+    const el = scroller.current!, below = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const now = { top: el.scrollTop < NEAR, bottom: below <= NEAR, atEnd: below <= END };
+    setPlace((old) => (old.top === now.top && old.bottom === now.bottom && old.atEnd === now.atEnd ? old : now));
+    return now.atEnd;
+  }, []);
+
   // True when no scroll of ours is on its way. A jump aims at an index: rows added above while it
   // runs would move its target, so older rows wait for it. The same goes for the first scroll.
   const [still, setStill] = useState(false);
@@ -86,8 +96,8 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
   const scroll = useCallback((go: (options: { onSettled: () => void }) => void) => {
     const run = ++command.current;
     setStill(false);
-    go({ onSettled: () => { if (run === command.current) setStill(true); } });
-  }, []);
+    go({ onSettled: () => { if (run === command.current && scroller.current) { look(); setStill(true); } } });
+  }, [look]);
   // TanStack follows new and growing rows, not a list box that shrinks (a taller composer, the
   // phone's keyboard). So remember "at the end" from the last scroll and go back there.
   const pinned = useRef(true), height = useRef(0);
@@ -100,22 +110,13 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
     return true;
   };
 
-  // From the element, not list.isAtEnd(): React calls onScroll before the virtualizer has heard the scroll.
-  const [place, setPlace] = useState({ top: false, bottom: true, atEnd: true });
-  const look = useCallback(() => {
-    const el = scroller.current!, below = el.scrollHeight - el.scrollTop - el.clientHeight;
-    const now = { top: el.scrollTop < NEAR, bottom: below <= NEAR, atEnd: below <= END };
-    setPlace((old) => (old.top === now.top && old.bottom === now.bottom && old.atEnd === now.atEnd ? old : now));
-    return now.atEnd;
-  }, []);
-
   const leadTo = (id: number) => {
     const el = scroller.current!, index = loaded((m) => m.id === id);
     if (index < 0) return false;
     pinned.current = false;
-    above.current = list.options.scrollPaddingStart = el.clientHeight / 4;
+    leading.current = list.options.scrollPaddingStart = el.clientHeight / 4;
     scroll(({ onSettled }) => list.scrollToIndex(index, { align: "start", onSettled: (reached) => {
-      above.current = 0;
+      leading.current = 0;
       // Only now it is known how high they are, when they are all there.
       if (reached && !open.current && list.getTotalSize() - (list.measurementsCache[index]?.start ?? 0) <= el.clientHeight) toEnd();
       else onSettled();
@@ -144,21 +145,25 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
 
   const items = list.getVirtualItems(), total = list.getTotalSize();
   useLayoutEffect(() => { look(); }, [look, total]);
-  const { atEnd, bottom } = place, far = !bottom;
-  useEffect(() => onPlace({ atEnd, far }), [atEnd, far, onPlace]);
+  const { atEnd, bottom } = place, now = useMemo<Place>(() => ({ atEnd, far: !bottom }), [atEnd, bottom]);
+  // Not before it stands where it opens: until then it can look like the end, and the end counts as read.
+  useEffect(() => { if (still) onPlace(now); }, [still, now, onPlace]);
 
   // Asks the virtualizer: while a wheel turns in Safari the element can be behind it. A page that does not fill the box asks again after each page.
+  // And again when the virtualizer comes to an edge after the element: `place` has said so by then, and does not change any more.
+  const nearTop = (list.scrollOffset ?? 0) < NEAR, nearEnd = list.getDistanceFromEnd() < NEAR;
   useEffect(() => {
     if (!still) return;
     if (hasOlder && (list.scrollOffset ?? 0) < NEAR) loadOlder();
     if (hasNewer && list.getDistanceFromEnd() < NEAR) loadNewer();
-  }, [still, place, messages, hasOlder, loadOlder, hasNewer, loadNewer, list]);
+  }, [still, place, nearTop, nearEnd, messages, hasOlder, loadOlder, hasNewer, loadNewer, list]);
 
   // One stop for Tab. The arrows go from message to message, and one that is not in the page yet gets the focus once it is.
   const wanted = useRef(-1);
   const go = (index: number) => {
     const message = at(index);
-    if (!message || index < 0 || index >= count) return;
+    if (index < 0 || index >= count) return;
+    if (!message) return scroll((options) => list.scrollToIndex(index, { align: "auto", ...options })); // what stands above the first one: seen, Tab gets to its buttons
     wanted.current = index;
     setFocused(keyOf(message));
     scroll((options) => list.scrollToIndex(index, { align: "auto", ...options }));
@@ -171,8 +176,8 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
     if (!message.contains(document.activeElement)) message.focus({ preventScroll: true }); // else what is in it has taken it
   });
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    const step = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
-    if (!step || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !(event.target as HTMLElement).matches("article")) return;
+    const step = pressed(event, "Up") ? -1 : pressed(event, "Down") ? 1 : 0;
+    if (!step || !(event.target as HTMLElement).matches("article")) return;
     event.preventDefault();
     go(kept + step);
   };
@@ -180,6 +185,8 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
 
   // While the focus is in the list, Tab leaves it. From outside Tab comes to the lowest one on the screen.
   const stop = kept >= 0 ? kept : list.range?.endIndex;
+  // Nor does it stop at what stands above the first one while that is out of sight: the list would scroll all the way up.
+  const above = kept !== 0 && (list.range?.startIndex ?? 0) > 0;
 
   return (
     <div
@@ -201,10 +208,10 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
           // Measured is what it needs, and not what it gets: its place depends on the height of the others.
           return middle && !message ? (
             <div key={item.key} className="absolute inset-x-0 top-0 flex flex-col justify-center" style={{ bottom: total - item.size }}>
-              <div ref={list.measureElement} data-index={item.index}>{top}</div>
+              <div ref={list.measureElement} data-index={item.index} inert={above}>{top}</div>
             </div>
           ) : (
-            <div key={item.key} ref={list.measureElement} data-index={item.index} className="absolute inset-x-0" style={{ top: middle ? `calc(100% - ${total}px)` : 0, transform: `translateY(${item.start}px)` }}>
+            <div key={item.key} ref={list.measureElement} data-index={item.index} inert={!message && above} className="absolute inset-x-0" style={{ top: middle ? `calc(100% - ${total}px)` : 0, transform: `translateY(${item.start}px)` }}>
               {message ? row(message, messages[item.index + lead - 1], item.index === stop) : top}
             </div>
           );
