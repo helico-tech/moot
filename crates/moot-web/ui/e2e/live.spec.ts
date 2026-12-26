@@ -243,6 +243,7 @@ test("each conversation keeps its draft, until it is sent @webkit", async ({ ser
   await expect(box(page)).toHaveValue("for everyone and more");
   await box(page).press("Enter");
   await expect(texts(page)).toHaveText(["for everyone and more"]);
+  await expect.poll(async () => (await mia.api("message.list", { channel: 1 })).count).toBe(1); // it shows before the server has it, and a page that is left stops its requests
   await page.goto(`/c/${id}`);
   await expect(box(page, "plans")).toHaveValue("for the plan");
   await to("general");
@@ -450,6 +451,7 @@ test("sending goes to the newest message, also while more of the old ones are on
   await sees("one", "number 200"); // it does not wait for that page
   next.answer();
   await sees("one", "number 200");
+  await expect.poll(() => drafts(page)).toEqual([]); // the server has it
 
   // The old ones themselves: the link is open, and nothing is there yet.
   const old = await hold("around");

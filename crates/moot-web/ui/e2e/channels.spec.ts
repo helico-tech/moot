@@ -389,6 +389,7 @@ test("who is taken out while no page is open finds nothing left of what they wro
   await page.route("**/api/v1/message.send", (route) => route.fulfill({ status: 500 }));
   for (const name of ["money", "plans"]) {
     await page.goto(`/c/${ids[name]}`);
+    await expect(texts(page)).toHaveText("sent"); // the box is there before it
     await box(page, name).press("ArrowUp");
     await page.getByRole("textbox", { name: "Edit message" }).fill(`edit in ${name}`);
     await send(page, `unsent in ${name}`);

@@ -148,13 +148,13 @@ test("at the end new messages keep one there, also when the window gets smaller"
 test("a link to an old message shows it in the middle, and one reads on from there @webkit", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), ids = await fill([mia, ben], 260), old = ids[79]!;
   const page = await mia.open(`/c/1?m=${old}`), eighty = message(page, "number 80");
+  await expect(eighty).toHaveClass(/bg-selected/); // before all else: it is lit for a moment
   await expect(eighty).toBeInViewport({ ratio: 1 });
   const off = async () => {
     const [box, list] = [(await eighty.boundingBox())!, (await log(page).boundingBox())!];
     return Math.abs(box.y + box.height / 2 - list.y - list.height / 2);
   };
   await expect.poll(off).toBeLessThan(8);
-  await expect(eighty).toHaveClass(/bg-selected/);
   await expect(eighty).not.toHaveClass(/bg-selected/);
 
   // New ones do not come below what one reads: there are others in between.

@@ -100,7 +100,7 @@ test("`/` leads to the conversation that was open last, and a name to its channe
   await expect(home(page)).toBeVisible();
   await expect(page).toHaveURL(/\/c\/\d+$/);
   const general = new URL(page.url()).pathname;
-  expect(await page.evaluate(() => localStorage.getItem("moot.last"))).toBe(general.split("/").at(-1));
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("moot.last"))).toBe(general.split("/").at(-1));
   await page.evaluate(() => localStorage.setItem("moot.last", "12345")); // one that is gone
   await page.goto("/");
   await expect(page).toHaveURL(general);

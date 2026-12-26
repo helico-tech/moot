@@ -177,6 +177,7 @@ test("the picker finds, shows and remembers, and is loaded when it is first need
   await page.mouse.move(0, 0);
   await expect(page.getByRole("button", { name: /^React to / })).toHaveCount(0);
 
+  await expect.poll(async () => (await mia.api("message.list", { channel: 1 })).items[0]!.reactions.length).toBe(1); // it shows before the server has it, and a page that is left stops its requests
   await page.reload();
   await chip(page, "Add a reaction to your message").click();
   await expect(cells(page).first()).toHaveText("🦆");
@@ -252,6 +253,7 @@ test("who only looks at a channel sees the reactions of others when they are bac
 
 test("a reaction on the last message keeps the end in view", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await mia.open("/c/1");
+  await expect(box(page)).toBeVisible(); // or some would be unread when the page opens, and it opens at the first of them
   let last = 0;
   for (let i = 0; i < 40; i++) ({ id: last } = await ben.api("message.send", { channel: 1, text: `Message ${i}` }));
   await expect(row(page, "Message 39")).toBeInViewport({ ratio: 1 });

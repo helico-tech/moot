@@ -216,8 +216,9 @@ test.describe("with the demo team", () => {
 
   test("the keys go from conversation to conversation, and Esc to the newest message", async ({ page }) => {
     await page.goto("/");
-    const keys = page.keyboard, names = await page.getByRole("group", { name: "Channels" }).getByRole("link").allTextContents(), title = page.getByRole("main");
+    const keys = page.keyboard, title = page.getByRole("main");
     await expect(box(page)).toBeFocused();
+    const names = await page.getByRole("group", { name: "Channels" }).getByRole("link").allTextContents(); // not before they are there
     await box(page).fill("half a message");
     await keys.press("Alt+ArrowUp");
     await expect(title).toHaveAccessibleName("#deploys");
@@ -442,6 +443,20 @@ test.describe("with the demo team", () => {
     await keys.press(tab);
     await keys.press(tab);
     await expect(last).toBeFocused();
+  });
+
+  test("what is opened while the app still starts stays when the conversation comes", async ({ page }) => {
+    const started = Promise.withResolvers<void>();
+    await page.route("**/api/v1/client.boot", async (route) => { await started.promise; await route.continue(); });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Harbour Bikes" }).click();
+    await page.getByRole("menuitem", { name: "Keyboard shortcuts" }).click();
+    await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeVisible();
+    started.resolve();
+    await expect(page).toHaveTitle("(2) #general · Harbour Bikes");
+    await expect(page).toHaveURL(/\/c\/\d+$/);
+    await expect(page.locator("main article").last()).toBeAttached();
+    await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeVisible();
   });
 
   test("the shortcuts open from the menu too, and list what there is", async ({ page }) => {

@@ -66,7 +66,8 @@ export function Shell() {
     // When an address gives way to another one, as a channel's name does to its id, nobody has gone anywhere.
     const takes = moved.current || lost();
     moved.current = false;
-    if (takes && !page.contains(document.activeElement)) focusPage(page);
+    // What led here can be in a sheet that closes with it, and until that has closed the page takes no focus.
+    if (takes) queueMicrotask(() => { if (!page.contains(document.activeElement)) focusPage(page); });
   }, [pathname, how, phone]);
 
   // What had the focus can be gone when the window crosses to another layout, such as the way back. The other way back is the first thing in front.
@@ -88,7 +89,8 @@ export function Shell() {
   };
   const open: Open = (over, { currentTarget }) => show(over, currentTarget);
   const layer = (name: Over) => ({ open: over === name, onOpenChange: (opens: boolean) => setOver(opens ? name : undefined), opener });
-  useEffect(() => setOver(undefined), [pathname]);
+  // Not when an address gives way to another one, as `/` does to a conversation once the app has started.
+  useEffect(() => { if (how !== "REPLACE") setOver(undefined); }, [pathname]);
 
   const makes = useRef<Make>(null), make: Make = { invite: (event) => makes.current?.invite(event), newChannel: (event) => makes.current?.newChannel(event) };
 

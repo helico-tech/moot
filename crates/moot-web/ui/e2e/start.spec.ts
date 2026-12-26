@@ -96,7 +96,7 @@ test("E0-03 sign in and out @webkit", async ({ page, context, server, browserNam
   await page.getByRole("link", { name: "Back to chat" }).click();
   await expect(general(page)).toBeVisible();
   expect(await page.evaluate(() => document.cookie), "no script reads the cookie").toBe("");
-  expect(await kept(page)).toEqual(["moot.last", "moot.theme", "moot.user"]);
+  await expect.poll(() => kept(page)).toEqual(["moot.last", "moot.theme", "moot.user"]);
 
   await signOut(page);
   await expect(heading(page, "Sign in to Test")).toBeVisible();
