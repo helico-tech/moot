@@ -8,6 +8,7 @@ import { Field } from "@/components/ui/field";
 import { FormNotice } from "@/components/ui/form-notice";
 import { OutLink } from "@/components/ui/out-link";
 import { Segmented } from "@/components/ui/segmented";
+import { openedFrom } from "@/lib/focus";
 import { date } from "@/lib/format";
 
 /** Where the cache keeps the invites that still work. No event tells of them: the list is read again when it is opened. */
@@ -34,7 +35,7 @@ export function useInvite() {
   const [made, setMade] = useState<Output<"invite.create">>(), [failure, setFailure] = useState<string>(), [sending, setSending] = useState(false);
 
   // What was pressed to open it: an item of a menu is gone by then.
-  const opener = useRef<Element>(null), back = () => (opener.current?.isConnected ? opener.current : null);
+  const opener = useRef<Element>(null), back = () => openedFrom(opener.current);
   // The button that made the link is gone.
   const link = useRef<HTMLDivElement>(null);
   useEffect(() => { if (made) link.current?.querySelector("button")?.focus(); }, [made]);

@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
 import type { Channel } from "@/features/conversation/channels";
+import { openedFrom } from "@/lib/focus";
 
 /** What the server makes of a name (contract.md, section 6), as far as one can say it while somebody types. */
 export const asName = (typed: string) => typed.replace(/^[\s#]+/, "").toLowerCase().replace(/\s+/g, "-");
@@ -35,7 +36,7 @@ export function useChannelForm(channel?: Channel) {
   // Whoever has closed it meanwhile is somewhere else when the answer comes, or has opened it for another one.
   const asked = useRef(0);
   useEffect(() => () => { asked.current++; }, [open]);
-  const back = () => made.current ? false : opener.current?.isConnected ? opener.current : null;
+  const back = () => !made.current && openedFrom(opener.current);
 
   const ask = ({ currentTarget }: { currentTarget: Element | null }) => {
     opener.current = currentTarget;

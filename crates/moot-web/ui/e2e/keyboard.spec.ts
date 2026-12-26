@@ -84,7 +84,7 @@ test("Esc gives the focus to the page when the box that had it before the palett
   await page.keyboard.press("ControlOrMeta+k");
   await expect(palette(page)).toBeVisible();
   await mia.api("channel.remove_member", { channel: id, user: "ben" });
-  await expect(page.getByLabel("Message #general", { exact: true })).toBeAttached(); // behind the palette, which stays
+  await expect(page.getByPlaceholder("Message #general", { exact: true })).toBeAttached(); // behind the palette, which stays
   await expect(palette(page)).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(palette(page)).toHaveCount(0);
@@ -220,6 +220,15 @@ test.describe("with the demo team", () => {
     await expect(box(page)).toBeFocused();
     await does("general"); // and from itself
     await expect(box(page)).toBeFocused();
+    // Nothing had the focus: the page has it then, and not the link that skips to it.
+    for (const name of ["Invite people", "New channel"]) {
+      await box(page).blur();
+      await does(name);
+      await expect(page.getByRole("dialog", { name })).toBeVisible();
+      await keys.press("Escape");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(box(page)).toBeFocused();
+    }
     await does("shortcuts");
     await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeFocused(); // nothing in it to type in, and the ✕ would show its tooltip
     await page.goBack();
@@ -482,7 +491,7 @@ test.describe("with the demo team", () => {
     await page.keyboard.press(`ControlOrMeta+${key}`);
     await expect(dialog).toBeVisible();
     started.resolve();
-    await expect(page.getByLabel("Message #general", { exact: true })).toBeAttached();
+    await expect(page.getByPlaceholder("Message #general", { exact: true })).toBeAttached();
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
     await expect(box(page)).toBeFocused();
