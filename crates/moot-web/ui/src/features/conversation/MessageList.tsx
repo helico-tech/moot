@@ -75,8 +75,8 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
   const open = useRef(hasNewer);
   useLayoutEffect(() => { open.current = hasNewer; }, [hasNewer]);
 
-  // Where it opens a quarter from the top, so much is above it until it stands there.
-  const leading = useRef(0);
+  // So much stays free above what a scroll goes to.
+  const room = useRef(FADE);
   const list = useVirtualizer({
     count,
     getScrollElement: () => scroller.current,
@@ -84,7 +84,7 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
     estimateSize: () => 56,
     overscan: 8,
     paddingEnd: 16,
-    scrollPaddingStart: leading.current || FADE,
+    scrollPaddingStart: room.current,
     scrollPaddingEnd: FADE,
     anchorTo: "end", // older rows on top, and rows that grow, leave the view in place
     followOnAppend: !hasNewer && !open.current, // a new last row is followed, but only from the end
@@ -109,11 +109,12 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
   // runs would move its target, so older rows wait for it. The same goes for the first scroll.
   const [still, setStill] = useState(false);
   const command = useRef(0);
-  const scroll = useCallback((go: (options: { onSettled: () => void }) => void) => {
+  const scroll = useCallback((go: (options: { onSettled: () => void }) => void, above = FADE) => {
     const run = ++command.current;
+    room.current = list.options.scrollPaddingStart = above;
     setStill(false);
     go({ onSettled: () => { if (run === command.current && scroller.current) { look(); setStill(true); } } });
-  }, [look]);
+  }, [look, list]);
   // TanStack follows new and growing rows, not a list box that shrinks (a taller composer, the
   // phone's keyboard). So remember "at the end" from the last scroll and go back there.
   const pinned = useRef(true), height = useRef(0);
@@ -129,7 +130,7 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
     const index = loaded((m) => m.id === id);
     if (index < 0) return false;
     pinned.current = false;
-    scroll((options) => list.scrollToIndex(index, { align: "center", ...options }));
+    scroll((options) => list.scrollToIndex(index, { align: "center", ...options }), 0);
     return true;
   };
 
@@ -137,13 +138,11 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
     const el = scroller.current!, index = loaded((m) => m.id === id);
     if (index < 0) return false;
     pinned.current = false;
-    leading.current = list.options.scrollPaddingStart = el.clientHeight / 4;
     scroll(({ onSettled }) => list.scrollToIndex(index, { align: "start", onSettled: (reached) => {
-      leading.current = 0;
       // Only now it is known how high they are, when they are all there.
       if (reached && !open.current && list.getTotalSize() - (list.measurementsCache[index]?.start ?? 0) <= el.clientHeight) toEnd();
       else onSettled();
-    } }));
+    } }), el.clientHeight / 4);
     return true;
   };
 
@@ -212,10 +211,10 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
     wanted.current = -1;
     if (!message.contains(document.activeElement)) message.focus({ preventScroll: true }); // else what is in it has taken it
   });
-  /** The messages that are all there, or when none is, those of which one sees a part. */
+  /** The messages that are all there, or when none is, those of which one sees a part. With the list all the way up the first one is, though it fades. */
   const onScreen = () => {
     const { scrollTop: top, clientHeight } = scroller.current!, { startIndex: from, endIndex: to } = list.range ?? { startIndex: 0, endIndex: -1 };
-    const there = list.measurementsCache.slice(from, to + 1).filter(({ index }) => at(index)), whole = there.filter(({ start, end }) => start >= top + FADE && end <= top + clientHeight - FADE);
+    const there = list.measurementsCache.slice(from, to + 1).filter(({ index }) => at(index)), whole = there.filter(({ start, end }) => start >= (top && top + FADE) && end <= top + clientHeight - FADE);
     return whole.length ? whole : there;
   };
   // A page further on the focus comes along, to the nearest message that is all there. Until it has, no key does anything to the one that is out of sight.
