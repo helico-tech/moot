@@ -225,7 +225,8 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
     pinned.current = false;
     scroll((options) => (by === -Infinity ? list.scrollToOffset(0, options) : list.scrollBy(by * (scroller.current!.clientHeight - OVERLAP), options)));
   };
-  useEffect(() => {
+  // Before a next key can come: one between the two would be for the message that is out of sight.
+  useLayoutEffect(() => {
     if (!still || !turned.current) return;
     turned.current = false;
     // Nothing scrolls for it: older ones can be on their way by now, and they move what a scroll aims at.
