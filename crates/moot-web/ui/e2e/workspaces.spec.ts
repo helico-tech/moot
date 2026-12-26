@@ -161,12 +161,27 @@ test("`/` leads to the only workspace, to the one that was open last, or to the 
   await page.goto(`${server.url}/`);
   await expect(page).toHaveURL(`${server.url}/other/c/1`);
 
-  const phone = await mia.open(`${server.url}/`, { size: "phone" }), list = phone.getByRole("list", { name: "Your workspaces" });
+  const phone = await mia.open(`${server.url}/`, { size: "phone" }), listOf = (page: Page) => page.getByRole("list", { name: "Your workspaces" }), list = listOf(phone);
   await expect(list.getByRole("link")).toHaveCount(2); // this browser has had none yet
   await expect(phone.getByRole("main")).toContainText("Signed in as Mia Larsen.");
   await list.getByRole("link", { name: "Other" }).tap();
   await expect(name(phone, "Other")).toBeVisible();
   await expect(phone).toHaveURL(`${server.url}/other`); // on a phone that is the list of conversations
+
+  // Who looks at the list stays there, also when another tab has opened a workspace since. And a new one can be made from it.
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(`${server.url}/`);
+  await expect(listOf(page).getByRole("link")).toHaveCount(2);
+  await page.getByRole("button", { name: "New workspace" }).click();
+  await page.getByRole("textbox", { name: "Name" }).fill("Third");
+  await expect(name(await mia.open(`${server.url}/other`), "Other")).toBeVisible();
+  const asked = page.waitForResponse("**/account.show");
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+  await asked;
+  await expect(page.getByRole("textbox", { name: "Name" })).toHaveValue("Third");
+  await page.getByRole("button", { name: "Create workspace" }).click();
+  await expect(page).toHaveURL(`${server.url}/third/c/1`);
+  await expect(name(page, "Third")).toBeVisible();
 });
 
 test("the settings of the server are there for its admins, and for nobody else", async ({ page: fresh, server, expectErrors }) => {
@@ -190,6 +205,19 @@ test("the settings of the server are there for its admins, and for nobody else",
   await page.goto(`${server.url}/server`);
   await page.getByRole("button", { name: "Back to Other" }).click();
   await expect(name(page, "Other")).toBeVisible();
+
+  const phone = await mia.open(`${server.url}/server/workspaces`, { size: "phone" }); // there a row is the way in itself
+  await phone.getByRole("listitem").getByRole("link", { name: "Other" }).tap();
+  await expect(name(phone, "Other")).toBeVisible();
+
+  // The list does not come: say so, and try again.
+  mia.expectErrors(/503/);
+  await page.route("**/api/v1/workspace.list", (route) => route.fulfill({ status: 503 }));
+  await page.goto(`${server.url}/server/workspaces`);
+  await expect(page.getByRole("main")).toContainText("Can’t load the workspaces");
+  await page.unroute("**/api/v1/workspace.list");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(rows).toHaveCount(3);
 
   const menu = await menuOf(his, "Test");
   await expect(menu.getByRole("menuitem", { name: "Settings", exact: true })).toBeVisible();

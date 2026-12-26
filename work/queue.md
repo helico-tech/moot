@@ -37,5 +37,7 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | M2 | [Once, a tab did not go to whoever had signed in since](issues/tab-of-somebody-else.md) |
 | M2 | [WebKit now and then reports a ResizeObserver loop in the message list](issues/resize-loop-webkit.md) |
 | M2.5 | [The first screen has 3 KB of JavaScript left](issues/first-screen-size.md) |
+| M2.5 | [Once, a finger that stayed on a reaction did not open the list of who](issues/held-reaction-test.md) |
+| M2.5-06 | [The page Workspace does not say its address](issues/workspace-address-in-settings.md) |
 | M6-03 | [As a Homebrew service moot can have 256 open files](issues/open-files.md) |
 | M5-07 | [Let Cargo warn about unused libraries again](issues/unused-dependencies.md) |

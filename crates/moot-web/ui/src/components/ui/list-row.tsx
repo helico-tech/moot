@@ -21,7 +21,7 @@ type Props = {
   href?: string;
   /** What is new behind it, as the sidebar says it: bold, and a pill with what is for you. */
   news?: { unread: boolean; count: number };
-  /** It leads one step further into the settings: a chevron says so. */
+  /** It leads one step further into the settings, or to another workspace: a chevron says so. */
   onward?: boolean;
   onClick?: (event: MouseEvent) => void;
   /** It has a hairline above it also when it is the first one: something else stands there. */

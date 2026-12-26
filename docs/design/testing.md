@@ -441,6 +441,9 @@ E1-20 was about plain HTTP on a network. M2.5 takes it away: E7-10 says what hap
 | E7-11 the demo | `/login` of the demo: go in as Priya; the same page on a server with a data folder | she is in; the other has no such list |
 | E7-12 an invite, signed out | Cara has an account: she opens an invite of "Other", signs in with her passkey, joins | the page came back to the invite after signing in; she makes no second account |
 
+`e2e/restored.spec.ts` has no scenario. It has a browser that keeps the page one leaves and shows it again at Back, as everybody's does and
+Playwright's own does not: such a page loads again (ui.md, section 3).
+
 E6-03 finds the last released binary by itself, in this order:
 
 | | The binary |

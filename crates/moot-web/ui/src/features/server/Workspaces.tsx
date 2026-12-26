@@ -8,10 +8,11 @@ import { ListRow, ListSkeleton } from "@/components/ui/list-row";
 import { people } from "@/features/conversation/channels";
 import { Content } from "@/features/settings/Content";
 import { useNewWorkspace } from "@/features/workspaces/NewWorkspace";
+import { usePhone } from "@/lib/phone";
 
 /** `/server/workspaces`: every workspace of the server, by name and number of people, and the way to a new one. */
 export default function Workspaces() {
-  const mine = useMine(), { newWorkspace, dialog } = useNewWorkspace();
+  const mine = useMine(), phone = usePhone(), { newWorkspace, dialog } = useNewWorkspace();
   const { data, error, refetch } = useQuery({ queryKey: ["workspace.list"], queryFn: ({ signal }) => call("workspace.list", {}, signal) });
   const isMine = (id: number) => mine.workspaces.items.some((one) => one.id === id);
   return (
@@ -26,7 +27,8 @@ export default function Workspaces() {
                   key={one.id}
                   title={one.name}
                   text={`/${one.address} · ${people(one)}`}
-                  actions={isMine(one.id) && <Button size="sm" aria-label={`Open ${one.name}`} onClick={() => location.assign(`/${one.address}`)}>Open</Button>}
+                  {...(phone && isMine(one.id) && { href: `/${one.address}`, onward: true })}
+                  actions={!phone && isMine(one.id) && <Button size="sm" aria-label={`Open ${one.name}`} onClick={() => location.assign(`/${one.address}`)}>Open</Button>}
                 />
               ))}
             </ul>

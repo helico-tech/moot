@@ -24,7 +24,10 @@ export function goTo(path: string, state: unknown = null) {
   location.reload();
 }
 
-/** The same for the browser's Back and Forward. To the browser the pages on both sides of `goTo` are one, so by itself it only changes the address. Before the router hears of it. */
+/**
+ * The same for the browser's Back and Forward. To the browser the pages on both sides of `goTo` are one, so by itself it only changes the address.
+ * And a page that one has left it can keep, and show again as it was: what was on its way there would never end. Before the router hears of it.
+ */
 export function loadOnBack() {
   const here = base();
   window.addEventListener("popstate", (event) => {
@@ -32,4 +35,9 @@ export function loadOnBack() {
     event.stopImmediatePropagation();
     location.reload();
   }, { capture: true });
+  window.addEventListener("pageshow", ({ persisted }) => {
+    if (!persisted) return;
+    document.documentElement.hidden = true; // what it shows is over: the new page can take a while to come
+    location.reload();
+  });
 }

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Navigate } from "react-router";
 import { ApiError } from "@/api/client";
 import { Button } from "@/components/ui/button";
@@ -15,14 +15,17 @@ import type { Way } from "./boot";
 /** `/`: on to the workspace that this browser had last, or to the only one. Else the list of yours, or that there is none. */
 export function Entrance() {
   const { data, error, isFetching, refetch } = useAccount(), { newWorkspace, dialog } = useNewWorkspace();
-  const all = data?.workspaces.items ?? [], to = (all.length === 1 ? all[0] : data && lastOf(data))?.address;
+  const all = data?.workspaces.items ?? [];
+  // The first answer says where to go. After that somebody is looking at the list: what comes later is only news in it.
+  const [to, setTo] = useState<string | null>();
+  if (data && to === undefined) setTo((all.length === 1 ? all[0] : lastOf(data))?.address ?? null);
   useEffect(() => { if (to) goTo(`/${to}`); }, [to]);
   useBackCloses();
 
   // Who was signed in here is told that it is over.
   if (error instanceof ApiError && error.status === 401) return <Navigate to="/login" replace state={data || inUse() ? { from: "/", why: "signed out" } satisfies Way : null} />;
   if (!data) return error && <CantAsk again={() => void refetch()} loading={isFetching} />;
-  if (to) return null;
+  if (to !== null) return null;
 
   const { account } = data, none = all.length === 0, make = account.server_admin && (
     <Button variant={none ? "primary" : "secondary"} size="lg" icon="plus" className="w-full" onClick={newWorkspace}>New workspace</Button>
@@ -32,7 +35,7 @@ export function Entrance() {
     <Card title={none ? "You’re in no workspace" : "Your workspaces"} text={none && "Make a workspace, or ask somebody for an invite."}>
       {!none && (
         <ul aria-label="Your workspaces" className="-mx-2 -mt-2 mb-6">
-          {all.map((one) => <ListRow key={one.id} title={one.name} text={`/${one.address}`} href={`/${one.address}`} news={{ unread: hasNews(one), count: one.mention_count }} />)}
+          {all.map((one) => <ListRow key={one.id} title={one.name} text={`/${one.address}`} href={`/${one.address}`} news={{ unread: hasNews(one), count: one.mention_count }} onward />)}
         </ul>
       )}
       {make}
