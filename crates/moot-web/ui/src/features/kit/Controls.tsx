@@ -103,7 +103,7 @@ export default function Controls() {
           ))}
           <Shown state="Filled"><Field label="Your name"><Input defaultValue="Mia Larsen" /></Field></Shown>
           <Shown state="Disabled"><Field label="Your name" disabled><Input defaultValue="Mia Larsen" /></Field></Shown>
-          <Shown state="Prefix, hint"><Field label="Handle" hint="People use it to mention you: @mia"><Input prefix="@" defaultValue="mia" /></Field></Shown>
+          <Shown state="Prefix, hint"><Field label="Handle" hint="You sign in with it: @mia"><Input prefix="@" defaultValue="mia" /></Field></Shown>
           <Shown state="Prefix, error"><Field label="Name" error="There is already a channel called #website."><Input prefix="#" defaultValue="website" /></Field></Shown>
           <Shown state="Search"><Search start="" /></Shown>
           <Shown state="Search, filled"><Search start="invoice" /></Shown>
@@ -190,7 +190,8 @@ export default function Controls() {
       </Section>
 
       <Section title="Segmented">
-        <Row>
+        {/* On a phone as wide as the page, as its fields are: then it is as wide as they. */}
+        <Row className="max-sm:*:w-full">
           <Shown state="Three, icons"><Field label="Theme"><Segmented defaultValue="system" options={[...THEMES]} /></Field></Shown>
           {STATES.map(([state, look]) => <Shown key={state} state={state} look={look}><Field label="Sort by"><Segmented defaultValue="new" options={SORTS} /></Field></Shown>)}
           <Shown state="Disabled"><Field label="Sort by"><Segmented disabled defaultValue="new" options={SORTS} /></Field></Shown>

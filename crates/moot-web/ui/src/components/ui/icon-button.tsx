@@ -22,7 +22,8 @@ export function IconButton({ label, keys, variant = "ghost", size = "md", classN
         aria-label={label}
         variant={variant === "outline" ? "secondary" : variant}
         size={size}
-        className={cn("aspect-square px-0 max-sm:px-0", variant !== "primary" && "text-muted-foreground", className)}
+        // On a phone its 44 px go up to the edge of the screen, which would cut off a ring around them. `!`: the kit draws the same.
+        className={cn("aspect-square px-0 max-sm:px-0", variant !== "primary" && "text-muted-foreground", variant === "ghost" && "max-sm:-outline-offset-2!", className)}
         {...props}
       />
     </Tooltip>

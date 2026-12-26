@@ -2,7 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { isOthers } from "@/lib/kept";
 import { againIn, call, type Schema } from "./client";
 import { lookAgain, type Message, patchLists, readAgain } from "./messages";
-import { arrived } from "./unsent";
+import { arrived, UNSENT } from "./unsent";
 
 export type Event = Schema<"Event">;
 export type Boot = Schema<"Boot">;
@@ -213,6 +213,7 @@ export function applyEvent(qc: QueryClient, event: Event) {
   if (event.type === "workspace.updated") {
     const { name } = event.data.workspace;
     qc.setQueryData<Schema<"ServerInfo">>(INFO, (info) => info && { ...info, name });
+    if (qc.isFetching({ queryKey: INFO })) readAgain(qc, { queryKey: INFO }); // that answer may have been read before this happened
   }
   // Read again, and not written into it: a list that is on its way may have been read before this happened.
   if (!("channel" in event.data)) return;
@@ -226,6 +227,8 @@ export function applyEvent(qc: QueryClient, event: Event) {
 export async function startOver(qc: QueryClient) {
   await qc.refetchQueries({ queryKey: BOOT });
   patchLists(qc, { type: "reset", at: Date.now(), data: {} }); // for the pages that are on their way
+  // A list that nobody looks at goes: the next event in it would make it look up to date, with a hole. Nobody else has what is not sent.
+  qc.removeQueries({ predicate: (query) => query.getObserversCount() === 0 && ![BOOT[0], UNSENT[0]].includes(query.queryKey[0] as never) });
   readAgain(qc, { predicate: ({ queryKey }) => queryKey[0] !== BOOT[0] });
 }
 

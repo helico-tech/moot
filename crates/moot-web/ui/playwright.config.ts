@@ -14,7 +14,8 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: true,
   retries: 0,
-  workers: 4,
+  // Few on a person's own machine: many browsers at once may have crashed macOS's window server.
+  workers: process.env.CI ? 4 : 2,
   timeout: 30_000,
   expect: { timeout: 5_000 },
   reporter: [["list"], ["./e2e/shots/report.ts"]],

@@ -1,6 +1,6 @@
 import { nameToEmoji } from "gemoji";
 import type { Link, Nodes, Parents, PhrasingContent, Root, RootContent } from "mdast";
-import { memo, type ReactNode } from "react";
+import { memo, type ReactNode, use } from "react";
 import Markdown, { type Components } from "react-markdown";
 import { Link as InPlace } from "react-router";
 import remarkGfm from "remark-gfm";
@@ -9,6 +9,7 @@ import type { VFile } from "vfile";
 import { CodeBlock } from "@/components/ui/code";
 import { Icon } from "@/components/ui/icon";
 import { Sideways } from "@/components/ui/sideways";
+import { Reach } from "./focus";
 import { moment } from "./format";
 
 /** The kinds of address that a link can have. All else is text, also an address without a kind: `[x](/setup)`. */
@@ -24,7 +25,7 @@ const ONLY_EMOJI = new RegExp(String.raw`^\s*(?:${FACE}\s*){1,3}$`, "u");
 const TOO_DEEP = /(?:(?:>|[-+*][ \t]|\d+[.)][ \t])[ \t]*){30}|[*_~]{100}|(?:[*_~[][^*_~[]{0,4}){300}/;
 /**
  * At each mark in an address it reads on to the end of the marks, to see whether the address ends there. 8 000 "]" after
- * "www.a" take ten seconds.
+ * "www.a" take ten seconds. Without an address they cost nothing: a test that prints a hundred dots is a common thing to paste.
  */
 const LONG_END = /(?:[!"'),.:;?\]_*~]|&[a-z]+;){100}/i;
 /**
@@ -33,7 +34,12 @@ const LONG_END = /(?:[!"'),.:;?\]_*~]|&[a-z]+;){100}/i;
  * is none, which it finds at the end of it. Then the next one starts within it, where "www." comes after a "_".
  */
 const VAIN = /\\``|_www\./gi;
-const tooMuch = (text: string) => TOO_DEEP.test(text) || LONG_END.test(text) || (text.match(VAIN)?.length ?? 0) > 50;
+/** The start or the end of a code block. Each block has a frame and a button of its own: a thousand of them hold up the page of whoever reads there. */
+const FENCE = /^[^`~\n]{0,20}(?:```|~~~)/gm;
+/** After "> " or "- " it asks of each line that follows whether it still belongs there, and looks through all that came before. */
+const LINE = /\n/g;
+const many = (text: string, what: RegExp, most: number) => (text.match(what)?.length ?? 0) > most;
+const tooMuch = (text: string) => TOO_DEEP.test(text) || (/www\.|http/i.test(text) && LONG_END.test(text)) || many(text, VAIN, 50) || many(text, FENCE, 100) || many(text, LINE, 1000);
 
 /** `:tada:` is the character. A name that is none stays as it is. */
 const withEmoji = (text: string) => text.replace(EMOJI, (typed, name: string) => (Object.hasOwn(nameToEmoji, name) ? nameToEmoji[name]! : typed));
@@ -119,11 +125,13 @@ function here(href: string) {
   return origin === location.origin && !/^\/([\/\\]|(api|files|hooks|mcp|healthz)(\/|$))/.test(pathname) ? pathname + search + hash : undefined;
 }
 
+const Address: Components["a"] = ({ href = "", children }) => {
+  const to = here(href), rest = { title: children === href ? undefined : href, tabIndex: use(Reach) ? undefined : -1 };
+  return to ? <InPlace to={to} {...rest}>{children}</InPlace> : <a href={href} {...rest} target="_blank" rel="noopener noreferrer">{children}</a>;
+};
+
 const components: Components = {
-  a: ({ href = "", children }) => {
-    const to = here(href), title = children === href ? undefined : href;
-    return to ? <InPlace to={to} title={title}>{children}</InPlace> : <a href={href} title={title} target="_blank" rel="noopener noreferrer">{children}</a>;
-  },
+  a: Address,
   pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
   table: ({ children }) => <Sideways as="table">{children}</Sideways>,
   // The box of a task shows how it stands, where another list has its dot. It is no control.

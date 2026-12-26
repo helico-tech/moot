@@ -320,7 +320,7 @@ test.describe("with the demo team", () => {
 
     const answer = Promise.withResolvers<void>();
     await page.route(joining, async (route) => { await answer.promise; await route.fulfill({ status: 500 }); });
-    await row(page, "photography").getByRole("button", { name: "Join" }).click();
+    await row(page, "photography").getByRole("button", { name: "Join photography", exact: true }).click();
     await expect(row(page, "photography")).toContainText("Joined"); // before the server has said anything
     await expect(row(page, "photography")).toContainText("4 people");
     await expect(mine(page).filter({ hasText: "photography" })).toHaveCount(1);

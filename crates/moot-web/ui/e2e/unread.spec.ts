@@ -128,6 +128,49 @@ test("what fits on the screen opens at the end, and what does not at the line", 
   expect([...seen]).toEqual([true, false]);
 });
 
+test("a channel that was open before opens at the line too, and is not read by that", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await mia.api("channel.create", { name: "random" });
+  await ben.api("channel.join", { channel: "random" });
+  await say(mia, 1, 1, "old");
+  await ben.api("channel.mark_read", { channel: 1 });
+  const his = await ben.open("/c/1");
+  await expect(message(his, "old 1")).toBeVisible();
+  await row(his, "random").click();
+  await expect(box(his, "random")).toBeVisible();
+  await say(mia, 40);
+  await row(his, "general", true).click();
+  await expect(his.getByRole("button", { name: "40 new messages" })).toBeVisible();
+  await expect(firstNew(his)).toBeInViewport();
+  await expect(row(his, "general", true)).toBeVisible();
+  expect(await unreadOf(ben)).toBe(40);
+});
+
+test("a change that was left open comes before the line, and the button says how many are new", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await mia.api("channel.create", { name: "random" });
+  await ben.api("channel.join", { channel: "random" });
+  await say(ben, 1, 1, "mine");
+  const his = await ben.open("/c/1"), editor = his.locator("article").getByRole("textbox");
+  await expect(message(his, "mine 1")).toBeVisible();
+  await box(his).press("ArrowUp");
+  await editor.fill("half a thou");
+  await row(his, "random").click();
+  await expect(box(his, "random")).toBeVisible();
+  await say(mia, 40);
+  await row(his, "general", true).click();
+  await expect(editor).toHaveValue("half a thou");
+  await expect(editor).toBeInViewport({ ratio: 1 });
+  await expect(his.getByRole("button", { name: "40 new messages" })).toBeVisible();
+  await expect(firstNew(his)).toHaveText("number 1");
+  await his.keyboard.press("Escape"); // gives up the change, and reads nothing
+  await expect(editor).toHaveCount(0);
+  expect(await unreadOf(ben)).toBe(40);
+  await his.keyboard.press("Escape");
+  await expect(message(his, "number 40")).toBeInViewport();
+  await expect(row(his, "general")).toBeVisible();
+});
+
 test("what comes in while one is away has the line above it, and is read when one is back", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), his = await ben.open("/c/1");
   await say(mia, 1, 1, "seen");

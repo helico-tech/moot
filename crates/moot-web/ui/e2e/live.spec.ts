@@ -311,6 +311,21 @@ test("the keys of the box, and its size @webkit", async ({ server, browserName }
   await tabBack(page, message(page, "small again"), browserName === "webkit" ? "Alt+Tab" : "Tab");
 });
 
+test("on a phone the box grows in whole lines too, and what it is for ends in … where it does not fit @webkit", async ({ server }) => {
+  const mia = await server.setup(), name = "customer-support-and-warranty-claims-europe-2026", { id } = await mia.api("channel.create", { name, topic: "" });
+  const page = await mia.open(`/c/${id}`, { size: "phone" }), all = page.getByRole("group", { name: `Message #${name}` }), what = all.getByText(`Message #${name}`);
+  await expect(what).toBeVisible();
+  expect(await what.evaluate((el) => [el.scrollWidth > el.clientWidth, getComputedStyle(el).textOverflow])).toEqual([true, "ellipsis"]);
+  expect((await all.boundingBox())!.height).toBe(44);
+  await box(page, name).fill(Array.from({ length: 60 }, (_, n) => `line ${n}`).join("\n"));
+  await expect(what).toHaveCount(0);
+  const [lines, top, bottom, masked] = await box(page, name).evaluate((el) => {
+    const { paddingTop, paddingBottom, maskImage } = getComputedStyle(el);
+    return [(el.clientHeight - 20) / 24, paddingTop, paddingBottom, maskImage.includes("10px")];
+  });
+  expect([Number.isInteger(lines), Number(lines) > 8, top, bottom, masked]).toEqual([true, true, "10px", "10px", true]);
+});
+
 test("sending goes to the newest message, wherever one was reading", async ({ server }) => {
   const mia = await server.setup(), ids: number[] = [];
   for (let n = 1; n <= 120; n++) ids.push((await mia.api("message.send", { channel: 1, text: `number ${n}` })).id);
@@ -530,8 +545,8 @@ test("E1-13 reconnect after a restart @webkit", async ({ server }) => {
   await message(page, "wait for me").getByRole("button", { name: "Try again" }).click();
   await expect(page.getByText("Not sent.")).toHaveCount(0);
   await expect(texts(page)).toHaveText([...three, "wait for me"]);
-  const { items } = await mia.api("message.list", { channel: 1 });
-  expect(items.map(({ text }) => text)).toEqual([...three, "wait for me"]);
+  // The page shows it before the server has it.
+  await expect.poll(async () => (await mia.api("message.list", { channel: 1 })).items.map(({ text }) => text)).toEqual([...three, "wait for me"]);
   expect(opened.times).toBe(0);
 });
 
@@ -679,7 +694,7 @@ test("after 30 seconds the bar says when it tries again, and one can do it at on
   await page.clock.install();
   await page.goto("/c/1/people");
   const pane = page.getByRole("complementary"), now = button(page, "Try now");
-  await expect(pane.getByRole("listitem")).toHaveCount(1);
+  await expect(pane.getByRole("list", { name: "People" }).getByRole("listitem")).toHaveCount(1);
   await page.waitForLoadState("networkidle");
   await server.stop();
   await expect(bar(page)).toHaveText("Reconnecting…");
@@ -741,6 +756,10 @@ for (const asleep of [false, true]) test(`a tab goes to whoever has signed in si
   cut();
   await context.clearCookies();
   await signIn(context, server, { handle: "ben", password: OWNER.password });
+  let asked = 0;
+  page.on("request", (request) => { if (request.isNavigationRequest()) asked++; });
+  // Playwright cannot look at a page that is on its way out, so it writes down itself whether there was still something to see.
+  await page.evaluate(() => window.addEventListener("beforeunload", () => localStorage.setItem("test.seen", String(document.body.checkVisibility()))));
   const opened = loads(page), second = await context.newPage();
   await second.goto("/");
   await expect(button(second, "Ben Okafor")).toBeVisible();
@@ -752,4 +771,6 @@ for (const asleep of [false, true]) test(`a tab goes to whoever has signed in si
   await expect(page.getByText("hers-alone")).toHaveCount(0);
   await expect(page.getByText("Only for Mia’s eyes")).toHaveCount(0);
   expect(await drafts(page)).toEqual([]);
+  expect(await page.evaluate(() => localStorage.getItem("test.seen"))).toBe("false"); // the new page can take a while to come
+  expect(asked).toBe(1); // a second reload breaks off the first
 });

@@ -11,7 +11,7 @@ export function Section({ title, children }: { title: string; children: ReactNod
   );
 }
 
-export const Row = ({ children }: { children: ReactNode }) => <ul className="mb-6 flex flex-wrap gap-x-6 gap-y-4">{children}</ul>;
+export const Row = ({ className, children }: { className?: string; children: ReactNode }) => <ul className={cn("mb-6 flex flex-wrap gap-x-6 gap-y-4", className)}>{children}</ul>;
 export const Grid = ({ children }: { children: ReactNode }) => <ul className="grid gap-x-8 gap-y-6 sm:grid-cols-3 lg:grid-cols-4">{children}</ul>;
 
 /** A thing to look at, with its name and what it is for below it. */
