@@ -62,6 +62,7 @@ function Body({ label, list, find, none, onPick }: BodyProps) {
   useLayoutEffect(focus, []);
   const [text, setText] = useState(""), { groups, match } = find(text), [busy, setBusy] = useState<string>();
   const pick = async (command: Command) => {
+    if (busy) return;
     const done = onPick(command);
     if (!done) return;
     setBusy(command.id);
