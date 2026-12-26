@@ -76,6 +76,21 @@ test("what is typed right behind the keys of the palette is in its field @webkit
   expect(has).toBe("combobox");
 });
 
+test("Esc gives the focus to the page when the box that had it before the palette is gone", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await mia.api("channel.create", { name: "money", kind: "private" });
+  await mia.api("channel.add_member", { channel: id, user: "ben" });
+  const page = await ben.open(`/c/${id}`);
+  await expect(box(page, "money")).toBeFocused();
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(palette(page)).toBeVisible();
+  await mia.api("channel.remove_member", { channel: id, user: "ben" });
+  await expect(page.getByLabel("Message #general", { exact: true })).toBeAttached(); // behind the palette, which stays
+  await expect(palette(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(palette(page)).toHaveCount(0);
+  await expect(box(page)).toBeFocused();
+});
+
 test("new messages, a failure and the connection are said to who hears the page", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
   await mia.api("message.send", { channel: 1, text: "from before" });
@@ -457,6 +472,20 @@ test.describe("with the demo team", () => {
     await expect(page).toHaveURL(/\/c\/\d+$/);
     await expect(page.locator("main article").last()).toBeAttached();
     await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeVisible();
+  });
+
+  for (const [key, name] of [["k", "Find a channel, person or action"], ["/", "Keyboard shortcuts"]] as const) test(`what a key opens while the app still starts gives the focus to the conversation: ${name}`, async ({ page }) => {
+    const started = Promise.withResolvers<void>(), dialog = page.getByRole("dialog", { name });
+    await page.route("**/api/v1/client.boot", async (route) => { await started.promise; await route.continue(); });
+    await page.goto("/");
+    await expect(page.getByRole("button", { name: "Harbour Bikes" })).toBeVisible();
+    await page.keyboard.press(`ControlOrMeta+${key}`);
+    await expect(dialog).toBeVisible();
+    started.resolve();
+    await expect(page.getByLabel("Message #general", { exact: true })).toBeAttached();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(box(page)).toBeFocused();
   });
 
   test("the shortcuts open from the menu too, and list what there is", async ({ page }) => {

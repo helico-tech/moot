@@ -14,6 +14,9 @@ export const inFront = () => document.querySelector<HTMLElement>("aside") ?? doc
 export const front = (page: Element | null | undefined) =>
   ((!onTouch() && [...page?.querySelectorAll<HTMLElement>("[data-slot=composer] textarea") ?? []].at(-1)) || page || null) as HTMLElement | null;
 
+/** What has the focus again when that closes which it opened. Nothing had it: what is in front. `null`: it is gone, as a row of a menu is. */
+export const openedFrom = (opener: Element | null) => (opener === document.body ? front(inFront()) : opener?.isConnected ? opener : null);
+
 /** For the `finalFocus` of a dialog, a menu and the palette. Base UI goes on to the first control inside of what it is given, and a page, a pane or a message takes the focus as a whole. */
 export function giveBack<T>(to: T) {
   if (!(to instanceof HTMLElement && to.matches("main, aside, article"))) return to;

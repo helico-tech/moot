@@ -553,6 +553,7 @@ test.describe("with the demo team", () => {
     const form = page.getByRole("dialog", { name: "New message" });
     await page.getByRole("button", { name: "New message" }).click();
     await page.keyboard.type("tom");
+    await expect(page.getByRole("option", { name: "Tom Becker" })).toHaveAttribute("data-highlighted"); // Enter picks nobody who is not in sight
     await page.keyboard.press("Enter");
     await expect(form.getByRole("button", { name: "Remove Tom Becker" })).toBeVisible();
     await page.setViewportSize({ width: 900, height: 400 });

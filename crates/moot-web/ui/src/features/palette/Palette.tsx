@@ -13,7 +13,7 @@ import { type Channel, channelIcon, conversations, directs, nameOf, others, type
 import { useOpenDirect } from "@/features/people/direct";
 import { fetchSettings } from "@/features/settings/pages";
 import { useFinder } from "@/lib/find";
-import { front } from "@/lib/focus";
+import { front, inFront, openedFrom } from "@/lib/focus";
 import { onTouch } from "@/lib/phone";
 
 const RECENT = 8;
@@ -109,7 +109,7 @@ export function Palette({ open, onOpenChange, start: { boot, signOut }, onShortc
   const back = () => {
     const to = went.current;
     went.current = undefined;
-    if (to === undefined) return opener.current?.isConnected ? opener.current : null;
+    if (to === undefined) return openedFrom(opener.current) ?? front(inFront());
     return to === "here" && front(document.querySelector("main")); // another page takes it itself
   };
 

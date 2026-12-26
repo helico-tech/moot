@@ -2,12 +2,13 @@ import type { RefObject } from "react";
 import { SHORTCUTS } from "@/app/keys";
 import { Dialog } from "@/components/ui/dialog";
 import { Kbd } from "@/components/ui/kbd";
+import { openedFrom } from "@/lib/focus";
 
 type Props = { open: boolean; onOpenChange: (open: boolean) => void; opener: RefObject<Element | null> };
 
 /** Mod+/: every key there is. */
 export const Shortcuts = ({ open, onOpenChange, opener }: Props) => (
-  <Dialog title="Keyboard shortcuts" open={open} onOpenChange={onOpenChange} back={() => (opener.current?.isConnected ? opener.current : null)}>
+  <Dialog title="Keyboard shortcuts" open={open} onOpenChange={onOpenChange} back={() => openedFrom(opener.current)}>
     {SHORTCUTS.map(({ where, list }) => (
       <section key={where} className="shrink-0">
         <h3 className="text-xs font-medium text-faint">{where}</h3>

@@ -7,7 +7,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { FormNotice } from "@/components/ui/form-notice";
 import { useFinder } from "@/lib/find";
-import { front, giveBack } from "@/lib/focus";
+import { front, giveBack, openedFrom } from "@/lib/focus";
 import { useOpenDirect } from "./direct";
 
 type Props = { open: boolean; onOpenChange: (open: boolean) => void; opener: RefObject<Element | null>; boot: Boot };
@@ -58,7 +58,7 @@ export function NewMessage({ open, onOpenChange, opener, boot: { users, me } }: 
   const back = () => {
     const gone = went.current;
     went.current = false;
-    return gone ? giveBack(front(document.querySelector("main"))) : opener.current?.isConnected ? opener.current : null;
+    return gone ? giveBack(front(document.querySelector("main"))) : openedFrom(opener.current);
   };
   return (
     <Dialog title="New message" open={open} onOpenChange={onOpenChange} onSubmit={send} back={back} buttons={<Button type="submit" variant="primary" loading={sending}>Open</Button>}>
