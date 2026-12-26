@@ -123,7 +123,7 @@ export function Sidebar({ start: { boot, failed, again, signOut }, open: show, i
       {!phone && (
         <div className="shrink-0 pb-[env(safe-area-inset-bottom)]">
           {/* A group: your messages have a button with your name too. */}
-          <div role="group" aria-label="You" className="flex h-15 items-center gap-1 border-t px-2">
+          <div role="group" aria-label="You" className={cn("flex h-15 items-center gap-1 px-2", !failed && "border-t")}>
             {yours ? (
               <>{yours}<IconButton icon="settings" label="Settings" onClick={toSettings} /></>
             ) : !failed && <Loading className="flex items-center gap-2 pl-1"><Skeleton shape="circle" className={cn("size-9", ON_SIDE)} /><Skeleton className={cn("w-24", ON_SIDE)} /></Loading>}
