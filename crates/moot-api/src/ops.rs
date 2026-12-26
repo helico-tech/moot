@@ -6,9 +6,9 @@ use serde_json::{Map, Value};
 
 use crate::{
     Account, AccountShown, Boot, Channel, CreateChannel, CreateInvite, CreateWorkspace, EditMessage, Finish,
-    FinishPasskey, Invite, InviteShown, List, ListChannels, ListMembers, ListMessages, ListUsers, MakeSignInLink,
-    MarkRead, Member, Membership, Message, MessagePage, MyWorkspace, NewInvite, Nothing, OneChannel, OneMember,
-    OneMessage, OpenDm, Passkey, PickDemoPerson, ReactToMessage, RemovePasskey, RenamePasskey, RevokeInvite,
+    FinishPasskey, Invite, InviteShown, JoinInvite, List, ListChannels, ListMembers, ListMessages, ListUsers,
+    MakeSignInLink, MarkRead, Member, Membership, Message, MessagePage, MyWorkspace, NewInvite, Nothing, OneChannel,
+    OneMember, OneMessage, OpenDm, Passkey, PickDemoPerson, ReactToMessage, RemovePasskey, RenamePasskey, RevokeInvite,
     SendMessage, ServerInfo, ServerWorkspace, SetNotify, SetupDone, ShowInvite, ShowUser, SignInLink, Start,
     StartInvite, StartSetup, UpdateChannel, UpdateWorkspace, UseSignInLink, User, Workspace,
 };
@@ -169,6 +169,9 @@ macro_rules! operations {
                 /// Makes the account with that passkey, puts it in the workspace, and signs this browser in to it.
                 /// moot invite finish --attempt 8sK… --credential {}
                 invite.finish(): Edit, Anyone, mcp: false, FinishPasskey => Account;
+                /// Puts you in the workspace with the account that you have.
+                /// moot invite join --token 6Yx…
+                invite.join(): Edit, Account, mcp: false, JoinInvite => User;
             }
         }
     };
@@ -299,8 +302,8 @@ mod tests {
             let command = if op.cli() { command } else { format!("{id} {{") };
             assert!(op.example().starts_with(&command), "{id}: the example starts with `{command}`");
 
-            // A workspace knows users, and the server accounts.
-            let of_the_server = matches!(op.who, Who::Account | Who::ServerAdmin);
+            // A workspace knows users, and the server accounts. Only whoever joins is not a user there yet.
+            let of_the_server = matches!(op.who, Who::Account | Who::ServerAdmin) && id != "invite.join";
             assert!(op.who == Who::Anyone || of_the_server == (op.scope == Scope::Server), "{id}: {:?}", op.who);
 
             let input = op.input_schema();

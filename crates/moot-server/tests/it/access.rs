@@ -1,6 +1,6 @@
 //! Who may call what: every operation, called by every kind of caller.
 
-use moot_api::{ChannelKind, Kind, OPS, Role, Who};
+use moot_api::{ChannelKind, Kind, OPS, Role, Scope, Who};
 use moot_server::store::newest_seq;
 use rmcp::model::CallToolRequestParams;
 use serde_json::{Value, json};
@@ -54,6 +54,7 @@ fn rule(id: &str) -> Rule {
         "passkey.finish" => Rule::AccountWith("That took too long. Try again."),
         "passkey.rename" | "passkey.remove" => Rule::AccountWith("You have no such passkey."),
         "auth.logout" | "account.show" => Rule::Account,
+        "invite.join" => Rule::AccountWith("This invite link doesn’t work."),
         "workspace.list" | "workspace.create" => Rule::ServerAdmin,
         "invite.create" => Rule::WithASession,
         "client.boot" | "user.list" | "user.show" | "channel.create" | "channel.list" | "dm.open" => Rule::SignedIn,
@@ -146,10 +147,14 @@ async fn every_operation_lets_in_who_may_call_it() {
                 Rule::Anyone => drop(caller.call(op.id, sample(op.id)).await),
                 Rule::Account | Rule::AccountWith(_) | Rule::ServerAdmin if no_session => {
                     let e = refused(&s, caller, op.id, sample(op.id)).await;
-                    assert_eq!(
-                        (e.status, e.code.as_str(), e.message.as_str()),
+                    // Its token counts in this workspace, and says who it is. To the server it is nobody.
+                    let known = *name == "bot" && op.scope == Scope::Workspace;
+                    let why = if known {
+                        (403, "forbidden", "Sign in with a browser to do this.")
+                    } else {
                         (401, "unauthorized", "Sign in to go on.")
-                    );
+                    };
+                    assert_eq!((e.status, e.code.as_str(), e.message.as_str()), why);
                 }
                 Rule::ServerAdmin if *name != "server_admin" => {
                     let e = refused(&s, caller, op.id, sample(op.id)).await;

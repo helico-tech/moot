@@ -39,7 +39,7 @@ pub use channels::{
     rename_workspace, set_notify, update_channel, workspace, workspace_name,
 };
 pub use events::{Frame, Live, Out, Page, Sent, events_after, newest_seq};
-pub use invites::{add_invite, count_use, invite_behind, open_invites, revoke_invite};
+pub use invites::{add_invite, count_use, find_invite, invite_behind, open_invites, revoke_invite};
 pub use messages::{
     Part, add_message, channel_of_message, delete_message, edit_message, message, message_for, message_with_nonce,
     messages, newest_message, root_of, set_mentions, thread_of,
@@ -48,8 +48,8 @@ pub use passkeys::{
     Known, add_passkey, credential_ids, known_passkey, passkeys, remove_passkey, rename_passkey, use_passkey,
 };
 pub use people::{
-    NewUser, add_token, add_user, deactivate, demo_people, handle_changes, is_deactivated, me, people, set_handles,
-    set_status, still_has_token, token_caller, use_token, user, user_of_account, users,
+    NewUser, add_token, add_user, deactivate, demo_people, handle_changes, is_deactivated, known_here, me, people,
+    set_handles, set_status, still_has_token, token_caller, use_token, user, user_of_account, users,
 };
 pub use reactions::{add_reaction, remove_reaction};
 pub use workspaces::{

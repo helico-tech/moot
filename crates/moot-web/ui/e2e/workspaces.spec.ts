@@ -149,6 +149,82 @@ test("E7-05 a workspace that is not there for you says so, and leads to one that
   await expect(name(page, "Other")).toBeVisible();
 });
 
+test("E7-03 joining with the account one has is one press @webkit", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await mia.api("workspace.create", { name: "Other", address: "other" });
+  const { url } = await mia.in("/other")("invite.create", { max_uses: 1 });
+  const hers = await mia.open(`${server.url}/other`), his = await ben.open(url);
+  await expect(hers.getByRole("button", { name: "1 person", exact: true })).toBeVisible();
+
+  await expect(his.getByRole("heading", { name: "Join Other" })).toBeVisible();
+  await expect(his.getByRole("main")).toContainText("Mia Larsen invited you to the team chat.");
+  await expect(his.getByRole("main")).toContainText("You’re signed in as Ben Okafor.");
+  await expect(his.getByRole("textbox")).toHaveCount(0);
+  await his.getByRole("button", { name: "Join", exact: true }).click();
+  await expect(name(his, "Other")).toBeVisible();
+  await expect(his).toHaveURL(`${server.url}/other/c/1`);
+  await expect(hers.getByRole("button", { name: "2 people", exact: true })).toBeVisible();
+  await send(his, "Hello Other");
+  await expect(message(hers, "Hello Other")).toHaveAccessibleName(/^Ben Okafor, /);
+
+  // It is the one account, which now has two workspaces. And nothing of the invite stays.
+  expect(await his.evaluate(() => sessionStorage.length)).toBe(0);
+  const { items: people } = await mia.in("/other")("user.list", {});
+  expect(people.map(({ handle, role }) => [handle, role])).toEqual([["mia", "owner"], ["ben", "member"]]);
+  await switchTo(his, "Other", "Test");
+  await expect(name(his, "Test")).toBeVisible();
+});
+
+test("E7-12 who is signed out signs in, and is back at the invite", async ({ page, server, expectErrors }) => {
+  const mia = await server.setup(), cara = await server.join("cara", "Cara Diaz");
+  await mia.api("workspace.create", { name: "Other", address: "other" });
+  const { url } = await mia.in("/other")("invite.create", { max_uses: 1 });
+  expectErrors(/401/);
+  await passkeys(page, cara);
+  await page.goto(url);
+  await expect(page.getByRole("textbox", { name: "Your name" })).toBeVisible();
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(`${server.url}/login`);
+  await page.getByRole("button", { name: "Sign in with a passkey" }).click();
+  await expect(page).toHaveURL(`${server.url}/other/invite`);
+  await expect(page.getByRole("main")).toContainText("You’re signed in as Cara Diaz.");
+  await page.getByRole("button", { name: "Join", exact: true }).click();
+  await expect(name(page, "Other")).toBeVisible();
+  const { items: people } = await mia.in("/other")("user.list", {});
+  expect(people.map(({ handle }) => handle)).toEqual(["mia", "cara"]);
+});
+
+test("the invite page for who is signed in: somebody else, an answer that does not come, and an invite that ends", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await mia.api("workspace.create", { name: "Other", address: "other" });
+  const { url, invite } = await mia.in("/other")("invite.create", {}), page = await ben.open("about:blank");
+  const join = page.getByRole("button", { name: "Join", exact: true });
+
+  // Without knowing who is there it asks nobody to make an account.
+  ben.expectErrors(/503/, /410/, /401/);
+  await page.route("**/api/v1/account.show", (route) => route.fulfill({ status: 503 }));
+  await page.goto(url);
+  await expect(page.getByRole("heading", { name: "Can’t open this invite" })).toBeVisible();
+  await page.unroute("**/api/v1/account.show");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(join).toBeVisible();
+
+  await page.route("**/api/v1/invite.join", (route) => route.fulfill({ status: 503 }), { times: 1 });
+  await join.click();
+  await expect(page.getByRole("alert")).toHaveText("That didn’t work. Try again.");
+  await mia.in("/other")("invite.revoke", { invite_id: invite.id });
+  await join.click();
+  await expect(page.getByRole("heading", { name: "This invite was cancelled" })).toBeVisible();
+
+  // Somebody else at this computer goes on with the same invite.
+  await page.goto((await mia.in("/other")("invite.create", {})).url);
+  await expect(page.getByRole("main")).toContainText("Not you?");
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("textbox", { name: "Your name" })).toBeFocused();
+  await expect(page).toHaveURL(`${server.url}/other/invite`);
+  await expect(page.getByRole("heading", { name: "Join Other" })).toBeVisible();
+});
+
 test("`/` leads to the only workspace, to the one that was open last, or to the list @webkit", async ({ server }) => {
   const mia = await server.setup();
   const page = await mia.open(`${server.url}/`);

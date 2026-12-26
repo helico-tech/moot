@@ -18,6 +18,8 @@ export const MIA: Who = { handle: "mia" };
 export const PRIYA: Who = { handle: "priya" };
 /** Another one. */
 export const TOM: Who = { handle: "tom" };
+/** She is only in the other workspace of the demo, the rowing club. */
+export const VERA: Who = { handle: "vera" };
 /** She was in it once, and is in no workspace now. */
 export const NOOR: Who = { handle: "noor" };
 
@@ -71,6 +73,7 @@ export class Person implements Who {
   /** What goes wrong in their browsers. */
   readonly watch = new Watch();
   #server: Server;
+  #cookie?: string;
   #browser: Browser;
   #cookie?: string;
   #devices = new Map<Size, Promise<BrowserContext>>();

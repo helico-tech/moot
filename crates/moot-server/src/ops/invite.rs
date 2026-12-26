@@ -1,13 +1,13 @@
 use moot_api::{
-    Account, ApiError, CreateInvite, ErrorCode, EventBody, FinishPasskey, Invite, InviteShown, List, NewInvite,
-    Nothing, RevokeInvite, Role, ShowInvite, Start, StartInvite, Time, UserRef,
+    Account, ApiError, CreateInvite, ErrorCode, EventBody, FinishPasskey, Invite, InviteShown, JoinInvite, List,
+    NewInvite, Nothing, RevokeInvite, Role, ShowInvite, Standing, Start, StartInvite, Time, User, UserRef,
 };
 
 use super::{Cx, channel, invalid};
 use crate::auth::{Opening, add_person};
 use crate::folder::settle;
 use crate::passkeys::{self, New, Person, What};
-use crate::store::{self, NewUser, Sent, Transaction, Uid};
+use crate::store::{self, Handles, NewUser, Sent, Transaction, Uid};
 use crate::{App, auth, log, text};
 
 /// How many can be open at the same time.
@@ -56,14 +56,34 @@ fn whose(cx: &Cx) -> Result<Option<i64>, ApiError> {
     Ok((caller.role == Role::Member).then_some(caller.id))
 }
 
-pub async fn show(app: &App, _: &Cx, input: ShowInvite) -> Result<InviteShown, ApiError> {
+/// The invite behind a token, and where this account stands with its workspace. Whoever is in it already is told so by one that
+/// has ended too.
+fn invite_for(
+    tx: &Transaction,
+    token: &[u8; 32],
+    now: Time,
+    uid: Option<&Uid>,
+) -> store::Result<(Invite, Standing, Option<i64>)> {
+    let (invite, ended) = store::find_invite(tx, token, now)?;
+    let known = uid.map(|uid| store::known_here(tx, uid)).transpose()?.flatten();
+    match (known, ended) {
+        (Some((id, true)), _) => Ok((invite, Standing::In, Some(id))),
+        (_, Some(why)) => Err(ApiError::new(ErrorCode::Gone, why).into()),
+        (Some((id, false)), None) => Ok((invite, Standing::Out, Some(id))),
+        (None, None) => Ok((invite, Standing::None, None)),
+    }
+}
+
+pub async fn show(app: &App, cx: &Cx, input: ShowInvite) -> Result<InviteShown, ApiError> {
     let (token, now) = (auth::hash(&input.token), app.clock.now());
+    let uid = cx.asks.account.as_ref().map(|me| me.uid);
     let shown = app.store.read(move |tx| {
-        let invite = store::invite_behind(tx, &token, now)?;
+        let (invite, me, _) = invite_for(tx, &token, now, uid.as_ref())?;
         Ok(InviteShown {
             workspace_name: store::workspace(tx)?.name,
             invited_by: store::user(tx, &UserRef::Id(invite.created_by))?.name,
             expires_at: invite.expires_at,
+            me,
         })
     });
     Ok(shown.await?)
@@ -107,36 +127,69 @@ async fn let_in(
         let _turn = app.turn.clone().lock_owned().await;
         // It took a while to get here: somebody else may have had the last use, or the handle.
         works(&app, token).await?;
-        let (now, start, own) = (app.clock.now(), name.clone(), handle.clone());
         let account = app.accounts.write(move |tx, out| {
-            free(tx, &own)?;
-            let account = add_person(tx, out, (uid, &own, &start), false, &new, &opening)?;
+            free(tx, &handle)?;
+            let account = add_person(tx, out, (uid, &handle, &name), false, &new, &opening)?;
             Ok((account, store::handles(tx)?))
         });
         let (account, handles) = account.await?;
         app.step().await;
-        let user = app.store.write(move |tx, out| {
-            let invite = store::invite_behind(tx, &token, now)?;
-            settle(tx, out, &handles, Some(&handle))?;
-            let user = NewUser { account: Some(uid), handle: &handle, name: &name, role: Role::Member };
-            let id = store::add_user(tx, &user, now)?;
-            store::count_use(tx, invite.id)?;
-            out.events.push(Sent::to_everyone(EventBody::UserCreated { user: store::me(tx, id)?.user }));
-            channel::enter(tx, out, store::workspace(tx)?.general_id, id, id, now)
-        });
-        user.await?;
-        app.step().await;
-        let (id, workspace) = (account.id, app.id);
-        // The next start does it again, so nothing has failed for whoever asked.
-        if let Err(e) = app.accounts.write(move |tx, _| store::add_membership(tx, id, workspace)).await {
-            log(format_args!("The server does not know yet that @{} is in /{}: {e}", account.handle, app.address));
-        }
-        app.step().await;
+        bring_in(&app, token, uid, account.clone(), handles).await?;
         Ok(account)
     });
     let account = account.await?;
     cx.browser.keep(&session);
     Ok(account)
+}
+
+/// The same for somebody who has an account.
+pub async fn join(app: &App, cx: &Cx, input: JoinInvite) -> Result<User, ApiError> {
+    let (me, token, app) = (cx.account()?.clone(), auth::hash(&input.token), app.clone());
+    auth::to_the_end(async move {
+        let _turn = app.turn.clone().lock_owned().await;
+        let (id, uid, now) = (me.id, me.uid, app.clock.now());
+        let account = app.accounts.read(move |tx| {
+            auth::still_there(tx, &me, now)?;
+            Ok((store::account(tx, id)?, store::handles(tx)?))
+        });
+        let (account, handles) = account.await?;
+        bring_in(&app, token, uid, account, handles).await
+    })
+    .await
+}
+
+/// Makes the user of this account in the workspace, and lets the server know. Whoever calls it holds the `turn`. For somebody who
+/// is in it already nothing changes, but that the server hears of it again.
+async fn bring_in(app: &App, token: [u8; 32], uid: Uid, account: Account, handles: Handles) -> Result<User, ApiError> {
+    let Account { id, handle, name, .. } = account;
+    let (now, own) = (app.clock.now(), handle.clone());
+    let user = app.store.write(move |tx, out| {
+        let (invite, standing, known) = invite_for(tx, &token, now, Some(&uid))?;
+        if standing == Standing::Out {
+            let text = "You were taken out of this workspace. Ask an admin to let you back in.";
+            return Err(ApiError::new(ErrorCode::Forbidden, text).into());
+        }
+        if let Some(id) = known {
+            return Ok(store::me(tx, id)?.user);
+        }
+        settle(tx, out, &handles, Some(&own))?;
+        let user = NewUser { account: Some(uid), handle: &own, name: &name, role: Role::Member };
+        let id = store::add_user(tx, &user, now)?;
+        store::count_use(tx, invite.id)?;
+        let user = store::me(tx, id)?.user;
+        out.events.push(Sent::to_everyone(EventBody::UserCreated { user: user.clone() }));
+        channel::enter(tx, out, store::workspace(tx)?.general_id, id, id, now)?;
+        Ok(user)
+    });
+    let user = user.await?;
+    app.step().await;
+    let workspace = app.id;
+    // The next start does it again, so nothing has failed for whoever asked.
+    if let Err(e) = app.accounts.write(move |tx, _| store::add_membership(tx, id, workspace)).await {
+        log(format_args!("The server does not know yet that @{handle} is in /{}: {e}", app.address));
+    }
+    app.step().await;
+    Ok(user)
 }
 
 /// Whether the invite lets somebody in who wants this handle.

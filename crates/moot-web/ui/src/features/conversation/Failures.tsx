@@ -3,6 +3,7 @@ import { matchPath, useNavigate } from "react-router";
 import type { Boot } from "@/api/events";
 import { type Unsent, useNotSent } from "@/api/unsent";
 import { toast } from "@/components/ui/toast";
+import { within } from "@/lib/address";
 import { useNarrow } from "@/lib/phone";
 import { say } from "@/lib/say";
 import { nameOf } from "./channels";
@@ -14,7 +15,7 @@ export function Failures({ boot }: { boot: Boot }) {
 
   /** Whether the page shows it, or is about to: the browser's address is ahead of what is drawn. In a narrow window a pane lies over the conversation. */
   const shows = ({ channel_id, thread_id }: Unsent) => {
-    const { pathname } = location;
+    const pathname = within(location.pathname) ?? "";
     const at = matchPath("/c/:channel/*", pathname)?.params, root = matchPath("/c/:channel/t/:root", pathname)?.params.root;
     return at?.channel === String(channel_id) && (thread_id === null ? !(narrow && at["*"]) : root === String(thread_id));
   };
@@ -24,7 +25,7 @@ export function Failures({ boot }: { boot: Boot }) {
     if (failed.some(shows)) say("Message not sent", { now: true });
     for (const [to, some] of away) {
       const channel = boot.channels.find(({ id }) => id === some[0]!.channel_id), what = some.length > 1 ? `${some.length} messages` : "Message";
-      toast(`${what} not sent${channel ? ` ${channel.kind === "dm" ? "to" : "in"} ${nameOf(channel, boot)}` : ""}.`, { kind: "error", action: { label: "Open", run: () => navigate(to, { state: { from: location.pathname } }) } });
+      toast(`${what} not sent${channel ? ` ${channel.kind === "dm" ? "to" : "in"} ${nameOf(channel, boot)}` : ""}.`, { kind: "error", action: { label: "Open", run: () => navigate(to, { state: { from: within(location.pathname) } }) } });
     }
   });
   useEffect(() => tell(), [all]);

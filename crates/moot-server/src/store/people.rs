@@ -186,6 +186,12 @@ pub fn user_of_account(tx: &Transaction, uid: &Uid) -> Result<Option<(i64, Role)
     Ok(tx.prepare_cached(sql)?.query_row([uid], user).optional()?)
 }
 
+/// The id that an account has or had here, and whether it is in this workspace now.
+pub fn known_here(tx: &Transaction, uid: &Uid) -> Result<Option<(i64, bool)>> {
+    let sql = "SELECT id, deactivated_at IS NULL FROM users WHERE account = ?1";
+    Ok(tx.prepare_cached(sql)?.query_row([uid], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
+}
+
 /// Everybody who has an account and is in this workspace, for the page of the demo that asks who to be.
 pub fn demo_people(tx: &Transaction) -> Result<Vec<DemoPerson>> {
     let sql = "SELECT id, handle, name, role FROM users

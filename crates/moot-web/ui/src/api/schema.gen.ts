@@ -882,6 +882,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/{workspace}/api/v1/invite.join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Puts you in the workspace with the account that you have. */
+        post: operations["invite.join"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1169,6 +1188,10 @@ export interface components {
             name: string;
             /** @description What people type after @ to mention you */
             handle: string;
+        };
+        JoinInvite: {
+            /** @description What stands behind `#` in the invite link */
+            token: string;
         };
         /** @description The body of every answer that is not a 200. */
         ErrorBody: {
@@ -1893,7 +1916,14 @@ export interface components {
              * @description Unix milliseconds, UTC.
              */
             expires_at: number;
+            /** @description Whether the account that is signed in here is in the workspace already */
+            me: components["schemas"]["Standing"];
         };
+        /**
+         * @description Where somebody stands with a workspace: never there, in it, or taken out of it.
+         * @enum {string}
+         */
+        Standing: "none" | "in" | "out";
     };
     responses: never;
     parameters: never;
@@ -3536,6 +3566,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Account"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "invite.join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JoinInvite"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
                 };
             };
             /** @description Not done */
