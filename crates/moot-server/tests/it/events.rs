@@ -588,6 +588,19 @@ async fn ends_with_its_session() {
     ada_there.call("message.send", json!({"channel": "general", "text": "nor this"})).await;
     there_too.next("message.created").await;
 
+    // `auth.revoke_session`: from another browser, in both workspaces, and no other session.
+    let lost = ada.with_session().await;
+    let (mut here, mut there) = (lost.events().await, lost.at("other").events().await);
+    let all = lost.call("auth.sessions", nothing()).await;
+    let session = all["items"].as_array().unwrap().iter().find(|one| one["current"] == true).unwrap();
+    ada_there.call("auth.revoke_session", json!({"session_id": session["id"]})).await;
+    for stream in [&mut here, &mut there] {
+        assert_eq!(stream.closed().await, close(4401, "signed out"));
+    }
+    for stream in [&mut token, &mut there_too] {
+        assert!(stream.up_to_now().await.is_empty());
+    }
+
     // `auth.finish` and `auth.use_link` for one more: the same.
     let (key, _, cleo) = another(&s.member("cleo").await, "Phone").await;
     let mut streams = vec![cleo.events().await];

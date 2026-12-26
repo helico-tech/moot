@@ -140,6 +140,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth.sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Where you are signed in. */
+        post: operations["auth.sessions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth.revoke_session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Signs one of your browsers out of all workspaces. A sign-in link of yours stops working too. */
+        post: operations["auth.revoke_session"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/account.show": {
         parameters: {
             query?: never;
@@ -157,6 +191,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/account.update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Changes your handle, in all your workspaces. */
+        post: operations["account.update"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/account.sign_in_link": {
         parameters: {
             query?: never;
@@ -168,6 +219,40 @@ export interface paths {
         put?: never;
         /** Makes a link that signs one browser in, once, within an hour. The one before stops working. */
         post: operations["account.sign_in_link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Everyone with an account on this server, and which workspaces they are in. */
+        post: operations["account.list"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account.set_admin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Makes somebody a server admin, or takes it away. Then every open sign-in link of the server stops working. */
+        post: operations["account.set_admin"];
         delete?: never;
         options?: never;
         head?: never;
@@ -927,12 +1012,41 @@ export interface components {
             /** @description Of somebody of the made-up team */
             handle: string;
         };
+        RevokeSession: {
+            /**
+             * Format: int64
+             * @description Its id, from the list
+             */
+            session_id: number;
+        };
+        UpdateAccount: {
+            /** @description What people type after @ to mention you */
+            handle: string;
+        };
         MakeSignInLink: {
             /**
              * Format: int64
              * @description Whom it signs in. Without it: you
              */
             account_id?: number | null;
+        };
+        ListAccounts: {
+            /**
+             * Format: uint32
+             * @description How many at once, 1000 at most
+             * @default 200
+             */
+            limit?: number;
+            /** @description The next_cursor of the page before */
+            cursor?: string | null;
+        };
+        SetServerAdmin: {
+            /**
+             * Format: int64
+             * @description Who it is, from the list
+             */
+            account_id: number;
+            server_admin: boolean;
         };
         RenamePasskey: {
             /**
@@ -1608,6 +1722,47 @@ export interface components {
              */
             mention_count: number;
         };
+        SessionList: {
+            items: components["schemas"]["Session"][];
+            /**
+             * Format: uint32
+             * @description The length of `items`.
+             */
+            count: number;
+            /**
+             * Format: uint32
+             * @description The most there could be.
+             */
+            limit: number;
+            /** @description Whether more exist. */
+            truncated: boolean;
+            /** @description Send it back as `cursor` for the next page. `null` on the last one. */
+            next_cursor: string | null;
+        };
+        /** @description A browser where you are signed in. */
+        Session: {
+            /** Format: int64 */
+            id: number;
+            /** @description What the browser said it is, its first 300 characters. */
+            user_agent: string;
+            /**
+             * Format: int64
+             * @description The passkey that it was last opened with. `null`: it was a sign-in link, or that passkey is gone.
+             */
+            passkey_id: number | null;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            created_at: number;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            last_used_at: number;
+            /** @description Whether it is the one that asks. */
+            current: boolean;
+        };
         AccountShown: {
             account: components["schemas"]["Account"];
             /** @description Those that you are in, by name. */
@@ -1639,6 +1794,34 @@ export interface components {
              * @description Unix milliseconds, UTC.
              */
             expires_at: number;
+        };
+        ServerAccountList: {
+            items: components["schemas"]["ServerAccount"][];
+            /**
+             * Format: uint32
+             * @description The length of `items`.
+             */
+            count: number;
+            /**
+             * Format: uint32
+             * @description The most there could be.
+             */
+            limit: number;
+            /** @description Whether more exist. */
+            truncated: boolean;
+            /** @description Send it back as `cursor` for the next page. `null` on the last one. */
+            next_cursor: string | null;
+        };
+        /** @description An account as whoever runs the server sees it. */
+        ServerAccount: {
+            account: components["schemas"]["Account"];
+            /** @description The workspaces that they are in. */
+            workspace_ids: number[];
+            /**
+             * Format: unix-ms
+             * @description When a session of theirs was last used, to the hour. `null`: they are signed in nowhere.
+             */
+            last_used_at: number | null;
         };
         /** @description One of your passkeys. moot has only its public half. */
         Passkey: {
@@ -2162,6 +2345,72 @@ export interface operations {
             };
         };
     };
+    "auth.sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Nothing"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionList"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "auth.revoke_session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevokeSession"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Nothing"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     "account.show": {
         parameters: {
             query?: never;
@@ -2195,6 +2444,39 @@ export interface operations {
             };
         };
     };
+    "account.update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateAccount"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     "account.sign_in_link": {
         parameters: {
             query?: never;
@@ -2215,6 +2497,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SignInLink"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "account.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListAccounts"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerAccountList"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "account.set_admin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetServerAdmin"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
                 };
             };
             /** @description Not done */

@@ -1,7 +1,13 @@
-use moot_api::{AccountShown, ApiError, ErrorCode, List, MakeSignInLink, Me, MyWorkspace, Nothing, Notify, SignInLink};
+use std::sync::Arc;
 
-use super::Cx;
-use crate::{App, Server, auth, log, store};
+use moot_api::{
+    Account, AccountShown, ApiError, ErrorCode, List, ListAccounts, MakeSignInLink, Me, MyWorkspace, Nothing, Notify,
+    ServerAccount, SetServerAdmin, SignInLink, UpdateAccount,
+};
+
+use super::{Cx, Page};
+use crate::folder::settle;
+use crate::{App, Server, auth, log, store, text};
 
 /// The most workspaces in one answer.
 const MOST: u32 = 1000;
@@ -29,10 +35,87 @@ pub fn by_name<T>(mut items: Vec<T>, name: impl Fn(&T) -> (&String, i64)) -> Lis
     List { count: items.len() as u32, limit: MOST, truncated, next_cursor: None, items }
 }
 
+/// Writes it in the server's database, and then in each workspace: contract.md, section 2, "When a write needs both databases".
+pub async fn update(server: &Server, cx: &Cx, input: UpdateAccount) -> Result<Account, ApiError> {
+    let (me, server) = (cx.account()?.clone(), server.clone());
+    let handle = text::handle(&input.handle).map_err(|e| e.at("handle"))?;
+    auth::to_the_end(async move {
+        let _turn = server.turn.clone().lock_owned().await;
+        let now = server.clock.now();
+        let written = server.accounts.write(move |tx, _| {
+            auth::still_there(tx, &me, now)?;
+            match store::account_with(tx, &handle)? {
+                None => store::set_handle(tx, me.id, &handle)?,
+                Some(id) if id == me.id => {}
+                Some(_) => {
+                    return Err(ApiError::new(ErrorCode::Conflict, "That handle is taken.").at("handle").into());
+                }
+            }
+            Ok((store::account(tx, me.id)?, store::handles(tx)?))
+        });
+        let (account, handles) = written.await?;
+        let handles = Arc::new(handles);
+        server.step().await;
+        // Also when it is the one they had: then it puts right what an earlier one left. Where they are not, nothing changes.
+        for app in server.workspaces() {
+            let handles = handles.clone();
+            // The next start does it again, so nothing has failed for whoever asked.
+            if let Err(e) = app.store.write(move |tx, out| settle(tx, out, &handles, None)).await {
+                log(format_args!("@{} still has the old handle in /{}: {e}", account.handle, app.address));
+            }
+            server.step().await;
+        }
+        Ok(account)
+    })
+    .await
+}
+
+pub async fn list(server: &Server, _: &Cx, input: ListAccounts) -> Result<List<ServerAccount>, ApiError> {
+    let page = Page::of(input.limit, input.cursor.as_deref())?;
+    let all = server.accounts.read(move |tx| store::all_accounts(tx, page.after, page.most())).await?;
+    Ok(page.list(all, |one| one.account.id))
+}
+
+pub async fn set_admin(server: &Server, cx: &Cx, input: SetServerAdmin) -> Result<Account, ApiError> {
+    let me = auth::fresh(server, cx).await?.clone();
+    let SetServerAdmin { account_id, server_admin } = input;
+    let now = server.clock.now();
+    let written = server.accounts.write(move |tx, _| {
+        auth::still_there(tx, &me, now)?;
+        let by = store::account(tx, me.id)?;
+        if !by.server_admin {
+            return Err(admins_only().into());
+        }
+        let before = store::account(tx, account_id)?;
+        if before.server_admin == server_admin {
+            return Ok((before, None));
+        }
+        if !server_admin {
+            if store::is_last_server_admin(tx, account_id)? {
+                return Err(ApiError::new(ErrorCode::Conflict, "Make someone else a server admin first.").into());
+            }
+            // They may have made one for anybody, and could come back with it.
+            store::remove_sign_in_links(tx)?;
+        }
+        store::set_server_admin(tx, account_id, server_admin)?;
+        Ok((store::account(tx, account_id)?, Some(by.handle)))
+    });
+    let (account, by) = written.await?;
+    if let Some(by) = by {
+        let does = if server_admin { "made" } else { "took server admin away from" };
+        let what = if server_admin { " a server admin" } else { "" };
+        log(format_args!("@{by} {does} @{}{what}", account.handle));
+    }
+    Ok(account)
+}
+
+fn admins_only() -> ApiError {
+    ApiError::new(ErrorCode::Forbidden, "Only a server admin can do this.")
+}
+
 pub async fn sign_in_link(server: &Server, cx: &Cx, input: MakeSignInLink) -> Result<SignInLink, ApiError> {
     let me = cx.account()?;
     let whose = input.account_id.unwrap_or(me.id);
-    let admins_only = || ApiError::new(ErrorCode::Forbidden, "Only a server admin can do this.");
     if whose != me.id && !me.server_admin {
         return Err(admins_only());
     }

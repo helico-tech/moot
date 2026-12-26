@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "vitest";
-import { count, date, day, moment, names, sameDay, shortTime, size, time, until } from "./format";
+import { count, date, day, lastUsed, moment, names, sameDay, shortTime, size, time, until } from "./format";
 
 const now = new Date(2026, 2, 12, 14, 30).getTime(), MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 
@@ -7,6 +7,13 @@ test("a date is the same in every browser, has the year when it is another one, 
   expect(date(new Date(2026, 11, 31, 23, 59).getTime(), now)).toBe("31\u00a0December");
   expect(date(new Date(2027, 0, 1).getTime(), now)).toBe("1\u00a0January\u00a02027");
   expect(date(new Date(2025, 2, 2).getTime(), now)).toBe("2\u00a0March\u00a02025");
+});
+
+test("when something was last used", () => {
+  expect(lastUsed(now - MINUTE, now)).toBe("Last used today");
+  expect(lastUsed(now - DAY, now)).toBe("Last used yesterday");
+  expect(lastUsed(new Date(2026, 2, 2).getTime(), now)).toBe("Last used 2\u00a0March");
+  expect(lastUsed(new Date(2025, 2, 2).getTime(), now)).toBe("Last used 2\u00a0March\u00a02025");
 });
 
 test("how long until then", () => {

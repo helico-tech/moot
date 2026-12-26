@@ -11,6 +11,11 @@ What changed for people who use or host moot. Newest first.
 - Passkeys need HTTPS and a name, such as `https://chat.example.com`, or `http://localhost` on the computer that runs moot. Anywhere else the page says so, and what to do.
 - The sign-in page of `moot serve --demo` shows the team: pick who you want to be.
 - `moot sign-in-link <handle>`, beside the running server, prints a link that signs somebody in once, within an hour. It is for whoever has no other way in.
+- Settings, Account is new. Change your handle there, for all your workspaces at once. See your passkeys, give them a name and remove one. "Add a device" makes a link that signs you in on your phone or another computer. And see where you are signed in, and sign out there.
+- Before moot makes a sign-in link, adds or removes a passkey, or changes who is a server admin, it asks for your passkey again when you last used it more than 10 minutes ago.
+- Whoever runs the server has the page People in "Server settings": everyone with an account, a sign-in link for somebody who lost their passkeys, and who else is a server admin.
+- Settings, Workspace says at which address the workspace is.
+- Over HTTP: `account.update`, `auth.sessions` and `auth.revoke_session`, and for server admins `account.list` and `account.set_admin`.
 - Go from one workspace to another in the menu behind its name. It shows what is new in each, and a dot stands behind the name while something is new in another one. Each keeps its own drafts, and opens at the conversation you had there last.
 - Whoever runs the server makes further workspaces: "New workspace" in that menu. "Server settings" there lists all of them, by name and number of people, and not what is in them. Over HTTP: `workspace.list`.
 - The CLI takes the workspace with the server: `--server https://chat.example.com/harbour-bikes`. For scripts, what belongs to a workspace is at `/harbour-bikes/api/v1/`.

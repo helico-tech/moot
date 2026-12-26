@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 pub use moot_api::Account;
-use moot_api::{ApiError, ErrorCode, Time};
+use moot_api::{ApiError, ErrorCode, ServerAccount, Session, Time};
 use rusqlite::{OptionalExtension, Row, Transaction, params};
 
 use super::Result;
@@ -14,7 +14,7 @@ const SESSION: i64 = 90 * 86_400_000;
 /// A sign-in link that nobody used in this time has ended.
 const LINK: i64 = 3_600_000;
 /// How many sessions one account has.
-const SESSIONS: u32 = 50;
+pub const SESSIONS: u32 = 50;
 
 /// What a workspace knows an account by: random, so that no number of another backup can be taken for it.
 pub type Uid = [u8; 16];
@@ -41,16 +41,50 @@ pub fn add_account(tx: &Transaction, account: &NewAccount, now: Time) -> Result<
 pub fn account(tx: &Transaction, id: i64) -> Result<Account> {
     let nobody = || ApiError::new(ErrorCode::NotFound, "There is no such account.");
     let sql = "SELECT id, handle, name, server_admin, created_at FROM accounts WHERE id = ?1";
-    let account = |r: &Row| {
-        Ok(Account {
-            id: r.get(0)?,
-            handle: r.get(1)?,
-            name: r.get(2)?,
-            server_admin: r.get(3)?,
-            created_at: Time(r.get(4)?),
-        })
+    Ok(tx.prepare_cached(sql)?.query_row([id], account_of).optional()?.ok_or_else(nobody)?)
+}
+
+/// From a row that starts with the id, the handle, the name, the admin and the time.
+fn account_of(r: &Row) -> rusqlite::Result<Account> {
+    Ok(Account {
+        id: r.get(0)?,
+        handle: r.get(1)?,
+        name: r.get(2)?,
+        server_admin: r.get(3)?,
+        created_at: Time(r.get(4)?),
+    })
+}
+
+/// The accounts whose id is above `after`, the first `most` of them: which workspaces each is in, and when they were last here.
+pub fn all_accounts(tx: &Transaction, after: i64, most: u32) -> Result<Vec<ServerAccount>> {
+    let sql = "SELECT id, handle, name, server_admin, created_at,
+                      (SELECT max(last_used_at) FROM sessions WHERE account_id = accounts.id)
+               FROM accounts WHERE id > ?1 ORDER BY id LIMIT ?2";
+    let one = |r: &Row| {
+        let last_used_at = r.get::<_, Option<i64>>(5)?.map(Time);
+        Ok(ServerAccount { account: account_of(r)?, workspace_ids: Vec::new(), last_used_at })
     };
-    Ok(tx.prepare_cached(sql)?.query_row([id], account).optional()?.ok_or_else(nobody)?)
+    let mut all =
+        tx.prepare_cached(sql)?.query_map(params![after, most], one)?.collect::<rusqlite::Result<Vec<_>>>()?;
+    for one in &mut all {
+        one.workspace_ids = super::workspaces_of(tx, one.account.id)?;
+    }
+    Ok(all)
+}
+
+pub fn set_handle(tx: &Transaction, id: i64, handle: &str) -> Result<()> {
+    tx.execute("UPDATE accounts SET handle = ?2 WHERE id = ?1", params![id, handle])?;
+    Ok(())
+}
+
+pub fn set_server_admin(tx: &Transaction, id: i64, server_admin: bool) -> Result<()> {
+    tx.execute("UPDATE accounts SET server_admin = ?2 WHERE id = ?1", params![id, server_admin])?;
+    Ok(())
+}
+
+/// Whether nobody else runs the server.
+pub fn is_last_server_admin(tx: &Transaction, id: i64) -> Result<bool> {
+    Ok(!tx.prepare_cached("SELECT 1 FROM accounts WHERE server_admin AND id <> ?1")?.exists([id])?)
 }
 
 /// The number of the account with this handle.
@@ -130,6 +164,24 @@ pub fn end_session(tx: &Transaction, id: i64) -> Result<()> {
     Ok(())
 }
 
+/// Those of whoever asks that still work, last used first.
+pub fn sessions(tx: &Transaction, me: &SignedIn, now: Time) -> Result<Vec<Session>> {
+    let sql = "SELECT id, user_agent, passkey_id, created_at, last_used_at FROM sessions
+               WHERE account_id = ?1 AND last_used_at > ?2 ORDER BY last_used_at DESC, id DESC";
+    let one = |r: &Row| {
+        let id = r.get(0)?;
+        Ok(Session {
+            id,
+            user_agent: r.get(1)?,
+            passkey_id: r.get(2)?,
+            created_at: Time(r.get(3)?),
+            last_used_at: Time(r.get(4)?),
+            current: id == me.session,
+        })
+    };
+    Ok(tx.prepare_cached(sql)?.query_map([me.id, now.0 - SESSION], one)?.collect::<rusqlite::Result<_>>()?)
+}
+
 /// Ends the sessions that one account has too many, those that were used longest ago. Says whether there were any.
 pub fn end_old_sessions(tx: &Transaction, account_id: i64) -> Result<bool> {
     let ended = tx.execute(
@@ -175,6 +227,12 @@ pub fn add_sign_in_link(tx: &Transaction, account_id: i64, hash: &[u8; 32], now:
 
 pub fn remove_sign_in_link(tx: &Transaction, account_id: i64) -> Result<()> {
     tx.execute("DELETE FROM links WHERE kind = 'sign_in' AND account_id = ?1", [account_id])?;
+    Ok(())
+}
+
+/// Every one of the server, whoever made it and for whom.
+pub fn remove_sign_in_links(tx: &Transaction) -> Result<()> {
+    tx.execute("DELETE FROM links WHERE kind = 'sign_in'", [])?;
     Ok(())
 }
 

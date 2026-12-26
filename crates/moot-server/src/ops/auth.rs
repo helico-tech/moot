@@ -1,4 +1,6 @@
-use moot_api::{Account, ApiError, ErrorCode, Finish, Nothing, PickDemoPerson, Start, UseSignInLink};
+use moot_api::{
+    Account, ApiError, ErrorCode, Finish, List, Nothing, PickDemoPerson, RevokeSession, Session, Start, UseSignInLink,
+};
 
 use super::Cx;
 use crate::auth::Opening;
@@ -71,6 +73,33 @@ async fn enter(
     let account = account.await?;
     cx.browser.keep(&session);
     Ok(account)
+}
+
+pub async fn sessions(server: &Server, cx: &Cx, _: Nothing) -> Result<List<Session>, ApiError> {
+    let (me, now) = (cx.account()?.clone(), server.clock.now());
+    let items = server.accounts.read(move |tx| store::sessions(tx, &me, now)).await?;
+    Ok(List { count: items.len() as u32, limit: store::SESSIONS, truncated: false, next_cursor: None, items })
+}
+
+pub async fn revoke_session(server: &Server, cx: &Cx, input: RevokeSession) -> Result<Nothing, ApiError> {
+    let (me, now, id) = (cx.account()?.clone(), server.clock.now(), input.session_id);
+    let current = id == me.session;
+    let end = server.accounts.write(move |tx, out| {
+        auth::still_there(tx, &me, now)?;
+        if !store::sessions(tx, &me, now)?.iter().any(|one| one.id == id) {
+            return Err(ApiError::new(ErrorCode::NotFound, "You are not signed in there.").into());
+        }
+        store::end_session(tx, id)?;
+        // Whoever was in it may have made one.
+        store::remove_sign_in_link(tx, me.id)?;
+        out.check.push(me.id);
+        Ok(())
+    });
+    end.await?;
+    if current {
+        cx.browser.forget();
+    }
+    Ok(Nothing {})
 }
 
 pub async fn logout(server: &Server, cx: &Cx, _: Nothing) -> Result<Nothing, ApiError> {

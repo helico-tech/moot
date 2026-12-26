@@ -213,13 +213,16 @@ mod demo {
         // Whoever can be picked is somebody, and in a workspace. Noor has left.
         let people = nobody.call("server.info", nothing()).await["demo"].clone();
         assert_eq!(people[0], json!({"handle": "mia", "name": "Mia Larsen", "role": "owner"}));
-        assert_eq!(people.as_array().unwrap().len(), 10);
+        assert_eq!(people.as_array().unwrap().len(), 11);
         for person in people.as_array().unwrap() {
             let (account, _, client) = nobody.sign_in("auth.demo", json!({"handle": person["handle"]})).await;
             assert_eq!(account["name"], person["name"]);
-            assert_eq!(client.call("client.boot", nothing()).await["me"]["user"]["handle"], person["handle"]);
+            // Vera is only at the other one.
+            let there = if person["handle"] == "vera" { "canal-rowing" } else { "harbour-bikes" };
+            let boot = client.at(there).call("client.boot", nothing()).await;
+            assert_eq!(boot["me"]["user"]["handle"], person["handle"]);
         }
-        // Nobody there has a passkey, so every session is fresh.
+        // Nobody can show the passkeys there are, so every session is fresh.
         let (_, _, mia) = nobody.sign_in("auth.demo", json!({"handle": "@Mia"})).await;
         s.clock().advance(Duration::from_secs(3600));
         mia.call("account.sign_in_link", json!({"account_id": 2})).await;
@@ -299,6 +302,135 @@ mod logout {
         ] {
             let e = client.fails("auth.logout", nothing()).await;
             assert_eq!((e.status, e.message.as_str()), (status, message));
+        }
+        ada.call("client.boot", nothing()).await;
+    }
+}
+
+mod sessions {
+    use std::time::Duration;
+
+    use moot_server::store::newest_seq;
+    use serde_json::{Value, json};
+
+    use crate::server::{TestServer, nothing};
+    use crate::signing_in::{another, sign_in};
+
+    const HOUR: Duration = Duration::from_secs(3600);
+
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let start = s.clock().now().0;
+        s.member("ben").await.with_session().await;
+        let (key, made, ada) = another(&s.member("ada").await, "Mine").await;
+        s.clock().advance(HOUR);
+        let phone = sign_in(&s.nobody().with("user-agent", "Firefox"), &key).await;
+        s.clock().advance(HOUR);
+        let now = s.clock().now().0;
+        let list = async |client: &crate::server::Client| client.call("auth.sessions", nothing()).await;
+        let one = |id: &Value, agent: &str, created: i64, used: i64, current: bool| {
+            json!({
+                "id": id, "user_agent": agent, "passkey_id": made["id"], "created_at": created, "last_used_at": used,
+                "current": current,
+            })
+        };
+        // The one that asks is used by asking, and that is noted right after it.
+        let first = list(&ada).await;
+        assert_eq!((&first["count"], &first["limit"], &first["truncated"]), (&json!(2), &json!(50), &json!(false)));
+        let ids: Vec<_> = first["items"].as_array().unwrap().iter().map(|one| one["id"].clone()).collect();
+        let items = [
+            one(&ids[0], "Firefox", start + 3_600_000, start + 3_600_000, false),
+            one(&ids[1], "a test", start, start, true),
+        ];
+        assert_eq!(first["items"], json!(items));
+        // Last used first, and it is about the one that asks.
+        let items = [
+            one(&ids[1], "a test", start, now, false),
+            one(&ids[0], "Firefox", start + 3_600_000, start + 3_600_000, true),
+        ];
+        assert_eq!(list(&phone).await["items"], json!(items));
+
+        // One that nobody used for 90 days is not there any more.
+        s.clock().advance(HOUR * 24 * 89);
+        list(&phone).await;
+        s.clock().advance(HOUR * 24 * 2);
+        let left = list(&phone).await;
+        assert_eq!((&left["count"], &left["items"][0]["id"]), (&json!(1), &ids[0]));
+        assert_eq!(s.app.store.read(newest_seq).await.unwrap(), 0, "a query writes no event");
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        let s = TestServer::start().await;
+        for client in [s.nobody(), s.owner().with_token().await, s.bot("bot").await] {
+            assert_eq!(client.fails("auth.sessions", nothing()).await.status, 401);
+        }
+    }
+}
+
+mod revoke_session {
+    use axum::http::Method;
+    use moot_server::store::newest_seq;
+    use serde_json::{Value, json};
+
+    use crate::server::{Client, TestServer, nothing};
+
+    async fn own(client: &Client) -> Value {
+        let all = client.call("auth.sessions", nothing()).await;
+        let current = all["items"].as_array().unwrap().iter().find(|one| one["current"] == true);
+        json!({"session_id": current.unwrap()["id"]})
+    }
+
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let ada = s.member("ada").await;
+        s.workspace("other").await.member("ada").await;
+        let (lost, kept) = (ada.with_session().await, ada.with_session().await);
+        assert_eq!(ada.call("auth.revoke_session", own(&lost).await).await, json!({}));
+        for place in ["test", "other"] {
+            assert_eq!(lost.at(place).fails("client.boot", nothing()).await.status, 401);
+            kept.at(place).call("client.boot", nothing()).await;
+        }
+
+        // The one that asks: as signing out, so the browser throws its cookie away. Also when the call would send it again.
+        s.clock().advance(std::time::Duration::from_secs(3601));
+        let request = ada.request(Method::POST, "/api/v1/auth.revoke_session").json(&own(&kept).await);
+        let res = ada.raw(request).await;
+        assert!(!res.headers()["set-cookie"].to_str().unwrap().contains("Max-Age=0"));
+        let request = ada.request(Method::POST, "/api/v1/auth.revoke_session").json(&own(&ada).await);
+        let res = ada.raw(request).await;
+        assert_eq!(res.headers()["set-cookie"], "moot_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0");
+        assert_eq!(ada.fails("client.boot", nothing()).await.status, 401);
+        assert_eq!(s.app.store.read(newest_seq).await.unwrap(), 0, "it writes no event");
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        let s = TestServer::start().await;
+        let ada = s.member("ada").await;
+        for client in [s.nobody(), s.owner().with_token().await, s.bot("bot").await] {
+            assert_eq!(client.fails("auth.revoke_session", own(&ada).await).await.status, 401);
+        }
+        // That of somebody else is not there, whoever asks.
+        let none = s.owner().fails("auth.revoke_session", json!({"session_id": 999})).await;
+        assert_eq!((none.status, none.code.as_str()), (404, "not_found"));
+        for client in [s.owner(), s.admin("ben").await] {
+            assert_eq!(client.fails("auth.revoke_session", own(&ada).await).await, none);
+        }
+        ada.call("client.boot", nothing()).await;
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        let s = TestServer::start().await;
+        let ada = s.member("ada").await;
+        for wrong in [nothing(), json!({"session_id": "1"}), json!({"session_id": 1, "all": true})] {
+            assert_eq!(ada.fails("auth.revoke_session", wrong).await.code, "invalid");
+        }
+        for id in [0, -1] {
+            assert_eq!(ada.fails("auth.revoke_session", json!({"session_id": id})).await.status, 404);
         }
         ada.call("client.boot", nothing()).await;
     }

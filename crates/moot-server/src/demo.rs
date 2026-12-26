@@ -9,7 +9,8 @@ use serde_json::{Value, json};
 
 use crate::auth::{Asks, Browser, Caller, Key};
 use crate::ops::{self, Cx, Place};
-use crate::store::{self, Kind, NewAccount, NewUser, Result, Store, Uid};
+use crate::passkeys::New;
+use crate::store::{self, Kind, Known, NewAccount, NewUser, Result, Store, Uid};
 use crate::{App, Clock, Server, Settings, Shared};
 
 const MINUTE: i64 = 60_000;
@@ -126,6 +127,51 @@ fn accounts() -> impl Iterator<Item = (&'static str, &'static str)> {
     TEAM.iter().filter(|(handle, ..)| *handle != BOT).chain(ROWERS.first()).map(|&(handle, name, _)| (handle, name))
 }
 
+/// The passkeys of Mia: what each is called, its host name, and how many days ago it was made and last used. Nobody has their
+/// other half.
+const PASSKEYS: &[(&str, &str, i64, i64)] =
+    &[("Safari on Mac", "localhost", 90, 3), ("Safari on iPhone", "chat.old.example", 200, 95)];
+
+/// Where Mia is signed in, beside whoever looks as her: what the browser says it is, whether it was with the first of the
+/// passkeys, and how long ago she signed in and was last there.
+const SESSIONS: &[(&str, bool, i64, i64)] = &[
+    (
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_3 like Mac OS X) AppleWebKit/605.1.15 Version/18.3 Mobile/15E148 Safari/604.1",
+        false,
+        20 * DAY,
+        20 * MINUTE,
+    ),
+    (
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.3 Safari/605.1.15",
+        true,
+        90 * DAY,
+        3 * DAY,
+    ),
+    ("Mozilla/5.0 (X11; Linux x86_64; rv:135.0) Gecko/20100101 Firefox/135.0", false, 40 * DAY, 10 * DAY),
+];
+
+/// What Mia is signed in with, so that her page has something to show.
+fn sign_in_mia(tx: &store::Transaction, account_id: i64, now: Time) -> Result<()> {
+    let mut first = None;
+    for (n, &(name, host, made, used)) in (0..).zip(PASSKEYS) {
+        let mut key: Value = serde_json::from_str(include_str!("../demo/passkey.json"))?;
+        // Each has an id of its own.
+        key["cred"]["cred_id"] = json!(["bm90LWEtcmVhbC1wYXNza2V5", "bm90LWEtcmVhbC1vbmUtZWl0aGVy"].get(n));
+        let new = New { passkey: serde_json::from_value(key)?, host: host.into(), name: name.into() };
+        let id = store::add_passkey(tx, account_id, &new, Time(now.0 - made * DAY))?;
+        let known = Known { id, account_id, uid: [0; 16], passkey: new.passkey };
+        store::use_passkey(tx, &known, Time(now.0 - used * DAY))?;
+        first = first.or(Some(id));
+    }
+    for (n, &(agent, with_a_passkey, opened, used)) in (1..).zip(SESSIONS) {
+        // The hash of nothing that anybody can send.
+        let passkey = first.filter(|_| with_a_passkey);
+        let id = store::add_session(tx, account_id, &[n; 32], passkey, agent, Time(now.0 - opened))?;
+        store::use_session(tx, id, Time(now.0 - used), now)?;
+    }
+    Ok(())
+}
+
 fn uid(handle: &str) -> Option<Uid> {
     accounts().zip(1..).find(|((one, _), _)| *one == handle).map(|(_, i)| [i; 16])
 }
@@ -134,12 +180,16 @@ fn uid(handle: &str) -> Option<Uid> {
 /// and everything they do comes from calling operations.
 pub async fn server(settings: Settings) -> Result<Server> {
     let server = Server::demo(settings)?;
-    let start = Time(server.clock.now().0 - TEAM_AGE);
+    let now = server.clock.now();
+    let start = Time(now.0 - TEAM_AGE);
     let everyone = server.accounts.write(move |tx, _| {
         for (handle, name) in accounts() {
             let Some(uid) = uid(handle) else { continue };
             let person = NewAccount { uid, handle, name, server_admin: handle == "mia" };
-            store::add_account(tx, &person, start)?;
+            let id = store::add_account(tx, &person, start)?;
+            if handle == "mia" {
+                sign_in_mia(tx, id, now)?;
+            }
         }
         Ok(())
     });

@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { box, send, texts } from "./chat";
+import { box, message, send, texts } from "./chat";
 import { expect, test } from "./fixtures";
 import { MIA, Person, PRIYA, TOM } from "./person";
 
@@ -389,6 +389,7 @@ test("who is taken out while no page is open finds nothing left of what they wro
   await page.route("**/api/v1/message.send", (route) => route.fulfill({ status: 500 }));
   for (const name of ["money", "plans"]) {
     await page.goto(`/c/${ids[name]}`);
+    await expect(message(page, "sent")).toBeVisible(); // or there is nothing to edit yet
     await box(page, name).press("ArrowUp");
     await page.getByRole("textbox", { name: "Edit message" }).fill(`edit in ${name}`);
     await send(page, `unsent in ${name}`);

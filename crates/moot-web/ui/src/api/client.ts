@@ -12,7 +12,8 @@ const OF_SERVER: Record<ServerOp, true> = {
   "server.info": true,
   "setup.start": true, "setup.finish": true,
   "auth.start": true, "auth.finish": true, "auth.use_link": true, "auth.demo": true, "auth.logout": true,
-  "account.show": true, "account.sign_in_link": true,
+  "auth.sessions": true, "auth.revoke_session": true,
+  "account.show": true, "account.update": true, "account.sign_in_link": true, "account.list": true, "account.set_admin": true,
   "passkey.start": true, "passkey.finish": true, "passkey.list": true, "passkey.rename": true, "passkey.remove": true,
   "workspace.list": true, "workspace.create": true,
 };
@@ -54,16 +55,26 @@ export function onSignedOut(heard: () => void) {
 /** Where an operation is asked for, from a page of the workspace at `base`. */
 export const pathOf = (op: Op, base: string) => `${op in OF_SERVER ? "" : base}/api/v1/${op}`;
 
+/** How long to wait before a call that was signed out goes out once more, in ms. By then the browser has the new cookie, if there is one. */
+const COOKIE = 200;
+
 export async function call<O extends Op>(op: O, input: Input<O>, signal?: AbortSignal): Promise<Output<O>> {
-  const res = await fetch(pathOf(op, base()), {
+  const ask = () => fetch(pathOf(op, base()), {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(input),
     signal: signal ?? null,
   }).catch((e: unknown) => { throw signal?.aborted ? e : new ApiError(0); });
+  let res = await ask();
+  // To auth.finish it is a passkey that moot does not know. To all others the cookie is an old one: a passkey that was used in another tab
+  // has just changed it, or nobody is signed in any more.
+  const isOut = () => res.status === 401 && op !== "auth.finish";
+  if (isOut()) {
+    await new Promise((later) => setTimeout(later, COOKIE));
+    res = await ask();
+  }
   const body: unknown = await res.json().catch(() => null);
-  // To auth.finish it is a passkey that moot does not know.
-  if (res.status === 401 && op !== "auth.finish") for (const heard of signedOut) heard();
+  if (isOut()) for (const heard of signedOut) heard();
   if (!res.ok || body === null) throw new ApiError(res.status, (body as Schema<"ErrorBody"> | null)?.error);
   return body as Output<O>;
 }

@@ -24,9 +24,9 @@ export async function makePasskey(start: Start) {
   return { attempt: start.attempt, credential, name: deviceName() };
 }
 
-/** Asks for a passkey that is there. */
-export async function showPasskey(start: Start) {
+/** Asks for a passkey that is there. `no`: what to say without one. */
+export async function showPasskey(start: Start, no = "No passkey was used. Try again.") {
   const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON(optionsOf(start));
-  const credential = await answer(navigator.credentials.get({ publicKey }), "No passkey was used. Try again, or see below.");
+  const credential = await answer(navigator.credentials.get({ publicKey }), no);
   return { attempt: start.attempt, credential };
 }

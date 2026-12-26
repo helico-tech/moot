@@ -103,6 +103,22 @@ test("`now` does not wait", () => {
   expect(Socket.all).toHaveLength(2);
 });
 
+test("a stream that is signed out opens once more: another tab can have changed the cookie", () => {
+  const { stop } = connect(5, on), out = () => last().onclose!({ code: 4401, reason: "signed out" });
+  out();
+  expect(Socket.all).toHaveLength(2);
+  last().says(ping);
+  out();
+  expect(Socket.all).toHaveLength(3);
+  expect(on.signedOut).not.toHaveBeenCalled();
+  expect(on.lost).not.toHaveBeenCalled();
+  out();
+  expect(on.signedOut).toHaveBeenCalledExactlyOnceWith("signed out");
+  vi.advanceTimersByTime(100_000);
+  expect(Socket.all).toHaveLength(3);
+  stop();
+});
+
 test("a reset and an address that is wrong start over, a sign-out ends it, and none of them connects again", () => {
   const ends = [
     [() => last().says({ type: "reset", data: {} }), on.reset],

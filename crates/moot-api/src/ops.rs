@@ -6,11 +6,12 @@ use serde_json::{Map, Value};
 
 use crate::{
     Account, AccountShown, Boot, Channel, CreateChannel, CreateInvite, CreateWorkspace, EditMessage, Finish,
-    FinishPasskey, Invite, InviteShown, List, ListChannels, ListMembers, ListMessages, ListUsers, MakeSignInLink,
-    MarkRead, Member, Membership, Message, MessagePage, MyWorkspace, NewInvite, Nothing, OneChannel, OneMember,
-    OneMessage, OpenDm, Passkey, PickDemoPerson, ReactToMessage, RemovePasskey, RenamePasskey, RevokeInvite,
-    SendMessage, ServerInfo, ServerWorkspace, SetNotify, SetupDone, ShowInvite, ShowUser, SignInLink, Start,
-    StartInvite, StartSetup, UpdateChannel, UpdateWorkspace, UseSignInLink, User, Workspace,
+    FinishPasskey, Invite, InviteShown, List, ListAccounts, ListChannels, ListMembers, ListMessages, ListUsers,
+    MakeSignInLink, MarkRead, Member, Membership, Message, MessagePage, MyWorkspace, NewInvite, Nothing, OneChannel,
+    OneMember, OneMessage, OpenDm, Passkey, PickDemoPerson, ReactToMessage, RemovePasskey, RenamePasskey, RevokeInvite,
+    RevokeSession, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetServerAdmin,
+    SetupDone, ShowInvite, ShowUser, SignInLink, Start, StartInvite, StartSetup, UpdateAccount, UpdateChannel,
+    UpdateWorkspace, UseSignInLink, User, Workspace,
 };
 
 /// The table. Give it the name of a macro; that macro gets every row, those of the server and those of a workspace apart.
@@ -47,12 +48,27 @@ macro_rules! operations {
                 /// Signs this browser out of all workspaces.
                 /// auth.logout {}
                 auth.logout(): Edit, Account, mcp: false, Nothing => Nothing;
+                /// Where you are signed in.
+                /// auth.sessions {}
+                auth.sessions(): Query, Account, mcp: false, Nothing => List<Session>;
+                /// Signs one of your browsers out of all workspaces. A sign-in link of yours stops working too.
+                /// auth.revoke_session {"session_id": 12}
+                auth.revoke_session(session_id): Destructive, Account, mcp: false, RevokeSession => Nothing;
                 /// Who you are, and your workspaces with what is new in each.
                 /// account.show {}
                 account.show(): Query, Account, mcp: false, Nothing => AccountShown;
+                /// Changes your handle, in all your workspaces.
+                /// account.update {"handle": "mia"}
+                account.update(handle): Edit, Account, mcp: false, UpdateAccount => Account;
                 /// Makes a link that signs one browser in, once, within an hour. The one before stops working.
                 /// account.sign_in_link {"account_id": 7}
                 account.sign_in_link(account_id): Edit, Account, mcp: false, MakeSignInLink => SignInLink;
+                /// Everyone with an account on this server, and which workspaces they are in.
+                /// account.list {}
+                account.list(): Query, ServerAdmin, mcp: false, ListAccounts => List<ServerAccount>;
+                /// Makes somebody a server admin, or takes it away. Then every open sign-in link of the server stops working.
+                /// account.set_admin {"account_id": 7, "server_admin": true}
+                account.set_admin(account_id, server_admin): Edit, ServerAdmin, mcp: false, SetServerAdmin => Account;
                 /// What the browser needs to make you one more passkey.
                 /// passkey.start {}
                 passkey.start(): Edit, Account, mcp: false, Nothing => Start;

@@ -20,6 +20,20 @@ test("any call that nobody is signed in for is heard, but not a passkey that is 
   expect(heard).toHaveBeenCalledTimes(1);
 });
 
+test("a call that is signed out goes out once more: another tab can have changed the cookie", async () => {
+  const heard = vi.fn(), stop = onSignedOut(heard), out = () => Response.json({ error: { code: "unauthorized", message: "No.", field: null, retry_after: null } }, { status: 401 });
+  const fetched = vi.fn().mockImplementationOnce(() => Promise.resolve(out())).mockImplementation(() => Promise.resolve(Response.json({})));
+  vi.stubGlobal("fetch", fetched);
+  await expect(call("client.boot", {})).resolves.toEqual({});
+  expect(fetched).toHaveBeenCalledTimes(2);
+  expect(heard).not.toHaveBeenCalled();
+  fetched.mockReset().mockImplementation(() => Promise.resolve(out()));
+  await expect(call("client.boot", {})).rejects.toMatchObject({ status: 401 });
+  expect(fetched).toHaveBeenCalledTimes(2);
+  expect(heard).toHaveBeenCalledTimes(1);
+  stop();
+});
+
 test("what belongs to a workspace is asked for at the one of the page, and what belongs to the server is not", async () => {
   const asked: string[] = [];
   vi.stubGlobal("fetch", (path: string) => { asked.push(path); return Promise.resolve(Response.json({})); });

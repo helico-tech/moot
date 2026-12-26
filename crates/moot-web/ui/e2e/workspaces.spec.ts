@@ -246,3 +246,12 @@ test.describe("with the demo team", () => {
     await expect(page).toHaveURL(`${server.url}/login`);
   });
 });
+
+test("the page Workspace says at which address it is, a long one too", async ({ server }) => {
+  const mia = await server.setup(), long = "customer-support-claims-europe-x";
+  await mia.api("workspace.create", { name: "Customer support", address: long });
+  const page = await mia.open(`${server.url}/${long}/settings/workspace`, { size: "phone" }), line = page.getByText(`Address: ${new URL(server.url).host}/${long}`);
+  await expect(line).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 568 });
+  expect(await line.evaluate((el) => [el.scrollWidth <= el.clientWidth, el.getBoundingClientRect().right <= innerWidth])).toEqual([true, true]);
+});

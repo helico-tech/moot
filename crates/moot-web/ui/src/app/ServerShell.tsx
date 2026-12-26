@@ -4,6 +4,7 @@ import { Outlet, useLocation, useOutletContext } from "react-router";
 import { ApiError, onSignedOut } from "@/api/client";
 import { NavItem } from "@/components/ui/nav-item";
 import { SectionLabel } from "@/components/ui/section-label";
+import { Toasts } from "@/components/ui/toast";
 import { goTo } from "@/lib/address";
 import { inUse } from "@/lib/kept";
 import { usePhone } from "@/lib/phone";
@@ -31,7 +32,10 @@ export function ServerShell() {
   return (
     <div className="flex h-dvh overflow-hidden bg-sidebar pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
       {!phone && <div className="w-64 shrink-0 border-r"><Pane as="h2"><ServerNav mine={data} /></Pane></div>}
-      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col"><Pane whole><Outlet context={data} /></Pane></div>
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        <Pane whole><Outlet context={data} /></Pane>
+        <Toasts className="absolute inset-x-0 top-15" />
+      </div>
     </div>
   );
 }
@@ -40,6 +44,7 @@ export function ServerShell() {
 export const useMine = () => useOutletContext<Mine>();
 
 export const WORKSPACES = { name: "Workspaces", to: "/server/workspaces" };
+export const PEOPLE = { name: "People", to: "/server/people" };
 
 function ServerNav({ mine }: { mine: Mine }) {
   const { pathname } = useLocation(), { label, leave } = wayBack(mine);
@@ -47,7 +52,7 @@ function ServerNav({ mine }: { mine: Mine }) {
     <nav aria-label="Server settings" className="h-full overflow-y-auto px-2 py-3">
       <NavItem icon="chevron-left" name={label} onClick={leave} />
       <SectionLabel>Server</SectionLabel>
-      <NavItem {...WORKSPACES} selected={pathname === WORKSPACES.to} />
+      {[WORKSPACES, PEOPLE].map((page) => <NavItem key={page.to} {...page} selected={pathname === page.to} />)}
     </nav>
   );
 }

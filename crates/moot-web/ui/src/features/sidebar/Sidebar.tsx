@@ -16,7 +16,7 @@ import { SectionLabel } from "@/components/ui/section-label";
 import { Loading, Skeleton } from "@/components/ui/skeleton";
 import { Tooltip } from "@/components/ui/tooltip";
 import logo from "@/components/logo.svg?inline";
-import { channelIcon, conversations, forYou, listed, stateOf } from "@/features/conversation/channels";
+import { conversations, forYou, listed, stateOf } from "@/features/conversation/channels";
 import { JUMP } from "@/features/palette/Palette";
 import { Settings } from "@/features/settings/pages";
 import { cn } from "@/lib/utils";

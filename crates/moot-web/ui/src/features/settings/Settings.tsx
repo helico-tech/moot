@@ -10,10 +10,12 @@ import { ListRow } from "@/components/ui/list-row";
 import { OutLink } from "@/components/ui/out-link";
 import { Segmented } from "@/components/ui/segmented";
 import { toast } from "@/components/ui/toast";
+import { base } from "@/lib/address";
 import { usePhone } from "@/lib/phone";
 import { Content } from "./Content";
-import { INVITES, WORKSPACE } from "./pages";
+import { ACCOUNT, INVITES, WORKSPACE } from "./pages";
 
+export { Account } from "./Account";
 export { Invites } from "./Invites";
 
 const THEMES = [{ value: "system", label: "System", icon: "screen" }, { value: "light", label: "Light", icon: "sun" }, { value: "dark", label: "Dark", icon: "moon" }] as const;
@@ -30,7 +32,8 @@ export function Settings() {
       </Field>
       {phone && (
         <ul className="-mx-2 mt-6">
-          <ListRow title={INVITES.name} text="Links that let people in" to={INVITES.to} onward lined />
+          <ListRow title={ACCOUNT.name} text="Your handle, passkeys and devices" to={ACCOUNT.to} onward lined />
+          <ListRow title={INVITES.name} text="Links that let people in" to={INVITES.to} onward />
           {isAdmin(boot) && <ListRow title={WORKSPACE.name} text={boot.workspace.name} to={WORKSPACE.to} onward />}
         </ul>
       )}
@@ -71,6 +74,8 @@ export function Workspace() {
         <Field label="Name" error={wrong}>
           <Input autoFocus autoComplete="organization" value={text} onValueChange={setTyped} />
         </Field>
+        {/* It never changes, so it is no field. */}
+        <p className="text-sm wrap-anywhere text-muted-foreground"><span className="sr-only">Address: </span>{location.host}{base()}</p>
         <Button type="submit" variant="primary" loading={sending} className="self-start">Save changes</Button>
       </Form>
       <div className="mt-8 flex flex-wrap items-center gap-x-4 border-t pt-4 text-sm max-sm:pt-2">

@@ -38,6 +38,7 @@ type Handlers = {
 /** Opens the event stream after `since` and keeps it open, until `stop`. `now` does not wait for the next try. */
 export function connect(since: number, on: Handlers) {
   let seq = since, tries = 0, openedAt = Infinity, heardAt = 0;
+  let asked = false; // once more, after it was signed out
   let over = false, socket: WebSocket | undefined, retry: ReturnType<typeof setTimeout> | undefined, silence: ReturnType<typeof setTimeout> | undefined;
 
   const drop = () => {
@@ -70,6 +71,7 @@ export function connect(since: number, on: Handlers) {
     ws.onmessage = (message) => {
       if (ws !== socket) return;
       heard();
+      asked = false;
       const event = JSON.parse(message.data as string) as Event;
       if (event.type === "reset") return restart();
       if (event.type === "ping") on.live(event.data.version);
@@ -78,7 +80,9 @@ export function connect(since: number, on: Handlers) {
     };
     ws.onclose = ({ code, reason }) => {
       if (ws !== socket) return;
-      if (code === 4401) { stop(); on.signedOut(reason); }
+      // A passkey that was used in another tab can have changed the cookie while this one was on its way.
+      if (code === 4401 && reason === "signed out" && !asked) { asked = true; open(); }
+      else if (code === 4401) { stop(); on.signedOut(reason); }
       else if (code === 4400 || reason === "reset") restart();
       else lost(code === 4429 ? 30_000 : undefined);
     };

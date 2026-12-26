@@ -19,12 +19,12 @@ use std::pin::Pin;
 
 use moot_api::{
     Account, AccountShown, ApiError, Boot, Channel, CreateChannel, CreateInvite, CreateWorkspace, EditMessage,
-    ErrorCode, Finish, FinishPasskey, Invite, InviteShown, List, ListChannels, ListMembers, ListMessages, ListUsers,
-    MakeSignInLink, MarkRead, Member, Membership, Message, MessagePage, MyWorkspace, NewInvite, Nothing, OPS,
-    OneChannel, OneMember, OneMessage, Op, OpenDm, Passkey, PickDemoPerson, ReactToMessage, RemovePasskey,
-    RenamePasskey, RevokeInvite, Role, Scope, SendMessage, ServerInfo, ServerWorkspace, SetNotify, SetupDone,
-    ShowInvite, ShowUser, SignInLink, Start, StartInvite, StartSetup, UpdateChannel, UpdateWorkspace, UseSignInLink,
-    User, Who, Workspace,
+    ErrorCode, Finish, FinishPasskey, Invite, InviteShown, List, ListAccounts, ListChannels, ListMembers, ListMessages,
+    ListUsers, MakeSignInLink, MarkRead, Member, Membership, Message, MessagePage, MyWorkspace, NewInvite, Nothing,
+    OPS, OneChannel, OneMember, OneMessage, Op, OpenDm, Passkey, PickDemoPerson, ReactToMessage, RemovePasskey,
+    RenamePasskey, RevokeInvite, RevokeSession, Role, Scope, SendMessage, ServerAccount, ServerInfo, ServerWorkspace,
+    Session, SetNotify, SetServerAdmin, SetupDone, ShowInvite, ShowUser, SignInLink, Start, StartInvite, StartSetup,
+    UpdateAccount, UpdateChannel, UpdateWorkspace, UseSignInLink, User, Who, Workspace,
 };
 use serde_json::Value;
 
