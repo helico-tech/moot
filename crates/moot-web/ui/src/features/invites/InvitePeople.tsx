@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { call, type Output, words } from "@/api/client";
+import type { Ask } from "@/app/later";
 import { Button } from "@/components/ui/button";
 import { CopyField } from "@/components/ui/copy-field";
 import { Dialog, DialogClose } from "@/components/ui/dialog";
@@ -27,8 +28,8 @@ export const OnlyHere = () => (
   </FormNotice>
 );
 
-/** The dialog that makes an invite link: `dialog` stands beside what opens it, and `invite` opens it. */
-export function useInvite() {
+/** The dialog that makes an invite link. `ref` opens it. */
+export function InvitePeople({ ref }: { ref: Ref<Ask> }) {
   const qc = useQueryClient(), [open, setOpen] = useState(false);
   const [days, setDays] = useState("7"), [uses, setUses] = useState("10");
   const [made, setMade] = useState<Output<"invite.create">>(), [failure, setFailure] = useState<string>(), [sending, setSending] = useState(false);
@@ -39,7 +40,7 @@ export function useInvite() {
   const link = useRef<HTMLDivElement>(null);
   useEffect(() => { if (made) link.current?.querySelector("button")?.focus(); }, [made]);
 
-  const invite = ({ currentTarget }: { currentTarget: Element | null }) => {
+  const ask: Ask = ({ currentTarget }) => {
     opener.current = currentTarget;
     setDays("7");
     setUses("10");
@@ -47,6 +48,7 @@ export function useInvite() {
     setFailure(undefined);
     setOpen(true);
   };
+  useImperativeHandle(ref, () => ask);
   const create = async () => {
     setFailure(undefined);
     setSending(true);
@@ -60,7 +62,7 @@ export function useInvite() {
     return false; // it can be sent again
   };
 
-  const dialog = (
+  return (
     <Dialog
       title="Invite people"
       open={open}
@@ -86,5 +88,4 @@ export function useInvite() {
       )}
     </Dialog>
   );
-  return { invite, dialog };
 }

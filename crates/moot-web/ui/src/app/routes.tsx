@@ -1,10 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import { CardSkeleton } from "@/features/auth/Card";
-import { Invite } from "@/features/auth/Invite";
-import { Link } from "@/features/auth/Link";
-import { Login } from "@/features/auth/Login";
-import { Passkeys } from "@/features/auth/Passkeys";
-import { Setup } from "@/features/auth/Setup";
+import { Invite, Link, Login, Setup } from "@/features/auth/pages";
 import { Channels } from "@/features/channels/Channels";
 import { Conversation } from "@/features/conversation/Conversation";
 import { People } from "@/features/people/People";
@@ -41,9 +37,9 @@ const OfServer = () => (
     <Route path="/kit/messages" element={<KitMessages />} />
     <Route path="/kit/overlays" element={<Overlays />} />
     <Route path="/kit/dialogs" element={<Dialogs />} />
-    <Route path="/setup" element={<Passkeys><Setup /></Passkeys>} />
-    <Route path="/login" element={<Passkeys><Login /></Passkeys>} />
-    <Route path="/link" element={<Passkeys><Link /></Passkeys>} />
+    <Route path="/setup" element={<Setup />} />
+    <Route path="/login" element={<Login />} />
+    <Route path="/link" element={<Link />} />
     <Route path="/" element={<Entrance />} />
     <Route path="/server" element={<ServerShell />}>
       <Route index element={<Navigate to={WORKSPACES.to} replace />} />
@@ -58,7 +54,7 @@ const OfServer = () => (
 /** Those of a workspace. Their addresses leave out the workspace's own, which the router puts in front. */
 const OfWorkspace = () => (
   <Routes>
-    <Route path="/invite" element={<Passkeys loading={<CardSkeleton />}><Invite /></Passkeys>} />
+    <Route path="/invite" element={<Pane whole loading={<CardSkeleton />}><Invite /></Pane>} />
     <Route element={<Shell />}>
       <Route element={<Booted />}>
         <Route path="/" element={<Home />} />

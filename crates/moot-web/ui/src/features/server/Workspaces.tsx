@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { call } from "@/api/client";
+import { useNewWorkspace } from "@/app/later";
 import { Page } from "@/app/Page";
 import { PEOPLE, useMine, wayBack, WORKSPACES } from "@/app/ServerShell";
 import { Button } from "@/components/ui/button";
@@ -7,12 +8,11 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { ListRow, ListSkeleton } from "@/components/ui/list-row";
 import { people } from "@/features/conversation/channels";
 import { Content } from "@/features/settings/Content";
-import { useNewWorkspace } from "@/features/workspaces/NewWorkspace";
 import { usePhone } from "@/lib/phone";
 
 /** `/server/workspaces`: every workspace of the server, by name and number of people, and the way to a new one. */
 export default function Workspaces() {
-  const mine = useMine(), phone = usePhone(), { newWorkspace, dialog } = useNewWorkspace();
+  const mine = useMine(), phone = usePhone(), { ask: newWorkspace, dialog } = useNewWorkspace({});
   const { data, error, refetch } = useQuery({ queryKey: ["workspace.list"], queryFn: ({ signal }) => call("workspace.list", {}, signal) });
   const isMine = (id: number) => mine.workspaces.items.some((one) => one.id === id);
   return (

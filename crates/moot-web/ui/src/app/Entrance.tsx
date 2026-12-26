@@ -3,18 +3,19 @@ import { Navigate } from "react-router";
 import { ApiError } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { ListRow } from "@/components/ui/list-row";
+import { Toasts } from "@/components/ui/toast";
 import { Card } from "@/features/auth/Card";
 import { SignedInAs, SignOut } from "@/features/auth/SignOut";
-import { useNewWorkspace } from "@/features/workspaces/NewWorkspace";
 import { goTo } from "@/lib/address";
 import { inUse } from "@/lib/kept";
 import { hasNews, lastOf, useAccount } from "./account";
 import { useBackCloses } from "./back";
 import type { Way } from "./boot";
+import { useNewWorkspace } from "./later";
 
 /** `/`: on to the workspace that this browser had last, or to the only one. Else the list of yours, or that there is none. */
 export function Entrance() {
-  const { data, error, isFetching, refetch } = useAccount(), { newWorkspace, dialog } = useNewWorkspace();
+  const { data, error, isFetching, refetch } = useAccount(), { ask: newWorkspace, dialog } = useNewWorkspace({});
   const all = data?.workspaces.items ?? [];
   // The first answer says where to go. After that somebody is looking at the list: what comes later is only news in it.
   const [to, setTo] = useState<string | null>();
@@ -41,6 +42,7 @@ export function Entrance() {
       {make}
       <SignedInAs name={account.name} />
       {dialog}
+      <Toasts className="fixed inset-x-0 top-[calc(8px+env(safe-area-inset-top))]" />
     </Card>
   );
 }

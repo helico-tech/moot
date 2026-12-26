@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type MouseEvent, useState } from "react";
 import { call, type Output, type Schema, words } from "@/api/client";
 import { useBoot } from "@/app/boot";
+import { useInvite } from "@/app/later";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -9,7 +10,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { ListRow } from "@/components/ui/list-row";
 import { Menu, MenuItem } from "@/components/ui/menu";
 import { toast } from "@/components/ui/toast";
-import { INVITES, useInvite } from "@/features/invites/InvitePeople";
+import { INVITES } from "@/features/invites/InvitePeople";
 import { until } from "@/lib/format";
 import { usePhone } from "@/lib/phone";
 import { Content } from "./Content";
@@ -19,7 +20,7 @@ type Invite = Schema<"Invite">;
 
 /** `/settings/invites`: the links that still let somebody in. Yours, and for an admin everyone's. */
 export function Invites() {
-  const { me, users } = useBoot(), phone = usePhone(), { invite, dialog } = useInvite();
+  const { me, users } = useBoot(), phone = usePhone(), { ask: invite, dialog } = useInvite({});
   const { data, error, refetch } = useQuery({ queryKey: INVITES, queryFn: ({ signal }) => call("invite.list", {}, signal) });
   const [asked, setAsked] = useState<Asked>(), [asks, setAsks] = useState(false);
 

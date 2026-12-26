@@ -1,6 +1,7 @@
-import { useRef, useState } from "react";
+import { type Ref, useImperativeHandle, useRef, useState } from "react";
 import { call, type Schema, words } from "@/api/client";
 import { useBoot } from "@/app/boot";
+import type { Ask } from "@/app/later";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
 import { Dialog, DialogClose } from "@/components/ui/dialog";
@@ -9,11 +10,10 @@ import { FormNotice } from "@/components/ui/form-notice";
 import { useFinder } from "@/lib/find";
 import { useMembers } from "./members";
 
-type Opened = { currentTarget: Element | null };
-type Props = { channel: Schema<"Channel">; /** Opens the dialog for a link, when everyone is in the channel already. */ invite: (event: Opened) => void };
+type Props = { channel: Schema<"Channel">; /** Opens the dialog for a link, when everyone is in the channel already. */ invite: Ask };
 
-/** The dialog that puts people in a channel: `dialog` stands beside what opens it, and `add` opens it. */
-export function useAddPeople({ channel, invite }: Props) {
+/** The dialog that puts people in a channel. `ref` opens it. */
+export function AddPeople({ channel, invite, ref }: Props & { ref: Ref<Ask> }) {
   const { id, name, kind, member_count } = channel, { users } = useBoot(), { contains } = useFinder();
   const [open, setOpen] = useState(false), [picked, setPicked] = useState<number[]>([]), [wrong, setWrong] = useState<string>(), [failure, setFailure] = useState<string>(), [sending, setSending] = useState(false), [everyone, setEveryone] = useState(false);
   // What was pressed to open it: an item of a menu is gone by then. The dialog for a link takes the focus itself.
@@ -26,7 +26,7 @@ export function useAddPeople({ channel, invite }: Props) {
   const options = active.filter((user) => !inside.has(user.id)).sort((a, b) => a.name.localeCompare(b.name));
   const chosen = options.filter((user) => picked.includes(user.id));
 
-  const add = ({ currentTarget }: Opened) => {
+  const ask: Ask = ({ currentTarget }) => {
     opener.current = currentTarget;
     goesOn.current = false;
     setPicked([]);
@@ -35,6 +35,7 @@ export function useAddPeople({ channel, invite }: Props) {
     setEveryone(member_count >= active.length); // as it was then: the last one who is added does not change the dialog
     setOpen(true);
   };
+  useImperativeHandle(ref, () => ask);
   const pick = (next: number[]) => { setPicked(next); setWrong(undefined); };
   const send = async () => {
     setFailure(undefined);
@@ -60,7 +61,7 @@ export function useAddPeople({ channel, invite }: Props) {
     return !one ? `Nobody matches “${wanted}”` : `${one.name} is already ${picked.includes(one.id) ? "picked" : `in #${name}`}.`;
   };
 
-  const dialog = everyone ? (
+  return everyone ? (
     <Dialog
       title="Add people"
       text={`Everyone is already in #${name}.`}
@@ -84,5 +85,4 @@ export function useAddPeople({ channel, invite }: Props) {
       </Field>
     </Dialog>
   );
-  return { add, dialog };
 }

@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { ApiError } from "@/api/client";
+import { fetchLater } from "@/app/later";
 import { Pages } from "@/app/routes";
 import { ToastProvider } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -15,6 +16,7 @@ const retry = (times: number, error: Error) => times < 1 && !(error instanceof A
 const queries = new QueryClient({ defaultOptions: { queries: { retry, networkMode: "always", refetchOnWindowFocus: false } } });
 
 loadOnBack();
+fetchLater();
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     {/* Our policy refuses a <style> in the page; what Base UI would put in one is in our own style sheet. */}

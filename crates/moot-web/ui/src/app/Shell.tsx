@@ -2,17 +2,14 @@ import { type MouseEvent, type Ref, useEffect, useEffectEvent, useImperativeHand
 import { Outlet, useLocation, useMatch, useNavigate, useNavigationType, useOutletContext } from "react-router";
 import { SkipLink } from "@/components/ui/skip-link";
 import { Toasts } from "@/components/ui/toast";
-import { useChannelForm } from "@/features/channels/ChannelForm";
 import { ConversationFrame } from "@/features/conversation/ConversationSkeleton";
 import { Failures } from "@/features/conversation/Failures";
 import { conversations, forYou, nextUnread } from "@/features/conversation/channels";
-import { useInvite } from "@/features/invites/InvitePeople";
 import { Palette } from "@/features/palette/Palette";
 import { Shortcuts } from "@/features/palette/Shortcuts";
 import { NewMessage } from "@/features/people/NewMessage";
 import { SettingsNav } from "@/features/settings/SettingsNav";
 import { Sidebar } from "@/features/sidebar/Sidebar";
-import { useNewWorkspace } from "@/features/workspaces/NewWorkspace";
 import { focusPage } from "@/lib/focus";
 import { pressed } from "@/lib/keys";
 import { useNarrow, usePhone } from "@/lib/phone";
@@ -22,6 +19,7 @@ import { useBackCloses } from "./back";
 import { type End, isAdmin, SignOutContext, type Start, toLogin, useBoot, useStart } from "./boot";
 import { CantBoot } from "./CantBoot";
 import { ConnectionContext, hasBar } from "./connection";
+import { type Ask, useChannelForm, useInvite, useNewWorkspace } from "./later";
 import { NoWorkspace } from "./Entrance";
 import { NotFound } from "./NotFound";
 import { Page } from "./Page";
@@ -38,8 +36,8 @@ function lost() {
 /** What opens over any page, by a key or from the sidebar. */
 type Over = "palette" | "shortcuts" | "message";
 export type Open = (over: Over, event: MouseEvent) => void;
-/** Opens a dialog that makes something. What was pressed has the focus again when it closes. */
-export type Make = Record<"invite" | "newChannel" | "newWorkspace", (event: { currentTarget: Element | null }) => void>;
+/** Opens a dialog that makes something. */
+export type Make = Record<"invite" | "newChannel" | "newWorkspace", Ask>;
 
 /** The frame of every page: the sidebar and the main area. A phone shows one of them at a time, and its home page is the sidebar. The window itself never scrolls. */
 export function Shell() {
@@ -146,7 +144,7 @@ export function Shell() {
 
 /** Beside the frame, and not in the sidebar: that is another one after the window has crossed to another layout, and a dialog would go with it. */
 function Makes({ ref }: { ref: Ref<Make> }) {
-  const { invite, dialog: inviting } = useInvite(), { ask: newChannel, dialog: making } = useChannelForm(), { newWorkspace, dialog: founding } = useNewWorkspace();
+  const { ask: invite, dialog: inviting } = useInvite({}), { ask: newChannel, dialog: making } = useChannelForm({}), { ask: newWorkspace, dialog: founding } = useNewWorkspace({});
   useImperativeHandle(ref, () => ({ invite, newChannel, newWorkspace }));
   return <>{inviting}{making}{founding}</>;
 }

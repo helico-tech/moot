@@ -1,8 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { type Ref, useImperativeHandle, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { ApiError, call, words } from "@/api/client";
 import { putChannel } from "@/api/events";
+import type { Ask } from "@/app/later";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
@@ -23,8 +24,10 @@ function putRight(field: HTMLInputElement) {
   field.setSelectionRange(at, at);
 }
 
-/** The dialog for the name and the topic of a new channel, or of the one that is given: `dialog` stands beside what opens it, and `ask` opens it. */
-export function useChannelForm(channel?: Channel) {
+type Props = { channel?: Channel };
+
+/** The dialog for the name and the topic of a new channel, or of the one that is given. `ref` opens it. */
+export function ChannelForm({ channel, ref }: Props & { ref: Ref<Ask> }) {
   const qc = useQueryClient(), navigate = useNavigate(), [open, setOpen] = useState(false), [sending, setSending] = useState(false);
   const [name, setName] = useState(""), [topic, setTopic] = useState(""), [secret, setSecret] = useState(false), [wrong, setWrong] = useState<{ field: string | null; text: string }>();
   // What was there when it opened, and what was pressed to open it: an item of a menu is gone by the time it closes.
@@ -33,7 +36,7 @@ export function useChannelForm(channel?: Channel) {
   const spaced = useRef("");
   const back = () => made.current ? false : opener.current?.isConnected ? opener.current : null;
 
-  const ask = ({ currentTarget }: { currentTarget: Element | null }) => {
+  const ask: Ask = ({ currentTarget }) => {
     opener.current = currentTarget;
     made.current = false;
     before.current = { name: channel?.name ?? "", topic: channel?.topic ?? "" };
@@ -44,6 +47,7 @@ export function useChannelForm(channel?: Channel) {
     setWrong(undefined);
     setOpen(true);
   };
+  useImperativeHandle(ref, () => ask);
   const type = (field: HTMLInputElement) => {
     const space = /\s$/.test(field.value);
     putRight(field);
@@ -82,7 +86,7 @@ export function useChannelForm(channel?: Channel) {
   };
 
   const of = (field: string) => (wrong?.field === field ? wrong.text : undefined);
-  const dialog = (
+  return (
     <Dialog
       title={channel ? "Edit channel" : "New channel"}
       open={open}
@@ -112,5 +116,4 @@ export function useChannelForm(channel?: Channel) {
       {!channel && <Switch label="Private" hint="Only people you add can find and read it." checked={secret} onCheckedChange={setSecret} />}
     </Dialog>
   );
-  return { ask, dialog };
 }

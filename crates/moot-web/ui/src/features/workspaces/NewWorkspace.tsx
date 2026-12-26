@@ -1,5 +1,6 @@
-import { useRef, useState } from "react";
+import { type Ref, useImperativeHandle, useRef, useState } from "react";
 import { ApiError, call, words } from "@/api/client";
+import type { Ask } from "@/app/later";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
@@ -9,15 +10,15 @@ import { addressFrom } from "@/lib/handle";
 
 type Wrong = { name?: string; address?: string; other?: string };
 
-/** The dialog that makes a workspace and goes there, for a server admin: `dialog` stands beside what opens it, and `newWorkspace` opens it. */
-export function useNewWorkspace() {
+/** The dialog that makes a workspace and goes there, for a server admin. `ref` opens it. */
+export function NewWorkspace({ ref }: { ref: Ref<Ask> }) {
   const [open, setOpen] = useState(false), [sending, setSending] = useState(false), [wrong, setWrong] = useState<Wrong>({});
   const [name, setName] = useState(""), [typed, setTyped] = useState<string>(); // none: suggested from the name, until somebody types one
   const address = typed ?? addressFrom(name), [judged, setJudged] = useState(""); // what is wrong with an address is about the one that was sent
   // What was pressed to open it: an item of a menu is gone by the time it closes.
   const opener = useRef<Element>(null), back = () => (opener.current?.isConnected ? opener.current : null);
 
-  const newWorkspace = ({ currentTarget }: { currentTarget: Element | null }) => {
+  const ask: Ask = ({ currentTarget }) => {
     opener.current = currentTarget;
     setName("");
     setTyped(undefined);
@@ -25,6 +26,7 @@ export function useNewWorkspace() {
     setSending(false);
     setOpen(true);
   };
+  useImperativeHandle(ref, () => ask);
   const create = async () => {
     const missing: Wrong = { ...(!name.trim() && { name: "Enter a name." }), ...(!address.trim() && { address: "Enter an address." }) };
     setWrong(missing);
@@ -43,7 +45,7 @@ export function useNewWorkspace() {
     }
   };
 
-  const dialog = (
+  return (
     <Dialog
       title="New workspace"
       text="You’ll be its owner. Invite people from there. The address can’t be changed later."
@@ -62,5 +64,4 @@ export function useNewWorkspace() {
       </Field>
     </Dialog>
   );
-  return { newWorkspace, dialog };
 }

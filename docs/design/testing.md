@@ -974,7 +974,9 @@ Two data sets: the demo, and "large", filled through the store in a few seconds:
 The longest task is the longest one over 50 ms: a browser reports no shorter ones, and then the table says 0. "Shown" is after the frame is drawn.
 The slowed page opens in a browser that has nothing of moot yet.
 
-Settings, search, the emoji set, the image viewer and `/kit` are not in the first screen: they load when first opened.
+Settings, search, the emoji set, the image viewer and `/kit` are not in the first screen: they load when first opened. So do the
+pages for who is not signed in. The dialogs that make or change something, and the list of all channels, come at the first move
+of the mouse, press or key (`app/later.tsx`): so they still open at once.
 Times are for an Apple silicon laptop. A budget changes only with a line in the commit that says why.
 
 ## 11. CI

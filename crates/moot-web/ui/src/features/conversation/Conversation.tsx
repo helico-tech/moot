@@ -3,6 +3,7 @@ import { type ComponentProps, createContext, type MouseEvent, useEffect, useEffe
 import { Navigate, useLocation, useMatch, useNavigate, useOutlet, useParams } from "react-router";
 import type { Boot } from "@/api/events";
 import { isAdmin, useBoot } from "@/app/boot";
+import { useAddPeople, useChannelForm, useInvite } from "@/app/later";
 import { Page, useLeave } from "@/app/Page";
 import { BEHIND } from "@/app/RightPane";
 import { Button, type ButtonProps } from "@/components/ui/button";
@@ -10,11 +11,8 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Icon } from "@/components/ui/icon";
 import { Tag } from "@/components/ui/tag";
 import { Tooltip } from "@/components/ui/tooltip";
-import { useChannelForm } from "@/features/channels/ChannelForm";
 import { ChannelMenu } from "@/features/channels/ChannelMenu";
 import { NotifyMenu } from "@/features/channels/NotifyMenu";
-import { useInvite } from "@/features/invites/InvitePeople";
-import { useAddPeople } from "@/features/people/AddPeople";
 import { useNews } from "@/features/thread/news";
 import { taken } from "@/lib/esc";
 import { focusPage, pageOf } from "@/lib/focus";
@@ -46,7 +44,7 @@ export function Conversation() {
 
 function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
   const { name, topic, member_count: count, archived_at } = channel, icon = channelIcon(channel), to = `/c/${channel.id}`, direct = channel.kind === "dm";
-  const { invite, dialog } = useInvite(), { ask: edit, dialog: editor } = useChannelForm(channel), { add, dialog: adder } = useAddPeople({ channel, invite });
+  const { ask: invite, dialog } = useInvite({}), { ask: edit, dialog: editor } = useChannelForm({ channel }), { ask: add, dialog: adder } = useAddPeople({ channel, invite });
   const navigate = useNavigate(), { pathname } = useLocation(), phone = usePhone(), narrow = useNarrow(), pane = useOutlet(boot), open = pane !== null, close = useLeave(to);
   const thread = idIn(useMatch("/c/:channel/t/:root")?.params.root), news = useNews(channel, thread);
 

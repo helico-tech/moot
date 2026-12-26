@@ -154,6 +154,41 @@ test("a part of the app that does not load says so in its pane, and the rest wor
   expect(opened, "and no other").toBe(3);
 });
 
+test("the dialogs come at the first sign of somebody, and one that does not come says so", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/kit/lists"), part = "**/assets/later-parts*", dialog = page.getByRole("dialog", { name: "Invite people" });
+  const invite = page.getByRole("navigation").getByRole("button", { name: "Invite people" });
+  let asked = 0, opened = 0;
+  page.on("request", (request) => { if (request.url().includes("/later-parts")) asked++; });
+  await page.goto("/");
+  await expect(home(page)).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  expect(asked, "nothing of it for the first screen").toBe(0);
+  const come = page.waitForResponse(part);
+  await page.mouse.move(400, 400);
+  await come;
+  await invite.click();
+  await expect(dialog).toBeVisible();
+  expect(asked).toBe(1);
+
+  mia.expectErrors(/502/, /import|module script/i);
+  await page.route(part, (route) => route.fulfill({ status: 502 }));
+  await page.goto("/");
+  await expect(home(page)).toBeVisible();
+  page.on("domcontentloaded", () => { opened++; });
+  await invite.click();
+  await expect.poll(() => opened, "one reload, in case the server has a newer app").toBe(1);
+  await expect(home(page)).toBeVisible();
+  await invite.click();
+  await expect(page.getByRole("alert").filter({ hasText: "That didn’t work. Try again." })).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await page.unroute(part);
+  await invite.click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(invite).toBeFocused();
+  expect(opened, "and no other").toBe(1);
+});
+
 test("what breaks says so in its own place, and the rest goes on @webkit", async ({ server }) => {
   const mia = await server.setup(), page = await mia.open("/kit/lists");
   mia.expectErrors(/TypeError|is not|undefined|error occurred/i);
