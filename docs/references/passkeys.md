@@ -18,9 +18,9 @@ webauthn-rs-proto = "0.6.3"   # for ResidentKeyRequirement, which webauthn-rs do
 | What | Measured |
 |---|---|
 | OpenSSL | gone since 0.6: all cryptography is Rust, nothing is linked |
-| Crates that moot's lock file does not have yet | about 55, most of them small parts of the RustCrypto family. `argon2`, `password-hash` and `blake2` leave |
+| Crates that moot's lock file does not have yet | about 55, some for other systems only, most of them small parts of the RustCrypto family. `argon2` stays in the lock file: `crypto-glue` names it. moot itself no longer uses it |
 | Two versions of one crate | `base64` 0.21 beside ours, `thiserror` 1 beside 2 |
-| Release build of the small program, all crates but the last cached | 11 s |
+| Release build of the small program from nothing, on 18 cores | 11 s (76 s of processor time) |
 | Release binary of the small program | 2.8 MB, with nothing stripped |
 
 | Feature | Take it |

@@ -1,8 +1,8 @@
 # moot — instructions for agents
 
 Team chat a small team hosts for itself. One Rust binary, `moot`: `moot serve` runs the server
-with the web app inside, the rest is the CLI. One SQLite file and one folder of uploads. One
-server is one workspace. Read [docs/architecture.md](docs/architecture.md) first, then the design
+with the web app inside, the rest is the CLI. One server holds several workspaces, each with its own SQLite file and folder of
+uploads, and one small database for accounts and passkeys (from M2.5; until then one server is one workspace). Read [docs/architecture.md](docs/architecture.md) first, then the design
 page for what you touch. Start work from [work/queue.md](work/queue.md).
 
 ## Build, run, test
@@ -30,7 +30,7 @@ no service to start.
 | `crates/moot-api` | the operation table, its types, event types, the OpenAPI document; no I/O |
 | `crates/moot-server` | `store` (the only SQL), `ops` (one file per noun), `events`, `auth`, `files`, `push`, `http`, `mcp` |
 | `crates/moot-web` | the web app compiled into the binary; `ui/` is the React app |
-| `crates/moot` | the binary: `serve`, `setup-link`, the CLI made from the table; `reset-link` and `watch` (from M5), `backup` (from M6) |
+| `crates/moot` | the binary: `serve`, `setup-link`, the CLI made from the table; `sign-in-link` (from M2.5), `watch` (from M5), `backup` (from M6) |
 | `site/` | the product site for moot.helico.app (static files, Cloudflare; from M6) |
 | `deploy/` | Dockerfile; compose with Caddy (from M6) |
 | `skills/moot/` | the skill that teaches Claude Code to use moot (from M5) |
@@ -49,14 +49,16 @@ no service to start.
   bodies, files, links, tokens and message text are hostile.
 - **Check who is asking** in every handler: the table says the role, the handler checks the
   channel and the author. A new operation gets a line in the access test.
+- **Server or workspace.** The table says which of the two an operation belongs to. A workspace's operation sees its own database
+  only. A server admin has no rights inside a workspace, and an admin of a workspace none over an account.
 - **The web app is thin.** It reads the cache and calls operations. Components come from
   `components/ui/`; colours, type and spacing come from tokens. A missing piece goes into
   `components/ui/`, not into a feature.
 - **Generated files are never edited by hand:** `docs/openapi.json`, `schema.gen.ts`. Run `just gen`.
 - **A made-up key looks made up:** `mtp_not-a-real-token`, never random letters. Scanners read every push and warn the owner.
 - **Times are UTC, Unix milliseconds. Ids are integers.**
-- **No new dependency without an ADR.** The lists in `docs/references/` are accepted by ADR 0001
-  and 0002.
+- **No new dependency without an ADR.** The lists in `docs/references/` are accepted by ADR 0001,
+  0002 and 0004.
   Rust versions live in the workspace manifest, web ones in the one `package.json`.
 - **Not on the list, not in the product.** [docs/vision.md](docs/vision.md) says what moot does not
   build. Do not add it; write an issue.
@@ -65,11 +67,11 @@ no service to start.
 
 ## Recipes
 
-**Add an operation.** 1. Input, output and the row in `moot-api`. 2. The handler in
+**Add an operation.** 1. Input, output and the row in `moot-api`, under `server` or `workspace`. 2. The handler in
 `moot-server/src/ops/<noun>.rs`, with its events. 3. A test through the router: the good path, who
 may not call it, bad input. 4. `just gen`. 5. Use it from the web app if a screen needs it.
 
-**Add a table or a column.** A new numbered file in `crates/moot-server/migrations/`; never edit
+**Add a table or a column.** A new numbered file in `crates/moot-server/migrations/` (from M2.5 in its `server/` or `workspace/`); never edit
 an old one. The queries go in `store`.
 
 **Add a screen or a state.** 1. Build it from `components/ui/`. 2. Add it to the screen catalogue

@@ -2,6 +2,8 @@
 
 Status: accepted, 24 December 2026
 
+Changed since: [ADR 0004](0004-passkeys.md) takes out argon2 and rpassword, and adds webauthn-rs.
+
 ## Context
 
 moot is one binary that a small team runs without help. Each library we add is code we ship, have to update and have to
