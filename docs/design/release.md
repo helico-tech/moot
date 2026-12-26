@@ -11,13 +11,13 @@ How moot is built, released, installed and shown to the world. It expands
 
 ## 1. Versions
 
-| Milestone | M0 | M1 | M2 | M3 | M4 | M5 | M6 |
-|---|---|---|---|---|---|---|---|
-| Version | 0.1.0 | 0.2.0 | 0.3.0 | 0.4.0 | 0.5.0 | 0.6.0 | 1.0.0 |
+| Milestone | M0 | M1 | M2 | M2.5 | M3 | M4 | M5 | M6 |
+|---|---|---|---|---|---|---|---|---|
+| Version | 0.1.0 | 0.2.0 | 0.3.0 | 0.4.0 | 0.5.0 | 0.6.0 | 0.7.0 | 1.0.0 |
 
 - Every milestone ends with a release. A fix in between raises the last number: 0.2.1. After 1.0.0 a
   release with something new raises the middle number.
-- The milestone follows from the version: `0.N.x` is `M(N-1)`, `1.0.x` is M6.
+- The milestone follows from the version, by this table: the release script finds it in `work/progress.json` by the first two numbers.
 - A release is always cut from `main`. There are no release branches and no pre-releases, so what is
   on `main` must always be fit to release.
 
@@ -555,9 +555,9 @@ class Moot < Formula
     begin
       system "curl", "--fail", "--silent", "--show-error", "--retry", "20", "--retry-delay", "1",
              "--retry-connrefused", "http://127.0.0.1:#{port}/healthz"
-      page = shell_output("curl --fail --silent http://127.0.0.1:#{port}/")
+      page = shell_output("curl --fail --silent http://localhost:#{port}/")
       assert_match "<div id=\"root\">", page
-      assert_path_exists testpath/"data/moot.db"
+      refute_empty testpath.glob("data/*.db")
     ensure
       Process.kill "TERM", pid
       Process.wait pid
@@ -575,6 +575,8 @@ How it works:
 - `brew services start` starts moot now and at each sign-in to the Mac, and starts it again if it stops. It listens
   on `127.0.0.1:8484`. It keeps its data where `moot serve` by hand does, `~/Library/Application Support/moot`, so
   `moot setup-link` and `moot backup` find it without `--data`.
+- The last two lines of the test fit 0.3.0 and 0.4.0: a page at `127.0.0.1` goes to `localhost` from 0.4.0 on, and `moot.db` is then no longer at the top. So the tap gets them before
+  the release of 0.4.0 (M2.5-08), as a commit of its own, and the release script goes on changing two lines only.
 - For 0.1.0, put the real commit in `revision`: `git rev-parse 'v0.1.0^{commit}'`. From then on
   the release script changes `tag` and `revision` and nothing else.
 
@@ -584,11 +586,12 @@ How it works:
 |---|---|
 | `moot --version` | prints `moot 0.2.0` |
 | `moot serve` | makes the data folder when it is missing, with mode 0700, and its files with 0600. One server per folder: it holds a lock on `moot.lock` ([contract.md](contract.md#2-tables)) |
-| stdout of `serve` | `Listening on http://127.0.0.1:8484` and, before setup, `Set up moot: http://…/setup#<token>`; flushed at once, because stdout is a file here. The rest of the log goes to stderr |
-| The setup link | starts with `MOOT_URL`; without it with `http://` and the address, and `localhost` in place of `0.0.0.0` |
-| `GET /healthz` | 200 and `ok`, only after the database is open and migrated |
+| stdout of `serve` | `Listening on http://localhost:8484` (whichever loopback address it is) and, before setup, `Set up moot: http://…/setup#<token>`; flushed at once, because stdout is a file here. The rest of the log goes to stderr |
+| The setup link | starts with `MOOT_URL`; without it with `http://localhost:` and the port |
+| stderr of `serve` | says so when others will need HTTPS, when the passkeys are of another host name than `MOOT_URL`, and when it moved a folder from before 0.4.0 aside ([contract.md](contract.md#where-passkeys-work)) |
+| `GET /healthz` | 200 and `ok`, only after every database is open and migrated |
 | SIGTERM | no new requests, close the event streams with 1001 `restarting`, finish the write that is running, exit 0 within 10 seconds |
-| `setup-link`, `reset-link <handle>`, `backup <folder>` | take `--data`, `--url` and their variables like `serve`, the first two also `--addr`, and run beside it. `setup-link` prints the link and nothing else. With no `moot.db` in that folder they name the folder, say "Is the server using another one? Pass --data", and exit 4 |
+| `setup-link`, `sign-in-link <handle>`, `backup <folder>` | take `--data`, `--url` and their variables like `serve`, the first two also `--addr`, and run beside it. `setup-link` and `sign-in-link` print the link and nothing else. With no `server.db` in that folder they name the folder, say "Is the server using another one? Pass --data", and exit 4 |
 
 ### What the owner types
 
@@ -624,7 +627,8 @@ brew services restart moot
 
 Settings for the service go in `~/.homebrew/services/moot.env` (in
 `$XDG_CONFIG_HOME/homebrew/services/moot.env` when that variable is set), one `NAME=value` a line. The
-file must not be writable by others. Then `brew services restart moot`.
+file must not be writable by others. Then `brew services restart moot`. The first time after that, everybody needs a passkey for the new
+name: `moot sign-in-link <your handle>` first ([below](#when-the-address-changes)).
 
 ```sh
 MOOT_URL=https://chat.example.com
@@ -693,7 +697,7 @@ back, so the next run finds a clean tree.
    sed -i.bak "/^\[workspace.package\]/,/^\[/ s/^version = .*/version = \"$version\"/" Cargo.toml && rm Cargo.toml.bak
    cargo update --workspace --offline          # moot's own crates in Cargo.lock
    just gen                                    # the OpenAPI document carries the version
-   UPDATE_DB=1 cargo test --quiet -p moot-server --test it old_databases_open   # writes tests/data/v0.2.0.db
+   UPDATE_DB=1 cargo test --quiet -p moot-server --test it old_databases_open   # writes tests/data/v0.4.0/
    ```
 4. **Close the changelog section.**
    ```sh
@@ -880,12 +884,12 @@ wait_healthy() {
 docker run --detach --name "$name" --read-only --tmpfs /tmp --volume "$name:/data" \
   --publish 127.0.0.1::8484 "$image"
 wait_healthy
-url="http://$(docker port "$name" 8484/tcp | head -1)"
+url="http://localhost:$(docker port "$name" 8484/tcp | head -1 | sed 's/.*://')"   # a page at 127.0.0.1 goes to localhost
 page="$(curl --fail --silent --show-error "$url/")"
 grep --quiet '<div id="root">' <<< "$page"   # the web app is inside
 curl --fail --silent --show-error -H 'content-type: application/json' -d '{}' "$url/api/v1/server.info"
 docker exec "$name" moot --version
-docker exec "$name" test -f /data/moot.db
+docker exec "$name" test -f /data/server.db   # moot.db before 0.4.0
 
 docker restart --time 30 "$name" > /dev/null   # and it starts on its own data
 wait_healthy
@@ -901,6 +905,7 @@ echo "smoke test passed: $image"
 #   docker compose up --detach
 #   docker compose exec moot moot setup-link
 #
+# Do this before the first person signs in: a passkey belongs to the name.
 # The name must already point at this machine, with ports 80 and 443 open.
 name: moot
 
@@ -949,8 +954,9 @@ The end-to-end scenario E6-03 needs the last released binary. On Linux and in CI
 | Docker | the volume `moot-data`, at `/data` | `docker compose logs moot` |
 | By hand | the same on a Mac; `~/.local/share/moot` on Linux | the terminal |
 
-It holds `moot.db`, `moot.db-wal`, `moot.db-shm`, `moot.lock`, `files/`, and after an upgrade `moot.db.v<number>`. Everything is in it: messages, password hashes,
-the push keys. Never copy `moot.db` alone from a running server: the newest messages are in `moot.db-wal`.
+It holds `server.db`, `moot.lock`, and for each workspace `workspaces/<id>/` with `moot.db` and `files/`; beside each database a `-wal` and a `-shm`, and after an upgrade a copy such as `moot.db.v<number>`.
+Everything is in it: accounts, the public halves of passkeys, messages, the push keys. Never copy a database alone from a running server: the newest messages are in its `-wal`.
+Which folder is which workspace, the server's settings and `moot backup` say; `sqlite3 server.db 'SELECT id, address FROM workspaces'` does too.
 The folder must be on a local disk, not on a network share or in a synced folder.
 
 ### Backup
@@ -958,12 +964,13 @@ The folder must be on a local disk, not on a network share or in a synced folder
 `moot backup <folder>` runs beside the server, any time. It:
 
 1. refuses when `<folder>` exists, and writes into `<folder>.part` with mode 0700;
-2. runs `VACUUM INTO '<folder>.part/moot.db'`: one consistent moment, no `-wal` file, `user_version` kept;
-3. starts the copy's events over, in one transaction (the SQL is in [contract.md, section 5](contract.md#stored-events)): one
+2. for each workspace runs `VACUUM INTO` for its `moot.db`: one consistent moment, no `-wal` file, `user_version` kept. Then the same for `server.db`, **last**, so that every account that a workspace names is in it; then for any workspace that is in that
+   copy and was made meanwhile. Two databases of slightly different moments are no trouble: the next start puts right what differs ([contract.md](contract.md#when-a-write-needs-both-databases));
+3. starts the events of each copied workspace over, in one transaction (the SQL is in [contract.md, section 5](contract.md#stored-events)): one
    event with a `seq` far above the newest, all others gone. So a tab that was open during a restore can never take an old
    place for a new one: it gets a `reset`;
-4. copies every upload that this copy names. One that was deleted meanwhile is skipped and counted on stderr;
-5. renames `<folder>.part` to `<folder>` and prints the folder, the number of messages and files, and the size.
+4. copies every upload that these copies name. One that was deleted meanwhile is skipped and counted on stderr;
+5. renames `<folder>.part` to `<folder>` and prints the folder, a line for each workspace with the number of messages and files, and the size.
 
 So a folder without `.part` is a whole backup. It has the same shape as a data folder. moot deletes no old
 backups and has no schedule of its own. Every night at three, with cron:
@@ -985,7 +992,7 @@ The same every night. It needs free room for one more copy of your data:
 0 3 * * * cd /srv/moot && d=backup-$(date +\%F) && docker compose exec -T moot moot backup /data/$d && docker compose cp moot:/data/$d . ; docker compose exec -T moot rm -rf /data/$d
 ```
 
-A backup has everyone's private messages, the password hashes and the webhook signing keys. Keep it as safe as the
+A backup has everyone's private messages, of every workspace, and the webhook signing keys. There is nothing in it to sign in with. Keep it as safe as the
 server, on another machine.
 
 ### Restore
@@ -1003,33 +1010,36 @@ brew services start moot
 ```sh
 docker compose stop moot
 docker compose run --rm --no-deps -v "$PWD/backup-2026-12-30:/backup:ro" --user 0 --entrypoint sh moot \
-  -c 'mkdir /data/old && mv /data/moot.db* /data/files /data/old/ && cp -R /backup/. /data/ && chown -R 10001:10001 /data'
+  -c 'mkdir /data/old && mv /data/server.db* /data/workspaces /data/old/ && cp -R /backup/. /data/ && chown -R 10001:10001 /data'
 docker compose start moot
 ```
 
-People sign in as before. What came after the backup is gone. Open tabs get a `reset`
+People sign in as before, at the same address; at another one everybody needs a sign-in link ([below](#when-the-address-changes)). What came after the backup is gone. Not one workspace alone: its people are in `server.db`. Open tabs get a `reset`
 ([contract.md](contract.md#the-stream)) and load everything again.
 
 ### Upgrades
 
-- `moot serve` applies all new migrations at start, before it listens, in one transaction. If one fails, the file is as it
-  was and the server stops with the error.
-- Before that it copies a database that already has tables: `VACUUM INTO 'moot.db.v<old number>'` in the data folder, in
+- `moot serve` applies all new migrations at start, before it listens, in one transaction for each database. If one fails, that database is as it
+  was and the server stops with the error; the next start goes on with the ones that are left.
+- Before that it copies each database that already has tables and needs a change: `VACUUM INTO 'moot.db.v<old number>'` beside it (`server.db.v<old number>` for the server's), in
   place of an earlier copy of that number, with its events started over as in a backup. If the copy fails, the server
   stops and changes nothing. The number is the database's version (`PRAGMA user_version`), not moot's.
-- **Going back:** stop the server, move that copy to `moot.db`, remove `moot.db-wal` and `moot.db-shm`, start the old
+- **Going back:** stop the server; for each database that has such a copy move the copy to its place and remove its `-wal` and `-shm`; start the old
   version. What was written after the upgrade is gone. Uploads stay.
 - A database from a newer moot is refused and not changed: `This data is from
   a newer moot (database version 7, this moot knows 6). Install the newer version, or restore a backup.` Exit
   code 1.
-- Any version can be skipped: 0.1.0 to 1.0.0 in one step works.
+- Any version from 0.4.0 on can be skipped: 0.4.0 to 1.0.0 in one step works.
+- **From 0.3.0 or older to 0.4.0 or newer nothing is carried over**: moot starts new. What was there is moved, untouched, to `before-0.4.0/` in the data folder
+  ([contract.md](contract.md#a-folder-from-before-040)). To look at it: `moot serve --data <folder>/before-0.4.0` with a moot from before 0.4.0. To be rid of it, delete that folder.
 - Open tabs reconnect and offer to reload ([ui.md](ui.md)).
 - Docker: `docker compose pull && docker compose up --detach`. Homebrew: section 5.
 
 ### HTTPS in front
 
-moot speaks plain HTTP. On `127.0.0.1` that is fine. For other people put one of these in front, on the same
-machine, and set `MOOT_URL` to the address they open: links, the secure cookie and Web Push follow from it.
+moot speaks plain HTTP. At `http://localhost:8484`, on the machine itself, that is fine. Everybody else needs HTTPS and a name, because browsers allow passkeys only there: not on plain
+HTTP in an office, and not on an IP address, also not with a certificate. Put one of these in front, on the same
+machine, and set `MOOT_URL` to the address they open: links, passkeys, the secure cookie and Web Push follow from it.
 
 | | For | Do |
 |---|---|---|
@@ -1046,12 +1056,22 @@ cloudflared tunnel run moot
 ```
 
 All three do what moot needs from a proxy. Any other one must pass `Host` and `Origin` unchanged, pass WebSocket
-upgrades on `/api/v1/events` and keep a socket open for 30 quiet seconds (the server pings every 15), allow bodies as
+upgrades on `/<workspace>/api/v1/events` and keep a socket open for 30 quiet seconds (the server pings every 15), allow bodies as
 large as `MOOT_MAX_UPLOAD`, set `X-Forwarded-Proto`, and add the visitor's address as the last entry of
 `X-Forwarded-For`. The limits on sign-in count per address, so without that one person's mistakes block everyone.
 
-`MOOT_ADDR=0.0.0.0:8484` without HTTPS sends passwords in the clear. Do it only on a network where you trust every
+`MOOT_ADDR=0.0.0.0:8484` without HTTPS lets nobody in: moot says so when it starts, and so does the page. Use it only for a proxy on another machine, over a network where you trust every
 machine.
+
+### When the address changes
+
+A passkey belongs to the host name it was made at. Nobody can move it, moot neither. So choose the name before you invite people. When it changes all the same, also from `localhost` to a real one:
+
+1. Set the new `MOOT_URL` and restart moot. Everything is still there; nobody is signed in.
+2. `moot sign-in-link <your handle>` on the server prints a link. Open it and make a passkey.
+3. In the server's settings, under People, make a link for each of the others and send it to them.
+
+At the old name the old passkeys go on working, for as long as moot can be reached there too.
 
 ### Checklist for a host
 
@@ -1061,11 +1081,12 @@ machine.
 4. A nightly backup lands on another machine. You restored one once, on another port:
    `moot serve --data <copy> --addr 127.0.0.1:8585`.
 5. Something watches `https://chat.example.com/healthz`.
-6. There are two owners. An admin cannot make a reset link for an owner. When nobody can get in:
-   `moot reset-link <handle>` on the server, with Docker `docker compose exec moot moot reset-link <handle>`.
+6. There are two server admins, and two owners in each workspace. Everybody has a passkey on two devices, or one that their devices share. When nobody can get in:
+   `moot sign-in-link <handle>` on the server, with Docker `docker compose exec moot moot sign-in-link <handle>`.
 7. You watch the repository's releases on GitHub, and back up before you upgrade.
 8. Nothing you do not trust runs on the same host name, on any port. Browsers send moot's sign-in cookie to every port of
-   a name. Give moot a name of its own when you can.
+   a name, and a page there could ask for moot's passkeys. Give moot a name of its own when you can.
+9. You know who the server admins are. They see the names of all workspaces and people, and can make a link that signs in as anybody.
 
 ## 9. The product site
 
@@ -1119,8 +1140,8 @@ section to it: what moot doesn't do. First deployed with 1.0.0.
 | Top | wordmark; link to GitHub | |
 | Headline | h1, one sentence, the command in a copy field, one line below it | "Team chat you run yourself." · "moot is one program and one folder of data, on a machine you pick. People use it in the browser." · `docker run -p 127.0.0.1:8484:8484 -v moot-data:/data ghcr.io/helico-tech/moot` · "Then open the link it prints." |
 | Picture | `conversation--thread-open--desktop`, light or dark to match the visitor | alt text says what is in it |
-| Six facts | six short paragraphs, each with a bold start; the picture `conversation--long--phone` beside them on wide screens | "Yours." one binary, one folder, no account elsewhere · "What you expect." channels, threads, direct messages, reactions, files, search · "One file to back up." SQLite and a folder; no other service · "Agents are users too." each action is there for the browser, the CLI, HTTP and MCP · "Desktop and phone." one web app that can be installed, light and dark · "Open source." MIT or Apache-2.0 |
-| What it doesn't do | five lines from vision.md | "No calls. No single sign-on. No end-to-end encryption: the server can read what is on it. No phone app from a store. One server is one team." |
+| Seven facts | seven short paragraphs, each with a bold start; the picture `conversation--long--phone` beside them on wide screens | "Yours." one binary, one folder, no account elsewhere · "All your teams." a workspace for each on one server, and one sign-in for all · "What you expect." channels, threads, direct messages, reactions, files, search · "One folder to back up." SQLite and your files; no other service · "Agents are users too." each action is there for the browser, the CLI, HTTP and MCP · "Desktop and phone." one web app that can be installed, light and dark · "Open source." MIT or Apache-2.0 |
+| What it doesn't do | five lines from vision.md | "No calls. No passwords: you sign in with a passkey. No end-to-end encryption: the server can read what is on it. No phone app from a store. No channels shared between teams." |
 | How to run it | three steps with commands: start it, put HTTPS in front, back it up | links to the README for the rest |
 | Footer | licence, GitHub, "Made by Helico" with a link | |
 
@@ -1160,18 +1181,18 @@ At most two screens. It says only what works in the newest release.
 
 | Section | Holds |
 |---|---|
-| Title | the wordmark, "Team chat a small team hosts for itself.", one line: one binary, one SQLite file, one folder of uploads |
+| Title | the wordmark, "Team chat a small team hosts for itself.", one line: one binary, one folder of data, no other service |
 | Picture | `site/public/shots/conversation--thread-open--desktop`, light and dark with `<picture>` |
 | What it does | six lines, as on the site, then one line that links to "Not building" in vision.md |
 | Try it | `docker run --rm -p 127.0.0.1:8484:8484 ghcr.io/helico-tech/moot serve --demo`, and how to sign in to the demo |
 | Run it for your team | the compose command and `moot setup-link`; "Build from source": `git clone`, `just web`, `cargo install --locked --path crates/moot` (the web app must be built first). No Homebrew while the tap is private |
-| Look after it | backup, upgrade, HTTPS: one line each, linking to section 8 of this page |
+| Look after it | backup, upgrade, HTTPS, a new address, somebody who lost their passkeys: one line each, linking to section 8 of this page |
 | Use it from a program | `moot login`, `moot send`, `moot watch`; the MCP address; `docs/openapi.json`; webhooks; `skills/moot/`, the skill for Claude Code (M5-08). Each from the milestone that has it |
 | Pictures | search and the phone |
 | Work on it | `just dev`, `just ci`, then AGENTS.md and architecture.md |
 | Status | the version, what is coming (work/queue.md), CHANGELOG.md |
 | Security | report a problem with GitHub's private form (Security, Report a vulnerability), not in an issue |
-| Licence | MIT or Apache-2.0, as you choose; contributions are under both |
+| Licence | MIT or Apache-2.0, as you choose; contributions are under both. From 0.4.0: the binary also has webauthn-rs and crypto-glue in it, unchanged, under MPL-2.0, with a link to their source |
 
 ## Not in v1
 

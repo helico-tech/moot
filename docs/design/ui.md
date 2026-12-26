@@ -1003,7 +1003,7 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 - **The app on a home screen is the server, not a workspace** (from M4): one app, with `id`, `start_url` and `scope` `/`, so switching stays inside it, and it opens the workspace one had last. Pushes are per workspace: the page registers the one `/sw.js` with
   the scope `/<workspace>/`, so the browser keeps a subscription for each, and a press on a notification opens a window of that workspace.
 - The manifest has name `moot`, `display: standalone`, `background_color` and `theme_color` #F6F6F8.
-- **moot.helico.app** uses the same `tokens.css`, Inter, mark, buttons, radii and both themes. One page, at most 1040 px wide: wordmark and a GitHub link; a 40/44 px 600 headline; one sentence; the install command in a `copy-field`; one large screenshot from the screenshot suite, light or dark to match the visitor; six short facts from the vision; how to run it; a footer. No illustrations, no gradients, no tracking, no claims we cannot show. Its text follows section 8.
+- **moot.helico.app** uses the same `tokens.css`, Inter, mark, buttons, radii and both themes. One page, at most 1040 px wide: wordmark and a GitHub link; a 40/44 px 600 headline; one sentence; the install command in a `copy-field`; one large screenshot from the screenshot suite, light or dark to match the visitor; seven short facts from the vision; how to run it; a footer. No illustrations, no gradients, no tracking, no claims we cannot show. Its text follows section 8.
 
 ## 10. Screen catalogue
 
