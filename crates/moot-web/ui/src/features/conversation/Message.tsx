@@ -1,4 +1,4 @@
-import { type FocusEvent, type KeyboardEvent, memo, type PointerEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { type FocusEvent, type KeyboardEvent, memo, type MouseEvent, type PointerEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import type { Message as Of } from "@/api/messages";
 import { AuthorFace, AuthorName } from "@/components/ui/author";
 import type { Face } from "@/components/ui/avatar";
@@ -25,7 +25,7 @@ const JOINS = 5 * 60_000;
 export const joins = (message: Of, before: Of | undefined) =>
   before !== undefined && before.user_id === message.user_id && message.created_at - before.created_at < JOINS && sameDay(message.created_at, before.created_at) && before.deleted_at === null && message.deleted_at === null;
 
-/** What one can do with it. `keyed`: with a key on the message, which then has the focus again. */
+/** What one can do with it. `keyed`: with a key, on the message or in its menu. The message then has the focus again. */
 export type Act = (message: Of, keyed: boolean) => void;
 
 type Props = {
@@ -135,6 +135,9 @@ export const Message = memo(function Message({ message, author, joined, stop, li
   );
 });
 
+/** Whether a key made this press: such a click counts none. */
+const byKey = ({ detail }: MouseEvent) => detail === 0;
+
 type ActionsProps = Pick<Props, "message" | "onThread" | "onEdit" | "onDelete"> & { author: string; whose: string; open: boolean; setOpen: (open: Turn) => void; reacts: Reacts | undefined };
 /** The picker of the toolbar. `back`: what has the focus after it, when that is not its button. */
 type Reacts = { picking: boolean; setPicking: (open: Turn) => void; back: () => HTMLElement | null | undefined; reacting: Reacting };
@@ -172,9 +175,9 @@ function Actions({ message, author, whose, open, setOpen, reacts, onThread, onEd
       {phone && onThread && <MenuItem icon="comment" onClick={() => { taken.current = true; onThread(message, false); }}>Reply in thread</MenuItem>}
       <MenuItem icon="copy" onClick={() => void take(message.text, "Copied.")}>Copy text</MenuItem>
       <MenuItem icon="link" onClick={() => void take(`${location.origin}${address}`, "Link copied.")}>Copy link</MenuItem>
-      {onEdit && <MenuItem icon="edit" onClick={() => { taken.current = true; onEdit(message, false); }}>Edit</MenuItem>}
+      {onEdit && <MenuItem icon="edit" onClick={(event) => { taken.current = true; onEdit(message, byKey(event)); }}>Edit</MenuItem>}
       {onDelete && <MenuLine />}
-      {onDelete && <MenuItem icon="trash" danger onClick={() => { taken.current = true; onDelete(message, false); }}>Delete</MenuItem>}
+      {onDelete && <MenuItem icon="trash" danger onClick={(event) => { taken.current = true; onDelete(message, byKey(event)); }}>Delete</MenuItem>}
     </Menu>
   );
   return (

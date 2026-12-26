@@ -159,6 +159,20 @@ test("the keys on a message @webkit", async ({ server, browserName }) => {
   await expect(texts(page)).toHaveText(["one", "two", "three! (edited)", "four"]);
   await expect(page.getByRole("article").nth(2)).toBeFocused();
 
+  // The same from its menu, chosen with a key.
+  for (const [what, open] of [["Edit", editor(page)], ["Delete", sure(page)]] as const) {
+    await more(page.getByRole("article").nth(2)).focus();
+    await page.keyboard.press("Enter");
+    await expect(items(page).first()).toBeFocused();
+    await page.keyboard.type(what);
+    await expect(items(page).filter({ hasText: what })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(open).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(open).toHaveCount(0);
+    await expect(page.getByRole("article").nth(2)).toBeFocused();
+  }
+
   // Deleted, its neighbour has the focus.
   await page.keyboard.press("Delete");
   await sure(page).getByRole("button", { name: "Cancel" }).click();
