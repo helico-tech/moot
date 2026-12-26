@@ -872,7 +872,7 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Channels failed | Can’t load the channels · Check your connection and try again. |
 | Emoji none | No emoji for “{x}” |
 | Emoji failed | Can’t load the emoji · Try again |
-| Reactions | {Tom}, {Priya} and you reacted with {🎉} · and {3} others (tooltip, after ten names) · Search emoji · Recent · Another emoji (phone) |
+| Reactions | {Tom}, {Priya} and you reacted with {🎉} (only you: You reacted with {🎉}) · and {3} others (tooltip, after ten names) · Search emoji · Recent · Another emoji (phone) |
 | Reaction refused (the server) | Use one emoji. · A message can have 20 different emoji. |
 | People none | Nobody matches “{x}” · Everyone is already in #{general}. · {Tom Becker} is already in #{money}. · {Tom Becker} is already picked. · You picked everyone. |
 | People failed | Can’t load these people · Check your connection and try again. |

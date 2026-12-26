@@ -71,8 +71,9 @@ function Chip({ one, by, onPress, onHold }: { one: Of; by: Reacting; onPress: (o
       queueMicrotask(() => { if (!chip.isConnected) (next?.matches("[aria-pressed]") && next.isConnected ? next as HTMLElement : message)?.focus({ preventScroll: true }); }); // React hears of no focus before it is done
     };
   }, []);
+  const names = who(one, by);
   return (
-    <Tooltip text={`${who(one, by)} reacted with ${one.emoji}`}>
+    <Tooltip text={`${names === "you" ? "You" : names} reacted with ${one.emoji}`}>
       <Reaction ref={button} emoji={one.emoji} count={one.user_ids.length} mine={mine} onMouseDown={(event) => event.preventDefault() /* who writes goes on writing */} onClick={() => onPress(!mine)} {...hold} />
     </Tooltip>
   );
