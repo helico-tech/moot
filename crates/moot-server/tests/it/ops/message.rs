@@ -302,6 +302,23 @@ mod send {
         assert_eq!(s.ask("SELECT json_array(count(*)) FROM messages").await, json!([2]));
     }
 
+    /// The nonce of a message does not lead back into a private channel.
+    #[tokio::test]
+    async fn twice_from_outside() {
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        ada.call("channel.create", json!({"name": "money", "kind": "private"})).await;
+        let member = json!({"channel": "money", "user": "ben"});
+        ada.call("channel.add_member", member.clone()).await;
+        let first = ben.call("message.send", json!({"channel": "money", "text": "Secret", "nonce": "7f3a"})).await;
+        ada.call("channel.remove_member", member.clone()).await;
+        let elsewhere = json!({"channel": "general", "text": "Bye", "nonce": "7f3a"});
+        is(ben.fails("message.send", elsewhere.clone()).await, 404, "That message is gone.");
+        assert_eq!(s.ask("SELECT json_array(count(*)) FROM messages").await, json!([1]));
+        ada.call("channel.add_member", member).await;
+        assert_eq!(ben.call("message.send", elsewhere).await, first);
+    }
+
     #[tokio::test]
     async fn refused() {
         let input = json!({"channel": "general", "text": "Hello"});

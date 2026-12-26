@@ -35,8 +35,9 @@ export function Composer({ ref, channel, boot, thread, onEditLast }: Props) {
   const type = (now: string) => { setText(now); keep(draft, now); };
   useImperativeHandle(ref, () => ({
     take: (more) => {
+      const page = pageOf(box.current), on = document.activeElement;
       if (more) type(text.trim() ? `${text}\n\n${more}` : more);
-      if (document.activeElement?.matches("body, main, aside")) focusPage(pageOf(box.current));
+      if (on === document.body || on === page) focusPage(page);
     },
   }));
   const submit = () => {
@@ -85,12 +86,12 @@ export function ComposerBox({ to, inThread = false, text, onSubmit, ...props }: 
       >
         <div className="flex shrink-0 justify-between sm:px-2 sm:pb-1.5">
           <div className="flex">
-            <IconButton icon="at" label={inThread ? "Mention someone in thread" : "Mention someone"} size="sm" onClick={() => insert((before) => (/(^|\s)$/.test(before) ? "@" : " @"))} className="max-sm:hidden" />
+            <IconButton icon="at" label={`Mention someone${inThread ? " in thread" : ""}`} size="sm" onClick={() => insert((before) => (/(^|\s)$/.test(before) ? "@" : " @"))} className="max-sm:hidden" />
             <EmojiPicker
               open={picking}
               setOpen={setPicking}
               align="start"
-              trigger={<IconButton icon="smile" label={inThread ? "Add an emoji in thread" : "Add an emoji"} size="sm" className="aria-expanded:bg-accent" />}
+              trigger={<IconButton icon="smile" label={`Add an emoji${inThread ? " in thread" : ""}`} size="sm" className="aria-expanded:bg-accent" />}
               back={() => props.box.current}
               onPick={(emoji) => insert(() => emoji)}
             />

@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, expect, test, vi } from "vitest";
 import { applyEvent, type Event } from "./events";
-import { changed, listKey, type Message, type Page, patchPage, readPage } from "./messages";
+import { changed, listKey, lookAgain, type Message, type Page, patchPage, readPage } from "./messages";
 import { react } from "./reactions";
 
 const message = (id: number, more: Partial<Message> = {}) => ({ id, channel_id: 1, user_id: 2, text: "", thread_id: null, nonce: null, created_at: id, edited_at: null, deleted_at: null, reply_count: 0, reactions: [], ...more }) as unknown as Message;
@@ -79,6 +79,34 @@ test("mine shows at once, and quick presses go out one after the other", async (
   expect(now()).toEqual([]);
   applyEvent(qc, event("added", 1)); // from another tab
   expect(now()).toEqual([by("🎉", 1)]);
+});
+
+test("a deletion of mine counts, also by a clock that is behind", () => {
+  const { qc } = cache(page(message(1, { edited_at: 50 }), message(2)));
+  changed(qc, message(1, { deleted_at: 40 }));
+  expect(qc.getQueryData<Page>(listKey(1))!.items.map(({ id }) => id)).toEqual([2]);
+});
+
+test("when an answer is lost, the event that came meanwhile says what is there", async () => {
+  const lost = async (told?: Event) => {
+    let lose = () => {};
+    vi.stubGlobal("fetch", () => new Promise((_, no) => { lose = () => no(new TypeError("Failed to fetch")); }));
+    const { qc, now } = cache(page(message(1))), done = react(qc, message(1), "🎉", 1, true);
+    if (told) applyEvent(qc, told);
+    lose();
+    await done;
+    return now();
+  };
+  expect(await lost(event("added", 1))).toEqual([by("🎉", 1)]);
+  expect(await lost()).toEqual([]);
+});
+
+test("looking again brings what no event has told of the messages that are there", async () => {
+  const { answer } = server(), { qc } = cache({ ...page(message(1), message(2), message(3)), has_newer: true }), items = () => qc.getQueryData<Page>(listKey(1))!.items;
+  lookAgain(qc, 1);
+  changed(qc, message(3, { deleted_at: 9 })); // mine, after the server has read it
+  await answer(page(message(1, { reactions: [by("👀", 3)] }), message(3), message(4)));
+  expect(items()).toEqual([message(1, { reactions: [by("👀", 3)] })]);
 });
 
 test("what the server refuses is undone, and what is there already is not asked for", async () => {

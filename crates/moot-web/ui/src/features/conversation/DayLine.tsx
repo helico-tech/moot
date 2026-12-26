@@ -15,7 +15,7 @@ export function DayLine({ day, unread = false }: Props) {
       <div
         role="separator"
         aria-label={label}
-        className={cn("flex items-center gap-3 text-xs font-medium before:h-px before:flex-1 after:h-px after:flex-1", unread ? "text-link before:bg-brand after:bg-brand" : "text-muted-foreground before:bg-border after:bg-border")}
+        className={cn("flex items-center gap-3 text-xs font-medium tabular-nums before:h-px before:flex-1 after:h-px after:flex-1", unread ? "text-link before:bg-brand after:bg-brand" : "text-muted-foreground before:bg-border after:bg-border")}
       >
         {label}
       </div>

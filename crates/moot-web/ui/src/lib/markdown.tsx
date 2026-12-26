@@ -9,8 +9,9 @@ import type { VFile } from "vfile";
 import { CodeBlock } from "@/components/ui/code";
 import { Icon } from "@/components/ui/icon";
 import { Sideways } from "@/components/ui/sideways";
+import { Reach } from "./focus";
 import { moment } from "./format";
-import { NamedContext, NamesContext, split, StopContext } from "./mentions";
+import { NamedContext, NamesContext, split } from "./mentions";
 import { usePaneLink } from "./pane";
 import { cn } from "./utils";
 
@@ -129,7 +130,8 @@ function here(href: string) {
   return origin === location.origin && !/^\/([\/\\]|(api|files|hooks|mcp|healthz)(\/|$))/.test(pathname) ? pathname + search + hash : undefined;
 }
 
-const useStop = () => (use(StopContext) ? undefined : -1);
+/** Tab stops at a link only where `Reach` says so. */
+const useStop = () => (use(Reach) ? undefined : -1);
 const InPlace = (props: ComponentProps<typeof Link>) => <Link {...props} tabIndex={useStop()} />;
 const Away = (props: ComponentProps<"a">) => <a {...props} target="_blank" rel="noopener noreferrer" tabIndex={useStop()} />;
 

@@ -78,6 +78,47 @@ test("E2-08 deleted root", async ({ server }) => {
   await expect(his).toHaveURL("/c/1");
 });
 
+test("a reply that comes while one is asked whether to delete the message keeps its thread", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  for (const text of ["Lunch at one?", "Dinner at eight?"]) await say(mia, text);
+  const hers = await mia.open("/c/1");
+  const ask = async (within: Page | ReturnType<typeof pane>, text: string) => {
+    await within.getByRole("article").filter({ hasText: text }).hover();
+    await within.getByRole("button", { name: "More about your message" }).click();
+    await hers.getByRole("menuitem", { name: "Delete" }).click();
+  };
+  await ask(hers, "Lunch at one?");
+  await say(ben, "Yes!", 1);
+  await expect(hers.locator("main").getByText("1 reply")).toBeVisible(); // behind the question, where it has no role
+  await hers.getByRole("button", { name: "Delete" }).click();
+  await expect(hers.getByRole("dialog")).toHaveCount(0);
+  await expect(line(hers, "This message was deleted.")).toHaveAccessibleName(/^1 reply/);
+
+  // And in the pane, which stays open.
+  await hers.goto("/c/1/t/2");
+  await ask(pane(hers), "Dinner at eight?");
+  await say(ben, "Gladly", 2);
+  await expect(hers.locator("aside [data-slot=message-text]").last()).toHaveText("Gladly");
+  await hers.getByRole("button", { name: "Delete" }).click();
+  await expect(pane(hers).getByText("This message was deleted.")).toBeVisible();
+  await expect(line(hers, "This message was deleted.")).toHaveCount(2);
+  await expect(inPane(hers)).toHaveText(["Gladly"]);
+});
+
+test("a thread that does not load says so, and Try again shows it", async ({ server }) => {
+  const mia = await server.setup();
+  mia.expectErrors(/500/);
+  await say(mia, "A question");
+  await say(mia, "An answer", 1);
+  const page = await mia.open("/c/1");
+  await page.route("**/api/v1/message.list", (route) => (route.request().postDataJSON().thread === 1 ? route.fulfill({ status: 500 }) : route.continue()));
+  await line(page, "A question").click();
+  await expect(pane(page).getByRole("heading", { name: "Can’t load this thread" })).toBeVisible();
+  await page.unrouteAll();
+  await pane(page).getByRole("button", { name: "Try again" }).click();
+  await expect(inPane(page)).toHaveText(["A question", "An answer"]);
+});
+
 test("E2-09 phone thread @webkit", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
   for (let n = 1; n <= 60; n++) await say(mia, `number ${n}`);
@@ -260,9 +301,76 @@ test("who is not in the channel can read a thread, and join to answer", async ({
   const his = await ben.open(`/c/${channel}`), aside = his.getByRole("complementary", { name: "Thread in #plans" });
   await line(his, "A plan").click();
   await expect(aside.getByText("A better one")).toBeVisible();
+  // No event tells him of this one, and joining does.
+  await mia.api("message.send", { channel, text: "The best one", thread: id });
   await expect(aside.getByRole("textbox")).toHaveCount(0);
-  await aside.getByRole("button", { name: "Join channel" }).click();
+  await aside.getByRole("button", { name: "Join channel to reply" }).click();
+  await expect(aside.getByText("The best one")).toBeVisible();
+  await expect(line(his, "A plan")).toHaveAccessibleName(/^2 replies/);
   await aside.getByRole("textbox", { name: "Reply in thread" }).fill("I am in");
   await his.keyboard.press("Enter");
-  await expect(line(his, "A plan")).toHaveAccessibleName(/^2 replies/);
+  await expect(line(his, "A plan")).toHaveAccessibleName(/^3 replies/);
+});
+
+test("a thread in a direct message, with reactions and the profile of who answered", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  const { id: channel } = await mia.api("dm.open", { users: ["ben"] });
+  const { id } = await mia.api("message.send", { channel, text: "Coffee?" });
+  const hers = await mia.open(`/c/${channel}`), aside = hers.getByRole("complementary", { name: "Thread in Ben Okafor" });
+  // Each reply is for the other one, as everything here is.
+  await ben.api("message.send", { channel, text: "Gladly", thread: id });
+  await line(hers, "Coffee?").click();
+  await expect(aside.locator("[data-slot=message-text]")).toHaveText(["Coffee?", "Gladly"]);
+
+  // A reaction to the message that it hangs on is in both places, and one to a reply in the thread.
+  const pressed = (on: Page | ReturnType<typeof pane>) => on.getByRole("button", { name: /^👍 1/ });
+  await aside.getByRole("article").first().focus();
+  await hers.keyboard.press("r");
+  await hers.getByRole("group", { name: "Recent" }).getByRole("option", { name: "thumbs up" }).click();
+  await expect(pressed(hers.getByRole("main"))).toHaveCount(1);
+  await expect(pressed(aside)).toHaveCount(1);
+  await ben.api("message.react", { message_id: id + 1, emoji: "👍" });
+  await expect(pressed(aside)).toHaveCount(2);
+  await expect(pressed(hers.getByRole("main"))).toHaveCount(1);
+
+  // Who answered: in place of the thread, and it closes to the conversation.
+  await aside.getByRole("button", { name: "Ben Okafor", exact: true }).click();
+  const profile = hers.getByRole("complementary", { name: "Profile" });
+  await expect(profile.getByText("@ben")).toBeVisible();
+  await profile.getByRole("button", { name: "Close" }).click();
+  await expect(hers).toHaveURL(`/c/${channel}`);
+});
+
+test("an edit in the channel and one in its thread: Esc closes the one with the focus, and what is typed in the other stays", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  const root = await say(mia, "one"), reply = await say(mia, "two", root);
+  const page = await mia.open("/c/1/t/1"), main = page.getByRole("main"), editor = (on: ReturnType<typeof pane>) => on.getByRole("textbox", { name: "Edit message" });
+  const change = async (on: ReturnType<typeof pane>, text: string) => {
+    const one = on.getByRole("article").filter({ hasText: text }).last();
+    await one.focus();
+    await page.keyboard.press("e");
+    await editor(on).pressSequentially(" more");
+  };
+  await expect(inPane(page)).toHaveText(["one", "two"]);
+  await change(main, "one");
+  await change(pane(page), "two");
+  await page.keyboard.press("Escape");
+  await expect(editor(pane(page))).toHaveCount(0);
+  await expect(editor(main)).toHaveValue("one more");
+  await page.keyboard.press("Escape");
+  await expect(editor(main)).toHaveCount(0);
+  await expect(pane(page)).toBeVisible();
+
+  // The message that the thread hangs on can be changed there too. And what somebody was changing when it went is in the box below.
+  await pane(page).getByRole("article").first().focus();
+  await page.keyboard.press("e");
+  await editor(pane(page)).fill("one!");
+  await page.keyboard.press("Enter");
+  for (const on of [main, pane(page)]) await expect(on.getByRole("article").first()).toContainText("one! (edited)");
+  await change(pane(page), "two");
+  await mia.api("message.delete", { message_id: reply });
+  await expect(field(page)).toHaveValue("two more");
+  await expect(box(page)).toHaveValue("");
+  await say(ben, "three", root);
+  await expect(inPane(page)).toHaveText(["one! (edited)", "three"]);
 });

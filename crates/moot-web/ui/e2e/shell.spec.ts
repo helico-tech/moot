@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 import { box, tabBack } from "./chat";
 import { expect, test } from "./fixtures";
 import { MIA, Person, signIn } from "./person";
@@ -196,6 +196,29 @@ test("a page that is left while a part of it is on its way does not say that the
   await expect(box(page)).toBeVisible();
   late.resolve();
 }); // and nothing on the console: `server` looks
+
+test("leaving while a part of the app is on its way is no failure, and who stays still gets it @webkit", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/kit/lists"), part = "**/assets/Settings*", system = page.getByRole("radio", { name: "System" });
+  /** Holds back the next answer with the part. */
+  const hold = async () => {
+    const asked = Promise.withResolvers<Route>();
+    await page.route(part, (route) => asked.resolve(route), { times: 1 });
+    await page.goto("/settings");
+    return asked.promise;
+  };
+  await hold();
+  await page.goto("/"); // Safari gives up the part here; nothing may say that it broke, not on the console either
+  await expect(home(page)).toBeVisible();
+
+  const held = await hold();
+  mia.expectErrors(/^failed: .*Settings-/, /Failed to load resource|access control/); // the one that is cut off below
+  let opened = 0;
+  page.on("domcontentloaded", () => { opened++; });
+  await page.evaluate(() => { dispatchEvent(new Event("beforeunload")); }); // as for a download
+  await held.abort();
+  await expect(system).toBeVisible({ timeout: 10_000 });
+  expect(opened, "without a reload").toBe(0);
+});
 
 test("a part of the app that is gone after an upgrade brings the new app", async ({ server }) => {
   const mia = await server.setup(), page = await mia.open("/kit/lists");
@@ -427,22 +450,20 @@ test.describe("with the demo team", () => {
     expect(await page.evaluate(() => (window as { busy?: number }).busy)).toBeLessThan(150);
   });
 
-  test("the three layouts hold, and the window itself never scrolls", async ({ page }) => {
-    for (const path of ["/", "/c/general", "/channels", "/settings", "/settings/invites", "/settings/workspace", "/nothing/here"]) {
-      for (const [width, height] of [[1920, 1080], [1100, 900], [1099, 900], [700, 900], [699, 900], [390, 844], [320, 568], [844, 200]] as const) {
-        await page.setViewportSize({ width, height });
-        await page.goto(path);
-        const main = page.getByRole("main"), at = `${path} at ${width}×${height}`;
-        await expect(main).toBeVisible();
-        await expect(page.locator("[aria-busy=true]")).toHaveCount(0);
-        const { x, y, width: wide, height: high } = (await main.boundingBox())!, sidebar = await page.getByRole("navigation").count();
-        if (width >= 700) expect([x, y, wide, high, sidebar], at).toEqual([256, 0, width - 256, height, 1]);
-        else expect([x, y, wide, high, sidebar], at).toEqual([0, 0, width, height, path === "/" ? 1 : 0]);
-        const { scrollWidth, scrollHeight } = await page.evaluate(() => ({ scrollWidth: document.documentElement.scrollWidth, scrollHeight: document.documentElement.scrollHeight }));
-        expect([scrollWidth, scrollHeight], at).toEqual([width, height]);
-        // The text of a field lies over the 1 px border of its box on purpose.
-        expect(await main.evaluate((el) => [...el.querySelectorAll("div:not([data-slot=input])")].every((part) => part.scrollWidth <= part.clientWidth)), `${at}: nothing scrolls sideways`).toBe(true);
-      }
+  for (const path of ["/", "/c/general", "/channels", "/settings", "/settings/invites", "/settings/workspace", "/nothing/here"]) test(`the three layouts hold, and the window itself never scrolls: ${path}`, async ({ page }) => {
+    for (const [width, height] of [[1920, 1080], [1100, 900], [1099, 900], [700, 900], [699, 900], [390, 844], [320, 568], [844, 200]] as const) {
+      await page.setViewportSize({ width, height });
+      await page.goto(path);
+      const main = page.getByRole("main"), at = `${path} at ${width}×${height}`;
+      await expect(main).toBeVisible();
+      await expect(page.locator("[aria-busy=true]")).toHaveCount(0);
+      const { x, y, width: wide, height: high } = (await main.boundingBox())!, sidebar = await page.getByRole("navigation").count();
+      if (width >= 700) expect([x, y, wide, high, sidebar], at).toEqual([256, 0, width - 256, height, 1]);
+      else expect([x, y, wide, high, sidebar], at).toEqual([0, 0, width, height, path === "/" ? 1 : 0]);
+      const { scrollWidth, scrollHeight } = await page.evaluate(() => ({ scrollWidth: document.documentElement.scrollWidth, scrollHeight: document.documentElement.scrollHeight }));
+      expect([scrollWidth, scrollHeight], at).toEqual([width, height]);
+      // The text of a field lies over the 1 px border of its box on purpose.
+      expect(await main.evaluate((el) => [...el.querySelectorAll("div:not([data-slot=input])")].every((part) => part.scrollWidth <= part.clientWidth)), `${at}: nothing scrolls sideways`).toBe(true);
     }
   });
 });

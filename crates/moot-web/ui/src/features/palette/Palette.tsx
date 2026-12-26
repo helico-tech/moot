@@ -65,8 +65,9 @@ export function Palette({ open, onOpenChange, start: { boot, signOut }, onShortc
 
   const find = (typed: string) => {
     const text = typed.trim(), match = text.replace(/^#/, ""), here = /^\/c\/(\d+)/.exec(pathname)?.[1];
-    const all = boot ? conversations(boot).filter(({ id }) => String(id) !== here).sort((a, b) => (b.last_message_id ?? 0) - (a.last_message_id ?? 0)) : [];
-    const fresh = all.filter((one) => stateOf(one, boot!) === "unread"), recent = all.filter((one) => !fresh.includes(one)).slice(0, RECENT);
+    // Without what is typed: the newest messages first, and not the one that is open.
+    const all = boot && !text ? conversations(boot).filter(({ id }) => String(id) !== here).sort((a, b) => (b.last_message_id ?? 0) - (a.last_message_id ?? 0)) : [];
+    const isNew = (one: Channel) => stateOf(one, boot!) === "unread";
     /** Everything with a name that has it, and first what starts with it. A person is there once: as somebody to write to, or else, once they are deactivated, as what was written. */
     const found = (boot: Boot) => {
       const row = rowOf(boot), people = text.startsWith("#") ? [] : boot.users.filter(({ id, deactivated_at }) => deactivated_at === null && id !== boot.me.user.id);
@@ -75,10 +76,13 @@ export function Palette({ open, onOpenChange, start: { boot, signOut }, onShortc
       return [...channels.filter(({ kind, archived_at }) => kind !== "dm" && archived_at === null).map(row), ...people.map(face), ...talks.map(row)]
         .filter((one) => names(one).some((name) => contains(name, match))).sort((a, b) => first(a) - first(b) || a.label.localeCompare(b.label)).slice(0, MOST);
     };
-    const groups: CommandGroup[] = !boot ? [] : text ? [{ label: "Channels and people", items: found(boot) }] : [{ label: "Unread", items: fresh.map(rowOf(boot)) }, { label: "Recent", items: recent.map(rowOf(boot)) }];
-    groups.push(
+    const row = boot && rowOf(boot);
+    const groups: CommandGroup[] = [
+      { label: "Unread", items: row ? all.filter(isNew).map(row) : [] },
+      { label: "Recent", items: row ? all.filter((channel) => !isNew(channel)).slice(0, RECENT).map(row) : [] },
+      { label: "Channels and people", items: boot && text ? found(boot) : [] },
       { label: "Actions", items: text.startsWith("#") ? [] : actions.filter(({ label }) => contains(label, text)) },
-    );
+    ];
     return { groups: groups.filter(({ items }) => items.length > 0), match };
   };
   const pick = ({ id }: Command) => {

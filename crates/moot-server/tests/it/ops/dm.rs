@@ -51,11 +51,26 @@ mod open {
         assert_eq!((&three["id"], &three["member_ids"]), (&json!(3), &json!([ada.id, ben.id, cara.id])));
         let sent = ada.call("message.send", json!({"channel": 3, "text": "All of us"})).await;
         assert_eq!(sent["notifies"], json!([ben.id, cara.id]));
-        let reply = json!({"channel": 3, "text": "Yes", "thread": sent["id"]});
-        assert_eq!(cara.call("message.send", reply).await["notifies"], json!([ada.id, ben.id])); // also who is not in the thread
         let with_bot = bot.call("dm.open", json!({"users": ["ada"]})).await;
         assert_eq!(with_bot["member_ids"], json!([ada.id, bot.id]));
         assert!(other.up_to_now().await.is_empty());
+    }
+
+    /// A reply is for everyone in it too, and not only for who is in the thread.
+    #[tokio::test]
+    async fn a_thread_in_it() {
+        let s = TestServer::start().await;
+        let (ada, ben, cara) = (s.member("ada").await, s.member("ben").await, s.member("cara").await);
+        ada.call("dm.open", json!({"users": ["ben", "cara"]})).await;
+        ada.call("message.send", json!({"channel": 2, "text": "Lunch?"})).await;
+        cara.call("channel.mark_read", json!({"channel": 2})).await;
+        let reply = ben.call("message.send", json!({"channel": 2, "text": "@ada yes", "thread": 1})).await;
+        assert_eq!((&reply["mentions"], &reply["notifies"]), (&json!([ada.id]), &json!([ada.id, cara.id])));
+        let reasons = "SELECT json_group_object(user_id, reason) FROM mentions WHERE message_id = 2";
+        assert_eq!(s.ask(reasons).await, json!({(ada.id.to_string()): "user", (cara.id.to_string()): "dm"}));
+        let me = cara.call("channel.show", json!({"channel": 2})).await["me"].clone();
+        let new = (&me["unread_count"], &me["mention_count"], &me["unread_thread_ids"]);
+        assert_eq!(new, (&json!(0), &json!(1), &json!([1])));
     }
 
     #[tokio::test]

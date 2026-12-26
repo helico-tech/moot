@@ -154,18 +154,40 @@ test("E1-03 a handle that is taken @webkit", async ({ page, server, expectErrors
   await expect(page).toHaveURL(`${server.url}/invite`); // without the token
   await expect(field(page, "Your name")).toBeFocused();
   await join(page, "Ben Okafor", "mia");
-  await expect(field(page, "Handle")).toHaveAccessibleDescription("That handle is taken.");
+  await expect(field(page, "Handle")).toHaveAccessibleDescription("That handle is taken. If it is yours, sign in.");
   await expect(field(page, "Handle")).toBeFocused();
   await expect(field(page, "Your name")).toHaveValue("Ben Okafor");
   await expect(field(page, "Handle")).toHaveValue("mia");
   await expect(field(page, "Password")).toHaveValue("ten or more");
   expect((await mia.api("invite.list", {})).items[0]?.uses, "it cost no use").toBe(0);
 
+  // Whoever has an account already finds the way to it.
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await expect(page).toHaveURL("/login");
+  await page.goBack();
+  await expect(field(page, "Handle")).toHaveValue("mia");
+  await field(page, "Password").fill("ten or more");
+
   await field(page, "Handle").fill("ben");
   await page.keyboard.press("Enter");
   await expect(box(page)).toBeFocused();
   await page.reload();
   await expect(button(page, "Ben Okafor")).toBeVisible();
+});
+
+test("what was wrong with a handle goes with it, also when the name brings another one", async ({ page, server, expectErrors }) => {
+  const mia = await server.setup(), { url } = await mia.api("invite.create", { max_uses: 1 }), wrong = page.getByRole("main").locator("[data-slot=field][data-invalid]");
+  await server.join("tom-okafor", "Tom Okafor");
+  expectErrors(/401/, /409/);
+  await page.goto(url);
+  await join(page, "Tom Okafor");
+  await expect(field(page, "Handle")).toHaveAccessibleDescription("That handle is taken. If it is yours, sign in.");
+  await field(page, "Your name").fill("Tom Obi");
+  await expect(field(page, "Handle")).toHaveValue("tom-obi");
+  await expect(field(page, "Handle")).toHaveAccessibleDescription("You sign in with it, and people use it to mention you: @tom-obi");
+  await expect(wrong).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(box(page)).toBeFocused();
 });
 
 test("a link from the dialog lets somebody in, and everyone sees them at once @webkit", async ({ page: ben, server, expectErrors }) => {
@@ -179,10 +201,13 @@ test("a link from the dialog lets somebody in, and everyone sees them at once @w
   await expect(uses.getByRole("radio", { name: "10", exact: true })).toBeChecked();
   await days.getByRole("radio", { name: "30 days" }).click();
   await uses.getByRole("radio", { name: "1", exact: true }).click();
-  await button(page, "Create link").click();
+  await page.keyboard.press("Enter"); // as in every form
 
   await expect(button(page, "Copy")).toBeFocused(); // what was pressed is gone
-  await expect(dialog(page)).toContainText(/^Invite peopleThis link works only on this computer\. Put moot on an address others can open \(see “Run it for your team” in the README\), then make a new link\./);
+  await expect(dialog(page)).toContainText(/^Invite peopleThis link works only on this computer\. Put moot on an address others can open, then make a new link\./);
+  const how = dialog(page).getByRole("link", { name: "Run it for your team" }); // a part of the README
+  await expect(how).toHaveAttribute("href", "https://github.com/helico-tech/moot#run-it-for-your-team");
+  await expect(how).toHaveAttribute("target", "_blank");
   await expect(dialog(page)).toContainText(`Anyone with this link can join until ${inDays(30)}`);
   await expect(dialog(page)).toContainText(", 1 person at most. It is shown only once.");
   const url = (await link(page).textContent())!;
@@ -377,6 +402,7 @@ test.describe("with the demo team", () => {
 
     // Asks first, and Cancel is Cancel.
     const asks = page.getByRole("alertdialog", { name: "Revoke this invite?" }), revoke = invites(page).nth(1).getByRole("button", { name: "Revoke" });
+    await expect(revoke).toHaveAccessibleName("Revoke the invite made by Priya Nair, 0 of 1 used, ends in 21 hours");
     await revoke.click();
     await expect(asks).toHaveAccessibleDescription("Made by Priya Nair, 0 of 1 used, ends in 21 hours. Nobody can join with it any more.");
     await asks.getByRole("button", { name: "Cancel" }).click();
@@ -414,7 +440,7 @@ test.describe("with the demo team", () => {
   test("on a phone the open invites are one step further, and Revoke is behind ⋯", async ({ browser, server }) => {
     const priya = new Person(browser, server, PRIYA), page = await priya.open("/settings", { size: "phone" });
     await page.getByRole("link", { name: "Invites" }).tap();
-    await invites(page).getByRole("button", { name: "More" }).tap();
+    await invites(page).getByRole("button", { name: "More about the invite made by you" }).tap();
     await page.getByRole("menuitem", { name: "Revoke" }).tap();
     await page.getByRole("alertdialog", { name: "Revoke this invite?" }).getByRole("button", { name: "Revoke" }).tap();
     await expect(page.getByRole("heading", { name: "No open invites" })).toBeVisible();

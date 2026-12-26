@@ -3,17 +3,16 @@ import type { Message as Of } from "@/api/messages";
 import { AuthorFace, AuthorName } from "@/components/ui/author";
 import type { Face } from "@/components/ui/avatar";
 import { IconButton } from "@/components/ui/icon-button";
-import { Menu, MenuFace, MenuFaces, MenuItem, MenuLine, MenuTitle } from "@/components/ui/menu";
 import { Icon } from "@/components/ui/icon";
+import { Menu, MenuFace, MenuFaces, MenuItem, MenuLine, MenuTitle } from "@/components/ui/menu";
 import { Tag } from "@/components/ui/tag";
 import { toast } from "@/components/ui/toast";
 import { copy } from "@/lib/copy";
-import { front, pageOf } from "@/lib/focus";
+import { front, pageOf, Reach } from "@/lib/focus";
 import { moment, sameDay, shortMoment, shortTime, time } from "@/lib/format";
 import { useHold } from "@/lib/hold";
 import { pressed } from "@/lib/keys";
 import { MessageText } from "@/lib/markdown";
-import { StopContext } from "@/lib/mentions";
 import { usePhone } from "@/lib/phone";
 import { QUICK } from "@/lib/recent";
 import { cn } from "@/lib/utils";
@@ -44,14 +43,14 @@ type Props = {
   mine?: boolean;
   /** It names you, or everyone in the channel. */
   forYou?: boolean;
+  /** Now, where no line above it says which day it is of. */
+  today?: number;
   /** Opens who wrote it. */
   onAuthor?: (user: number) => void;
   /** Without it nobody reacts to it: the server does not have it. */
   reacting?: Reacting;
   /** Whether one can write here. */
   writes?: boolean;
-  /** Now, where no line above it says which day it is of. */
-  today?: number;
   /** Opens its thread. Not in the thread itself. */
   onThread?: Act;
   /** Without one it cannot be done, or not by this person. */
@@ -63,11 +62,12 @@ type Props = {
   children?: ReactNode;
 };
 
-export const Message = memo(function Message({ message, author, joined, stop, lit, sending = false, live = false, mine = false, forYou = false, onAuthor, reacting, writes = false, today, onThread, onEdit, onDelete, editor, children }: Props) {
+export const Message = memo(function Message({ message, author, joined, stop, lit, sending = false, live = false, mine = false, forYou = false, today, onAuthor, reacting, writes = false, onThread, onEdit, onDelete, editor, children }: Props) {
   const { text, created_at, edited_at, deleted_at } = message, at = today === undefined || sameDay(created_at, today) ? time(created_at) : shortMoment(created_at, today), clock = { dateTime: new Date(created_at).toISOString(), title: moment(created_at) };
   const gone = deleted_at !== null, does = live && !gone && !editor;
-  const row = useRef<HTMLElement>(null), who = { user: author, stop, onOpen: onAuthor && (() => onAuthor(author.id)) };
-  const { over, actions, open, setOpen, picking, setPicking, on } = useNear(does, row), whose = mine ? "your" : `${author.name}’s`;
+  const row = useRef<HTMLElement>(null);
+  const { over, inside, actions, open, setOpen, picking, setPicking, on } = useNear(does, row), whose = mine ? "your" : `${author.name}’s`;
+  const who = { user: author, onOpen: onAuthor && (() => onAuthor(author.id)) };
   // Whoever asked for the picker with a key on the message is back at the message.
   const byKey = useRef(false), pick = (opens: Turn) => { if (opens !== true || !picking) setPicking(opens); };
   const reacts = does && writes && reacting ? { picking, setPicking: (opens: Turn) => { if (opens === true) byKey.current = false; pick(opens); }, back: () => (byKey.current ? row.current : undefined), reacting } : undefined;
@@ -99,7 +99,7 @@ export const Message = memo(function Message({ message, author, joined, stop, li
       className={cn(
         "group/message relative flex gap-3 px-(--gutter) transition-colors -outline-offset-2 hover:bg-row-hover",
         joined ? "py-0.5" : "pt-2 pb-0.5",
-        (open || picking) && "bg-row-hover", // or its menu could belong to the one above
+        (open || picking) && "bg-row-hover max-sm:bg-accent", // or what it has opened could belong to the one above. Under the scrim of a sheet the lighter one hardly shows
         // The bar is a border: that stays where a system has colours of its own.
         forYou && "bg-brand-soft before:absolute before:inset-y-0 before:left-0 before:border-l-2 before:border-brand hover:bg-brand-soft",
         lit && "bg-selected [--text-faint:var(--text-dim)] hover:bg-selected",
@@ -114,22 +114,22 @@ export const Message = memo(function Message({ message, author, joined, stop, li
       {joined ? (
         // The name of the message says it, so this is for the eye alone.
         <span aria-hidden="true" className="flex h-[22px] w-9 shrink-0 items-center justify-end max-sm:h-6">
-          <time {...clock} className={cn("text-xs text-faint tabular-nums opacity-0 group-hover/message:opacity-100 group-focus-visible/message:opacity-100", open && "opacity-100")}>{shortTime(created_at)}</time>
+          <time {...clock} className={cn("text-xs text-faint tabular-nums opacity-0 group-hover/message:opacity-100 group-focus-visible/message:opacity-100", open && "sm:opacity-100") /* a sheet says when it was */}>{shortTime(created_at)}</time>
         </span>
-      ) : gone ? <span className="mt-0.5 size-9 shrink-0 rounded-full bg-accent" /> : <AuthorFace {...who} className="mt-0.5" />}
+      ) : gone ? <span className="mt-0.5 size-9 shrink-0 rounded-full bg-accent" /> : <Reach value={inside}><AuthorFace {...who} className="mt-0.5" /></Reach>}
       <div className="min-w-0 max-w-200 flex-1">
         {!joined && (
           <div className="flex h-5 items-baseline gap-2 max-sm:h-[22px]">
             {gone && <span className="-mr-2 w-0 text-base">&nbsp;</span> /* the time stands as high as beside a name */}
-            {!gone && <AuthorName {...who} />}
+            {!gone && <Reach value={inside}><AuthorName {...who} /></Reach>}
             {!gone && author.kind === "bot" && <Tag className="self-center">Bot</Tag>}
             <time {...clock} className="shrink-0 text-xs text-faint tabular-nums">{at}</time>
           </div>
         )}
         {gone ? <p className="text-base text-faint italic">This message was deleted.</p>
-          : editor || <StopContext value={stop}><MessageText text={text} edited={edited_at} named={live ? message.mentions : undefined} className={cn(sending && "animate-sending text-muted-foreground")} /></StopContext>}
-        {!gone && reacting && message.reactions.length > 0 && <Reactions message={message} whose={whose} adds={does && writes} {...reacting} />}
-        {children}
+          : editor || <Reach value={inside}><MessageText text={text} edited={edited_at} named={live ? message.mentions : undefined} className={cn(sending && "animate-sending text-muted-foreground")} /></Reach>}
+        {!gone && reacting && message.reactions.length > 0 && <Reach value={inside}><Reactions message={message} whose={whose} adds={does && writes} {...reacting} /></Reach>}
+        <Reach value={inside}>{children}</Reach>
       </div>
     </article>
   );
@@ -190,7 +190,7 @@ function Actions({ message, author, whose, open, setOpen, reacts, onThread, onEd
           trigger={<IconButton icon="smile" label={`React to ${whose} message`} keys="R" size="sm" className="data-popup-open:bg-accent" />}
         />
       )}
-      {onThread && !phone && <IconButton icon="comment" label={`Reply in thread to ${whose} message`} size="sm" onClick={() => onThread(message, false)} />}
+      {onThread && !phone && <IconButton icon="comment" label={`Reply in thread to ${whose} message`} keys="T" size="sm" onClick={() => onThread(message, false)} />}
       {menu}
     </>
   );
@@ -202,7 +202,7 @@ type Turn = boolean | "closed";
 
 /** Whether somebody is at a message: with the mouse, with the focus that a key gave it, in its picker, or in its menu, which a finger opens that stays on it. */
 function useNear(does: boolean, row: RefObject<HTMLElement | null>) {
-  const [mouse, setMouse] = useState(false), [focus, setFocus] = useState(false), [menu, setMenu] = useState<Opened>("closed"), [picker, setPicker] = useState<Opened>("closed");
+  const [mouse, setMouse] = useState(false), [focus, setFocus] = useState(false), [inside, setInside] = useState(false), [menu, setMenu] = useState<Opened>("closed"), [picker, setPicker] = useState<Opened>("closed");
   const actions = useRef<HTMLDivElement>(null);
   const turned = (now: Turn): Opened => (now === "closed" ? now : now ? "open" : "closing");
   const isAt = () => { const at = document.activeElement; return !!at && !!row.current?.contains(at) && (at.matches(":focus-visible") || !!actions.current?.contains(at)); };
@@ -214,6 +214,8 @@ function useNear(does: boolean, row: RefObject<HTMLElement | null>) {
 
   return {
     over: mouse || focus || opened,
+    /** The focus is in it, however it came there. */
+    inside,
     actions,
     open: menu === "open",
     setOpen: (now: Turn) => setMenu(turned(now)),
@@ -223,8 +225,12 @@ function useNear(does: boolean, row: RefObject<HTMLElement | null>) {
       // For React what a button has opened is in the message too, and the mouse never leaves what is taken away.
       onPointerOver: ({ pointerType, target, currentTarget }: PointerEvent) => { if (pointerType !== "touch") setMouse(currentTarget.contains(target as Element)); },
       onPointerLeave: () => setMouse(false),
-      onFocus: ({ target, currentTarget }: FocusEvent) => { if (currentTarget.contains(target)) setFocus(isAt()); },
-      onBlur: ({ currentTarget, relatedTarget }: FocusEvent) => { if (!opened && !currentTarget.contains(relatedTarget)) setFocus(false); }, // else Tab would find the toolbar gone
+      onFocus: ({ target, currentTarget }: FocusEvent) => { if (currentTarget.contains(target)) { setInside(true); setFocus(isAt()); } },
+      onBlur: ({ currentTarget, relatedTarget }: FocusEvent) => {
+        if (currentTarget.contains(relatedTarget)) return;
+        setInside(false);
+        if (!opened) setFocus(false); // else Tab would find the toolbar gone
+      },
       ...hold,
     },
   };

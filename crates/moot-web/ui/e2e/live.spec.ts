@@ -561,6 +561,7 @@ test.describe(() => {
     const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/"), context = page.context();
     ben.expectErrors(REFUSED, /ERR_INTERNET_DISCONNECTED/);
     await page.clock.setFixedTime(NOW);
+    await expect(box(page)).toBeVisible(); // what comes before the page is there is unread, and it opens at that
     for (let n = 1; n <= 80; n++) await mia.api("message.send", { channel: 1, text: `number ${n}` });
     await expect(message(page, "number 80")).toBeInViewport();
     await page.waitForLoadState("networkidle");
@@ -604,15 +605,48 @@ test.describe(() => {
     expect(told[0]).toBe("reset");
   });
 
+  test("@clock what a page has missed is not read before it is there", async ({ server }) => {
+    const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/"), context = page.context();
+    ben.expectErrors(REFUSED, /ERR_INTERNET_DISCONNECTED/, /500/);
+    await page.clock.setFixedTime(NOW);
+    const unread = async () => (await ben.api("channel.show", { channel: 1 })).me!.unread_count;
+    await mia.api("message.send", { channel: 1, text: "before" });
+    await expect(message(page, "before")).toBeInViewport();
+    await expect.poll(unread).toBe(0);
+    await page.waitForLoadState("networkidle");
+    await context.setOffline(true);
+    const three = ["one", "two", "three"];
+    for (const text of three) await mia.api("message.send", { channel: 1, text });
+    await server.stop();
+    await server.start({ MOOT_TEST_NOW: String(NOW + MONTH) });
+    let marks = 0, asked = 0;
+    page.on("request", (request) => { if (request.url().endsWith("/channel.mark_read")) marks++; });
+    await page.route(LIST, (route) => { asked++; return route.fulfill(SAY_NO); });
+    await context.setOffline(false);
+    await expect.poll(() => asked).toBeGreaterThan(1);
+    // One that the stream brings stands right after the old ones, and is no reason to think that all is there.
+    await mia.api("message.send", { channel: 1, text: "four" });
+    await expect(message(page, "four")).toBeInViewport();
+    const before = asked;
+    await expect.poll(() => asked, { timeout: 10_000 }).toBeGreaterThan(before + 1);
+    expect([marks, await unread()]).toEqual([0, 4]);
+
+    await page.unroute(LIST);
+    await expect(texts(page)).toHaveText(["before", ...three, "four"], { timeout: 10_000 });
+    await expect.poll(unread).toBe(0);
+  });
+
   test("@clock who reads old messages keeps their place when the stream starts over", async ({ server }) => {
     const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/"), context = page.context();
     ben.expectErrors(REFUSED, /ERR_INTERNET_DISCONNECTED/);
     await page.clock.setFixedTime(NOW);
+    await expect(box(page)).toBeVisible(); // what comes before the page is there is unread, and it opens at that
     for (let n = 1; n <= 80; n++) await mia.api("message.send", { channel: 1, text: `number ${n}` });
     await expect(message(page, "number 80")).toBeInViewport();
     const old = message(page, "number 10"); // not among the newest 50
     await expect(async () => { // up until it is on the screen
       if (!(await old.count())) await log(page).evaluate((el) => { el.scrollTop -= el.clientHeight / 2; });
+      else await old.evaluate((el) => el.scrollIntoView({ block: "nearest" })); // it can be there just above the edge
       await expect(old).toBeInViewport({ ratio: 1, timeout: 100 });
     }).toPass({ intervals: [0] });
     await expect(message(page, "number 11")).toBeInViewport();
@@ -776,6 +810,10 @@ for (const asleep of [false, true]) test(`a tab goes to whoever has signed in si
   cut();
   await context.clearCookies();
   await signIn(context, server, { handle: "ben", password: OWNER.password });
+  let asked = 0;
+  page.on("request", (request) => { if (request.isNavigationRequest()) asked++; });
+  // Playwright cannot look at a page that is on its way out, so it writes down itself whether there was still something to see.
+  await page.evaluate(() => window.addEventListener("beforeunload", () => localStorage.setItem("test.seen", String(document.body.checkVisibility()))));
   const opened = loads(page), second = await context.newPage();
   await second.goto("/");
   await expect(button(second, "Ben Okafor")).toBeVisible();
@@ -787,4 +825,6 @@ for (const asleep of [false, true]) test(`a tab goes to whoever has signed in si
   await expect(page.getByText("hers-alone")).toHaveCount(0);
   await expect(page.getByText("Only for Mia’s eyes")).toHaveCount(0);
   expect(await drafts(page)).toEqual([]);
+  expect(await page.evaluate(() => localStorage.getItem("test.seen"))).toBe("false"); // the new page can take a while to come
+  expect(asked).toBe(1); // a second reload breaks off the first
 });

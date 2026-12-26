@@ -98,6 +98,8 @@ test("the button writes the sign, and Tab picks", async ({ server }) => {
   // While a message is changed too. That Esc is not for the edit.
   await field.press("Enter");
   await expect(chips(page)).toHaveText("@ben");
+  await expect.poll(async () => (await mia.api("message.list", { channel: 1 })).items.length).toBe(1);
+  await page.waitForLoadState("networkidle"); // one that is still on its way cannot be changed
   await field.press("ArrowUp");
   const edit = page.getByRole("textbox", { name: "Edit message" });
   await edit.pressSequentially(" @ch");
@@ -112,6 +114,26 @@ test("the button writes the sign, and Tab picks", async ({ server }) => {
   await edit.press("Enter");
   await edit.press("Enter");
   await expect(chips(page)).toHaveText(["@ben", "@channel"]);
+});
+
+test("the keys that work everywhere work while names are offered", async ({ server }) => {
+  const mia = await server.setup();
+  await mia.api("channel.create", { name: "plans" });
+  const page = await mia.open("/c/1"), palette = page.getByRole("dialog", { name: "Find a channel, person or action" });
+  await box(page).pressSequentially("ask @");
+  await expect(offers(page)).toHaveText(/Everyone in #general/);
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(palette).toBeVisible();
+  await expect(page.getByRole("listbox", { name: "People", exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(palette).toHaveCount(0);
+  await expect(box(page)).toBeFocused();
+  await expect(box(page)).toHaveValue("ask @");
+  await box(page).pressSequentially("ch");
+  await expect(offers(page)).toHaveCount(1);
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect(box(page, "plans")).toBeFocused();
+  await expect(offers(page)).toHaveCount(0);
 });
 
 test("a channel that one may see is offered and is a link @webkit", async ({ server }) => {

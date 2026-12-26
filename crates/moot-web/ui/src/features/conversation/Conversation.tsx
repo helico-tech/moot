@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type ComponentProps, type MouseEvent, useCallback, useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { type ComponentProps, type MouseEvent, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { Navigate, useLocation, useMatch, useNavigate, useOutlet, useParams } from "react-router";
 import type { Boot } from "@/api/events";
 import { isAdmin, useBoot } from "@/app/boot";
@@ -19,8 +19,9 @@ import { useNews } from "@/features/thread/news";
 import { taken } from "@/lib/esc";
 import { focusPage, pageOf } from "@/lib/focus";
 import { names } from "@/lib/format";
+import { usePaneLink } from "@/lib/pane";
 import { useNarrow, usePhone } from "@/lib/phone";
-import { bringBack, type Channel as Of, channelIcon, forYou, isLeft, join, nameOf, others, people as peopleOf, setLast, useChannel } from "./channels";
+import { bringBack, type Channel as Of, channelIcon, forYou, join, nameOf, others, people as peopleOf, setLast, takesText, useChannel } from "./channels";
 import { Composer, type ComposerHandle } from "./Composer";
 import { ConversationFrame } from "./ConversationSkeleton";
 import { DirectHeader, DirectTop } from "./Direct";
@@ -40,20 +41,14 @@ export function Conversation() {
 }
 
 function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
-  const { name, topic, member_count: count, me, archived_at } = channel, icon = channelIcon(channel), to = `/c/${channel.id}`, direct = channel.kind === "dm";
+  const { name, topic, member_count: count, archived_at } = channel, icon = channelIcon(channel), to = `/c/${channel.id}`, direct = channel.kind === "dm";
   const { invite, dialog } = useInvite(), { ask: edit, dialog: editor } = useChannelForm(channel), { add, dialog: adder } = useAddPeople({ channel, invite });
-  const navigate = useNavigate(), { pathname, state } = useLocation(), phone = usePhone(), narrow = useNarrow(), pane = useOutlet(boot), open = pane !== null, close = useLeave(to);
+  const navigate = useNavigate(), { pathname } = useLocation(), phone = usePhone(), narrow = useNarrow(), pane = useOutlet(boot), open = pane !== null, close = useLeave(to);
   const thread = idIn(useMatch("/c/:channel/t/:root")?.params.root), news = useNews(channel, thread);
-  /** Opens a pane, in place of the one that is open: each of them closes to the conversation. */
-  const show = useCallback((pane: string) => void navigate(`${to}/${pane}`, open ? { replace: true, state } : { state: { from: to } }), [navigate, to, open, state]);
-  const openThread = useCallback((root: number) => {
-    if (root === thread) focusPage(frame.current!.querySelector("aside"));
-    else show(`t/${root}`);
-  }, [thread, show]);
 
-  const messages = useRef<MessagesHandle>(null), composer = useRef<ComposerHandle>(null);
-  // What opened the pane has the focus again when it closes, or the message that it was in: that of a thread is the one that it hangs on. Without it, as after a reload: the button in the header.
-  const frame = useRef<HTMLDivElement>(null), button = useRef<HTMLButtonElement>(null), pressed = useRef<HTMLElement>(null), opener = useRef<HTMLElement>(null), was = useRef({ open, thread });
+  const messages = useRef<MessagesHandle>(null), composer = useRef<ComposerHandle>(null), frame = useRef<HTMLDivElement>(null);
+  // What opened the pane has the focus again when it closes, or the message that it was in. Without it, as after a reload: the button in the header. After a thread it is the message that this hangs on.
+  const button = useRef<HTMLButtonElement>(null), pressed = useRef<HTMLElement>(null), opener = useRef<HTMLElement>(null), was = useRef({ open, thread });
   useEffect(() => { if (open) opener.current = pressed.current; }, [open, pathname]);
   useEffect(() => {
     const before = was.current;
@@ -64,20 +59,25 @@ function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
   }, [open, thread]);
   const onPress = ({ target }: MouseEvent) => { if (!(target as Element).closest("aside")) pressed.current = (target as Element).closest<HTMLElement>("article, button"); };
 
-  // Esc, once nothing else is left that it closes: RightPane has the same exceptions.
-  const onKey = useEffectEvent((event: KeyboardEvent) => {
-    if (event.key === "Escape" && !open && !event.isComposing && !taken.has(event) && !document.querySelector("article [data-slot=composer]")) messages.current?.readAll();
+  // The last thing that Esc does, when there is nothing to close: RightPane has the same exceptions.
+  const onEsc = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key === "Escape" && !event.isComposing && !open && !taken.has(event) && !document.querySelector("article [data-slot=composer]")) messages.current?.readAll();
   });
   useEffect(() => {
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onEsc);
+    return () => window.removeEventListener("keydown", onEsc);
   }, []);
 
   const archived = archived_at !== null && <Tag>Archived</Tag>;
   const people = peopleOf(channel), bell = <NotifyMenu channel={channel} boot={boot} />, menu = <ChannelMenu channel={channel} boot={boot} onEdit={edit} onInvite={invite} onAdd={add} />;
+  const link = usePaneLink(to, "");
   const opens = (pane: string): ButtonProps => {
     const here = pathname === `${to}/${pane}`;
-    return { ref: button, variant: "ghost", "aria-expanded": here, onClick: () => here ? close() : show(pane) };
+    return { ref: button, variant: "ghost", "aria-expanded": here, onClick: () => here ? close() : navigate(link.to + pane, link) };
+  };
+  const openThread = (root: number) => {
+    if (root === thread) focusPage(frame.current!.querySelector("aside"));
+    else navigate(`${link.to}t/${root}`, link);
   };
   return (
     <div ref={frame} className="relative flex min-h-0 flex-1" onClickCapture={onPress}>
@@ -115,7 +115,7 @@ function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
         )}
       >
         <Messages ref={messages} channel={channel} boot={boot} covered={open && narrow} onThread={openThread} news={news} onLost={(text) => composer.current?.take(text)} top={direct ? <DirectTop channel={channel} boot={boot} /> : <Top channel={channel} boot={boot} onEdit={edit} onInvite={invite} onAdd={add} />} />
-        {me && archived_at === null && !isLeft(channel, boot) ? <Composer ref={composer} channel={channel} boot={boot} onEditLast={() => messages.current?.editLast() ?? false} /> : <Closed channel={channel} boot={boot} />}
+        {takesText(channel, boot) ? <Composer ref={composer} channel={channel} boot={boot} onEditLast={() => messages.current?.editLast() ?? false} /> : <Closed channel={channel} boot={boot} />}
       </Page>
       {pane}
       {dialog}
@@ -147,9 +147,10 @@ function Top({ channel, boot, onEdit, onInvite, onAdd }: TopProps) {
   );
 }
 
-/** In place of the composer, with its lower edge and its text column, where one cannot write: why, and what to do about it. */
-export function Closed({ channel, boot }: { channel: Of; boot: Boot }) {
+/** In place of the composer, with its lower edge and its text column, where one cannot write: why, and what to do about it. The channel and a `thread` in it can both show it, and their buttons do not have the same name. */
+export function Closed({ channel, boot, thread = false }: { channel: Of; boot: Boot; thread?: boolean }) {
   const qc = useQueryClient(), [sending, setSending] = useState(false), { id, name, archived_at } = channel, closed = channel.kind === "dm";
+  const named = (label: string) => (thread ? { "aria-label": `${label} to reply` } : {});
   const press = (run: () => Promise<void>) => async (event: MouseEvent) => {
     pageOf(event.currentTarget)?.focus(); // the button goes, and the focus would go with it
     setSending(true);
@@ -159,8 +160,8 @@ export function Closed({ channel, boot }: { channel: Of; boot: Boot }) {
   return (
     <div className="mx-(--gutter) mb-6 flex min-h-13 items-center justify-between gap-4 rounded-lg border bg-card py-2 pr-2 pl-3 text-sm max-sm:mb-2 max-sm:pl-4">
       <p className="min-w-0 text-balance wrap-anywhere">{closed ? `${names(others(channel, boot).map((one) => one.name))} can’t read messages any more.` : archived_at === null ? `You’re looking at #${name}.` : "This channel is archived. Nobody can write here."}</p>
-      {closed ? null : archived_at === null ? <Button variant="primary" onClick={press(() => join(qc, channel))}>Join channel</Button>
-        : isAdmin(boot) && <Button loading={sending} onClick={press(() => bringBack(qc, id))}>Bring it back</Button>}
+      {closed ? null : archived_at === null ? <Button variant="primary" {...named("Join channel")} onClick={press(() => join(qc, channel))}>Join channel</Button>
+        : isAdmin(boot) && <Button loading={sending} {...named("Bring it back")} onClick={press(() => bringBack(qc, id))}>Bring it back</Button>}
     </div>
   );
 }

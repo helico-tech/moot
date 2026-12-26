@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { belongTo, drafts, dropDrafts, isOthers, keep, kept } from "./kept";
+import { belongTo, isOthers, keep, kept, unwrite, writtenIn } from "./kept";
 
 const disk = new Map<string, string>();
 beforeEach(() => {
@@ -29,6 +29,18 @@ test("a tab neither writes nor reads what is about a person once another tab has
   }
 });
 
+test("what was being written in one channel goes with it, also a reply and a change of a message, and nothing else does", () => {
+  const all: Record<string, string> = {}; // its keys are asked for here
+  vi.stubGlobal("localStorage", Object.defineProperties(all, {
+    getItem: { value: (key: string) => all[key] ?? null }, setItem: { value: (key: string, value: string) => { all[key] = value; } }, removeItem: { value: (key: string) => { delete all[key]; } },
+  }));
+  belongTo(1);
+  for (const key of ["last", "draft.1", "draft.1.4", "edit.1.5", "draft.11", "draft.11.1", "edit.11.1"]) keep(key, "1");
+  expect(writtenIn()).toEqual([1, 1, 1, 11, 11, 11]);
+  unwrite(1);
+  expect(Object.keys(all)).toEqual(["moot.user", "moot.last", "moot.draft.11", "moot.draft.11.1", "moot.edit.11.1"]);
+});
+
 test("a tab is somebody else's once another one has signed them in, and not when nobody is", () => {
   belongTo(1);
   expect(isOthers()).toBe(false);
@@ -36,18 +48,4 @@ test("a tab is somebody else's once another one has signed them in, and not when
   expect(isOthers()).toBe(true);
   disk.clear(); // signed out: the server says so by itself
   expect(isOthers()).toBe(false);
-});
-
-test("what was being written in a channel goes with that in its threads, and nothing of another channel", () => {
-  // What is in it are its own keys, as in a browser.
-  vi.stubGlobal("localStorage", Object.create({
-    getItem(this: Record<string, string>, key: string) { return this[key] ?? null; },
-    setItem(this: Record<string, string>, key: string, value: string) { this[key] = value; },
-    removeItem(this: Record<string, string>, key: string) { delete this[key]; },
-  }));
-  belongTo(1);
-  for (const at of ["1", "1.7", "12", "12.1"]) keep(`draft.${at}`, "text");
-  expect(new Set(drafts())).toEqual(new Set([1, 12]));
-  dropDrafts(1);
-  expect(["1", "1.7", "12", "12.1"].map((at) => kept(`draft.${at}`))).toEqual([null, null, "text", "text"]);
 });

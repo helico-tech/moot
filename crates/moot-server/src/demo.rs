@@ -153,13 +153,15 @@ pub async fn fill(app: &App) -> Result<()> {
             deeds.push((ago, handle, "message.send", json!({"channel": channel, "text": text, "thread": thread})));
         }
     }
+    // He takes back what others have answered already.
+    deeds.push((2 * HOUR, "sam", "message.delete", json!({"message_id": 2 * HOUR + 12 * MINUTE})));
     // Its id is known once it is there, so until then a deed has its place in `DIRECT`.
     for (i, &(opener, others, talk)) in DIRECT.iter().enumerate() {
         let talk = messages(talk);
         let start = talk.first().map_or(0, |said| said.ago);
         deeds.push((start + 1, opener, "dm.open", json!({"dm": i, "users": others})));
-        for Said { ago, handle, text, .. } in talk {
-            deeds.push((ago, handle, "message.send", json!({"dm": i, "text": text})));
+        for Said { ago, handle, thread, text } in talk {
+            deeds.push((ago, handle, "message.send", json!({"dm": i, "text": text, "thread": thread})));
         }
         for handle in others.iter().copied().chain([opener]) {
             // Tom’s last one is new for her.
@@ -167,8 +169,6 @@ pub async fn fill(app: &App) -> Result<()> {
             deeds.push((ago, handle, "channel.mark_read", json!({"dm": i})));
         }
     }
-    // He takes back what others have answered already.
-    deeds.push((2 * HOUR, "sam", "message.delete", json!({"message_id": 2 * HOUR + 12 * MINUTE})));
     // He puts right what he said half a minute before.
     deeds.push((
         33 * MINUTE + MINUTE / 2,
@@ -177,10 +177,10 @@ pub async fn fill(app: &App) -> Result<()> {
         json!({"message_id": 34 * MINUTE, "text": "We say 15."}),
     ));
     // One each second, right after she wrote it.
-    let goodbye = 21 * HOUR + 49 * MINUTE;
     let hearts = FOR_NOOR.iter().flat_map(|&(emoji, people)| people.iter().map(move |&handle| (emoji, handle)));
+    let wrote = 21 * HOUR + 49 * MINUTE;
     for (i, (emoji, handle)) in (1..).zip(hearts) {
-        deeds.push((goodbye - i * 1000, handle, "message.react", json!({"message_id": goodbye, "emoji": emoji})));
+        deeds.push((wrote - i * 1000, handle, "message.react", json!({"message_id": wrote, "emoji": emoji})));
     }
     deeds.push((DAY, "tom", "invite.create", json!({})));
     deeds.push((3 * HOUR, "priya", "invite.create", json!({"days": 1, "max_uses": 1})));
@@ -195,9 +195,9 @@ pub async fn fill(app: &App) -> Result<()> {
     deeds.push((9 * DAY, "mia", "channel.set_notify", json!({"channel": QUIET, "notify": "none"})));
     // In the order in which it happened: the ids of the messages are their order too.
     deeds.sort_by_key(|(ago, ..)| Reverse(*ago));
-    let mut direct = vec![Value::Null; DIRECT.len()];
     // Which message somebody means is said with its time, until it has an id. All of those are in #general.
     let mut ids = HashMap::new();
+    let mut direct = vec![Value::Null; DIRECT.len()];
     for (ago, handle, op, mut input) in deeds {
         let dm = input.as_object_mut().and_then(|input| input.remove("dm")).and_then(|i| i.as_u64());
         if let Some(channel) = dm.and_then(|i| direct.get_mut(i as usize)) {

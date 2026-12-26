@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Popover } from "@/components/ui/popover";
 import { Loading, Skeleton } from "@/components/ui/skeleton";
 import type { Emoji } from "@/lib/emoji";
-import { front } from "@/lib/focus";
+import { front, pageOf } from "@/lib/focus";
 import { step } from "@/lib/grid";
 import { onTouch, usePhone } from "@/lib/phone";
 import { recent, used } from "@/lib/recent";
@@ -34,7 +34,7 @@ export function EmojiPicker({ open, setOpen, onClosed, trigger, align, back, onP
     <Popover
       open={open}
       onOpenChange={(opens, { event, trigger }) => {
-        if (opens) from.current = { keyed: event instanceof MouseEvent && event.detail === 0, page: trigger?.closest("main") };
+        if (opens) from.current = { keyed: event instanceof MouseEvent && event.detail === 0, page: pageOf(trigger) };
         setOpen(opens);
       }}
       onOpenChangeComplete={(opens) => { if (!opens) onClosed?.(); }}
@@ -128,9 +128,9 @@ function Grid({ field, onPick }: { field: RefObject<HTMLInputElement | null>; on
             })}
           </div>
         )}
-        {isError ? <EmptyState inline icon="warning" title="Can’t load the emoji" action={<Button onClick={() => { field.current?.focus(); void refetch(); }}>Try again</Button>} />
+        {isError ? <EmptyState inline className="sm:flex-1" icon="warning" title="Can’t load the emoji" action={<Button onClick={() => { field.current?.focus(); void refetch(); }}>Try again</Button>} />
           : !all ? <Loading className="flex flex-wrap overflow-hidden pl-4">{Array.from({ length: 48 }, (_, i) => <Skeleton key={i} shape="circle" className="m-1.5 size-6 max-sm:m-2.5 max-sm:size-7" />)}</Loading>
-          : shown.length === 0 && <EmptyState inline icon="smile" title={`No emoji for “${typed}”`} />}
+          : shown.length === 0 && <EmptyState inline className="sm:flex-1" icon="smile" title={`No emoji for “${typed}”`} />}
       </div>
       <div aria-hidden="true" className="flex h-10 shrink-0 items-center gap-2 border-t px-4">
         {here && <>

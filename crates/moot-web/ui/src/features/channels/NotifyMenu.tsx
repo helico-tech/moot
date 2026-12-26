@@ -5,7 +5,7 @@ import { type Level, setNotify } from "@/api/notify";
 import { IconButton } from "@/components/ui/icon-button";
 import { Menu, MenuRadio } from "@/components/ui/menu";
 import type { Option } from "@/components/ui/select";
-import { type Channel, isLeft, levelOf } from "@/features/conversation/channels";
+import { type Channel, levelOf, takesText } from "@/features/conversation/channels";
 
 const LEVELS: Option<Level>[] = [{ value: "all", label: "Every message" }, { value: "mentions", label: "Mentions" }, { value: "none", label: "Nothing" }];
 
@@ -21,6 +21,6 @@ export const Bell = ({ level, onLevel, variant, ...props }: Props) => (
 /** What you hear of this conversation, in its header. Not where nobody can write: there is nothing to hear. */
 export function NotifyMenu({ channel, boot }: { channel: Channel; boot: Boot }) {
   const qc = useQueryClient();
-  if (!channel.me || channel.archived_at !== null || isLeft(channel, boot)) return null;
+  if (!takesText(channel, boot)) return null;
   return <Bell level={levelOf(channel, boot)} onLevel={(level) => void setNotify(qc, channel.id, level)} />;
 }

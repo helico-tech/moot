@@ -42,8 +42,8 @@ export function Pages() {
               <Route path="/" element={<Home />} />
               <Route path="/c/:channel" element={<Conversation />}>
                 <Route path="people" element={<People />} />
-                <Route path="u/:user" element={<Profile />} />
                 <Route path="t/:root" element={<Thread />} />
+                <Route path="u/:user" element={<Profile />} />
               </Route>
               <Route path="/channels" element={<Channels />} />
               <Route path={DEVICE.to} element={<Page title="Settings" back={HOME} loading={<FormSkeleton heading />}><Settings /></Page>} />

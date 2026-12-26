@@ -1,4 +1,4 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Locator, Page, Route } from "@playwright/test";
 import type { Output } from "../../src/api/client";
 import { box, message, send, toStart } from "../chat";
 import type { TestServer } from "../fixtures";
@@ -143,6 +143,15 @@ const threadOf = (count: number) => async (server: TestServer) => {
 };
 const pane = (page: Page) => page.getByRole("complementary", { name: "Thread in #general" });
 const inThread = (page: Page) => pane(page).locator("[data-slot=message-text]").last().waitFor();
+/** Answers for a thread with this, and for the channel as always. */
+const forThread = (answer: (route: Route) => unknown) => (page: Page) =>
+  page.route("**/api/v1/message.list", (route) => ((route.request().postDataJSON() as { thread?: number }).thread === undefined ? route.continue() : answer(route)));
+/** Priya has answered in a channel that Mia is not in. */
+const threadElsewhere = async (server: TestServer) => {
+  const api = callerOf(server, PRIYA), { id } = await api("channel.show", { channel: "photography" }), { items } = await api("message.list", { channel: id });
+  await api("message.send", { channel: id, thread: items.at(-1)!.id, text: "Can you show me on Friday?" });
+  return `/c/${id}/t/${items.at(-1)!.id}`;
+};
 /** The mouse goes to the toolbar of a message, and a finger to its sheet. */
 const replyTo = (text: string) => async (page: Page) => {
   if (await page.evaluate(() => matchMedia("(pointer: coarse)").matches)) await act(text, "Reply in thread")(page);
@@ -257,9 +266,9 @@ export const screens: Screen[] = [
   { id: "home/member", path: "/", as: PRIYA },
   { id: "conversation/long", path: "/c/general" },
   { id: "conversation/unread", path: "/c/deploys" },
-  { id: "conversation/private", path: "/c/money" },
   { id: "conversation/mentioned", path: "/c/website", reach: (page) => page.getByRole("article").filter({ hasText: "@mia" }).waitFor() },
   { id: "conversation/reactions", path: "/c/general", reach: reacted },
+  { id: "conversation/private", path: "/c/money" },
   { id: "conversation/first-message", path: "/c/general", reach: toStart },
   { id: "conversation/scrolled-up", path: "/c/general", reach: scrolledUp },
   { id: "conversation/empty", path: "/c/ideas" },
@@ -342,7 +351,19 @@ export const screens: Screen[] = [
     id: "conversation/thread-loading",
     path: threadOf(14),
     busy: true,
-    before: (page) => page.route("**/api/v1/message.list", (route) => ((route.request().postDataJSON() as { thread?: number }).thread === undefined ? route.continue() : undefined)),
+    before: forThread(() => undefined),
+  },
+  {
+    id: "conversation/thread-failed",
+    path: threadOf(14),
+    before: forThread((route) => route.fulfill({ status: 500 })),
+    reach: (page) => pane(page).getByRole("button", { name: "Try again" }).waitFor(), // it asks twice, a second apart
+    allow: [/500/],
+  },
+  {
+    id: "conversation/thread-not-joined",
+    path: threadElsewhere,
+    reach: (page) => page.getByRole("complementary", { name: "Thread in #photography" }).locator("[data-slot=message-text]").last().waitFor(),
   },
   { id: "conversation/thread-news", path: "/c/website", reach: threadNews },
   {
@@ -405,7 +426,8 @@ export const screens: Screen[] = [
   { id: "conversation/back-count", path: "/c/website", only: "phone", reach: (page) => page.getByRole("button", { name: "Back to your conversations, 1 new for you" }).waitFor() },
   { id: "conversation/notify-menu", path: "/c/random", reach: (page) => page.getByRole("main").getByRole("button", { name: "Notifications" }).click() },
   { id: "conversation/channel-menu", path: "/c/website", reach: (page) => page.getByRole("main").getByRole("button", { name: "More", exact: true }).click() },
-  { id: "composer/text", path: "/c/general", reach: (page) => box(page).fill("The van leaves at eight.\nFirst stop is the harbour office, then the school.\nWho comes along?\nI need two people for the cargo bikes.") },
+  // A draft: put there all at once it would make the box grow without a key, and that counts as a jump when the empty box was drawn already.
+  { id: "composer/text", path: "/c/general", reach: async (page) => { await box(page).fill("The van leaves at eight.\nFirst stop is the harbour office, then the school.\nWho comes along?\nI need two people for the cargo bikes."); await page.reload(); await box(page).waitFor(); } },
   { id: "composer/too-long", path: "/c/general", reach: async (page) => { await box(page).fill(`${"The van leaves at eight. ".repeat(320)}!`); await page.reload(); await page.getByText("1 character too long").waitFor(); } }, // it is a draft
   ...([["at", "@m"], ["at-channel", "@ch"], ["hash", "#w"], ["emoji", ":ta"]] as const).map(([state, text]): Screen => ({
     id: `composer/${state}`,

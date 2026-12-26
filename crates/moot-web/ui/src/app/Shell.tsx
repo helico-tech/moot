@@ -4,7 +4,7 @@ import { SkipLink } from "@/components/ui/skip-link";
 import { Toasts } from "@/components/ui/toast";
 import { useChannelForm } from "@/features/channels/ChannelForm";
 import { ConversationFrame } from "@/features/conversation/ConversationSkeleton";
-import { conversations, forYou } from "@/features/conversation/channels";
+import { conversations, forYou, nextUnread } from "@/features/conversation/channels";
 import { useInvite } from "@/features/invites/InvitePeople";
 import { Palette } from "@/features/palette/Palette";
 import { Shortcuts } from "@/features/palette/Shortcuts";
@@ -20,7 +20,6 @@ import { useBackCloses } from "./back";
 import { type End, isAdmin, type Start, useBoot, useStart, type Way } from "./boot";
 import { CantBoot } from "./CantBoot";
 import { ConnectionContext, hasBar } from "./connection";
-import { useUnreadKeys } from "./unreadKeys";
 import { NotFound } from "./NotFound";
 import { Page } from "./Page";
 import { Pane } from "./Pane";
@@ -45,7 +44,6 @@ export function Shell() {
   const { pathname } = useLocation(), how = useNavigationType(), phone = usePhone(), narrow = useNarrow(), { name } = useServer();
   const inSettings = useMatch("/settings/*") !== null, talk = useMatch("/c/:channel/*")?.params.channel;
   const start = useStart(), { boot, end, connection } = start;
-  useUnreadKeys(boot);
   const list = phone && pathname === "/" && !end;
   const frame = useRef<HTMLDivElement>(null);
 
@@ -93,24 +91,25 @@ export function Shell() {
 
   const makes = useRef<Make>(null), make: Make = { invite: (event) => makes.current?.invite(event), newChannel: (event) => makes.current?.newChannel(event) };
 
-  /** To the conversation above or below this one in the sidebar. From elsewhere: the first or the last. */
-  const goBy = (step: 1 | -1) => {
-    const all = boot ? conversations(boot, talk) : [], at = all.findIndex(({ id }) => String(id) === talk);
-    const next = at < 0 && step < 0 ? all.at(-1) : all[at + step];
+  /** To the conversation above or below this one in the sidebar, or to the next one there with something new. From elsewhere: the first or the last. */
+  const goBy = (step: 1 | -1, unread: boolean) => {
+    if (!boot) return;
+    const all = conversations(boot, talk), at = all.findIndex(({ id }) => String(id) === talk);
+    const next = unread ? nextUnread(boot, talk, step) : at < 0 && step < 0 ? all.at(-1) : all[at + step];
     if (next) navigate(`/c/${next.id}`, { state: { from: pathname } });
   };
   // Those of `SHORTCUTS` that work everywhere. Esc is with what it closes.
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing) return;
     const is = (keys: string) => pressed(event, keys), opens = is("Mod+K") ? "palette" : is("Mod+/") ? "shortcuts" : is("Mod+Shift+K") ? "message" : undefined;
-    const by = is("Alt+Up") ? -1 : is("Alt+Down") ? 1 : undefined, area = is("F6") ? 1 : is("Shift+F6") ? -1 : undefined;
+    const unread = is("Alt+Shift+Up") || is("Alt+Shift+Down"), by = is("Alt+Up") || is("Alt+Shift+Up") ? -1 : is("Alt+Down") || is("Alt+Shift+Down") ? 1 : undefined, area = is("F6") ? 1 : is("Shift+F6") ? -1 : undefined;
     if (opens || by) event.preventDefault(); // also when there is nothing to do: the browser has something else on them
-    // What asks something, or is a choice, comes first.
-    if (!over && document.querySelector("[role=dialog], [role=alertdialog], [role=menu], [role=listbox]")) return;
+    // What asks something, or is a choice, comes first. The names that the box offers are neither: they go when it loses the focus.
+    if (!over && document.querySelector("[role=dialog], [role=alertdialog], [role=menu], [role=listbox]:not([data-slot=completions])")) return;
     if (over === "message" || (opens === "message" && !boot)) return; // what was picked there stays
     if (opens) return over === opens ? setOver(undefined) : show(opens);
     if (over) return;
-    if (by) goBy(by);
+    if (by) goBy(by, unread);
     // While a toast shows F6 is for that, and it listens itself.
     if (area && !document.querySelector("[data-slot=toast]:not([data-ending-style])") && goToArea(frame.current!, area)) event.preventDefault();
   });

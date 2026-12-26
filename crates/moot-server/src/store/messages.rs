@@ -20,7 +20,7 @@ const MESSAGE: &str =
 /// A deleted one still shows when it has replies.
 const SHOWN: &str = "(m.deleted_at IS NULL OR m.reply_count > 0)";
 
-// shortcut: nothing writes files yet, upgrade when M3 brings their table
+// shortcut: nothing writes files yet, upgrade when M3 brings them
 fn message_of(r: &Row) -> rusqlite::Result<Message> {
     let time = |column| Ok::<_, rusqlite::Error>(r.get::<_, Option<i64>>(column)?.map(Time));
     Ok(Message {
@@ -106,7 +106,8 @@ pub fn set_mentions(tx: &Transaction, id: i64, thread: Option<i64>, named: &Name
                  inside (id) AS (
                    SELECT user_id FROM messages WHERE id IN thread AND (id = ?4 OR deleted_at IS NULL)
                    UNION SELECT user_id FROM mentions WHERE message_id IN thread AND reason = 'user')
-               SELECT u.id, m.channel_id, m.id, CASE WHEN u.handle IN named THEN 'user' WHEN c.kind = 'dm' THEN 'dm'
+               SELECT u.id, m.channel_id, m.id, CASE
+                 WHEN u.handle IN named THEN 'user' WHEN c.kind = 'dm' THEN 'dm'
                  WHEN ?3 AND u.kind = 'human' THEN 'channel' ELSE 'thread' END
                FROM messages m JOIN channels c ON c.id = m.channel_id
                  JOIN members p ON p.channel_id = m.channel_id JOIN users u ON u.id = p.user_id

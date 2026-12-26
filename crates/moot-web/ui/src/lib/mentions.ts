@@ -43,5 +43,3 @@ export type Names = {
 export const NamesContext = createContext<Names | null>(null);
 /** The people that the server says a message names. Nothing while it is on its way. */
 export const NamedContext = createContext<number[] | undefined>(undefined);
-/** Whether Tab stops at the links of a message. It does in the one that has the stop of its list, and wherever there is no list. */
-export const StopContext = createContext(true);

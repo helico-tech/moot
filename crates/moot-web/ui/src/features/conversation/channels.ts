@@ -27,8 +27,9 @@ export function others({ member_ids }: Channel, { me, users }: Pick<Boot, "me" |
 /** What a conversation is called: "#general", "Tom Becker", "Priya Nair, Jonas Weber". */
 export const nameOf = (channel: Channel, boot: Boot) => (channel.kind === "dm" ? others(channel, boot).map(({ name }) => name).join(", ") : `#${channel.name}`);
 
-/** A direct message in which everyone else is deactivated: nobody reads what one writes there. */
-export const isLeft = (channel: Channel, boot: Boot) => channel.kind === "dm" && others(channel, boot).every(({ deactivated_at }) => deactivated_at !== null);
+/** Whether you can write there. Not in an archived channel, and not in a direct message where whoever else was in it is deactivated. */
+export const takesText = (channel: Channel, boot: Pick<Boot, "me" | "users">) =>
+  !!channel.me && channel.archived_at === null && !(channel.kind === "dm" && others(channel, boot).every(({ deactivated_at }) => deactivated_at !== null));
 
 const at = ({ last_message_at, created_at }: Channel) => last_message_at ?? created_at;
 
@@ -51,11 +52,11 @@ export const forYou = (boot: Boot, but?: number) =>
   boot.channels.reduce((sum, channel) => sum + (channel.me && channel.archived_at === null && channel.id !== but && levelOf(channel, boot) !== "none" ? channel.me.mention_count : 0), 0);
 
 /** The next one with something new after this one in the sidebar, or before it. After the last one comes the first. */
-export function nextUnread(boot: Boot, open: number | undefined, step: 1 | -1) {
-  const all = conversations(boot), at = all.findIndex(({ id }) => id === open), start = at < 0 && step < 0 ? all.length : at;
+export function nextUnread(boot: Boot, open: string | undefined, step: 1 | -1) {
+  const all = conversations(boot, open), at = all.findIndex(({ id }) => String(id) === open), start = at < 0 && step < 0 ? all.length : at;
   for (let n = 1; n <= all.length; n++) {
     const one = all[(start + n * step + 2 * all.length) % all.length]!;
-    if (one.id !== open && stateOf(one, boot) === "unread") return one;
+    if (String(one.id) !== open && stateOf(one, boot) === "unread") return one;
   }
 }
 

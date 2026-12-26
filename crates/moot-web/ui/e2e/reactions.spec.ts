@@ -63,7 +63,7 @@ test("E2-02 reactions @webkit", async ({ server }) => {
   await all("🎉 2, you reacted", "🎉 2", "🎉 2, you reacted");
 });
 
-test("E2-10 a reaction with the keyboard alone, and the message has the focus again @webkit", async ({ server }) => {
+test("E2-10 a reaction and an answer with the keyboard alone, and the message has the focus again @webkit", async ({ server }) => {
   const mia = await server.setup(), page = await mia.open("/c/1"), keys = page.keyboard;
   await said(mia, page, "one");
   await said(mia, page, "two");
@@ -79,6 +79,16 @@ test("E2-10 a reaction with the keyboard alone, and the message has the focus ag
   await keys.press("Enter");
   await expect(picker(page)).toHaveCount(0);
   await expect(chips(row(page, "one"))).toHaveAccessibleName("❤️ 1, you reacted");
+  await expect(row(page, "one")).toBeFocused();
+  // On to its thread, and back.
+  await keys.press("t");
+  const thread = page.getByRole("complementary", { name: "Thread in #general" });
+  await expect(thread.getByRole("textbox", { name: "Reply in thread" })).toBeFocused();
+  await keys.type("an answer");
+  await keys.press("Enter");
+  await expect(texts(page).last()).toHaveText("an answer");
+  await keys.press("Escape");
+  await expect(thread).toHaveCount(0);
   await expect(row(page, "one")).toBeFocused();
 
   // Esc closes the picker, and nothing else.
@@ -207,6 +217,20 @@ test("who cannot write in a channel sees the reactions and has no button to add 
   await expect(add).not.toHaveCount(0);
 });
 
+test("who only looks at a channel sees the reactions of others when they are back, and once they join", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await mia.api("channel.create", { name: "plans" });
+  const { id } = await mia.api("message.send", { channel: "plans", text: "one" }), page = await ben.open("/c/plans");
+  await mia.api("message.react", { message_id: id, emoji: "🎉" });
+  await expect(row(page, "one")).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(chips(page)).toHaveAccessibleName("🎉 1");
+  await mia.api("message.react", { message_id: id, emoji: "👀" });
+  await page.getByRole("button", { name: "Join channel" }).click();
+  await expect(chips(page)).toHaveCount(2);
+  await expect(chip(page, "👀 1")).toBeVisible();
+});
+
 test("a reaction on the last message keeps the end in view", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await mia.open("/c/1");
   let last = 0;
@@ -230,11 +254,11 @@ test("the composer takes emoji by name and from the picker @webkit", async ({ se
   await expect(field).toHaveValue("nice 🎉");
   await expect(offers).toHaveCount(0);
 
-  // In full it becomes the character, and one step back gives what was typed. For WebKit all that one types is one step, also in a plain field.
+  // In full it becomes the character, and one step back gives what was typed. For WebKit all that one types is one step, also in a plain field; on a slow machine it can begin anew at the first emoji.
   await field.pressSequentially(" :+1:");
   await expect(field).toHaveValue("nice 🎉 👍");
   await field.press("ControlOrMeta+z");
-  await expect(field).toHaveValue(browserName === "webkit" ? "" : /^nice 🎉 :\+1:?$/);
+  await expect(field).toHaveValue(browserName === "webkit" ? /^(nice :tad)?$/ : /^nice 🎉 :\+1:?$/);
   await field.fill("");
   await field.pressSequentially("at 10:30: `:tada:` :nothing:");
   await expect(field).toHaveValue("at 10:30: `:tada:` :nothing:");
@@ -289,6 +313,28 @@ test("on a phone the sheet of a message starts with six emoji, and a chip that i
   await expect(chips(page)).toHaveAccessibleName("👀 2, you reacted"); // it was no press
   await chips(page).tap();
   await expect(chips(page)).toHaveAccessibleName("👀 1");
+
+  // Somebody in the list opens as who that is, and the arrow leads back.
+  await hold(page, chips(page));
+  await who.getByRole("button", { name: "Ben Okafor" }).tap();
+  const profile = page.getByRole("complementary", { name: "Profile" });
+  await expect(profile).toContainText("Ben Okafor@ben");
+  await expect(who).toHaveCount(0);
+  await expect(profile).toBeFocused();
+  await profile.getByRole("button", { name: "Back to #general" }).tap();
+  await expect(profile).toHaveCount(0);
+
+  // When nobody has it any more the list goes, and it does not come back by itself.
+  await ben.api("message.react", { message_id: id, emoji: "🎉" });
+  await expect(chips(page)).toHaveCount(2);
+  await hold(page, chip(page, "👀 1"));
+  await expect(who).toBeVisible();
+  await ben.api("message.unreact", { message_id: id, emoji: "👀" });
+  await expect(who).toHaveCount(0);
+  await ben.api("message.react", { message_id: id, emoji: "👀" });
+  await expect(chip(page, "👀 1")).toBeVisible();
+  await page.clock.runFor(1000);
+  await expect(who).toHaveCount(0);
 });
 
 test("the message box on a phone has the picker too", async ({ server }) => {

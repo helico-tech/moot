@@ -4,14 +4,14 @@ import { useBoot } from "@/app/boot";
 import { useLeave } from "@/app/Page";
 import { RightPane } from "@/app/RightPane";
 import { toast } from "@/components/ui/toast";
-import { type Channel, isLeft, nameOf, useChannel } from "@/features/conversation/channels";
+import { type Channel, nameOf, takesText, useChannel } from "@/features/conversation/channels";
 import { Composer, type ComposerHandle } from "@/features/conversation/Composer";
 import { Closed } from "@/features/conversation/Conversation";
 import { idIn, Messages, type MessagesHandle } from "@/features/conversation/Messages";
 
 /** `/c/<channel>/t/<root>`: a message and the replies to it. */
 export function Thread() {
-  const boot = useBoot(), { channel: at, root } = useParams(), { channel } = useChannel(at), to = `/c/${channel?.id}`;
+  const { channel: at, root } = useParams(), boot = useBoot(), { channel } = useChannel(at), to = `/c/${channel?.id}`;
   if (!channel) return null; // `Conversation` has said so
   return (
     <RightPane title="Thread" of={nameOf(channel, boot)} to={to} link={`${to}?m=${root}`}>
@@ -30,7 +30,7 @@ function Replies({ channel, root }: { channel: Channel; root: number }) {
   return (
     <>
       <Messages ref={messages} channel={channel} boot={boot} thread={root} onRoot={onRoot} onLost={(text) => composer.current?.take(text)} />
-      {channel.me && channel.archived_at === null && !isLeft(channel, boot) ? <Composer ref={composer} channel={channel} boot={boot} thread={root} onEditLast={() => messages.current?.editLast() ?? false} /> : <Closed channel={channel} boot={boot} />}
+      {takesText(channel, boot) ? <Composer ref={composer} channel={channel} boot={boot} thread={root} onEditLast={() => messages.current?.editLast() ?? false} /> : <Closed channel={channel} boot={boot} thread />}
     </>
   );
 }

@@ -25,7 +25,8 @@ export function IconButton({ label, keys, count = 0, variant = "ghost", size = "
         aria-label={count > 0 ? `${label}, ${count} new for you` : label}
         variant={variant === "outline" ? "secondary" : variant}
         size={size}
-        className={cn("aspect-square px-0 max-sm:px-0", count > 0 && "aspect-auto", variant !== "primary" && "text-muted-foreground", className)}
+        // On a phone its 44 px go up to the edge of the screen, which would cut off a ring around them. `!`: the kit draws the same.
+        className={cn("aspect-square px-0 max-sm:px-0", count > 0 && "aspect-auto", variant !== "primary" && "text-muted-foreground", variant === "ghost" && "max-sm:-outline-offset-2!", className)}
         {...props}
       >
         {count > 0 && <CountPill count={count} />}

@@ -47,6 +47,7 @@ export function Invites() {
           <ul aria-label="Open invites" className="-mx-2 mt-4">
             {data.items.map((one) => {
               const made = `Made by ${by(one)}`, used = `${one.uses} of ${one.max_uses} used`, ends = until(one.expires_at);
+              const named = `the invite made by ${by(one)}, ${used}, ends ${ends}`; // no two buttons sound alike
               const ask = ({ currentTarget }: MouseEvent) => { setAsked({ id: one.id, which: `${made}, ${used}, ends ${ends}.`, opener: currentTarget }); setAsks(true); };
               return (
                 <ListRow
@@ -54,10 +55,10 @@ export function Invites() {
                   title={made}
                   text={`${used} · Ends ${ends}`}
                   actions={phone ? (
-                    <Menu align="end" trigger={<IconButton icon="more" label="More" />}>
+                    <Menu align="end" trigger={<IconButton icon="more" label={`More about ${named}`} />}>
                       <MenuItem icon="trash" danger onClick={ask}>Revoke</MenuItem>
                     </Menu>
-                  ) : <Button size="sm" onClick={ask}>Revoke</Button>}
+                  ) : <Button size="sm" aria-label={`Revoke ${named}`} onClick={ask}>Revoke</Button>}
                 />
               );
             })}

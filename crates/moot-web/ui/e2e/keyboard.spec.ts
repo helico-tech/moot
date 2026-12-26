@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { box, message, send } from "./chat";
 import { expect, test } from "./fixtures";
-import { MIA, OWNER, Person, signIn } from "./person";
+import { callerOf, MIA, OWNER, Person, signIn } from "./person";
 
 /* Everything without a mouse: docs/design/ui.md, sections 5.12 and 7. */
 
@@ -136,8 +136,9 @@ test.describe("with the demo team", () => {
     await page.getByRole("button", { name: "Find a channel, person or action" }).click();
     await expect(field).toBeFocused();
     await expect(palette(page).getByRole("group")).toHaveCount(3);
-    await expect(palette(page).getByRole("group", { name: "Unread" }).getByRole("option")).toHaveText([/website/, /Tom Becker/, /deploys/]);
+    await expect(palette(page).getByRole("group", { name: "Unread" }).getByRole("option")).toHaveText([/website/, /Tom Becker/, /deploys/]); // the newest message first
     await expect(palette(page).getByRole("group", { name: "Recent" }).getByRole("option", { name: "random" })).toHaveCount(1); // of that one she hears nothing
+    for (const name of ["website", "Tom Becker", "deploys"]) await expect(palette(page).getByRole("group", { name: "Recent" }).getByRole("option", { name })).toHaveCount(0);
     await expect(palette(page).getByRole("group", { name: "Recent" }).getByRole("option", { name: "general" })).toHaveCount(0); // one is there
     await expect(palette(page).getByRole("group", { name: "Actions" }).getByRole("option")).toHaveText([/New message/, /New channel/, /Browse channels/, /Invite people/, /Settings/, /Keyboard shortcuts/, /light theme/, /dark theme/, /Sign out/]);
     await keys.type("wO");
@@ -248,12 +249,10 @@ test.describe("with the demo team", () => {
     await expect(latest).toHaveCount(0);
   });
 
-  test("Esc on an old message goes to the newest, and the focus is not lost with the list", async ({ page }) => {
-    await page.goto("/c/1");
-    const { items } = await page.evaluate(async () => (await fetch("/api/v1/message.list", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ channel: 1, limit: 100 }) })).json()) as { items: { id: number }[] };
-    const { id } = items[0]!;
+  test("Esc on an old message goes to the newest, and the focus is not lost with the list", async ({ page, server }) => {
+    const { items: [{ id } = { id: 0 }] } = await callerOf(server, MIA)("message.list", { channel: 1, limit: 200 }); // the first of these is several pages back
     await page.goto(`/c/1?m=${id}`);
-    const old = page.locator(`article[data-message='${id}']`), latest = page.getByRole("button", { name: "Jump to latest" });
+    const old = page.locator(`article:has([data-message='${id}']), article[data-message='${id}']`), latest = page.getByRole("button", { name: "Jump to latest" });
     await expect(latest).toBeVisible();
     await old.focus();
     await page.keyboard.press("Escape");
@@ -329,7 +328,17 @@ test.describe("with the demo team", () => {
     await workspace.click();
     await page.getByRole("menuitem", { name: "Keyboard shortcuts" }).click();
     await expect(dialog.getByRole("heading", { level: 3 })).toHaveText(["Everywhere", "In the message box", "On a message"]);
-    for (const later of ["Search messages", "unread"]) await expect(dialog).not.toContainText(later); // from M2 and M3
+    await expect(dialog).not.toContainText("Search messages"); // from M3
+    await expect(dialog).toContainText("Previous, next unread conversation");
+    // In a low window it scrolls, also with the keys alone.
+    await page.setViewportSize({ width: 1280, height: 500 });
+    const last = dialog.getByText("Delete", { exact: true }).first();
+    await expect(last).not.toBeInViewport();
+    await page.keyboard.press("Tab");
+    await expect(dialog.getByRole("button", { name: "Close" })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("End");
+    await expect(last).toBeInViewport();
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
     await expect(workspace).toBeFocused();
@@ -338,8 +347,7 @@ test.describe("with the demo team", () => {
   test("on a phone the palette is a page of its own, and leads on @webkit", async ({ browser, server }) => {
     const mia = new Person(browser, server, MIA), page = await mia.open("/", { size: "phone" });
     await page.getByRole("button", { name: "Find a channel, person or action" }).tap();
-    const { x, y, width, height } = (await palette(page).boundingBox())!;
-    expect([x, y, width, height]).toEqual([0, 0, 390, 844]);
+    await expect.poll(() => palette(page).boundingBox()).toEqual({ x: 0, y: 0, width: 390, height: 844 }); // once it has come in
     await palette(page).getByRole("button", { name: "Close" }).tap();
     await expect(palette(page)).toHaveCount(0);
     await page.getByRole("button", { name: "Find a channel, person or action" }).tap();

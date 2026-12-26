@@ -137,13 +137,13 @@ test("who was taken out of a private channel while events were missed keeps noth
   let now = boot;
   qc.setQueryDefaults(BOOT, { queryFn: () => now });
   qc.setQueryData<Boot>(BOOT, boot);
-  const stop = new QueryObserver(qc, { queryKey: listKey(1), queryFn: () => ({ items: [] }), initialData: { items: [] } }).subscribe(() => {}); // it is on the screen
+  qc.setQueryData(listKey(1), { items: [] });
+  new QueryObserver(qc, { queryKey: listKey(1), enabled: false }).subscribe(() => {}); // it is on the page: one that nobody looks at goes anyway
   expect(await startOver(qc)).toEqual([]);
   expect(qc.getQueryData(listKey(1))).toBeDefined();
   now = { ...boot, channels: [] };
   expect((await startOver(qc)).map(({ name }) => name)).toEqual(["general"]);
   expect(qc.getQueryData(listKey(1))).toBeUndefined();
-  stop();
 });
 
 test("the list of all channels is read again when one of them changes", () => {
@@ -264,5 +264,23 @@ test("a change to an unread message has the channel counted again, until the cou
   expect(unread()).toBe(3);
   answers[1]!({ ...place(1, 5), counted_to: 8, unread_count: 2 });
   await vi.waitFor(() => expect(unread()).toBe(2));
+  vi.unstubAllGlobals();
+});
+
+test("a count that does not come is asked for again, and one that is refused is not", async () => {
+  vi.useFakeTimers();
+  const statuses = [503, 429, 403];
+  let asked = 0;
+  vi.stubGlobal("fetch", async () => Response.json({}, { status: statuses[asked++]! }));
+  const qc = new QueryClient();
+  qc.setQueryData<Boot>(BOOT, start);
+  applyEvent(qc, created(said(6)));
+  applyEvent(qc, { seq: 206, at: 1, type: "message.deleted", data: { message: said(6, { deleted_at: 9 }), thread: null } });
+  for (const times of [1, 2, 3, 3]) {
+    await vi.advanceTimersByTimeAsync(100);
+    expect(asked).toBe(times);
+    await vi.advanceTimersByTimeAsync(3000);
+  }
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });

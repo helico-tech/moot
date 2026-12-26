@@ -24,7 +24,8 @@ pub async fn send(app: &App, cx: &Cx, input: SendMessage) -> Result<Message, Api
         if let Some(nonce) = &input.nonce
             && let Some(first) = store::message_with_nonce(tx, me, nonce)?
         {
-            return Ok(first);
+            // It can be in another channel, and one that they are out of since.
+            return if store::can_read(tx, first.channel_id, me)? { Ok(first) } else { Err(gone().into()) };
         }
         can_write(tx, channel, me)?;
         let thread = input.thread.map(|id| root(tx, channel, id)).transpose()?;

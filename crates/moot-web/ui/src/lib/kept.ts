@@ -24,15 +24,15 @@ function personal() {
   try { return Object.keys(localStorage).filter((key) => key.startsWith("moot.") && key !== "moot.theme"); } catch { return []; }
 }
 
-/** Where something was being written: a channel, or `<channel>.<root>` of a thread in it. */
-const drafted = () => personal().filter((key) => /^moot\.draft\.\d+(\.\d+)?$/.test(key) && kept(key.slice(5)) !== null).map((key) => key.slice(11));
+/** The channel that something was being written in: a message, a reply in a thread there, or a change of one. */
+const channelOf = (key: string) => Number(/^moot\.(?:draft\.(\d+)(?:\.\d+)?|edit\.(\d+)\.\d+)$/.exec(key)?.slice(1).find(Boolean) ?? NaN);
 
-/** The channels that something was being written in, also in a thread. */
-export const drafts = () => drafted().map((at) => Number(at.split(".")[0]));
+/** All of those channels. */
+export const writtenIn = () => personal().filter((key) => kept(key.slice(5)) !== null).map(channelOf).filter((channel) => !Number.isNaN(channel));
 
-/** Nobody may read here any more what was being written in this channel and its threads. */
-export function dropDrafts(channel: number) {
-  for (const at of drafted()) if (at.split(".")[0] === String(channel)) keep(`draft.${at}`, "");
+/** Nobody may read here any more what was being written in this channel. */
+export function unwrite(channel: number) {
+  for (const key of personal()) if (channelOf(key) === channel) keep(key.slice(5), "");
 }
 
 /** Whether somebody was signed in here, and did not sign out. */

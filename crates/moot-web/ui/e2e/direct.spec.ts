@@ -70,12 +70,14 @@ test("the keys open a new message, and the palette finds people", async ({ serve
   await expect(box(page)).toBeFocused();
   await keys.press("ControlOrMeta+Shift+K");
   await keys.type("ben");
+  await expect(page.getByRole("option")).toBeVisible(); // Enter picks nobody who is not in sight
   await keys.press("Enter");
   await keys.press("Enter");
   await expect(field(page, "Ben Okafor")).toBeFocused();
   // Again the same one: the focus is in the box, and nothing else has happened.
   await keys.press("ControlOrMeta+Shift+K");
   await keys.type("ben");
+  await expect(page.getByRole("option")).toBeVisible();
   await keys.press("Enter");
   await keys.press("Enter");
   await expect(page.getByRole("dialog")).toHaveCount(0);

@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-25T16:48:45.512Z",
+  "updated": "2026-12-26T08:02:46.541Z",
   "phase": "build",
-  "now": "M2-02: review findings fixed",
+  "now": "M2-04 last full checks on the merged code",
   "milestones": [
     {
       "id": "M0",
@@ -97,13 +97,16 @@
       "id": "M1",
       "title": "Core chat",
       "version": "0.2.0",
-      "status": "doing",
-      "release": null,
+      "status": "released",
+      "release": {
+        "tag": "v0.2.0",
+        "brew": true
+      },
       "gates": {
-        "ci": "pending",
-        "e2e": "pending",
-        "design": "pending",
-        "security": "pending"
+        "ci": "pass",
+        "e2e": "pass",
+        "design": "pass",
+        "security": "pass"
       },
       "stories": [
         {
@@ -145,7 +148,7 @@
           "id": "M1-06",
           "title": "Messages and the list",
           "status": "done",
-          "note": "1 findings carried to the gate",
+          "note": "",
           "ui": true
         },
         {
@@ -179,7 +182,7 @@
         {
           "id": "M1-11",
           "title": "Release 0.2.0",
-          "status": "todo",
+          "status": "done",
           "note": "",
           "ui": false,
           "release": true
@@ -190,7 +193,7 @@
       "id": "M2",
       "title": "Conversations",
       "version": "0.3.0",
-      "status": "todo",
+      "status": "doing",
       "release": null,
       "gates": {
         "ci": "pending",
@@ -202,49 +205,49 @@
         {
           "id": "M2-01",
           "title": "Unread counts and read marks",
-          "status": "review",
+          "status": "done",
           "note": "",
           "ui": true
         },
         {
           "id": "M2-02",
           "title": "Private channels and their people",
-          "status": "review",
+          "status": "done",
           "note": "",
           "ui": true
         },
         {
           "id": "M2-03",
           "title": "Mentions",
-          "status": "review",
+          "status": "done",
           "note": "",
           "ui": true
         },
         {
           "id": "M2-04",
           "title": "Threads",
-          "status": "doing",
+          "status": "done",
           "note": "",
           "ui": true
         },
         {
           "id": "M2-05",
           "title": "Reactions and the emoji picker",
-          "status": "doing",
+          "status": "done",
           "note": "",
           "ui": true
         },
         {
           "id": "M2-06",
           "title": "Direct messages and profiles",
-          "status": "doing",
+          "status": "done",
           "note": "",
           "ui": true
         },
         {
           "id": "M2-07",
           "title": "Notify levels",
-          "status": "todo",
+          "status": "review",
           "note": "",
           "ui": true
         },
@@ -507,124 +510,124 @@
   ],
   "log": [
     {
-      "at": "2026-12-25T16:48:45.511Z",
-      "text": "M1-10 done"
+      "at": "2026-12-26T08:02:46.540Z",
+      "text": "M2-04 done"
     },
     {
-      "at": "2026-12-25T16:43:38.413Z",
-      "text": "M1-10: a dialog gives the focus back to the page as a whole"
+      "at": "2026-12-26T07:32:28.512Z",
+      "text": "M2-06 done"
     },
     {
-      "at": "2026-12-25T16:42:11.846Z",
-      "text": "M2-05 doing"
+      "at": "2026-12-26T07:13:30.023Z",
+      "text": "M2-05 done"
     },
     {
-      "at": "2026-12-25T16:41:54.840Z",
-      "text": "M2-04 doing"
+      "at": "2026-12-26T07:00:43.691Z",
+      "text": "M2-03 done"
     },
     {
-      "at": "2026-12-25T16:40:55.301Z",
-      "text": "M2-06 doing"
+      "at": "2026-12-26T06:45:41.062Z",
+      "text": "M2-02 done"
     },
     {
-      "at": "2026-12-25T16:39:08.145Z",
-      "text": "M2-03 review"
+      "at": "2026-12-26T06:18:32.112Z",
+      "text": "M2-01 done"
     },
     {
-      "at": "2026-12-25T16:37:16.504Z",
-      "text": "M2-02 review"
+      "at": "2026-12-26T05:49:26.514Z",
+      "text": "M2 doing"
     },
     {
-      "at": "2026-12-25T16:17:17.749Z",
-      "text": "M1-10 review"
+      "at": "2026-12-26T05:49:22.817Z",
+      "text": "M1-11 done"
     },
     {
-      "at": "2026-12-25T16:12:32.666Z",
-      "text": "M2-02 doing"
+      "at": "2026-12-26T05:49:02.375Z",
+      "text": "M1 released as v0.2.0, in Homebrew"
     },
     {
-      "at": "2026-12-25T16:12:28.625Z",
-      "text": "M2-03 doing"
+      "at": "2026-12-26T05:37:51.869Z",
+      "text": "M1 e2e pass"
     },
     {
-      "at": "2026-12-25T16:10:53.969Z",
-      "text": "M2-01 review"
+      "at": "2026-12-26T05:32:37.626Z",
+      "text": "M1 ci pass"
     },
     {
-      "at": "2026-12-25T15:47:45.660Z",
-      "text": "M2-01 doing"
+      "at": "2026-12-26T05:32:17.270Z",
+      "text": "M1 design pass"
     },
     {
-      "at": "2026-12-25T15:46:58.223Z",
-      "text": "M1-10 doing"
+      "at": "2026-12-26T05:32:17.244Z",
+      "text": "M1-11 doing"
     },
     {
-      "at": "2026-12-25T15:46:23.835Z",
-      "text": "M1-09 done"
+      "at": "2026-12-25T20:43:58.759Z",
+      "text": "M1 security pass"
     },
     {
-      "at": "2026-12-25T15:41:28.848Z",
-      "text": "M1-09 review"
+      "at": "2026-12-25T20:43:58.736Z",
+      "text": "M1 design fail"
     },
     {
-      "at": "2026-12-25T15:20:21.659Z",
-      "text": "M1-09 doing"
+      "at": "2026-12-25T20:18:37.423Z",
+      "text": "M1 e2e pass"
     },
     {
-      "at": "2026-12-25T15:19:27.720Z",
-      "text": "M1-08 done"
+      "at": "2026-12-25T20:16:03.829Z",
+      "text": "M1 ci pass"
     },
     {
-      "at": "2026-12-25T14:39:10.602Z",
-      "text": "M1-08 review"
+      "at": "2026-12-25T19:53:27.914Z",
+      "text": "M1 e2e fail"
     },
     {
-      "at": "2026-12-25T14:03:12.974Z",
-      "text": "M1-08 doing"
+      "at": "2026-12-25T19:50:44.608Z",
+      "text": "M1 ci pass"
     },
     {
-      "at": "2026-12-25T14:02:57.015Z",
-      "text": "M1-07 done"
+      "at": "2026-12-25T19:17:01.489Z",
+      "text": "M1 e2e pass"
     },
     {
-      "at": "2026-12-25T13:00:50.647Z",
-      "text": "M1-07 review"
+      "at": "2026-12-25T19:14:15.900Z",
+      "text": "M1 ci pass"
     },
     {
-      "at": "2026-12-25T12:31:01.022Z",
-      "text": "M1-07 doing"
+      "at": "2026-12-25T19:09:48.245Z",
+      "text": "M2-07 review"
     },
     {
-      "at": "2026-12-25T12:30:43.849Z",
-      "text": "M1-06 done: 1 findings carried to the gate"
+      "at": "2026-12-25T18:56:21.546Z",
+      "text": "M1 e2e fail"
     },
     {
-      "at": "2026-12-25T11:48:38.111Z",
-      "text": "M1-06: the review's findings are fixed"
+      "at": "2026-12-25T18:53:38.722Z",
+      "text": "M1 ci pass"
     },
     {
-      "at": "2026-12-25T11:34:09.873Z",
-      "text": "M1-06 review"
+      "at": "2026-12-25T18:47:28.635Z",
+      "text": "M1-06 done"
     },
     {
-      "at": "2026-12-25T10:48:30.199Z",
-      "text": "M1-06 doing"
+      "at": "2026-12-25T18:24:36.585Z",
+      "text": "M2-07 doing"
     },
     {
-      "at": "2026-12-25T10:48:07.719Z",
-      "text": "M1-05 done"
+      "at": "2026-12-25T18:22:47.193Z",
+      "text": "M2-05 review"
     },
     {
-      "at": "2026-12-25T10:32:40.804Z",
-      "text": "M1-05 review"
+      "at": "2026-12-25T18:16:55.025Z",
+      "text": "M1 e2e pass"
     },
     {
-      "at": "2026-12-25T10:06:22.515Z",
-      "text": "M1-05 doing"
+      "at": "2026-12-25T18:14:33.761Z",
+      "text": "M2-04 review"
     },
     {
-      "at": "2026-12-25T10:06:11.294Z",
-      "text": "M1-04 done"
+      "at": "2026-12-25T18:14:03.521Z",
+      "text": "M1 ci pass"
     }
   ]
 }

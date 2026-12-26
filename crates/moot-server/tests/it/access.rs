@@ -281,6 +281,7 @@ async fn a_direct_message_leaves_no_trace() {
     let id = ada.call("dm.open", json!({"users": ["ben"]})).await["id"].clone();
     let said = ada.call("message.send", json!({"channel": id, "text": "Nobody hears this"})).await["id"].clone();
     ada.call("message.edit", json!({"message_id": said, "text": "Still nobody"})).await;
+    ben.call("message.react", json!({"message_id": said, "emoji": "👍"})).await;
     ben.call("channel.mark_read", json!({"channel": id})).await;
     no_trace(&outsiders, heard, std::slice::from_ref(&id), &said, &["\"dm\"", "nobody"]).await;
 

@@ -26,25 +26,26 @@ type Props = {
   onEmpty: () => void;
 };
 
-/** Where a change stays that is not saved: until it is, or is given up. */
-export const editKey = (message: number) => `edit.${message}`;
+/** Where a change stays that is not saved: until it is, or is given up. With its channel, for it goes when one is out of a private one. */
+export const editKey = ({ channel_id, id }: Pick<Message, "channel_id" | "id">) => `edit.${channel_id}.${id}`;
 
 /** In place of the text of a message, while one changes it. */
 export function Editor({ message, channel, boot, keyed, reopened = false, onDone, onEmpty }: Props) {
-  const qc = useQueryClient(), box = useRef<HTMLTextAreaElement>(null), [text, setText] = useState(() => kept(editKey(message.id)) ?? message.text), [sending, setSending] = useState(false);
+  const qc = useQueryClient(), box = useRef<HTMLTextAreaElement>(null), [text, setText] = useState(() => kept(editKey(message)) ?? message.text), [sending, setSending] = useState(false);
   const { shown, left } = measure(text, boot), completing = useCompletions(box, channel, boot);
-  const type = (now: string) => { setText(now); keep(editKey(message.id), now === message.text ? "" : now); };
+  const type = (now: string) => { setText(now); keep(editKey(message), now === message.text ? "" : now); };
 
   useEffect(() => {
-    const field = box.current!, now = document.activeElement;
-    if (reopened && (onTouch() || !(now?.matches("body, main") || (now instanceof HTMLTextAreaElement && now.value === "")))) return;
+    const field = box.current!, now = document.activeElement, page = pageOf(field);
+    // Nor from the thread beside the channel, or the other way round.
+    if (reopened && (onTouch() || !(now === document.body || now === page || (now instanceof HTMLTextAreaElement && now.value === "" && pageOf(now) === page)))) return;
     field.focus({ preventScroll: true });
     field.setSelectionRange(field.value.length, field.value.length);
     field.closest("article")?.scrollIntoView({ block: "nearest" }); // the box is higher than the text was
   }, []);
 
   const leave = () => {
-    keep(editKey(message.id), "");
+    keep(editKey(message), "");
     if (keyed) box.current?.closest("article")?.focus();
     else focusPage(pageOf(box.current));
     onDone();
@@ -63,9 +64,10 @@ export function Editor({ message, channel, boot, keyed, reopened = false, onDone
     }
   };
 
-  // Wherever the focus is: an edit closes before the pane does. What lies above the page keeps its Esc for itself.
+  // Wherever the focus is: an edit closes before the pane does. What lies above the page keeps its Esc for itself. With one in the channel and one in its thread it closes the one with the focus.
   const onEsc = useEffectEvent((event: KeyboardEvent) => {
-    if (event.key !== "Escape" || event.isComposing) return;
+    const at = document.activeElement?.closest("article [data-slot=composer]");
+    if (event.key !== "Escape" || event.isComposing || taken.has(event) || (at && !at.contains(box.current))) return;
     taken.add(event);
     leave();
   });

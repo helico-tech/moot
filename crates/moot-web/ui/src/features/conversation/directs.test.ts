@@ -28,5 +28,5 @@ test("one of which I hear nothing says nothing, and its own level comes before m
   expect(all.map((one) => stateOf(one, mine))).toEqual(["unread", "quiet", "unread"]);
   expect(all.map((one) => stateOf(one, quiet))).toEqual(["quiet", "quiet", "unread"]);
   expect([forYou(mine), forYou(quiet)]).toEqual([4, 3]);
-  expect([nextUnread(mine, 1, 1)?.id, nextUnread(quiet, 3, 1)?.id]).toEqual([3, undefined]);
+  expect([nextUnread(mine, "1", 1)?.id, nextUnread(quiet, "3", 1)?.id]).toEqual([3, undefined]);
 });

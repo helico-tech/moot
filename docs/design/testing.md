@@ -894,8 +894,8 @@ Times are for an Apple silicon laptop. A budget changes only with a line in the 
 
 ## 11. CI
 
-The jobs are in [release.md, section 4](release.md#4-ci). They need no secrets, so they run for forks too. How long a
-pull request waits is measured at the end of M1 and then written here as the goal. That the milestone's gates (`ci`,
+The jobs are in [release.md, section 4](release.md#4-ci). They need no secrets, so they run for forks too. A
+pull request waits 5½ minutes (measured at the end of M1; the browser tests take longest). The goal is to stay under 10. That the milestone's gates (`ci`,
 `e2e`, `design`, `security`) are `pass` in `work/progress.json` is checked by `scripts/release.sh`, before the tag.
 
 **Flaky tests.** A test that fails once without a change in the code is a bug, in the product or in the test.
