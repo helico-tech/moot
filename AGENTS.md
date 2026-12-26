@@ -2,8 +2,7 @@
 
 Team chat a small team hosts for itself. One Rust binary, `moot`: `moot serve` runs the server
 with the web app inside, the rest is the CLI. One server holds several workspaces, each with its own SQLite file and folder of
-uploads, and one small database for accounts and passkeys (from M2.5; until then one server is one workspace). Read
-[docs/architecture.md](docs/architecture.md) first, then the design
+uploads, and one small database for accounts and passkeys. Read [docs/architecture.md](docs/architecture.md) first, then the design
 page for what you touch. Start work from [work/queue.md](work/queue.md).
 
 ## Build, run, test
@@ -31,7 +30,7 @@ no service to start.
 | `crates/moot-api` | the operation table, its types, event types, the OpenAPI document; no I/O |
 | `crates/moot-server` | `store` (the only SQL), `ops` (one file per noun), `events`, `auth`, `files`, `push`, `http`, `mcp` |
 | `crates/moot-web` | the web app compiled into the binary; `ui/` is the React app |
-| `crates/moot` | the binary: `serve`, `setup-link`, the CLI made from the table; `sign-in-link` (from M2.5), `watch` (from M5), `backup` (from M6) |
+| `crates/moot` | the binary: `serve`, `setup-link`, the CLI made from the table; `sign-in-link`; `watch` (from M5), `backup` (from M6) |
 | `site/` | the product site for moot.helico.app (static files, Cloudflare; from M6) |
 | `deploy/` | Dockerfile; compose with Caddy (from M6) |
 | `skills/moot/` | the skill that teaches Claude Code to use moot (from M5) |
@@ -72,9 +71,8 @@ no service to start.
 `moot-server/src/ops/<noun>.rs`, with its events. 3. A test through the router: the good path, who
 may not call it, bad input. 4. `just gen`. 5. Use it from the web app if a screen needs it.
 
-**Add a table or a column.** A new numbered file in `crates/moot-server/migrations/` (from M2.5 in its `server/` or `workspace/`);
-never edit
-an old one. The queries go in `store`.
+**Add a table or a column.** A new numbered file in `crates/moot-server/migrations/server/` or
+`workspace/`; never edit an old one. The queries go in `store`.
 
 **Add a screen or a state.** 1. Build it from `components/ui/`. 2. Add it to the screen catalogue
 so `just shots` photographs it in every size and theme. 3. An end-to-end step if it has behaviour.

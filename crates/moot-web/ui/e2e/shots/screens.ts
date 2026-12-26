@@ -10,7 +10,7 @@ import type { Serve } from "../server";
  * The last milestone whose rows of the catalogue are all in `screens`. The story that builds the last screen of a milestone
  * raises it, not the first one (docs/design/testing.md, section 3).
  */
-export const MILESTONE: `M${number}` = "M2";
+export const MILESTONE: `M${number}` = "M2.5";
 
 export type Screen = {
   /** The row in the screen catalogue of docs/design/ui.md, section 10. */

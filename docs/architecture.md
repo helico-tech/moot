@@ -6,7 +6,7 @@ contradict it. Decisions behind it are in [adr/](adr/). Details:
 [UI](design/ui.md), [testing](design/testing.md), [release](design/release.md).
 
 The design pages describe moot from 0.4.0 on ([M2.5](../work/epics/M2.5-workspaces.md)): several workspaces, and passkeys. Up to
-0.3.0 one server is one workspace at `/`, people have a password, and everything is in one `moot.db`.
+0.3.0 one server was one workspace at `/`, people had a password, and everything was in one `moot.db`.
 
 ## What it is
 

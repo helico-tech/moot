@@ -207,13 +207,12 @@ installs. Homebrew installs that way too, so the UI must build without install s
   leaving out `ui/` and `target/`. 200 ms after the last change it runs `cargo build -p moot`. When
   that works it stops the server and starts the new one. When it fails the old server keeps running.
 - Ctrl-C stops both. If one exits, the other is stopped too.
-- From M2.5 it sets `MOOT_URL` to `http://localhost:5173` when it is not set: that is the address the browser sees, and the only
+- It sets `MOOT_URL` to `http://localhost:5173` when it is not set: that is the address the browser sees, and the only
   other one at which moot signs anybody in is its own port.
 - It sets `MOOT_ADDR` to `127.0.0.1:8585` when it is not set, so it never meets an installed moot on 8484. When the
   port is taken it says so, names `MOOT_ADDR=127.0.0.1:8686 just dev`, and stops.
 
-Vite proxies `/api` (with `ws: true`), `/files/`, `/hooks/`, `/mcp` and `/healthz`, from M2.5
-`^/([a-z][a-z0-9-]*/)?api/v1/` (with `ws: true`), `^/[a-z][a-z0-9-]*/(files/|hooks/|mcp$)` and `/healthz`, to
+Vite proxies `^/([a-z][a-z0-9-]*/)?api/v1/` (with `ws: true`), `^/[a-z][a-z0-9-]*/(files/|hooks/|mcp$)` and `/healthz`, to
 `http://${process.env.MOOT_ADDR ?? "127.0.0.1:8585"}`. It leaves `Host` alone (`changeOrigin: false`), so the server's same-origin check passes on :5173.
 
 **Toolchains.** Keep these three on the same Rust release. Homebrew builds with its own newest Rust.

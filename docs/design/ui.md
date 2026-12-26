@@ -3,7 +3,6 @@
 The design of the web app. Build from this page; judge screenshots against it. The spine is
 [architecture](../architecture.md); what we do not build is in [vision](../vision.md); the demo team,
 the screenshot suite, the scan and the review are in [testing](testing.md).
-Several workspaces and passkeys come with M2.5; until then there is one workspace at `/`, and a sign-in with a password.
 Where a wireframe and the wording table (section 8) differ, the table wins. In the wireframes ▣ is the
 mark, ◍ an avatar, ⌕ search, ⌾ attach, ☺ emoji, ♢ the bell, ▤ reply, ⚇ people, ⚿ a lock, ➤ send.
 

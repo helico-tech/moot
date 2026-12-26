@@ -206,7 +206,9 @@ test("E7-09 lost everything", async ({ server, page: fresh, expectErrors }) => {
   await expect(page.getByRole("button", { name: "More about Tom Becker" })).toBeFocused();
 
   await tom.api("workspace.create", { name: "Other", address: "other" });
-  const ben = await server.join("ben", "Ben Okafor", "/other", tom), left = await tom.api("account.sign_in_link", { account_id: 1 });
+  const ben = await server.join("ben", "Ben Okafor"), { url } = await tom.in("/other")("invite.create", {});
+  await ben.in("/other")("invite.join", { token: new URL(url).hash.slice(1) });
+  const left = await tom.api("account.sign_in_link", { account_id: 1 });
   await page.reload();
   await more(page, "Tom Becker", "No longer server admin");
   const takes = page.getByRole("alertdialog", { name: "Take server admin away from Tom Becker?" });
@@ -215,14 +217,14 @@ test("E7-09 lost everything", async ({ server, page: fresh, expectErrors }) => {
   await expect(page.getByText("Server admin", { exact: true })).toHaveCount(1);
 
   await page.getByRole("textbox", { name: "Find someone" }).fill("ben");
-  await expect(page.getByRole("listitem")).toHaveText([/^Ben Okafor@ben · Other$/]);
+  await expect(page.getByRole("listitem")).toHaveText([/^Ben Okafor@ben · Other, Test$/]);
   await more(page, "Ben Okafor", "Make a sign-in link");
   const asks = page.getByRole("alertdialog", { name: "Make a sign-in link for Ben Okafor?" });
   await expect(asks).toContainText("Whoever opens it is signed in as Ben, in every workspace Ben is in. Give it to Ben and nobody else. It works once, for one hour.");
   await asks.getByRole("button", { name: "Create link" }).click();
   const link = (await page.getByRole("dialog", { name: "Sign-in link for Ben Okafor" }).locator("code").textContent())!;
 
-  // Tom owns the workspace that Ben is in, and that is nothing here.
+  // Tom owns a workspace that Ben is in, and that is nothing here.
   const his = await tom.open(`${server.url}/other/`);
   await his.getByRole("button", { name: /^Other/ }).click();
   await expect(his.getByRole("menuitem", { name: "Settings", exact: true })).toBeVisible();
@@ -242,6 +244,7 @@ test("E7-09 lost everything", async ({ server, page: fresh, expectErrors }) => {
   await fresh.goto(link);
   await button(fresh, USE).click();
   await button(fresh, MAKE).click();
+  await fresh.getByRole("list", { name: "Your workspaces" }).getByRole("link", { name: "Other" }).click();
   await expect(general(fresh)).toBeVisible();
   await expect(fresh).toHaveURL(`${server.url}/other/c/1`);
 });

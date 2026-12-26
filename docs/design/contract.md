@@ -5,9 +5,8 @@ What the server promises: its tables, types, operations, events and exact rules.
 MCP column; this page does not repeat those two. Code that disagrees with this page is wrong, or
 this page is changed in the same commit.
 
-It describes moot from 0.4.0 on. What it says about several workspaces, accounts and passkeys is built in
-[M2.5](../../work/epics/M2.5-workspaces.md). Until then there is one workspace, whose addresses start at `/`, and people have a
-password.
+It describes moot from 0.4.0 on ([M2.5](../../work/epics/M2.5-workspaces.md)). Before that a server was one workspace, whose addresses
+started at `/`, and people had a password.
 
 1. [Conventions](#1-conventions) · 2. [Tables](#2-tables) · 3. [Types](#3-types) ·
 4. [Operations](#4-operations) · 5. [Events and the stream](#5-events-and-the-stream) ·
