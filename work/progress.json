@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-26T05:38:00.454Z",
+  "updated": "2026-12-26T05:49:02.398Z",
   "phase": "build",
-  "now": "Releasing 0.2.0: pushing the commit",
+  "now": "",
   "milestones": [
     {
       "id": "M0",
@@ -97,8 +97,11 @@
       "id": "M1",
       "title": "Core chat",
       "version": "0.2.0",
-      "status": "review",
-      "release": null,
+      "status": "released",
+      "release": {
+        "tag": "v0.2.0",
+        "brew": true
+      },
       "gates": {
         "ci": "pass",
         "e2e": "pass",
@@ -507,6 +510,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-26T05:49:02.375Z",
+      "text": "M1 released as v0.2.0, in Homebrew"
+    },
+    {
       "at": "2026-12-26T05:37:51.869Z",
       "text": "M1 e2e pass"
     },
@@ -621,10 +628,6 @@
     {
       "at": "2026-12-25T16:48:45.511Z",
       "text": "M1-10 done"
-    },
-    {
-      "at": "2026-12-25T16:43:38.413Z",
-      "text": "M1-10: a dialog gives the focus back to the page as a whole"
     }
   ]
 }
