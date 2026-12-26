@@ -17,6 +17,7 @@ What changed for people who use or host moot. Newest first.
 - Pick an emoji from the ☺ in the box for a message, or type `:ta` and choose. `:tada:` becomes 🎉.
 - The logo stays when the server is away.
 - Esc on a message, or on "Jump to latest", takes the keyboard along to the newest message, also in a long channel where that has yet to load.
+- A notice at the top of the window no longer lies on an open dialog, and the same error shows once.
 - Over HTTP, for a session that is signed in: `channel.mark_read`, for how far you have read, `channel.set_notify`, for what you hear of a channel, and `dm.open`, for the direct message with the people you name.
 
 ## 0.2.0 (2026-12-26)

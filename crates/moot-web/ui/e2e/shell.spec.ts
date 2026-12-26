@@ -257,6 +257,82 @@ test("with the network gone the app stays, and goes on when it is back @webkit",
   expect(opened).toBe(1);
 });
 
+for (const [width, height] of [[1280, 900], [1280, 420], [390, 844], [390, 480]] as const) test(`toasts leave a dialog free, also below the bar: ${width}×${height}`, async ({ server }) => {
+  const mia = await server.setup(), { id: message_id } = await mia.api("message.send", { channel: 1, text: "Lunch?" }), page = await mia.open("/c/1"), context = page.context();
+  for (const emoji of ["🎉", "👍", "👀"]) await mia.api("message.react", { message_id, emoji });
+  await page.setViewportSize({ width, height });
+  mia.expectErrors(/400/, /ERR_INTERNET_DISCONNECTED/, /ERR_CONNECTION_REFUSED/);
+  const chips = page.getByRole("group", { name: "Reactions" }).getByRole("button", { name: /you reacted$/ }), toasts = page.locator("[data-slot=toast]").filter({ visible: true }), dialog = page.locator("[data-slot=dialog]");
+  // What was pressed before the dialog opens is refused when it is there.
+  let refuse: (() => void)[] = [], says = (n: number) => `The server is busy with number ${n}.`;
+  await page.route("**/api/v1/message.unreact", async (route) => {
+    const n = refuse.length + 1;
+    await new Promise<void>((go) => refuse.push(go));
+    await route.fulfill({ status: 400, json: { error: { code: "invalid", message: says(n) } } });
+  });
+  await expect(chips).toHaveCount(3);
+  await page.waitForLoadState("networkidle");
+  await context.setOffline(true);
+  await server.stop();
+  await expect(page.getByText("Reconnecting…").or(page.getByText(/^Can’t reach moot/)).first()).toBeVisible({ timeout: 10_000 });
+
+  /** Every toast is whole on the screen, and lies on nothing of the dialog, which is whole on the screen as well. */
+  const free = async (what: string, texts: string[]) => {
+    await expect(toasts, what).toHaveText(texts);
+    await expect.poll(() => dialog.evaluate((el) => {
+      const rect = (of: Element) => of.getBoundingClientRect(), popup = rect(el), wrong: string[] = [];
+      // On a phone the palette is a page of its own: there it is about what is in it.
+      const parts = popup.top <= 0 ? [...el.querySelectorAll("input, button, [role=option]")].filter((part) => part.checkVisibility()).map(rect) : [popup];
+      if (popup.top < 0 || popup.bottom > innerHeight) wrong.push(`the dialog is at ${popup.top} to ${popup.bottom}`);
+      for (const toast of document.querySelectorAll("[data-slot=toast]:not([data-limited])")) {
+        const { top, bottom, left, right } = rect(toast);
+        if (top < 0 || bottom > innerHeight) wrong.push(`a toast is at ${top} to ${bottom}`);
+        for (const part of parts) if (part.top < bottom && part.bottom > top && part.left < right && part.right > left) wrong.push(`a toast at ${top} to ${bottom} lies on what is at ${part.top} to ${part.bottom}`);
+      }
+      return wrong;
+    }), what).toEqual([]);
+  };
+  const phone = width < 700, opens: [string, () => Promise<void>][] = [
+    ["a form", async () => {
+      await page.getByRole("button", { name: "More", exact: true }).first().click();
+      await page.getByRole("menuitem", { name: "Edit channel" }).click();
+    }],
+    ["the palette", () => page.keyboard.press("ControlOrMeta+K")],
+    ["the shortcuts, which are long", () => page.keyboard.press("ControlOrMeta+/")],
+  ];
+  for (const [what, open] of opens) {
+    refuse = [];
+    for (let n = 1; n <= 3; n++) {
+      await chips.first().click(); // it goes, or is not mine any more
+      await expect.poll(() => refuse.length).toBe(n);
+    }
+    await open();
+    await expect(dialog).toBeVisible();
+    refuse[0]!();
+    await free(`${what}, one toast`, [says(1)]);
+    refuse[1]!();
+    refuse[2]!();
+    await free(`${what}, three`, [says(3), says(2), says(1)]);
+    if (what === "a form") await expect(dialog.getByRole("button", { name: "Save", exact: true })).toBeInViewport({ ratio: 1 });
+    // Without the dialog they are back below the header, or the search box.
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    expect((await toasts.first().boundingBox())!.y).toBeGreaterThan(phone ? 50 : 52);
+    for (const n of [3, 2, 1]) await toasts.filter({ hasText: says(n) }).getByRole("button", { name: "Close notice" }).click();
+    await expect(page.locator("[data-slot=toast]")).toHaveCount(0);
+  }
+
+  // The same error again takes the place of the first one.
+  says = () => "That didn’t work. Try again.";
+  refuse = [];
+  for (let n = 1; n <= 3; n++) {
+    await chips.first().click();
+    await expect.poll(() => refuse.length).toBe(n);
+  }
+  for (const [i, no] of refuse.entries()) { no(); await expect(chips).toHaveCount(i + 1); }
+  await expect(page.locator("[data-slot=toast]")).toHaveText(["That didn’t work. Try again."]);
+});
+
 test.describe("with the demo team", () => {
   test.use({ serve: { kind: "team" } });
   test.beforeEach(({ context, server }) => signIn(context, server));

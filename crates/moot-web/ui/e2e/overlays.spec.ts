@@ -167,7 +167,7 @@ test("a confirmation keeps the focus after a press beside it, and the page behin
     }
   }
   const toast = page.locator("[data-slot=toast]"); // what speaks can be closed, also now
-  await button(toast, "Close").click();
+  await button(toast, "Close notice").click();
   await expect(toast).toHaveCount(0);
   await expect(asks).toBeVisible();
   // Nor when the focus is lost all the same, as after a visit to the address bar.
@@ -466,7 +466,7 @@ test("a toast stays 5 seconds, an error 10, and there are three at most", async 
   await page.clock.runFor(200);
   await expect(toasts).toHaveCount(0);
   await says("Say an error");
-  await button(toasts, "Close").click();
+  await button(toasts, "Close notice").click();
   await page.clock.runFor(200); // it fades out
   await expect(toasts).toHaveCount(0);
 
@@ -507,7 +507,7 @@ test("F6 goes to the button of the newest toast, and back @webkit", async ({ pag
   const name = page.getByRole("dialog").getByRole("textbox", { name: "Name" });
   await expect(name).toBeFocused();
   await keys.press("F6"); // over a dialog too
-  await expect(button(toasts, "Close")).toBeFocused();
+  await expect(button(toasts, "Close notice")).toBeFocused();
   await keys.press("Enter");
   await expect(toasts).toHaveCount(0);
   await expect(name).toBeFocused();
@@ -529,7 +529,7 @@ test("Tab goes past the toasts, and from one to the next once one is there @webk
   await keys.press("F6");
   await expect(button(toasts, "Undo")).toBeFocused();
   await keys.press(tab);
-  await expect(button(toasts, "Close")).toBeFocused();
+  await expect(button(toasts, "Close notice")).toBeFocused();
   await keys.press("F6");
   await expect(last).toBeFocused();
 });
@@ -539,14 +539,14 @@ test("Esc on a toast closes that toast and nothing else @webkit", async ({ page 
   const keys = page.keyboard, toasts = page.locator("[data-slot=toast]"), tip = page.locator("[data-slot=tooltip]");
   const [dialog, asks] = [page.getByRole("dialog", { name: "New channel" }), page.getByRole("alertdialog")];
   const name = dialog.getByRole("textbox", { name: "Name" });
-  for (const [says, first] of [["Say something", toasts], ["Leave #random", button(toasts, "Undo")], ["Say an error", button(toasts, "Close")]] as const) {
+  for (const [says, first] of [["Say something", toasts], ["Leave #random", button(toasts, "Undo")], ["Say an error", button(toasts, "Close notice")]] as const) {
     await button(page, says).click();
     await button(page, "New channel").click();
     await expect(name).toBeFocused(); // by itself, before a key is for the toast
     await name.fill("bikes-of-the-shop");
     await keys.press("F6");
     await expect(first).toBeFocused();
-    if (says === "Say an error") await expect(tip).toHaveText("Close"); // it goes with the toast, and does not keep it
+    if (says === "Say an error") await expect(tip).toHaveText("Close notice"); // it goes with the toast, and does not keep it
     await keys.press("Escape");
     await expect(toasts, says).toHaveCount(0);
     await expect(tip).toHaveCount(0);

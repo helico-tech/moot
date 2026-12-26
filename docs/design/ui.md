@@ -221,7 +221,7 @@ smile, device, sun, moon, play. `more` is drawn with a 2 px stroke. New ones:
 | Message text | at most 680 | left aligned; the row and its hover go edge to edge |
 | Code blocks, tables | at most 800 | they scroll sideways inside |
 | Settings content | at most 720 | left aligned, 32 px from the navigation, and so is the title in its header |
-| Dialog | 480 | 400 for confirmations, 560 for the palette; top at 12vh, height at most 76vh, the body scrolls |
+| Dialog | 480 | 400 for confirmations, 560 for the palette; top at 12vh, height at most 76vh, the body scrolls. Where toasts need more than that above it, it starts 8 px below them |
 
 The page never scrolls; only the lists do.
 
@@ -315,7 +315,7 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `palette` | | a field with a `command-list` below it, on top of the page; on a phone a page of its own, with an arrow that closes it. The field has the focus at once, so nothing is lost of what is typed right behind the keys |
 | `skip-link` | | "Skip to the conversation": the first stop of Tab, and seen only while it has the focus |
 | `command-list` | palette, `@` `#` `:` completions | 36 px rows, first one highlighted with `--selected`; matched letters 600, in the handle 500 and in `--text`. In a narrow row, here and in a `combobox`, the handle is cut before the name, and left out when less than 48 px of it would show. For `:` a row is the character and its short name |
-| `toast` | `info`, `error`; optional action | top centre of the main area, 8 px under the header (under the `page-bar` when there is one, and on the home page of a phone under the search box), on every size, so it never covers the composer; 5 s, errors 10 s and a ✕; at most 3 |
+| `toast` | `info`, `error`; optional action | top centre of the main area, 8 px under the header (under the `page-bar` when there is one, and on the home page of a phone under the search box), on every size, so it never covers the composer. While a dialog is open: 8 px under the top of the window, and the dialog, the sheet or a phone's palette makes room below them, so that a toast lies on none of it. 5 s, errors 10 s and a ✕, "Close notice", because what is open has a "Close" of its own; at most 3. The same error again takes the place of the first one, unless its action leads somewhere else |
 | `page-bar` | `warn`, `info` | 36 px. In a conversation it lies over the top of the list, under the header, and moves nothing; on other pages it pushes content down. Its button is in `--link` on `info`, and in `--text` on `warn`. On a phone its text and button are `small`, so that the longest line fits |
 | `nav-item` | channel, person, action; `selected`, `unread`, `quiet`, `unsent` | 28 px high, icon 16 or avatar 20 in a 20 px column, 8 px gap |
 | `section-label` | with an action button | 28 px high, 8 px above |
