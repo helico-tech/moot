@@ -8,8 +8,8 @@ import { Watch } from "./watch";
 export type TestServer = Server & {
   /** Makes the workspace "Test", at `/test`, and gives its owner, Mia, in `#general`. */
   setup: () => Promise<Person>;
-  /** Somebody new in `#general`, whom Mia has invited: `join("ben", "Ben Okafor")`. After `setup`. Or in the `#general` of another workspace of hers alone: `/other`. */
-  join: (handle: string, name: string, workspace?: string) => Promise<Person>;
+  /** Somebody new in `#general`, whom Mia has invited: `join("ben", "Ben Okafor")`. After `setup`. Or in the `#general` of another workspace, `/other`, which is of `by`. */
+  join: (handle: string, name: string, workspace?: string, by?: Person) => Promise<Person>;
 };
 
 type Fixtures = {
@@ -41,10 +41,9 @@ export const test = base.extend<Fixtures>({
       return person;
     };
     const setup = async () => enter("setup", await server.setupLink, { handle: "mia", name: "Mia Larsen" }, { workspace_name: "Test", workspace_address: "test" });
-    const join = async (handle: string, name: string, workspace = server.workspace) => {
-      const [mia] = people;
-      if (!mia) throw new Error("join: nobody has set it up");
-      return enter("invite", (await mia.in(workspace)("invite.create", { max_uses: 1 })).url, { handle, name }, {}, workspace);
+    const join = async (handle: string, name: string, workspace = server.workspace, by = people[0]) => {
+      if (!by) throw new Error("join: nobody has set it up");
+      return enter("invite", (await by.in(workspace)("invite.create", { max_uses: 1 })).url, { handle, name }, {}, workspace);
     };
     let well = false;
     try {

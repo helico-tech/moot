@@ -8,7 +8,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use axum::http::Method;
-use moot_api::Role;
+use moot_api::{Role, Time, UserRef};
 use moot_server::store::{self, NewUser, newest_seq};
 use moot_server::{Server, Settings};
 use serde_json::{Value, json};
@@ -363,7 +363,54 @@ mod between_two_databases {
         assert_eq!(s.ask_server("SELECT json_array(name) FROM workspaces").await, json!(["Harbour"]));
     }
 
-    /// `account.update` comes later; what it can leave is put right already.
+    #[tokio::test]
+    async fn changing_a_handle() {
+        // The account; the first workspace; the second.
+        for step in 1..=3 {
+            println!("after step {step}");
+            let s = TestServer::start().await;
+            let (dock, zoo) = (s.workspace("dock").await, s.workspace("zoo").await);
+            let ada = s.member("ada").await;
+            dock.member("ada").await;
+            // Out of this one, and she is still shown there.
+            zoo.member("ada").await;
+            zoo.app.store.write(|tx, _| store::deactivate(tx, 2, Time(1))).await.unwrap();
+            dock.bot("ada-l").await;
+            let s = stopped(s, &ada, "account.update", &json!({"handle": "ada-l"}), step).await;
+
+            let ada = s.outside("ada-l", false).await;
+            assert_eq!(ada.account, 4, "the same account");
+            for (place, bot) in [("test", None), ("dock", Some("ada-l-2")), ("zoo", None)] {
+                let people = s.server.at(place).store.read(|tx| store::users(tx, 0, 100)).await.unwrap();
+                let handles: Vec<_> = people.iter().map(|user| user.handle.as_str()).collect();
+                let owner = if place == "test" { "olga".to_string() } else { format!("olga-{place}") };
+                assert_eq!(
+                    handles,
+                    [Some(owner.as_str()), Some("ada-l"), bot].into_iter().flatten().collect::<Vec<_>>()
+                );
+            }
+            assert_eq!(ada.call("client.boot", nothing()).await["me"]["user"]["handle"], "ada-l");
+        }
+    }
+
+    /// Two who swap theirs, one after the other, and the server stops in the middle of each.
+    #[tokio::test]
+    async fn swapping_handles() {
+        let mut s = TestServer::start().await;
+        s.workspace("other").await.member("ben").await;
+        s.member("ada").await;
+        s.member("ben").await;
+        for (who, handle) in [("ada", "away"), ("ben", "ada"), ("away", "ben")] {
+            let client = s.outside(who, false).await;
+            s = stopped(s, &client, "account.update", &json!({"handle": handle}), 1).await;
+        }
+        let people = "SELECT json_group_array(name || ' ' || handle) FROM (SELECT * FROM users ORDER BY id)";
+        assert_eq!(s.ask(people).await, json!(["olga olga", "ada ben", "ben ada"]));
+        let there = s.server.at("other").store.read(|tx| store::user(tx, &UserRef::Id(2))).await.unwrap();
+        assert_eq!((there.name.as_str(), there.handle.as_str()), ("ben", "ada"));
+    }
+
+    /// Whatever a backup of one of the two databases can leave.
     #[tokio::test]
     async fn a_new_handle() {
         let s = TestServer::start().await;

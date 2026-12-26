@@ -147,6 +147,30 @@ pub struct Passkey {
     pub last_used_at: Time,
 }
 
+/// A browser where you are signed in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Session {
+    pub id: i64,
+    /// What the browser said it is, its first 300 characters.
+    pub user_agent: String,
+    /// The passkey that it was last opened with. `null`: it was a sign-in link, or that passkey is gone.
+    pub passkey_id: Option<i64>,
+    pub created_at: Time,
+    pub last_used_at: Time,
+    /// Whether it is the one that asks.
+    pub current: bool,
+}
+
+/// An account as whoever runs the server sees it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ServerAccount {
+    pub account: Account,
+    /// The workspaces that they are in.
+    pub workspace_ids: Vec<i64>,
+    /// When a session of theirs was last used, to the hour. `null`: they are signed in nowhere.
+    pub last_used_at: Option<Time>,
+}
+
 /// A link that signs one browser in, once.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct SignInLink {
@@ -435,6 +459,38 @@ pub struct UseSignInLink {
 pub struct PickDemoPerson {
     /// Of somebody of the made-up team
     pub handle: String,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RevokeSession {
+    /// Its id, from the list
+    pub session_id: i64,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateAccount {
+    /// What people type after @ to mention you
+    pub handle: String,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListAccounts {
+    /// How many at once, 1000 at most
+    #[serde(default = "page")]
+    pub limit: u32,
+    /// The next_cursor of the page before
+    pub cursor: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetServerAdmin {
+    /// Who it is, from the list
+    pub account_id: i64,
+    pub server_admin: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]

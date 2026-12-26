@@ -53,9 +53,10 @@ fn rule(id: &str) -> Rule {
         "account.sign_in_link" | "passkey.start" | "passkey.list" => Rule::Account,
         "passkey.finish" => Rule::AccountWith("That took too long. Try again."),
         "passkey.rename" | "passkey.remove" => Rule::AccountWith("You have no such passkey."),
-        "auth.logout" | "account.show" => Rule::Account,
+        "auth.revoke_session" => Rule::AccountWith("You are not signed in there."),
         "invite.join" => Rule::AccountWith("This invite link doesn’t work."),
-        "workspace.list" | "workspace.create" => Rule::ServerAdmin,
+        "auth.logout" | "auth.sessions" | "account.show" | "account.update" => Rule::Account,
+        "account.list" | "account.set_admin" | "workspace.list" | "workspace.create" => Rule::ServerAdmin,
         "invite.create" => Rule::WithASession,
         "client.boot" | "user.list" | "user.show" | "channel.create" | "channel.list" | "dm.open" => Rule::SignedIn,
         "workspace.update" => Rule::Admin,
@@ -166,7 +167,12 @@ async fn every_operation_lets_in_who_may_call_it() {
                 }
                 Rule::Account | Rule::ServerAdmin => {
                     // In a session of its own: what this does may end it. A token of the same person gets nowhere.
-                    caller.with_session().await.call(op.id, sample(op.id)).await;
+                    let mut input = sample(op.id);
+                    // Two people cannot have one handle.
+                    if op.id == "account.update" {
+                        input["handle"] = json!(format!("by-{}", name.replace('_', "-")));
+                    }
+                    caller.with_session().await.call(op.id, input).await;
                     if !out {
                         let e = refused(&s, &caller.with_token().await, op.id, sample(op.id)).await;
                         assert_eq!((e.status, e.message.as_str()), (401, "Sign in to go on."));

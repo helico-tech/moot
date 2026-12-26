@@ -60,10 +60,21 @@ const sameLink = (page: Page) => page.route("**/api/v1/invite.create", async (ro
   const response = await route.fetch(), made = (await response.json()) as Output<"invite.create">, { protocol, origin, pathname } = new URL(made.url);
   await route.fulfill({ response, json: { ...made, url: `${protocol === "https:" ? origin : "http://localhost:8484"}${pathname}#demo-link-not-real` } });
 });
+/** The same for a sign-in link. */
+const sameSignInLink = (page: Page) => page.route("**/api/v1/account.sign_in_link", async (route) => {
+  const response = await route.fetch(), made = (await response.json()) as Output<"account.sign_in_link">;
+  await route.fulfill({ response, json: { ...made, url: "https://chat.example.com/link#demo-link-not-real" } });
+});
+/** An item of the ⋯ of a passkey of Mia, or of somebody on the server. */
+const about = (name: string, item?: string) => async (page: Page) => {
+  await page.getByRole("button", { name: `More about ${name}`, exact: true }).click();
+  await page.getByRole("menuitem").first().waitFor();
+  if (item) await page.getByRole("menuitem", { name: item }).click();
+};
 /** A sign-in link for Mia. */
 const signInLink = async (server: TestServer) => (await callerOf(server, MIA)("account.sign_in_link", {})).url;
 /** The same for the address of a workspace, which begins with that of the server. */
-const samePort = (page: Page) => page.getByText(/localhost:\d+/).evaluateAll((all) => { for (const { firstChild: text } of all) text!.nodeValue = text!.nodeValue!.replace(/localhost:\d+/, "localhost:8484"); });
+const samePort = (page: Page) => page.getByText(/localhost:\d+/).evaluateAll((all) => { for (const { childNodes } of all) for (const text of childNodes) if (text.nodeValue) text.nodeValue = text.nodeValue.replace(/localhost:\d+/, "localhost:8484"); });
 /** A server that Mia has just set up, on which she is alone. */
 const ownServer = async (page: Page, server: TestServer) => { await signIn(page.context(), server, await server.setup()); };
 /** One that is set up, and nobody is signed in. */
@@ -582,7 +593,32 @@ export const screens: Screen[] = [
   { id: "settings/invites", path: "/settings/invites" },
   { id: "settings/invites-member", path: "/settings/invites", as: PRIYA },
   { id: "settings/invites-empty", path: "/settings/invites", server: "empty", before: ownServer },
-  { id: "settings/workspace", path: "/settings/workspace" },
+  { id: "settings/workspace", path: "/settings/workspace", reach: samePort },
+  { id: "settings/account", path: "/settings/account" },
+  {
+    id: "settings/account-taken",
+    path: "/settings/account",
+    reach: async (page) => { await fill(page, { Handle: "tom" }); await page.getByRole("button", { name: "Save" }).click(); await page.getByText("That handle is taken.").waitFor(); },
+    allow: [/409/],
+  },
+  { id: "settings/account-link", path: "/settings/account", as: PRIYA }, // in the demo nobody but Mia has a passkey
+  {
+    id: "settings/add-device",
+    path: "/settings/account",
+    before: sameSignInLink,
+    reach: async (page) => { await press(page, "Add a device"); await page.getByRole("group", { name: "Sign-in link" }).waitFor(); },
+  },
+  { id: "settings/passkey-rename", path: "/settings/account", reach: about("Safari on iPhone", "Rename") },
+  { id: "settings/passkey-remove", path: "/settings/account", reach: about("Safari on iPhone", "Remove") },
+  {
+    id: "settings/passkey-again",
+    path: "/settings/account",
+    before: (page) => page.route("**/api/v1/account.sign_in_link", (route) => route.fulfill({
+      status: 403, json: { error: { code: "forbidden", message: "Use your passkey again to do this.", field: "session", retry_after: null } } satisfies { error: object },
+    })),
+    reach: async (page) => { await press(page, "Add a device"); await page.getByRole("alertdialog").waitFor(); },
+    allow: [/403/],
+  },
   { id: "not-found/conversation", path: "/c/99999" },
   {
     id: "server/workspaces",
@@ -594,6 +630,15 @@ export const screens: Screen[] = [
       const other = { ...items[0]!, id: 99, name: "Lock Keepers", address: "lock-keepers", member_count: 5 };
       await route.fulfill({ response, json: { ...rest, items: [...items, other] } });
     }),
+  },
+  { id: "server/people", path: "/server/people", at: "server" },
+  { id: "server/people-menu", path: "/server/people", at: "server", reach: about("Tom Becker") },
+  {
+    id: "server/sign-in-link",
+    path: "/server/people",
+    at: "server",
+    before: sameSignInLink,
+    reach: async (page) => { await about("Noor de Vries", "Make a sign-in link")(page); await press(page, "Create link"); await page.getByRole("group", { name: "Sign-in link" }).waitFor(); },
   },
   { id: "not-found/workspace", path: "/nothing-here/", at: "server", allow: [/404/] },
   { id: "not-found/page", path: "/nothing/here" },

@@ -1,0 +1,143 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRef, useState } from "react";
+import { call, type Schema } from "@/api/client";
+import { ACCOUNT, type Mine } from "@/app/account";
+import { Page } from "@/app/Page";
+import { PEOPLE, useMine, wayBack, WORKSPACES } from "@/app/ServerShell";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { IconButton } from "@/components/ui/icon-button";
+import { SearchInput } from "@/components/ui/input";
+import { ListRow, ListSkeleton } from "@/components/ui/list-row";
+import { Menu, MenuItem, MenuTitle } from "@/components/ui/menu";
+import { Tag } from "@/components/ui/tag";
+import { usePasskeyAgain } from "@/features/auth/Again";
+import { SignInLink } from "@/features/auth/SignInLink";
+import { Ask } from "@/features/channels/Ask";
+import { Content } from "@/features/settings/Content";
+import { useFinder } from "@/lib/find";
+import { usePhone } from "@/lib/phone";
+
+type Person = Schema<"ServerAccount">;
+type What = "link" | "admin" | "no admin";
+const LIST = ["account.list"] as const;
+
+/** Everybody with an account, and what the workspaces are called. */
+async function read(signal: AbortSignal) {
+  const workspaces = call("workspace.list", {}, signal), all: Person[] = [];
+  let cursor: string | null | undefined;
+  do {
+    const page = await call("account.list", { limit: 1000, cursor: cursor ?? null }, signal);
+    all.push(...page.items);
+    cursor = page.next_cursor;
+  } while (cursor);
+  return { people: all.sort((a, b) => a.account.name.localeCompare(b.account.name)), names: new Map((await workspaces).items.map(({ id, name }) => [id, name])) };
+}
+
+/** `/server/people`: everybody with an account on this server, a sign-in link for whoever lost their passkeys, and who runs the server. */
+export default function People() {
+  const mine = useMine(), phone = usePhone(), qc = useQueryClient(), { contains } = useFinder(), [typed, setTyped] = useState("");
+  const { data, error, refetch } = useQuery({ queryKey: LIST, queryFn: ({ signal }) => read(signal) });
+  // The ⋯ of somebody: an item of its menu is gone by then.
+  const opener = useRef<Element>(null), back = () => (opener.current?.isConnected ? opener.current : null), { fresh, dialog } = usePasskeyAgain(mine.account.id, back);
+  const [one, setOne] = useState<Schema<"Account">>(), [ask, setAsk] = useState<What>(), [link, setLink] = useState<string>(), [shows, setShows] = useState(false);
+  const away = () => setAsk(undefined);
+
+  const makeLink = async ({ id }: Schema<"Account">) => {
+    const made = await fresh(() => call("account.sign_in_link", { account_id: id }), away);
+    if (made) { setLink(made.url); setShows(true); }
+  };
+  const setAdmin = async ({ id }: Schema<"Account">, server_admin: boolean) => {
+    const account = await fresh(() => call("account.set_admin", { account_id: id, server_admin }), away);
+    if (!account) return;
+    qc.setQueryData<typeof data>(LIST, (old) => old && { ...old, people: old.people.map((one) => (one.account.id === id ? { ...one, account } : one)) });
+    if (id === mine.account.id) qc.setQueryData<Mine>(ACCOUNT, (old) => old && { ...old, account }); // these pages are not there for you any more
+  };
+
+  const wanted = typed.trim(), found = data?.people.filter(({ account: { name, handle } }) => contains(name, wanted) || contains(`@${handle}`, wanted)) ?? [];
+  const admins = data?.people.filter(({ account }) => account.server_admin).length;
+  // shortcut: draws everybody, draw those in view when a server has more than a thousand people
+  const row = ({ account, workspace_ids }: Person) => {
+    const { id, name, handle, server_admin } = account, places = workspace_ids.flatMap((id) => data?.names.get(id) ?? []);
+    const where = places.length > 0 ? places.sort((a, b) => a.localeCompare(b)).join(", ") : "In no workspace";
+    const asks = (what: What) => () => { opener.current = document.getElementById(`account-${id}`); setOne(account); setAsk(what); };
+    return (
+      <ListRow
+        key={id}
+        title={name}
+        tags={server_admin && <Tag>Server admin</Tag>}
+        text={`@${handle} · ${where}`}
+        actions={
+          <Menu align="end" trigger={<IconButton id={`account-${id}`} icon="more" label={`More about ${name}`} size="sm" />}>
+            {phone && <MenuTitle title={name} text={`@${handle} · ${where}`} />}
+            <MenuItem icon="link" onClick={asks("link")}>Make a sign-in link</MenuItem>
+            {!server_admin ? <MenuItem icon="settings" onClick={asks("admin")}>Make server admin</MenuItem>
+              // Without one nobody could make another.
+              : admins !== 1 && <MenuItem icon="settings" onClick={asks("no admin")}>No longer server admin</MenuItem>}
+          </Menu>
+        }
+      />
+    );
+  };
+  const first = one?.name.split(" ")[0];
+  return (
+    <Page title={PEOPLE.name} back={phone ? { label: "Back to workspaces", to: WORKSPACES.to } : wayBack(mine)}>
+      <Content>
+        <SearchInput aria-label="Find someone" placeholder="Find someone" value={typed} onValueChange={setTyped} className="max-w-100" />
+        {!data ? error ? (
+          <EmptyState
+            inline
+            icon="warning"
+            title="Can’t load these people"
+            text="Check your connection and try again."
+            action={<Button onClick={(event) => { event.currentTarget.closest("main")?.focus(); void refetch(); }}>Try again</Button>}
+          />
+        ) : <ListSkeleton className="-mx-2 mt-4" /> : found.length > 0 ? <ul aria-label="People" className="-mx-2 mt-4">{found.map(row)}</ul>
+          : <EmptyState inline icon="search" title={`Nobody matches “${wanted}”`} />}
+      </Content>
+      {one && (
+        <>
+          <Ask
+            title={`Make a sign-in link for ${one.name}?`}
+            text={`Whoever opens it is signed in as ${first}, in every workspace ${first} is in. Give it to ${first} and nobody else. It works once, for one hour.`}
+            verb="Create link"
+            safe
+            open={ask === "link"}
+            onClose={away}
+            onYes={() => makeLink(one)}
+            back={back}
+          />
+          <Ask
+            title={`Make ${one.name} a server admin?`}
+            text="Server admins make workspaces and sign-in links."
+            verb="Make server admin"
+            safe
+            open={ask === "admin"}
+            onClose={away}
+            onYes={() => setAdmin(one, true)}
+            back={back}
+          />
+          <Ask
+            title={`Take server admin away from ${one.name}?`}
+            text="Every sign-in link that nobody has used yet stops working. Make new ones."
+            verb="Take away"
+            open={ask === "no admin"}
+            onClose={away}
+            onYes={() => setAdmin(one, false)}
+            back={back}
+          />
+          <SignInLink
+            title={`Sign-in link for ${one.name}`}
+            text={`It works once, for one hour. Whoever opens it is signed in as ${first}.`}
+            care={`Give it to ${first} and nobody else.`}
+            open={shows}
+            url={link}
+            onClose={() => setShows(false)}
+            back={back}
+          />
+        </>
+      )}
+      {dialog}
+    </Page>
+  );
+}

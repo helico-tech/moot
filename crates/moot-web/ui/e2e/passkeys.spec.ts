@@ -1,8 +1,8 @@
 import type { Page } from "@playwright/test";
-import { box } from "./chat";
+import { box, message, send } from "./chat";
 import { expect, passkeys, test } from "./fixtures";
 import { under } from "./passkey";
-import { signIn } from "./person";
+import { atHome, signIn } from "./person";
 
 // Passkeys, and the one-use link of whoever has none: docs/design/ui.md, section 5.1; docs/design/testing.md, section 4.4.
 
@@ -72,6 +72,216 @@ test("while the browser asks, the button says so, and another press asks nothing
   expect(await asked()).toBe(1);
   await page.evaluate(() => (window as unknown as { asked: (() => void)[] }).asked[0]!());
   await expect(general(page)).toBeVisible();
+});
+
+/** The rows of a list on the page Account. */
+const rows = (page: Page, list: "Passkeys" | "Where you are signed in") => page.getByRole("list", { name: list }).getByRole("listitem");
+const more = (page: Page, name: string, item: string) => page.getByRole("button", { name: `More about ${name}`, exact: true }).click().then(() => page.getByRole("menuitem", { name: item }).click());
+const AGAIN = "Use your passkey again";
+
+test("E7-07 a second device", async ({ browser, server, expectErrors, page: phone }) => {
+  await server.setup();
+  const ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/settings/account"), dialog = page.getByRole("dialog", { name: "Add a device" });
+  await expect(rows(page, "Passkeys")).toHaveText([/^PasskeyThis deviceLast used today/]);
+  await button(page, "Add a device").click();
+  await expect(dialog).toContainText("Send it only to yourself: whoever opens it is you.");
+  const link = (await dialog.getByRole("group", { name: "Sign-in link" }).locator("code").textContent())!;
+  await button(dialog.page(), "Done").click();
+  await expect(button(page, "Add a device")).toBeFocused();
+
+  await passkeys(phone);
+  await phone.goto(link);
+  await button(phone, USE).click();
+  await button(phone, MAKE).click();
+  await expect(general(phone)).toBeVisible();
+  expectErrors(/404/, /401/);
+  await phone.goto(link);
+  await button(phone, USE).click();
+  await expect(heading(phone, "This link doesn’t work any more")).toBeVisible();
+
+  // Out, and in with it.
+  await phone.goto("/settings/account");
+  await rows(phone, "Where you are signed in").filter({ hasText: "This device" }).getByRole("button", { name: /^Sign out/ }).click();
+  await expect(heading(phone, "Sign in to moot")).toBeVisible();
+  await expect(notice(phone)).toHaveCount(0);
+  await button(phone, SIGN_IN).click();
+  await expect(general(phone)).toBeVisible();
+  await phone.goto("/settings/account");
+  await expect(rows(phone, "Passkeys")).toHaveText([/^Chrome on \w+This deviceLast used today/, /^PasskeyLast used today/]);
+  await expect(button(phone, "Make a passkey here")).toHaveCount(0);
+
+  await more(phone, "Passkey", "Rename");
+  await phone.getByRole("textbox", { name: "Name" }).fill("The old laptop");
+  await button(phone, "Save").last().click();
+  await expect(phone.getByRole("dialog")).toHaveCount(0);
+  await expect(phone.getByRole("button", { name: "More about The old laptop" })).toBeFocused();
+  await more(phone, "The old laptop", "Remove");
+  const asks = phone.getByRole("alertdialog", { name: "Remove “The old laptop”?" });
+  await expect(asks).toContainText("where it was used you are signed out");
+  await asks.getByRole("button", { name: "Remove" }).click();
+  await expect(rows(phone, "Passkeys")).toHaveText([/^Chrome on \w+This device/]);
+  await expect(heading(page, "Sign in to moot")).toBeVisible();
+  await expect(notice(page)).toHaveText("You were signed out. Sign in to go on.");
+
+  // Whoever has it gets in nowhere.
+  const thief = await atHome(await browser.newContext({ baseURL: server.url }), server).newPage();
+  await passkeys(thief, ben);
+  await thief.goto("/login");
+  await button(thief, SIGN_IN).click();
+  await expect(notice(thief)).toContainText("moot does not know this passkey.");
+  await thief.context().close();
+});
+
+test.describe("E7-08 the last passkey, and a fresh one @clock", () => {
+  const NOW = 1_773_325_800_000, LATER = NOW + 11 * 60_000;
+  test.use({ serve: { env: { MOOT_TEST_NOW: String(NOW) } } });
+
+  test("asks for the passkey first, and signs no other tab out", async ({ server }) => {
+    const mia = await server.setup(), page = await mia.open("about:blank"), tab = await mia.open("about:blank"), device = await passkeys(page, mia);
+    await server.stop();
+    await server.start({ MOOT_TEST_NOW: String(LATER) });
+    for (const one of [page, tab]) await one.clock.setFixedTime(LATER);
+    await page.goto("/settings/account");
+    await tab.goto("/");
+    await expect(general(tab)).toBeVisible();
+    await page.getByRole("button", { name: "More about Passkey" }).click();
+    await expect(page.getByRole("menu")).toContainText("This is your last passkey here. Add another one first.");
+    await expect(page.getByRole("menuitem")).toHaveText(["Rename"]);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+
+    mia.expectErrors(/403/);
+    const again = page.getByRole("alertdialog", { name: AGAIN }), link = page.getByRole("dialog", { name: "Add a device" });
+    await button(page, "Add a device").click();
+    await expect(again).toContainText("So that nobody else can do this while you are away from your screen.");
+    await button(page, "Cancel").click();
+    await expect(again).toHaveCount(0);
+    await expect(button(page, "Add a device")).toBeFocused();
+    await expect(button(page, "Add a device")).not.toHaveAttribute("aria-busy");
+    await expect(link).toHaveCount(0);
+
+    await button(page, "Add a device").click();
+    await device.refuse();
+    await button(page, "Use passkey").click();
+    await expect(again.getByRole("alert")).toHaveText("No passkey was used. Try again.");
+    await device.refuse(false);
+    await button(page, "Use passkey").click();
+    // What was pressed goes on by itself.
+    await expect(link.getByRole("group", { name: "Sign-in link" })).toBeVisible();
+    await expect(again).toHaveCount(0);
+    await button(page, "Done").click();
+    await expect(button(page, "Add a device")).toBeFocused();
+    // Now it is a fresh one, and the other tab of this browser goes on with the new cookie.
+    await button(page, "Add a device").click();
+    await expect(link).toBeVisible();
+    await send(tab, "Still here");
+    await expect(message(tab, "Still here")).toBeVisible();
+  });
+
+  test("with the passkey of somebody else the page is theirs", async ({ server }) => {
+    const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await mia.open("about:blank");
+    await passkeys(page, ben);
+    await server.stop();
+    await server.start({ MOOT_TEST_NOW: String(LATER) });
+    await page.clock.setFixedTime(LATER);
+    await page.goto("/settings/account");
+    await expect(page.getByText("You are @mia in all your workspaces.")).toBeVisible();
+    mia.expectErrors(/403/);
+    await button(page, "Add a device").click();
+    await button(page, "Use passkey").click();
+    await expect(page.getByText("You are @ben in all your workspaces.")).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  });
+});
+
+test("E7-09 lost everything", async ({ server, page: fresh, expectErrors }) => {
+  const mia = await server.setup(), tom = await server.join("tom", "Tom Becker"), page = await mia.open("/server/people");
+  await expect(page.getByRole("listitem")).toHaveText([/^Mia LarsenServer admin@mia · Test$/, /^Tom Becker@tom · Test$/]);
+  await page.getByRole("button", { name: "More about Mia Larsen" }).click();
+  await expect(page.getByRole("menuitem")).toHaveText(["Make a sign-in link"]); // the only one stays one
+  await page.keyboard.press("Escape");
+  await more(page, "Tom Becker", "Make server admin");
+  await page.getByRole("alertdialog", { name: "Make Tom Becker a server admin?" }).getByRole("button", { name: "Make server admin" }).click();
+  await expect(page.getByRole("listitem").last()).toContainText("Server admin");
+  await expect(page.getByRole("button", { name: "More about Tom Becker" })).toBeFocused();
+
+  await tom.api("workspace.create", { name: "Other", address: "other" });
+  const ben = await server.join("ben", "Ben Okafor", "/other", tom), left = await tom.api("account.sign_in_link", { account_id: 1 });
+  await page.reload();
+  await more(page, "Tom Becker", "No longer server admin");
+  const takes = page.getByRole("alertdialog", { name: "Take server admin away from Tom Becker?" });
+  await expect(takes).toContainText("Every sign-in link that nobody has used yet stops working. Make new ones.");
+  await takes.getByRole("button", { name: "Take away" }).click();
+  await expect(page.getByText("Server admin", { exact: true })).toHaveCount(1);
+
+  await page.getByRole("textbox", { name: "Find someone" }).fill("ben");
+  await expect(page.getByRole("listitem")).toHaveText([/^Ben Okafor@ben · Other$/]);
+  await more(page, "Ben Okafor", "Make a sign-in link");
+  const asks = page.getByRole("alertdialog", { name: "Make a sign-in link for Ben Okafor?" });
+  await expect(asks).toContainText("Whoever opens it is signed in as Ben, in every workspace Ben is in. Give it to Ben and nobody else. It works once, for one hour.");
+  await asks.getByRole("button", { name: "Create link" }).click();
+  const link = (await page.getByRole("dialog", { name: "Sign-in link for Ben Okafor" }).locator("code").textContent())!;
+
+  // Tom owns the workspace that Ben is in, and that is nothing here.
+  const his = await tom.open(`${server.url}/other/`);
+  await his.getByRole("button", { name: /^Other/ }).click();
+  await expect(his.getByRole("menuitem", { name: "Settings", exact: true })).toBeVisible();
+  await expect(his.getByRole("menuitem", { name: "Server settings" })).toHaveCount(0);
+  await his.goto("/server/people");
+  await expect(heading(his, "This page doesn’t exist")).toBeVisible();
+  const { account: { id } } = await ben.api("account.show", {});
+  for (const ask of [() => tom.api("account.sign_in_link", { account_id: id }), () => tom.api("account.list", {}), () => tom.api("account.set_admin", { account_id: 2, server_admin: true })]) {
+    await expect(ask()).rejects.toThrow("Only a server admin can do this.");
+  }
+
+  expectErrors(/404/);
+  await passkeys(fresh);
+  await fresh.goto(left.url);
+  await button(fresh, USE).click();
+  await expect(heading(fresh, "This link doesn’t work any more")).toBeVisible();
+  await fresh.goto(link);
+  await button(fresh, USE).click();
+  await button(fresh, MAKE).click();
+  await expect(general(fresh)).toBeVisible();
+  await expect(fresh).toHaveURL(`${server.url}/other/c/1`);
+});
+
+test("a new handle is in every workspace, live", async ({ server }) => {
+  const mia = await server.setup();
+  await mia.api("workspace.create", { name: "Other", address: "other" });
+  const ben = await server.join("ben", "Ben Okafor"), page = await mia.open("/settings/account"), other = await mia.open(`${server.url}/other/settings/account`), his = await ben.open("/c/1/people");
+  await expect(other.getByText("You are @mia in all your workspaces.")).toBeVisible();
+  const field = page.getByRole("textbox", { name: "Handle" });
+  mia.expectErrors(/409/, /400/);
+  await field.fill("");
+  await button(page, "Save").click();
+  await expect(page.getByText("Enter a handle.")).toBeVisible();
+  await field.fill("ben");
+  await field.press("Enter");
+  await expect(page.getByText("That handle is taken.")).toBeVisible();
+  await expect(field).toBeFocused();
+  await field.fill("Mia-L");
+  await field.press("Enter");
+  await expect(page.getByText("Saved.")).toBeVisible();
+  await expect(field).toHaveValue("mia-l");
+  await expect(other.getByText("You are @mia-l in all your workspaces.")).toBeVisible();
+  await expect(other.getByRole("textbox", { name: "Handle" })).toHaveValue("mia-l");
+  await expect(his.getByRole("complementary")).toContainText("@mia-l");
+});
+
+test("whoever came in by a link makes a passkey in Account", async ({ page, server }) => {
+  await server.setup();
+  await passkeys(page);
+  await page.goto(await server.link("mia"));
+  await button(page, USE).click();
+  await button(page, "Not on this device").click();
+  await expect(general(page)).toBeVisible();
+  await page.goto("/settings/account");
+  await expect(rows(page, "Passkeys")).toHaveCount(1);
+  await button(page, "Make a passkey here").click();
+  await expect(rows(page, "Passkeys").filter({ hasText: "This device" })).toHaveText(/^Chrome on \w+This device/);
+  await expect(button(page, "Make a passkey here")).toHaveCount(0);
+  await expect(page.getByRole("main")).toBeFocused();
 });
 
 test("E7-10 where passkeys cannot work", async ({ page, server, expectErrors }) => {
@@ -164,7 +374,7 @@ test.describe("the demo", () => {
     await expect(heading(page, "Look around as")).toBeVisible();
     await expect(page.getByRole("main")).toContainText("This is a made-up team. Nothing you do here is kept.");
     const people = page.getByRole("main").getByRole("listitem");
-    await expect(people).toHaveCount(11); // Noor is deactivated, and Vera is only in the other workspace
+    await expect(people).toHaveCount(11); // Noor is in no workspace any more, and Vera is only in the other one
     await expect(people.first()).toHaveText("MLMia LarsenOwner");
     await page.getByRole("button", { name: "Priya Nair" }).click();
     await expect(box(page, "random")).toBeVisible(); // where they were going

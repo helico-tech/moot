@@ -720,7 +720,7 @@ navigation, rows below it lead to Account (from M2.5), Invites and, for an admin
 
 | Page | Contents | Calls | States beyond loading and failed |
 |---|---|---|---|
-| Workspaces | "New workspace". Rows: name, address, "12 people"; "Open" when it is yours, and nothing in its place when not. On a phone the row itself opens it, and ends in a chevron. Below the rows: "You see the workspaces, not what is in them. To get in, ask somebody there for an invite." | `workspace.list`, `workspace.create` | address taken |
+| Workspaces | "New workspace". Rows: name, address, "12 people"; "Open" when it is yours, and nothing in its place when not. On a phone the row itself opens it, and ends in a chevron. Below the rows: "You see the workspaces, not what is in them. To get in, ask somebody there for an invite." On a phone, which has no navigation, a last row leads to People | `workspace.list`, `workspace.create` | address taken |
 | People | search; rows: name, handle, the workspaces they are in (or "In no workspace"), tag "Server admin"; ⋯ Make a sign-in link (asks, then shown once), Make server admin, or No longer server admin (both ask) | `account.list`, `account.sign_in_link`, `account.set_admin` | very many, link made, the last server admin (no such action) |
 
 ### 5.14 When something is wrong
@@ -897,7 +897,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | Sign in, below the button | No passkey on this device? On a device where you are signed in, open Settings, Account, and press Add a device. Lost them all? Ask a server admin for a sign-in link. If you run this server: `moot sign-in-link <handle>` New here? Ask for an invite. |
 | The demo | Look around as · {Mia Larsen}, {owner} · This is a made-up team. Nothing you do here is kept. |
 | While the browser asks | Look at your browser… |
-| No passkey was used | No passkey was used. Try again, or see below. (making one: No passkey was made. Try again.) |
+| No passkey was used | No passkey was used. Try again, or see below. (in "Use your passkey again", with nothing below: No passkey was used. Try again.) (making one: No passkey was made. Try again.) |
 | It has one already | This device already has a passkey for you. |
 | Passkey, refused (the server) | moot does not know this passkey. It may have been removed, or made at another address. · That took too long. Try again. · That passkey did not work. Try again. · Passkeys do not work at this address. Open moot at {https://chat.example.com}. Whoever runs it sets the address with MOOT_URL. |
 | Another address | Passkeys do not work at this address · Open moot at {https://chat.example.com}. Whoever runs it sets the address with MOOT_URL. |
@@ -914,12 +914,14 @@ archive, access token, incoming webhook, outgoing webhook.
 | New workspace | New workspace · Name · Address · You’ll be its owner. Invite people from there. The address can’t be changed later. |
 | Address, field errors | Enter an address. · Use small letters, numbers and dashes. · Start with a letter, and end with a letter or a number. · Use {2} to {32} characters. · moot needs this address itself. Choose another. · There is already a workspace at this address. |
 | Add a device | Add a device · Open this link on the other device. It signs you in there once, within one hour. · Send it only to yourself: whoever opens it is you. |
-| Sign-in link for somebody | Make a sign-in link for {Noor de Vries}? · Whoever opens it is signed in as {Noor}, in every workspace {Noor} is in. Give it to {Noor} and nobody else. It works once, for one hour. |
+| Sign-in link for somebody | Make a sign-in link for {Noor de Vries}? · Whoever opens it is signed in as {Noor}, in every workspace {Noor} is in. Give it to {Noor} and nobody else. It works once, for one hour. · Create link · then: Sign-in link for {Noor de Vries} · It works once, for one hour. Whoever opens it is signed in as {Noor}. · Give it to {Noor} and nobody else. |
+| No passkey that works here | Make a passkey, so that you can sign in here again. |
+| Rename a passkey | Rename this passkey · Name |
 | Remove a passkey | Remove “{Safari on iPhone}”? · You can’t sign in with it any more, and where it was used you are signed out. A sign-in link that you made and nobody used stops too. (from M5-04 also: Access tokens go on working. Look at them in each workspace.) |
 | Where you are signed in, below the rows (from M5-04) | Access tokens go on working. Look at them in each workspace. |
 | The last passkey | This is your last passkey here. Add another one first. |
 | Handle, in Account | You are @{mia} in all your workspaces. |
-| Server admin | Make {Tom Becker} a server admin? · Server admins make workspaces and sign-in links. · Take server admin away from {Tom Becker}? · Every sign-in link that nobody has used yet stops working. Make new ones. · Make someone else a server admin first. (the server) · Only a server admin can do this. (the server) |
+| Server admin | Make {Tom Becker} a server admin? · Server admins make workspaces and sign-in links. · Take server admin away from {Tom Becker}? · Every sign-in link that nobody has used yet stops working. Make new ones. · Take away · Make someone else a server admin first. (the server) · Only a server admin can do this. (the server) |
 | Invite, below the form | Already have an account? Sign in |
 | Too many tries | Too many tries. Wait {2 minutes} and try again. |
 | Signed out | You were signed out. Sign in to go on. |
@@ -1202,7 +1204,7 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `palette/typed` | `ma` | M1 |
 | `palette/none` | `zzz` | M1 |
 | `shortcuts/default` | Mod+/ | M1 |
-| `settings/account` | `/settings/account`, with two passkeys, one of another host name, and three sessions | M2.5 |
+| `settings/account` | `/settings/account`, with two passkeys, one of another host name, and three sessions besides this one | M2.5 |
 | `settings/account-taken` | handle `tom`, Save | M2.5 |
 | `settings/account-link` | signed in by a link, no passkey yet | M2.5 |
 | `settings/add-device` | Add a device | M2.5 |

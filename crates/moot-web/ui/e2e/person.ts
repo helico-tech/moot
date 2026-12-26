@@ -73,7 +73,6 @@ export class Person implements Who {
   /** What goes wrong in their browsers. */
   readonly watch = new Watch();
   #server: Server;
-  #cookie?: string;
   #browser: Browser;
   #cookie?: string;
   #devices = new Map<Size, Promise<BrowserContext>>();

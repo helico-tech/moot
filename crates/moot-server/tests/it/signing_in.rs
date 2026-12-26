@@ -303,7 +303,10 @@ async fn an_older_session_has_to_show_a_passkey_again() {
             ("passkey.start", nothing()),
             ("passkey.remove", json!({"passkey_id": second["id"]})),
             ("account.sign_in_link", nothing()),
+            ("account.set_admin", json!({"account_id": ada.account, "server_admin": true})),
         ];
+        // Else that one would refuse her for another reason.
+        s.outside("ada", true).await;
         s.clock().advance(10 * MINUTE);
         ada.call("passkey.start", nothing()).await;
         s.clock().advance(Duration::from_millis(1));
@@ -569,6 +572,49 @@ mod links {
         }
         assert!(works(&ada).await && works(&other).await);
     }
+
+    /// Whoever was in that session may have made it. Signing out by yourself takes nothing away.
+    #[tokio::test]
+    async fn one_goes_with_a_session_that_is_ended_by_hand() {
+        let s = TestServer::start().await;
+        let ada = s.member("ada").await;
+        let (thief, ben) = (ada.with_session().await, s.member("ben").await);
+        let made = async |client: &Client| {
+            let made = client.call("account.sign_in_link", nothing()).await;
+            token(made["url"].as_str().unwrap().split_once('#').unwrap().1)
+        };
+        let (link, of_ben) = (made(&thief).await, made(&ben).await);
+        let all = thief.call("auth.sessions", nothing()).await;
+        let session = all["items"].as_array().unwrap().iter().find(|one| one["current"] == true).unwrap();
+        ada.call("auth.revoke_session", json!({"session_id": session["id"]})).await;
+        assert!(!works(&thief).await && works(&ada).await);
+        is(s.nobody().fails("auth.use_link", link).await, 404, WRONG);
+        s.nobody().sign_in("auth.use_link", of_ben).await;
+    }
+
+    /// Whoever is no server admin any more may have one for anybody.
+    #[tokio::test]
+    async fn all_go_when_somebody_stops_being_a_server_admin() {
+        let s = TestServer::start().await;
+        let (olga, ada, ben) = (s.owner(), s.member("ada").await, s.member("ben").await);
+        let set = |server_admin: bool| json!({"account_id": ada.account, "server_admin": server_admin});
+        olga.call("account.set_admin", set(true)).await;
+        let mut links = Vec::new();
+        for (by, of) in [(&ada, &ben), (&ada, &ada), (&olga, &olga)] {
+            let made = by.call("account.sign_in_link", json!({"account_id": of.account})).await;
+            links.push(token(made["url"].as_str().unwrap().split_once('#').unwrap().1));
+        }
+        let setup = s.setup_token().await;
+        olga.call("account.set_admin", set(false)).await;
+        for link in links {
+            is(s.nobody().fails("auth.use_link", link).await, 404, WRONG);
+        }
+        // That one is of another kind.
+        assert_eq!(count(&s, "SELECT json(count(*)) FROM links").await, 1, "{setup}");
+        // And making one after it is refused.
+        let e = ada.fails("account.sign_in_link", json!({"account_id": ben.account})).await;
+        assert_eq!(e.status, 403);
+    }
 }
 
 /// Makes a call, and changes something once it has read what is there and waits to write.
@@ -609,7 +655,14 @@ async fn a_passkey_that_goes_while_it_is_checked_lets_nobody_in() {
 #[tokio::test]
 async fn a_session_that_ends_meanwhile_leaves_no_way_in() {
     let s = TestServer::start().await;
-    for (handle, op) in [("ada", "passkey.finish"), ("ben", "passkey.remove"), ("cleo", "account.sign_in_link")] {
+    for (handle, op) in [
+        ("ada", "passkey.finish"),
+        ("ben", "passkey.remove"),
+        ("cleo", "account.sign_in_link"),
+        ("dora", "account.set_admin"),
+        ("eve", "account.update"),
+        ("fay", "auth.revoke_session"),
+    ] {
         let ada = s.member(handle).await;
         let (_, first, ada) = another(&ada, "First").await;
         let (_, _, ada) = another(&ada, "Second").await;
@@ -619,8 +672,14 @@ async fn a_session_that_ends_meanwhile_leaves_no_way_in() {
                 json!({"attempt": start["attempt"], "credential": Passkey::make(&start, &origin(&ada)).1})
             }
             "passkey.remove" => json!({"passkey_id": first["id"]}),
+            "account.set_admin" => json!({"account_id": ada.account, "server_admin": true}),
+            "account.update" => json!({"handle": "somebody"}),
+            "auth.revoke_session" => json!({"session_id": 1}),
             _ => nothing(),
         };
+        if op == "account.set_admin" {
+            s.outside(handle, true).await;
+        }
         let had = count(&s, PASSKEYS).await;
         is(meanwhile(&s, &ada, op, input, "DELETE FROM sessions").await, 401, "Sign in to go on.");
         assert_eq!(count(&s, PASSKEYS).await, had, "{op}");

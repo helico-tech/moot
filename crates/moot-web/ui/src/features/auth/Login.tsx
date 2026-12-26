@@ -30,7 +30,7 @@ type Props = { out: ReactNode; goOn: () => void };
 function SignIn({ out, goOn }: Props) {
   const { press, busy, waits, notice } = usePress();
   const signIn = () => press(async (asking) => {
-    await call("auth.finish", await asking(showPasskey(await call("auth.start", {}))));
+    await call("auth.finish", await asking(showPasskey(await call("auth.start", {}), "No passkey was used. Try again, or see below.")));
     goOn();
   });
   return (

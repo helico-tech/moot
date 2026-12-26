@@ -30,6 +30,12 @@ export function day(at: number, now = Date.now()) {
   return `${weekday(at)}, ${date(at, now)}`;
 }
 
+/** "Last used today", "Last used 2 March": for a passkey, or where somebody is signed in. */
+export function lastUsed(at: number, now = Date.now()) {
+  const when = day(at, now);
+  return `Last used ${when === "Today" || when === "Yesterday" ? when.toLowerCase() : date(at, now)}`;
+}
+
 /** All of it, for whoever wants to know: "Monday, 2 March 2026, 09:20". */
 export const moment = (at: number, locale?: string) => `${weekday(at)}, ${date(at, 0)}, ${time(at, locale)}`;
 

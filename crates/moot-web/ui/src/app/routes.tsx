@@ -11,7 +11,7 @@ import { People } from "@/features/people/People";
 import { Profile } from "@/features/people/Profile";
 import { FormSkeleton } from "@/features/settings/FormSkeleton";
 import { InvitesSkeleton } from "@/features/settings/InvitesSkeleton";
-import { DEVICE, Invites, INVITES, Settings, SETTINGS, WORKSPACE, Workspace } from "@/features/settings/pages";
+import { Account, ACCOUNT, DEVICE, Invites, INVITES, Settings, SETTINGS, WORKSPACE, Workspace } from "@/features/settings/pages";
 import { Thread } from "@/features/thread/Thread";
 import { base } from "@/lib/address";
 import { Entrance } from "./Entrance";
@@ -19,7 +19,7 @@ import { Home } from "./Home";
 import { NoPage, NotFound } from "./NotFound";
 import { HOME, Page } from "./Page";
 import { late, Pane } from "./Pane";
-import { ServerShell, WORKSPACES } from "./ServerShell";
+import { PEOPLE, ServerShell, WORKSPACES } from "./ServerShell";
 import { Admins, Booted, Shell } from "./Shell";
 
 const Controls = late(() => import("@/features/kit/Controls"));
@@ -30,6 +30,7 @@ const KitMessages = late(() => import("@/features/kit/Messages"));
 const Overlays = late(() => import("@/features/kit/Overlays"));
 
 const Workspaces = late(() => import("@/features/server/Workspaces"));
+const Accounts = late(() => import("@/features/server/People"));
 
 /** The pages of the server. */
 const OfServer = () => (
@@ -47,6 +48,7 @@ const OfServer = () => (
     <Route path="/server" element={<ServerShell />}>
       <Route index element={<Navigate to={WORKSPACES.to} replace />} />
       <Route path={WORKSPACES.to} element={<Workspaces />} />
+      <Route path={PEOPLE.to} element={<Accounts />} />
       <Route path="*" element={<NoPage />} />
     </Route>
     <Route path="*" element={<NoPage />} />
@@ -67,6 +69,7 @@ const OfWorkspace = () => (
         </Route>
         <Route path="/channels" element={<Channels />} />
         <Route path={DEVICE.to} element={<Page title="Settings" back={HOME} loading={<FormSkeleton heading />}><Settings /></Page>} />
+        <Route path={ACCOUNT.to} element={<Page title={ACCOUNT.name} back={SETTINGS} loading={<FormSkeleton />}><Account /></Page>} />
         <Route path={INVITES.to} element={<Page title={INVITES.name} back={SETTINGS} loading={<InvitesSkeleton />}><Invites /></Page>} />
         <Route element={<Admins />}>
           <Route path={WORKSPACE.to} element={<Page title={WORKSPACE.name} back={SETTINGS} loading={<FormSkeleton />}><Workspace /></Page>} />

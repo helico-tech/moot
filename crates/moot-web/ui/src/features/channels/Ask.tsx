@@ -15,7 +15,7 @@ type Props = Pick<ComponentProps<typeof Dialog>, "title" | "open" | "back"> & {
   onYes: () => Promise<void>;
 };
 
-/** Asks before something is done to a channel. */
+/** Asks before something is done to a channel, a person or a passkey. */
 export function Ask({ verb, safe = false, onClose, onYes, ...props }: Props) {
   const [sending, setSending] = useState(false);
   const yes = async () => {

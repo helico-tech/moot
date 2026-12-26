@@ -1,5 +1,5 @@
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { createContext, useEffect, useRef, useState } from "react";
 import { matchPath, useNavigate, useOutletContext } from "react-router";
 import { ApiError, call, onSignedOut, words } from "@/api/client";
 import { applyEvent, BOOT, type Boot, connect, readFailed, startOver, tidy } from "@/api/events";
@@ -134,6 +134,9 @@ export function useStart(): Start {
   const connection = { trouble, retryAt, outdated, tryNow: () => stream.current?.now() };
   return { boot, mine, askMine: () => void askMine(), failed: !boot && error !== null, end: end ?? (nowhere ? "not here" : undefined), connection, again: () => void refetch(), signOut: () => void signOut() };
 }
+
+/** What signs this browser out, for a page inside the shell. */
+export const SignOutContext = createContext(() => {});
 
 /** To the sign-in page, and from there back to this one. Who chose to sign out was going nowhere. */
 export const toLogin = (why: End) => {

@@ -41,5 +41,7 @@ export function usePress() {
     }
   };
   const notice: ReactNode = failure && <FormNotice key={failure.times} kind="error">{failure.text}</FormNotice>;
-  return { press, busy, waits: wait !== undefined, notice, forget };
+  /** As if nothing was pressed yet. */
+  const restart = () => { setBusy(undefined); forget(); };
+  return { press, busy, waits: wait !== undefined, notice, forget, restart };
 }

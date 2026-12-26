@@ -275,3 +275,24 @@ async fn many_at_once() {
     }
     assert_eq!(app.store.read(newest_seq).await.unwrap(), before + 200);
 }
+
+/// So that her page has something to show: ui.md, section 5.13, "Account". Nobody can sign in with any of it.
+#[tokio::test]
+async fn what_mia_is_signed_in_with() {
+    let server = server().await;
+    let kept = server.accounts.read(|tx| {
+        let texts = |sql: &str| -> store::Result<Vec<String>> {
+            Ok(tx.prepare(sql)?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?)
+        };
+        let whose = "(SELECT handle FROM accounts WHERE id = account_id)";
+        let passkeys = texts(&format!("SELECT concat_ws('|', {whose}, name, host) FROM passkeys ORDER BY id"))?;
+        let sessions = texts(&format!(
+            "SELECT concat_ws('|', {whose}, passkey_id, ({NOW} - last_used_at) / 60000) FROM sessions ORDER BY id"
+        ))?;
+        Ok((passkeys, sessions))
+    });
+    let (passkeys, sessions) = kept.await.unwrap();
+    assert_eq!(passkeys, ["mia|Safari on Mac|localhost", "mia|Safari on iPhone|chat.old.example"]);
+    // Now, three days ago and ten days ago.
+    assert_eq!(sessions, ["mia|20", "mia|1|4320", "mia|14400"]);
+}

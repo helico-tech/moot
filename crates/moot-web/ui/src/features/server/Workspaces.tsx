@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { call } from "@/api/client";
 import { Page } from "@/app/Page";
-import { useMine, wayBack, WORKSPACES } from "@/app/ServerShell";
+import { PEOPLE, useMine, wayBack, WORKSPACES } from "@/app/ServerShell";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ListRow, ListSkeleton } from "@/components/ui/list-row";
@@ -43,6 +43,8 @@ export default function Workspaces() {
             action={<Button onClick={(event) => { event.currentTarget.closest("main")?.focus(); void refetch(); }}>Try again</Button>}
           />
         ) : <ListSkeleton rows={3} className="-mx-2 mt-4" />}
+        {/* There is no room for the navigation. */}
+        {phone && <ul className="-mx-2 mt-6"><ListRow title={PEOPLE.name} text="Everyone with an account on this server" to={PEOPLE.to} onward lined /></ul>}
       </Content>
       {dialog}
     </Page>

@@ -6,6 +6,7 @@ pub fn sample(id: &str) -> Value {
     match id {
         "server.info"
         | "auth.logout"
+        | "auth.sessions"
         | "account.show"
         | "workspace.list"
         | "client.boot"
@@ -21,6 +22,11 @@ pub fn sample(id: &str) -> Value {
         "setup.finish" | "auth.finish" | "invite.finish" => json!({"attempt": "nothing", "credential": {}}),
         "auth.use_link" => json!({"token": "nothing"}),
         "auth.demo" => json!({"handle": "mia"}),
+        // Nobody has this one, and olga is the first account.
+        "auth.revoke_session" => json!({"session_id": 999_999}),
+        "account.update" => json!({"handle": "a-new-one"}),
+        "account.list" => json!({"limit": 2}),
+        "account.set_admin" => json!({"account_id": 1, "server_admin": true}),
         "passkey.finish" => json!({"attempt": "nothing", "credential": {}, "name": "A test"}),
         "passkey.rename" => json!({"passkey_id": 1, "name": "The old laptop"}),
         "passkey.remove" => json!({"passkey_id": 1}),

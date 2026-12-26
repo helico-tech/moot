@@ -19,7 +19,7 @@ import { useNarrow, usePhone } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 import { goToArea } from "./areas";
 import { useBackCloses } from "./back";
-import { type End, isAdmin, type Start, toLogin, useBoot, useStart } from "./boot";
+import { type End, isAdmin, SignOutContext, type Start, toLogin, useBoot, useStart } from "./boot";
 import { CantBoot } from "./CantBoot";
 import { ConnectionContext, hasBar } from "./connection";
 import { NoWorkspace } from "./Entrance";
@@ -129,7 +129,7 @@ export function Shell() {
         {!phone && talk && <SkipLink onSkip={() => front()?.focus()}>Skip to the conversation</SkipLink>}
         {!phone && !end && <div className="w-64 shrink-0 border-r"><Pane as="h2">{inSettings ? <SettingsNav boot={boot} /> : <Sidebar start={start} open={open} {...make} />}</Pane></div>}
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-          {list ? <main aria-label={name} tabIndex={-1} className="min-h-0 flex-1 outline-none"><Pane><Sidebar start={start} open={open} {...make} /></Pane></main> : <Pane whole><Outlet context={start} /></Pane>}
+          {list ? <main aria-label={name} tabIndex={-1} className="min-h-0 flex-1 outline-none"><Pane><Sidebar start={start} open={open} {...make} /></Pane></main> : <Pane whole><SignOutContext value={start.signOut}><Outlet context={start} /></SignOutContext></Pane>}
           {/* Below the header, the bar when there is one, and on the home page of a phone the search box. */}
           <Toasts className={cn("absolute inset-x-0", list ? (hasBar(connection) ? "top-37" : "top-28") : hasBar(connection) ? "top-24" : "top-15")} />
         </div>
