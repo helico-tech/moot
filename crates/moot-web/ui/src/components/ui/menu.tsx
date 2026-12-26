@@ -55,7 +55,7 @@ export const MenuLine = () => <Base.Separator className="-mx-1 my-1 h-px bg-bord
 
 /** What a sheet is about, at its top: a name, and a text that has no room on the page. */
 export const MenuTitle = ({ title, text }: { title: string; text?: ReactNode }) => (
-  <div className="grid gap-1 px-3 pb-3">
+  <div className="grid grid-cols-1 gap-1 px-3 pb-3">
     <p className="text-title wrap-anywhere">{title}</p>
     {text && <p className="text-sm wrap-anywhere text-muted-foreground">{text}</p>}
   </div>

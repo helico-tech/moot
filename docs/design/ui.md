@@ -513,7 +513,7 @@ lines break where they will once the message is sent.
 
 - **Desktop:** a toolbar at the top right of the row on hover and on keyboard focus: React, Reply in thread, More. 28 px buttons, 14 px above the row's top edge.
 - **More:** Copy text, Copy link, Edit (author), Delete (author or admin; `danger`, last).
-- **Phone:** press for 400 ms: a sheet with six emoji (👍 ❤️ 😂 🎉 👀 ✅) and a button for the rest, then Reply in thread, Copy text, Copy link, Edit, Delete. Pressing a message does not select its text.
+- **Phone:** press for 400 ms: a sheet that starts with who wrote it, when, and one line of the text, for it can lie over the message; then six emoji (👍 ❤️ 😂 🎉 👀 ✅) and a button for the rest, then Reply in thread, Copy text, Copy link, Edit, Delete. Pressing a message does not select its text.
 - In the thread pane there is no "Reply in thread".
 - **Delete** asks: a 400 px dialog with "It goes away for everyone." and under it the message as a quote (3 lines at most), "Delete" and "Cancel" → `message.delete`.
 

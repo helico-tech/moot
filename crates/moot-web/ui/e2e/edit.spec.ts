@@ -442,7 +442,7 @@ test("on a phone a message that is held has a sheet", async ({ server, browserNa
   await hold(page, first.getByRole("link"), 400); // the browser itself sees a short one, so a click would follow
   await expect(sheet).toBeVisible();
   await expect(items(page)).toHaveText(["Reply in thread", "Copy text", "Copy link", "Edit", "Delete"]);
-  await expect(sheet).toContainText(/^Mia Larsen\w+day, .+ [AP]M👍❤️😂🎉👀✅Reply in thread/);
+  await expect(sheet).toContainText(/^Mia Larsen\w+day, .+ [AP]Msee https:\/\/example.com👍❤️😂🎉👀✅Reply in thread/);
   expect(await sheet.evaluate((el) => Math.round(el.getBoundingClientRect().bottom))).toBe(844);
   expect(page.context().pages()).toHaveLength(1);
   expect(await page.evaluate(() => getSelection()?.toString())).toBe("");
@@ -467,7 +467,7 @@ test("on a phone a message that is held has a sheet", async ({ server, browserNa
   await expect(sure(page)).toHaveCount(0); // it lies over the message while it goes
   await expect(page.getByRole("main")).toBeFocused(); // as a whole, and not the arrow at its top
   await hold(page, first, 400);
-  await expect(sheet).toContainText(/^Mia Larsen\w+day, .+ [AP]MEdited \d+:\d\d [AP]M👍❤️😂🎉👀✅Reply in thread/);
+  await expect(sheet).toContainText(/^Mia Larsen\w+day, .+ [AP]MEdited \d+:\d\d [AP]Msee\nthis👍❤️😂🎉👀✅Reply in thread/);
 });
 
 test("on a phone the Back that closes a sheet leaves no ring and no tooltip, and a ring that a key brings is whole", async ({ server, browserName }) => {

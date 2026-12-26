@@ -162,7 +162,7 @@ function Actions({ message, author, whose, open, setOpen, reacts, onThread, onEd
       back={back}
       trigger={<IconButton ref={(button) => { page.current = pageOf(button) ?? page.current; }} icon="more" label={`More about ${whose} message`} size="sm" className="data-popup-open:bg-accent" />}
     >
-      {phone && <MenuTitle title={author} text={<>{moment(created_at)}{edited && <><br />{edited}</>}</>} />}
+      {phone && <MenuTitle title={author} text={<>{moment(created_at)}{edited && <><br />{edited}</>}<span dir="auto" title={message.text} className="mt-1 block truncate text-foreground">{message.text}</span></>} />}
       {phone && reacts && (
         <MenuFaces label="React">
           {QUICK.map((emoji) => {
