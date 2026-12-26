@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-26T07:13:30.024Z",
+  "updated": "2026-12-26T07:32:28.513Z",
   "phase": "build",
-  "now": "M2-05: on main",
+  "now": "M2-06: on main",
   "milestones": [
     {
       "id": "M0",
@@ -240,7 +240,7 @@
         {
           "id": "M2-06",
           "title": "Direct messages and profiles",
-          "status": "review",
+          "status": "done",
           "note": "",
           "ui": true
         },
@@ -510,6 +510,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-26T07:32:28.512Z",
+      "text": "M2-06 done"
+    },
+    {
       "at": "2026-12-26T07:13:30.023Z",
       "text": "M2-05 done"
     },
@@ -624,10 +628,6 @@
     {
       "at": "2026-12-25T17:53:04.884Z",
       "text": "M2-06 review"
-    },
-    {
-      "at": "2026-12-25T17:17:07.760Z",
-      "text": "M2-05 doing"
     }
   ]
 }
