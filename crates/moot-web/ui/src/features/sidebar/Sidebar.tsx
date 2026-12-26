@@ -54,7 +54,7 @@ function You({ user, faceOnly, className, ...props }: YouProps) {
       <Button
         variant="ghost" size="lg"
         // The face stands below the mark of the workspace.
-        className={cn(faceOnly ? "-mr-1 aspect-square px-0 max-sm:px-0" : "min-w-0 flex-1 justify-start gap-2 pr-2 pl-[3px]", className, OPEN)}
+        className={cn(faceOnly ? "-mr-1 aspect-square rounded-full px-0 max-sm:px-0" : "min-w-0 flex-1 justify-start gap-2 pr-2 pl-[3px]", className, OPEN)}
         {...props}
       >
         <Avatar user={user} size={faceOnly ? 28 : 36} />
