@@ -4,6 +4,8 @@ What changed for people who use or host moot. Newest first.
 
 ## Unreleased
 
+## 0.2.0 (2026-12-26)
+
 - Open the setup link that `moot serve` prints: name your workspace and make your account. `moot setup-link` makes a new link.
 - Invite people with a link: "Invite people" is in the sidebar, in the workspace menu and in `#general`. You choose how long the link works, 1, 7 or 30 days, and for how many people, 1, 10 or 100. Whoever opens it picks a name, a handle and a password, and is in. Who has an account already can sign in from there.
 - See the invites that are still open, and revoke them, in Settings, Invites. You see your own, an admin sees all of them.
