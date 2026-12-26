@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-26T06:18:32.113Z",
+  "updated": "2026-12-26T06:45:41.063Z",
   "phase": "build",
-  "now": "M2-01: on main",
+  "now": "M2-02: merged to main",
   "milestones": [
     {
       "id": "M0",
@@ -212,7 +212,7 @@
         {
           "id": "M2-02",
           "title": "Private channels and their people",
-          "status": "review",
+          "status": "done",
           "note": "",
           "ui": true
         },
@@ -510,6 +510,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-26T06:45:41.062Z",
+      "text": "M2-02 done"
+    },
+    {
       "at": "2026-12-26T06:18:32.112Z",
       "text": "M2-01 done"
     },
@@ -624,10 +628,6 @@
     {
       "at": "2026-12-25T17:17:03.979Z",
       "text": "M2-04 doing"
-    },
-    {
-      "at": "2026-12-25T16:50:50.146Z",
-      "text": "M1 e2e pass"
     }
   ]
 }
