@@ -537,7 +537,7 @@ keywords. Name and short name of the highlighted emoji under the grid. Picking c
 Header: "Thread", the channel's name (a link, `small`), ✕. Then the root message in full, a divider "4 replies", the replies,
 and a composer "Reply…" that sends `message.send` with `thread`. Reads `message.list` for that thread. Opens at the newest reply.
 States: no replies yet (the divider says "No replies yet"; composer focused), loading, failed, many (loads older on scroll,
-"Jump to latest" works), root deleted (its placeholder stays), root not found (closes with a toast, and so it does when a deleted root loses its last reply), not a member (no composer, the join bar; the channel beside it has one too, so this button is called "Join channel to reply").
+"Jump to latest" works), root deleted (its placeholder stays), root not found (closes with a toast, and so it does when a deleted root loses its last reply), not a member (no composer, the join bar; the channel beside it has one too, so this button says "Join channel to reply" and is primary only where the thread lies over the channel).
 A few replies stand at the top. There are no day lines: a time from another day has its date. The channel's name leads to the root in the channel. The address of a reply gives way to that of its root.
 
 ### 5.8 People and profile
@@ -831,7 +831,7 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | `@channel` in the list | @channel · Everyone in #{general} |
 | Somebody else in the list, and the button | not in this channel, not in this conversation · Mention someone |
 | Bot picked for a private channel or a new message | Admins can read what a bot can read. |
-| Not joined | You’re looking at #{photography}. · Join channel |
+| Not joined | You’re looking at #{photography}. · Join channel · Join channel to reply (in a thread) |
 | Archived | This channel is archived. Nobody can write here. · Bring it back |
 | No access, not found | There’s nothing here for you · This conversation doesn’t exist, or you’re not in it. · Go to your messages |
 | Page not found | This page doesn’t exist · The address may be wrong, or the page has moved. · Go to your messages |

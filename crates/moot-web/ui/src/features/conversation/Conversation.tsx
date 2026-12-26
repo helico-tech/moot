@@ -147,10 +147,10 @@ function Top({ channel, boot, onEdit, onInvite, onAdd }: TopProps) {
   );
 }
 
-/** In place of the composer, with its lower edge and its text column, where one cannot write: why, and what to do about it. The channel and a `thread` in it can both show it, and their buttons do not have the same name. */
+/** In place of the composer, with its lower edge and its text column, where one cannot write: why, and what to do about it. The channel and a `thread` in it can both show it: their buttons do not have the same name, and beside the channel's that of the thread is not a second primary one. */
 export function Closed({ channel, boot, thread = false }: { channel: Of; boot: Boot; thread?: boolean }) {
   const qc = useQueryClient(), [sending, setSending] = useState(false), { id, name, archived_at } = channel, closed = channel.kind === "dm";
-  const named = (label: string) => (thread ? { "aria-label": `${label} to reply` } : {});
+  const beside = !useNarrow() && thread;
   const press = (run: () => Promise<void>) => async (event: MouseEvent) => {
     pageOf(event.currentTarget)?.focus(); // the button goes, and the focus would go with it
     setSending(true);
@@ -158,10 +158,10 @@ export function Closed({ channel, boot, thread = false }: { channel: Of; boot: B
     setSending(false);
   };
   return (
-    <div className="mx-(--gutter) mb-6 flex min-h-13 items-center justify-between gap-4 rounded-lg border bg-card py-2 pr-2 pl-3 text-sm max-sm:mb-2 max-sm:pl-4">
-      <p className="min-w-0 text-balance wrap-anywhere">{closed ? `${names(others(channel, boot).map((one) => one.name))} can’t read messages any more.` : archived_at === null ? `You’re looking at #${name}.` : "This channel is archived. Nobody can write here."}</p>
-      {closed ? null : archived_at === null ? <Button variant="primary" {...named("Join channel")} onClick={press(() => join(qc, channel))}>Join channel</Button>
-        : isAdmin(boot) && <Button loading={sending} {...named("Bring it back")} onClick={press(() => bringBack(qc, id))}>Bring it back</Button>}
+    <div className="mx-(--gutter) mb-6 flex min-h-14.5 items-center justify-between gap-4 rounded-lg border bg-card py-2 pr-2 pl-3 text-sm max-sm:mb-2 max-sm:pl-4">
+      <p className="min-w-0 wrap-anywhere">{closed ? `${names(others(channel, boot).map((one) => one.name))} can’t read messages any\u00a0more.` : archived_at === null ? `You’re looking at #${name}.` : "This channel is archived. Nobody can write here."}</p>
+      {closed ? null : archived_at === null ? <Button variant={beside ? "secondary" : "primary"} onClick={press(() => join(qc, channel))}>{thread ? "Join channel to reply" : "Join channel"}</Button>
+        : isAdmin(boot) && <Button loading={sending} aria-label={thread ? "Bring it back to reply" : undefined} onClick={press(() => bringBack(qc, id))}>Bring it back</Button>}
     </div>
   );
 }

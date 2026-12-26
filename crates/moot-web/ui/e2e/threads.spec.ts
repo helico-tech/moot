@@ -304,7 +304,15 @@ test("who is not in the channel can read a thread, and join to answer", async ({
   // No event tells him of this one, and joining does.
   await mia.api("message.send", { channel, text: "The best one", thread: id });
   await expect(aside.getByRole("textbox")).toHaveCount(0);
-  await aside.getByRole("button", { name: "Join channel to reply" }).click();
+  // Beside the button of the channel it says what it is for, and is not a second primary one. Where it is alone it is that.
+  const joins = aside.getByRole("button", { name: "Join channel to reply" }), look = () => joins.evaluate((el) => getComputedStyle(el).backgroundColor);
+  await expect(joins).toHaveText("Join channel to reply");
+  const primary = await his.getByRole("main").getByRole("button", { name: "Join channel", exact: true }).evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(await look()).not.toBe(primary);
+  await his.setViewportSize({ width: 900, height: 900 });
+  await expect.poll(look).toBe(primary);
+  await his.setViewportSize({ width: 1440, height: 900 });
+  await joins.click();
   await expect(aside.getByText("The best one")).toBeVisible();
   await expect(line(his, "A plan")).toHaveAccessibleName(/^2 replies/);
   await aside.getByRole("textbox", { name: "Reply in thread" }).fill("I am in");
