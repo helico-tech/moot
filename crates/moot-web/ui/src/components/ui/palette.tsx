@@ -31,7 +31,7 @@ type Props = BodyProps & {
 
 /** A field, and below it everything one can go to or do. On top of the page; on a phone a page of its own. */
 export function Palette({ open, onOpenChange, back, ...body }: Props) {
-  const popup = useRef<HTMLDivElement>(null), left = useLeaves(open, () => onOpenChange(false));
+  const popup = useRef<HTMLDivElement>(null), left = useLeaves(popup, () => onOpenChange(false));
   return (
     <Base.Root open={open} onOpenChange={onOpenChange}>
       <Base.Portal container={use(Layer)}>

@@ -16,6 +16,7 @@ What changed for people who use or host moot. Newest first.
 - Answer in a thread: point at a message and press "Reply in thread", press T on it, or on a phone keep your finger on it. The answers stay beside their question, and the message shows how many there are. Whoever wrote or was named in a thread is told of new replies, and "New replies in a thread" at the top of the channel leads there. Nobody else has something unread because of them.
 - Pick an emoji from the ☺ in the box for a message, or type `:ta` and choose. `:tada:` becomes 🎉.
 - The logo stays when the server is away.
+- Close "New channel" before the server has answered, and you stay where you are: the new channel no longer takes you away while you write somewhere else. When it could not be made, a message says why.
 - Esc on a message, or on "Jump to latest", takes the keyboard along to the newest message, also in a long channel where that has yet to load.
 - A notice at the top of the window no longer lies on an open dialog, and the same error shows once.
 - Over HTTP, for a session that is signed in: `channel.mark_read`, for how far you have read, `channel.set_notify`, for what you hear of a channel, and `dm.open`, for the direct message with the people you name.
