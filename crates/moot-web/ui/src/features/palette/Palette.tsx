@@ -57,7 +57,7 @@ export function Palette({ open, onOpenChange, start: { boot, signOut }, onShortc
       { id: "invite", label: "Invite people", icon: "plus", run: () => invite({ currentTarget: opener.current }) },
     ] as const : []),
     { id: "settings", label: "Settings", icon: "settings", run: () => go("/settings") },
-    { id: "shortcuts", label: "Keyboard shortcuts", icon: "info", keys: "Mod+/", run: onShortcuts },
+    { id: "shortcuts", label: "Keyboard shortcuts", icon: "keyboard", keys: "Mod+/", run: onShortcuts },
     // Not the one that it has.
     ...THEMES.filter(([name]) => name !== theme).map(([name, icon]) => ({ id: name, label: `Use the ${name} theme`, icon, run: () => setTheme(name) })),
     ...(boot ? [{ id: "leave", label: "Sign out", icon: "leave", run: signOut } as const] : []),
