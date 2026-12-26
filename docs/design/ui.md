@@ -888,7 +888,7 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Tokens none | No tokens yet · A token lets the CLI, a script or an agent act as you. |
 | Copying failed | Press ⌘C, Press Ctrl C, on a touch screen: Hold to copy |
 | Palette | Find a channel, person or action · Unread · Recent · Channels and people · Actions · Use the {light} theme · No channel, person or action called “{zzz}” · Try fewer or other words. (With the search, from M3-04: Jump to or search) |
-| Keyboard shortcuts | Everywhere: Jump to a conversation or an action · New message · Previous, next conversation · Previous, next unread conversation · Next, previous area · Close, or go to the newest message · Keyboard shortcuts. In the message box: Send · New line · Bold · Italic · Edit your last message (empty box). On a message: Previous, next message · React · Edit · Delete |
+| Keyboard shortcuts | Everywhere: Jump to a conversation or an action · New message · Previous, next conversation · Previous, next unread conversation · Next, previous area · Close, or go to the newest message · Keyboard shortcuts. In the message box: Send · New line · Bold · Italic · Edit your last message (empty box). On a message: Previous, next message · Edit · React · Reply in thread · Delete |
 | For screen readers | {Tom Becker}: {the text} · {5} new messages · Message not sent · Connection lost · Connected |
 | Shown once | Copy it now. You won’t see it again. |
 | Revoke token | Revoke “{laptop}”? · Anything using it stops working at once. |
@@ -1061,7 +1061,7 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `search/loading` | `search.messages` held back | M3 |
 | `search/failed` | `search.messages` answers 500 | M3 |
 | `palette/empty` | Mod+K (phone: the search box) | M1 |
-| `palette/typed` | `w`; from M2, with people in it, `ma` | M1 |
+| `palette/typed` | `ma` | M1 |
 | `palette/none` | `zzz` | M1 |
 | `shortcuts/default` | Mod+/ | M1 |
 | `settings/list` | `/settings`. M0 to M3: "On this device" with Theme, on every size. For an admin on a phone also the row Workspace. From M4: the list on a phone, Profile when wider | M0 |

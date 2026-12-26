@@ -9,7 +9,7 @@ import type { Serve } from "../server";
  * The last milestone whose rows of the catalogue are all in `screens`. The story that builds the last screen of a milestone
  * raises it, not the first one (docs/design/testing.md, section 3).
  */
-export const MILESTONE: `M${number}` = "M1";
+export const MILESTONE: `M${number}` = "M2";
 
 export type Screen = {
   /** The row in the screen catalogue of docs/design/ui.md, section 10. */
@@ -487,7 +487,7 @@ export const screens: Screen[] = [
   { id: "channels/none", path: "/channels", reach: (page) => page.getByRole("textbox", { name: "Find a channel" }).fill("zzz") },
   { id: "channels/loading", path: "/channels", busy: true, before: (page) => page.route("**/api/v1/channel.list", () => {}) },
   { id: "palette/empty", path: "/", reach: jump() },
-  { id: "palette/typed", path: "/", reach: jump("w") },
+  { id: "palette/typed", path: "/", reach: jump("ma") },
   { id: "palette/none", path: "/", reach: jump("zzz") },
   { id: "shortcuts/default", path: "/", reach: (page) => page.keyboard.press("ControlOrMeta+/") },
   { id: "settings/list", path: "/settings" },

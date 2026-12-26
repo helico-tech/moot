@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-26T08:36:06.188Z",
+  "updated": "2026-12-26T08:46:41.650Z",
   "phase": "build",
-  "now": "M2-07: on main",
+  "now": "M2: joining the stories",
   "milestones": [
     {
       "id": "M0",
@@ -510,6 +510,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-26T08:46:41.650Z",
+      "text": "M2: the stories are joined; ci, e2e, all screens and the speed budgets pass"
+    },
+    {
       "at": "2026-12-26T08:36:06.187Z",
       "text": "M2-07 done"
     },
@@ -624,10 +628,6 @@
     {
       "at": "2026-12-25T18:24:36.585Z",
       "text": "M2-07 doing"
-    },
-    {
-      "at": "2026-12-25T18:22:47.193Z",
-      "text": "M2-05 review"
     }
   ]
 }

@@ -971,7 +971,7 @@ the rule:
 - Events patch the answer of `client.boot` too, so its `data` changes with every one. The effect in `app/boot.ts` must not depend
   on it, or each event opens a new connection. The app's own reads `seq` once and connects again only after a `reset`, also when
   that `client.boot` failed: the server then says `reset` again.
-- The app's own is in `api/messages.ts`. It has no `thread` yet: that is an unknown field until M2. `loadNewer` puts the pages after the last
+- The app's own is in `api/messages.ts`. A thread has a list of its own, and an event goes to every list that has its message. `loadNewer` puts the pages after the last
   message under it, and with the last of them what events have told of meanwhile. `lookAgain` reads on after the last message where events can
   have told of too little: in a channel that one only looks at, and when one joins it. Whatever is on its way then is read once more.
 - `send` above has no failure path. The app's own is in `api/unsent.ts`: what the server has not taken is a list of its own, `["unsent"]`, and in
