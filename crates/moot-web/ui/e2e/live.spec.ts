@@ -1,5 +1,5 @@
 import { connect, createServer, type Socket } from "node:net";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { box, message, send, tabBack, texts, toStart } from "./chat";
 import { expect, test } from "./fixtures";
 import { OWNER, signIn } from "./person";
@@ -225,6 +225,54 @@ test("who has gone somewhere else is told that a message was not sent @webkit", 
   await page.goto(`/c/${id}`);
   await expect(row("general, 1 message not sent")).toBeVisible();
   await expect(toasts).toHaveCount(0);
+});
+
+test("a dialog makes way for the page that a toast above it opens", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await mia.open("/c/1"), keys = page.keyboard;
+  const at = await ben.api("message.send", { channel: 1, text: "Shall we?" }), open = page.locator("[data-slot=toast]").getByRole("button", { name: "Open" }), dialog = page.locator("[data-slot=dialog]");
+  const sidebar = page.getByRole("navigation"), reply = page.getByRole("textbox", { name: "Reply in thread" });
+  await mia.api("channel.create", { name: "plans" });
+  mia.expectErrors(/403/);
+  let refuse: () => void = () => {};
+  await page.route(SEND, async (route) => { await new Promise<void>((go) => { refuse = go; }); await route.fulfill({ status: 403 }); });
+  /** Opens the dialog, and then the message is refused that was sent before. */
+  const over = async (button: Locator, name: string, typed = "") => {
+    await button.click();
+    await expect(page.getByRole("dialog", { name })).toBeVisible();
+    await keys.type(typed);
+    refuse();
+    await expect(open).toBeVisible();
+  };
+  /** What one types now goes where one sees it. */
+  const there = async (field: Locator) => {
+    await expect(dialog).toHaveCount(0);
+    await expect(field).toBeFocused();
+    await keys.type("salary");
+    await expect(field).toHaveValue("salary");
+    await field.fill("");
+  };
+
+  // From another channel, with the mouse and with the keyboard.
+  const press = () => open.click(), key = async () => { await keys.press("F6"); await keys.press("Enter"); };
+  for (const [button, typed, go] of [["New channel", "pla", press], ["Invite people", "", key], ["New message", "", press]] as const) {
+    await send(page, "lost");
+    await sidebar.getByRole("link", { name: "plans" }).click();
+    await expect(box(page, "plans")).toBeFocused();
+    await over(sidebar.getByRole("button", { name: button }), button, typed);
+    await go();
+    await expect(page).toHaveURL(/\/c\/1$/);
+    await there(box(page));
+  }
+
+  // From the same channel, to a thread beside it.
+  await page.goto(`/c/1/t/${at.id}`);
+  await reply.pressSequentially("lost");
+  await reply.press("Enter");
+  await page.getByRole("complementary").getByRole("button", { name: "Close" }).click();
+  await page.getByRole("main").getByRole("button", { name: "More", exact: true }).first().click();
+  await over(page.getByRole("menuitem", { name: "Edit channel" }), "Edit channel");
+  await press();
+  await there(reply);
 });
 
 test("each conversation keeps its draft, until it is sent @webkit", async ({ server }) => {
