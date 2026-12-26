@@ -10,9 +10,10 @@ use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use futures_util::future::join_all;
-use moot_api::{ChannelKind, Role, Time, UserKind};
-use moot_server::store::{self, NewUser, Store};
-use moot_server::{Clock, auth};
+use moot_api::{ChannelKind, Role, Time};
+use moot_server::folder::Owner;
+use moot_server::store::{self, NewAccount, NewUser, Uid};
+use moot_server::{Settings, auth};
 use serde_json::{Value, json};
 use tokio::time::{interval, timeout};
 use tokio_tungstenite::connect_async;
@@ -118,33 +119,49 @@ impl Client {
     }
 }
 
-/// Fills an empty folder, and gives a token for each of the people. Everybody is in every channel, and has read nothing.
-async fn fill(db: &Path) -> Vec<String> {
-    let store = Store::open(db, Clock::default()).unwrap();
+/// Fills an empty folder with a workspace at `/large`, and gives a token for each of the people. Everybody is in every channel,
+/// and has read nothing.
+async fn fill(data: &Path) -> Vec<String> {
+    let server = moot_server::Server::open(data, Settings::default()).await.unwrap();
     let tokens: Vec<_> = (0..PEOPLE).map(|_| format!("moot_{}", auth::secret().unwrap())).collect();
     let hashes: Vec<_> = tokens.iter().map(|token| auth::hash(token)).collect();
-    let now = Clock::default().now();
-    let filled = store.write(move |tx, _| {
+    let now = server.clock.now();
+    let uid = |i: usize| -> Uid { [i as u8; 16] };
+    let accounts = server.accounts.write(move |tx, _| {
+        for i in 0..PEOPLE {
+            let (handle, name) = (format!("person-{i}"), format!("Person {i}"));
+            let (handle, name, server_admin) = (&handle, &name, i == 0);
+            store::add_account(
+                tx,
+                &NewAccount { uid: uid(i), handle, name, password_hash: Some("none"), server_admin },
+                now,
+            )?;
+        }
+        store::account(tx, 1)
+    });
+    let owner = Owner::of(&accounts.await.unwrap(), uid(0));
+    let app = server.make(owner, "Large".into(), "large".into()).await.unwrap();
+    let filled = app.store.write(move |tx, _| {
         let mut people = Vec::new();
         for (i, hash) in hashes.iter().enumerate() {
             let (handle, name) = (format!("person-{i}"), format!("Person {i}"));
-            let role = if i == 0 { Role::Owner } else { Role::Member };
-            let user =
-                NewUser { kind: UserKind::Human, handle: &handle, name: &name, role, password_hash: Some("none") };
-            let id = store::add_user(tx, &user, now)?;
+            let user = NewUser { account: Some(uid(i)), handle: &handle, name: &name, role: Role::Member };
+            let id = if i == 0 { 1 } else { store::add_user(tx, &user, now)? };
             store::add_token(tx, id, "speed", hash, id, now)?;
             people.push(id);
         }
         let mut channels = Vec::new();
         for i in 0..CHANNELS {
-            let name = if i == 0 { "general".into() } else { format!("channel-{i}") };
-            let id = store::add_channel(tx, ChannelKind::Public, &name, "What this one is for", people[0], now)?;
-            for person in &people {
+            let about = "What this one is for";
+            let id = match i {
+                0 => store::workspace(tx)?.general_id,
+                _ => store::add_channel(tx, ChannelKind::Public, &format!("channel-{i}"), about, people[0], now)?,
+            };
+            for person in &people[usize::from(i == 0)..] {
                 store::add_member(tx, id, *person, now)?;
             }
             channels.push(id);
         }
-        store::name_workspace(tx, "Large", channels[0])?;
         for n in 0..MESSAGES {
             let text = format!("Message {n}: the van leaves at eight, and there is **room** for two more people.");
             let (channel, person) = (channels[(n % CHANNELS) as usize], people[(n % 29) as usize]);
@@ -233,20 +250,20 @@ async fn the_budgets_hold() {
         let request = reqwest::Client::new().post(format!("{}/api/v1/auth.login", demo.1)).json(&sign_in);
         let res = request.header("sec-fetch-site", "same-origin").send().await.unwrap();
         let cookie = res.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string();
-        let mia = Client::new(&demo.1, ("cookie", cookie));
+        let mia = Client::new(&format!("{}/harbour-bikes", demo.1), ("cookie", cookie));
         rows.push(("client.boot, demo, p95 of 100", mia.p95(100, "client.boot", json!({})).await, 20.0, "ms"));
     }
 
     let dir = tempfile::tempdir().unwrap();
     let begin = Instant::now();
-    let tokens = fill(&dir.path().join("moot.db")).await;
+    let tokens = fill(dir.path()).await;
     println!("\nlarge: {PEOPLE} people, {CHANNELS} channels, {MESSAGES} messages, made in {:.1?}", begin.elapsed());
     let folder = ["--data", dir.path().to_str().unwrap()];
     rows.push(("start to /healthz, large, slowest of 5", starts(&folder).await, 500.0, "ms"));
 
     let server = Server::start(&folder);
-    let clients: Vec<_> =
-        tokens.iter().map(|t| Client::new(&server.1, ("authorization", format!("Bearer {t}")))).collect();
+    let url = format!("{}/large", server.1);
+    let clients: Vec<_> = tokens.iter().map(|t| Client::new(&url, ("authorization", format!("Bearer {t}")))).collect();
     let ada = &clients[0];
     let boot = ada.call("client.boot", json!({})).await;
     assert_eq!(boot["channels"].as_array().unwrap().len(), CHANNELS as usize);
@@ -268,7 +285,7 @@ async fn the_budgets_hold() {
     }
     rows.push(("message.send, p95 of 300", p95(sends), 10.0, "ms"));
 
-    let heard = streams(&server.1, &tokens, &clients).await;
+    let heard = streams(&url, &tokens, &clients).await;
     rows.push(("sent to heard on the last of 50 streams, p95", p95(heard), 200.0, "ms"));
     rows.push(("the server’s memory after that", server.memory(), 150.0, "MB"));
 

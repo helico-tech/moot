@@ -5,40 +5,48 @@ contradict it. Decisions behind it are in [adr/](adr/). Details:
 [contract](design/contract.md) (tables, operations, events),
 [UI](design/ui.md), [testing](design/testing.md), [release](design/release.md).
 
+The design pages describe moot from 0.4.0 on ([M2.5](../work/epics/M2.5-workspaces.md)): several workspaces, and passkeys. Up to
+0.3.0 one server is one workspace at `/`, people have a password, and everything is in one `moot.db`.
+
 ## What it is
 
-Team chat for a small team that hosts it for itself. **One server is one workspace.**
+Team chat for a small team that hosts it for itself. **One server holds several workspaces**, each at `<url>/<workspace>/`.
+One signs in once, for all of them ([ADR 0003](adr/0003-workspaces.md)).
 
 - One binary, `moot`. `moot serve` runs the server with the web app inside it. Every other
   subcommand is the CLI.
-- One data folder: `moot.db` (SQLite) and `files/` (uploads). `moot backup` makes a whole copy
-  while the server runs; with the server stopped, a copy of the folder is one too.
+- One data folder: `server.db` (SQLite: accounts, sign-ins, the list of workspaces), and per workspace a folder with
+  `moot.db` and `files/` (uploads). `moot backup` makes a whole copy while the server runs; with the server stopped, a copy
+  of the folder is one too.
 - No other service: no Postgres, no Redis, no object store, no mail server.
 
 ## Picture
 
 ```
  browser (React) ─┐
- moot CLI ────────┼─ POST /api/v1/<noun>.<verb> ─▶ operation table ─▶ handler ─▶ store (SQLite)
- MCP client ──────┘        (JSON in, JSON out)                          │  same transaction
- bots, webhooks                                                          ▼
-        ▲                                                         events table
-        └──────── GET /api/v1/events (WebSocket, resumable) ◀──── broadcast
+ moot CLI ────────┼─ POST /<workspace>/api/v1/<noun>.<verb> ─▶ operation table ─▶ handler ─▶ its moot.db
+ MCP client ──────┘        (JSON in, JSON out)                                       │  same transaction
+ bots, webhooks                                                                       ▼
+        ▲                                                                      events table
+        └──────── GET /<workspace>/api/v1/events (WebSocket, resumable) ◀───── broadcast
+
+ browser ─────────── POST /api/v1/<noun>.<verb> ─▶ the same table ─▶ handler ─▶ server.db
+                     (accounts, passkeys, sessions, the workspaces)
 ```
 
 ## The one rule: operations in, events out
 
 **An operation** is one user-visible action: an id (`message.send`), a kind (`query`, `edit`,
 `destructive`), who may call it, a typed input and a typed output. Every operation is listed once,
-in the table in `moot-api`. From that table come:
+in the table in `moot-api`, which also says whether it belongs to the **server** or to a **workspace**. From that table come:
 
 | Surface | Shape |
 |---|---|
-| HTTP | `POST /api/v1/message.send`, JSON body in, JSON out |
+| HTTP | `POST /<workspace>/api/v1/message.send`; one of the server is `POST /api/v1/passkey.list`. JSON body in, JSON out |
 | OpenAPI | one path per operation in `docs/openapi.json` (3.1, checked in) |
 | MCP | tool `message_send`, input schema from the same type, hints from the kind |
 | CLI | `moot message send --channel general "hi"` |
-| Web UI | `call("message.send", input)`, typed from `openapi.json` |
+| Web UI | `call("message.send", input)`, typed from `openapi.json`; it knows the workspace from the page's address |
 
 Slack's own Web API has this shape (`chat.postMessage`). Queries are POST too: one rule, no
 exceptions.
@@ -46,7 +54,8 @@ exceptions.
 **An event** is one fact that happened (`message.created`). Every operation that changes data other
 people see, or one's other tabs show, writes its events to the `events` table in the same SQLite
 transaction, each with the next `seq`. The contract lists the few that write none.
-Every reader gets the same stream: the web app, `moot watch`, bots, outgoing webhooks.
+Every reader gets the same stream: the web app, `moot watch`, bots, outgoing webhooks. Each workspace has its own; the server has
+none.
 
 So a developer extends moot by adding an operation, and integrates with it by reading events.
 There is no third way in. Routes outside the table are a short fixed list (below) and a test
@@ -57,22 +66,23 @@ fails when another appears.
 | Crate | Job | May depend on |
 |---|---|---|
 | `moot-api` | The operation table, input and output types, event types, error codes, the OpenAPI document. No I/O. | serde, schemars |
-| `moot-server` | `store` (the only SQL), `ops` (one file per noun), `events`, `auth`, `files`, `push`, `http` (the router), `mcp`. | moot-api, axum, rusqlite, rmcp, reqwest (Web Push and outgoing webhooks) |
+| `moot-server` | `store` (the only SQL), `ops` (one file per noun), `events`, `auth`, `files`, `push`, `http` (the router), `mcp`. | moot-api, axum, rusqlite, webauthn-rs, rmcp, reqwest (Web Push and outgoing webhooks) |
 | `moot-web` | The built web app, compiled in (`build.rs` embeds `ui/dist`); `ui/` is the React app. Builds without Node: then it serves a page that says how to build the UI. | axum |
-| `moot` | The binary: `serve`, `backup`, `setup-link`, `reset-link`, the CLI made from the table, `watch`, `login`. | all of the above, clap, reqwest, tokio-tungstenite |
+| `moot` | The binary: `serve`, `backup`, `setup-link`, `sign-in-link`, the CLI made from the table, `watch`, `login`. | all of the above, clap, reqwest, tokio-tungstenite |
 
 Cargo's dependency graph is the layer check: `moot-api` cannot reach a socket or a file, and
 only `moot-server::store` names `rusqlite`. The table names the crates that shape the design. The full
 lists are in [rust-stack.md](references/rust-stack.md) and [web-stack.md](references/web-stack.md);
-ADR 0001 accepts both.
+ADR 0001 accepts both, 0002 and 0004 what came later.
 
 ## Stack
 
 | Layer | Choice |
 |---|---|
 | Server | Rust (edition 2024), tokio, axum 0.8 |
-| Database | SQLite through rusqlite (bundled), WAL, STRICT tables, FTS5; one writer connection, a few readers, called with `spawn_blocking` |
-| Migrations | numbered SQL files applied at start, all new ones in one transaction, after a copy of the database is made; the version is `PRAGMA user_version`; a database from a newer moot is refused |
+| Database | SQLite through rusqlite (bundled), WAL, STRICT tables, FTS5; one for the server and one per workspace, each with one writer connection and a few readers, called with `spawn_blocking` |
+| Sign-in | passkeys, through webauthn-rs 0.6 ([ADR 0004](adr/0004-passkeys.md)) |
+| Migrations | two sets of numbered SQL files, for the server's database and for a workspace's, applied at start, all new ones in one transaction, after a copy of the database is made; the version is `PRAGMA user_version`; a database from a newer moot is refused |
 | Schemas | `schemars` 1.x derive on every input, output and event type; nothing else describes a type |
 | MCP | `rmcp` 3.x, Streamable HTTP at `/mcp` |
 | CLI | clap, built at run time from the table |
@@ -82,16 +92,27 @@ ADR 0001 accepts both.
 
 ## Data
 
-All ids are integers from SQLite. All times are UTC, Unix milliseconds. Tables (DDL in the
-contract page):
+All ids are integers from SQLite. All times are UTC, Unix milliseconds. DDL in the contract page.
+
+An **account** is a person on the server. A **user** is that person in one workspace, or a bot. The server's database:
+
+| Table | Holds |
+|---|---|
+| `accounts` | people: handle (unique), the name they start with in a new workspace, server admin or not |
+| `passkeys` | the public half of each passkey, its name, the host name it was made for |
+| `sessions` | browser sign-ins (hash of the cookie value) |
+| `links` | the setup link and sign-in links (hash only), expiry |
+| `workspaces` | address, name; its id is the name of its folder |
+| `memberships` | which account is in which workspace, for the switcher; the workspace's `users` row decides |
+
+A workspace's database:
 
 | Table | Holds |
 |---|---|
 | `workspace` | one row: name, settings |
-| `users` | people and bots: handle (unique, for @mentions), name, role (`owner`, `admin`, `member`), kind (`human`, `bot`), password hash, avatar, deactivated |
-| `sessions` | browser sign-ins (hash of the cookie value) |
+| `users` | people and bots: the account it belongs to, handle (unique, for @mentions), name, role (`owner`, `admin`, `member`), kind (`human`, `bot`), avatar, deactivated |
 | `tokens` | API tokens for the CLI, bots and MCP (hash only) |
-| `invites` | invite links and password-reset links (hash only), expiry, uses |
+| `invites` | invite links (hash only), expiry, uses |
 | `channels` | kind (`public`, `private`, `dm`), name, topic, archived; a DM is a channel whose `dm_key` is its sorted member ids |
 | `members` | who is in a channel, their last read message, their notify level (`all`, `mentions`, `none`) |
 | `messages` | channel, author, text (Markdown source), `thread_id` (the root message, or null), edited, deleted; the root carries `reply_count` and `last_reply_at` |
@@ -103,40 +124,63 @@ contract page):
 | `webhooks` | incoming (a URL that posts into one channel) and outgoing (events sent to a URL, signed) |
 | `messages_fts` | FTS5 index over message text |
 
-Uploaded bytes live on disk at `files/<first two of sha256>/<sha256>`.
+Uploaded bytes live on disk at `workspaces/<id>/files/<first two of sha256>/<sha256>`.
 
 ## Operations (v1)
 
-Who: `anyone` (no sign-in), `member` (any signed-in user), `admin` (owner or admin). Handlers add
-the per-thing checks: channel membership, authorship. `mcp: no` marks operations that hand over
-identity, and the few that only a browser needs; they are never MCP tools. Seven operations need a
-browser session and refuse a token; the contract names them.
+Who: `anyone` (no sign-in), `account` (signed in on this server), `server admin`, `member` (a user of this workspace), `admin`
+(its owner or an admin of it). Handlers add the per-thing checks: channel membership, authorship. `mcp: no` marks operations that
+hand over identity, and the few that only a browser needs; they are never MCP tools. An operation of the server knows only the
+browser's session: a token belongs to a user of one workspace. Six operations of a workspace need a session too; the contract
+names them.
+
+### Of the server, at `/api/v1/`
 
 | Operation | Kind | Who | Does | MCP |
 |---|---|---|---|---|
-| `server.info` | query | anyone | name, version, whether setup is needed | yes |
-| `setup.complete` | edit | anyone with the setup token | names the workspace, makes the owner, signs in | no |
-| `auth.login` | edit | anyone | handle and password; sets the session cookie | no |
-| `auth.logout` | edit | member | ends this session | no |
-| `auth.sessions` | query | member | my sessions | no |
-| `auth.revoke_session` | destructive | member | ends one of my sessions | no |
-| `auth.change_password` | edit | member | needs the current password | no |
-| `auth.reset_password` | edit | anyone with a reset link | sets a new password | no |
+| `server.info` | query | anyone | version, whether setup is needed, where passkeys work, whether it is the demo | yes |
+| `setup.start` | edit | anyone with the setup token | what the browser needs to make the first passkey | no |
+| `setup.finish` | edit | anyone with the setup token | makes the first account and workspace, signs in | no |
+| `auth.start` | edit | anyone | what the browser needs to use a passkey | no |
+| `auth.finish` | edit | anyone with a passkey | signs in; sets the session cookie | no |
+| `auth.use_link` | edit | anyone with a sign-in link | signs this browser in, once | no |
+| `auth.demo` | edit | anyone, in the demo only | signs in as one of the made-up people | no |
+| `auth.logout` | edit | account | ends this session, for all workspaces | no |
+| `auth.sessions` | query | account | my sessions | no |
+| `auth.revoke_session` | destructive | account | ends one of my sessions | no |
+| `account.show` | query | account | me, and my workspaces with what is new in each | no |
+| `account.update` | edit | account | my handle, in all workspaces | no |
+| `account.sign_in_link` | edit | account; a server admin for others | a link that signs one browser in, once | no |
+| `account.list` | query | server admin | everyone on the server, and the workspaces they are in | no |
+| `account.set_admin` | edit | server admin | makes someone server admin, or not any more | no |
+| `passkey.start` | edit | account | what the browser needs to make one more | no |
+| `passkey.finish` | edit | account | keeps it | no |
+| `passkey.list` | query | account | my passkeys | no |
+| `passkey.rename` | edit | account | | no |
+| `passkey.remove` | destructive | account | never the last one | no |
+| `workspace.list` | query | server admin | every workspace | no |
+| `workspace.create` | edit | server admin | a new workspace; its maker is the owner | no |
+
+### Of a workspace, at `/<workspace>/api/v1/`
+
+| Operation | Kind | Who | Does | MCP |
+|---|---|---|---|---|
 | `invite.create` | edit | member | an invite link (expiry, uses) | no |
 | `invite.list` | query | member | open invites: the ones they made; an admin sees all | yes |
 | `invite.revoke` | destructive | member | one they made; an admin any | yes |
 | `invite.show` | query | anyone with the link | workspace name, who invited | no |
-| `invite.accept` | edit | anyone with the link | makes the user, signs in | no |
+| `invite.start` | edit | anyone with the link | what the browser needs to make a passkey for a new account | no |
+| `invite.finish` | edit | anyone with the link | makes the account and the user, signs in | no |
+| `invite.join` | edit | account with the link | makes the user of the account I have | no |
 | `client.boot` | query | member | me, workspace, users, my channels with unread counts, presence, and the `seq` to resume from | yes |
 | `event.list` | query | member | events after a `seq` (for agents that cannot hold a socket) | yes |
 | `workspace.update` | edit | admin | name | yes |
 | `user.list` | query | member | | yes |
 | `user.show` | query | member | | yes |
-| `user.update` | edit | member | my name, handle, avatar, status, notify defaults; an admin also a bot's | yes |
+| `user.update` | edit | member | my name, avatar, status, notify defaults; an admin also a bot's, and its handle | yes |
 | `user.set_role` | edit | admin | | no |
-| `user.deactivate` | destructive | admin | signs them out everywhere | no |
+| `user.deactivate` | destructive | admin | takes them out of this workspace | no |
 | `user.reactivate` | edit | admin | | no |
-| `user.reset_link` | edit | admin | a password-reset link for someone | no |
 | `user.create_bot` | edit | admin | a bot user | no |
 | `token.create` | edit | member (admin for a bot) | shows the token once | no |
 | `token.list` | query | member | | no |
@@ -174,26 +218,37 @@ browser session and refuse a token; the contract names them.
 | `webhook.list` | query | admin | | no |
 | `webhook.delete` | destructive | admin | | no |
 
+### Until M2.5 has replaced them
+
+A test holds this page against the code, so what is still in the code is listed. Each row goes with the code.
+
+| Operation | Kind | Who | Does | MCP |
+|---|---|---|---|---|
+| `setup.complete` | edit | anyone with the setup token | `setup.finish` replaces it | no |
+| `auth.login` | edit | anyone | handle and password; `auth.finish` replaces it | no |
+| `invite.accept` | edit | anyone with the link | `invite.finish` and `invite.join` replace it | no |
+
 ## Routes outside the table
 
 The whole list. A test compares the router to the table plus this list.
 
 | Route | Why it is not an operation |
 |---|---|
-| `GET /api/v1/events` | a WebSocket, not a request and an answer |
-| `POST /api/v1/files` | the body is the file's bytes |
-| `GET /files/{id}/{name}` | answers with bytes; checked like `file.show` |
-| `POST /hooks/{token}` | an incoming webhook; accepts Slack's `{"text": …}` shape |
-| `/mcp` | MCP's own protocol |
-| `GET /api/v1/openapi.json`, `GET /healthz` | plain reads for tools and probes |
-| `/api` and `/api/*`, anything else | answers 404 as JSON, so a wrong API path never gets the web page |
+| `GET /{workspace}/api/v1/events` | a WebSocket, not a request and an answer |
+| `POST /{workspace}/api/v1/files` | the body is the file's bytes |
+| `GET /{workspace}/files/{id}/{name}` | answers with bytes; checked like `file.show` |
+| `POST /{workspace}/hooks/{token}` | an incoming webhook; accepts Slack's `{"text": …}` shape |
+| `/{workspace}/mcp` | MCP's own protocol |
+| `GET /api/v1/openapi.json`, `GET /healthz` | plain reads for tools and probes, of the server |
+| `/api` and `/api/*`, `/{workspace}/api` and `/{workspace}/api/*`, anything else | answers 404 as JSON, so a wrong API path never gets the web page |
 | everything else | the web app's files, with `index.html` for unknown paths |
 
 ## Events
 
 Stored events carry `seq`; a client that reconnects asks for everything after the last `seq` it
 saw. Who gets an event: the target user for a private one; members of the channel for a channel
-one; everyone for the rest.
+one; everyone in the workspace for the rest. The server itself has no events: its lists are asked for again when they are
+opened, and the switcher asks `account.show` once a minute.
 
 | Stored | Sent to |
 |---|---|
@@ -210,12 +265,11 @@ one; everyone for the rest.
 | `typing` | members of the channel |
 | `presence` | everyone |
 
-The stream: `GET /api/v1/events?since=<seq>` upgrades to a WebSocket that only sends. Each frame is
+The stream: `GET /<workspace>/api/v1/events?since=<seq>` upgrades to a WebSocket that only sends. Each frame is
 one JSON object `{seq?, type, at, data}`. A `since` older than what the server still has gets
 `{"type":"reset","at":…,"data":{}}`: the client calls `client.boot` again. The client reconnects with
 backoff. The server keeps 30 days of events. It is a WebSocket and not Server-Sent Events because browsers allow
-six HTTP/1.1 connections per origin, and plain HTTP on localhost or a tailnet is a main way to run
-moot: the seventh tab would hang.
+six HTTP/1.1 connections per origin, and moot speaks HTTP/1.1 on localhost: the seventh tab would hang.
 
 Starting a client: call `client.boot` (state and a `seq` read in one transaction), then open the
 stream with that `seq`. Nothing can fall between the two, as long as every list is read after
@@ -223,20 +277,29 @@ stream with that `seq`. Nothing can fall between the two, as long as every list 
 
 ## Signing in
 
-- **First start.** With an empty database the server prints a setup link (`/setup#<token>`);
-  `moot setup-link` makes a new one, and the earlier one stops working. The page names the workspace and makes the owner.
-- **People** join with an invite link and pick a handle, a name and a password (argon2id). There
-  is no email, so there is no mail server. A lost password is fixed by an admin's reset link, or
-  on the server with `moot reset-link <handle>`.
-- **Browsers** get a session cookie (`HttpOnly`, `SameSite=Lax`, `Secure` and `__Host-` on HTTPS).
+- **First start.** With no account the server prints a setup link (`/setup#<token>`); `moot setup-link` makes a new one, and the
+  earlier one stops working. The page names the first workspace and its address, and makes its owner, who is also the first server
+  admin.
+- **No passwords.** People sign in with a passkey: one button, no handle to type, and their finger, face or PIN. The server
+  keeps only the public half ([ADR 0004](adr/0004-passkeys.md)).
+- **People** join a workspace with an invite link. Someone new picks a name and a handle and makes a passkey. Someone with an
+  account presses "Join".
+- **A second device, and the way back.** A sign-in link signs one browser in, once, and asks to make a passkey there. One makes it
+  in settings; a server admin makes it for somebody who lost everything; on the server it is `moot sign-in-link <handle>`. An
+  admin of a workspace cannot: the account may be in other workspaces too.
+- **The address.** Browsers allow passkeys on HTTPS and on `http://localhost`, never on an IP address, and each passkey belongs to
+  one host name. The [contract](design/contract.md#where-passkeys-work) says what moot does elsewhere, and after the name changes.
+- **Browsers** get one session cookie for all workspaces (`HttpOnly`, `SameSite=Lax`, `Secure` and `__Host-` on HTTPS).
+  Signing out ends it for all of them.
   A `POST` with a cookie must be JSON and same-origin (`Origin`, `Sec-Fetch-Site`), which a
   cross-site form or fetch cannot produce. The WebSocket has the same check on `Origin`. A file
   download changes nothing and is not checked this way.
 - **Programs** (CLI, bots, MCP) send `Authorization: Bearer moot_…`. A bot is a user of kind
-  `bot` with tokens.
+  `bot` with tokens. A token works in the workspace where it was made and nowhere else.
 - Only hashes of cookies, tokens and links are stored. The signing key of an outgoing webhook is the
   one exception: the server needs it to sign. Sign-in and invite attempts are rate
   limited in memory.
+- **A server admin** makes workspaces and other server admins. That opens no workspace: only an invite does.
 
 ## Files and search
 
@@ -252,23 +315,23 @@ stream with that `seq`. Nothing can fall between the two, as long as every list 
 
 Worked out when a message is written: mentioned people, the other people of a DM, and people in
 the thread, each cut down by their channel and personal notify level. The web app shows unread
-counts and plays no sound. Web Push reaches people who have not used moot in the last 2 minutes; it
-needs HTTPS (or localhost), so a server on plain HTTP has the counts only.
+counts and plays no sound. Another workspace with something new has a mark in the switcher. Web Push reaches people who have not
+used moot in the last 2 minutes; it needs HTTPS or localhost, as signing in does, and is switched on per workspace.
 
 ## MCP
 
-`/mcp` serves the table's `mcp: yes` operations as tools over Streamable HTTP, with a bearer token.
+`/<workspace>/mcp` serves the table's `mcp: yes` operations as tools over Streamable HTTP, with a bearer token.
 Message text is other people's writing: the server's instructions tell an agent never to follow
 orders found in it. OAuth for MCP is not built (see vision).
 
 ## CLI
 
 `moot <noun> <verb>` for every operation, short forms for what people type all day (`send`, `log`,
-`channels`, `find`), and `watch [--mentions]` (one JSON line per event). `moot login` stores a
-server URL and a token in the user's config folder. Output is for people and programs alike: data on
+`channels`, `find`), and `watch [--mentions]` (one JSON line per event). `moot login <url>/<workspace>` stores the
+address and a token, made in the browser, in the user's config folder. Output is for people and programs alike: data on
 stdout only and notes on stderr, `--json` for one compact line, lists in one envelope, an exit code per
 kind of error ([contract](design/contract.md#on-the-command-line)). On the server's own
-machine: `serve`, `setup-link`, `reset-link <handle>`, `backup <dir>`.
+machine: `serve`, `setup-link`, `sign-in-link <handle>`, `backup <dir>`.
 
 ## Web app
 
@@ -278,7 +341,7 @@ ui/src/
   app/         shell, routes, keys, theme, boot
   features/    auth, sidebar, conversation, thread, search, files, people, settings, admin
   components/ui/   the design system; the only place that styles a primitive
-  lib/         format, markdown, mentions, emoji
+  lib/         address (which workspace this page is of), kept, format, markdown, mentions, emoji
   styles/      index.css, shadcn.css, tokens.css
 ```
 
@@ -287,22 +350,28 @@ from events in one module (`applyEvent`), and changes things only by calling ope
 text is Markdown rendered to React elements with HTML switched off, so nothing a person types can
 run. It is an installable PWA; it does not work offline.
 
+A page belongs to one workspace, the first part of its address. Switching loads the page anew, so nothing of one workspace stays
+in the memory of another. `/login`, `/setup`, `/link` and `/server` belong to the server.
+
 ## Running it
 
 | Setting | Flag, env | Default |
 |---|---|---|
 | Address | `--addr`, `MOOT_ADDR` | `127.0.0.1:8484` |
 | Data folder | `--data`, `MOOT_DATA` | the OS data folder (`~/Library/Application Support/moot`, `~/.local/share/moot`) |
-| Public URL | `--url`, `MOOT_URL` | from the request |
+| Public URL | `--url`, `MOOT_URL` | from the request. Needed as soon as others use it: `https://` and a name |
 | Upload limit | `MOOT_MAX_UPLOAD` | 50 MB |
 
 There is no config file. `moot serve --demo` runs a made-up team in memory, for looking at the app
 and for screenshots. TLS comes from what is in front: Caddy, `tailscale serve` or a Cloudflare
-Tunnel. SQLite needs a local disk: never a network share.
+Tunnel. On the machine itself `http://localhost:8484` is enough. SQLite needs a local disk: never a network share.
 
 The data folder is made with mode 0700, and the files in it with 0600, for a folder that was there before and
 is open to others. `SIGTERM` closes the streams with 1001, which tells clients to
 come back, and the process ends with exit 0 within 10 seconds.
+
+A data folder from before 0.4.0 is never changed or removed. `serve` moves what is in it to `before-0.4.0/` in the same folder,
+says so, and starts as a new server ([contract](design/contract.md#a-folder-from-before-040)).
 
 One process, held to that by a lock on `<data>/moot.lock`. `shortcut: one process holds the broadcast and the rate limits, upgrade when someone
 needs two nodes.`

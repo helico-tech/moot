@@ -129,6 +129,56 @@ pub fn handle(text: &str) -> Result<String, ApiError> {
     Ok(handle.into())
 }
 
+/// The handle of somebody who gives way: `mia-2`. Shorter at the end when it would be too long.
+pub fn numbered(handle: &str, n: u32) -> String {
+    let end = format!("-{n}");
+    let start: String = handle.chars().take(MAX_HANDLE - end.len()).collect();
+    start + &end
+}
+
+/// The names that no workspace can have, because the server has them or will: contract.md, section 1, "Addresses".
+pub const OURS: [&str; 18] = [
+    "account",
+    "api",
+    "assets",
+    "files",
+    "healthz",
+    "hooks",
+    "invite",
+    "kit",
+    "link",
+    "login",
+    "mcp",
+    "new",
+    "oidc",
+    "server",
+    "settings",
+    "setup",
+    "static",
+    "workspaces",
+];
+
+/// The address of a workspace: `/harbour-bikes`, without its slash.
+pub fn address(text: &str) -> Result<String, ApiError> {
+    let address = text.trim().to_lowercase();
+    if address.is_empty() {
+        return Err(invalid("Enter an address."));
+    }
+    if !address.bytes().all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-')) {
+        return Err(invalid("Use small letters, numbers and dashes."));
+    }
+    if !(2..=32).contains(&address.len()) {
+        return Err(invalid("Use 2 to 32 characters."));
+    }
+    if !address.starts_with(|c: char| c.is_ascii_lowercase()) || address.ends_with('-') {
+        return Err(invalid("Start with a letter, and end with a letter or a number."));
+    }
+    if OURS.contains(&address.as_str()) {
+        return Err(invalid("moot needs this address itself. Choose another."));
+    }
+    Ok(address)
+}
+
 /// A password that somebody chooses. It is taken exactly as it is typed.
 pub fn new_password(text: &str) -> Result<(), ApiError> {
     if text.chars().count() < MIN_PASSWORD as usize {
@@ -242,5 +292,51 @@ mod tests {
         ] {
             assert_eq!(of(typed), Err(why.to_string()), "{typed}");
         }
+    }
+
+    #[test]
+    fn who_gives_way_has_a_handle_too() {
+        for (before, n, after) in [
+            ("mia", 2, "mia-2".to_string()),
+            (&"a".repeat(32), 2, "a".repeat(30) + "-2"),
+            (&"a".repeat(30), 10, "a".repeat(29) + "-10"),
+            ("all", 2, "all-2".into()),
+        ] {
+            assert_eq!(numbered(before, n), after);
+            assert_eq!(handle(&after), Ok(after));
+        }
+    }
+
+    #[test]
+    fn an_address_has_one_form() {
+        let of = |typed: &str| address(typed).map_err(|e| e.message);
+        for (typed, address) in
+            [("harbour-bikes", "harbour-bikes"), (" Team2 ", "team2"), ("ab", "ab"), (&"a".repeat(32), &"a".repeat(32))]
+        {
+            assert_eq!(of(typed), Ok(address.to_string()));
+        }
+        let (letters, start) =
+            ("Use small letters, numbers and dashes.", "Start with a letter, and end with a letter or a number.");
+        for (typed, why) in [
+            (" ", "Enter an address."),
+            ("..", letters),
+            ("%2e%2e", letters),
+            ("a%2fb", letters),
+            ("a/b", letters),
+            ("a b", letters),
+            ("lucía", letters),
+            ("a", "Use 2 to 32 characters."),
+            (&"a".repeat(33), "Use 2 to 32 characters."),
+            ("2nd", start),
+            ("-a", start),
+            ("a-", start),
+        ] {
+            assert_eq!(of(typed), Err(why.to_string()), "{typed}");
+        }
+        for ours in OURS {
+            let why = "moot needs this address itself. Choose another.";
+            assert_eq!(of(ours), Err(why.to_string()), "{ours}");
+        }
+        assert!(of("Api").is_err());
     }
 }

@@ -4,11 +4,31 @@ use serde_json::{Value, json};
 
 pub fn sample(id: &str) -> Value {
     match id {
-        "server.info" | "auth.logout" | "client.boot" | "invite.list" => json!({}),
+        "server.info"
+        | "auth.logout"
+        | "account.show"
+        | "client.boot"
+        | "invite.list"
+        | "auth.start"
+        | "account.sign_in_link"
+        | "passkey.start"
+        | "passkey.list" => json!({}),
+        "setup.start" => json!({
+            "token": "nothing", "workspace_name": "Test", "workspace_address": "test", "handle": "olga", "name": "Olga",
+        }),
+        // No attempt is called so.
+        "setup.finish" | "auth.finish" | "invite.finish" => json!({"attempt": "nothing", "credential": {}}),
+        "auth.use_link" => json!({"token": "nothing"}),
+        "auth.demo" => json!({"handle": "mia"}),
+        "passkey.finish" => json!({"attempt": "nothing", "credential": {}, "name": "A test"}),
+        "passkey.rename" => json!({"passkey_id": 1, "name": "The old laptop"}),
+        "passkey.remove" => json!({"passkey_id": 1}),
+        "invite.start" => json!({"token": "nothing", "handle": "ben", "name": "Ben Okafor"}),
         "setup.complete" => json!({
-            "token": "nothing", "workspace_name": "Test", "handle": "olga", "name": "Olga", "password": "ten or more",
+            "token": "nothing", "workspace_name": "Test", "workspace_address": "test", "handle": "olga", "name": "Olga", "password": "ten or more",
         }),
         "auth.login" => json!({"handle": "olga", "password": "ten or more"}),
+        "workspace.create" => json!({"name": "Dock", "address": "dock"}),
         // The name it has: nothing changes.
         "workspace.update" => json!({"name": "Test"}),
         "user.list" => json!({"limit": 2}),

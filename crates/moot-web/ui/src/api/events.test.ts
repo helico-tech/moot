@@ -2,7 +2,7 @@ import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { expect, test, vi } from "vitest";
 import type { Schema } from "./client";
 import { listKey } from "./messages";
-import { applyEvent, backoff, BOOT, type Boot, CHANNELS, type Event, INFO, MEMBERS, putChannel, startOver } from "./events";
+import { applyEvent, backoff, BOOT, type Boot, CHANNELS, type Event, MEMBERS, putChannel, startOver } from "./events";
 
 const user = (id: number, name: string): Schema<"User"> => ({
   id, kind: "human", handle: name.toLowerCase(), name, role: "member", status: "", avatar_url: null, created_at: 1, deactivated_at: null,
@@ -18,21 +18,20 @@ const direct = (id: number, member_ids: number[]): Schema<"Channel"> => ({ ...ch
 
 const mia = user(1, "Mia"), ben = user(2, "Ben");
 const start: Boot = {
+  workspace_id: 1,
   me: { user: mia, notify: "mentions" },
   workspace: { name: "Test", general_id: 1, created_at: 1 },
   users: [mia],
   channels: [{ ...channel(1, "general"), me: place(1, 5) }],
   active_user_ids: [], seq: 5, version: "1.0.0", max_message: 8000, max_upload: 1,
 };
-const info = { name: "Test", version: "1.0.0", needs_setup: false, min_password: 10 };
 
 /** What the cache holds after these events. */
 function after(...events: Event[]) {
   const qc = new QueryClient();
   qc.setQueryData<Boot>(BOOT, start);
-  qc.setQueryData(INFO, info);
   for (const event of events) applyEvent(qc, event);
-  return { boot: qc.getQueryData<Boot>(BOOT)!, info: qc.getQueryData(INFO) };
+  return { boot: qc.getQueryData<Boot>(BOOT)! };
 }
 
 const workspace = { ...start.workspace, name: "Harbour Bikes" };
@@ -46,6 +45,8 @@ const heard = (notify: Schema<"Notify">, membership: Schema<"Membership"> | null
 const EVENTS: Record<string, { event: Event; boot: Partial<Boot> }> = {
   "a workspace with a new name": { event: { seq: 6, at: 1, type: "workspace.updated", data: { workspace } }, boot: { workspace } },
   "a new person": { event: { seq: 6, at: 1, type: "user.created", data: { user: ben } }, boot: { users: [mia, ben] } },
+  "somebody with another handle": { event: { seq: 6, at: 1, type: "user.updated", data: { user: { ...ben, handle: "benno" } } }, boot: { users: [mia, { ...ben, handle: "benno" }] } },
+  "me, with another handle": { event: { seq: 6, at: 1, type: "user.updated", data: { user: { ...mia, handle: "maria" } } }, boot: { users: [{ ...mia, handle: "maria" }], me: { ...start.me, user: { ...mia, handle: "maria" } } } },
   "a channel that somebody made": { event: { seq: 6, at: 1, type: "channel.created", data: { channel: channel(2, "random") } }, boot: {} },
   "somebody who joins my channel": { event: joined(channel(1, "general", 2), 2), boot: { channels: [{ ...channel(1, "general", 2), me: place(1, 5) }] } },
   "somebody who joins another one": { event: joined(channel(2, "random", 2), 2), boot: {} },
@@ -104,10 +105,6 @@ test("an answer that was read before a message does not take it back", () => {
   expect(last()).toEqual(["general", 7, 70]);
 });
 
-test("the pages for everybody have the new name too", () => {
-  expect(after(EVENTS["a workspace with a new name"]!.event).info).toEqual({ ...info, name: "Harbour Bikes" });
-});
-
 test("who joins a channel has the list of its people read again, and no other list", () => {
   const qc = new QueryClient(), lists = [[...MEMBERS, 1], [...MEMBERS, 2]];
   for (const list of lists) qc.setQueryData(list, { items: [] });
@@ -155,23 +152,10 @@ test("the list of all channels is read again when one of them changes", () => {
   }
 });
 
-test.each([info, undefined])("an answer that was read before the workspace got its new name does not bring the old one back: %j", async (before) => {
-  const qc = new QueryClient(), answers: ((name: string) => void)[] = [];
-  if (before) qc.setQueryData(INFO, before);
-  const queryFn = () => new Promise((then) => answers.push((name) => then({ ...info, name })));
-  const stop = new QueryObserver(qc, { queryKey: INFO, queryFn }).subscribe(() => {});
-  applyEvent(qc, EVENTS["a workspace with a new name"]!.event);
-  answers[0]!("Test");
-  await expect.poll(() => answers.length).toBe(2);
-  answers[1]!("Harbour Bikes");
-  await expect.poll(() => [qc.isFetching(), qc.getQueryData(INFO)]).toEqual([0, { ...info, name: "Harbour Bikes" }]);
-  stop();
-});
-
 test("an event before anything is loaded is no fault", () => {
   const qc = new QueryClient();
   applyEvent(qc, EVENTS["a workspace with a new name"]!.event);
-  expect([qc.getQueryData(BOOT), qc.getQueryData(INFO)]).toEqual([undefined, undefined]);
+  expect(qc.getQueryData(BOOT)).toBeUndefined();
 });
 
 test("tries come further apart, and never all at the same time", () => {
@@ -256,7 +240,7 @@ test("a change to an unread message has the channel counted again, until the cou
   for (const id of [6, 7]) applyEvent(qc, created(said(id)));
   applyEvent(qc, gone(6));
   await vi.waitFor(() => expect(answers).toHaveLength(1));
-  expect(asked).toEqual(["/api/v1/channel.show"]);
+  expect(asked).toEqual(["/test/api/v1/channel.show"]);
   // One more comes in before the answer does: that is about the time before it.
   applyEvent(qc, created(said(8)));
   answers[0]!({ ...place(1, 5), counted_to: 7, unread_count: 1 });

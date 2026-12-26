@@ -192,10 +192,10 @@ test("from an old message one jumps to the newest, and back again", async ({ ser
 
   // A pane has an address of its own. On the way back from it nobody is sent to the message again.
   await button(page, "1 person").click();
-  await expect(page).toHaveURL("/c/1/people");
+  await expect(page).toHaveURL(server.at("/c/1/people"));
   await expect(page.getByRole("complementary", { name: "People in #general" })).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page).toHaveURL(`/c/1?m=${ids[19]}`);
+  await expect(page).toHaveURL(server.at(`/c/1?m=${ids[19]}`));
   await drawn(page);
   await expect(message(page, "number 200")).toBeInViewport({ ratio: 1 });
 

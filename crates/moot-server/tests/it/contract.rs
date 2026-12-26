@@ -7,9 +7,8 @@ use std::path::{Path, PathBuf};
 use axum::body::Body;
 use axum::http::{Method, Request};
 use axum::response::Response;
-use moot_api::{Kind, OPS, Op, Who};
-use moot_server::store::Store;
-use moot_server::{Clock, VERSION, http};
+use moot_api::{Kind, OPS, Op, Scope, Who};
+use moot_server::{OURS, Server, Settings, VERSION, http};
 use moot_web::{Asset, answer};
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -30,7 +29,7 @@ pub fn doc(name: &str) -> String {
 /// The rows of the table under a heading of `docs/architecture.md`, each cell without the space around it.
 fn spine(heading: &str) -> Vec<Vec<String>> {
     let page = doc("architecture.md");
-    let section = page.split(&format!("\n## {heading}\n")).nth(1).and_then(|s| s.split("\n## ").next()).unwrap();
+    let section = page.split(&format!("# {heading}\n")).nth(1).and_then(|s| s.split("\n##").next()).unwrap();
     let rows = section.lines().filter(|line| line.starts_with('|')).skip(2);
     rows.map(|row| row.trim_matches('|').split('|').map(|cell| cell.trim().to_string()).collect()).collect()
 }
@@ -69,47 +68,61 @@ fn only_store_names_rusqlite() {
     assert!(wrong.is_empty(), "SQL belongs in moot-server/src/store, but these name rusqlite: {wrong:?}");
 }
 
+/// How many files the migrations of this kind have.
+fn known(kind: &str) -> usize {
+    fs::read_dir(crates().join("moot-server/migrations").join(kind)).unwrap().count()
+}
+
 #[tokio::test]
 async fn every_migration_file_is_in_the_list() {
     let s = TestServer::start().await;
-    let version = s.app.store.read(|tx| Ok(tx.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?)).await;
-    let files = fs::read_dir(crates().join("moot-server/migrations")).unwrap().count();
-    assert_eq!(version.unwrap(), files as i64, "a new file in migrations/ also goes into MIGRATIONS in store/mod.rs");
+    for (store, kind) in [(&s.server.accounts, "server"), (&s.app.store, "workspace")] {
+        let version = store.read(|tx| Ok(tx.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?)).await;
+        let text = "a new file in migrations/ also goes into Kind::migrations in store/mod.rs";
+        assert_eq!(version.unwrap(), known(kind) as i64, "{kind}: {text}");
+    }
 }
 
 #[tokio::test]
 async fn a_newer_database_is_refused() {
-    let s = TestServer::start().await;
-    let known = fs::read_dir(crates().join("moot-server/migrations")).unwrap().count();
-    let newer = format!("PRAGMA user_version = {}", known + 1);
-    s.app.store.write(move |tx, _| Ok(tx.execute_batch(&newer)?)).await.unwrap();
+    for (kind, name) in [("server", "server.db"), ("workspace", "workspaces/1/moot.db")] {
+        let s = TestServer::start().await;
+        let known = known(kind);
+        let store = if kind == "server" { &s.server.accounts } else { &s.app.store };
+        let newer = format!("PRAGMA user_version = {}", known + 1);
+        store.write(move |tx, _| Ok(tx.execute_batch(&newer)?)).await.unwrap();
 
-    // The server still runs, so the newest writes are in moot.db-wal: what a crash leaves behind.
-    let dir = tempfile::tempdir().unwrap();
-    for name in ["moot.db", "moot.db-wal"] {
-        fs::copy(s.db().with_file_name(name), dir.path().join(name)).unwrap();
+        // The server still runs, so the newest writes are in the `-wal`: what a crash leaves behind.
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("workspaces/1")).unwrap();
+        let files = ["server.db", "workspaces/1/moot.db"].map(|name| [name.to_string(), format!("{name}-wal")]);
+        let files = files.concat();
+        for name in &files {
+            fs::copy(s.dir().join(name), dir.path().join(name)).unwrap();
+        }
+        let read = || files.iter().map(|name| fs::read(dir.path().join(name)).unwrap()).collect::<Vec<_>>();
+        let before = read();
+        assert!(files.iter().zip(&before).all(|(_, file)| !file.is_empty()));
+
+        let Err(e) = Server::open(dir.path(), Settings::default()).await else { panic!("it was opened") };
+        let text = format!(
+            "This data is from a newer moot (database version {}, this moot knows {known}). \
+             Install the newer version, or restore a backup.",
+            known + 1
+        );
+        assert_eq!(e.to_string(), text);
+        assert!(read() == before, "{name} is newer, and something changed");
     }
-    let read = || ["moot.db", "moot.db-wal"].map(|name| fs::read(dir.path().join(name)).unwrap());
-    let before = read();
-    assert!(!before[1].is_empty());
-
-    let Err(e) = Store::open(&dir.path().join("moot.db"), Clock::default()) else { panic!("it was opened") };
-    let text = format!(
-        "This data is from a newer moot (database version {}, this moot knows {known}). \
-         Install the newer version, or restore a backup.",
-        known + 1
-    );
-    assert_eq!(e.to_string(), text);
-    assert!(read() == before, "the file changed");
 }
 
 /// 2026-01-01: where the clock stands for the databases of `tests/data/`. With today's, their events would be too old to keep.
 const THEN: i64 = 1_767_225_600_000;
 
-/// `tests/data/` has what each released version left behind, `v0.1.0.db` and up: `UPDATE_DB=1` writes this version's.
+/// `tests/data/` has what each released version left behind, from `v0.4.0/` on: `UPDATE_DB=1` writes this version's. The one file
+/// `v0.3.0.db` is for `upgrades.rs`.
 #[tokio::test]
 async fn old_databases_open() {
-    let on = |db| Options { now: Some(THEN), db, ..Default::default() };
+    let on = |data| Options { now: Some(THEN), data, ..Default::default() };
 
     let s = TestServer::with(on(None)).await;
     let ada = s.member("ada").await;
@@ -117,27 +130,37 @@ async fn old_databases_open() {
     ada.call("message.send", sample("message.send")).await;
     s.bot("bot").await;
     events::tell(&s, "Test").await;
-    drop(ada); // she holds the store open
+    drop(ada); // she holds the stores open
     let dir = s.stop().await;
-    let this = dir.path().join("moot.db");
-    assert!(!dir.path().join("moot.db-wal").exists(), "the newest writes are not in moot.db yet");
+    let this = dir.path().join("this");
+    fs::create_dir(&this).unwrap();
+    for (from, to) in [("server.db", "server.db"), ("workspaces/1/moot.db", "workspace.db")] {
+        assert!(!dir.path().join(format!("{from}-wal")).exists(), "the newest writes are not in {from} yet");
+        fs::copy(dir.path().join(from), this.join(to)).unwrap();
+    }
 
     let data = crates().join("moot-server/tests/data");
     if std::env::var_os("UPDATE_DB").is_some() {
-        fs::create_dir_all(&data).unwrap();
-        fs::copy(&this, data.join(format!("v{VERSION}.db"))).unwrap();
+        let new = data.join(format!("v{VERSION}"));
+        fs::create_dir_all(&new).unwrap();
+        for name in ["server.db", "workspace.db"] {
+            fs::copy(this.join(name), new.join(name)).unwrap();
+        }
     }
-    // The first release makes the folder.
-    let old = fs::read_dir(&data).into_iter().flatten().map(|entry| entry.unwrap().path());
-    for db in old.filter(|path| path.extension().is_some_and(|e| e == "db")).chain([this]) {
-        println!("{}", db.display()); // shown when it fails
-        let s = TestServer::with(on(Some(db))).await;
-        let owner = s.user(1).await;
+    let old = fs::read_dir(&data).unwrap().map(|entry| entry.unwrap().path());
+    for data in old.filter(|path| path.is_dir()).chain([this]) {
+        println!("{}", data.display()); // shown when it fails
+        let s = TestServer::with(on(Some(data))).await;
+        let token = s.user(1).await;
+        // The first account is that of the first owner.
+        let mut owner = token.clone();
+        owner.account = 1;
+        let owner = owner.with_session().await;
         for op in OPS.iter().filter(|op| op.kind == Kind::Query) {
             let mut input = sample(op.id);
             // Only the right one gets an answer.
             if op.id == "invite.show" {
-                input["token"] = json!(owner.with_session().await.invite(json!({})).await);
+                input["token"] = json!(owner.invite(json!({})).await);
             }
             // An old one may have no message.
             if op.id == "message.show" {
@@ -145,30 +168,119 @@ async fn old_databases_open() {
             }
             owner.call(op.id, input).await;
         }
-        let heard = owner.events_since(0).await.until(|e| e["type"] == "ping").await;
+        let heard = token.events_since(0).await.until(|e| e["type"] == "ping").await;
         assert_eq!(heard[0]["seq"], 1, "its events are gone");
     }
 }
 
 /// The fixed list of the spine has these, and a later story builds them. A route that exists goes out of this list.
-const ROUTES_TO_COME: [&str; 3] = ["/api/v1/files", "/files/{id}/{name}", "/hooks/{token}"];
+const ROUTES_TO_COME: [&str; 3] =
+    ["/{workspace}/api/v1/files", "/{workspace}/files/{id}/{name}", "/{workspace}/hooks/{token}"];
+
+/// Every route of the router. axum has no list of them, but its `Debug` output has every path in quotes.
+fn routes(router: &str) -> BTreeSet<&str> {
+    let ours = router.split("fallback_router").next().unwrap();
+    ours.split('"').skip(1).step_by(2).filter(|text| text.starts_with('/')).collect()
+}
 
 #[tokio::test]
 async fn routes_are_the_table_plus_the_list() {
-    // axum has no list of its routes, but its `Debug` output has every path in quotes.
     let s = TestServer::start().await;
-    let router = format!("{:?}", http::router(s.app.clone()));
-    let ours = router.split("fallback_router").next().unwrap();
-    let ours: BTreeSet<_> = ours.split('"').skip(1).step_by(2).filter(|text| text.starts_with('/')).collect();
+    let router = format!("{:?}", http::router(s.server.clone()));
+    let ours = routes(&router);
 
     let rows = spine("Routes outside the table");
     let listed = rows.iter().flat_map(|row| code(&row[0])).map(|route| route.split(' ').next_back().unwrap());
-    let mut list: BTreeSet<_> = listed.map(|path| if path == "/api/*" { "/api/{*rest}" } else { path }).collect();
+    let mut list: BTreeSet<_> = listed.map(|path| path.replace("/api/*", "/api/{*rest}")).collect();
     for path in ROUTES_TO_COME {
         assert!(list.remove(path), "docs/architecture.md does not list {path} any more");
     }
-    list.extend(["/api/v1/{op}", "/api/"]);
-    assert_eq!(ours, list, "a user-visible action is a row in the operation table, not a route of its own");
+    list.extend(["/api/v1/{op}", "/api/", "/{workspace}/api/v1/{op}", "/{workspace}/api/"].map(String::from));
+    assert_eq!(
+        ours,
+        list.iter().map(String::as_str).collect(),
+        "a user-visible action is a row in the operation table, not a route of its own"
+    );
+}
+
+/// The pages of the web app that are not a workspace's: ui.md, section 3.
+const PAGES: [&str; 5] = ["setup", "login", "link", "server", "kit"];
+/// Of these the web app has none yet. One that exists goes out of this list.
+const PAGES_TO_COME: [&str; 2] = ["link", "server"];
+
+/// contract.md, section 1: else a workspace would stand in the way of the server, or the other way round.
+#[tokio::test]
+async fn no_workspace_takes_our_address() {
+    let s = TestServer::start().await;
+    let router = format!("{:?}", http::router(s.server.clone()));
+    let routes = routes(&router).into_iter().filter(|path| !path.starts_with("/{workspace}"));
+    let parts = routes.chain(moot_web::ASSETS.iter().map(|asset| asset.path)).filter_map(|path| path.split('/').nth(1));
+    // A workspace's address has no dot, so a file at the top never has one.
+    let ours: BTreeSet<_> = parts.chain(PAGES).filter(|part| !part.is_empty() && !part.contains('.')).collect();
+    for part in ours {
+        assert!(OURS.contains(&part), "/{part} is ours: it goes into OURS in moot-server/src/text.rs");
+    }
+
+    // The pages of the web app are all in the list here, and the list in the document is that of the code.
+    let app = fs::read_to_string(crates().join("moot-web/ui/src/app/routes.tsx")).unwrap();
+    for page in PAGES {
+        let has = app.contains(&format!("\"/{page}"));
+        assert_eq!(has, !PAGES_TO_COME.contains(&page), "routes.tsx and the page /{page}");
+    }
+    let page = doc("design/contract.md");
+    for name in OURS {
+        assert!(page.contains(&format!("`{name}`")), "contract.md, section 1, does not name {name}");
+    }
+}
+
+/// An operation is at one of the two places, and the other one says where.
+#[tokio::test]
+async fn every_operation_says_where() {
+    let s = TestServer::start().await;
+    let (olga, nobody) = (s.owner(), s.nobody());
+    for op in OPS {
+        let (wrong, right) = match op.scope {
+            Scope::Server => (format!("/test/api/v1/{}", op.id), format!("the server: POST /api/v1/{}.", op.id)),
+            Scope::Workspace => {
+                (format!("/api/v1/{}", op.id), format!("a workspace: POST /<workspace>/api/v1/{}.", op.id))
+            }
+        };
+        // Whoever asks: it is about the address.
+        for client in [&olga, &nobody] {
+            let res = client.raw(client.request(Method::POST, &wrong).json(&sample(op.id))).await;
+            assert_eq!(res.status(), 404, "{wrong}");
+            let error = res.json::<Value>().await.unwrap()["error"].take();
+            let expected = format!("{} belongs to {right}", op.id);
+            assert_eq!((&error["code"], &error["message"]), (&json!("not_found"), &json!(expected)));
+        }
+    }
+}
+
+/// Signing in as somebody without showing anything is for the made-up team, whatever a server is started with.
+#[tokio::test]
+async fn the_demo_is_only_the_demo() {
+    // Everything that a flag or a variable can set. One more does not compile here before it is in the list below.
+    let Settings { clock: _, url: _, limits: _, times: _ } = Settings::default();
+    let url = |url: &str| Some(url.to_string());
+    for options in [
+        Options::default(),
+        Options { empty: true, ..Default::default() },
+        Options { now: Some(THEN), limits: true, ..Default::default() },
+        Options { url: url("https://chat.example.com"), ..Default::default() },
+        Options { url: url("http://localhost:5173"), ..Default::default() },
+    ] {
+        let s = TestServer::with(options).await;
+        for client in [s.nobody(), s.nobody().with("host", "chat.example.com"), s.nobody().with("host", "10.0.0.1")] {
+            for handle in ["olga", "mia"] {
+                let e = client.fails("auth.demo", json!({"handle": handle})).await;
+                assert_eq!(e, client.fails("auth.nothing", json!({"handle": handle})).await);
+                assert_eq!((e.status, e.message.as_str()), (404, "There is nothing here."));
+            }
+            assert_eq!(client.call("server.info", json!({})).await["demo"], json!(null));
+        }
+    }
+    let s = TestServer::with(Options { demo: true, ..Default::default() }).await;
+    s.nobody().sign_in("auth.demo", json!({"handle": "mia"})).await;
 }
 
 #[test]
@@ -205,10 +317,10 @@ async fn pages_have_the_policy() {
     let (app, not_built) = (policy("| `Content-Security-Policy` |"), policy("says how to build it, under"));
 
     let s = TestServer::start().await;
-    let router = http::router(s.app.clone()).fallback(moot_web::asset);
+    let router = http::router(s.server.clone()).fallback(moot_web::asset);
     let built =
         [Asset { path: "/index.html", kind: "text/html; charset=utf-8", gzip: false, bytes: b"<!doctype html>" }];
-    for path in ["/", "/c/1", "/nothing/here"] {
+    for path in ["/", "/c/1", "/nothing/here", "/test/c/1"] {
         let has = |res: &Response| res.headers()["content-security-policy"].to_str().unwrap().to_string();
         assert_eq!(has(&answer(&built, &Method::GET, path)), app, "{path}");
         assert_eq!(has(&answer(&[], &Method::GET, path)), not_built, "{path}");
@@ -244,9 +356,12 @@ fn every_operation_has_tests() {
 /// Until M6 the document may list more than the code.
 #[test]
 fn every_operation_is_in_the_spine() {
-    let rows = spine("Operations (v1)");
+    let of_the_server = spine("Of the server, at `/api/v1/`");
+    let of_a_workspace = spine("Of a workspace, at `/<workspace>/api/v1/`");
+    let old = spine("Until M2.5 has replaced them");
     for op in OPS {
-        let row = rows.iter().find(|row| code(&row[0]).next() == Some(op.id));
+        let rows = if op.scope == Scope::Server { &of_the_server } else { &of_a_workspace };
+        let row = rows.iter().chain(&old).find(|row| code(&row[0]).next() == Some(op.id));
         let row = row.unwrap_or_else(|| panic!("docs/architecture.md does not list {}", op.id));
         let ours = (format!("{:?}", op.kind).to_lowercase(), if op.mcp { "yes" } else { "no" });
         assert_eq!(

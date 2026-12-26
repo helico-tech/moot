@@ -1,9 +1,21 @@
-import type { components, operations } from "./schema.gen";
+import { base } from "@/lib/address";
+import type { components, operations, paths } from "./schema.gen";
 
 export type Op = keyof operations;
 export type Input<O extends Op> = operations[O]["requestBody"]["content"]["application/json"];
 export type Output<O extends Op> = operations[O]["responses"][200]["content"]["application/json"];
 export type Schema<K extends keyof components["schemas"]> = components["schemas"][K];
+
+/** Those that belong to the server. All others belong to a workspace, and are asked for there. */
+type ServerOp = { [P in keyof paths]: P extends `/api/v1/${infer O extends Op}` ? O : never }[keyof paths];
+const OF_SERVER: Record<ServerOp, true> = {
+  "server.info": true,
+  "setup.start": true, "setup.finish": true, "setup.complete": true,
+  "auth.start": true, "auth.finish": true, "auth.use_link": true, "auth.demo": true, "auth.login": true, "auth.logout": true,
+  "account.show": true, "account.sign_in_link": true,
+  "passkey.start": true, "passkey.finish": true, "passkey.list": true, "passkey.rename": true, "passkey.remove": true,
+  "workspace.create": true,
+};
 
 export class ApiError extends Error {
   readonly status: number;
@@ -36,8 +48,11 @@ export function onSignedOut(heard: () => void) {
   return () => { signedOut.delete(heard); };
 }
 
+/** Where an operation is asked for, from a page of the workspace at `base`. */
+export const pathOf = (op: Op, base: string) => `${op in OF_SERVER ? "" : base}/api/v1/${op}`;
+
 export async function call<O extends Op>(op: O, input: Input<O>, signal?: AbortSignal): Promise<Output<O>> {
-  const res = await fetch(`/api/v1/${op}`, {
+  const res = await fetch(pathOf(op, base()), {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(input),

@@ -1,0 +1,306 @@
+//! Passkeys: where they work, and what goes on between the start and the finish of one. The rules are in contract.md, section 6;
+//! the library is in docs/references/passkeys.md.
+
+use std::collections::VecDeque;
+use std::sync::{Mutex, PoisonError};
+
+use axum::http::HeaderMap;
+use moot_api::{ApiError, ErrorCode, Time};
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Value};
+use webauthn_rs::prelude::{
+    AuthenticationResult, DiscoverableAuthentication, Passkey, PasskeyRegistration, PublicKeyCredential,
+    RegisterPublicKeyCredential, Url, Uuid, Webauthn, WebauthnBuilder, WebauthnError, WebauthnResult,
+};
+use webauthn_rs_proto::ResidentKeyRequirement;
+
+use crate::ops::invalid;
+use crate::store::{self, Uid};
+use crate::{auth, log};
+
+/// How long the browser has between the start and the finish.
+const ATTEMPT: i64 = 5 * 60_000;
+/// How many can be under way at the same time.
+const ATTEMPTS: usize = 10_000;
+/// The most bytes of what a browser answers.
+const MAX_CREDENTIAL: usize = 16 * 1024;
+/// The longest id of a passkey that the standard allows.
+const MAX_ID: usize = 1023;
+
+/// An address at which passkeys work. There are never more than two, and nothing in a request makes one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Site(Url);
+
+impl Site {
+    /// The name that a passkey belongs to.
+    pub fn host(&self) -> &str {
+        self.0.host_str().unwrap_or_default()
+    }
+
+    /// Without a slash at the end.
+    pub fn address(&self) -> String {
+        self.0.origin().ascii_serialization()
+    }
+}
+
+/// The addresses that count: first that of `MOOT_URL`, when a browser allows passkeys there, and then `localhost`.
+pub fn sites(url: Option<&str>, port: Option<u16>) -> Vec<Site> {
+    let named = url.and_then(|url| Url::parse(url).ok()).filter(|url| match (url.scheme(), url.domain()) {
+        ("https", Some(_)) => true,
+        (scheme, name) => scheme == "http" && name == Some("localhost"),
+    });
+    let local = port.and_then(|port| Url::parse(&format!("http://localhost:{port}")).ok());
+    named.into_iter().chain(local).map(Site).collect()
+}
+
+/// Which of them a request was sent to.
+pub fn site_of<'a>(sites: &'a [Site], headers: &HeaderMap) -> Option<&'a Site> {
+    let host = headers.get("host")?.to_str().ok()?;
+    let is_it = |site: &&Site| site.0.authority().eq_ignore_ascii_case(host);
+    sites.iter().find(is_it)
+}
+
+/// What was checked at the start, for the finish of the same operation.
+pub enum What {
+    Setup {
+        workspace_name: String,
+        address: String,
+        token: [u8; 32],
+        person: Person,
+    },
+    SignIn(DiscoverableAuthentication),
+    Invite {
+        workspace: i64,
+        token: [u8; 32],
+        person: Person,
+    },
+    /// One more, for the account of this session.
+    Another {
+        session: i64,
+        made: PasskeyRegistration,
+    },
+}
+
+/// Somebody who is making an account.
+pub struct Person {
+    pub uid: Uid,
+    pub handle: String,
+    pub name: String,
+    pub made: PasskeyRegistration,
+}
+
+struct Attempt {
+    key: String,
+    since: Time,
+    site: Site,
+    what: What,
+}
+
+/// What `start` keeps for `finish`. After a restart all are gone.
+#[derive(Default)]
+pub struct Attempts(Mutex<VecDeque<Attempt>>);
+
+impl Attempts {
+    pub fn add(&self, site: &Site, what: What, now: Time) -> Result<String, ApiError> {
+        let key = auth::secret()?;
+        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        // The oldest is in front.
+        while all.len() >= ATTEMPTS || all.front().is_some_and(|old| is_over(old, now)) {
+            all.pop_front();
+        }
+        all.push_back(Attempt { key: key.clone(), since: now, site: site.clone(), what });
+        Ok(key)
+    }
+
+    /// Whatever comes of it, nobody gets it a second time.
+    pub fn take(&self, key: &str, site: &Site, now: Time) -> Result<What, ApiError> {
+        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let place = all.iter().position(|one| one.key == key).ok_or_else(too_late)?;
+        let one = all.remove(place).filter(|one| !is_over(one, now)).ok_or_else(too_late)?;
+        if one.site == *site { Ok(one.what) } else { Err(refused("it was started at another address")) }
+    }
+}
+
+fn is_over(attempt: &Attempt, now: Time) -> bool {
+    attempt.since.0 + ATTEMPT <= now.0
+}
+
+/// For whatever needs a passkey, at any other address.
+pub fn elsewhere(sites: &[Site]) -> ApiError {
+    let open = sites.first().map(|site| format!(" Open moot at {}.", site.address())).unwrap_or_default();
+    invalid(format!("Passkeys do not work at this address.{open} Whoever runs it sets the address with MOOT_URL."))
+}
+
+/// For an attempt that is not there, and for one of another operation.
+pub fn too_late() -> ApiError {
+    invalid("That took too long. Try again.")
+}
+
+/// `why` is for the log. It has nothing in it that the browser sent.
+fn refused(why: impl std::fmt::Display) -> ApiError {
+    log(format_args!("A passkey was refused: {why}"));
+    invalid("That passkey did not work. Try again.")
+}
+
+fn library(site: &Site) -> Result<Webauthn, ApiError> {
+    Ok(WebauthnBuilder::new(site.host(), &site.0).and_then(|w| w.rp_name("moot").build()).map_err(broken)?)
+}
+
+/// Our side is wrong, and not what a browser sent.
+fn broken(e: WebauthnError) -> store::Error {
+    store::Error::Other(format!("Cannot start with a passkey: {e}"))
+}
+
+/// What the browser is to be asked, in the JSON form of the standard.
+fn options(options: impl serde::Serialize) -> Result<Map<String, Value>, ApiError> {
+    let json = serde_json::to_vec(&options).map_err(store::Error::from)?;
+    Ok(serde_json::from_slice(&json).map_err(store::Error::from)?)
+}
+
+/// Asks for a new passkey. `have`: those that a device must not have yet.
+pub fn ask_for_new(
+    site: &Site,
+    uid: &Uid,
+    handle: &str,
+    name: &str,
+    have: Vec<Vec<u8>>,
+) -> Result<(Map<String, Value>, PasskeyRegistration), ApiError> {
+    let (mut ask, state) =
+        library(site)?.start_passkey_registration(Uuid::from_bytes(*uid), handle, name, Some(have)).map_err(broken)?;
+    // The library asks for one that signs in only after a handle was typed. The browser is to find ours by itself.
+    if let Some(want) = &mut ask.public_key.authenticator_selection {
+        want.resident_key = Some(ResidentKeyRequirement::Required);
+        want.require_resident_key = true;
+    }
+    ask.public_key.extensions = None;
+    Ok((options(ask)?, state))
+}
+
+/// Asks for any passkey that the device has for this site.
+pub fn ask_for_one(site: &Site) -> Result<(Map<String, Value>, DiscoverableAuthentication), ApiError> {
+    let (mut ask, state) = library(site)?.start_discoverable_authentication().map_err(broken)?;
+    // `conditional` is for a field that offers passkeys while one types. moot has a button.
+    ask.mediation = None;
+    ask.public_key.extensions = None;
+    Ok((options(ask)?, state))
+}
+
+/// A passkey that a browser has just made, and that nobody has yet.
+pub struct New {
+    pub passkey: Passkey,
+    pub host: String,
+    pub name: String,
+}
+
+pub fn new_one(
+    site: &Site,
+    made: &PasskeyRegistration,
+    credential: Map<String, Value>,
+    name: String,
+) -> Result<New, ApiError> {
+    let answer: RegisterPublicKeyCredential = read(credential)?;
+    let passkey = library(site)?.finish_passkey_registration(&answer, made).map_err(refused)?;
+    if passkey.cred_id().len() > MAX_ID {
+        return Err(refused("its id is too long"));
+    }
+    Ok(New { passkey, host: site.host().into(), name })
+}
+
+/// Whose passkey a browser says that it used, and which one: both are only claims.
+pub struct Claim {
+    answer: PublicKeyCredential,
+    pub uid: Uid,
+    pub credential_id: Vec<u8>,
+}
+
+pub fn claim(site: &Site, credential: Map<String, Value>) -> Result<Claim, ApiError> {
+    let answer: PublicKeyCredential = read(credential)?;
+    let (uuid, id) = library(site)?.identify_discoverable_authentication(&answer).map_err(refused)?;
+    let (uid, credential_id) = (uuid.into_bytes(), id.to_vec());
+    Ok(Claim { answer, uid, credential_id })
+}
+
+/// Checks a claim against the passkey that moot has. `None`: the signature is wrong.
+pub fn prove(
+    site: &Site,
+    claim: &Claim,
+    state: DiscoverableAuthentication,
+    passkey: &Passkey,
+) -> Result<Option<AuthenticationResult>, ApiError> {
+    let done: WebauthnResult<_> = library(site)?.finish_discoverable_authentication_v2(&claim.answer, state, passkey);
+    match done {
+        Ok(result) => Ok(Some(result)),
+        Err(WebauthnError::AuthenticationFailure | WebauthnError::SignatureInvalid) => Ok(None),
+        Err(e) => Err(refused(e)),
+    }
+}
+
+/// The words of serde would have a part of the answer in them.
+fn read<T: DeserializeOwned>(credential: Map<String, Value>) -> Result<T, ApiError> {
+    serde_json::from_value(Value::Object(credential)).map_err(|_| refused("the answer is not that of a passkey"))
+}
+
+/// Before anything else, so that no attempt is lost by it.
+pub fn check_size(credential: &Map<String, Value>) -> Result<(), ApiError> {
+    if serde_json::to_vec(credential).map_err(store::Error::from)?.len() > MAX_CREDENTIAL {
+        return Err(invalid("Send at most 16 KB.").at("credential"));
+    }
+    Ok(())
+}
+
+/// For one that is not known, or not that of the account that it names.
+pub fn unknown() -> ApiError {
+    let text = "moot does not know this passkey. It may have been removed, or made at another address.";
+    ApiError::new(ErrorCode::Unauthorized, text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_addresses_count_and_no_other() {
+        let of = |url, port| sites(url, port).iter().map(Site::address).collect::<Vec<_>>();
+        let local = "http://localhost:8484".to_string();
+        for (url, address) in [
+            ("https://chat.example.com", "https://chat.example.com"),
+            ("https://Chat.Example.com:443", "https://chat.example.com"),
+            ("https://chat.example.com:8443", "https://chat.example.com:8443"),
+            ("http://localhost:5173", "http://localhost:5173"),
+            ("http://localhost", "http://localhost"),
+        ] {
+            assert_eq!(of(Some(url), Some(8484)), [address.to_string(), local.clone()], "{url}");
+        }
+        for url in [
+            "http://chat.example.com",
+            "https://192.168.1.5",
+            "https://[::1]:8484",
+            "http://127.0.0.1:8484",
+            "http://localhost.example.com",
+            "ftp://localhost",
+            "nonsense",
+        ] {
+            assert_eq!(of(Some(url), Some(8484)), [local.as_str()], "{url}");
+        }
+        assert_eq!(of(None, Some(80)), ["http://localhost"]);
+        assert!(of(None, None).is_empty());
+    }
+
+    #[test]
+    fn the_oldest_attempt_goes() {
+        let site = &sites(None, Some(8484))[0];
+        let all = Attempts::default();
+        let (_, state) = ask_for_one(site).unwrap();
+        let add = |now| all.add(site, What::SignIn(state.clone()), Time(now)).unwrap();
+        let (first, second) = (add(0), add(1));
+        for _ in 2..=ATTEMPTS {
+            add(2);
+        }
+        assert_eq!(all.0.lock().unwrap().len(), ATTEMPTS);
+        assert!(all.take(&first, site, Time(2)).is_err(), "there are more than {ATTEMPTS}");
+        assert!(all.take(&second, site, Time(2)).is_ok());
+        // Those that took too long go with the next one.
+        add(2 + ATTEMPT);
+        assert_eq!(all.0.lock().unwrap().len(), 1);
+    }
+}

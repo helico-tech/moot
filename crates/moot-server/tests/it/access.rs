@@ -1,6 +1,6 @@
 //! Who may call what: every operation, called by every kind of caller.
 
-use moot_api::{ChannelKind, Kind, OPS, Who};
+use moot_api::{ChannelKind, Kind, OPS, Role, Who};
 use moot_server::store::newest_seq;
 use rmcp::model::CallToolRequestParams;
 use serde_json::{Value, json};
@@ -9,10 +9,17 @@ use crate::mcp;
 use crate::samples::sample;
 use crate::server::{ApiError, Client, Events, TestServer, nothing};
 
+pub const NO_WORKSPACE: &str = "There is no workspace here, or you are not in it.";
+
 /// Who may call an operation: testing.md, section 9.1.
 #[derive(Debug, PartialEq)]
 enum Rule {
     Anyone,
+    /// Who has a session, in no matter which workspace or in none.
+    Account,
+    /// The same, and it asks for something that nobody here has.
+    AccountWith(&'static str),
+    ServerAdmin,
     /// Everyone, and all are told the same: it asks for a secret that the sample has not got. Section 9.5 has the right one.
     AnyoneWith(&'static str),
     SignedIn,
@@ -38,10 +45,19 @@ enum Rule {
 /// One line per operation. An id without one fails the test, so nobody forgets to say who may call a new operation.
 fn rule(id: &str) -> Rule {
     match id {
-        "server.info" => Rule::Anyone,
+        "server.info" | "auth.start" => Rule::Anyone,
+        "setup.start" => Rule::AnyoneWith("moot is already set up."),
+        "setup.finish" | "auth.finish" | "invite.finish" => Rule::AnyoneWith("That took too long. Try again."),
+        "auth.use_link" => Rule::AnyoneWith("This link doesn’t work."),
+        "auth.demo" => Rule::AnyoneWith("There is nothing here."),
+        "account.sign_in_link" | "passkey.start" | "passkey.list" => Rule::Account,
+        "passkey.finish" => Rule::AccountWith("That took too long. Try again."),
+        "passkey.rename" | "passkey.remove" => Rule::AccountWith("You have no such passkey."),
         "setup.complete" => Rule::AnyoneWith("moot is already set up."),
         "auth.login" => Rule::AnyoneWith("That handle and password don’t match."),
-        "auth.logout" | "invite.create" => Rule::WithASession,
+        "auth.logout" | "account.show" => Rule::Account,
+        "workspace.create" => Rule::ServerAdmin,
+        "invite.create" => Rule::WithASession,
         "client.boot" | "user.list" | "user.show" | "channel.create" | "channel.list" | "dm.open" => Rule::SignedIn,
         "workspace.update" => Rule::Admin,
         "channel.show" | "channel.members" | "channel.join" | "channel.leave" | "message.list" | "message.show" => {
@@ -54,7 +70,7 @@ fn rule(id: &str) -> Rule {
         "message.delete" => Rule::AuthorOrAdmin,
         "channel.unarchive" => Rule::AdminWhoCanRead,
         "invite.list" | "invite.revoke" => Rule::Own,
-        "invite.show" | "invite.accept" => Rule::AnyoneWith("This invite link doesn’t work."),
+        "invite.show" | "invite.start" | "invite.accept" => Rule::AnyoneWith("This invite link doesn’t work."),
         _ => panic!("access.rs has no rule for {id}: add its line, from contract.md, section 9"),
     }
 }
@@ -62,23 +78,37 @@ fn rule(id: &str) -> Rule {
 #[tokio::test]
 async fn every_operation_lets_in_who_may_call_it() {
     let s = TestServer::start().await;
+    // The one who set the server up is out of the workspace, so there is another owner.
+    let owner = s.person("ola", Role::Owner).await;
+    let elsewhere = s.workspace("elsewhere").await;
+    let theirs = elsewhere.bot("scout").await;
     let callers = [
         ("nobody", s.nobody()),
+        ("foreign", theirs.at("test")),
+        ("elsewhere", elsewhere.owner().at("test")),
+        ("server_admin", s.outside("root", true).await),
         ("gone", s.gone("gus").await),
         ("author", s.member("dan").await),
         ("inside", s.member("ada").await),
         ("bot", s.bot("bot").await),
         ("outsider", s.member("eve").await),
         ("admin", s.admin("ben").await),
-        ("owner", s.owner()),
+        ("owner", owner),
     ];
+    let author = callers.iter().find(|(name, _)| *name == "author").unwrap().1.clone();
     let inside = ["author", "inside", "bot"];
     let ids: Vec<_> = callers.iter().filter(|(name, _)| inside.contains(name)).map(|(_, caller)| caller.id).collect();
     let other = s.member("cara").await;
     for op in OPS {
         let rule = rule(op.id);
-        let anyone = matches!(rule, Rule::Anyone | Rule::AnyoneWith(_));
-        assert_eq!(anyone, op.who == Who::Anyone, "{}: the table says {:?}", op.id, op.who);
+        let who = match rule {
+            Rule::Anyone | Rule::AnyoneWith(_) => Who::Anyone,
+            Rule::Account | Rule::AccountWith(_) => Who::Account,
+            Rule::ServerAdmin => Who::ServerAdmin,
+            Rule::Admin | Rule::AdminWhoCanRead => Who::Admin,
+            _ => Who::Member,
+        };
+        assert_eq!(who, op.who, "{}: the rule here and the one in the table", op.id);
         // New ones for each operation: what it does to them lasts. The author made both.
         let public = s.channel(ChannelKind::Public, &format!("open-{}", op.tool), &ids).await;
         let secret = s.private(&format!("secret-{}", op.tool), &ids).await;
@@ -89,11 +119,14 @@ async fn every_operation_lets_in_who_may_call_it() {
             // wrote both.
             let mut messages = Vec::new();
             for channel in [public, secret].into_iter().filter(|_| of_message) {
-                let sent = callers[2].1.call("message.send", json!({"channel": channel, "text": "Hello"})).await;
+                let sent = author.call("message.send", json!({"channel": channel, "text": "Hello"})).await;
                 messages.push((channel, sent["id"].as_i64().unwrap()));
             }
             let before = s.app.store.read(newest_seq).await.unwrap();
-            let signed_in = !["nobody", "gone"].contains(name);
+            // Who has no session, or a token of another workspace, and who has a session and is not in this workspace.
+            let (nobody, out) =
+                (["nobody", "foreign"].contains(name), ["gone", "elsewhere", "server_admin"].contains(name));
+            let no_session = nobody || *name == "bot";
             let admin = ["admin", "owner"].contains(name);
             let about = |channel: i64| {
                 let mut input = sample(op.id);
@@ -113,12 +146,41 @@ async fn every_operation_lets_in_who_may_call_it() {
                     assert_eq!(refused(&s, caller, op.id, sample(op.id)).await.message, refusal)
                 }
                 Rule::Anyone => drop(caller.call(op.id, sample(op.id)).await),
-                _ if !signed_in => {
+                Rule::Account | Rule::AccountWith(_) | Rule::ServerAdmin if no_session => {
                     let e = refused(&s, caller, op.id, sample(op.id)).await;
                     assert_eq!(
                         (e.status, e.code.as_str(), e.message.as_str()),
                         (401, "unauthorized", "Sign in to go on.")
                     );
+                }
+                Rule::ServerAdmin if *name != "server_admin" => {
+                    let e = refused(&s, caller, op.id, sample(op.id)).await;
+                    let admins = "Only a server admin can do this.";
+                    assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (403, "forbidden", admins));
+                }
+                Rule::AccountWith(refusal) => {
+                    assert_eq!(refused(&s, caller, op.id, sample(op.id)).await.message, refusal);
+                }
+                Rule::Account | Rule::ServerAdmin => {
+                    // In a session of its own: what this does may end it. A token of the same person gets nowhere.
+                    caller.with_session().await.call(op.id, sample(op.id)).await;
+                    if !out {
+                        let e = refused(&s, &caller.with_token().await, op.id, sample(op.id)).await;
+                        assert_eq!((e.status, e.message.as_str()), (401, "Sign in to go on."));
+                    }
+                }
+                _ if nobody => {
+                    let e = refused(&s, caller, op.id, sample(op.id)).await;
+                    assert_eq!(
+                        (e.status, e.code.as_str(), e.message.as_str()),
+                        (401, "unauthorized", "Sign in to go on.")
+                    );
+                }
+                _ if out => {
+                    let e = refused(&s, caller, op.id, sample(op.id)).await;
+                    assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (404, "not_found", NO_WORKSPACE));
+                    let nowhere = caller.at("nowhere");
+                    assert_eq!(nowhere.fails(op.id, sample(op.id)).await, e, "it says that the workspace exists");
                 }
                 Rule::Admin if !admin => {
                     let e = refused(&s, caller, op.id, sample(op.id)).await;
