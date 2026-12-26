@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type ComponentProps, type MouseEvent, useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { type ComponentProps, createContext, type MouseEvent, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { Navigate, useLocation, useMatch, useNavigate, useOutlet, useParams } from "react-router";
 import type { Boot } from "@/api/events";
 import { isAdmin, useBoot } from "@/app/boot";
@@ -19,13 +19,17 @@ import { useNews } from "@/features/thread/news";
 import { taken } from "@/lib/esc";
 import { focusPage, pageOf } from "@/lib/focus";
 import { names } from "@/lib/format";
+import { keep, kept } from "@/lib/kept";
 import { usePaneLink } from "@/lib/pane";
 import { useNarrow, usePhone } from "@/lib/phone";
 import { bringBack, type Channel as Of, channelIcon, forYou, join, nameOf, others, people as peopleOf, setLast, takesText, useChannel } from "./channels";
-import { Composer, type ComposerHandle } from "./Composer";
+import { after, Composer, type ComposerHandle, draftKey } from "./Composer";
 import { ConversationFrame } from "./ConversationSkeleton";
 import { DirectHeader, DirectTop } from "./Direct";
 import { CantLoad, idIn, Messages, type MessagesHandle } from "./Messages";
+
+/** For its panes: puts a text that has lost its place in the message box of the channel. */
+export const Rescue = createContext<(text: string) => void>(() => {});
 
 const BACK = { label: "Back to your conversations", to: "/" };
 
@@ -67,6 +71,12 @@ function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
     window.addEventListener("keydown", onEsc);
     return () => window.removeEventListener("keydown", onEsc);
   }, []);
+
+  const rescue = (text: string) => {
+    const draft = draftKey(channel.id);
+    if (composer.current) composer.current.take(text);
+    else keep(draft, after(kept(draft) ?? "", text)); // for when there is a box again
+  };
 
   const archived = archived_at !== null && <Tag>Archived</Tag>;
   const people = peopleOf(channel), bell = <NotifyMenu channel={channel} boot={boot} />, menu = <ChannelMenu channel={channel} boot={boot} onEdit={edit} onInvite={invite} onAdd={add} />;
@@ -117,7 +127,7 @@ function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
         <Messages ref={messages} channel={channel} boot={boot} covered={open && narrow} onThread={openThread} news={news} onLost={(text) => composer.current?.take(text)} top={direct ? <DirectTop channel={channel} boot={boot} /> : <Top channel={channel} boot={boot} onEdit={edit} onInvite={invite} onAdd={add} />} />
         {takesText(channel, boot) ? <Composer ref={composer} channel={channel} boot={boot} onEditLast={() => messages.current?.editLast() ?? false} /> : <Closed channel={channel} boot={boot} />}
       </Page>
-      {pane}
+      <Rescue value={rescue}>{pane}</Rescue>
       {dialog}
       {editor}
       {adder}

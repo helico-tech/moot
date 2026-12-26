@@ -27,16 +27,21 @@ type Props = {
   onEditLast: () => boolean;
 };
 
+/** Where a message stays that is not sent. */
+export const draftKey = (channel: number, thread?: number) => (thread === undefined ? `draft.${channel}` : `draft.${channel}.${thread}`);
+/** A text that has lost its place, after what is there. */
+export const after = (text: string, more: string) => (text.trim() ? `${text}\n\n${more}` : more);
+
 /** What one writes in. What is typed stays, with its channel or its thread, until it is sent. */
 export function Composer({ ref, channel, boot, thread, onEditLast }: Props) {
   const { id } = channel, qc = useQueryClient(), box = useRef<HTMLTextAreaElement>(null);
-  const draft = thread === undefined ? `draft.${id}` : `draft.${id}.${thread}`, [text, setText] = useState(() => kept(draft) ?? "");
+  const draft = draftKey(id, thread), [text, setText] = useState(() => kept(draft) ?? "");
   const { shown } = measure(text, boot), completing = useCompletions(box, channel, boot);
   const type = (now: string) => { setText(now); keep(draft, now); };
   useImperativeHandle(ref, () => ({
     take: (more) => {
       const page = pageOf(box.current), on = document.activeElement;
-      if (more) type(text.trim() ? `${text}\n\n${more}` : more);
+      if (more) type(after(text, more));
       if (on === document.body || on === page) focusPage(page);
     },
   }));

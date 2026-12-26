@@ -78,6 +78,41 @@ test("E2-08 deleted root", async ({ server }) => {
   await expect(his).toHaveURL("/c/1");
 });
 
+test("a thread that closes with its message leaves what was written in it in the channel’s box", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await mia.open("/login");
+  const id = await say(ben, "Is it true?");
+  await page.goto(`/c/1/t/${id}`);
+  // One that did not get through, and one that is half written.
+  await page.route("**/message.send", (route) => route.abort());
+  mia.expectErrors(/message\.send/);
+  await field(page).fill("I think so.");
+  await field(page).press("Enter");
+  await expect(pane(page).getByText("Not sent.")).toBeVisible();
+  await box(page).fill("a draft");
+  await field(page).fill("But ask To");
+  await ben.api("message.delete", { message_id: id });
+  await expect(page.getByText("That message is gone.")).toBeVisible();
+  await expect(pane(page)).toHaveCount(0);
+  await expect(box(page)).toHaveValue("a draft\n\nI think so.\n\nBut ask To");
+  await expect(box(page)).toBeFocused();
+  await page.keyboard.type("m");
+  await page.reload();
+  await expect(box(page)).toHaveValue("a draft\n\nI think so.\n\nBut ask Tom");
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => /draft|unsent/.test(key)))).toEqual(["moot.draft.1"]);
+
+  // An edit of the message itself goes the same way, through the box of the thread.
+  await page.unroute("**/message.send");
+  await box(page).fill("");
+  const hers = await say(mia, "Lunch at one?");
+  await page.goto(`/c/1/t/${hers}`);
+  await pane(page).getByRole("article").first().focus();
+  await page.keyboard.press("e");
+  await page.getByRole("textbox", { name: "Edit message" }).fill("Lunch at two?");
+  await mia.api("message.delete", { message_id: hers });
+  await expect(pane(page)).toHaveCount(0);
+  await expect(box(page)).toHaveValue("Lunch at two?");
+});
+
 test("a reply that comes while one is asked whether to delete the message keeps its thread", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
   for (const text of ["Lunch at one?", "Dinner at eight?"]) await say(mia, text);

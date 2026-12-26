@@ -537,7 +537,7 @@ keywords. Name and short name of the highlighted emoji under the grid. Picking c
 Header: "Thread", the channel's name (a link, `small`), ✕. Then the root message in full, a divider "4 replies", the replies,
 and a composer "Reply…" that sends `message.send` with `thread`. Reads `message.list` for that thread. Opens at the newest reply.
 States: no replies yet (the divider says "No replies yet"; composer focused), loading, failed, many (loads older on scroll,
-"Jump to latest" works), root deleted (its placeholder stays), root not found (closes with a toast, and so it does when a deleted root loses its last reply), not a member (no composer, the join bar; the channel beside it has one too, so this button says "Join channel to reply" and is primary only where the thread lies over the channel).
+"Jump to latest" works), root deleted (its placeholder stays), root not found (closes with a toast, and so it does when a deleted root loses its last reply; what was written there, half or not sent, goes to the message box of the channel, after what is there), not a member (no composer, the join bar; the channel beside it has one too, so this button says "Join channel to reply" and is primary only where the thread lies over the channel).
 A few replies stand at the top. There are no day lines: a time from another day has its date. The channel's name leads to the root in the channel. The address of a reply gives way to that of its root.
 
 ### 5.8 People and profile
