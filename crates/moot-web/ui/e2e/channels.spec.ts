@@ -72,6 +72,43 @@ test("E1-07 a channel that somebody makes, and somebody else finds @webkit", asy
   await expect(mine(tab)).toHaveText(["big-plans", "general", "Browse channels"]);
 });
 
+test("who closes New channel before the answer comes stays where they are", async ({ server }) => {
+  const mia = await server.setup(), { id } = await mia.api("channel.create", { name: "random" }), page = await mia.open(`/c/${id}`), keys = page.keyboard;
+  let answer: () => void = () => {};
+  await page.route("**/api/v1/channel.create", async (route) => { await new Promise<void>((go) => { answer = go; }); await route.continue(); });
+  /** Closes it while it waits, and writes on in the conversation. */
+  const leaves = async (name: string) => {
+    await newChannel(page);
+    await field(page, "Name").fill(name);
+    const asked = page.waitForRequest("**/api/v1/channel.create");
+    await keys.press("Enter");
+    await asked;
+    await keys.press("Escape");
+    await expect(dialog(page)).toHaveCount(0);
+    await box(page, "random").click();
+    await keys.type("who has the key ");
+  };
+
+  await leaves("plans");
+  answer();
+  await expect(mine(page)).toHaveText(["general", "plans", "random", "Browse channels"]);
+  await keys.type("of the van");
+  await expect(box(page, "random")).toHaveValue("who has the key of the van");
+  await expect(page).toHaveURL(`/c/${id}`);
+  await box(page, "random").fill("");
+
+  // What went wrong is said, and not in the dialog that has come since.
+  mia.expectErrors(/409/);
+  await leaves("general");
+  await newChannel(page);
+  await field(page, "Name").fill("money");
+  answer();
+  await expect(page.locator("[data-slot=toast]")).toContainText("There is already a channel called #general.");
+  await expect(dialog(page)).not.toContainText("There is already");
+  await expect(field(page, "Name")).toHaveValue("money");
+  await expect(button(page, "Create channel")).toBeEnabled();
+});
+
 test("a channel that one joins from the page of all channels has every message, and so have its threads", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await mia.api("channel.create", { name: "plans" });
   const say = (text: string, thread?: number) => mia.api("message.send", { channel: id, text, thread });

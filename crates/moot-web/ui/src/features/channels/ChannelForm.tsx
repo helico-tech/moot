@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { ApiError, call, words } from "@/api/client";
 import { putChannel } from "@/api/events";
@@ -9,6 +9,7 @@ import { Field } from "@/components/ui/field";
 import { FormNotice } from "@/components/ui/form-notice";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { toast } from "@/components/ui/toast";
 import type { Channel } from "@/features/conversation/channels";
 
 /** What the server makes of a name (contract.md, section 6), as far as one can say it while somebody types. */
@@ -31,6 +32,9 @@ export function useChannelForm(channel?: Channel) {
   const before = useRef({ name: "", topic: "" }), opener = useRef<Element>(null), made = useRef(false);
   // The name up to a dash at its end that was a space: the keyboard of a phone puts one behind each word.
   const spaced = useRef("");
+  // Whoever has closed it meanwhile is somewhere else when the answer comes, or has opened it for another one.
+  const asked = useRef(0);
+  useEffect(() => () => { asked.current++; }, [open]);
   const back = () => made.current ? false : opener.current?.isConnected ? opener.current : null;
 
   const ask = ({ currentTarget }: { currentTarget: Element | null }) => {
@@ -42,6 +46,7 @@ export function useChannelForm(channel?: Channel) {
     setTopic(before.current.topic);
     setSecret(false);
     setWrong(undefined);
+    setSending(false);
     setOpen(true);
   };
   const type = (field: HTMLInputElement) => {
@@ -62,6 +67,7 @@ export function useChannelForm(channel?: Channel) {
     if (!name) { setWrong({ field: "name", text: "Enter a name." }); return false; }
     setWrong(undefined);
     setSending(true);
+    const mine = asked.current;
     let done = false;
     try {
       // Only what was changed here: somebody else can have changed the rest meanwhile.
@@ -70,11 +76,13 @@ export function useChannelForm(channel?: Channel) {
         ? await call("channel.update", { channel: channel.id, name: name === oldName ? null : name, topic: topic === oldTopic ? null : topic })
         : await call("channel.create", { name, topic, kind: secret ? "private" : "public" });
       putChannel(qc, saved);
+      if (mine !== asked.current) return false;
       made.current = !channel;
       done = true;
       setOpen(false);
       if (!channel) navigate(`/c/${saved.id}`);
     } catch (error) {
+      if (mine !== asked.current) { toast(words(error), { kind: "error" }); return false; }
       setWrong({ field: error instanceof ApiError ? error.field : null, text: words(error) });
     }
     setSending(false);
