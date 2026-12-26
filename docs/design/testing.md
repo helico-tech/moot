@@ -308,6 +308,7 @@ work is in [the queue](../../work/queue.md).
 | M3 Files and search | 0.5.0 | share pictures and documents, and find any message they may read |
 | M4 Notifications | 0.6.0 | put moot on a phone, get a push for what is for them, and see who is there and who is typing |
 | M5 Agents and admin | 0.7.0 | use moot from a terminal, a script, a webhook or an agent, and run the workspace from the browser |
+| M5.5 Hosting | 0.8.0 | put moot in their own Cloudflare account with a button, or in a Kubernetes cluster with one command |
 | M6 Release | 1.0.0 | read what moot is at moot.helico.app, run it behind HTTPS with one file, and back it up and restore it |
 
 A milestone is done when its scenarios **and all earlier ones** pass. The whole suite also runs once before each

@@ -9,10 +9,11 @@ The order of the work. One milestone at a time, its stories from top to bottom, 
 | 2 | [M1 Core chat](epics/M1-core-chat.md) | 0.2.0 | set up a workspace, invite people, and talk with them live in public channels |
 | 3 | [M2 Conversations](epics/M2-conversations.md) | 0.3.0 | see what is new and what is for them, answer in threads, react, and talk in private |
 | 4 | [M2.5 Workspaces and passkeys](epics/M2.5-workspaces.md) | 0.4.0 | run several workspaces on one server, switch between them, and sign in to all of them once, with a passkey |
-| 5 | [M3 Files and search](epics/M3-files-and-search.md) | 0.5.0 | share pictures and documents, and find any message they may read |
+| 5 | [M3 Files and search](epics/M3-files-and-search.md) | 0.5.0 | share pictures and documents, find any message they may read, and put moot on Railway or Render with a button |
 | 6 | [M4 Notifications](epics/M4-notifications.md) | 0.6.0 | put moot on a phone, get a push for what is for them, and see who is there and who is typing |
 | 7 | [M5 Agents and admin](epics/M5-agents-and-admin.md) | 0.7.0 | use moot from a terminal, a script, a webhook or an agent, and run the workspace from the browser |
-| 8 | [M6 Release](epics/M6-release.md) | 1.0.0 | read what moot is at moot.helico.app, run it behind HTTPS with one file, and back it up and restore it |
+| 8 | [M5.5 Hosting](epics/M5.5-hosting.md) | 0.8.0 | put moot in their own Cloudflare account with a button, or in a Kubernetes cluster with one command |
+| 9 | [M6 Release](epics/M6-release.md) | 1.0.0 | read what moot is at moot.helico.app and how to run it with what they have, run it behind HTTPS with one file, and back it up and restore it |
 
 The last story of a milestone is its release. `progress.json` marks it with `"release": true`, and it runs after the milestone's gates.
 
@@ -22,7 +23,12 @@ The epics decide what lands when. The design pages say what it is, and name the 
 
 | When | What |
 |---|---|
+| M3-06 | Lend an account at Railway and at Render. Render asks for a card and costs some dollars while the trial runs |
+| M3-05 | Publish the Railway template from that account |
 | M4-06 | Try moot on an iPhone and an Android phone, with a real push, before the release |
+| M5.5-01 | Sign in to a Cloudflare account on the free plan, best one with nothing else in it |
+| M5.5-05 | Make the public repository `helico-tech/moot-cloudflare` that the button points to |
+| M5.5-07 | Make the chart's package public at GitHub |
 | M6-03 | Lend a public name and a machine for the compose test |
 | M6-06 | Sign in to Cloudflare for the first deploy of the site |
 

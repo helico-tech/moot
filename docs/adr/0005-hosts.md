@@ -1,0 +1,48 @@
+# ADR 0005: where moot runs, and Cloudflare as a second home
+
+Status: accepted, 26 December 2026. The Cloudflare half stands or falls with the trial of
+[M5.5-01](../../work/epics/M5.5-hosting.md#m55-01-the-trial-on-cloudflare-itself).
+
+## Context
+
+Whoever wants moot today needs a machine, Docker or Homebrew, and HTTPS in front. The owner wants it to be as quick as possible to
+host, on as many kinds of host as make sense. moot needs one process, a disk that stays, a socket that stays open, and from 0.4.0
+HTTPS with a name. Many hosts give all four. Cloudflare gives them in another shape: a Durable Object is one process with an SQLite
+database of its own, and there is no disk and no operating system.
+
+A trial ran moot 0.2.0 in `workerd`, the program that Cloudflare runs, on a Mac (branch `spike/cloudflare`). Setup, sign in,
+sending, live events, going on after a gap, a restart and full-text search worked. No SQL and no operation changed; seven files of
+`moot-server` did. The libraries for passkeys and pushes compile for it too. It never ran on Cloudflare itself.
+
+## Decision
+
+- **One server, two homes.** The binary stays what moot is: on a Mac, on a server, in Docker, on Railway and Render, in Kubernetes.
+  Beside it moot runs on Cloudflare: one Durable Object for `server.db`, one per workspace, R2 for the uploads. That is the split
+  of [ADR 0003](0003-workspaces.md), so nothing about the data changes.
+- **Four things differ between the two homes, and nothing else:** the database, the files, the live streams, and the clock with
+  its timers and outgoing HTTP. Operations, SQL, migrations, access rules and the web app are the same code.
+- **The database is swapped below rusqlite, not above it.** On Cloudflare a small crate of our own answers the part of rusqlite
+  that `store` uses. A trait with a method for each query would be the whole of `store` twice.
+- **Not a trait where a compile target will do.** One binary never has both. A trait is only for what a test also swaps.
+- **`crates/moot-cloudflare` depends on `worker`**, Cloudflare's own Rust crate. Nothing in the binary does.
+- **R2 only on Cloudflare.** Everywhere else uploads are in a folder.
+- **A chart for Kubernetes** with one replica, and **programs to download** for Linux and Mac on each GitHub release.
+- **No transaction covers two databases**, and no `ATTACH`. ADR 0003 says it already; on Cloudflare it is not possible at all.
+
+Not chosen:
+
+- **Postgres**, to run where there is no disk. All SQL and the search twice, and a second service for whoever hosts.
+- **S3 as storage for the binary.** Every host on the list has a disk. Revisit when somebody has more uploads than disk.
+- **Cloudflare Containers.** Their disk is empty after each sleep.
+- **Litestream or a network disk under SQLite**, for hosts without a disk of their own. It can lose the newest messages without
+  saying so.
+- **More than one process** for one workspace, and with it a chart that scales. Not needed for a small team.
+- **Cloudflare earlier**, right after files. Then each story of M4 and M5 has to work in two homes while it is made. After M5
+  there is one port to do.
+
+## What follows
+
+- From 0.8.0 on a change to files, streams, timers or outgoing HTTP is made for both homes. CI builds and tests both.
+- What Cloudflare cannot do is in one list ([hosting.md](../design/hosting.md#6-cloudflare)), and the deploy page says it too.
+- Data can move from Cloudflare to the binary. The other way is not built.
+- When the trial fails, stories 02 to 05 of M5.5 go, this page says why, and moot stays a binary. The rest stands.

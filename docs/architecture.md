@@ -19,6 +19,8 @@ One signs in once, for all of them ([ADR 0003](adr/0003-workspaces.md)).
   `moot.db` and `files/` (uploads). `moot backup` makes a whole copy while the server runs; with the server stopped, a copy
   of the folder is one too.
 - No other service: no Postgres, no Redis, no object store, no mail server.
+- From 0.8.0 the same server also runs on Cloudflare, in Durable Objects and without the binary
+  ([ADR 0005](adr/0005-hosts.md), [hosting](design/hosting.md)). This page is about the binary.
 
 ## Picture
 
@@ -73,7 +75,7 @@ fails when another appears.
 Cargo's dependency graph is the layer check: `moot-api` cannot reach a socket or a file, and
 only `moot-server::store` names `rusqlite`. The table names the crates that shape the design. The full
 lists are in [rust-stack.md](references/rust-stack.md) and [web-stack.md](references/web-stack.md);
-ADR 0001 accepts both, 0002 and 0004 what came later.
+ADR 0001 accepts both, 0002 and 0004 what came later, 0005 what only the crates for Cloudflare use (from M5.5).
 
 ## Stack
 
@@ -368,6 +370,7 @@ in the memory of another. `/login`, `/setup`, `/link` and `/server` belong to th
 There is no config file. `moot serve --demo` runs a made-up team in memory, for looking at the app
 and for screenshots. TLS comes from what is in front: Caddy, `tailscale serve` or a Cloudflare
 Tunnel. On the machine itself `http://localhost:8484` is enough. SQLite needs a local disk: never a network share.
+The places where it can run, and their settings, are in [hosting.md](design/hosting.md).
 
 The data folder is made with mode 0700, and the files in it with 0600, for a folder that was there before and
 is open to others. `SIGTERM` closes the streams with 1001, which tells clients to

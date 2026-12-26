@@ -25,7 +25,8 @@ Each of these is a decision. Adding one needs an ADR that says what changed.
 |---|---|
 | Channels or direct messages shared between workspaces | a workspace per team, on one server, and one sign-in for all |
 | Postgres, or any other database server | SQLite: one small file for the server, one per workspace |
-| S3 or other object storage | a folder; revisit when someone asks |
+| S3 or other object storage | a folder; on Cloudflare its own R2 ([ADR 0005](adr/0005-hosts.md)); revisit when someone asks |
+| More than one process for a workspace, a cluster of moots | one process, also in Kubernetes |
 | Email, and sign-in by email | invite links and sign-in links |
 | Passwords, codes from an app (TOTP) | passkeys |
 | SAML, SCIM, more than one login provider | passkeys; from M5 one OpenID Connect provider per server, if the host wants it |
