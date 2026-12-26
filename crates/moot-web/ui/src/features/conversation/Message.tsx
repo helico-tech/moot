@@ -209,6 +209,9 @@ function useNear(does: boolean, row: RefObject<HTMLElement | null>) {
   const actions = useRef<HTMLDivElement>(null);
   const turned = (now: Turn): Opened => (now === "closed" ? now : now ? "open" : "closing");
   const isAt = () => { const at = document.activeElement; return !!at && !!row.current?.contains(at) && (at.matches(":focus-visible") || !!actions.current?.contains(at)); };
+  // An edit takes the toolbar away, and with it what that had open: nobody tells then that it has closed.
+  if (!does && menu !== "closed") setMenu("closed");
+  if (!does && picker !== "closed") setPicker("closed");
   // What the toolbar has opened takes the focus, and gives it back to a button that must still be there. Then it shows where the focus is.
   const opened = menu !== "closed" || picker !== "closed";
   useEffect(() => (opened ? () => void requestAnimationFrame(() => setFocus(isAt())) : undefined), [opened]);

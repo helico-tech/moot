@@ -75,6 +75,23 @@ test("E1-10 edit and delete @webkit", async ({ server }) => {
   await expect(texts(page)).toHaveText(["two", "three (edited)", "four"]);
 });
 
+test("the toolbar of a message goes with the mouse, also after an edit from its menu", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/");
+  await written(mia, page, "one", "two", "three");
+  const bars = page.locator("[data-slot=message-actions]");
+  for (const key of ["Escape", "Enter"]) {
+    await menu(page, "two");
+    await items(page).filter({ hasText: "Edit" }).click();
+    await expect(editor(page)).toBeFocused();
+    await page.keyboard.press(key);
+    await expect(editor(page)).toHaveCount(0);
+    await message(page, "three").hover();
+    await expect(bars).toHaveCount(1);
+    await box(page).hover();
+    await expect(bars).toHaveCount(0);
+  }
+});
+
 test("an edit is saved, given up, or asks to delete", async ({ server }) => {
   const mia = await server.setup(), page = await mia.open("/");
   await written(mia, page, "one", "two");
