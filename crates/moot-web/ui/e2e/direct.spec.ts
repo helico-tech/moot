@@ -111,6 +111,8 @@ test("until a new conversation is there nothing that is typed goes to the one be
   const mia = await server.setup();
   await server.join("ben", "Ben Okafor");
   await server.join("cara", "Cara Lind");
+  await server.join("dan", "Dan Reed");
+  await server.join("dana", "Dana Cole");
   mia.expectErrors(/500/);
   const page = await mia.open("/c/1"), keys = page.keyboard, palette = page.getByRole("dialog", { name: "Find a channel, person or action" }), find = palette.getByRole("combobox"), row = palette.getByRole("option");
   /** Holds the next answer to `dm.open` until the test lets it go. */
@@ -177,6 +179,21 @@ test("until a new conversation is there nothing that is typed goes to the one be
   await keys.type(" here");
   await expect(box(page)).toHaveValue("still here");
   await expect(page).toHaveURL(/\/c\/1$/);
+
+  // It takes one at a time, also with the mouse.
+  let asked = 0;
+  page.on("request", (request) => { if (request.url().endsWith("/dm.open")) asked++; });
+  answer = await slow();
+  await keys.press("ControlOrMeta+K");
+  await keys.type("dan");
+  await expect(row).toHaveCount(2);
+  await row.filter({ hasText: "Dan Reed" }).click();
+  await expect(row.filter({ hasText: "Dan Reed" })).toHaveAttribute("aria-busy", "true");
+  await row.filter({ hasText: "Dana Cole" }).click();
+  await expect(row.filter({ hasText: "Dan Reed" })).toHaveAttribute("aria-busy", "true");
+  await answer();
+  await expect(field(page, "Dan Reed")).toBeFocused();
+  expect(asked).toBe(1);
 });
 
 test("who does not wait for a new conversation is not taken to it later", async ({ server }) => {
@@ -213,6 +230,11 @@ test("who does not wait for a new conversation is not taken to it later", async 
   await keys.press("Enter");
   await keys.press("Enter");
   await expect(dialog.getByRole("button", { name: "Open" })).toHaveAttribute("aria-busy", "true");
+  // It is asked for those who were in it, so nobody comes to them any more.
+  await keys.type("ben");
+  await page.getByRole("option", { name: "Ben Okafor" }).click();
+  await expect(dialog.getByRole("button", { name: "Remove Cara Lind" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Remove Ben Okafor" })).toHaveCount(0);
   await keys.press("Escape");
   await expect(dialog).toHaveCount(0);
   await stays("Cara Lind", "from the dialog");
