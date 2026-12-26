@@ -132,7 +132,8 @@ test("E0-03 sign in and out @webkit", async ({ page, context, server, browserNam
 
 test("E0-05 a deep link when signed out", async ({ page, server, expectErrors }) => {
   const mia = await server.setup(), { workspace } = await mia.api("client.boot", {});
-  const link = `/c/${workspace.general_id}?m=12#here`;
+  const { id } = await mia.api("message.send", { channel: workspace.general_id, text: "Here it is" }); // one that is gone would leave the address
+  const link = `/c/${workspace.general_id}?m=${id}#here`;
   expectErrors(/401/);
   await page.goto(link);
   await expect(heading(page, "Sign in to Test")).toBeVisible();
