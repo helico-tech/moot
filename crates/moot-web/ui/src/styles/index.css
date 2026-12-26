@@ -39,7 +39,7 @@
 @layer base {
   * { @apply border-border; }
   :focus-visible { @apply focus-ring; }
-  html { @apply font-sans; }
+  html { @apply font-sans overscroll-y-none; } /* or on a Mac the whole page moves at the end of a list */
   body { @apply bg-background text-foreground text-sm antialiased; }
   ::selection { background-color: var(--selected); color: var(--text); } /* or each system brings a blue of its own */
 }

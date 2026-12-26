@@ -2,7 +2,9 @@ import { Autocomplete as Base } from "@base-ui/react/autocomplete";
 import type { ReactElement, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { Avatar, type Face } from "./avatar";
+import { EmptyState } from "./empty-state";
 import { Icon, type IconName } from "./icon";
+import { IconButton } from "./icon-button";
 import { Input } from "./input";
 import { Kbd } from "./kbd";
 import { Found, found } from "./layer";
@@ -33,12 +35,16 @@ type Props = {
   onPick: (command: Command) => void;
   /** The floating list of the composer's completions: a card of up to 8 rows. */
   floating?: boolean;
+  /** What it says when there is nothing, above a hint to try something else. */
+  none?: string;
+  /** Of the list. */
+  className?: string;
   /** The field that is typed in, a `CommandInput`. It keeps the focus: arrows move in the list, Enter picks. */
   children: ReactNode;
 };
 
 /** What can be done or opened, below a field. The first row is always ready for Enter. */
-export function CommandList({ label, groups, value, onValueChange, match = value, onPick, floating = false, children }: Props) {
+export function CommandList({ label, groups, value, onValueChange, match = value, onPick, floating = false, none, className, children }: Props) {
   return (
     <Base.Root
       open
@@ -52,10 +58,11 @@ export function CommandList({ label, groups, value, onValueChange, match = value
       keepHighlight
     >
       {children}
+      {none && <Base.Empty><EmptyState inline icon="search" title={none} text="Try fewer or other words." /></Base.Empty>}
       <Base.List
         aria-label={label}
         data-slot="command-list"
-        className={cn("overflow-y-auto overscroll-contain text-sm", floating && "max-h-[298px] max-w-100 rounded-lg border bg-popover p-1 shadow-md max-sm:max-w-none")}
+        className={cn("overflow-y-auto overscroll-contain text-sm", floating && "max-h-[298px] max-w-100 rounded-lg border bg-popover p-1 shadow-md max-sm:max-w-none", className)}
       >
         {groups.map(({ label, items }, i) => (
           <Base.Group key={label ?? i} items={items}>
@@ -81,7 +88,19 @@ export function CommandList({ label, groups, value, onValueChange, match = value
   );
 }
 
+/** Its icon and its text stand right above those of the rows. */
+const IN_LINE = "sm:[&>input]:pl-[35px] sm:[&>span]:left-px";
+
+type InputProps = {
+  label: string;
+  placeholder?: string;
+  /** Empties it: there is something in it. */
+  onClear?: () => void;
+  render?: ReactElement;
+};
+const clear = (onClear?: () => void) => onClear && <IconButton icon="close" label="Clear" size="sm" onClick={onClear} />;
+
 /** The field of the palette, or another one that is given. */
-export const CommandInput = ({ label, placeholder, render = <Input icon="search" enterKeyHint="go" /> }: { label: string; placeholder?: string; render?: ReactElement }) => (
+export const CommandInput = ({ label, placeholder, onClear, render = <Input icon="search" enterKeyHint="go" className={IN_LINE} suffix={clear(onClear)} /> }: InputProps) => (
   <Base.Input aria-label={label} placeholder={placeholder} render={render} />
 );

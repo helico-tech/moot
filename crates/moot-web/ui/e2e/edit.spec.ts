@@ -33,6 +33,7 @@ async function hold(page: Page, on: Locator, ms: number, slip = 0) {
 test("E1-10 edit and delete @webkit", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await mia.open("/"), his = await ben.open("/");
   for (const text of ["one", "two", "thre"]) await send(page, text);
+  await expect(texts(his)).toHaveText(["one", "two", "thre"]); // the server has them all, so his comes after
   await send(his, "four");
   await expect(texts(page)).toHaveText(["one", "two", "thre", "four"]);
 
@@ -201,12 +202,73 @@ test("an edit stays open while one reads elsewhere, and goes with its message", 
   await expect(editor(page)).toHaveValue("half a thou");
   await expect(box(page)).toBeFocused();
 
-  // From another device. Up then finds the one before it.
+  // From another device. What was typed is in the box below. Up then finds the one before it.
+  await editor(page).focus();
   await mia.api("message.delete", { message_id: 45 });
+  await expect(page.getByText("That message is gone.")).toBeVisible();
   await expect(editor(page)).toHaveCount(0);
   await expect(message(page, "number 44")).toBeInViewport();
+  await expect(box(page)).toBeFocused();
+  await expect(box(page)).toHaveValue("half a thou");
+  await page.keyboard.type("sand");
+  await expect(box(page)).toHaveValue("half a thousand");
+  await box(page).fill("");
   await page.keyboard.press("ArrowUp");
   await expect(editor(page)).toHaveValue("number 44");
+
+  // A draft that is there keeps its place, and an edit without a change leaves nothing behind.
+  await editor(page).fill("one more");
+  await box(page).fill("a draft");
+  await mia.api("message.delete", { message_id: 44 });
+  await expect(box(page)).toHaveValue("a draft\n\none more");
+  await expect(editor(page)).toHaveCount(0);
+  await box(page).fill("");
+  await page.keyboard.press("ArrowUp");
+  await expect(editor(page)).toHaveValue("number 43");
+  await mia.api("message.delete", { message_id: 43 });
+  await expect(editor(page)).toHaveCount(0);
+  await expect(box(page)).toBeFocused();
+  await expect(box(page)).toHaveValue("");
+});
+
+test("an edit that was left open is there again, until it is given up @webkit", async ({ server }) => {
+  const mia = await server.setup();
+  for (let n = 1; n <= 45; n++) await mia.api("message.send", { channel: 1, text: `number ${n}` });
+  await mia.api("channel.create", { name: "plans" });
+  const page = await mia.open("/c/1"), go = (name: string) => page.getByRole("navigation").getByRole("link", { name }).click();
+  await message(page, "number 45").focus();
+  await box(page).press("ArrowUp");
+  await editor(page).fill("half a thou");
+  await go("plans");
+  await expect(page.getByText("This is the start of #plans.")).toBeVisible();
+  await go("general");
+  await expect(editor(page)).toHaveValue("half a thou");
+  await expect(editor(page)).toBeFocused();
+  await page.reload();
+  await expect(editor(page)).toHaveValue("half a thou");
+  await expect(editor(page)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(editor(page)).toHaveCount(0);
+  await page.reload();
+  await expect(message(page, "number 45")).toBeInViewport();
+  await expect(editor(page)).toHaveCount(0);
+
+  // One far from the end, and the list opens at it. Once saved it is only a message.
+  await page.getByRole("log").evaluate((el) => { el.scrollTop = 0; });
+  await menu(page, "number 12");
+  await items(page).filter({ hasText: "Edit" }).click();
+  await page.keyboard.type(" and a half");
+  await go("plans");
+  await expect(page.getByText("This is the start of #plans.")).toBeVisible();
+  await go("general");
+  await expect(editor(page)).toHaveValue("number 12 and a half");
+  await expect(editor(page)).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Enter");
+  await expect(editor(page)).toHaveCount(0);
+  await expect(page.getByText("number 12 and a half (edited)")).toBeVisible();
+  await page.reload();
+  await expect(message(page, "number 45")).toBeInViewport();
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.includes("edit")))).toEqual([]);
 });
 
 test("among old messages Up opens none of them", async ({ server }) => {
@@ -326,8 +388,53 @@ test("on a phone a message that is held has a sheet", async ({ server, browserNa
   await expect(sure(page)).toBeFocused(); // and no button has a ring
   await sure(page).getByRole("button", { name: "Delete" }).tap();
   await expect(texts(page)).toHaveText(["see\nthis (edited)"]);
+  await expect(page.getByRole("main")).toBeFocused(); // as a whole, and not the arrow at its top
   await hold(page, first, 400);
   await expect(sheet).toContainText(/^Mia Larsen\w+day, .+ [AP]MEdited \d+:\d\d [AP]MCopy text/);
+});
+
+test("on a phone the Back that closes a sheet leaves no ring and no tooltip, and a ring that a key brings is whole", async ({ server, browserName }) => {
+  test.skip(browserName !== "chromium", "only Chromium has a finger that can stay");
+  const mia = await server.setup();
+  await mia.api("message.send", { channel: 1, text: "one" });
+  const page = await mia.open("/", { size: "phone" }), sheet = page.getByRole("menu"), menu = button(page, "More");
+  const ring = page.locator(":focus-visible"), tip = page.locator("[data-slot=tooltip]");
+  await page.getByRole("link", { name: "general" }).tap(); // Back is ours only between pages of moot
+  await expect(texts(page).first()).toBeVisible();
+  await page.clock.install();
+  const back = async (to: Locator) => {
+    await expect(sheet).toBeVisible();
+    await page.goBack();
+    await expect(sheet).toHaveCount(0);
+    await expect(to).toBeFocused();
+    await page.clock.runFor(1000); // longer than a tooltip takes
+    await expect(ring).toHaveCount(0);
+    await expect(tip).toHaveCount(0);
+  };
+  await menu.tap();
+  await back(menu);
+  await hold(page, texts(page).first(), 400);
+  await back(page.getByRole("main"));
+  await menu.tap();
+  await items(page).filter({ hasText: "Edit channel" }).tap();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.clock.runFor(1000);
+  await expect(ring).toHaveCount(0);
+  await expect(tip).toHaveCount(0);
+
+  // Who works with keys sees where they are, all of it.
+  await menu.focus();
+  await page.keyboard.press("Enter");
+  await expect(sheet).toBeVisible();
+  await page.goBack();
+  await expect(sheet).toHaveCount(0);
+  await expect(menu).toBeFocused();
+  await expect(ring).toHaveCount(1);
+  await expect(tip).toHaveCount(0);
+  const whole = () => menu.evaluate((el) => { const { outlineOffset, outlineWidth } = getComputedStyle(el), out = parseFloat(outlineOffset) + parseFloat(outlineWidth); return el.getBoundingClientRect().right + out <= innerWidth; });
+  expect(await whole()).toBe(true);
 });
 
 test("on a phone code has its button without a hover, and all of a long line can be read", async ({ server, browserName }) => {

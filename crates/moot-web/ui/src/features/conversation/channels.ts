@@ -30,8 +30,10 @@ export function nextUnread(all: Channel[], open: number | undefined, step: 1 | -
 export const channelAt = (channels: Channel[], at = "") => channels.find(({ id }) => String(id) === at) ?? channels.find(({ name }) => name === at.toLowerCase());
 
 /** Every channel that you can read, the archived ones too. The events keep yours up to date; the others are read when somebody looks for them. */
-export function useChannels(enabled = true) {
-  const { channels: known } = useBoot();
+export const useChannels = (enabled = true) => useChannelsWith(useBoot().channels, enabled);
+
+/** The same for what stands beside the pages. */
+export function useChannelsWith(known: Channel[], enabled: boolean) {
   const { data, isFetching, error, refetch } = useQuery({
     queryKey: CHANNELS,
     // shortcut: the first 1000 channels, get the next page when a workspace has more than that

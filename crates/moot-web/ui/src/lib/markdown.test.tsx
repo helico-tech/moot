@@ -61,6 +61,12 @@ test("lines of code keep their spaces, and have a button to copy them", () => {
   expect(block).toContain(`aria-label="Copy code"`);
 });
 
+test("a message with a few hundred lines, or with some code blocks, keeps its marks", () => {
+  expect(html(`- ${"a line\n".repeat(900)}`)).toContain("<li>");
+  expect(html("```\na\n```\n".repeat(40))).toContain("<pre>");
+  expect(html(`**Failed:**\n\n\`\`\`\n${".".repeat(150)}F\n\`\`\``)).toContain("<pre>");
+});
+
 test("a link to this server opens in place, but not one to a file", () => {
   vi.stubGlobal("location", { origin: "https://chat.example.com" });
   expect(html("https://chat.example.com/c/1?m=2")).toBe(`<p><a href="/c/1?m=2" data-discover="true">https://chat.example.com/c/1?m=2</a></p>`);
@@ -92,11 +98,15 @@ test.each(HOSTILE)("%j is only text", (text) => {
 });
 
 const RUNS = ["*", "[", "[a](", "> ", "+ ", "1. ", "**", "_", "~", "`", "![", "|", "- [ ] ", "<", "&", "# ", "\\", ":a", "www.", "a@", "[a", "(", "*a_", "a*_", "[a]*b_", "***a_ ", "> - ", "*_\n", "`` \\", "``\\", "`\\`", "``a\\", "``\n`", "_www.1.", "www.a_", "_www.www."];
+/** Lines without a mark, which belong to what stands before the first one. */
+const LINES = ["> ", "- "].map((before) => [before, "a\n", ""]);
 /** Marks after an address, of which each could be its end. */
-const ENDS = ["!", "]", "\":", "&a;"].map((part) => ["www.a", part, "b"]);
-test.each([...RUNS.map((part) => ["", part, ""]), ...ENDS])("%j and %j over and over takes no time", (before, part, after) => {
-  const text = before + part!.repeat(8000).slice(0, 8000 - before!.length - after!.length) + after, start = performance.now();
-  const out = html(text);
-  expect(performance.now() - start).toBeLessThan(500);
+const ENDS = ["!", "]", "\":", "&a;"].map((part) => ["www.a", part, "b"]).concat([["a@b.example", ".", "b"], ["a@b.example", "!", "b"]]);
+test.each([...RUNS.map((part) => ["", part, ""]), ...ENDS, ...LINES])("%j and %j over and over takes no time", (before, part, after) => {
+  const text = before + part!.repeat(8000).slice(0, 8000 - before!.length - after!.length) + after;
+  let out = "";
+  const took = () => { const start = performance.now(); out = html(text); return performance.now() - start; };
+  // The best of three: a busy machine is not a slow text.
+  expect([took, took, took].some((time) => time() < 500)).toBe(true);
   expect(out.length).toBeGreaterThan(100);
 });

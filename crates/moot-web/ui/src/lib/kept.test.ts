@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { belongTo, isOthers, keep, kept } from "./kept";
+import { belongTo, isOthers, keep, kept, unwrite, writtenIn } from "./kept";
 
 const disk = new Map<string, string>();
 beforeEach(() => {
@@ -27,6 +27,18 @@ test("a tab neither writes nor reads what is about a person once another tab has
     keep("theme", "dark"); // that is about the browser
     expect(disk.get("moot.theme")).toBe("dark");
   }
+});
+
+test("what was being written in one channel goes with it, also a change of a message, and nothing else does", () => {
+  const all: Record<string, string> = {}; // its keys are asked for here
+  vi.stubGlobal("localStorage", Object.defineProperties(all, {
+    getItem: { value: (key: string) => all[key] ?? null }, setItem: { value: (key: string, value: string) => { all[key] = value; } }, removeItem: { value: (key: string) => { delete all[key]; } },
+  }));
+  belongTo(1);
+  for (const key of ["last", "draft.1", "edit.1.5", "draft.11", "edit.11.1"]) keep(key, "1");
+  expect(writtenIn()).toEqual([1, 1, 11, 11]);
+  unwrite(1);
+  expect(Object.keys(all)).toEqual(["moot.user", "moot.last", "moot.draft.11", "moot.edit.11.1"]);
 });
 
 test("a tab is somebody else's once another one has signed them in, and not when nobody is", () => {

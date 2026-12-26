@@ -1,7 +1,7 @@
 import { type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject, useId } from "react";
 import type { Boot } from "@/api/events";
 import { BareTextarea } from "@/components/ui/textarea";
-import { onApple } from "@/lib/keys";
+import { pressed } from "@/lib/keys";
 import { onTouch } from "@/lib/phone";
 import { block, length } from "@/lib/text";
 import { cn } from "@/lib/utils";
@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 type Limit = Pick<Boot, "max_message">;
 
 const NEAR = 500; // characters before the limit
-const MARKS: Record<string, string> = { b: "**", i: "_" };
+const MARKS = [["Mod+B", "**"], ["Mod+I", "_"]] as const;
 
 /** What the server will make of a text: how it shows, and how many characters are left. */
 export function measure(text: string, boot: Limit) {
@@ -52,8 +52,8 @@ export function WriteBox({ label, placeholder, text, onText, onSubmit, onKey, bu
       event.preventDefault();
       return onSubmit();
     }
-    const mark = MARKS[event.key.toLowerCase()];
-    if (!mark || event.shiftKey || event.altKey || !(onApple ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)) return;
+    const mark = MARKS.find(([keys]) => pressed(event, keys))?.[1];
+    if (!mark) return;
     event.preventDefault();
     const { selectionStart: from, selectionEnd: to, value } = event.currentTarget;
     // As if it was typed: the browser's own undo takes it back.

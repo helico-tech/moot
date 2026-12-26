@@ -106,7 +106,9 @@ pub async fn accept(app: &App, cx: &Cx, input: AcceptInvite) -> Result<Me, ApiEr
 fn check(tx: &Transaction, token: &[u8; 32], handle: &str, now: Time) -> store::Result<i64> {
     let invite = store::invite_behind(tx, token, now)?;
     if store::is_taken(tx, handle)? {
-        return Err(ApiError::new(ErrorCode::Conflict, "That handle is taken.").at("handle").into());
+        return Err(ApiError::new(ErrorCode::Conflict, "That handle is taken. If it is yours, sign in.")
+            .at("handle")
+            .into());
     }
     Ok(invite.id)
 }

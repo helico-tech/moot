@@ -1,5 +1,6 @@
 import { type QueryClient, queryOptions, useQuery } from "@tanstack/react-query";
 import { keep, kept } from "@/lib/kept";
+import { say } from "@/lib/say";
 import { ApiError, call } from "./client";
 import { listKey, type Message, type Page, patchLists } from "./messages";
 
@@ -118,6 +119,7 @@ async function work(qc: QueryClient) {
       // Without an answer the ones behind it would not get through either.
       const refused = error instanceof ApiError && error.code !== "network";
       change(qc, (all) => all.map((one) => (one.failed === false && (one.nonce === nonce || !refused) ? { ...one, failed: true } : one)));
+      say("Message not sent", { now: true });
     } finally {
       clearTimeout(timer);
     }

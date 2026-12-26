@@ -1,7 +1,7 @@
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 import { box, tabBack } from "./chat";
 import { expect, test } from "./fixtures";
-import { signIn } from "./person";
+import { MIA, Person, signIn } from "./person";
 
 // The frame around every screen (ui.md, sections 3 and 5.2). How it looks is in the pictures of `home`, `settings` and `not-found`.
 
@@ -183,6 +183,29 @@ test("what breaks says so in its own place, and the rest goes on @webkit", async
   await expect(main.getByText("Still here")).toBeVisible();
 });
 
+test("leaving while a part of the app is on its way is no failure, and who stays still gets it @webkit", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/kit/lists"), part = "**/assets/Settings*", system = page.getByRole("radio", { name: "System" });
+  /** Holds back the next answer with the part. */
+  const hold = async () => {
+    const asked = Promise.withResolvers<Route>();
+    await page.route(part, (route) => asked.resolve(route), { times: 1 });
+    await page.goto("/settings");
+    return asked.promise;
+  };
+  await hold();
+  await page.goto("/"); // Safari gives up the part here; nothing may say that it broke, not on the console either
+  await expect(home(page)).toBeVisible();
+
+  const held = await hold();
+  mia.expectErrors(/^failed: .*Settings-/, /Failed to load resource|access control/); // the one that is cut off below
+  let opened = 0;
+  page.on("domcontentloaded", () => { opened++; });
+  await page.evaluate(() => { dispatchEvent(new Event("beforeunload")); }); // as for a download
+  await held.abort();
+  await expect(system).toBeVisible({ timeout: 10_000 });
+  expect(opened, "without a reload").toBe(0);
+});
+
 test("a part of the app that is gone after an upgrade brings the new app", async ({ server }) => {
   const mia = await server.setup(), page = await mia.open("/kit/lists");
   mia.expectErrors(/404/, /import/);
@@ -234,7 +257,7 @@ test.describe("with the demo team", () => {
     await expect(box(page)).toBeFocused();
     await tabBack(page, workspace, tab);
     await page.keyboard.press("Enter");
-    await expect(menu.getByRole("menuitem")).toHaveText(["Invite people", "Browse channels", "Settings"]);
+    await expect(menu.getByRole("menuitem")).toHaveText(["Invite people", "Browse channels", "Settings", "Keyboard shortcuts"]);
     await expect(menu).toContainText(`moot ${version}`);
     await page.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);
@@ -325,6 +348,71 @@ test.describe("with the demo team", () => {
     await expect(page.getByRole("radio", { name: "System" })).toBeFocused();
   });
 
+  test("Back closes what is open over the page first, and the page stays @webkit", async ({ page }) => {
+    const website = page.getByRole("main", { name: "#website" }), ideas = page.getByRole("main", { name: "#ideas" }), row = (name: string) => page.getByRole("navigation").getByRole("link", { name, exact: true });
+    await page.goto("/c/general");
+    await row("website, unread").click();
+    await expect(website).toBeVisible();
+    await row("ideas").click();
+    await expect(ideas).toBeVisible();
+    const form = page.getByRole("dialog", { name: "New channel" }), address = page.url();
+    await page.getByRole("navigation").getByRole("button", { name: "New channel" }).click();
+    await page.keyboard.type("plans");
+    await page.evaluate(() => history.back());
+    await expect(form).toHaveCount(0);
+    await expect(page).toHaveURL(address);
+    await expect(ideas).toBeVisible();
+    await expect(page.getByRole("navigation").getByRole("button", { name: "New channel" })).toBeFocused();
+
+    // The palette, and then nothing: each takes one Back.
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(page.getByRole("combobox")).toBeFocused();
+    await page.evaluate(() => history.back());
+    await expect(page.getByRole("combobox")).toHaveCount(0);
+    await expect(page).toHaveURL(address);
+    await page.goBack();
+    await expect(website).toBeVisible();
+    await page.goForward();
+    await expect(ideas).toBeVisible();
+  });
+
+  test("on a phone Back closes a sheet first, and the next one leaves the page @webkit", async ({ browser, server }) => {
+    const mia = new Person(browser, server, MIA), page = await mia.open("/", { size: "phone" }), menu = page.getByRole("menu");
+    await page.getByRole("link", { name: "website, unread", exact: true }).tap();
+    await expect(page.getByRole("main", { name: "#website" })).toBeVisible();
+    await page.getByRole("button", { name: "More", exact: true }).tap();
+    await expect(menu).toBeVisible();
+    await page.evaluate(() => history.back());
+    await expect(menu).toHaveCount(0);
+    await expect(page.getByRole("main", { name: "#website" })).toBeVisible();
+    await page.goBack();
+    await expect(page.getByRole("navigation")).toBeVisible();
+    await mia.close();
+  });
+
+  test("a dialog stays, with what is typed in it, when the window crosses to the other layout @webkit", async ({ page }) => {
+    await page.setViewportSize(PHONE);
+    await page.goto("/");
+    const form = page.getByRole("dialog", { name: "New channel" }), name = form.getByRole("textbox", { name: "Name" });
+    await page.getByRole("button", { name: "New channel" }).click();
+    await name.fill("plans");
+    await page.setViewportSize({ width: 850, height: 400 });
+    await expect(page.locator("[data-slot=composer]")).toBeAttached(); // behind it a wide window has a conversation
+    await expect(name).toHaveValue("plans");
+    await expect(name).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(form).toHaveCount(0);
+    await expect(page.locator(":focus")).toBeVisible(); // what opened it is gone
+
+    // A link that is shown only once.
+    await page.getByRole("navigation").getByRole("button", { name: "Invite people" }).click();
+    await page.getByRole("button", { name: "Create link" }).click();
+    const link = page.getByRole("dialog", { name: "Invite people" }).getByRole("group", { name: "Invite link" }).locator("code"), made = await link.textContent();
+    await page.setViewportSize(PHONE);
+    await expect(page.locator("[data-slot=composer] textarea")).toBeVisible();
+    await expect(link).toHaveText(made!);
+  });
+
   test("settings are there at once when they are opened from the menu", async ({ page }) => {
     await page.goto("/");
     const file = page.waitForResponse("**/assets/Settings*");
@@ -348,22 +436,20 @@ test.describe("with the demo team", () => {
     expect(await page.evaluate(() => (window as { busy?: number }).busy)).toBeLessThan(150);
   });
 
-  test("the three layouts hold, and the window itself never scrolls", async ({ page }) => {
-    for (const path of ["/", "/c/general", "/channels", "/settings", "/settings/invites", "/settings/workspace", "/nothing/here"]) {
-      for (const [width, height] of [[1920, 1080], [1100, 900], [1099, 900], [700, 900], [699, 900], [390, 844], [320, 568], [844, 200]] as const) {
-        await page.setViewportSize({ width, height });
-        await page.goto(path);
-        const main = page.getByRole("main"), at = `${path} at ${width}×${height}`;
-        await expect(main).toBeVisible();
-        await expect(page.locator("[aria-busy=true]")).toHaveCount(0);
-        const { x, y, width: wide, height: high } = (await main.boundingBox())!, sidebar = await page.getByRole("navigation").count();
-        if (width >= 700) expect([x, y, wide, high, sidebar], at).toEqual([256, 0, width - 256, height, 1]);
-        else expect([x, y, wide, high, sidebar], at).toEqual([0, 0, width, height, path === "/" ? 1 : 0]);
-        const { scrollWidth, scrollHeight } = await page.evaluate(() => ({ scrollWidth: document.documentElement.scrollWidth, scrollHeight: document.documentElement.scrollHeight }));
-        expect([scrollWidth, scrollHeight], at).toEqual([width, height]);
-        // The text of a field lies over the 1 px border of its box on purpose.
-        expect(await main.evaluate((el) => [...el.querySelectorAll("div:not([data-slot=input])")].every((part) => part.scrollWidth <= part.clientWidth)), `${at}: nothing scrolls sideways`).toBe(true);
-      }
+  for (const path of ["/", "/c/general", "/channels", "/settings", "/settings/invites", "/settings/workspace", "/nothing/here"]) test(`the three layouts hold, and the window itself never scrolls: ${path}`, async ({ page }) => {
+    for (const [width, height] of [[1920, 1080], [1100, 900], [1099, 900], [700, 900], [699, 900], [390, 844], [320, 568], [844, 200]] as const) {
+      await page.setViewportSize({ width, height });
+      await page.goto(path);
+      const main = page.getByRole("main"), at = `${path} at ${width}×${height}`;
+      await expect(main).toBeVisible();
+      await expect(page.locator("[aria-busy=true]")).toHaveCount(0);
+      const { x, y, width: wide, height: high } = (await main.boundingBox())!, sidebar = await page.getByRole("navigation").count();
+      if (width >= 700) expect([x, y, wide, high, sidebar], at).toEqual([256, 0, width - 256, height, 1]);
+      else expect([x, y, wide, high, sidebar], at).toEqual([0, 0, width, height, path === "/" ? 1 : 0]);
+      const { scrollWidth, scrollHeight } = await page.evaluate(() => ({ scrollWidth: document.documentElement.scrollWidth, scrollHeight: document.documentElement.scrollHeight }));
+      expect([scrollWidth, scrollHeight], at).toEqual([width, height]);
+      // The text of a field lies over the 1 px border of its box on purpose.
+      expect(await main.evaluate((el) => [...el.querySelectorAll("div:not([data-slot=input])")].every((part) => part.scrollWidth <= part.clientWidth)), `${at}: nothing scrolls sideways`).toBe(true);
     }
   });
 });

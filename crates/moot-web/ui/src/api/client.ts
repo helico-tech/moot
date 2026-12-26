@@ -23,6 +23,12 @@ export class ApiError extends Error {
 /** What to say about a failure that has no words of its own. */
 export const words = (error: unknown) => (error instanceof ApiError && error.code !== "network" ? error.message : "That didn’t work. Try again.");
 
+/** How long to wait before the same call goes out again, in ms. Undefined when the server refused it: what it refuses it refuses again, but for "too often". */
+export const againIn = (error: unknown) => {
+  if (!(error instanceof ApiError) || (error.status >= 400 && error.status < 500 && error.status !== 429)) return;
+  return Math.max(3000, (error.retryAfter ?? 0) * 1000);
+};
+
 const signedOut = new Set<() => void>();
 /** Hears it when any call says that nobody is signed in here any more, until what it returns is called. */
 export function onSignedOut(heard: () => void) {

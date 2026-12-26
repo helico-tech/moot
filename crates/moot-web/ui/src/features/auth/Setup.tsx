@@ -10,7 +10,7 @@ import { AccountForm } from "./AccountForm";
 import { Card } from "./Card";
 import { useToken } from "./token";
 
-const NEW_LINK = <>Run <Code>moot setup-link</Code> on the server for a new one.</>;
+const NEW_LINK = <>Run{"\u00a0"}<Code>moot setup-link</Code> on the server for a new one.</>;
 
 /** `/setup#<token>`: whoever runs the server names the workspace, and is its owner. */
 export function Setup() {
@@ -29,8 +29,8 @@ export function Setup() {
   if (!token) return <Card title="Open the setup link" text={<>The server printed it when it started. {NEW_LINK}</>} />;
   if (refused === token) return <Card title="This setup link doesn’t work" text={NEW_LINK} />;
   return (
-    <Card title="Set up moot" text="Name your workspace and make your account. You can change both later.">
-      <AccountForm workspace button="Start moot" send={({ workspace, ...you }) => call("setup.complete", { token, workspace_name: workspace, ...you })} stopped={stopped} />
+    <Card title="Set up moot" text="Name your workspace and make your account. You can change the workspace’s name later.">
+      <AccountForm page="/setup" workspace button="Start moot" send={({ workspace, ...you }) => call("setup.complete", { token, workspace_name: workspace, ...you })} stopped={stopped} />
     </Card>
   );
 }

@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type MouseEvent, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { ApiError, call, words } from "@/api/client";
 import { putChannel } from "@/api/events";
@@ -33,8 +33,8 @@ export function useChannelForm(channel?: Channel) {
   const spaced = useRef("");
   const back = () => made.current ? false : opener.current?.isConnected ? opener.current : null;
 
-  const ask = (event: MouseEvent) => {
-    opener.current = event.currentTarget;
+  const ask = ({ currentTarget }: { currentTarget: Element | null }) => {
+    opener.current = currentTarget;
     made.current = false;
     before.current = { name: channel?.name ?? "", topic: channel?.topic ?? "" };
     spaced.current = "";
