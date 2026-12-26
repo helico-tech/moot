@@ -111,6 +111,8 @@ because the notifications page of M4-04 needs `user.update` too.
 - [ ] `/settings/notifications` is that of ui 5.13, with each state: off, on, blocked by the browser, not possible on plain HTTP, not yet
       on the Home Screen of an iPhone.
 - [ ] "Notify me about" sets your own level with `user.update`. A channel with a level of its own keeps it.
+- [ ] The menu of the bell says "Notify me about" again, without the hint that there are no notifications yet (`NotifyMenu.tsx`). Choosing "Every
+      message" or "Mentions" there while pushes are off asks for the permission, or says why it cannot (M2 review, R3-108).
 
 **Test**
 

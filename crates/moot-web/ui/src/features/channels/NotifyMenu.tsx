@@ -14,7 +14,8 @@ type Props = Omit<ComponentProps<typeof Menu>, "trigger" | "children"> & { level
 /** The bell, with a line through it when you hear nothing. */
 export const Bell = ({ level, onLevel, variant, ...props }: Props) => (
   <Menu align="end" trigger={<IconButton icon={level === "none" ? "bell-off" : "bell"} label="Notifications" variant={variant} className="data-popup-open:bg-accent" />} {...props}>
-    <MenuRadio label="Notify me about" options={LEVELS} value={level} onValueChange={onLevel} />
+    {/* shortcut: until there are notifications it says so, and does not promise them: M4-04 makes it "Notify me about" again, without the hint. */}
+    <MenuRadio label="Follow" hint="moot can’t send notifications yet, and keeps your choice until it can. “Nothing” also makes it quiet in your list." options={LEVELS} value={level} onValueChange={onLevel} />
   </Menu>
 );
 

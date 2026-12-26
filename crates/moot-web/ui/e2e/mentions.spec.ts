@@ -177,6 +177,13 @@ test("E2-07 notify levels @webkit", async ({ server }) => {
   const level = (page: Page, name: string) => page.getByRole("menuitemradio", { name, exact: true });
   const choose = async (page: Page, name: string) => { await bell(page).click(); await level(page, name).click(); };
 
+  // Nothing sends notifications yet, and the menu does not promise any.
+  await bell(his).click();
+  await expect(his.getByRole("menu")).not.toContainText("Notify me");
+  await expect(his.getByRole("menu").getByRole("group").first()).toHaveAccessibleDescription(/^moot can’t send notifications yet/);
+  await his.keyboard.press("Escape");
+  await expect(his.getByRole("menu")).toHaveCount(0);
+
   // His own level is mentions already: he hears of every message first, so that it is a change.
   await choose(his, "Every message");
   await choose(his, "Mentions");
