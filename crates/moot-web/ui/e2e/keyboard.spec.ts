@@ -249,7 +249,7 @@ test.describe("with the demo team", () => {
     await expect(latest).toHaveCount(0);
   });
 
-  test("Esc on an old message goes to the newest, and the focus is not lost with the list", async ({ page, server }) => {
+  test("Esc on an old message goes to the newest, and takes the focus along when that has to be loaded", async ({ page, server }) => {
     const { items: [{ id } = { id: 0 }] } = await callerOf(server, MIA)("message.list", { channel: 1, limit: 200 }); // the first of these is several pages back
     await page.goto(`/c/1?m=${id}`);
     const old = page.locator(`article:has([data-message='${id}']), article[data-message='${id}']`), latest = page.getByRole("button", { name: "Jump to latest" });
@@ -258,7 +258,35 @@ test.describe("with the demo team", () => {
     await page.keyboard.press("Escape");
     await expect(latest).toHaveCount(0);
     await expect(old).toHaveCount(0);
-    await expect(page.getByRole("main")).toBeFocused();
+    const keys = page.keyboard, log = page.getByRole("log"), articles = log.getByRole("article"), last = articles.last();
+    const there = async (how: string) => {
+      await expect(last, how).toBeFocused();
+      await expect(last, how).toBeInViewport({ ratio: 1 });
+      expect(await last.evaluate((el) => el.matches(":focus-visible")), `${how}: a ring`).toBe(true);
+      await expect(latest, how).toHaveCount(0);
+    };
+    await there("on a message");
+    await keys.press("ArrowUp");
+    await expect(articles.nth(-2)).toBeFocused();
+
+    // The same on the button, which goes away with the press: the newest are not loaded, and then they are.
+    await page.goto(`/c/1?m=${id}`);
+    await latest.focus();
+    await keys.press("Escape");
+    await there("on the button");
+    await log.evaluate((el) => { el.scrollTop -= 1500; });
+    await latest.focus();
+    await keys.press("Escape");
+    await there("on the button, all loaded");
+
+    // Who is in the message box stays there.
+    await page.goto(`/c/1?m=${id}`);
+    await expect(latest).toBeVisible();
+    await box(page).focus();
+    await keys.press("Escape");
+    await expect(latest).toHaveCount(0);
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await expect(box(page)).toBeFocused();
   });
 
   test("the keys that scroll the messages take the focus along @webkit", async ({ page }) => {

@@ -28,8 +28,8 @@ export type MessageListHandle = {
   /** Scrolls as little as needed, and gives it the focus. */
   goTo: (id: number) => void;
   toEnd: () => void;
-  /** The same, and the focus goes to the newest message when it is in the list. */
-  toNewest: () => void;
+  /** The same, and the focus goes to the newest message when it is in the list, or when `takes` says so. */
+  toNewest: (takes: boolean) => void;
 };
 
 type Row = { id: number; user_id: number; nonce: string | null };
@@ -51,6 +51,8 @@ type Props<T extends Row> = {
   /** A bar lies over its upper edge. The list starts below that, and no message moves for it. */
   barred?: boolean;
   start: Start;
+  /** The newest message gets the focus as soon as it is there: this list came in the place of one that had it. */
+  takes?: boolean;
   hasOlder: boolean;
   loadOlder: () => void;
   /** One that stays in the page wherever the reader is: it is being changed. */
@@ -63,11 +65,11 @@ type Props<T extends Row> = {
 };
 
 /** Messages that can be ten thousand, with the newest at the bottom. Only those on the screen are in the page. */
-export function MessageList<T extends Row>({ label, messages, row, top, middle = false, fromTop = false, barred = false, start, hasOlder, loadOlder, held, hasNewer, loadNewer, onPlace, ref }: Props<T>) {
+export function MessageList<T extends Row>({ label, messages, row, top, middle = false, fromTop = false, barred = false, start, takes = false, hasOlder, loadOlder, held, hasNewer, loadNewer, onPlace, ref }: Props<T>) {
   const scroller = useRef<HTMLDivElement>(null);
   // Whether the first loaded one joins the one before it, or starts a day, is known once that is loaded. It waits for that, or it would change under the reader's eyes.
   const lead = hasOlder ? 1 : -1, count = Math.max(0, messages.length - lead), at = (index: number) => messages[index + lead];
-  const [focused, setFocused] = useState<string | number>();
+  const newest = takes ? at(count - 1) : undefined, [focused, setFocused] = useState<string | number | undefined>(newest && keyOf(newest));
   const loaded = (found: (message: T) => boolean) => { const index = messages.findIndex(found); return index < 0 ? -1 : index - lead; };
   const kept = focused === undefined ? -1 : focused === "start" && !hasOlder ? 0 : loaded((m) => keyOf(m) === focused);
   const stays = [kept, held === undefined ? -1 : loaded((m) => m.id === held)];
@@ -188,7 +190,7 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
   }, [still, place, nearTop, nearEnd, messages, hasOlder, loadOlder, hasNewer, loadNewer, list]);
 
   // One stop for Tab. The arrows go from message to message, and one that is not in the page yet gets the focus once it is.
-  const wanted = useRef(-1);
+  const wanted = useRef(newest ? count - 1 : -1);
   const go = (index: number) => {
     const message = at(index);
     if (index < 0 || index >= count) return;
@@ -197,8 +199,8 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
     setFocused(keyOf(message));
     scroll((options) => list.scrollToIndex(index, { align: "auto", ...options }));
   };
-  const toNewest = () => {
-    if (kept >= 0) {
+  const toNewest = (takes: boolean) => {
+    if (takes || kept >= 0) {
       wanted.current = count - 1;
       setFocused(keyOf(at(count - 1)));
     }

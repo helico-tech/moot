@@ -118,8 +118,8 @@ type Props = {
   news?: number[];
 };
 
-/** Another `round` is another run of messages, and another list. It opens `at` a message that somebody was sent to, or at the first new one after their read `mark`, or at the end. `wrote`: they have written here since. */
-type View = { round: number; at?: number; mark?: number; wrote: boolean };
+/** Another `round` is another run of messages, and another list. It opens `at` a message that somebody was sent to, or at the first new one after their read `mark`, or at the end. `takes`: the newest message gets the focus. `wrote`: they have written here since. */
+type View = { round: number; at?: number; mark?: number; takes?: boolean; wrote: boolean };
 
 /** Until there are some. */
 const NOTHING: number[] = [];
@@ -235,14 +235,15 @@ function Shown({ ref, channel, boot, top, covered = false, thread, onThread, onL
     return () => clearTimeout(timer);
   }, [lit]);
   /** Goes to a message that is not loaded, or to the newest ones. Who has written meanwhile stays with that. */
-  const latest = useRef(written);
+  const latest = useRef(written), pill = useRef<HTMLButtonElement>(null), onPill = () => pill.current !== null && pill.current === document.activeElement;
   const show = useCallback(async (message?: number, signal?: AbortSignal, quiet = false) => {
     const before = latest.current, next = await read(id, thread, message, quiet, signal), at = message !== undefined && has(next, message) ? message : undefined;
     if (at !== undefined && latest.current !== before) return;
-    // Another list comes, and a message or a button in this one would take the focus along.
-    if (box.current?.nextElementSibling?.contains(document.activeElement)) pageOf(box.current)?.focus();
+    // Another list comes, and a message or a button in this one would take the focus along. The way to the newest ones leads the focus there too.
+    const inside = box.current?.nextElementSibling?.contains(document.activeElement), takes = message === undefined && (inside || onPill());
+    if (inside) pageOf(box.current)?.focus();
     qc.setQueryData<Page>(listKey(id, thread), next);
-    setView(({ round }) => ({ round: round + 1, ...(at !== undefined && { at }), wrote: false }));
+    setView(({ round }) => ({ round: round + 1, ...(at !== undefined && { at }), takes, wrote: false }));
     setLit(at);
   }, [qc, id, thread, setView]);
   const jump = (message?: number, quiet?: boolean) => void show(message, undefined, quiet).catch((error) => toast(words(error), { kind: "error" }));
@@ -313,7 +314,7 @@ function Shown({ ref, channel, boot, top, covered = false, thread, onThread, onL
   useImperativeHandle(ref, () => ({
     readAll: () => {
       if (!again) markAll();
-      if (page.has_newer) jump(); else list.current?.toNewest();
+      if (page.has_newer) jump(); else list.current?.toNewest(onPill());
     },
     focusOn: (id) => {
       const message = rowOf(id)?.querySelector("article");
@@ -391,6 +392,7 @@ function Shown({ ref, channel, boot, top, covered = false, thread, onThread, onL
         fromTop={thread !== undefined}
         barred={barred}
         start={start}
+        takes={view.takes}
         hasOlder={page.has_older}
         loadOlder={older}
         held={editing?.id}
@@ -440,6 +442,7 @@ function Shown({ ref, channel, boot, top, covered = false, thread, onThread, onL
       {((page.has_newer && !(mine.length > 0 && atEnd)) || far || (fresh > 0 && !atEnd)) && (
         <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center">
           <Button
+            ref={pill}
             icon="arrow-down"
             className="pointer-events-auto rounded-full shadow-sm"
             onClick={(event) => { focusPage(pageOf(event.currentTarget)); end(); }}
