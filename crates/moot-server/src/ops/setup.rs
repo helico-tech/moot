@@ -1,54 +1,42 @@
-use moot_api::{ApiError, ChannelKind, CompleteSetup, ErrorCode, EventBody, Me, Role, UserKind};
+use moot_api::{ApiError, CompleteSetup, ErrorCode, SetupDone};
 
-use super::{Cx, channel};
-use crate::store::{self, NewUser, Sent, Transaction};
-use crate::{App, auth, text};
+use super::{Cx, workspace};
+use crate::folder::Owner;
+use crate::store::{self, NewAccount, Transaction};
+use crate::{Server, auth, text};
 
-pub async fn complete(app: &App, cx: &Cx, input: CompleteSetup) -> Result<Me, ApiError> {
+pub async fn complete(server: &Server, cx: &Cx, input: CompleteSetup) -> Result<SetupDone, ApiError> {
     let workspace_name = text::name(&input.workspace_name).map_err(|e| e.at("workspace_name"))?;
+    let address = text::address(&input.workspace_address).map_err(|e| e.at("workspace_address"))?;
     let name = text::name(&input.name).map_err(|e| e.at("name"))?;
     let handle = text::handle(&input.handle).map_err(|e| e.at("handle"))?;
     text::new_password(&input.password).map_err(|e| e.at("password"))?;
     let token = auth::hash(&input.token);
     // Before the password is hashed, so that junk costs no hash.
-    app.store.read(move |tx| check(tx, &token)).await?;
+    server.accounts.read(move |tx| check(tx, &token)).await?;
 
-    let password_hash = auth::hash_password(app, input.password).await?;
-    let session = auth::secret()?;
-    let (hash, user_agent, now) = (auth::hash(&session), cx.browser.user_agent.clone(), app.clock.now());
-    let me = app.store.write(move |tx, out| {
+    let password_hash = auth::hash_password(server, input.password).await?;
+    let (session, uid) = (auth::secret()?, auth::uid()?);
+    let (hash, user_agent, now) = (auth::hash(&session), cx.browser.user_agent.clone(), server.clock.now());
+    let account = server.accounts.write(move |tx, _| {
         check(tx, &token)?;
-        let owner = NewUser {
-            kind: UserKind::Human,
-            handle: &handle,
-            name: &name,
-            role: Role::Owner,
-            password_hash: Some(&password_hash),
-        };
-        let id = store::add_user(tx, &owner, now)?;
-        let me = store::me(tx, id)?;
-        let general = store::add_channel(tx, ChannelKind::Public, "general", "", id, now)?;
-        store::name_workspace(tx, &workspace_name, general)?;
-        store::remove_setup_link(tx)?;
+        let (handle, name, password_hash) = (&handle, &name, &password_hash);
+        let id = store::add_account(tx, &NewAccount { uid, handle, name, password_hash, server_admin: true }, now)?;
         store::add_session(tx, id, &hash, &user_agent, now)?;
-
-        let bodies = [
-            EventBody::WorkspaceUpdated { workspace: store::workspace(tx)? },
-            EventBody::UserCreated { user: me.user.clone() },
-            EventBody::ChannelCreated { channel: store::channel(tx, general)? },
-        ];
-        out.events.extend(bodies.map(Sent::to_everyone));
-        channel::enter(tx, out, general, id, id, now)?;
-        Ok(me)
+        store::remove_setup_link(tx)?;
+        store::account(tx, id)
     });
-    let me = me.await?;
+    let account = account.await?;
+    // Also when there is no workspace in the end: with the account they can make one.
     cx.browser.keep(&session);
-    Ok(me)
+    server.step().await;
+    let workspace = workspace::make(server, Owner::of(&account, uid), workspace_name, address).await?;
+    Ok(SetupDone { account, workspace })
 }
 
 /// Whether there is something to set up, and this is the link for it.
 fn check(tx: &Transaction, token: &[u8; 32]) -> store::Result<()> {
-    if store::has_users(tx)? {
+    if store::has_accounts(tx)? {
         return Err(ApiError::new(ErrorCode::Conflict, "moot is already set up.").into());
     }
     if !store::is_setup_link(tx, token)? {

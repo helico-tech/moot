@@ -14,3 +14,4 @@ mod samples;
 mod server;
 mod sessions;
 mod upgrades;
+mod workspaces;

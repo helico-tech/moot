@@ -4,7 +4,7 @@ use schemars::SchemaGenerator;
 use schemars::generate::{Contract, SchemaSettings};
 use serde_json::{Map, Value, json};
 
-use crate::{ErrorBody, Event, OPS, Who};
+use crate::{ErrorBody, Event, OPS, Scope, Who};
 
 /// `docs/openapi.json`, byte for byte.
 pub fn openapi() -> String {
@@ -42,7 +42,20 @@ fn build() -> (Value, Vec<String>) {
         if op.who == Who::Anyone {
             post["security"] = json!([]);
         }
-        paths.insert(format!("/api/v1/{}", op.id), json!({"post": post}));
+        let (path, item) = match op.scope {
+            Scope::Server => {
+                if op.who != Who::Anyone {
+                    post["security"] = json!([{"session": []}]);
+                }
+                (format!("/api/v1/{}", op.id), json!({"post": post}))
+            }
+            Scope::Workspace => {
+                let address =
+                    json!([{"name": "workspace", "in": "path", "required": true, "schema": {"type": "string"}}]);
+                (format!("/{{workspace}}/api/v1/{}", op.id), json!({"parameters": address, "post": post}))
+            }
+        };
+        paths.insert(path, item);
     }
     let mut schemas = input.take_definitions(true);
     let mut clash = Vec::new();
