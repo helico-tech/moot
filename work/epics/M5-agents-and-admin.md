@@ -209,7 +209,7 @@ before M5-09, which keeps its number.
 **Goal.** A host whose people have an account somewhere already lets them in with it, beside passkeys. Off unless the host sets it
 up.
 
-**Depends on:** M5-02
+**Depends on:** M5-07
 
 **Done when**
 
