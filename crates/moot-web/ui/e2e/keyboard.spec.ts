@@ -327,6 +327,15 @@ test.describe("with the demo team", () => {
     await expect(dialog.getByRole("heading", { level: 3 })).toHaveText(["Everywhere", "In the message box", "On a message"]);
     await expect(dialog).not.toContainText("Search messages"); // from M3
     await expect(dialog).toContainText("Previous, next unread conversation");
+    // In a low window it scrolls, also with the keys alone.
+    await page.setViewportSize({ width: 1280, height: 500 });
+    const last = dialog.getByText("Delete", { exact: true }).first();
+    await expect(last).not.toBeInViewport();
+    await page.keyboard.press("Tab");
+    await expect(dialog.getByRole("button", { name: "Close" })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("End");
+    await expect(last).toBeInViewport();
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
     await expect(workspace).toBeFocused();

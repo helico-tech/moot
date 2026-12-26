@@ -13,7 +13,7 @@ export const Shortcuts = ({ open, onOpenChange, opener }: Props) => (
         <h3 className="text-xs font-medium text-faint">{where}</h3>
         <dl>
           {list.map(({ keys, does }) => (
-            <div key={does} className="flex min-h-8 items-center justify-between gap-4 border-b py-1 last:border-0">
+            <div key={does} className="flex min-h-8 items-center sm:min-h-7 justify-between gap-4 border-b py-1 last:border-0">
               <dt>{does}</dt>
               <dd className="flex shrink-0 gap-3">{keys.map((one) => <Kbd key={one} keys={one} className="text-muted-foreground" />)}</dd>
             </div>

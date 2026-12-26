@@ -84,6 +84,7 @@ test("the messages are one stop for Tab, and what is in one comes after it @webk
   for (const text of ["old https://example.com/old", "```\nold code\n```", ...Array.from({ length: 12 }, (_, i) => `line ${i}\n\nmore\n\nand more`), `new https://example.com/new ${server.url}/c/1?m=1 #general`, "last"]) {
     const { id } = await mia.api("message.send", { channel: 1, text });
     if (/^(old|new) /.test(text)) await mia.api("message.react", { message_id: id, emoji: "🎉" });
+    if (/^(old|new) /.test(text)) await mia.api("message.send", { channel: 1, text: "a reply", thread: id });
   }
   const page = await mia.open("/c/1"), log = page.getByRole("log"), link = (name: string) => log.getByRole("link", { name });
   const below = () => log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
@@ -94,18 +95,19 @@ test("the messages are one stop for Tab, and what is in one comes after it @webk
   await page.keyboard.press(tab);
   await expect(message(page, "last")).toBeFocused();
   expect(await below()).toBeLessThan(2);
-  await page.keyboard.press(tab); // its own React
-  await page.keyboard.press(tab); // and More
+  for (const name of [/^React to /, /^Reply in thread to /, /^More about /]) {
+    await page.keyboard.press(tab);
+    await expect(message(page, "last").getByRole("button", { name })).toBeFocused();
+  }
   await page.keyboard.press(tab);
   await expect(box(page)).toBeFocused();
   await page.keyboard.press(`Shift+${tab}`);
   await expect(message(page, "last")).toBeFocused();
   expect(await below()).toBeLessThan(2);
 
-  // The links and the reactions of a message come after it, and then the page goes on.
+  // The links, the reactions and the thread of a message come after it, and then the page goes on.
   await page.keyboard.press("ArrowUp");
-  await page.keyboard.press(tab);
-  await page.keyboard.press(tab);
+  for (let buttons = 0; buttons < 3; buttons++) await page.keyboard.press(tab);
   await page.keyboard.press(tab);
   await expect(link("example.com/new")).toBeFocused();
   await page.keyboard.press(tab);
@@ -115,7 +117,7 @@ test("the messages are one stop for Tab, and what is in one comes after it @webk
   await page.keyboard.press(tab);
   await page.keyboard.press(tab);
   await expect(link("#general")).toBeFocused();
-  for (const name of ["🎉 1, you reacted", "Add a reaction to your message"]) {
+  for (const name of ["🎉 1, you reacted", "Add a reaction to your message", /^1 reply/]) {
     await page.keyboard.press(tab);
     await expect(log.getByRole("article").filter({ hasText: "#general" }).getByRole("button", { name })).toBeFocused();
   }

@@ -1,6 +1,6 @@
 import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { Dialog as Base } from "@base-ui/react/dialog";
-import { type ReactElement, type ReactNode, use, useRef, useState } from "react";
+import { type ReactElement, type ReactNode, use, useCallback, useRef, useState } from "react";
 import { giveBack } from "@/lib/focus";
 import { onTouch } from "@/lib/phone";
 import { cn } from "@/lib/utils";
@@ -34,7 +34,14 @@ type Props = {
 export function Dialog({ title, kind = "form", text, trigger, open, onOpenChange, once = false, back, onSubmit, buttons, children }: Props) {
   const body = useRef<HTMLDivElement>(null), popup = useRef<HTMLDivElement>(null);
   const Root = kind === "confirm" ? AlertDialog.Root : Base.Root;
-  const [here, setHere] = useState(false);
+  const [here, setHere] = useState(false), [scrolls, setScrolls] = useState(false);
+  // Where nothing in it takes the focus, Tab stops at what scrolls as a whole, so that the arrow keys can scroll it.
+  const watched = useCallback((el: HTMLDivElement) => {
+    body.current = el;
+    const look = new ResizeObserver(() => setScrolls(el.scrollHeight > el.clientHeight && !firstControl(el)));
+    look.observe(el);
+    return () => { look.disconnect(); body.current = null; };
+  }, []);
   // A press beside it is easily made on a phone, and must not cost what somebody typed, or has not copied yet.
   const change = (opens: boolean, details: Base.Root.ChangeEventDetails | AlertDialog.Root.ChangeEventDetails) => {
     if (details.reason === "outside-press" && (once || body.current?.dataset.typed)) details.cancel();
@@ -53,7 +60,7 @@ export function Dialog({ title, kind = "form", text, trigger, open, onOpenChange
         {kind === "form" && <Base.Close render={<IconButton icon="close" label="Close" size="sm" className="-my-0.5 -mr-1.5 max-sm:-my-2.5 max-sm:-mr-3" />} />}
       </div>
       {(text || children) && (
-        <div ref={body} onInput={(event) => { event.currentTarget.dataset.typed = "yes"; }} className="mt-3 flex min-h-0 flex-col gap-4 overflow-y-auto overscroll-contain px-6 py-1">
+        <div ref={watched} tabIndex={scrolls ? 0 : undefined} onInput={(event) => { event.currentTarget.dataset.typed = "yes"; }} className="mt-3 flex min-h-0 flex-col gap-4 overflow-y-auto overscroll-contain px-6 py-1 -outline-offset-2">
           {text && <Base.Description className="text-muted-foreground">{text}</Base.Description>}
           {children}
         </div>
