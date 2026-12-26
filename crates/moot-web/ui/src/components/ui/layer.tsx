@@ -72,6 +72,6 @@ function Matched({ text, match }: { text: string; match: string }) {
 export const Found = ({ name, note, match }: { name: string; note?: string; match: string }) => (
   <span className="flex h-lh min-w-0 flex-1 flex-wrap items-center gap-x-2 overflow-hidden">
     <span title={name} className="max-w-full truncate"><Matched text={name} match={match} /></span>
-    {note && <span title={note} className="max-w-max min-w-0 flex-1 basis-12 truncate text-xs text-muted-foreground *:font-medium"><Matched text={note} match={place(name, match) < 0 ? match : ""} /></span>}
+    {note && <span title={note} className="max-w-max min-w-0 flex-1 basis-12 truncate text-xs text-muted-foreground *:font-medium *:text-foreground"><Matched text={note} match={place(name, match) < 0 ? match : ""} /></span>}
   </span>
 );
