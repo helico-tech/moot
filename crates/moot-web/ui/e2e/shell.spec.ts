@@ -307,6 +307,14 @@ for (const [width, height] of [[1280, 900], [1280, 420], [390, 844], [390, 480]]
   });
   await expect(chips).toHaveCount(3);
   await page.waitForLoadState("networkidle");
+  const edit = async () => {
+    await page.getByRole("button", { name: "More", exact: true }).first().click();
+    await page.getByRole("menuitem", { name: "Edit channel" }).click();
+    await expect(dialog).toBeVisible();
+  };
+  await edit(); // the dialogs come with the first sign of somebody, and here that would be when the connection is gone
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
   await context.setOffline(true);
   await server.stop();
   await expect(page.getByText("Reconnecting…").or(page.getByText(/^Can’t reach moot/)).first()).toBeVisible({ timeout: 10_000 });
@@ -328,10 +336,7 @@ for (const [width, height] of [[1280, 900], [1280, 420], [390, 844], [390, 480]]
     }), what).toEqual([]);
   };
   const phone = width < 700, opens: [string, () => Promise<void>][] = [
-    ["a form", async () => {
-      await page.getByRole("button", { name: "More", exact: true }).first().click();
-      await page.getByRole("menuitem", { name: "Edit channel" }).click();
-    }],
+    ["a form", edit],
     ["the palette", () => page.keyboard.press("ControlOrMeta+K")],
     ["the shortcuts, which are long", () => page.keyboard.press("ControlOrMeta+/")],
   ];

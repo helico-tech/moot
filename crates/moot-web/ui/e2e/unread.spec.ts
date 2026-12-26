@@ -302,6 +302,7 @@ test("Alt+Shift+Up and Down go to the next channel with something new @webkit", 
   await expect(row(his, "zoo", true)).toBeVisible();
   await at("general");
   await his.getByRole("button", { name: "New channel" }).click();
+  await expect(his.getByRole("dialog")).toBeVisible();
   await his.keyboard.press("Alt+Shift+ArrowDown");
   await his.keyboard.press("Escape");
   await expect(his.getByRole("dialog")).toHaveCount(0);
