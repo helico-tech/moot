@@ -470,7 +470,7 @@ Priya is typing…                                  Shift+Enter for a new line
 | Channel menu ⋯ | Add people, Edit channel, Copy link, then Leave channel, Archive channel (admin or creator) or Bring it back (admin, archived). In `#general`, which everyone is in: Invite people, Edit channel, Copy link, and nothing else |
 | Bell menu | "Notify me about", radio: Every message, Mentions, Nothing → `channel.set_notify`. It opens at the level that holds: the channel's, or else yours. The icon is bell-off for Nothing. No bell where nobody can write: not in the channel, archived, or everyone else is deactivated |
 | Messages | `message.list`, 50 at a time. Behaviour in section 6 |
-| Start of the conversation | when no older message exists: the avatar at 48 px (a channel: its icon at 24 px in a 48 px `--hover` circle), name as `hero`, one sentence, topic, and buttons "Add people" and "Edit channel" (channels only). In `#general`: "Invite people" (primary) and "Edit channel" |
+| Start of the conversation | when no older message exists: the avatar at 48 px (a channel: its icon at 24 px in a 48 px `--hover` circle), name as `hero`, one sentence, topic, and buttons "Add people" and "Edit channel" (channels only). In `#general`: "Invite people" (primary for an admin) and "Edit channel" |
 | Under the composer | a 24 px line that is always there: who is typing on the left; on the right "Shift+Enter for a new line" while there is text. On a phone there is no such line: who is typing lies over the bottom of the list, 24 px high, on `--bg`, just above the composer, and moves nothing |
 
 | State | Look |

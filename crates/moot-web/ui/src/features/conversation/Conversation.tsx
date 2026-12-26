@@ -149,7 +149,7 @@ function Top({ channel, boot, onEdit, onInvite, onAdd }: TopProps) {
       {topic && <p className="mt-1 max-w-170 text-sm wrap-anywhere text-muted-foreground">{topic}</p>}
       {me && archived_at === null && (
         <div className="mt-4 flex gap-2">
-          {id === boot.workspace.general_id ? <Button variant="primary" onClick={onInvite}>Invite people</Button> : <Button onClick={onAdd}>Add people</Button>}
+          {id === boot.workspace.general_id ? <Button variant={isAdmin(boot) ? "primary" : "secondary"} onClick={onInvite}>Invite people</Button> : <Button onClick={onAdd}>Add people</Button>}
           <Button onClick={onEdit}>Edit channel</Button>
         </div>
       )}
