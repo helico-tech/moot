@@ -10,7 +10,7 @@ page for what you touch. Start work from [work/queue.md](work/queue.md).
 ```sh
 just dev      # the server on :8585 with demo data and Vite on :5173, both reloading
 just ci       # fmt, clippy -D warnings, cargo test, contract checks, tsc, vitest, the UI build
-just e2e      # Playwright against the real binary
+just e2e      # Playwright against the real binary; its WebKit part runs only on Linux, so on GitHub
 just shots    # every screen, light and dark, desktop and phone, into target/shots/, with the UX scan
 just gen      # rewrites docs/openapi.json and ui/src/api/schema.gen.ts
 just speed    # the speed budgets, on a release binary

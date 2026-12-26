@@ -177,7 +177,7 @@ _no-ui:
     ln -f target/debug/moot target/debug/moot-no-ui
 
 _browser: _npm
-    cd {{ui}} && npx playwright install chromium webkit
+    cd {{ui}} && npx playwright install chromium {{ if os() == "macos" { "" } else { "webkit" } }}
 ```
 
 `_` recipes are helpers that the list hides. `just` runs every recipe from the repository root. Quote paths: the

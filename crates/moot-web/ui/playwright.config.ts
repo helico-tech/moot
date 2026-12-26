@@ -7,6 +7,9 @@ const chromium = { channel: "chromium", launchOptions: { args: [hosts] } };
 // Drawn by the graphics card, round corners differ by a shade from one run to the next, and so does the picture's sha256.
 const camera = { channel: "chromium", launchOptions: { args: [hosts, "--disable-gpu-rasterization"] } };
 const others = ["**/shots/**", "**/speed.spec.ts"];
+// On a Mac, WebKit has the window server make its pictures and videos, which are never freed there. After some thousand tests it
+// held 50 000 of them, 123 GB, and crashed, and with it everybody's login. GitHub runs these tests on Linux.
+const onMac = process.platform === "darwin";
 
 export default defineConfig({
   testDir: "e2e",
@@ -14,14 +17,14 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: true,
   retries: 0,
-  // Few on a person's own machine: many browsers at once may have crashed macOS's window server.
+  // Few on a person's own machine, which has other work.
   workers: process.env.CI ? 4 : 2,
   timeout: 30_000,
   expect: { timeout: 5_000 },
   reporter: [["list"], ["./e2e/shots/report.ts"]],
   projects: [
     { name: "chromium", testIgnore: others, use: chromium },
-    { name: "webkit", testIgnore: others, grep: /@webkit/, use: { browserName: "webkit" } },
+    { name: "webkit", testIgnore: onMac ? "**" : others, grep: /@webkit/, use: { browserName: "webkit" } },
     { name: "shots", testDir: "e2e/shots", testIgnore: "site.spec.ts", use: camera },
     { name: "speed", testMatch: "speed.spec.ts", workers: 1, use: chromium },
     { name: "site", testMatch: "shots/site.spec.ts", use: camera },

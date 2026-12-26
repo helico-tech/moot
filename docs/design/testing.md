@@ -301,7 +301,7 @@ release.
 
 The id starts the test's title: `test("E1-04 a message arrives without reloading", …)`. The number in an id groups the
 scenarios and does not name a milestone: the epics say which story has which scenario. People are
-separate browser contexts. W marks tests tagged `@webkit`, which also run in WebKit. "Live" means: on the other person's
+separate browser contexts. W marks tests tagged `@webkit`, which also run in WebKit, on Linux only: on a Mac it fills the window server until that crashes. "Live" means: on the other person's
 open page, without reloading.
 
 **E0: `e2e/start.spec.ts`**, and `shell.spec.ts` for E0-08 and E0-10
