@@ -8,6 +8,7 @@ mod client;
 mod dm;
 mod invite;
 mod message;
+mod passkey;
 mod server;
 mod setup;
 mod user;
@@ -18,14 +19,17 @@ use std::pin::Pin;
 
 use moot_api::{
     AcceptInvite, Account, AccountShown, ApiError, Boot, Channel, CompleteSetup, CreateChannel, CreateInvite,
-    CreateWorkspace, EditMessage, ErrorCode, Invite, InviteShown, List, ListChannels, ListMembers, ListMessages,
-    ListUsers, Login, MarkRead, Member, Membership, Message, MessagePage, MyWorkspace, NewInvite, Nothing, OPS,
-    OneChannel, OneMember, OneMessage, Op, OpenDm, ReactToMessage, RevokeInvite, Role, Scope, SendMessage, ServerInfo,
-    SetNotify, SetupDone, ShowInvite, ShowUser, UpdateChannel, UpdateWorkspace, User, Who, Workspace,
+    CreateWorkspace, EditMessage, ErrorCode, Finish, FinishPasskey, Invite, InviteShown, List, ListChannels,
+    ListMembers, ListMessages, ListUsers, Login, MakeSignInLink, MarkRead, Member, Membership, Message, MessagePage,
+    MyWorkspace, NewInvite, Nothing, OPS, OneChannel, OneMember, OneMessage, Op, OpenDm, Passkey, PickDemoPerson,
+    ReactToMessage, RemovePasskey, RenamePasskey, RevokeInvite, Role, Scope, SendMessage, ServerInfo, SetNotify,
+    SetupDone, ShowInvite, ShowUser, SignInLink, Start, StartInvite, StartSetup, UpdateChannel, UpdateWorkspace,
+    UseSignInLink, User, Who, Workspace,
 };
 use serde_json::Value;
 
 use crate::auth::{Asks, Browser, Caller, Key, SignedIn, no_workspace, sign_in_first, touch};
+use crate::passkeys::{self, Site};
 use crate::{App, Server, Shared};
 pub(crate) use workspace::first_things;
 
@@ -41,6 +45,11 @@ impl Cx {
     /// Who is signed in on the server.
     pub fn account(&self) -> Result<&SignedIn, ApiError> {
         self.asks.account.as_ref().ok_or_else(sign_in_first)
+    }
+
+    /// The address that was asked, when passkeys work there. For whatever signs somebody in.
+    pub fn site(&self, server: &Shared) -> Result<&Site, ApiError> {
+        self.browser.site.as_ref().ok_or_else(|| passkeys::elsewhere(server.sites()))
     }
 
     /// Who they are in this workspace.
@@ -235,6 +244,8 @@ mod tests {
                 server_admin,
                 session: 1,
                 used_at: Time(0),
+                verified_at: Time(0),
+                passkey: None,
             });
             let caller = role.map(|role| Caller { id: 1, workspace: 1, role, key: Key::Session(1), used_at: None });
             let asks = Asks { account, caller };

@@ -19,7 +19,11 @@ mod create {
             "id": 1, "created_by": ada.id, "created_at": now, "expires_at": now + 86_400_000, "max_uses": 100, "uses": 0,
         });
         assert_eq!(made["invite"], invite);
-        let token = made["url"].as_str().unwrap().strip_prefix(&format!("http://{}/test/invite#", s.addr)).unwrap();
+        let token = made["url"]
+            .as_str()
+            .unwrap()
+            .strip_prefix(&format!("http://localhost:{}/test/invite#", s.addr.port()))
+            .unwrap();
         assert_eq!(token.len(), 43, "{token}");
         let kept = s.ask("SELECT json_array(hex(hash)) FROM invites").await;
         let hash = moot_server::auth::hash(token).map(|b| format!("{b:02X}")).concat();
@@ -454,5 +458,139 @@ mod accept {
         let got = at_once(&s, &token, ["ben", "Ben"]).await;
         assert_eq!((got[0].0, got[1].0, &got[1].1["error"]["field"]), (200, 409, &json!("handle")));
         s.nobody().sign_in("invite.accept", input(&token, "cara")).await;
+    }
+}
+
+mod start {
+    use serde_json::{Value, json};
+
+    use super::DAY;
+    use crate::server::{TestServer, nothing};
+
+    fn input(token: &str, handle: &str) -> Value {
+        json!({"token": token, "handle": handle, "name": "  Ben \t Okafor "})
+    }
+
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let token = s.owner().invite(json!({"max_uses": 1})).await;
+        let start = s.nobody().call("invite.start", input(&token, " @Ben")).await;
+        let user = &start["options"]["publicKey"]["user"];
+        assert_eq!((&user["name"], &user["displayName"]), (&json!("ben"), &json!("Ben Okafor")));
+        // Nobody is here yet, and nothing is used up.
+        assert_eq!(s.ask_server("SELECT json(count(*)) FROM accounts").await, 1);
+        assert_eq!(s.ask("SELECT json(uses) FROM invites").await, 0);
+        s.nobody().call("invite.start", input(&token, "ben")).await;
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        let s = TestServer::start().await;
+        s.workspace("other").await.member("cara").await;
+        let (token, old) = (s.owner().invite(nothing()).await, s.owner().invite(json!({"days": 1})).await);
+        for (field, value, message) in [
+            ("name", "", "Enter a name."),
+            ("name", &"é".repeat(81), "Use at most 80 characters."),
+            ("handle", "ben okafor", "Use letters, numbers, dots, dashes and underscores."),
+        ] {
+            let mut input = input(&token, "ben");
+            input[field] = json!(value);
+            let e = s.nobody().fails("invite.start", input).await;
+            assert_eq!((e.status, e.message.as_str(), e.field.as_deref()), (400, message, Some(field)));
+        }
+        // Of anybody on the server.
+        for handle in ["olga", "@Cara"] {
+            let e = s.nobody().fails("invite.start", input(&token, handle)).await;
+            assert_eq!((e.status, e.code.as_str(), e.field.as_deref()), (409, "conflict", Some("handle")));
+            assert!(e.message.starts_with("That handle is taken."), "{}", e.message);
+        }
+        for wrong in [nothing(), json!({"token": token, "handle": "ben", "name": "Ben", "password": "ten or more"})] {
+            assert_eq!(s.nobody().fails("invite.start", wrong).await.code, "invalid");
+        }
+        s.clock().advance(DAY);
+        let e = s.nobody().fails("invite.start", input(&old, "ben")).await;
+        assert_eq!((e.status, e.message.as_str()), (410, "This invite has expired."));
+        assert_eq!(s.nobody().fails("invite.start", input("nothing", "ben")).await.status, 404);
+    }
+}
+
+mod finish {
+    use axum::http::Method;
+    use serde_json::{Value, json};
+    use tokio::join;
+
+    use crate::ops::types;
+    use crate::passkey::Passkey;
+    use crate::server::{TestServer, nothing};
+    use crate::signing_in::{origin, sign_in};
+
+    /// The start, and what the browser answers to it.
+    async fn ready(s: &TestServer, token: &str, handle: &str) -> (Passkey, Value) {
+        let start = json!({"token": token, "handle": handle, "name": "Ben Okafor"});
+        let start = s.nobody().call("invite.start", start).await;
+        let (key, credential) = Passkey::make(&start, &origin(&s.nobody()));
+        (key, json!({"attempt": start["attempt"], "credential": credential}))
+    }
+
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let bot = s.bot("ben").await;
+        let mut hers = s.owner().events().await;
+        let token = s.owner().invite(json!({"max_uses": 1})).await;
+        let (key, input) = ready(&s, &token, "ben").await;
+        let (account, _, ben) = s.nobody().sign_in("invite.finish", input).await;
+        let now = s.clock().now();
+        let expected =
+            json!({"id": 2, "handle": "ben", "name": "Ben Okafor", "server_admin": false, "created_at": now});
+        assert_eq!(account, expected);
+        let boot = ben.call("client.boot", nothing()).await;
+        assert_eq!((&boot["me"]["user"]["handle"], &boot["me"]["user"]["role"]), (&json!("ben"), &json!("member")));
+        assert_eq!(boot["channels"].as_array().unwrap().len(), 1, "in `general` only");
+        // The bot gave way, and heard nothing more than the others.
+        let told = hers.up_to_now().await;
+        assert_eq!(types(&told), ["user.updated", "user.created", "member.joined"]);
+        assert_eq!(told[0]["data"]["user"]["id"], bot.id);
+        let own = ben.events_since(0).await.until(|e| e["type"] == "ping").await;
+        assert!(types(&own).contains(&"read.updated"));
+        assert_eq!(s.ask_server("SELECT json_array(password_hash) FROM accounts WHERE id = 2").await, json!([null]));
+        assert_eq!(sign_in(&s.nobody(), &key).await.id, ben.id);
+        assert_eq!(ben.call("account.show", nothing()).await["workspaces"]["count"], 1);
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        let s = TestServer::start().await;
+        let (token, other) = (s.owner().invite(nothing()).await, s.owner().invite(nothing()).await);
+        // What changed since the start counts: the handle is taken, and the invite cancelled.
+        let ((_, taken), (_, cancelled)) = (ready(&s, &token, "ben").await, ready(&s, &other, "cara").await);
+        s.member("ben").await;
+        s.owner().call("invite.revoke", json!({"invite_id": 2})).await;
+        let e = s.nobody().fails("invite.finish", taken).await;
+        assert_eq!((e.status, e.code.as_str(), e.field.as_deref()), (409, "conflict", Some("handle")));
+        let e = s.nobody().fails("invite.finish", cancelled).await;
+        assert_eq!((e.status, e.message.as_str()), (410, "This invite was cancelled."));
+        for wrong in [nothing(), json!({"attempt": 1, "credential": {}}), json!({"attempt": "x", "credential": 1})] {
+            assert_eq!(s.nobody().fails("invite.finish", wrong).await.code, "invalid");
+        }
+        let made = "SELECT json_array((SELECT count(*) FROM accounts), (SELECT count(*) FROM passkeys))";
+        assert_eq!(s.ask_server(made).await, json!([2, 0]));
+    }
+
+    #[tokio::test]
+    async fn of_two_at_once_one_gets_the_last_use() {
+        let s = TestServer::start().await;
+        let token = s.owner().invite(json!({"max_uses": 1})).await;
+        let ((_, ben), (_, cara)) = (ready(&s, &token, "ben").await, ready(&s, &token, "cara").await);
+        let call = async |input: Value| {
+            let nobody = s.nobody();
+            nobody.raw(nobody.request(Method::POST, "/test/api/v1/invite.finish").json(&input)).await.status().as_u16()
+        };
+        let (one, two) = join!(call(ben), call(cara));
+        assert_eq!((one.min(two), one.max(two)), (200, 410));
+        assert_eq!(s.ask("SELECT json_array((SELECT count(*) FROM users), uses) FROM invites").await, json!([2, 1]));
+        let made = "SELECT json_array((SELECT count(*) FROM accounts), (SELECT count(*) FROM passkeys))";
+        assert_eq!(s.ask_server(made).await, json!([2, 1]));
     }
 }

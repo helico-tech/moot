@@ -17,7 +17,9 @@ use tokio::net::TcpStream;
 
 use crate::access::NO_WORKSPACE;
 use crate::ops::types;
+use crate::passkey::Passkey;
 use crate::server::{Client, Options, TestServer, Workspace, names, nothing};
+use crate::signing_in;
 
 /// Two workspaces with the same ids in both: person 2, channel 2, message 5. An id that is looked up in the wrong place finds
 /// something. Ada is in the first only, and Ben in the second.
@@ -60,7 +62,11 @@ async fn an_invite_works_in_its_own_workspace_only() {
     let token = ada.invite(json!({"max_uses": 2})).await;
     let input = json!({"token": token, "handle": "cara", "name": "Cara", "password": "ten or more"});
     for address in ["other", "nowhere"] {
-        for (op, input) in [("invite.show", json!({"token": token})), ("invite.accept", input.clone())] {
+        for (op, input) in [
+            ("invite.show", json!({"token": token})),
+            ("invite.accept", input.clone()),
+            ("invite.start", json!({"token": token, "handle": "cara", "name": "Cara"})),
+        ] {
             let e = s.nobody().at(address).fails(op, input).await;
             let wrong = "This invite link doesn’t work.";
             assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (404, "not_found", wrong));
@@ -209,6 +215,13 @@ async fn sign_in(s: &TestServer, handle: &str) -> Client {
 mod between_two_databases {
     use super::*;
 
+    /// Starts to make somebody new: their passkey, and the input of the finish.
+    async fn answer(nobody: &Client, start: &str, input: &Value) -> (Passkey, Value) {
+        let start = nobody.call(start, input.clone()).await;
+        let (key, credential) = Passkey::make(&start, &signing_in::origin(nobody));
+        (key, json!({"attempt": start["attempt"], "credential": credential}))
+    }
+
     #[tokio::test]
     async fn setting_up() {
         // The account; a row; a folder; what is in it; its real name; that it is ready.
@@ -217,13 +230,14 @@ mod between_two_databases {
             let s = TestServer::with(Options { empty: true, ..Default::default() }).await;
             let input = json!({
                 "token": s.setup_token().await, "workspace_name": "Test", "workspace_address": "test",
-                "handle": "olga", "name": "Olga", "password": PASSWORD,
+                "handle": "olga", "name": "Olga",
             });
             let nobody = s.nobody();
-            let s = stopped(s, &nobody, "setup.complete", &input, step).await;
+            let (key, made) = answer(&nobody, "setup.start", &input).await;
+            let s = stopped(s, &nobody, "setup.finish", &made, step).await;
             // The account is there, with the server, and the link is used up.
-            assert_eq!(s.nobody().fails("setup.complete", input).await.message, "moot is already set up.");
-            let olga = sign_in(&s, "olga").await;
+            assert_eq!(s.nobody().fails("setup.start", input).await.message, "moot is already set up.");
+            let olga = signing_in::sign_in(&s.nobody(), &key).await;
             let there: &[&str] = if step < 5 { &[] } else { &["test"] };
             assert_eq!(workspaces_of(&olga).await, there);
             assert_eq!(folders(&s).len(), there.len(), "{:?}", folders(&s));
@@ -231,7 +245,7 @@ mod between_two_databases {
             if there.is_empty() {
                 olga.call("workspace.create", json!({"name": "Test", "address": "test"})).await;
             }
-            let olga = sign_in(&s, "olga").await;
+            let olga = signing_in::sign_in(&s.nobody(), &key).await;
             let boot = olga.call("client.boot", nothing()).await;
             assert_eq!((&boot["workspace"]["name"], &boot["me"]["user"]["role"]), (&json!("Test"), &json!("owner")));
             assert_eq!(boot["channels"].as_array().unwrap().len(), 1);
@@ -279,11 +293,12 @@ mod between_two_databases {
             let s = TestServer::start().await;
             s.bot("ben").await;
             let token = s.owner().invite(json!({"max_uses": 2})).await;
-            let input = |handle: &str| json!({"token": token, "handle": handle, "name": "Ben", "password": PASSWORD});
+            let input = |handle: &str| json!({"token": token, "handle": handle, "name": "Ben"});
             let nobody = s.nobody();
-            let s = stopped(s, &nobody, "invite.accept", &input("ben"), step).await;
+            let (key, made) = answer(&nobody, "invite.start", &input("ben")).await;
+            let s = stopped(s, &nobody, "invite.finish", &made, step).await;
 
-            let ben = sign_in(&s, "ben").await;
+            let ben = signing_in::sign_in(&s.nobody(), &key).await;
             let people = "SELECT json_group_array(handle) FROM (SELECT handle FROM users ORDER BY id)";
             let uses = s.ask("SELECT json(uses) FROM invites").await;
             if step == 1 {
@@ -296,7 +311,8 @@ mod between_two_databases {
                 assert_eq!(ben.call("client.boot", nothing()).await["me"]["user"]["handle"], "ben");
                 assert_eq!((s.ask(people).await, uses), (json!(["olga", "ben-2", "ben"]), json!(1)));
             }
-            s.nobody().sign_in("invite.accept", input("cara")).await;
+            let (_, made) = answer(&s.nobody(), "invite.start", &input("cara")).await;
+            s.nobody().sign_in("invite.finish", made).await;
         }
     }
 

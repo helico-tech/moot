@@ -49,6 +49,7 @@ crates/moot-server/tests/it/
   upgrades.rs    the copy before a migration, going back to it, and a folder from before 0.4.0
   workspaces.rs  two workspaces side by side: section 9.6, and what a crash between two databases leaves (2.6)
   passkey.rs     an authenticator in software, about 40 lines (passkeys.md)
+  signing_in.rs  passkeys and sign-in links across the operations: sections 9.5 and 9.6
   ops/           one file per noun: message.rs, channel.rs, …
 ```
 

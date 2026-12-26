@@ -256,6 +256,33 @@ async fn every_operation_says_where() {
     }
 }
 
+/// Signing in as somebody without showing anything is for the made-up team, whatever a server is started with.
+#[tokio::test]
+async fn the_demo_is_only_the_demo() {
+    // Everything that a flag or a variable can set. One more does not compile here before it is in the list below.
+    let Settings { clock: _, url: _, limits: _, times: _ } = Settings::default();
+    let url = |url: &str| Some(url.to_string());
+    for options in [
+        Options::default(),
+        Options { empty: true, ..Default::default() },
+        Options { now: Some(THEN), limits: true, ..Default::default() },
+        Options { url: url("https://chat.example.com"), ..Default::default() },
+        Options { url: url("http://localhost:5173"), ..Default::default() },
+    ] {
+        let s = TestServer::with(options).await;
+        for client in [s.nobody(), s.nobody().with("host", "chat.example.com"), s.nobody().with("host", "10.0.0.1")] {
+            for handle in ["olga", "mia"] {
+                let e = client.fails("auth.demo", json!({"handle": handle})).await;
+                assert_eq!(e, client.fails("auth.nothing", json!({"handle": handle})).await);
+                assert_eq!((e.status, e.message.as_str()), (404, "There is nothing here."));
+            }
+            assert_eq!(client.call("server.info", json!({})).await["demo"], json!(null));
+        }
+    }
+    let s = TestServer::with(Options { demo: true, ..Default::default() }).await;
+    s.nobody().sign_in("auth.demo", json!({"handle": "mia"})).await;
+}
+
 #[test]
 fn only_http_makes_routes() {
     let mut all = Vec::new();

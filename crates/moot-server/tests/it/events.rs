@@ -15,6 +15,7 @@ use tokio::sync::oneshot;
 use tokio::time::timeout;
 
 use crate::server::{Client, Events, Options, TestServer, names, nothing};
+use crate::signing_in::{self, another, with_link};
 
 const PING: Duration = Duration::from_millis(50);
 
@@ -587,6 +588,42 @@ async fn ends_with_its_session() {
     }
     ada_there.call("message.send", json!({"channel": "general", "text": "nor this"})).await;
     there_too.next("message.created").await;
+
+    // `auth.finish` and `auth.use_link` for one more: the same.
+    let (key, _, cleo) = another(&s.member("cleo").await, "Phone").await;
+    let mut streams = vec![cleo.events().await];
+    for i in 0..49 {
+        s.clock().advance(Duration::from_secs(1));
+        let browser = with_link(&s, &s.nobody(), &cleo).await;
+        if i < 2 {
+            streams.push(browser.events().await);
+        }
+    }
+    s.clock().advance(Duration::from_secs(1));
+    signing_in::sign_in(&s.nobody(), &key).await;
+    assert_eq!(streams.remove(0).closed().await, close(4401, "signed out"));
+    s.clock().advance(Duration::from_secs(1));
+    with_link(&s, &s.nobody(), &cleo).await;
+    assert_eq!(streams.remove(0).closed().await, close(4401, "signed out"));
+    assert!(streams[0].up_to_now().await.is_empty());
+
+    // `passkey.remove`: whatever was opened with it, in both workspaces, but not the browser that asks.
+    let dora = s.member("dora").await;
+    other.member("dora").await;
+    let (phone, lost, dora) = another(&dora, "Phone").await;
+    let thief = signing_in::sign_in(&s.nobody(), &phone).await;
+    let own = signing_in::sign_in(&dora, &phone).await;
+    let linked = with_link(&s, &s.nobody(), &dora).await;
+    let (mut here, mut there) = (thief.events().await, thief.at("other").events().await);
+    let mut stay = [own.events().await, linked.events().await];
+    another(&linked, "Laptop").await;
+    own.call("passkey.remove", json!({"passkey_id": lost["id"]})).await;
+    for stream in [&mut here, &mut there] {
+        assert_eq!(stream.closed().await, close(4401, "signed out"));
+    }
+    for stream in &mut stay {
+        assert!(stream.up_to_now().await.is_empty());
+    }
 }
 
 #[tokio::test]
@@ -773,7 +810,7 @@ async fn what_a_client_says_is_ignored_up_to_4_kb() {
 /// Requests of one person, as a browser sends them from here and from other sites, and whether they are let in.
 pub async fn from_sites(person: &Client) -> Vec<(Client, bool)> {
     let (ada, token) = (person.clone().without("sec-fetch-site"), person.with_token().await);
-    let (host, other) = (format!("http://{}", person.addr), "http://attacker.example");
+    let (host, other) = (format!("http://{}", person.header("host")), "http://attacker.example");
     let site = "sec-fetch-site";
     vec![
         (ada.clone(), false),

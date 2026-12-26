@@ -204,7 +204,7 @@ mod tests {
         root.build();
         root.clone().debug_assert();
 
-        let made_by_hand = ["serve", "setup-link", "help"];
+        let made_by_hand = ["serve", "setup-link", "sign-in-link", "help"];
         let nouns = root.get_subcommands().filter(|noun| !made_by_hand.contains(&noun.get_name()));
         let commands: BTreeSet<_> = nouns
             .flat_map(|noun| noun.get_subcommands().map(move |verb| (noun.get_name(), verb.get_name())))

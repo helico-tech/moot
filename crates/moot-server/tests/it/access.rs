@@ -17,6 +17,8 @@ enum Rule {
     Anyone,
     /// Who has a session, in no matter which workspace or in none.
     Account,
+    /// The same, and it asks for something that nobody here has.
+    AccountWith(&'static str),
     ServerAdmin,
     /// Everyone, and all are told the same: it asks for a secret that the sample has not got. Section 9.5 has the right one.
     AnyoneWith(&'static str),
@@ -43,7 +45,14 @@ enum Rule {
 /// One line per operation. An id without one fails the test, so nobody forgets to say who may call a new operation.
 fn rule(id: &str) -> Rule {
     match id {
-        "server.info" => Rule::Anyone,
+        "server.info" | "auth.start" => Rule::Anyone,
+        "setup.start" => Rule::AnyoneWith("moot is already set up."),
+        "setup.finish" | "auth.finish" | "invite.finish" => Rule::AnyoneWith("That took too long. Try again."),
+        "auth.use_link" => Rule::AnyoneWith("This link doesn’t work."),
+        "auth.demo" => Rule::AnyoneWith("There is nothing here."),
+        "account.sign_in_link" | "passkey.start" | "passkey.list" => Rule::Account,
+        "passkey.finish" => Rule::AccountWith("That took too long. Try again."),
+        "passkey.rename" | "passkey.remove" => Rule::AccountWith("You have no such passkey."),
         "setup.complete" => Rule::AnyoneWith("moot is already set up."),
         "auth.login" => Rule::AnyoneWith("That handle and password don’t match."),
         "auth.logout" | "account.show" => Rule::Account,
@@ -61,7 +70,7 @@ fn rule(id: &str) -> Rule {
         "message.delete" => Rule::AuthorOrAdmin,
         "channel.unarchive" => Rule::AdminWhoCanRead,
         "invite.list" | "invite.revoke" => Rule::Own,
-        "invite.show" | "invite.accept" => Rule::AnyoneWith("This invite link doesn’t work."),
+        "invite.show" | "invite.start" | "invite.accept" => Rule::AnyoneWith("This invite link doesn’t work."),
         _ => panic!("access.rs has no rule for {id}: add its line, from contract.md, section 9"),
     }
 }
@@ -94,7 +103,7 @@ async fn every_operation_lets_in_who_may_call_it() {
         let rule = rule(op.id);
         let who = match rule {
             Rule::Anyone | Rule::AnyoneWith(_) => Who::Anyone,
-            Rule::Account => Who::Account,
+            Rule::Account | Rule::AccountWith(_) => Who::Account,
             Rule::ServerAdmin => Who::ServerAdmin,
             Rule::Admin | Rule::AdminWhoCanRead => Who::Admin,
             _ => Who::Member,
@@ -137,7 +146,7 @@ async fn every_operation_lets_in_who_may_call_it() {
                     assert_eq!(refused(&s, caller, op.id, sample(op.id)).await.message, refusal)
                 }
                 Rule::Anyone => drop(caller.call(op.id, sample(op.id)).await),
-                Rule::Account | Rule::ServerAdmin if no_session => {
+                Rule::Account | Rule::AccountWith(_) | Rule::ServerAdmin if no_session => {
                     let e = refused(&s, caller, op.id, sample(op.id)).await;
                     assert_eq!(
                         (e.status, e.code.as_str(), e.message.as_str()),
@@ -148,6 +157,9 @@ async fn every_operation_lets_in_who_may_call_it() {
                     let e = refused(&s, caller, op.id, sample(op.id)).await;
                     let admins = "Only a server admin can do this.";
                     assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (403, "forbidden", admins));
+                }
+                Rule::AccountWith(refusal) => {
+                    assert_eq!(refused(&s, caller, op.id, sample(op.id)).await.message, refusal);
                 }
                 Rule::Account | Rule::ServerAdmin => {
                     // In a session of its own: what this does may end it. A token of the same person gets nowhere.

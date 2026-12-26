@@ -427,7 +427,7 @@ test.describe("with the demo team", () => {
     await expect(palette).toBeFocused();
     await back(desktop);
     await expect(palette).toHaveCount(0);
-    await expect(desktop).toHaveURL("/c/1");
+    await expect(desktop).toHaveURL(server.at("/c/1"));
     await desktop.keyboard.press("ControlOrMeta+k");
     await palette.fill("ideas");
     await desktop.keyboard.press("Enter");

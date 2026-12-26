@@ -7,6 +7,7 @@ mod client;
 mod dm;
 mod invite;
 mod message;
+mod passkey;
 mod server;
 mod setup;
 mod user;

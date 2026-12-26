@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 pub use moot_api::Account;
-use moot_api::Time;
+use moot_api::{ApiError, DemoPerson, ErrorCode, Time};
 use rusqlite::{OptionalExtension, Row, Transaction, params};
 
 use super::Result;
@@ -11,6 +11,8 @@ use crate::auth::SignedIn;
 
 /// A session that is not used for this long has ended.
 const SESSION: i64 = 90 * 86_400_000;
+/// A sign-in link that nobody used in this time has ended.
+const LINK: i64 = 3_600_000;
 /// How many sessions one account has.
 const SESSIONS: u32 = 50;
 
@@ -23,7 +25,8 @@ pub struct NewAccount<'a> {
     pub uid: Uid,
     pub handle: &'a str,
     pub name: &'a str,
-    pub password_hash: &'a str,
+    /// `None`: they have a passkey instead.
+    pub password_hash: Option<&'a str>,
     pub server_admin: bool,
 }
 
@@ -38,6 +41,7 @@ pub fn add_account(tx: &Transaction, account: &NewAccount, now: Time) -> Result<
 }
 
 pub fn account(tx: &Transaction, id: i64) -> Result<Account> {
+    let nobody = || ApiError::new(ErrorCode::NotFound, "There is no such account.");
     let sql = "SELECT id, handle, name, server_admin, created_at FROM accounts WHERE id = ?1";
     let account = |r: &Row| {
         Ok(Account {
@@ -48,17 +52,26 @@ pub fn account(tx: &Transaction, id: i64) -> Result<Account> {
             created_at: Time(r.get(4)?),
         })
     };
-    Ok(tx.prepare_cached(sql)?.query_row([id], account)?)
+    Ok(tx.prepare_cached(sql)?.query_row([id], account).optional()?.ok_or_else(nobody)?)
+}
+
+/// The number of the account with this handle.
+pub fn account_with(tx: &Transaction, handle: &str) -> Result<Option<i64>> {
+    let sql = "SELECT id FROM accounts WHERE handle = ?1";
+    Ok(tx.prepare_cached(sql)?.query_row([handle], |r| r.get(0)).optional()?)
+}
+
+/// Everybody who is in a workspace, for the page of the demo that asks who to be.
+pub fn demo_people(tx: &Transaction) -> Result<Vec<DemoPerson>> {
+    let sql = "SELECT handle, name FROM accounts WHERE id IN (SELECT account_id FROM memberships) ORDER BY id";
+    let mut all = tx.prepare_cached(sql)?;
+    let person = |r: &Row| Ok(DemoPerson { handle: r.get(0)?, name: r.get(1)? });
+    Ok(all.query_map([], person)?.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Whether anyone has an account: then moot is set up.
 pub fn has_accounts(tx: &Transaction) -> Result<bool> {
     Ok(tx.query_row("SELECT EXISTS (SELECT 1 FROM accounts)", [], |r| r.get(0))?)
-}
-
-/// Whether an account has this handle.
-pub fn has_handle(tx: &Transaction, handle: &str) -> Result<bool> {
-    Ok(tx.prepare_cached("SELECT 1 FROM accounts WHERE handle = ?1")?.exists([handle])?)
 }
 
 // shortcut: reads every account, look up only those that a workspace asks for when a server has tens of thousands
@@ -86,19 +99,34 @@ pub fn still_fits(tx: &Transaction, account_id: i64, password_hash: &str) -> Res
     Ok(tx.prepare_cached(sql)?.exists(params![account_id, password_hash])?)
 }
 
-/// `hash` is that of the cookie's value: see [`crate::auth::hash`].
-pub fn add_session(tx: &Transaction, account_id: i64, hash: &[u8; 32], user_agent: &str, now: Time) -> Result<i64> {
+/// `hash` is that of the cookie's value: see [`crate::auth::hash`]. `passkey`: the one that was shown.
+pub fn add_session(
+    tx: &Transaction,
+    account_id: i64,
+    hash: &[u8; 32],
+    passkey: Option<i64>,
+    user_agent: &str,
+    now: Time,
+) -> Result<i64> {
     tx.execute(
-        "INSERT INTO sessions (account_id, hash, verified_at, user_agent, created_at, last_used_at)
-         VALUES (?1, ?2, ?4, ?3, ?4, ?4)",
-        params![account_id, hash, user_agent, now.0],
+        "INSERT INTO sessions (account_id, hash, passkey_id, verified_at, user_agent, created_at, last_used_at)
+         VALUES (?1, ?2, ?3, ?5, ?4, ?5, ?5)",
+        params![account_id, hash, passkey, user_agent, now.0],
     )?;
     Ok(tx.last_insert_rowid())
 }
 
+/// Gives a session another secret, because a passkey or a link was shown in it. Its id stays, and so do its streams. `false`: it
+/// has ended.
+pub fn renew_session(tx: &Transaction, id: i64, hash: &[u8; 32], passkey: Option<i64>, now: Time) -> Result<bool> {
+    let sql = "UPDATE sessions SET hash = ?2, passkey_id = ?3, verified_at = ?4, last_used_at = ?4
+               WHERE id = ?1 AND last_used_at > ?5";
+    Ok(tx.execute(sql, params![id, hash, passkey, now.0, now.0 - SESSION])? > 0)
+}
+
 /// Whose session this is, while it works.
 pub fn session(tx: &Transaction, hash: &[u8; 32], now: Time) -> Result<Option<SignedIn>> {
-    let sql = "SELECT a.id, a.uid, a.server_admin, s.id, s.last_used_at
+    let sql = "SELECT a.id, a.uid, a.server_admin, s.id, s.last_used_at, s.verified_at, s.passkey_id
                FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.hash = ?1 AND s.last_used_at > ?2";
     let signed_in = |r: &Row| {
         Ok(SignedIn {
@@ -107,6 +135,8 @@ pub fn session(tx: &Transaction, hash: &[u8; 32], now: Time) -> Result<Option<Si
             server_admin: r.get(2)?,
             session: r.get(3)?,
             used_at: Time(r.get(4)?),
+            verified_at: Time(r.get(5)?),
+            passkey: r.get(6)?,
         })
     };
     Ok(tx.prepare_cached(sql)?.query_row(params![hash, now.0 - SESSION], signed_in).optional()?)
@@ -158,5 +188,38 @@ pub fn is_setup_link(tx: &Transaction, hash: &[u8; 32]) -> Result<bool> {
 
 pub fn remove_setup_link(tx: &Transaction) -> Result<()> {
     tx.execute("DELETE FROM links WHERE kind = 'setup'", [])?;
+    Ok(())
+}
+
+/// Makes this the one sign-in link of an account, and says until when it works. `hash` is that of its token.
+pub fn add_sign_in_link(tx: &Transaction, account_id: i64, hash: &[u8; 32], now: Time) -> Result<Time> {
+    let expires_at = Time(now.0 + LINK);
+    remove_sign_in_link(tx, account_id)?;
+    tx.execute(
+        "INSERT INTO links (kind, hash, account_id, created_at, expires_at) VALUES ('sign_in', ?1, ?2, ?3, ?4)",
+        params![hash, account_id, now.0, expires_at.0],
+    )?;
+    Ok(expires_at)
+}
+
+pub fn remove_sign_in_link(tx: &Transaction, account_id: i64) -> Result<()> {
+    tx.execute("DELETE FROM links WHERE kind = 'sign_in' AND account_id = ?1", [account_id])?;
+    Ok(())
+}
+
+/// Whom the link with this token signs in. After this it is gone.
+pub fn use_sign_in_link(tx: &Transaction, hash: &[u8; 32], now: Time) -> Result<i64> {
+    let sql = "DELETE FROM links WHERE kind = 'sign_in' AND hash = ?1 RETURNING account_id, expires_at";
+    let link = tx.prepare_cached(sql)?.query_row([hash], |r| Ok((r.get(0)?, r.get::<_, i64>(1)?))).optional()?;
+    let (account_id, expires_at) = link.ok_or_else(|| ApiError::new(ErrorCode::NotFound, "This link doesn’t work."))?;
+    if expires_at <= now.0 {
+        return Err(ApiError::new(ErrorCode::Gone, "This link has ended.").into());
+    }
+    Ok(account_id)
+}
+
+/// Those that nobody can use any more.
+pub(super) fn remove_old_links(tx: &Transaction, now: Time) -> Result<()> {
+    tx.execute("DELETE FROM links WHERE expires_at <= ?1", [now.0])?;
     Ok(())
 }

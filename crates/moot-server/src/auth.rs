@@ -6,11 +6,12 @@ use std::sync::OnceLock;
 use argon2::{Argon2, PasswordHasher, PasswordVerifier, password_hash::phc::PasswordHash};
 use axum::http::{HeaderMap, HeaderValue, header};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use moot_api::{ApiError, ErrorCode, Role, Time};
+use moot_api::{Account, ApiError, ErrorCode, Role, Time};
 use sha2::{Digest, Sha256};
 
 use crate::ops::Cx;
-use crate::store::Uid;
+use crate::passkeys::{self, New, Site};
+use crate::store::{NewAccount, Out, Transaction, Uid};
 use crate::{App, Shared, log, store};
 
 /// How many characters a new password must have.
@@ -22,6 +23,8 @@ const NOBODY: &str =
     "$argon2id$v=19$m=19456,t=2,p=1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 /// How often `last_used_at` moves at most.
 const HOUR: i64 = 3_600_000;
+/// How long somebody who showed a passkey or a link can hand out their account.
+const FRESH: i64 = 10 * 60_000;
 
 /// Somebody with an account, in a browser with its session.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,6 +37,10 @@ pub struct SignedIn {
     pub session: i64,
     /// When the session was last used, to the hour.
     pub used_at: Time,
+    /// When a passkey or a link was last shown in it.
+    pub verified_at: Time,
+    /// The passkey that it was last opened with. `None`: it was a link.
+    pub passkey: Option<i64>,
 }
 
 /// Somebody in a workspace: a person or a bot.
@@ -68,9 +75,11 @@ pub struct Asks {
 }
 
 /// What signing in and links need to know of the browser that asks, and the cookie that it gets with the answer.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Browser {
     https: bool,
+    /// The address that it asks, where passkeys work there.
+    pub site: Option<Site>,
     /// Where people open moot, for a link that somebody sends: `MOOT_URL`, or else where this browser opened it.
     pub address: Option<String>,
     /// The value of its session cookie.
@@ -87,6 +96,7 @@ impl Browser {
         let opened = text(headers, "host").map(|host| format!("{}://{host}", if https { "https" } else { "http" }));
         Self {
             https,
+            site: passkeys::site_of(server.sites(), headers).cloned(),
             address: server.url.clone().or(opened),
             session: cookie(headers, cookie_name(server, headers)).map(str::to_string),
             user_agent: user_agent.unwrap_or_default().chars().take(300).collect(),
@@ -254,6 +264,91 @@ async fn slowly<T: Send + 'static>(server: &Shared, f: impl FnOnce() -> T + Send
     Ok(done.await.map_err(|e| store::Error::Other(e.to_string()))?)
 }
 
+/// A session that is about to be opened. Its secret is for the browser, once this is written.
+pub struct Opening {
+    hash: [u8; 32],
+    user_agent: String,
+    now: Time,
+    /// The session that the browser has already.
+    was: Option<SignedIn>,
+}
+
+impl Opening {
+    pub fn of(server: &Shared, cx: &Cx) -> Result<(String, Self), ApiError> {
+        let (secret, now) = (secret()?, server.clock.now());
+        let (user_agent, was) = (cx.browser.user_agent.clone(), cx.asks.account.clone());
+        Ok((secret.clone(), Self { hash: hash(&secret), user_agent, now, was }))
+    }
+
+    /// The session that the browser has stays when it is of the same account: with another secret, so that a copy of the old
+    /// cookie is worth nothing. One of somebody else stays as it is.
+    pub fn open(&self, tx: &Transaction, out: &mut Out, account_id: i64, passkey: Option<i64>) -> store::Result<()> {
+        let Self { hash, user_agent, now, was } = self;
+        if let Some(was) = was.as_ref().filter(|was| was.id == account_id)
+            && store::renew_session(tx, was.session, hash, passkey, *now)?
+        {
+            return Ok(());
+        }
+        store::add_session(tx, account_id, hash, passkey, user_agent, *now)?;
+        if store::end_old_sessions(tx, account_id)? {
+            out.check.push(account_id);
+        }
+        Ok(())
+    }
+}
+
+/// What somebody new signs in with.
+pub enum First {
+    /// Its hash. Until M2.5-03.
+    Password(String),
+    Passkey(Box<New>),
+}
+
+/// Makes an account, and opens its first session.
+pub fn add_person(
+    tx: &Transaction,
+    out: &mut Out,
+    (uid, handle, name): (Uid, &str, &str),
+    server_admin: bool,
+    first: &First,
+    session: &Opening,
+) -> store::Result<Account> {
+    let password_hash = match first {
+        First::Password(hash) => Some(hash.as_str()),
+        First::Passkey(_) => None,
+    };
+    let id = store::add_account(tx, &NewAccount { uid, handle, name, password_hash, server_admin }, session.now)?;
+    let passkey = match first {
+        First::Password(_) => None,
+        First::Passkey(new) => Some(store::add_passkey(tx, id, new, session.now)?),
+    };
+    session.open(tx, out, id, passkey)?;
+    store::account(tx, id)
+}
+
+/// Who asks for something that hands their account to somebody, or that goes on after their session: they showed a passkey or a
+/// link just now. The only check of it: contract.md, section 6, "A fresh session".
+pub async fn fresh<'a>(server: &Shared, cx: &'a Cx) -> Result<&'a SignedIn, ApiError> {
+    let me = cx.account()?;
+    cx.site(server)?;
+    if server.demo || me.verified_at.0 >= server.clock.now().0 - FRESH {
+        return Ok(me);
+    }
+    // Whoever came in with a link may have no passkey to show. Which address was asked plays no part: anybody can write that.
+    if let (None, Some(own)) = (me.passkey, server.sites().first()) {
+        let (id, host) = (me.id, own.host().to_string());
+        if server.accounts.read(move |tx| store::credential_ids(tx, id, &host)).await?.is_empty() {
+            return Ok(me);
+        }
+    }
+    Err(ApiError::new(ErrorCode::Forbidden, "Use your passkey again to do this.").at("session"))
+}
+
+/// Whether the session that asks is still there, in the transaction that depends on it: it may have been ended since.
+pub fn still_there(tx: &Transaction, me: &SignedIn, now: Time) -> store::Result<()> {
+    if store::still_signed_in(tx, me.session, now)? { Ok(()) } else { Err(sign_in_first().into()) }
+}
+
 /// Runs something that has more than one step. A client that goes away does not stop it between two of them.
 pub async fn to_the_end<T: Send + 'static>(
     work: impl Future<Output = Result<T, ApiError>> + Send + 'static,
@@ -284,6 +379,11 @@ pub fn address(server: &Shared, headers: &HeaderMap, peer: IpAddr) -> IpAddr {
 
 pub fn sign_in_first() -> ApiError {
     ApiError::new(ErrorCode::Unauthorized, "Sign in to go on.")
+}
+
+/// For a path that has nothing, and for an operation that this server does not have.
+pub fn nothing_here() -> ApiError {
+    ApiError::new(ErrorCode::NotFound, "There is nothing here.")
 }
 
 /// The same for a workspace that one is not in and for an address that nobody has, so that nobody finds out which there are.

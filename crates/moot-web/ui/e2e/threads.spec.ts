@@ -98,7 +98,7 @@ test("a thread that closes with its message leaves what was written in it in the
   await page.keyboard.type("m");
   await page.reload();
   await expect(box(page)).toHaveValue("a draft\n\nI think so.\n\nBut ask Tom");
-  expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => /draft|unsent/.test(key)))).toEqual(["moot.draft.1"]);
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => /draft|unsent/.test(key)))).toEqual(["moot.1.draft.1"]);
 
   // An edit of the message itself goes the same way, through the box of the thread.
   await page.unroute("**/message.send");

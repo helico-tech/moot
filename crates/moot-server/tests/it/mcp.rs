@@ -50,7 +50,8 @@ async fn no_token_or_a_wrong_one_is_a_401() {
 async fn server_info_answers() {
     let s = TestServer::start().await;
     let bot = s.bot("bot").await;
-    let over_http = bot.call("server.info", nothing()).await;
+    // At the address that `connect` asks, which is one of numbers: the answer says where people can sign in instead.
+    let over_http = bot.clone().with("host", &s.addr.to_string()).call("server.info", nothing()).await;
     let discover = ClientLifecycleMode::Discover { preferred_versions: vec![ProtocolVersion::LATEST] };
     for start in [ClientLifecycleMode::Initialize, discover] {
         let mcp = connect_as(&bot, start).await;

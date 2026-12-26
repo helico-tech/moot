@@ -28,7 +28,7 @@ const fn rate(size: u32, every: Duration) -> Rate {
 const PASSWORD: Rate = rate(10, Duration::from_secs(60));
 /// Everyone's, from one address.
 const PASSWORDS: Rate = rate(30, Duration::from_secs(20));
-/// What asks for the secret of a link.
+/// What asks for a passkey, or for the secret of a link.
 const LINK: Rate = rate(120, Duration::from_secs(1));
 /// What one person writes, from all their browsers and tokens.
 const MESSAGES: Rate = rate(30, Duration::from_secs(1));
@@ -62,7 +62,8 @@ impl Limits {
                 let handle = input["handle"].as_str().and_then(|handle| text::handle(handle).ok()).unwrap_or_default();
                 vec![(Key::Password(from, handle), PASSWORD), (Key::Passwords(from), PASSWORDS)]
             }
-            "setup.complete" | "invite.show" | "invite.accept" => vec![(Key::Link(from), LINK)],
+            "setup.complete" | "setup.start" | "setup.finish" | "auth.start" | "auth.finish" | "auth.use_link"
+            | "invite.show" | "invite.start" | "invite.finish" | "invite.accept" => vec![(Key::Link(from), LINK)],
             "message.send" if let Some(caller) = caller => vec![(Key::Writer(caller.workspace, caller.id), MESSAGES)],
             _ => {
                 let whose = match (account, caller) {

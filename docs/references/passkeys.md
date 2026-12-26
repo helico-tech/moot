@@ -18,10 +18,11 @@ webauthn-rs-proto = "0.6.3"   # for ResidentKeyRequirement, which webauthn-rs do
 | What | Measured |
 |---|---|
 | OpenSSL | gone since 0.6: all cryptography is Rust, nothing is linked |
-| Crates that moot's lock file does not have yet | about 55, some for other systems only, most of them small parts of the RustCrypto family. `argon2` stays in the lock file: `crypto-glue` names it. moot itself no longer uses it |
+| Crates that moot's lock file does not have yet | 56, some for other systems only, most of them small parts of the RustCrypto family. `argon2` stays in the lock file: `crypto-glue` names it. moot itself no longer uses it |
 | Two versions of one crate | `base64` 0.21 beside ours, `thiserror` 1 beside 2 |
 | Release build of the small program from nothing, on 18 cores | 11 s (76 s of processor time) |
 | Release binary of the small program | 2.8 MB, with nothing stripped |
+| What it adds to the release binary of `moot`, on this Mac and stripped | 1.9 MB: from 12.9 to 14.8 MB without the web app inside, together with the code of moot that uses it (M2.5-02). The budget is 20 MB |
 
 | Feature | Take it |
 |---|---|
@@ -139,5 +140,4 @@ same for a test that only needs somebody.
 | A real browser and a real authenticator (Touch ID, a phone by QR code, a security key) | no browser was opened. M2.5-03 is the first |
 | The virtual authenticator of Chromium, `context.credentials` in WebKit | read in the types only |
 | Linux, musl | all of it is Rust, so no surprise is expected |
-| The size it adds to moot's own binary | M2.5-02 measures it |
 | Firefox with a passkey on every system | moot tests Chromium and WebKit |

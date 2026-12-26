@@ -21,7 +21,7 @@
     "/api/v1/server.info": {
       "post": {
         "operationId": "server.info",
-        "summary": "Version and whether setup is needed.",
+        "summary": "Version, whether setup is needed, and where one can sign in.",
         "tags": [
           "server"
         ],
@@ -84,6 +84,258 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SetupDone"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/setup.start": {
+      "post": {
+        "operationId": "setup.start",
+        "summary": "What the browser needs to make the first passkey.",
+        "tags": [
+          "setup"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartSetup"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Start"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/setup.finish": {
+      "post": {
+        "operationId": "setup.finish",
+        "summary": "Makes the first account with that passkey, and the first workspace, and signs this browser in.",
+        "tags": [
+          "setup"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Finish"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupDone"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/auth.start": {
+      "post": {
+        "operationId": "auth.start",
+        "summary": "What the browser needs to use a passkey.",
+        "tags": [
+          "auth"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Nothing"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Start"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/auth.finish": {
+      "post": {
+        "operationId": "auth.finish",
+        "summary": "Signs this browser in with a passkey.",
+        "tags": [
+          "auth"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Finish"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Account"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/auth.use_link": {
+      "post": {
+        "operationId": "auth.use_link",
+        "summary": "Signs this browser in with a sign-in link, which then no longer works.",
+        "tags": [
+          "auth"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UseSignInLink"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Account"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/auth.demo": {
+      "post": {
+        "operationId": "auth.demo",
+        "summary": "Signs this browser in as somebody of the made-up team. Only `moot serve --demo` has it.",
+        "tags": [
+          "auth"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PickDemoPerson"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Account"
                 }
               }
             }
@@ -214,6 +466,282 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AccountShown"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/account.sign_in_link": {
+      "post": {
+        "operationId": "account.sign_in_link",
+        "summary": "Makes a link that signs one browser in, once, within an hour. The one before stops working.",
+        "tags": [
+          "account"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MakeSignInLink"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInLink"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/passkey.start": {
+      "post": {
+        "operationId": "passkey.start",
+        "summary": "What the browser needs to make you one more passkey.",
+        "tags": [
+          "passkey"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Nothing"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Start"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/passkey.finish": {
+      "post": {
+        "operationId": "passkey.finish",
+        "summary": "Keeps the passkey that the browser made.",
+        "tags": [
+          "passkey"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinishPasskey"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Passkey"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/passkey.list": {
+      "post": {
+        "operationId": "passkey.list",
+        "summary": "Your passkeys.",
+        "tags": [
+          "passkey"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Nothing"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/passkey.rename": {
+      "post": {
+        "operationId": "passkey.rename",
+        "summary": "Gives a passkey another name.",
+        "tags": [
+          "passkey"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenamePasskey"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Passkey"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/passkey.remove": {
+      "post": {
+        "operationId": "passkey.remove",
+        "summary": "Takes a passkey away, and signs out where it was used. One that works here is always left.",
+        "tags": [
+          "passkey"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemovePasskey"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Nothing"
                 }
               }
             }
@@ -1762,6 +2290,110 @@
         "security": []
       }
     },
+    "/{workspace}/api/v1/invite.start": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "invite.start",
+        "summary": "What the browser needs to make a passkey for a new account.",
+        "tags": [
+          "invite"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartInvite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Start"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/{workspace}/api/v1/invite.finish": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "invite.finish",
+        "summary": "Makes the account with that passkey, puts it in the workspace, and signs this browser in to it.",
+        "tags": [
+          "invite"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Finish"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Account"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
     "/{workspace}/api/v1/invite.accept": {
       "parameters": [
         {
@@ -1857,6 +2489,82 @@
           "password"
         ]
       },
+      "StartSetup": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "What stands behind `#` in the setup link"
+          },
+          "workspace_name": {
+            "type": "string"
+          },
+          "workspace_address": {
+            "type": "string",
+            "description": "Where it is: 2 to 32 small letters, digits and dashes. It cannot be changed later"
+          },
+          "name": {
+            "type": "string"
+          },
+          "handle": {
+            "type": "string",
+            "description": "What people type after @ to mention you"
+          }
+        },
+        "required": [
+          "token",
+          "workspace_name",
+          "workspace_address",
+          "name",
+          "handle"
+        ]
+      },
+      "Finish": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "attempt": {
+            "type": "string",
+            "description": "What the start answered"
+          },
+          "credential": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "What the browser answered, in the JSON form of the standard"
+          }
+        },
+        "required": [
+          "attempt",
+          "credential"
+        ]
+      },
+      "UseSignInLink": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "What stands behind `#` in the sign-in link"
+          }
+        },
+        "required": [
+          "token"
+        ]
+      },
+      "PickDemoPerson": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "handle": {
+            "type": "string",
+            "description": "Of somebody of the made-up team"
+          }
+        },
+        "required": [
+          "handle"
+        ]
+      },
       "Login": {
         "type": "object",
         "additionalProperties": false,
@@ -1871,6 +2579,77 @@
         "required": [
           "handle",
           "password"
+        ]
+      },
+      "MakeSignInLink": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Whom it signs in. Without it: you"
+          }
+        }
+      },
+      "FinishPasskey": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "attempt": {
+            "type": "string",
+            "description": "What `passkey.start` answered"
+          },
+          "credential": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "What the browser answered, in the JSON form of the standard"
+          },
+          "name": {
+            "type": "string",
+            "description": "What to call it, such as \"Safari on Mac\"",
+            "default": "Passkey"
+          }
+        },
+        "required": [
+          "attempt",
+          "credential"
+        ]
+      },
+      "RenamePasskey": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "passkey_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its id, from the list"
+          },
+          "name": {
+            "type": "string",
+            "description": "The new name"
+          }
+        },
+        "required": [
+          "passkey_id",
+          "name"
+        ]
+      },
+      "RemovePasskey": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "passkey_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its id, from the list"
+          }
+        },
+        "required": [
+          "passkey_id"
         ]
       },
       "CreateWorkspace": {
@@ -2357,6 +3136,28 @@
         },
         "required": [
           "token"
+        ]
+      },
+      "StartInvite": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "What stands behind `#` in the invite link"
+          },
+          "name": {
+            "type": "string"
+          },
+          "handle": {
+            "type": "string",
+            "description": "What people type after @ to mention you"
+          }
+        },
+        "required": [
+          "token",
+          "name",
+          "handle"
         ]
       },
       "AcceptInvite": {
@@ -3522,6 +4323,23 @@
             "type": "boolean",
             "description": "Whether nobody has an account yet: the setup link makes the first one."
           },
+          "open_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The address to open instead, when nobody can sign in at the one that this was asked at: passkeys do not work there."
+          },
+          "demo": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/DemoPerson"
+            },
+            "description": "Whom one can sign in as. `null`, but for `moot serve --demo`."
+          },
           "min_password": {
             "type": "integer",
             "format": "uint32",
@@ -3532,8 +4350,26 @@
         "required": [
           "version",
           "needs_setup",
+          "open_at",
+          "demo",
           "min_password"
         ]
+      },
+      "DemoPerson": {
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "handle",
+          "name"
+        ],
+        "description": "Somebody of the made-up team."
       },
       "SetupDone": {
         "type": "object",
@@ -3620,6 +4456,25 @@
         ],
         "description": "A workspace that you are in, and whether something is new there."
       },
+      "Start": {
+        "type": "object",
+        "properties": {
+          "attempt": {
+            "type": "string",
+            "description": "To send back with what the browser answers: within 5 minutes, and once."
+          },
+          "options": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "What `navigator.credentials` takes, in the JSON form of the standard."
+          }
+        },
+        "required": [
+          "attempt",
+          "options"
+        ],
+        "description": "What the browser needs to make a passkey, or to use one."
+      },
       "AccountShown": {
         "type": "object",
         "properties": {
@@ -3643,6 +4498,110 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/MyWorkspace"
+            }
+          },
+          "count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The length of `items`."
+          },
+          "limit": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The most there could be."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "Whether more exist."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Send it back as `cursor` for the next page. `null` on the last one."
+          }
+        },
+        "required": [
+          "items",
+          "count",
+          "limit",
+          "truncated",
+          "next_cursor"
+        ]
+      },
+      "SignInLink": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The link itself. It is told only here."
+          },
+          "expires_at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          }
+        },
+        "required": [
+          "url",
+          "expires_at"
+        ],
+        "description": "A link that signs one browser in, once."
+      },
+      "Passkey": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "current": {
+            "type": "boolean",
+            "description": "Whether this session was last opened with it."
+          },
+          "host": {
+            "type": "string",
+            "description": "The host name it was made at. It works nowhere else."
+          },
+          "works_here": {
+            "type": "boolean",
+            "description": "Whether that is the one that this was asked at."
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          },
+          "last_used_at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "current",
+          "host",
+          "works_here",
+          "created_at",
+          "last_used_at"
+        ],
+        "description": "One of your passkeys. moot has only its public half."
+      },
+      "PasskeyList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Passkey"
             }
           },
           "count": {

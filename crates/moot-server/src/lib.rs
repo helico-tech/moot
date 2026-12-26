@@ -10,6 +10,7 @@ mod limits;
 mod mcp;
 mod mentions;
 mod ops;
+mod passkeys;
 pub mod store;
 mod text;
 
@@ -19,11 +20,12 @@ use std::io::Write;
 use std::ops::Deref;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 
 use tokio::sync::{Mutex, Semaphore, watch};
 
 pub use clock::Clock;
+use passkeys::{Attempts, Site};
 use store::{Kind, Store};
 pub use text::OURS;
 
@@ -54,6 +56,12 @@ pub struct Shared {
     pub accounts: Arc<Store>,
     pub settings: Settings,
     pub buckets: Arc<limits::Limits>,
+    /// Where passkeys work. Known once it listens, because the port is in one of them: until then nowhere.
+    sites: Arc<OnceLock<Vec<Site>>>,
+    /// What browsers are asked for a passkey right now.
+    attempts: Arc<Attempts>,
+    /// Whether this is the made-up team. Only the function that makes that says so.
+    demo: bool,
     /// One permit for each password that may be hashed at the same time.
     pub hashers: Arc<Semaphore>,
     /// Held by whatever writes somebody's handle into a workspace, and by whatever makes one: the handles of the accounts and
@@ -79,11 +87,19 @@ impl Shared {
             accounts,
             settings,
             buckets: Default::default(),
+            sites: Default::default(),
+            attempts: Default::default(),
+            demo: false,
             hashers: Arc::new(Semaphore::new(auth::HASHERS)),
             turn: Default::default(),
             stop_after: Default::default(),
             stopping: watch::Sender::new(false),
         }
+    }
+
+    /// See [`passkeys::sites`]. The first one is where people open moot.
+    fn sites(&self) -> &[Site] {
+        self.sites.get().map_or(&[], Vec::as_slice)
     }
 
     /// Waits until the server stops.
@@ -130,10 +146,10 @@ impl Server {
         Ok(Self { shared, workspaces: Default::default(), nowhere: Arc::new(nowhere), folder })
     }
 
-    /// A server that is gone when it stops.
-    pub fn in_memory(settings: Settings) -> store::Result<Self> {
+    /// A server that is gone when it stops, for the made-up team. Nothing else makes one of those.
+    fn demo(settings: Settings) -> store::Result<Self> {
         let accounts = Store::in_memory(Kind::Server, settings.clock.clone())?;
-        Self::new(Shared::new(accounts, settings), None)
+        Self::new(Shared { demo: true, ..Shared::new(accounts, settings) }, None)
     }
 
     /// The workspace at this address, or [`Server::nowhere`].

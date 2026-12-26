@@ -28,7 +28,7 @@ use tokio::time::{sleep, timeout};
 
 use crate::auth::Browser;
 use crate::ops::{self, Cx, Place, invalid};
-use crate::{App, Server, auth, events, log, mcp, store};
+use crate::{App, Server, auth, events, log, mcp, passkeys, store};
 
 /// The most bytes of JSON in one request.
 pub const MAX_BODY: usize = 256 * 1024;
@@ -54,7 +54,7 @@ impl IntoResponse for Fail {
 }
 
 async fn nothing() -> Fail {
-    Fail(ApiError::new(ErrorCode::NotFound, "There is nothing here."))
+    Fail(auth::nothing_here())
 }
 
 /// The workspace that a path starts with. For an address that nobody has it is one that nobody is in, so whatever is asked
@@ -226,6 +226,8 @@ pub async fn serve<L: Listener<Addr = SocketAddr>>(
     open.spawn(async move {
         tokio::select! { () = cleaner.stopped() => {}, () = keep_clean(&cleaner) => {} }
     });
+    let port = listener.local_addr().ok().map(|at| at.port());
+    let _ = server.sites.set(passkeys::sites(server.url.as_deref(), port));
     let mut stop = pin!(stop);
     loop {
         let (io, peer) = tokio::select! {
