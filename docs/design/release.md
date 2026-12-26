@@ -1110,7 +1110,7 @@ At the old name the old passkeys go on working, for as long as moot can be reach
 
 ## 9. The product site
 
-Two pages at `https://moot.helico.app`: the front page below, and [`/deploy`](hosting.md#7-the-deploy-page) (M6-07), on Cloudflare
+Two pages at `https://moot.helico.app`: the front page below, and [`/deploy`](hosting.md#6-the-deploy-page) (M6-07), on Cloudflare
 Workers static assets. No framework, no build step, no tracking, no cookies, no request to another host. ui.md section 9 has their
 look. This page adds one section to the front page: what moot doesn't do. First deployed with 1.0.0.
 
@@ -1163,7 +1163,7 @@ look. This page adds one section to the front page: what moot doesn't do. First 
 | Picture | `conversation--thread-open--desktop`, light or dark to match the visitor | alt text says what is in it |
 | Seven facts | seven short paragraphs, each with a bold start; the picture `conversation--long--phone` beside them on wide screens | "Yours." one binary, one folder, no account elsewhere · "All your teams." a workspace for each on one server, and one sign-in for all · "What you expect." channels, threads, direct messages, reactions, files, search · "One folder to back up." SQLite and your files; no other service · "Agents are users too." each action is there for the browser, the CLI, HTTP and MCP · "Desktop and phone." one web app that can be installed, light and dark · "Open source." MIT or Apache-2.0 |
 | What it doesn't do | five lines from vision.md | "No calls. No passwords: you sign in with a passkey. No end-to-end encryption: the server can read what is on it. No phone app from a store. No channels shared between teams." |
-| How to run it | one command to look at the demo, and a link to `/deploy` | "Put it on Railway, Cloudflare, your own server or in Kubernetes." with only the places that are on that page |
+| How to run it | one command to look at the demo, and a link to `/deploy` | "Put it on Cloudflare, your own server or in Kubernetes." with only the places that are on that page |
 | Footer | licence, GitHub, "Made by Helico" with a link | |
 
 **Rules for the words**
@@ -1206,7 +1206,7 @@ At most two screens. It says only what works in the newest release.
 | Picture | `site/public/shots/conversation--thread-open--desktop`, light and dark with `<picture>` |
 | What it does | six lines, as on the site, then one line that links to "Not building" in vision.md |
 | Try it | `docker run --rm -p 127.0.0.1:8484:8484 ghcr.io/helico-tech/moot serve --demo`, and how to sign in to the demo |
-| Run it for your team | the buttons for Railway and Render (0.5.0) and Cloudflare (0.8.0), and from 1.0.0 a link to the deploy page; the compose command and `moot setup-link`; "Build from source": `git clone`, `just web`, `cargo install --locked --path crates/moot` (the web app must be built first). No Homebrew while the tap is private |
+| Run it for your team | the program to download (0.5.0), the button for Cloudflare (0.8.0), and from 1.0.0 a link to the deploy page; the compose command and `moot setup-link`; "Build from source": `git clone`, `just web`, `cargo install --locked --path crates/moot` (the web app must be built first). No Homebrew while the tap is private |
 | Look after it | backup, upgrade, HTTPS, a new address, somebody who lost their passkeys: one line each, linking to section 8 of this page |
 | Use it from a program | `moot login`, `moot send`, `moot watch`; the MCP address; `docs/openapi.json`; webhooks; `skills/moot/`, the skill for Claude Code (M5-08). Each from the milestone that has it |
 | Pictures | search and the phone |

@@ -16,7 +16,7 @@ sending, live events, going on after a gap, a restart and full-text search worke
 
 ## Decision
 
-- **One server, two homes.** The binary stays what moot is: on a Mac, on a server, in Docker, on Railway and Render, in Kubernetes.
+- **One server, two homes.** The binary stays what moot is: on a Mac, on a server, in Docker, in Kubernetes.
   Beside it moot runs on Cloudflare: one Durable Object for `server.db`, one per workspace, R2 for the uploads. That is the split
   of [ADR 0003](0003-workspaces.md), so nothing about the data changes.
 - **Four things differ between the two homes, and nothing else:** the database, the files, the live streams, and the clock with
@@ -31,6 +31,8 @@ sending, live events, going on after a gap, a restart and full-text search worke
 
 Not chosen:
 
+- **A button for Railway or Render** for now. The image should run there, but nobody on the project has an account to try it, and what
+  nobody tried is not offered. Cloudflare is the way for whoever has no server.
 - **Postgres**, to run where there is no disk. All SQL and the search twice, and a second service for whoever hosts.
 - **S3 as storage for the binary.** Every host on the list has a disk. Revisit when somebody has more uploads than disk.
 - **Cloudflare Containers.** Their disk is empty after each sleep.
@@ -43,6 +45,6 @@ Not chosen:
 ## What follows
 
 - From 0.8.0 on a change to files, streams, timers or outgoing HTTP is made for both homes. CI builds and tests both.
-- What Cloudflare cannot do is in one list ([hosting.md](../design/hosting.md#6-cloudflare)), and the deploy page says it too.
+- What Cloudflare cannot do is in one list ([hosting.md](../design/hosting.md#5-cloudflare)), and the deploy page says it too.
 - Data can move from Cloudflare to the binary. The other way is not built.
 - When the trial fails, stories 02 to 05 of M5.5 go, this page says why, and moot stays a binary. The rest stands.

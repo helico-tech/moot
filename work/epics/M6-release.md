@@ -150,15 +150,15 @@ M6-07 came later and is built before M6-06, which keeps its number.
 
 **Depends on:** M6-03, M6-05
 
-"hosting 7" means section 7 of [hosting.md](../../docs/design/hosting.md).
+"hosting 6" means section 6 of [hosting.md](../../docs/design/hosting.md).
 
 **Done when**
 
-- [ ] `site/public/deploy.html` is that of hosting 7: the sections, the same five parts for each place, and the rules. The front page and the
+- [ ] `site/public/deploy.html` is that of hosting 6: the sections, the same five parts for each place, and the rules. The front page and the
       README link to it.
-- [ ] Each place on it was done by following the page and nothing else, up to a message that a second person got live: Railway, Render,
-      Cloudflare, compose, the program with systemd, Tailscale, the tunnel, the chart. The page has the day.
-- [ ] Somebody new to moot, given only the page and "you have nothing", has a workspace within 10 minutes. The same for "a Linux server and a
+- [ ] Each place on it was done by following the page and nothing else, up to a message that a second person got live: Cloudflare,
+      compose, the program with systemd, Tailscale, the tunnel, the chart. The page has the day.
+- [ ] Somebody new to moot, given only the page and a Cloudflare account, has a workspace within 10 minutes. The same for "a Linux server and a
       name". Where they stopped to think, the page is changed.
 - [ ] `just site` photographs `/deploy` in both sizes and themes, scans it, and finds a command that differs from its file, a dead link and a
       request to another host.

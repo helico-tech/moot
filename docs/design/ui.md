@@ -1025,7 +1025,7 @@ archive, access token, incoming webhook, outgoing webhook.
   window of that workspace.
 - The manifest has name `moot`, `display: standalone`, `background_color` and `theme_color` #F6F6F8.
 - **moot.helico.app** uses the same `tokens.css`, Inter, mark, buttons, radii and both themes. Two pages, at most 1040 px wide:
-  `/deploy` is in [hosting.md](hosting.md#7-the-deploy-page), and the front page has a
+  `/deploy` is in [hosting.md](hosting.md#6-the-deploy-page), and the front page has a
   wordmark and a GitHub link; a 40/44 px 600 headline; one sentence; the install command in a `copy-field`; one large screenshot
   from the screenshot suite, light or dark to match the visitor; seven short facts from the vision; how to run it; a footer. No
   illustrations, no gradients, no tracking, no claims we cannot show. Its text follows section 8.

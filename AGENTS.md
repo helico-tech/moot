@@ -33,7 +33,7 @@ no service to start.
 | `crates/moot-web` | the web app compiled into the binary; `ui/` is the React app |
 | `crates/moot` | the binary: `serve`, `setup-link`, the CLI made from the table; `sign-in-link` (from M2.5), `watch` (from M5), `backup` (from M6) |
 | `site/` | the product site for moot.helico.app (static files, Cloudflare; from M6) |
-| `deploy/` | Dockerfile; Railway and systemd (from M3), the chart for Kubernetes (from M5.5), compose with Caddy (from M6) |
+| `deploy/` | Dockerfile; systemd (from M3), the chart for Kubernetes (from M5.5), compose with Caddy (from M6) |
 | `skills/moot/` | the skill that teaches Claude Code to use moot (from M5) |
 | `docs/` | [vision](docs/vision.md), [architecture](docs/architecture.md), [design](docs/design/), [ADRs](docs/adr/), [references](docs/references/) (checked notes on the libraries: read before using one) |
 | `work/` | [queue](work/queue.md), [epics](work/epics/), [issues](work/issues/), `progress.json` (the status), `design-review/` |

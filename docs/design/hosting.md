@@ -26,49 +26,17 @@ Deploy. They have no disk that stays, or only a network share, or start a second
 | For whom | Place | From | Tried by |
 |---|---|---|---|
 | wants to look | `docker run … serve --demo` | 0.1.0 | README |
-| has no server and wants none | Railway, Render: one button | 0.5.0 | M3-06 |
+| has no server and wants none | Cloudflare: one button | 0.8.0 | M5.5-01 to 05 |
 | has a Linux server with a name | the compose file with Caddy | 1.0.0 | M6-03 |
-| has a server and no Docker | the program to download, with systemd | 0.5.0 | M3-07 |
+| has a server and no Docker | the program to download, with systemd | 0.5.0 | M3-06 |
 | has a machine at home or in an office | the same, or Docker, with Tailscale or a Cloudflare Tunnel in front | 1.0.0 | M6-03 |
-| has a Cloudflare account | one button | 0.8.0 | M5.5-01 to 05 |
 | has a Kubernetes cluster | the chart | 0.8.0 | M5.5-06 |
 
-Fly.io, Northflank, Sliplane, Zeabur, Coolify and Dokploy should run the image as it is. Nobody tried, so the page does not name
-them. Add one when somebody asks and tries it.
+Railway, Render, Fly.io, Northflank, Sliplane, Zeabur, Coolify and Dokploy should run the image as it is. Nobody tried,
+so the page does not name them. Add one when somebody with an account there tries it. What is known about the first two is in
+[an issue](../../work/issues/railway-and-render.md).
 
-## 3. Railway and Render
-
-Both run the released image, `ghcr.io/helico-tech/moot`, with a disk at `/data`, and give it a name with HTTPS. moot knows
-neither of them: what differs is settings.
-
-**One new setting** (M3-06): `MOOT_CLIENT_IP_HEADER`, the name of the header in which the proxy puts the visitor's address, such as
-`X-Real-IP`. With it moot takes the address from that header, on every connection, and looks at `X-Forwarded-For` no more. Without it
-[contract 6](contract.md) holds as before. Only set it when nobody can reach moot past the proxy. When a request has no such
-header, or no address in it, the address of the connection counts. One name, one address: not a list of trusted networks, which
-nobody can look up for a host like these.
-
-| | Railway | Render |
-|---|---|---|
-| What we make | a template, in Railway's own editor. `deploy/railway/README.md` has each value, so it can be made again | `render.yaml` in the root of the repository: `runtime: image`, a disk of 1 GB |
-| `MOOT_URL` | `https://${{RAILWAY_PUBLIC_DOMAIN}}` | from its own `RENDER_EXTERNAL_URL`, by a reference to itself |
-| `PORT` | `8484` | `8484` |
-| `MOOT_CLIENT_IP_HEADER` | `X-Real-IP` | M3-06 finds which header a visitor cannot forge |
-| The disk belongs to root | `RAILWAY_RUN_UID=0` | M3-06 finds out |
-| Health check | `/healthz` | `/healthz` |
-| The setup link | in the log of the deployment | in the log |
-| Asks for a card | no: a trial, then a free plan with 0.5 GB, which sleeps when nobody is there | yes: a disk needs a paid service |
-| Upgrade | redeploy: the image is `latest` | redeploy |
-| Backup | its own volume backups | its own daily snapshots, kept for 7 days; plus `moot backup` in its shell, if that works |
-
-- Both stop the old copy before they start the new one, because there is a disk. moot is away for some seconds.
-- **If a disk belongs to root and the host has no setting for it**, the image starts as root, gives `/data` to user 10001 and goes on as
-  that user. Only then: today it never runs as root.
-- A data folder that moot cannot write stops the start with one line that names the folder, the user that moot runs as, and what
-  to do.
-- **The name comes first.** A passkey belongs to a name. Whoever wants `chat.example.com` sets it up before they open the setup
-  link: add the domain at the host, set `MOOT_URL` to it, redeploy. The steps on the page have this order.
-
-## 4. A program to download
+## 3. A program to download
 
 Each GitHub release has, from 0.5.0:
 
@@ -79,10 +47,11 @@ Each GitHub release has, from 0.5.0:
 | `SHA256SUMS` | |
 
 In each: `moot`, both licences, and on Linux `moot.service` for systemd (its own user, `StateDirectory=moot`,
-`Restart=on-failure`). No install script, no `.deb`, no `.rpm`. The workflow of the release makes them, beside the image and from the
+`Restart=on-failure`). No install script, no `.deb`, no `.rpm`. A data folder that moot cannot write stops the start with one line: the
+folder, the user that moot runs as, and what to do. The workflow of the release makes them, beside the image and from the
 same tag. The release fails when one is missing.
 
-## 5. Kubernetes
+## 4. Kubernetes
 
 `deploy/helm/moot`, published to `oci://ghcr.io/helico-tech/charts/moot` by the release workflow, with the version of moot.
 
@@ -102,7 +71,7 @@ kubectl -n moot logs moot-0        # the setup link
 - Probes on `/healthz`. Other values: `storage.size` (5Gi), `storage.className`, `resources`, `image`. That is all.
 - Not on a volume that is a network share, such as NFS or EFS. The page and `NOTES.txt` say it.
 
-## 6. Cloudflare
+## 5. Cloudflare
 
 | In the binary | On Cloudflare |
 |---|---|
@@ -145,7 +114,7 @@ both. M5.5-01 measures it again with what M3 to M5 added.
 the web app gives a stream up after 35 quiet seconds; MCP never ran; the free plan's limit of 10 ms of computing for each request may
 be too little.
 
-## 7. The deploy page
+## 6. The deploy page
 
 `https://moot.helico.app/deploy`: "Put moot somewhere". From 1.0.0, made in M6-07. One file more in `site/`, with the look, the
 word rules and the checks of the rest of the site ([release 9](release.md#9-the-product-site)).
@@ -158,9 +127,8 @@ follow without another tab.
 | Top | wordmark; link home; GitHub |
 | Headline | "Put moot somewhere." · "Pick what you have. Your messages stay in the place that you pick." |
 | Just looking? | the demo command in a copy field: a made-up team, nothing is kept |
-| What do you have? | one link to each place below, with what it asks for: "Nothing yet" · "A Cloudflare account" · "A Linux server and a name" · "A computer that stays on" · "A Kubernetes cluster" |
-| Nothing yet | Railway, then Render, each with its button |
-| A Cloudflare account | the button, and what moot does not do there |
+| What do you have? | one link to each place below, with what it asks for: "No server" · "A Linux server and a name" · "A computer that stays on" · "A Kubernetes cluster" |
+| No server | Cloudflare: the button, and what moot does not do there |
 | A Linux server and a name | three lines for the compose file; below it the program with systemd |
 | A computer that stays on | Docker or the program, then Tailscale, or a Cloudflare Tunnel |
 | A Kubernetes cluster | the `helm install` line |
@@ -185,10 +153,10 @@ Rules beside those of the site:
 - No script but the Copy button. The buttons are links with our own look, not pictures from another host: the site asks no other
   host for anything.
 - The front page's "How to run it" becomes one command and a link to this page. The README's "Run it for your team" links to it too.
-- Each place has an address of its own, `/deploy#railway`, `/deploy#cloudflare`, so a link can point to it.
+- Each place has an address of its own, `/deploy#cloudflare`, `/deploy#kubernetes`, so a link can point to it.
 
 `just site` photographs `/deploy` too, and fails when a command on it is not the same as in the file it comes from (the compose file,
-the chart's README, `deploy/railway/README.md`).
+the chart's README, `moot.service`).
 
 **Later:** before each release that changes `deploy/`, the settings or the image, the places it touches are done again. Of the others the
 day on the page may be at most half a year old, or the place goes.

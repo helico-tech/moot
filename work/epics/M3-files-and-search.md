@@ -16,12 +16,11 @@ Every story also meets "Done means" in [AGENTS.md](../../AGENTS.md).
 | M3-02 | Add files to a message | yes |
 | M3-03 | Files in a conversation | yes |
 | M3-04 | Search | yes |
-| M3-06 | One button on Railway and Render | |
-| M3-07 | A program to download | |
+| M3-06 | A program to download | |
 | M3-05 | Release 0.5.0 | |
 
-M3-06 and M3-07 came later ([ADR 0005](../../docs/adr/0005-hosts.md)) and are built before M3-05, which keeps its number. They need
-nothing of M3-01 to M3-04 and go beside them.
+M3-06 came later ([ADR 0005](../../docs/adr/0005-hosts.md)) and is built before M3-05, which keeps its number. It needs nothing of
+M3-01 to M3-04 and goes beside them.
 
 ## M3-01 Files on the server
 
@@ -123,67 +122,41 @@ nothing of M3-01 to M3-04 and go beside them.
 - End to end: E3-06, E3-07, E3-09
 - Screens: `search/empty`, `search/results`, `search/filtered`, `search/filter-open`, `search/none`, `search/loading`, `search/failed`
 
-## M3-06 One button on Railway and Render
-
-**Goal.** Somebody without a server has moot at an address with HTTPS in a few minutes.
-
-**Depends on:** M2.5-08. The owner lends an account at both. Render asks for a card.
-
-"hosting 3" means section 3 of [hosting.md](../../docs/design/hosting.md).
-
-**Done when**
-
-- [ ] `MOOT_CLIENT_IP_HEADER` does what hosting 3 says. It is in contract 6, in the settings of architecture.md and in
-      `moot serve --help`. A name that cannot be a header stops the start.
-- [ ] A data folder that moot cannot write stops the start with the line of hosting 3.
-- [ ] `render.yaml` and `deploy/railway/README.md` are there. Until 0.5.0 is out both hosts build the Dockerfile from `main` for the
-      trial; what is committed names the released image.
-- [ ] On both hosts: the setup link in the log is right and works, a passkey, a second person, a stream for an hour, a file of 50 MB when
-      M3-01 is there, a redeploy with the data kept, and the limits count per visitor also when a visitor sends the header themselves.
-- [ ] What hosting 3 left open is answered there: Render's header, and whom its disk belongs to.
-- [ ] The trials are removed from both accounts.
-
-**Test**
-
-- Rust: the header set and one, none, two and a wrong one in the request; set and an `X-Forwarded-For` beside it; not set, as before.
-- `cli.rs`: a folder that cannot be written.
-- By hand: the list above. The results go into the story's commit.
-
-## M3-07 A program to download
+## M3-06 A program to download
 
 **Goal.** A server without Docker needs one file.
 
 **Depends on:** M2.5-08
 
-"hosting 4" means section 4 of [hosting.md](../../docs/design/hosting.md).
+"hosting 3" means section 3 of [hosting.md](../../docs/design/hosting.md).
 
 **Done when**
 
-- [ ] `release.yml` makes the three archives and `SHA256SUMS` of hosting 4 from the tag, and the GitHub release has them. Without all four
+- [ ] `release.yml` makes the three archives and `SHA256SUMS` of hosting 3 from the tag, and the GitHub release has them. Without all four
       there is no release. `ci.yml` builds the Linux one on a change of `Cargo.lock` or of the workflow.
 - [ ] The Linux programs run on the oldest Debian and Ubuntu that still get updates, and on Alpine.
 - [ ] `deploy/systemd/moot.service` starts moot as its own user, keeps its data in `/var/lib/moot`, starts it again after a crash, and stops
       it with nothing lost.
+- [ ] A data folder that moot cannot write stops the start with the line of hosting 3.
 - [ ] README ("Run it for your team") has the four commands: download, check, unpack, start.
 
 **Test**
 
 - `release.yml` starts each program where it was built: `--version`, then `serve --demo` and `/healthz`.
+- `cli.rs`: a folder that cannot be written.
 - By hand, on a Linux server: the unit, a restart of the machine, `kill -9`.
 
 ## M3-05 Release 0.5.0
 
 **Goal.** Version 0.5.0 is out and runs on the owner's Mac.
 
-**Depends on:** M3-01 to M3-04, M3-06, M3-07
+**Depends on:** M3-01 to M3-04, M3-06
 
 **Done when**
 
 - [ ] The gates `ci`, `e2e`, `design` and `security` of M3 are `pass`, and `work/design-review/M3.md` is written.
 - [ ] README and CHANGELOG say what works now.
 - [ ] `just release 0.5.0` ends without an error (release 6): tag, GitHub release with the programs, image, formula.
-- [ ] After it: the owner publishes the Railway template, both buttons are pressed once with the released image, and only then README
-      has them.
 - [ ] On the owner's Mac: upgraded with Homebrew, `moot --version` prints `moot 0.5.0`, the service runs, and search finds a
       message written with 0.4.0.
 - [ ] `work/progress.json` has M3 as `released`, `v0.5.0`, in Homebrew.
