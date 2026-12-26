@@ -1,8 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { expect, test } from "vitest";
+import { Reach } from "./focus";
 import { MessageText } from "./markdown";
-import { channelsIn, type Names, NamesContext, StopContext } from "./mentions";
+import { channelsIn, type Names, NamesContext } from "./mentions";
 
 const person = (id: number, name: string, deactivated_at: number | null = null) => ({ id, name, deactivated_at });
 const names: Names = {
@@ -55,7 +56,7 @@ test("a name leads to who that is, beside the conversation", () => {
 
 test("Tab goes past the links of a message that has not the stop of its list", () => {
   const text = "@anna #general https://a.example", out = (stop: boolean) => renderToStaticMarkup(
-    <MemoryRouter><StopContext value={stop}><NamesContext value={{ ...names, here: "/c/5" }}><MessageText text={text} named={[2]} /></NamesContext></StopContext></MemoryRouter>);
+    <MemoryRouter><Reach value={stop}><NamesContext value={{ ...names, here: "/c/5" }}><MessageText text={text} named={[2]} /></NamesContext></Reach></MemoryRouter>);
   expect(out(true)).not.toContain("tabindex");
   expect(out(false).match(/<a [^>]*tabindex="-1"/g)).toHaveLength(3);
 });

@@ -65,10 +65,10 @@ const createLink = async (page: Page) => {
 
 /** The palette with this in its field. A phone has no keys, but the box at the top of the list. */
 const jump = (text = "") => async (page: Page) => {
-  await page.getByRole("button", { name: "Jump to or search" }).click();
+  await page.getByRole("button", { name: "Find a channel, person or action" }).click();
   await page.getByRole("option").first().waitFor();
   await page.waitForLoadState("networkidle"); // the channels that one is not in
-  if (text) await page.getByRole("combobox", { name: "Jump to or search" }).fill(text);
+  if (text) await page.getByRole("combobox", { name: "Find a channel, person or action" }).fill(text);
 };
 const newChannel = async (page: Page) => {
   await page.getByRole("button", { name: "New channel" }).click();
@@ -111,6 +111,27 @@ const actions = async (page: Page, text: string) => {
   }
 };
 const act = (text: string, item: string) => async (page: Page) => { await actions(page, text); await page.getByRole("menuitem", { name: item }).click(); };
+/** The message with 12 reactions, in the middle. Only what is near is on the page. */
+const reacted = async (page: Page) => {
+  const row = page.getByRole("article").filter({ hasText: "Thank you all for three wonderful years" });
+  while (!(await row.count())) {
+    await page.getByRole("log").evaluate((el) => { el.scrollTop -= el.clientHeight / 2; });
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+  }
+  await row.evaluate((el) => el.scrollIntoView({ block: "center" }));
+};
+/** The picker for one of Tom's messages, with this in its field. */
+const pick = (text = "") => async (page: Page) => {
+  if (await page.evaluate(() => matchMedia("(pointer: coarse)").matches)) {
+    await actions(page, TOMS);
+    await page.getByRole("menuitem", { name: "Another emoji" }).click();
+  } else {
+    await message(page, TOMS).hover();
+    await page.getByRole("button", { name: "React to Tom Becker’s message" }).click();
+  }
+  await page.getByRole("group", { name: "Flags" }).waitFor({ state: "attached" });
+  if (text) await page.getByRole("combobox", { name: "Search emoji" }).fill(text);
+};
 /** In `#general`. The one of Mia follows close on another one of hers. */
 const MINE = "And Lee has started on the window. Go and see it from the street.", TOMS = "Helmets, please. Both of you.", EDITED = "We say 15. (edited)";
 const SENT = "I’ll bring the spare battery.";
@@ -213,8 +234,9 @@ export const screens: Screen[] = [
   { id: "home/member", path: "/", as: PRIYA },
   { id: "conversation/long", path: "/c/general" },
   { id: "conversation/unread", path: "/c/deploys" },
-  { id: "conversation/private", path: "/c/money" },
   { id: "conversation/mentioned", path: "/c/website", reach: (page) => page.getByRole("article").filter({ hasText: "@mia" }).waitFor() },
+  { id: "conversation/reactions", path: "/c/general", reach: reacted },
+  { id: "conversation/private", path: "/c/money" },
   { id: "conversation/first-message", path: "/c/general", reach: toStart },
   { id: "conversation/scrolled-up", path: "/c/general", reach: scrolledUp },
   { id: "conversation/empty", path: "/c/ideas" },
@@ -339,13 +361,17 @@ export const screens: Screen[] = [
   },
   { id: "conversation/back-count", path: "/c/website", only: "phone", reach: (page) => page.getByRole("button", { name: "Back to your conversations, 1 new for you" }).waitFor() },
   { id: "conversation/channel-menu", path: "/c/website", reach: (page) => page.getByRole("main").getByRole("button", { name: "More", exact: true }).click() },
-  { id: "composer/text", path: "/c/general", reach: (page) => box(page).fill("The van leaves at eight.\nFirst stop is the harbour office, then the school.\nWho comes along?\nI need two people for the cargo bikes.") },
+  // A draft: put there all at once it would make the box grow without a key, and that counts as a jump when the empty box was drawn already.
+  { id: "composer/text", path: "/c/general", reach: async (page) => { await box(page).fill("The van leaves at eight.\nFirst stop is the harbour office, then the school.\nWho comes along?\nI need two people for the cargo bikes."); await page.reload(); await box(page).waitFor(); } },
   { id: "composer/too-long", path: "/c/general", reach: async (page) => { await box(page).fill(`${"The van leaves at eight. ".repeat(320)}!`); await page.reload(); await page.getByText("1 character too long").waitFor(); } }, // it is a draft
-  ...([["at", "@m"], ["at-channel", "@ch"], ["hash", "#w"]] as const).map(([state, text]): Screen => ({
+  ...([["at", "@m"], ["at-channel", "@ch"], ["hash", "#w"], ["emoji", ":ta"]] as const).map(([state, text]): Screen => ({
     id: `composer/${state}`,
     path: "/c/general",
     reach: async (page) => { await box(page).pressSequentially(text); await page.getByRole("listbox").waitFor(); },
   })),
+  { id: "emoji/open", path: "/c/general", reach: pick() },
+  { id: "emoji/found", path: "/c/general", reach: pick("heart") },
+  { id: "emoji/none", path: "/c/general", reach: pick("zzzz") },
   { id: "direct/one", path: "/", reach: direct("Tom Becker") },
   { id: "direct/several", path: "/", reach: direct("Priya Nair, Jonas Weber") },
   { id: "direct/long-name", path: "/", reach: direct("Maximiliane von Hohenberg-Lichtenstein") },

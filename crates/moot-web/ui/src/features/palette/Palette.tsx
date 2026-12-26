@@ -3,14 +3,13 @@ import { useLocation, useNavigate } from "react-router";
 import { words } from "@/api/client";
 import type { Boot } from "@/api/events";
 import type { Start } from "@/app/boot";
+import type { Make } from "@/app/Shell";
 import { setTheme, useTheme } from "@/app/theme";
 import type { Command, CommandGroup } from "@/components/ui/command-list";
 import { toast } from "@/components/ui/toast";
 import type { IconName } from "@/components/ui/icon";
 import { Palette as Box } from "@/components/ui/palette";
-import { useChannelForm } from "@/features/channels/ChannelForm";
 import { type Channel, channelIcon, conversations, directs, nameOf, others, type Person, useChannelsWith } from "@/features/conversation/channels";
-import { useInvite } from "@/features/invites/InvitePeople";
 import { useOpenDirect } from "@/features/people/direct";
 import { Settings } from "@/features/settings/pages";
 import { useFinder } from "@/lib/find";
@@ -20,10 +19,11 @@ const RECENT = 8;
 // shortcut: no more rows than anyone reads, draw only those on the screen when somebody has to scroll to a channel here
 const MOST = 50;
 const THEMES = [["light", "sun"], ["dark", "moon"], ["system", "screen"]] as const;
-export const JUMP = "Jump to or search";
+/** What it finds. Messages come with the search (M3-04). */
+export const JUMP = "Find a channel, person or action";
 
 type Action = Command & { icon: IconName; run: () => void };
-type Props = {
+type Props = Make & {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   start: Start;
@@ -38,9 +38,8 @@ const rowOf = (boot: Boot) => (channel: Channel): Command =>
 const face = (user: Person): Command => ({ id: `u${user.id}`, label: user.name, note: `@${user.handle}`, user });
 
 /** Mod+K, or the box at the top of the sidebar: to any conversation or action with a few letters. */
-export function Palette({ open, onOpenChange, start: { boot, signOut }, onShortcuts, onMessage, opener }: Props) {
+export function Palette({ open, onOpenChange, start: { boot, signOut }, onShortcuts, onMessage, opener, invite, newChannel }: Props) {
   const navigate = useNavigate(), { pathname } = useLocation(), theme = useTheme(), { contains, startsWith } = useFinder(), openDirect = useOpenDirect();
-  const { invite, dialog } = useInvite(), { ask: newChannel, dialog: channelDialog } = useChannelForm();
   const { channels } = useChannelsWith(boot?.channels ?? [], open && boot !== undefined);
   const went = useRef<"here" | "away">(undefined);
 
@@ -66,8 +65,9 @@ export function Palette({ open, onOpenChange, start: { boot, signOut }, onShortc
 
   const find = (typed: string) => {
     const text = typed.trim(), match = text.replace(/^#/, ""), here = /^\/c\/(\d+)/.exec(pathname)?.[1];
-    const all = boot ? conversations(boot).filter(({ id }) => String(id) !== here).sort((a, b) => (b.last_message_id ?? 0) - (a.last_message_id ?? 0)) : [];
-    const fresh = all.filter(({ me }) => me!.unread_count > 0), recent = all.filter((one) => !fresh.includes(one)).slice(0, RECENT);
+    // Without what is typed: the newest messages first, and not the one that is open.
+    const all = boot && !text ? conversations(boot).filter(({ id }) => String(id) !== here).sort((a, b) => (b.last_message_id ?? 0) - (a.last_message_id ?? 0)) : [];
+    const isNew = ({ me }: Channel) => me!.unread_count > 0;
     /** Everything with a name that has it, and first what starts with it. A person is there once: as somebody to write to, or else, once they are deactivated, as what was written. */
     const found = (boot: Boot) => {
       const row = rowOf(boot), people = text.startsWith("#") ? [] : boot.users.filter(({ id, deactivated_at }) => deactivated_at === null && id !== boot.me.user.id);
@@ -76,10 +76,13 @@ export function Palette({ open, onOpenChange, start: { boot, signOut }, onShortc
       return [...channels.filter(({ kind, archived_at }) => kind !== "dm" && archived_at === null).map(row), ...people.map(face), ...talks.map(row)]
         .filter((one) => names(one).some((name) => contains(name, match))).sort((a, b) => first(a) - first(b) || a.label.localeCompare(b.label)).slice(0, MOST);
     };
-    const groups: CommandGroup[] = !boot ? [] : text ? [{ label: "Channels and people", items: found(boot) }] : [{ label: "Unread", items: fresh.map(rowOf(boot)) }, { label: "Recent", items: recent.map(rowOf(boot)) }];
-    groups.push(
+    const row = boot && rowOf(boot);
+    const groups: CommandGroup[] = [
+      { label: "Unread", items: row ? all.filter(isNew).map(row) : [] },
+      { label: "Recent", items: row ? all.filter((channel) => !isNew(channel)).slice(0, RECENT).map(row) : [] },
+      { label: "Channels and people", items: boot && text ? found(boot) : [] },
       { label: "Actions", items: text.startsWith("#") ? [] : actions.filter(({ label }) => contains(label, text)) },
-    );
+    ];
     return { groups: groups.filter(({ items }) => items.length > 0), match };
   };
   const pick = ({ id }: Command) => {
@@ -98,19 +101,15 @@ export function Palette({ open, onOpenChange, start: { boot, signOut }, onShortc
   };
 
   return (
-    <>
-      <Box
-        open={open}
-        onOpenChange={onOpenChange}
-        label={JUMP}
-        list="Channels, people and actions"
-        find={find}
-        none={(typed) => `Nothing found for “${typed}”`}
-        onPick={pick}
-        back={back}
-      />
-      {dialog}
-      {channelDialog}
-    </>
+    <Box
+      open={open}
+      onOpenChange={onOpenChange}
+      label={JUMP}
+      list="Channels, people and actions"
+      find={find}
+      none={(typed) => `No channel, person or action called “${typed}”`}
+      onPick={pick}
+      back={back}
+    />
   );
 }

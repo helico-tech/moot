@@ -239,13 +239,17 @@ test("E1-08 a channel for a few, and one of them who is taken out while reading 
   await expect(sure).toHaveCount(0);
   const pane = page.getByRole("complementary", { name: "People in #money" });
   await expect(pane.getByRole("list", { name: "People" }).getByRole("listitem")).toHaveText([/Mia Larsen/]);
-  await expect(pane.locator(":focus").or(pane.and(page.locator(":focus")))).toHaveCount(1); // his row is gone
+  await expect(pane).toBeFocused(); // his row is gone
 
   await expect(his.getByText("You’re no longer in #money.")).toBeVisible();
   await expect(chat(his, "general")).toBeVisible();
   await expect(box(his)).toBeFocused();
   await expect(mine(his)).toHaveText(["general", "Browse channels"]);
   expect(await his.evaluate(() => JSON.stringify(localStorage))).not.toContain("What does it c");
+  await his.keyboard.press("ControlOrMeta+k");
+  await his.keyboard.type("money");
+  await expect(his.getByRole("dialog")).toContainText("No channel, person or action called “money”");
+  await his.keyboard.press("Escape");
   await his.goto(pathname);
   await expect(nothing(his)).toBeVisible();
   await expect(his.locator("body")).not.toContainText("money");
@@ -287,6 +291,56 @@ test("leaving a private channel asks first, and tells the last one that it ends 
   await expect(button(hers, "1 person")).toBeVisible();
   await inMenu(hers, "Leave channel");
   await expect(sure(hers)).toContainText("Nobody else is in it. Once you leave, nobody can read it any more.");
+});
+
+test("who leaves a private channel is out of it in every tab, also before the answer comes", async ({ server }) => {
+  await server.setup();
+  const ben = await server.join("ben", "Ben Okafor"), { id } = await ben.api("channel.create", { name: "money", kind: "private" });
+  const page = await ben.open(`/c/${id}`), tab = await ben.open(`/c/${id}`), answer = Promise.withResolvers<void>(), left = page.getByText("You left #money.");
+  await expect(box(tab, "money")).toBeVisible();
+  await page.route("**/api/v1/channel.leave", async (route) => { const response = await route.fetch(); await answer.promise; await route.fulfill({ response }); });
+  await inMenu(page, "Leave channel");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Leave" }).click();
+  for (const where of [page, tab]) await expect(chat(where, "general")).toBeVisible();
+  await expect(box(page)).toBeFocused();
+  await expect(left).toHaveCount(0);
+  // The answer takes nobody away from where they went meanwhile.
+  await page.getByRole("link", { name: "Browse channels" }).click();
+  await expect(page).toHaveURL("/channels");
+  answer.resolve();
+  await expect(left).toBeVisible();
+  await expect(page).toHaveURL("/channels");
+  await expect(tab.locator("[data-slot=toast]")).toHaveCount(0);
+});
+
+test("who is taken out while no page is open finds nothing left of what they wrote there", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), ids: Record<string, number> = {};
+  ben.expectErrors(/404/, /500/);
+  for (const [name, kind] of [["money", "private"], ["plans", "public"]] as const) {
+    const { id } = await mia.api("channel.create", { name, kind });
+    await mia.api("channel.add_member", { channel: id, user: "ben" });
+    await ben.api("message.send", { channel: id, text: "sent" });
+    ids[name] = id;
+  }
+  const page = await ben.open("/"), kept = (page: Page) => page.evaluate(() => JSON.stringify(localStorage));
+  await page.route("**/api/v1/message.send", (route) => route.fulfill({ status: 500 }));
+  for (const name of ["money", "plans"]) {
+    await page.goto(`/c/${ids[name]}`);
+    await box(page, name).press("ArrowUp");
+    await page.getByRole("textbox", { name: "Edit message" }).fill(`edit in ${name}`);
+    await send(page, `unsent in ${name}`);
+    await expect(page.getByText("Not sent.")).toBeVisible();
+    await box(page, name).pressSequentially(`draft in ${name}`);
+  }
+  for (const what of ["unsent in money", "draft in money", "edit in money", "unsent in plans", "draft in plans", "edit in plans"]) expect(await kept(page)).toContain(what);
+  await page.close();
+  for (const id of Object.values(ids)) await mia.api("channel.remove_member", { channel: id, user: "ben" });
+
+  const next = await ben.open("/");
+  await expect.poll(() => kept(next)).not.toContain("in money");
+  // He can join that one again, and go on.
+  await next.waitForLoadState("networkidle");
+  for (const what of ["unsent in plans", "draft in plans", "edit in plans"]) expect(await kept(next)).toContain(what);
 });
 
 test.describe("with the demo team", () => {
@@ -419,7 +473,7 @@ test.describe("with the demo team", () => {
 
     const answer = Promise.withResolvers<void>();
     await page.route(joining, async (route) => { await answer.promise; await route.fulfill({ status: 500 }); });
-    await row(page, "photography").getByRole("button", { name: "Join" }).click();
+    await row(page, "photography").getByRole("button", { name: "Join photography", exact: true }).click();
     await expect(row(page, "photography")).toContainText("Joined"); // before the server has said anything
     await expect(row(page, "photography")).toContainText("4 people");
     await expect(mine(page).filter({ hasText: "photography" })).toHaveCount(1);
@@ -571,7 +625,7 @@ test.describe("with the demo team", () => {
     await button(page, "More about Jonas Weber").click();
     await page.getByRole("menuitem", { name: "Remove from channel" }).click();
     for (const where of [page, hers]) await expect(people(where).getByRole("listitem")).toHaveCount(5);
-    await expect(people(page).locator(":focus").or(people(page).and(page.locator(":focus")))).toHaveCount(1); // his row is gone
+    await expect(people(page)).toBeFocused(); // his row is gone
     await expect(button(page, "4 people")).toBeVisible();
 
     // An admin who only looks at a channel, where no event tells of it.
@@ -599,6 +653,10 @@ test.describe("with the demo team", () => {
     await expect(items(page)).toHaveText(["5 people", "Add people", "Edit channel", "Copy link", "Leave channel", "Archive channel"]);
     await items(page).filter({ hasText: "5 people" }).click();
     await expect(page.getByRole("complementary", { name: "People in #website" })).toBeVisible();
+    await button(page, "More about Priya Nair").click();
+    await expect(sheet).toHaveText("Priya Nair@priyaRemove from channel");
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
     await button(page, "Back to #website").click();
     await inMenu(page, "Leave channel");
     await expect(page.getByText("You left #website.")).toBeVisible();

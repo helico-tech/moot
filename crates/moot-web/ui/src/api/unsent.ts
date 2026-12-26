@@ -92,6 +92,9 @@ export function drop(qc: QueryClient, nonces: (string | null)[]) {
   change(qc, (all) => all.filter((one) => !known.includes(one)));
 }
 
+/** The channels that the browser keeps some of. */
+export const unsentIn = () => stored().map(({ channel }) => channel);
+
 /** Nobody may read here any more what was written in this channel. The cache has none before a channel is opened, and the browser can. */
 export function dropAll(qc: QueryClient, channel: number) {
   for (const one of stored()) if (one.channel === channel) store(one.nonce);

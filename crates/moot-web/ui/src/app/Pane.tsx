@@ -21,7 +21,22 @@ export function late(load: Load) {
     const waiting = use(Waiting), [there, setThere] = useState(Part !== undefined), [failed, setFailed] = useState<{ why: unknown }>();
     useEffect(() => {
       if (there) return;
-      get().then(() => setThere(true), async (why: unknown) => { if (!(await renew())) setFailed({ why }); }); // else this page is on its way out
+      let leaving = false;
+      const leave = () => { leaving = true; };
+      /** Safari stops what still loads when one leaves the page: that is no failure. If the page stays after all, as for a download, it asks again. */
+      const come = async (): Promise<void> => {
+        try {
+          await get();
+        } catch (why) {
+          if (!leaving) throw why;
+          leaving = false;
+          await new Promise((later) => setTimeout(later, 5000)); // a page that goes does not get past this
+          await come();
+        }
+      };
+      addEventListener("beforeunload", leave);
+      come().then(() => setThere(true), async (why: unknown) => { if (!(await renew())) setFailed({ why }); }); // else this page is on its way out
+      return () => removeEventListener("beforeunload", leave);
     }, [there]);
     if (failed) throw failed.why;
     return there && Part ? <Part /> : waiting;
@@ -33,7 +48,7 @@ export function late(load: Load) {
  * After an upgrade of the server the parts of this app are gone: get the new app. Once for each app, or a part that never comes
  * reloads the page without end. And only when the server answers, or the browser's own error page takes the place of the app.
  */
-async function renew() {
+export async function renew() {
   const app = import.meta.url; // its name changes with what is in it
   try {
     if (sessionStorage.getItem("moot.renewed") === app) return false;

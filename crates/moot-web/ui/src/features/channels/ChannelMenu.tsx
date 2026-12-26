@@ -3,7 +3,7 @@ import { type MouseEvent, useState } from "react";
 import { useNavigate } from "react-router";
 import { call, type Schema, words } from "@/api/client";
 import { type Boot, dropChannel, putChannel } from "@/api/events";
-import { isAdmin } from "@/app/boot";
+import { isAdmin, isAt } from "@/app/boot";
 import { useLeave } from "@/app/Page";
 import { IconButton } from "@/components/ui/icon-button";
 import { Menu, MenuItem, MenuLine, MenuTitle } from "@/components/ui/menu";
@@ -35,7 +35,7 @@ export function ChannelMenu({ channel, boot, onEdit, onInvite, onAdd }: Props) {
     const left = { ...channel, member_count: member_count - 1, me: null };
     if (secret) dropChannel(qc, id);
     else putChannel(qc, left);
-    away();
+    if (isAt(id)) away(); // the event can have been faster, and this page is another one by now
     toast(`You left #${name}.`, secret ? {} : { action: { label: "Undo", run: () => void join(qc, left) } });
   };
 

@@ -5,6 +5,7 @@ mod events;
 mod invites;
 mod messages;
 mod people;
+mod reactions;
 
 use std::fmt;
 use std::fs::{self, File};
@@ -40,6 +41,7 @@ pub use people::{
     NewUser, add_session, add_token, add_user, deactivate, end_old_sessions, end_session, has_users, is_deactivated,
     is_taken, lock_of, me, session_caller, set_status, still_fits, token_caller, use_key, user, users,
 };
+pub use reactions::{add_reaction, remove_reaction};
 
 /// File number N brings `PRAGMA user_version` to N.
 const MIGRATIONS: &[&str] = &[

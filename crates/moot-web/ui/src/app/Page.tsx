@@ -1,4 +1,4 @@
-import { type ReactNode, use, useEffect } from "react";
+import { type ReactNode, use, useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { IconButton } from "@/components/ui/icon-button";
 import { cn } from "@/lib/utils";
@@ -13,8 +13,14 @@ export const HOME = { label: "Back to chat", to: "/" };
 
 /** The way back to `to`. In the browser's history when this page was opened from there, or the browser's own Back would open it again. */
 export function useLeave(to: string) {
-  const navigate = useNavigate(), { state } = useLocation();
-  return () => state?.from === to ? navigate(-1) : navigate(to, { replace: true });
+  const navigate = useNavigate(), { state, key } = useLocation(), left = useRef(false);
+  useEffect(() => { left.current = false; }, [key]);
+  return () => {
+    if (left.current) return; // the browser takes a moment to go back, and two quick presses would go twice
+    left.current = true;
+    if (state?.from === to) navigate(-1);
+    else navigate(to, { replace: true });
+  };
 }
 
 type Props = {
@@ -24,7 +30,7 @@ type Props = {
   back?: { label: string; to: string; /** Messages for you there. */ count?: number };
   /** One button in the header, beside the title. */
   action?: ReactNode;
-  /** In place of the title in the header, for a page of the conversations. It has the first-level heading. */
+  /** In place of the title in the header, for a page of the conversations. It has the first-level heading, once there is one. */
   header?: ReactNode;
   /** What stands there until the rest of it has loaded. */
   loading?: ReactNode;
@@ -43,8 +49,8 @@ export function Page({ title, back, action, header, loading, fill = false, class
   useEffect(() => { document.title = titled(title ? `${title} · ${name}` : name, count); }, [title, name, count]);
   return (
     <main aria-label={title ?? name} tabIndex={-1} className={cn("flex min-h-0 min-w-0 flex-1 flex-col bg-background pb-[env(safe-area-inset-bottom)] outline-none", className)}>
-      {(back || pathname !== "/") && (
-        <header data-slot="page-header" className={cn("flex h-13 shrink-0 items-center gap-1 border-b max-sm:px-(--gutter)", header ? "px-(--gutter)" : "px-8", !back && "sm:hidden")}>
+      {(back || header || pathname !== "/") && (
+        <header data-slot="page-header" className={cn("flex h-13 shrink-0 items-center gap-1 border-b max-sm:px-(--gutter)", header ? "px-(--gutter)" : "px-8", !back && !header && "sm:hidden")}>
           {/* The arrow stands on the gutter; the 44 px that take the press begin at the edge of the screen. The title starts where the workspace's name does at home. */}
           <IconButton icon="chevron-left" label={label} count={there} onClick={leave} className={cn("-mr-1 -ml-3 justify-start max-sm:pl-[5px] sm:hidden", there > 0 && "mr-0")} />
           {/* A group: a button with the same name can be in the sidebar and on the page. */}

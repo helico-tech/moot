@@ -10,6 +10,7 @@ import { PageBar } from "@/components/ui/page-bar";
 import { Sheet } from "@/components/ui/sheet";
 import { newToaster, ToastProvider, Toasts } from "@/components/ui/toast";
 import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
+import { OnlyHere } from "@/features/invites/InvitePeople";
 import { MessageMenu, NotifyMenu, Reactions } from "./Dialogs";
 import { Row, Section, Shown, Stage } from "./parts";
 import { maximiliane, mia, nobody, PEOPLE, pictured, pictured2, tom } from "./people";
@@ -29,7 +30,7 @@ function Palette() {
   return (
     <div className="w-140 max-w-full rounded-xl border bg-popover p-2 shadow-lg">
       <CommandList label="Channels, people and actions" groups={[{ label: "Channels and people", items: FOUND }, { label: "Actions", items: ACTIONS }]} value={text} onValueChange={setText} onPick={({ label }) => setText(label)}>
-        <CommandInput label="Jump to or search" placeholder="Jump to or search" />
+        <CommandInput label="Find a channel, person or action" placeholder="Find a channel, person or action" />
       </CommandList>
     </div>
   );
@@ -131,7 +132,7 @@ export default function Overlays() {
         <div className="flex max-w-100 flex-col gap-4">
           <FormNotice>You were signed out. Sign in to go on.</FormNotice>
           <FormNotice kind="error">That handle and password don’t match.</FormNotice>
-          <FormNotice kind="warn">This link works only on this computer. Put moot on an address others can open (see “Run it for your team” in the README), then make a new link.</FormNotice>
+          <OnlyHere />
         </div>
       </Section>
 
@@ -141,7 +142,7 @@ export default function Overlays() {
         <Stage className="h-80">
           <Sheet label="Message by Tom Becker" open modal={false}>
             <p className="font-semibold">Tom Becker</p>
-            <p className="text-xs text-faint">Monday, 2 March, 09:20 · edited 09:25</p>
+            <p className="text-xs text-faint">Monday, 2 March, 09:20<br />Edited 09:25</p>
             <p className="mt-3 pb-4">The new front rack is in.</p>
           </Sheet>
         </Stage>

@@ -12,6 +12,7 @@ const MAX_PASSWORD: usize = 200;
 const MAX_TOPIC: usize = 300;
 pub const MAX_MESSAGE: usize = 8_000;
 const MAX_NONCE: usize = 64;
+const MAX_EMOJI: usize = 32; // bytes
 
 fn too_long(max: usize) -> ApiError {
     invalid(format!("Use at most {max} characters."))
@@ -51,6 +52,15 @@ pub fn message(text: &str, empty: &str) -> Result<String, ApiError> {
 pub fn nonce(text: &str) -> Result<(), ApiError> {
     if text.is_empty() || text.len() > MAX_NONCE || !text.bytes().all(|b| b.is_ascii_graphic() || b == b' ') {
         return Err(invalid(format!("Use 1 to {MAX_NONCE} letters, numbers and signs.")));
+    }
+    Ok(())
+}
+
+/// What somebody reacts with. It is taken as it is: which emoji there are changes every year.
+pub fn emoji(text: &str) -> Result<(), ApiError> {
+    let blank = |c: char| c.is_whitespace() || c.is_control();
+    if text.len() > MAX_EMOJI || text.is_ascii() || text.contains(blank) {
+        return Err(invalid("Use one emoji."));
     }
     Ok(())
 }
@@ -159,6 +169,20 @@ mod tests {
             ("", ""),
         ] {
             assert_eq!(super::block(typed), block, "{typed:?}");
+        }
+    }
+
+    #[test]
+    fn an_emoji_is_short_and_has_no_space() {
+        for good in
+            ["🎉", "❤️", "👩‍❤️‍💋‍👨", "🏴\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}", "5️⃣", &"é".repeat(16)]
+        {
+            assert_eq!(emoji(good), Ok(()), "{good}");
+        }
+        for bad in
+            ["", "a", ":tada:", "🎉 ", "🎉\u{3000}🎉", "🎉\n", "🎉\u{0}", "🎉\u{9b}", &format!("{}a", "é".repeat(16))]
+        {
+            assert_eq!(emoji(bad).map_err(|e| e.message), Err("Use one emoji.".into()), "{bad:?}");
         }
     }
 

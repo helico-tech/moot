@@ -2,7 +2,7 @@
 
 **Found in** the review of M0, [M0.md](../design-review/M0.md). **Pick up with** the next story that touches the file.
 
-43 problems are left. None is a blocker or major: the two majors that are open are in the record, and wait for the owner. An id names the round
+41 problems are left. None is a blocker or major: the two majors that are open are in the record, and wait for the owner. An id names the round
 and the finding; several ids are one problem that was found more than once. Where a line says that ui.md changes, change the page in the
 same commit. When a problem is fixed, take its line out, and delete this file with the last one.
 
@@ -21,13 +21,11 @@ same commit. When a problem is fixed, take its line out, and delete this file wi
 
 ## What the app does
 
-- **home/workspace-menu and every dialog**, desktop and phone (minor; R1-48, R2-44, R3-33). Back does not close an open menu,
-  sheet or dialog. It changes the page under it, or leaves moot, and typed text is lost. **Do:** close them when the route
-  changes; on a phone Back closes the sheet first. Write the rule in ui.md, section 3.
 - **kit/dialog and every menu**, desktop and phone (minor; R2-42, R3-34). A double click opens a dialog or a menu and closes it
   again. **Do:** ignore a press beside it, or on its opener, for about 500 ms after it opens.
-- **settings/list**, phone, both themes (minor; R3-35). A double tap on the back arrow also opens the workspace menu. **Do:** take
-  no press on the new page for about 300 ms.
+- **settings/list**, phone, both themes (minor; R3-35, and M1 R1-108). A double tap on the back arrow also opens the workspace
+  menu, and a double click on the cross of the people pane opens it again. **Do:** take no press on the new page for about 300 ms.
+  Two quick presses no longer go back twice.
 - **kit/dialog**, desktop and phone (minor; R2-46, R3-36). Esc throws away what was typed in a form, which a press beside it does
   not. **Do:** keep it for the next opening until it is sent or cancelled. Write it in ui.md, section 5.
 - **kit/overlays**, desktop light (minor; R2-47). A menu with a choice opens on its first row and not on the chosen one. **Do:**
@@ -53,8 +51,6 @@ same commit. When a problem is fixed, take its line out, and delete this file wi
   `max-sm:py-2.5` beside `max-sm:min-h-11`.
 - **kit/controls, kit/dialog**, every size and theme (polish; R1-16, R2-11). The ring of a field takes all 4 px between it and its
   label or error. **Do:** draw the ring on the border, or make the gap 8 px.
-- **kit/controls**, phone, both themes (minor; R3-02, R3-23). The segmented control is as wide as its words in the kit, and as
-  wide as a field in Settings. **Do:** put the width into the component.
 - **kit/controls**, desktop, both themes (polish; R2-39). The list of a select opens 4 px below its field, that of a combobox 8
   px. **Do:** 8 px for both.
 - **kit/controls**, desktop, both themes (polish; R3-41). The focus ring starts in the colour of the text and fades to blue in 100

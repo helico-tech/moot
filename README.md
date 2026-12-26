@@ -2,12 +2,12 @@
 
 Team chat a small team hosts for itself.
 
-**You cannot chat with it yet.** 0.1.0 is the first version: the server, and the empty app with its settings, light and dark.
-Channels and messages come with 0.2.0.
+Version 0.2.0 is the first one a team can talk on: public channels, messages with Markdown, invites, and a connection that comes back by
+itself. Unread counts, threads, reactions, mentions and direct messages come with 0.3.0.
 
 ## Look at it
 
-With Docker, then open http://127.0.0.1:8484:
+With Docker. It prints a link: open that to name your workspace and make your account.
 
 ```sh
 docker run --rm -p 127.0.0.1:8484:8484 -v moot-data:/data ghcr.io/helico-tech/moot
@@ -28,6 +28,9 @@ The first time, `docker logs moot` shows the link to set it up with.
 Caddy, `tailscale serve` or a Cloudflare Tunnel on the same machine gives you the HTTPS.
 [Running it for real](docs/design/release.md#8-running-it-for-real) has the few lines for each, backups, and a checklist.
 
+To look around first, `docker run --rm -p 127.0.0.1:8484:8484 ghcr.io/helico-tech/moot serve --demo` shows a made-up team. Open
+http://127.0.0.1:8484 and sign in as `mia`, with the password `demo-team`.
+
 ## What it will be
 
 - One program and one folder of data, on a machine you pick. No other service, and no account anywhere else.
@@ -38,7 +41,7 @@ Caddy, `tailscale serve` or a Cloudflare Tunnel on the same machine gives you th
 ## Read more
 
 - [Vision](docs/vision.md) and [architecture](docs/architecture.md)
-- [What comes when](work/queue.md): 0.2.0 is the first version you can chat with
+- [What comes when](work/queue.md)
 - [How to work on it](AGENTS.md)
 
 ## Security

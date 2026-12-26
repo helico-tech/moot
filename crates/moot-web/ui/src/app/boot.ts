@@ -2,7 +2,7 @@ import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-quer
 import { useEffect, useRef, useState } from "react";
 import { matchPath, useNavigate, useOutletContext } from "react-router";
 import { ApiError, call, onSignedOut, words } from "@/api/client";
-import { applyEvent, BOOT, type Boot, connect, type Event, readFailed, startOver } from "@/api/events";
+import { applyEvent, BOOT, type Boot, connect, readFailed, startOver, tidy } from "@/api/events";
 import { toast } from "@/components/ui/toast";
 import { belongTo, forget, inUse, isOthers } from "@/lib/kept";
 import { type Connection, useTrouble } from "./connection";
@@ -33,18 +33,22 @@ async function read(qc: QueryClient, signal: AbortSignal) {
   return boot;
 }
 
-/** Somebody else is signed in here now. Nothing of whoever was here before stays on the page, and nothing goes out in the other one's name. */
+let left = false;
+/**
+ * Somebody else is signed in here now. Nothing of whoever was here before stays on the page, and nothing goes out in the other one's name.
+ * One sign-in elsewhere comes here as several storage events, and the stream can say it too: a second reload would break off the first.
+ */
 function leave() {
-  location.reload();
+  if (!left) {
+    left = true;
+    document.documentElement.hidden = true; // the new page can take a while to come
+    location.reload();
+  }
   return new Promise<never>(() => {});
 }
 
-/** The name of the channel on this page, when it is the one that somebody else has just taken you out of. */
-function takenOutOf(event: Event, me: number | undefined) {
-  if (event.type !== "member.left" || event.data.user_id !== me || event.data.by_id === me) return;
-  const { id, name } = event.data.channel;
-  return matchPath("/c/:channel/*", location.pathname)?.params.channel === String(id) ? name : undefined;
-}
+/** Whether this page is one of that channel. */
+export const isAt = (channel: number) => matchPath("/c/:channel/*", location.pathname)?.params.channel === String(channel);
 
 /** client.boot, then the stream from its seq. Called once, above every screen that reads. */
 export function useStart(): Start {
@@ -64,13 +68,21 @@ export function useStart(): Start {
     const from = qc.getQueryData<Boot>(BOOT)?.seq; // events change the rest of it, and must not open a new connection
     if (!ready || from === undefined) return;
     let down = false;
+    const goHome = () => navigate("/", { replace: true }), tell = (name: string | null) => toast(`You’re no longer in #${name}.`);
+    const again = async () => {
+      const here = (await startOver(qc)).find(({ id }) => isAt(id));
+      if (here) { goHome(); tell(here.name); }
+      setRound((n) => n + 1);
+    };
     const { stop } = stream.current = connect(from, {
       event: (event) => {
         applyEvent(qc, event);
-        const name = takenOutOf(event, qc.getQueryData<Boot>(BOOT)?.me.user.id);
-        if (!name) return;
-        navigate("/", { replace: true });
-        toast(`You’re no longer in #${name}.`);
+        const me = qc.getQueryData<Boot>(BOOT)?.me.user.id;
+        if (event.type !== "member.left" || event.data.user_id !== me || !isAt(event.data.channel.id)) return;
+        const { channel: { kind, name }, by_id } = event.data, mine = by_id === me;
+        // Who leaves by themselves has the answer to say so, here or in another tab. Of a public channel this page still has something to show.
+        if (!mine || kind !== "public") goHome();
+        if (!mine) tell(name);
       },
       live: (now) => {
         setRetryAt(undefined);
@@ -81,11 +93,12 @@ export function useStart(): Start {
       lost: (at) => { down = true; setRetryAt(at); },
       signedOut: (reason) => over(reason === "deactivated" ? reason : "signed out"),
       // Not up to date until the next connection says so.
-      reset: () => { setRetryAt((at) => at ?? Date.now()); void startOver(qc).then(() => setRound((n) => n + 1)); },
+      reset: () => { setRetryAt((at) => at ?? Date.now()); void again(); },
       others: () => void leave(),
     });
     return stop;
   }, [qc, ready, round]);
+  useEffect(() => { if (ready) void tidy(qc); }, [qc, ready]);
   useEffect(() => {
     if (!ready) return;
     const changed = () => { if (isOthers()) void leave(); };

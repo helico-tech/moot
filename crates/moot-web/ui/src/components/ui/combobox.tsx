@@ -137,7 +137,7 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
       }}
       placeholder={Array.isArray(chosen) && chosen.length > 0 ? undefined : placeholder}
       // The text stands where that of an input and a select does: the padding at the left, and that below, which lifts it by 1 px.
-      className={cn("h-6 min-w-16 flex-1 bg-transparent pr-1 pb-0.5 pl-[5px] outline-none placeholder:text-faint placeholder:text-ellipsis max-sm:-my-1.5 max-sm:h-11 max-sm:pr-2 max-sm:pb-0 max-sm:pl-[9px]", held && "pl-0 max-sm:pl-0")}
+      className={cn("h-6 min-w-16 flex-1 bg-transparent pr-1 pb-0.5 pl-[5px] outline-none placeholder:text-faint placeholder:text-ellipsis max-sm:-my-1.5 max-sm:h-11 max-sm:pr-2 max-sm:pb-0 max-sm:pl-[9px]", held && "pl-0 max-sm:pl-0", Array.isArray(chosen) && chosen.length > 0 && "max-sm:pl-[7px]")}
     />
   );
   return (
@@ -170,7 +170,7 @@ export function Combobox({ options, placeholder, empty, disabled, className, "ar
         )}
       >
         {Array.isArray(chosen) ? (
-          <Base.Chips aria-label={chosen.length > 0 ? "Chosen" : undefined} className="flex min-w-0 flex-1 flex-wrap items-center gap-1 max-sm:gap-y-3">
+          <Base.Chips aria-label={chosen.length > 0 ? "Chosen" : undefined} className={cn("flex min-w-0 flex-1 flex-wrap items-center gap-1 max-sm:gap-y-3", chosen.length > 0 && "max-sm:pl-0.5")}>
             {chosen.map((choice) => (
               <Base.Chip
                 key={choice.id}

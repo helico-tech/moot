@@ -1090,6 +1090,7 @@ export function remarkMentions() {
   `@name` and `#name` is marked, and moot makes a chip only for an id in `Message.mentions` and a link only for a channel that exists.
   Look the name up in the component and return `<>{children}</>` for the rest, as `:emoji:` does.
 - `gemoji`: import `nameToEmoji` alone (15 kB gzip). The full list with search words makes it 45 kB.
+  The picker needs that list. `lib/emoji` imports it as `gemoji?whole`, so that it is a module of its own and stays out of the first screen.
 - Tailwind takes the looks from lists, headings and links. `.message-text` in `index.css` gives them back; copy it from
   here and set the sizes from the UI page.
 

@@ -62,7 +62,7 @@ test("E2-04 direct message @webkit", async ({ server }) => {
 test("the keys open a new message, and the palette finds people", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
   await server.join("cara", "Cara Lind");
-  const page = await mia.open("/c/1"), keys = page.keyboard, find = page.getByRole("combobox", { name: "Jump to or search" });
+  const page = await mia.open("/c/1"), keys = page.keyboard, find = page.getByRole("combobox", { name: "Find a channel, person or action" });
   await expect(box(page)).toBeFocused();
   await keys.press("ControlOrMeta+Shift+K");
   await expect(page.getByRole("combobox", { name: "To" })).toBeFocused();
@@ -70,12 +70,14 @@ test("the keys open a new message, and the palette finds people", async ({ serve
   await expect(box(page)).toBeFocused();
   await keys.press("ControlOrMeta+Shift+K");
   await keys.type("ben");
+  await expect(page.getByRole("option")).toBeVisible(); // Enter picks nobody who is not in sight
   await keys.press("Enter");
   await keys.press("Enter");
   await expect(field(page, "Ben Okafor")).toBeFocused();
   // Again the same one: the focus is in the box, and nothing else has happened.
   await keys.press("ControlOrMeta+Shift+K");
   await keys.type("ben");
+  await expect(page.getByRole("option")).toBeVisible();
   await keys.press("Enter");
   await keys.press("Enter");
   await expect(page.getByRole("dialog")).toHaveCount(0);

@@ -1,9 +1,10 @@
 import { type RefObject, use, useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
+import { usePhone } from "@/lib/phone";
 import { type Command, CommandLook } from "./command-list";
 import { found, Layer } from "./layer";
 
-const ROOM = 298, GAP = 4; // px: eight rows, and to the box
+const ROOM = 298, ROOM_ON_PHONE = 362, GAP = 4; // px: eight rows, and to the box
 
 /** `said`: its name where the icon says a part of it, "#website". */
 export type Offered = Command & { said?: string };
@@ -35,7 +36,7 @@ export function CompletionList({ id, label, items, at, onAt, match, onPick }: Pr
       id={id}
       role="listbox"
       aria-label={label}
-      data-slot="command-list"
+      data-slot="completions"
       onMouseDown={(event) => event.preventDefault()} // the field keeps the focus
       className="max-h-[inherit] overflow-y-auto overscroll-contain rounded-lg border bg-popover p-1 text-sm shadow-md max-sm:rounded-none max-sm:border-x-0"
     >
@@ -60,14 +61,14 @@ export function CompletionList({ id, label, items, at, onAt, match, onPick }: Pr
 
 /** Puts it above a box, whatever that box is in, and below it where there is more room. On a phone it is as wide as the screen. */
 export function Completions({ over, ...props }: Props & { over: RefObject<HTMLElement | null> }) {
-  const place = useRef<HTMLDivElement>(null);
+  const place = useRef<HTMLDivElement>(null), room = usePhone() ? ROOM_ON_PHONE : ROOM;
   useLayoutEffect(() => {
     const box = over.current!.closest("[data-slot=composer]")!;
     const put = () => {
-      const { top, bottom, left, width } = box.getBoundingClientRect(), below = window.innerHeight - bottom, above = top > ROOM + 2 * GAP || top >= below, { style } = place.current!;
+      const { top, bottom, left, width } = box.getBoundingClientRect(), below = window.innerHeight - bottom, above = top > room + 2 * GAP || top >= below, { style } = place.current!;
       style.top = `${above ? top - GAP : bottom + GAP}px`;
       style.translate = above ? "0 -100%" : "";
-      style.maxHeight = `${Math.min(ROOM, (above ? top : below) - 2 * GAP)}px`;
+      style.maxHeight = `${Math.min(room, (above ? top : below) - 2 * GAP)}px`;
       style.setProperty("--left", `${left}px`);
       style.setProperty("--width", `${width}px`);
     };
@@ -81,7 +82,7 @@ export function Completions({ over, ...props }: Props & { over: RefObject<HTMLEl
       window.removeEventListener("resize", put);
       window.removeEventListener("scroll", put, true);
     };
-  }, [over]);
+  }, [over, room]);
   return createPortal(
     <div ref={place} className="fixed left-(--left) z-60 w-[min(var(--width),--spacing(100))] max-sm:inset-x-0 max-sm:w-auto"><CompletionList {...props} /></div>,
     use(Layer) ?? document.body,

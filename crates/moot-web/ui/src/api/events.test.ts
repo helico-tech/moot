@@ -1,4 +1,4 @@
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { expect, test, vi } from "vitest";
 import type { Schema } from "./client";
 import { listKey } from "./messages";
@@ -132,10 +132,11 @@ test("who was taken out of a private channel while events were missed keeps noth
   qc.setQueryDefaults(BOOT, { queryFn: () => now });
   qc.setQueryData<Boot>(BOOT, boot);
   qc.setQueryData(listKey(1), { items: [] });
-  await startOver(qc);
+  new QueryObserver(qc, { queryKey: listKey(1), enabled: false }).subscribe(() => {}); // it is on the page: one that nobody looks at goes anyway
+  expect(await startOver(qc)).toEqual([]);
   expect(qc.getQueryData(listKey(1))).toBeDefined();
   now = { ...boot, channels: [] };
-  await startOver(qc);
+  expect((await startOver(qc)).map(({ name }) => name)).toEqual(["general"]);
   expect(qc.getQueryData(listKey(1))).toBeUndefined();
 });
 
@@ -146,6 +147,19 @@ test("the list of all channels is read again when one of them changes", () => {
     applyEvent(qc, EVENTS[name]!.event);
     expect(qc.getQueryState(CHANNELS)?.isInvalidated, name).toBe(again);
   }
+});
+
+test.each([info, undefined])("an answer that was read before the workspace got its new name does not bring the old one back: %j", async (before) => {
+  const qc = new QueryClient(), answers: ((name: string) => void)[] = [];
+  if (before) qc.setQueryData(INFO, before);
+  const queryFn = () => new Promise((then) => answers.push((name) => then({ ...info, name })));
+  const stop = new QueryObserver(qc, { queryKey: INFO, queryFn }).subscribe(() => {});
+  applyEvent(qc, EVENTS["a workspace with a new name"]!.event);
+  answers[0]!("Test");
+  await expect.poll(() => answers.length).toBe(2);
+  answers[1]!("Harbour Bikes");
+  await expect.poll(() => [qc.isFetching(), qc.getQueryData(INFO)]).toEqual([0, { ...info, name: "Harbour Bikes" }]);
+  stop();
 });
 
 test("an event before anything is loaded is no fault", () => {
@@ -232,5 +246,23 @@ test("a change to an unread message has the channel counted again, until the cou
   expect(unread()).toBe(3);
   answers[1]!({ ...place(1, 5), counted_to: 8, unread_count: 2 });
   await vi.waitFor(() => expect(unread()).toBe(2));
+  vi.unstubAllGlobals();
+});
+
+test("a count that does not come is asked for again, and one that is refused is not", async () => {
+  vi.useFakeTimers();
+  const statuses = [503, 429, 403];
+  let asked = 0;
+  vi.stubGlobal("fetch", async () => Response.json({}, { status: statuses[asked++]! }));
+  const qc = new QueryClient();
+  qc.setQueryData<Boot>(BOOT, start);
+  applyEvent(qc, created(said(6)));
+  applyEvent(qc, { seq: 206, at: 1, type: "message.deleted", data: { message: said(6, { deleted_at: 9 }), thread: null } });
+  for (const times of [1, 2, 3, 3]) {
+    await vi.advanceTimersByTimeAsync(100);
+    expect(asked).toBe(times);
+    await vi.advanceTimersByTimeAsync(3000);
+  }
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });

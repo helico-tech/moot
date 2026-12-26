@@ -69,7 +69,7 @@ function Row({ channel }: { channel: Channel }) {
       to={`/c/${id}`}
       actions={!me && archived_at === null && (
         // The button goes at once, and the focus would go with it: the row has it then.
-        <Button size="sm" onClick={({ currentTarget }) => { currentTarget.closest("li")?.querySelector("a")?.focus(); void join(qc, channel); }}>Join</Button>
+        <Button size="sm" aria-label={`Join ${name}`} onClick={({ currentTarget }) => { currentTarget.closest("li")?.querySelector("a")?.focus(); void join(qc, channel); }}>Join</Button>
       )}
     />
   );

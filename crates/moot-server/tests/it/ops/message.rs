@@ -168,6 +168,23 @@ mod send {
         assert_eq!(s.ask("SELECT json_array(count(*)) FROM messages").await, json!([2]));
     }
 
+    /// The nonce of a message does not lead back into a private channel.
+    #[tokio::test]
+    async fn twice_from_outside() {
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        ada.call("channel.create", json!({"name": "money", "kind": "private"})).await;
+        let member = json!({"channel": "money", "user": "ben"});
+        ada.call("channel.add_member", member.clone()).await;
+        let first = ben.call("message.send", json!({"channel": "money", "text": "Secret", "nonce": "7f3a"})).await;
+        ada.call("channel.remove_member", member.clone()).await;
+        let elsewhere = json!({"channel": "general", "text": "Bye", "nonce": "7f3a"});
+        is(ben.fails("message.send", elsewhere.clone()).await, 404, "That message is gone.");
+        assert_eq!(s.ask("SELECT json_array(count(*)) FROM messages").await, json!([1]));
+        ada.call("channel.add_member", member).await;
+        assert_eq!(ben.call("message.send", elsewhere).await, first);
+    }
+
     #[tokio::test]
     async fn refused() {
         let input = json!({"channel": "general", "text": "Hello"});
@@ -722,5 +739,215 @@ mod delete {
         for id in [0, -1, 999] {
             is(ada.fails("message.delete", json!({"message_id": id})).await, 404, "That message is gone.");
         }
+    }
+}
+
+mod react {
+    use std::time::Duration;
+
+    use serde_json::json;
+
+    use crate::ops::{is, refused_without_a_session, types};
+    use crate::server::{TestServer, nothing};
+
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        ada.call("channel.create", json!({"name": "plans"})).await;
+        ben.call("channel.join", json!({"channel": "plans"})).await;
+        let mut expected = ada.call("message.send", json!({"channel": "plans", "text": "The rack is in"})).await;
+        let (mut his, mut others) = (ben.events().await, s.owner().events().await);
+
+        // All in one moment, and still in the order in which they came.
+        let react = async |by: &crate::server::Client, emoji: &str| {
+            by.call("message.react", json!({"message_id": 1, "emoji": emoji})).await
+        };
+        react(&ben, "🎉").await;
+        react(&ada, "👀").await;
+        react(&ben, "👀").await;
+        let now = react(&ada, "🎉").await;
+        expected["reactions"] = json!([
+            {"emoji": "🎉", "user_ids": [ben.id, ada.id]},
+            {"emoji": "👀", "user_ids": [ada.id, ben.id]},
+        ]);
+        assert_eq!(now, expected);
+        assert_eq!(ben.call("message.show", json!({"message_id": 1})).await, expected);
+        assert_eq!(ben.call("message.list", json!({"channel": "plans"})).await["items"][0], expected);
+
+        let heard = his.up_to_now().await;
+        assert_eq!(types(&heard), ["reaction.added"; 4]);
+        let first = json!({"channel_id": expected["channel_id"], "message_id": 1, "emoji": "🎉", "user_id": ben.id});
+        assert_eq!(heard[0]["data"], first);
+        // It is for nobody, and who only looks at the channel hears nothing.
+        assert!(others.up_to_now().await.is_empty());
+        let me = &ben.call("channel.show", json!({"channel": "plans"})).await["me"];
+        assert_eq!((&me["unread_count"], &me["mention_count"]), (&json!(1), &json!(0)));
+
+        // An edit leaves them, and deleting takes them away.
+        s.clock().advance(Duration::from_secs(60));
+        let edited = ada.call("message.edit", json!({"message_id": 1, "text": "It is in"})).await;
+        assert_eq!(edited["reactions"], expected["reactions"]);
+        his.up_to_now().await;
+        ada.call("message.delete", json!({"message_id": 1})).await;
+        assert_eq!(his.next("message.deleted").await["data"]["message"]["reactions"], json!([]));
+        assert_eq!(s.ask("SELECT json_array(count(*)) FROM reactions").await, json!([0]));
+    }
+
+    #[tokio::test]
+    async fn twice() {
+        let s = TestServer::start().await;
+        let ada = s.member("ada").await;
+        ada.call("message.send", json!({"channel": "general", "text": "Hello"})).await;
+        let input = json!({"message_id": 1, "emoji": "🎉"});
+        let once = ada.call("message.react", input.clone()).await;
+        let mut events = ada.events().await;
+        assert_eq!(ada.call("message.react", input).await, once);
+        assert!(events.up_to_now().await.is_empty());
+    }
+
+    /// The 21st is refused, and one that is there can still be joined.
+    #[tokio::test]
+    async fn twenty_are_the_most() {
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        ada.call("message.send", json!({"channel": "general", "text": "Hello"})).await;
+        let animals: Vec<_> = ('🐀'..).take(21).map(|c| json!({"message_id": 1, "emoji": c})).collect();
+        for input in &animals[..20] {
+            ada.call("message.react", input.clone()).await;
+        }
+        let e = ben.fails("message.react", animals[20].clone()).await;
+        assert_eq!(e.code, "conflict");
+        is(e, 409, "A message can have 20 different emoji.");
+        ada.call("message.react", animals[0].clone()).await;
+        let full = ben.call("message.react", animals[0].clone()).await;
+        assert_eq!(full["reactions"].as_array().unwrap().len(), 20);
+        assert_eq!(full["reactions"][0]["user_ids"], json!([ada.id, ben.id]));
+        // With one gone there is room again.
+        ada.call("message.unreact", animals[1].clone()).await;
+        ben.call("message.react", animals[20].clone()).await;
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        refuses("message.react").await;
+    }
+
+    /// Who may not call it: the same for both.
+    pub async fn refuses(op: &str) {
+        let input = json!({"message_id": 1, "emoji": "🎉"});
+        refused_without_a_session(op, input.clone()).await;
+
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        ada.call("channel.create", json!({"name": "plans"})).await;
+        ada.call("message.send", json!({"channel": "plans", "text": "Hello"})).await;
+        let before = ada.call("message.react", input.clone()).await;
+        let mut events = ada.events().await;
+        is(ben.fails(op, input.clone()).await, 403, "Join #plans first.");
+        ada.call("channel.archive", json!({"channel": "plans"})).await;
+        is(ada.fails(op, input).await, 409, "#plans is archived.");
+        assert_eq!(types(&events.up_to_now().await), ["channel.archived"]);
+        assert_eq!(ada.call("message.show", json!({"message_id": 1})).await, before);
+
+        // One in a private channel is as gone as one that never was.
+        let secret = s.private("secret", &[ben.id]).await;
+        let sent = ben.call("message.send", json!({"channel": secret, "text": "Hello"})).await;
+        for client in [&ada, &s.owner()] {
+            let hidden = client.fails(op, json!({"message_id": sent["id"], "emoji": "🎉"})).await;
+            is(hidden, 404, "That message is gone.");
+        }
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        takes_one_emoji("message.react").await;
+    }
+
+    /// What they do not take, the same for both.
+    pub async fn takes_one_emoji(op: &str) {
+        let s = TestServer::start().await;
+        let ada = s.member("ada").await;
+        ada.call("message.send", json!({"channel": "general", "text": "Hello"})).await;
+        let mut events = ada.events().await;
+        for emoji in ["", "ok", "🎉 🎉", "🎉\n", "🎉\u{0}", &"🎉".repeat(9)] {
+            let e = ada.fails(op, json!({"message_id": 1, "emoji": emoji})).await;
+            assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (400, "invalid", "Use one emoji."));
+            assert_eq!(e.field.as_deref(), Some("emoji"));
+        }
+        for input in [
+            nothing(),
+            json!({"message_id": 1}),
+            json!({"emoji": "🎉"}),
+            json!({"message_id": 1, "emoji": null}),
+            json!({"message_id": 1, "emoji": "🎉", "user_id": 1}),
+        ] {
+            let e = ada.fails(op, input).await;
+            assert_eq!((e.status, e.code.as_str(), e.field), (400, "invalid", None));
+        }
+        for id in [0, -1, 999] {
+            is(ada.fails(op, json!({"message_id": id, "emoji": "🎉"})).await, 404, "That message is gone.");
+        }
+        assert!(events.up_to_now().await.is_empty());
+        // At the limit: 32 bytes.
+        ada.call(op, json!({"message_id": 1, "emoji": "🎉".repeat(8)})).await;
+        ada.call("message.delete", json!({"message_id": 1})).await;
+        is(ada.fails(op, json!({"message_id": 1, "emoji": "🎉"})).await, 404, "That message is gone.");
+    }
+}
+
+mod unreact {
+    use serde_json::json;
+
+    use super::react::{refuses, takes_one_emoji};
+    use crate::ops::types;
+    use crate::server::TestServer;
+
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        ada.call("message.send", json!({"channel": "general", "text": "Hello"})).await;
+        for (by, emoji) in [(&ada, "🎉"), (&ben, "👀"), (&ben, "🎉")] {
+            by.call("message.react", json!({"message_id": 1, "emoji": emoji})).await;
+        }
+        let mut hers = ada.events().await;
+
+        // Only one's own goes, and an emoji that nobody has left goes with it.
+        let left = ben.call("message.unreact", json!({"message_id": 1, "emoji": "🎉"})).await;
+        let expected = json!([{"emoji": "🎉", "user_ids": [ada.id]}, {"emoji": "👀", "user_ids": [ben.id]}]);
+        assert_eq!(left["reactions"], expected);
+        let left = ben.call("message.unreact", json!({"message_id": 1, "emoji": "👀"})).await;
+        assert_eq!(left["reactions"], json!([{"emoji": "🎉", "user_ids": [ada.id]}]));
+        assert_eq!(ada.call("message.show", json!({"message_id": 1})).await, left);
+
+        let heard = hers.up_to_now().await;
+        assert_eq!(types(&heard), ["reaction.removed"; 2]);
+        assert_eq!(heard[0]["data"], json!({"channel_id": 1, "message_id": 1, "emoji": "🎉", "user_id": ben.id}));
+    }
+
+    #[tokio::test]
+    async fn twice() {
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        ada.call("message.send", json!({"channel": "general", "text": "Hello"})).await;
+        let input = json!({"message_id": 1, "emoji": "🎉"});
+        ada.call("message.react", input.clone()).await;
+        let mut events = ada.events().await;
+        // That of somebody else stays.
+        assert_eq!(ben.call("message.unreact", input.clone()).await["reactions"][0]["user_ids"], json!([ada.id]));
+        ada.call("message.unreact", input.clone()).await;
+        assert_eq!(ada.call("message.unreact", input).await["reactions"], json!([]));
+        assert_eq!(types(&events.up_to_now().await), ["reaction.removed"]);
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        refuses("message.unreact").await;
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        takes_one_emoji("message.unreact").await;
     }
 }

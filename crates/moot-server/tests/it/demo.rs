@@ -149,6 +149,11 @@ async fn the_messages() {
     has("a mention of Mia", &|m| m.text.contains("@mia"));
     has("a mention of Tom", &|m| m.text.contains("@tom"));
     has("one of Noor’s", &|m| m.user_id == 11);
+    has("twelve reactions, two of them Mia’s", &|m| {
+        m.user_id == 11
+            && m.reactions.len() == 12
+            && m.reactions.iter().filter(|r| r.user_ids.contains(&1)).count() == 2
+    });
     let marks =
         ["\n# ", "**", "*almost*", "~~", "`HB-200`", "\n```\n", "\n> ", "\n- ", "\n1. ", "](https://", "\n|---"];
     has("every mark", &|m| marks.iter().all(|mark| format!("\n{}", m.text).contains(mark)));

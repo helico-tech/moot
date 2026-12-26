@@ -9,8 +9,9 @@ import type { VFile } from "vfile";
 import { CodeBlock } from "@/components/ui/code";
 import { Icon } from "@/components/ui/icon";
 import { Sideways } from "@/components/ui/sideways";
+import { Reach } from "./focus";
 import { moment } from "./format";
-import { NamedContext, NamesContext, split, StopContext } from "./mentions";
+import { NamedContext, NamesContext, split } from "./mentions";
 import { usePaneLink } from "./pane";
 import { cn } from "./utils";
 
@@ -27,7 +28,7 @@ const ONLY_EMOJI = new RegExp(String.raw`^\s*(?:${FACE}\s*){1,3}$`, "u");
 const TOO_DEEP = /(?:(?:>|[-+*][ \t]|\d+[.)][ \t])[ \t]*){30}|[*_~]{100}|(?:[*_~[][^*_~[]{0,4}){300}/;
 /**
  * At each mark in an address it reads on to the end of the marks, to see whether the address ends there. 8 000 "]" after
- * "www.a" take ten seconds.
+ * "www.a" take ten seconds. Without an address they cost nothing: a test that prints a hundred dots is a common thing to paste.
  */
 const LONG_END = /(?:[!"'),.:;?\]_*~]|&[a-z]+;){100}/i;
 /**
@@ -36,7 +37,12 @@ const LONG_END = /(?:[!"'),.:;?\]_*~]|&[a-z]+;){100}/i;
  * is none, which it finds at the end of it. Then the next one starts within it, where "www." comes after a "_".
  */
 const VAIN = /\\``|_www\./gi;
-const tooMuch = (text: string) => TOO_DEEP.test(text) || LONG_END.test(text) || (text.match(VAIN)?.length ?? 0) > 50;
+/** The start or the end of a code block. Each block has a frame and a button of its own: a thousand of them hold up the page of whoever reads there. */
+const FENCE = /^[^`~\n]{0,20}(?:```|~~~)/gm;
+/** After "> " or "- " it asks of each line that follows whether it still belongs there, and looks through all that came before. */
+const LINE = /\n/g;
+const many = (text: string, what: RegExp, most: number) => (text.match(what)?.length ?? 0) > most;
+const tooMuch = (text: string) => TOO_DEEP.test(text) || (/www\.|http/i.test(text) && LONG_END.test(text)) || many(text, VAIN, 50) || many(text, FENCE, 100) || many(text, LINE, 1000);
 
 /** `:tada:` is the character. A name that is none stays as it is. */
 const withEmoji = (text: string) => text.replace(EMOJI, (typed, name: string) => (Object.hasOwn(nameToEmoji, name) ? nameToEmoji[name]! : typed));
@@ -124,7 +130,8 @@ function here(href: string) {
   return origin === location.origin && !/^\/([\/\\]|(api|files|hooks|mcp|healthz)(\/|$))/.test(pathname) ? pathname + search + hash : undefined;
 }
 
-const useStop = () => (use(StopContext) ? undefined : -1);
+/** Tab stops at a link only where `Reach` says so. */
+const useStop = () => (use(Reach) ? undefined : -1);
 const InPlace = (props: ComponentProps<typeof Link>) => <Link {...props} tabIndex={useStop()} />;
 const Away = (props: ComponentProps<"a">) => <a {...props} target="_blank" rel="noopener noreferrer" tabIndex={useStop()} />;
 
