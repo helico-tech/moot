@@ -11,6 +11,9 @@ const NEAR = 400;
 /** So much of a page stays on the screen when one turns it with a key, in px. */
 const OVERLAP = 40;
 
+/** So much of the list fades above the composer, in px: the mask and the padding for scrolling below say the same. */
+const FADE = 8;
+
 /** The height of a bar that lies over the list (page-bar.tsx), in px. */
 const BAR = 36;
 
@@ -80,6 +83,7 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
     overscan: 8,
     paddingEnd: 16,
     scrollPaddingStart: leading.current,
+    scrollPaddingEnd: FADE,
     anchorTo: "end", // older rows on top, and rows that grow, leave the view in place
     followOnAppend: !hasNewer && !open.current, // a new last row is followed, but only from the end
     scrollEndThreshold: END,
@@ -212,7 +216,7 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
     turned.current = false;
     const { scrollTop: top, clientHeight } = scroller.current!, { startIndex: from, endIndex: to } = list.range ?? { startIndex: 0, endIndex: -1 };
     // Nothing scrolls for it: older ones can be on their way by now, and they move what a scroll aims at.
-    const there = list.measurementsCache.slice(from, to + 1).filter(({ index }) => at(index)), whole = there.filter(({ start, end }) => start >= top && end <= top + clientHeight);
+    const there = list.measurementsCache.slice(from, to + 1).filter(({ index }) => at(index)), whole = there.filter(({ start, end }) => start >= top && end <= top + clientHeight - FADE);
     const seen = whole.length ? whole : there, next = seen.at(kept < (seen[0]?.index ?? 0) ? 0 : -1);
     if (kept < 0 || !next || seen.some(({ index }) => index === kept)) return;
     wanted.current = next.index;
@@ -252,8 +256,8 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
       onFocus={({ target }) => setFocused(keyOf(at(Number(target.closest<HTMLElement>("[data-index]")?.dataset.index))))}
       onBlur={({ currentTarget, relatedTarget }) => { if (!currentTarget.contains(relatedTarget)) setFocused(undefined); }}
       // TanStack holds the place, and `barred` does. Chrome would do it once more.
-      // The composer of a phone is round: what goes behind it fades, or beside its corners it would be cut off by nothing.
-      className={cn("flex h-full [overflow-anchor:none] scroll-py-1 max-sm:scroll-pb-2 flex-col overflow-x-hidden overflow-y-auto max-sm:mask-[linear-gradient(to_top,transparent,black_8px)]", barred && "border-t-36 border-transparent")}
+      // What goes behind the composer fades: a line would be cut in half there, and on a phone beside its round corners by nothing.
+      className={cn("flex h-full [overflow-anchor:none] scroll-pt-1 scroll-pb-2 flex-col overflow-x-hidden overflow-y-auto mask-[linear-gradient(to_top,transparent,black_8px)]", barred && "border-t-36 border-transparent")}
     >
       {/* A few messages stand at the bottom. */}
       <div className={cn("relative w-full shrink-0", middle ? "grow" : !fromTop && "mt-auto")} style={{ height: total }}>
