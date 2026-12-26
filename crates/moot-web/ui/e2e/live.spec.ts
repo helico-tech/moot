@@ -328,6 +328,29 @@ test("on a phone the box grows in whole lines too, and what it is for ends in â€
   expect([Number.isInteger(lines), Number(lines) > 8, top, bottom, masked]).toEqual([true, true, "10px", "10px", true]);
 });
 
+test("on a phone the line that one types is whole in a box that is full, and in sight when the box gets lower", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/c/1", { size: "phone" }), field = box(page);
+  /** How far the last line is above the lower edge of what the mask shows, and the first one that shows is below the upper. */
+  const cut = () => field.evaluate((el: HTMLTextAreaElement) => [el.scrollHeight - el.scrollTop - el.clientHeight, el.scrollTop % 24]);
+  await field.fill(Array.from({ length: 30 }, (_, n) => `line ${n}`).join("\n"));
+  await field.press("Enter");
+  await page.keyboard.type("typed last");
+  await expect.poll(cut).toEqual([0, 0]);
+  await page.setViewportSize({ width: 390, height: 480 });
+  await expect.poll(cut).toEqual([0, 0]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(cut).toEqual([0, 0]);
+
+  // Also when that is not the last one.
+  await field.evaluate((el: HTMLTextAreaElement) => { const at = el.value.indexOf("line 15"); el.setSelectionRange(at, at); el.scrollTop = 15 * 24 - 40; });
+  const top = async () => 10 + 15 * 24 - await field.evaluate((el) => el.scrollTop), inSight = async () => { const y = await top(); return y >= 10 && y + 24 + 10 <= await field.evaluate((el) => el.clientHeight); };
+  expect(await inSight()).toBe(true);
+  await field.evaluate((el: HTMLTextAreaElement) => { el.scrollTop = 15 * 24 - 200; });
+  expect(await inSight()).toBe(true);
+  await page.setViewportSize({ width: 390, height: 480 });
+  await expect.poll(inSight).toBe(true);
+});
+
 test("sending goes to the newest message, wherever one was reading", async ({ server }) => {
   const mia = await server.setup(), ids: number[] = [];
   for (let n = 1; n <= 120; n++) ids.push((await mia.api("message.send", { channel: 1, text: `number ${n}` })).id);
