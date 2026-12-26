@@ -64,11 +64,10 @@ export function Shell() {
     const takes = moved.current || lost();
     moved.current = false;
     if (!takes) return;
-    // What led here can be in a sheet that closes with it, and until that has closed the page takes no focus.
-    queueMicrotask(() => {
-      // Never behind an open dialog: what one types would go there unseen. One that closes gives the focus to the page itself.
-      if (!page.contains(document.activeElement) && !document.querySelector("[data-slot=dialog][data-open]")) focusPage(page);
-    });
+    // Never behind an open dialog: what one types would go there unseen. One that closes gives the focus to the page itself.
+    const give = () => { if (!page.contains(document.activeElement) && !document.querySelector("[data-slot=dialog][data-open]")) focusPage(page); };
+    give();
+    queueMicrotask(give); // what led here can be in a sheet that closes with it, and until it has the page takes no focus
   }, [pathname, how, phone]);
 
   // What had the focus can be gone when the window crosses to another layout, such as the way back. The other way back is the first thing in front.
