@@ -547,6 +547,20 @@ test.describe("with the demo team", () => {
     await expect(link).toHaveText(made!);
   });
 
+  test("a new message stays, with who was picked, when the window crosses to the other layout", async ({ page }) => {
+    await page.setViewportSize(PHONE);
+    await page.goto("/");
+    const form = page.getByRole("dialog", { name: "New message" });
+    await page.getByRole("button", { name: "New message" }).click();
+    await page.keyboard.type("tom");
+    await page.keyboard.press("Enter");
+    await expect(form.getByRole("button", { name: "Remove Tom Becker" })).toBeVisible();
+    await page.setViewportSize({ width: 900, height: 400 });
+    await expect(page.locator("[data-slot=composer]")).toBeAttached(); // `/` has given way to a conversation
+    await expect(page).toHaveURL(/\/c\/\d+$/);
+    await expect(form.getByRole("button", { name: "Remove Tom Becker" })).toBeVisible();
+  });
+
   test("settings are there at once when they are opened from the menu", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByRole("log").getByRole("article").last()).toBeVisible(); // the conversation says that it is loading too

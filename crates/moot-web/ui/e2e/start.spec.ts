@@ -284,9 +284,19 @@ test("who is signed out elsewhere hears it, and comes back to the same page", as
   await signInAs(page, "mia", OWNER.password);
   await expect(page).toHaveURL("/settings");
 
-  // The same when moot is opened again after the session has ended.
+  // What was open over the page is not there again.
   await page.goto("/c/general");
   await expect(general(page)).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+/");
+  await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeVisible();
+  const out = await page.context().request.post("/api/v1/auth.logout", { data: {}, headers: { origin: server.url } });
+  expect(out.ok()).toBe(true);
+  await expect(heading(page, "Sign in to Test")).toBeVisible();
+  await signInAs(page, "mia", OWNER.password);
+  await expect(general(page)).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  // The same when moot is opened again after the session has ended.
   await page.goto("/kit/lists");
   await page.context().clearCookies();
   mia.expectErrors(/401/);
