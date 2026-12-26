@@ -8,6 +8,7 @@ import { DayLine } from "@/features/conversation/DayLine";
 import { EditorBox } from "@/features/conversation/Editor";
 import { Message } from "@/features/conversation/Message";
 import { NotSent } from "@/features/conversation/Messages";
+import type { Reacting } from "@/features/conversation/Reactions";
 import { ThreadLine } from "@/features/thread/ThreadLine";
 import { ThreadSkeleton } from "@/features/thread/ThreadSkeleton";
 import { type Names, NamesContext } from "@/lib/mentions";
@@ -47,8 +48,17 @@ const of = (text: string, minutes = 0, more: Partial<Unsent> = {}): Unsent => ({
   thread_id: null, reply_count: 0, last_reply_at: null, reply_user_ids: [], reactions: [], mentions: [], notifies: [], files: [], ...more,
 });
 
+const PEOPLE = new Map([pictured, tom, priya, jonas, lucia, omar, maximiliane, bot].map((user) => [user.id, user]));
+const REACTING: Reacting = { me: pictured.id, people: PEOPLE, onReact: () => {} };
+const by = (emoji: string, ...user_ids: number[]) => ({ emoji, user_ids }), all = [...PEOPLE.keys()];
+const REACTIONS: Row[] = [
+  { message: of("First order for the rack.", 0, { reactions: [by("🎉", tom.id)] }), author: tom },
+  { message: of("One of them is yours, and one is long.", 0, { reactions: [by("🎉", ...all), by("👀", priya.id, jonas.id), by("все-за-это", tom.id)] }), author: priya },
+  { message: of("@mia as many as there can be.", 0, { mentions: [1], reactions: [..."👍😂🎉👀✅🙏💐🚲🍀💪🦆👏👋😢🔥🌧🥐🍲🚀☕"].map((emoji, i) => by(emoji, ...all.slice(i % 4, (i % 4) + 1 + (i % 3)))) }), author: jonas, forYou: true },
+];
+
 type Row = { message: Of; author: Face; joined?: boolean; lit?: boolean; forYou?: boolean; live?: boolean; sending?: boolean; editor?: ReactNode; children?: ReactNode };
-const Shown = ({ joined = false, lit = false, live = true, ...row }: Row) => <Message joined={joined} lit={lit} live={live} stop {...row} />;
+const Shown = ({ joined = false, lit = false, live = true, ...row }: Row) => <Message joined={joined} lit={lit} live={live} stop reacting={REACTING} writes {...row} />;
 
 const failed = of("Is anybody at the shop?", 0, { failed: true });
 const PLAIN: Row[] = [
@@ -92,7 +102,7 @@ const THREADS: [Of, Face[], boolean][] = [
 /** One that one can type in. It has no server. */
 function Write({ name, text: first, limit = 8000 }: { name: string; text: string; limit?: number }) {
   const box = useRef<HTMLTextAreaElement>(null), [text, setText] = useState(first);
-  return <ComposerBox box={box} boot={{ max_message: limit }} name={name} text={text} onText={setText} onSubmit={() => setText("")} />;
+  return <ComposerBox box={box} boot={{ max_message: limit }} to={`#${name}`} text={text} onText={setText} onSubmit={() => setText("")} />;
 }
 function Edit({ text: first }: { text: string }) {
   const box = useRef<HTMLTextAreaElement>(null), [text, setText] = useState(first), back = () => setText(first);
@@ -107,7 +117,7 @@ const Part = ({ title, children }: { title: string; children: ReactNode }) => (
   </section>
 );
 
-/** `/kit/messages`: what a conversation is made of. Reactions and files come with their milestones. */
+/** `/kit/messages`: what a conversation is made of. Files come with their milestone. */
 export default function Messages() {
   return (
     <main className="mx-auto max-w-260 py-8">
@@ -125,9 +135,12 @@ export default function Messages() {
       <Part title="Names">
         <NamesContext value={NAMES}>{FOR_YOU.map((row) => <Shown key={row.message.id} {...row} />)}</NamesContext>
       </Part>
+      <Part title="Reactions">
+        <NamesContext value={NAMES}>{REACTIONS.map((row) => <Shown key={row.message.id} {...row} />)}</NamesContext>
+      </Part>
       <Part title="Threads">
         {THREADS.map(([root, users, news]) => (
-          <Shown key={root.id} message={root} author={priya}><ThreadLine root={root} users={users} today={NINE + 60 * MINUTE} news={news} stop onOpen={() => {}} /></Shown>
+          <Shown key={root.id} message={root} author={priya}><ThreadLine root={root} users={users} today={NINE + 60 * MINUTE} news={news} onOpen={() => {}} /></Shown>
         ))}
       </Part>
       <Part title="Text">{MARKS.map((row) => <Shown key={row.message.id} {...row} />)}</Part>

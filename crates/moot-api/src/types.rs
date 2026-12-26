@@ -410,6 +410,23 @@ pub struct ListMembers {
     pub cursor: Option<String>,
 }
 
+/// Somebody in a channel, or somebody who will be.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OneMember {
+    /// The channel's name, or its id
+    pub channel: ChannelRef,
+    /// The person's handle, or their id
+    pub user: UserRef,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OpenDm {
+    /// Their handles, or their ids: 1 to 8. You are in it anyway
+    pub users: Vec<UserRef>,
+}
+
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SendMessage {
@@ -472,6 +489,15 @@ pub struct EditMessage {
     pub message_id: i64,
     /// What it says from now on, in Markdown
     pub text: String,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReactToMessage {
+    /// Its id
+    pub message_id: i64,
+    /// One emoji: 🎉
+    pub emoji: String,
 }
 
 /// How many days an invite works when nobody says so.

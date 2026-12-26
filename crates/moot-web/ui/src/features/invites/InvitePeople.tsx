@@ -6,6 +6,7 @@ import { CopyField } from "@/components/ui/copy-field";
 import { Dialog, DialogClose } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { FormNotice } from "@/components/ui/form-notice";
+import { OutLink } from "@/components/ui/out-link";
 import { Segmented } from "@/components/ui/segmented";
 import { date } from "@/lib/format";
 
@@ -17,6 +18,14 @@ const USES = [{ value: "1", label: "1" }, { value: "10", label: "10" }, { value:
 
 /** Whether only this computer can open it. */
 export const isLocal = (url: string) => ["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname);
+
+/** What to do about a link that only this computer can open. */
+export const OnlyHere = () => (
+  <FormNotice kind="warn">
+    This link works only on this computer. Put moot on an address others can open, then make a new link.
+    <OutLink href="https://github.com/helico-tech/moot#run-it-for-your-team">Run it for your team</OutLink>
+  </FormNotice>
+);
 
 /** The dialog that makes an invite link: `dialog` stands beside what opens it, and `invite` opens it. */
 export function useInvite() {
@@ -64,15 +73,16 @@ export function useInvite() {
       {failure && <FormNotice kind="error">{failure}</FormNotice>}
       {made ? (
         <div ref={link} className="flex flex-col gap-4">
-          {isLocal(made.url) && <FormNotice kind="warn">This link works only on this computer. Put moot on an address others can open (see “Run it for your team” in the README), then make a new link.</FormNotice>}
+          {isLocal(made.url) && <OnlyHere />}
           <CopyField label="Invite link" value={made.url} />
           <p className="text-balance">Anyone with this link can join until {date(made.invite.expires_at)}, {made.invite.max_uses} {made.invite.max_uses === 1 ? "person" : "people"} at most. It is shown only once.</p>
         </div>
       ) : (
-        <>
+        // Enter sends a form, and a radio takes it for itself.
+        <div className="contents" onKeyDown={({ key, target }) => { if (key === "Enter") (target as Element).closest("form")?.requestSubmit(); }}>
           <Field label="Expires after"><Segmented options={DAYS} value={days} onValueChange={setDays} /></Field>
           <Field label="People who can use it"><Segmented options={USES} value={uses} onValueChange={setUses} /></Field>
-        </>
+        </div>
       )}
     </Dialog>
   );

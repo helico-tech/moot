@@ -7,8 +7,8 @@ use serde_json::{Map, Value};
 use crate::{
     AcceptInvite, Boot, Channel, CompleteSetup, CreateChannel, CreateInvite, EditMessage, Invite, InviteShown, List,
     ListChannels, ListMembers, ListMessages, ListUsers, Login, MarkRead, Me, Member, Membership, Message, MessagePage,
-    NewInvite, Nothing, OneChannel, OneMessage, RevokeInvite, SendMessage, ServerInfo, ShowInvite, ShowUser,
-    UpdateChannel, UpdateWorkspace, User, Workspace,
+    NewInvite, Nothing, OneChannel, OneMember, OneMessage, OpenDm, ReactToMessage, RevokeInvite, SendMessage,
+    ServerInfo, ShowInvite, ShowUser, UpdateChannel, UpdateWorkspace, User, Workspace,
 };
 
 /// The table. Give it the name of a macro; that macro gets every row.
@@ -70,9 +70,18 @@ macro_rules! operations {
             /// Who is in a channel.
             /// moot channel members general
             channel.members(channel): Query, Member, mcp: true, ListMembers => List<Member>;
+            /// Puts somebody in a channel that you are in. They can read all of its past.
+            /// moot channel add-member plans ben
+            channel.add_member(channel, user): Edit, Member, mcp: true, OneMember => Member;
+            /// Takes somebody out of a channel. You made it, or you are an admin.
+            /// moot channel remove-member plans ben
+            channel.remove_member(channel, user): Destructive, Member, mcp: true, OneMember => Nothing;
             /// Marks what is in a channel as read, up to a message. It never goes back.
             /// moot channel mark-read general
             channel.mark_read(channel): Edit, Member, mcp: true, MarkRead => Membership;
+            /// The direct message with these people, made if it is new.
+            /// moot dm open ben cara
+            dm.open(users): Edit, Member, mcp: true, OpenDm => Channel;
             /// Writes a message in a channel that you are in.
             /// moot message send --channel plans "The new rack is in."
             message.send(text): Edit, Member, mcp: true, SendMessage => Message;
@@ -88,6 +97,12 @@ macro_rules! operations {
             /// Deletes a message for everyone. You wrote it, or you are an admin.
             /// moot message delete 4210
             message.delete(message_id): Destructive, Member, mcp: true, OneMessage => Nothing;
+            /// Adds an emoji to a message, as you. Once it is there nothing changes.
+            /// moot message react 4210 🎉
+            message.react(message_id, emoji): Edit, Member, mcp: true, ReactToMessage => Message;
+            /// Takes your emoji off a message.
+            /// moot message unreact 4210 🎉
+            message.unreact(message_id, emoji): Edit, Member, mcp: true, ReactToMessage => Message;
             /// Makes a link that lets people in.
             /// moot invite create --days 7 --max-uses 10
             invite.create(): Edit, Member, mcp: false, CreateInvite => NewInvite;

@@ -293,6 +293,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/channel.add_member": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Puts somebody in a channel that you are in. They can read all of its past. */
+        post: operations["channel.add_member"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel.remove_member": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Takes somebody out of a channel. You made it, or you are an admin. */
+        post: operations["channel.remove_member"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/channel.mark_read": {
         parameters: {
             query?: never;
@@ -304,6 +338,23 @@ export interface paths {
         put?: never;
         /** Marks what is in a channel as read, up to a message. It never goes back. */
         post: operations["channel.mark_read"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dm.open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The direct message with these people, made if it is new. */
+        post: operations["dm.open"];
         delete?: never;
         options?: never;
         head?: never;
@@ -389,6 +440,40 @@ export interface paths {
         put?: never;
         /** Deletes a message for everyone. You wrote it, or you are an admin. */
         post: operations["message.delete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/message.react": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Adds an emoji to a message, as you. Once it is there nothing changes. */
+        post: operations["message.react"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/message.unreact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Takes your emoji off a message. */
+        post: operations["message.unreact"];
         delete?: never;
         options?: never;
         head?: never;
@@ -577,6 +662,13 @@ export interface components {
             /** @description The next_cursor of the page before */
             cursor?: string | null;
         };
+        /** @description Somebody in a channel, or somebody who will be. */
+        OneMember: {
+            /** @description The channel's name, or its id */
+            channel: components["schemas"]["ChannelRef"];
+            /** @description The person's handle, or their id */
+            user: components["schemas"]["UserRef"];
+        };
         /** @description A place in a channel: everything up to it has been read. */
         MarkRead: {
             /** @description The channel's name, or its id */
@@ -586,6 +678,10 @@ export interface components {
              * @description The last message that you have read. Without one: the newest of the channel
              */
             message_id?: number | null;
+        };
+        OpenDm: {
+            /** @description Their handles, or their ids: 1 to 8. You are in it anyway */
+            users: components["schemas"]["UserRef"][];
         };
         SendMessage: {
             /** @description The channel's name, or its id */
@@ -649,6 +745,15 @@ export interface components {
             message_id: number;
             /** @description What it says from now on, in Markdown */
             text: string;
+        };
+        ReactToMessage: {
+            /**
+             * Format: int64
+             * @description Its id
+             */
+            message_id: number;
+            /** @description One emoji: 🎉 */
+            emoji: string;
         };
         CreateInvite: {
             /**
@@ -748,6 +853,30 @@ export interface components {
             data: {
                 message: components["schemas"]["Message"];
                 thread: components["schemas"]["ThreadState"] | null;
+            };
+        } | {
+            /** @constant */
+            type: "reaction.added";
+            data: {
+                /** Format: int64 */
+                channel_id: number;
+                /** Format: int64 */
+                message_id: number;
+                emoji: string;
+                /** Format: int64 */
+                user_id: number;
+            };
+        } | {
+            /** @constant */
+            type: "reaction.removed";
+            data: {
+                /** Format: int64 */
+                channel_id: number;
+                /** Format: int64 */
+                message_id: number;
+                emoji: string;
+                /** Format: int64 */
+                user_id: number;
             };
         } | {
             /** @constant */
@@ -1784,6 +1913,72 @@ export interface operations {
             };
         };
     };
+    "channel.add_member": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OneMember"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Member"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "channel.remove_member": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OneMember"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Nothing"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     "channel.mark_read": {
         parameters: {
             query?: never;
@@ -1804,6 +1999,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Membership"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "dm.open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenDm"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Channel"];
                 };
             };
             /** @description Not done */
@@ -1969,6 +2197,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Nothing"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "message.react": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReactToMessage"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "message.unreact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReactToMessage"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
                 };
             };
             /** @description Not done */

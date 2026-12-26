@@ -1,6 +1,6 @@
 use moot_api::{
-    ApiError, EditMessage, ErrorCode, EventBody, ListMessages, Message, MessagePage, Nothing, OneMessage, Role,
-    SendMessage,
+    ApiError, EditMessage, ErrorCode, EventBody, ListMessages, Message, MessagePage, Nothing, OneMessage,
+    ReactToMessage, Role, SendMessage,
 };
 
 use super::channel::can_write;
@@ -10,6 +10,8 @@ use crate::{App, mentions, text};
 
 /// The longest page of messages. Whoever asks for more gets this.
 const LONGEST: u32 = 200;
+/// How many different ones a message can have.
+const MOST_EMOJI: usize = 20;
 
 pub async fn send(app: &App, cx: &Cx, input: SendMessage) -> Result<Message, ApiError> {
     let me = cx.caller()?.id;
@@ -22,7 +24,8 @@ pub async fn send(app: &App, cx: &Cx, input: SendMessage) -> Result<Message, Api
         if let Some(nonce) = &input.nonce
             && let Some(first) = store::message_with_nonce(tx, me, nonce)?
         {
-            return Ok(first);
+            // It can be in another channel, and one that they are out of since.
+            return if store::can_read(tx, first.channel_id, me)? { Ok(first) } else { Err(gone().into()) };
         }
         can_write(tx, channel, me)?;
         let thread = input.thread.map(|id| root(tx, channel, id)).transpose()?;
@@ -111,6 +114,44 @@ pub async fn delete(app: &App, cx: &Cx, input: OneMessage) -> Result<Nothing, Ap
     });
     deleted.await?;
     Ok(Nothing {})
+}
+
+pub async fn react(app: &App, cx: &Cx, input: ReactToMessage) -> Result<Message, ApiError> {
+    let me = cx.caller()?.id;
+    text::emoji(&input.emoji).map_err(|e| e.at("emoji"))?;
+    let (emoji, now) = (input.emoji, app.clock.now());
+    let message = app.store.write(move |tx, out| {
+        let old = there(tx, input.message_id, me)?;
+        can_write(tx, old.channel_id, me)?;
+        if old.reactions.len() >= MOST_EMOJI && old.reactions.iter().all(|r| r.emoji != emoji) {
+            let text = format!("A message can have {MOST_EMOJI} different emoji.");
+            return Err(ApiError::new(ErrorCode::Conflict, text).into());
+        }
+        if !store::add_reaction(tx, old.id, me, &emoji, now)? {
+            return Ok(old);
+        }
+        let body = EventBody::ReactionAdded { channel_id: old.channel_id, message_id: old.id, emoji, user_id: me };
+        out.events.push(Sent { channel_id: Some(old.channel_id), user_id: None, body });
+        store::message(tx, old.id)
+    });
+    Ok(message.await?)
+}
+
+pub async fn unreact(app: &App, cx: &Cx, input: ReactToMessage) -> Result<Message, ApiError> {
+    let me = cx.caller()?.id;
+    text::emoji(&input.emoji).map_err(|e| e.at("emoji"))?;
+    let emoji = input.emoji;
+    let message = app.store.write(move |tx, out| {
+        let old = there(tx, input.message_id, me)?;
+        can_write(tx, old.channel_id, me)?;
+        if !store::remove_reaction(tx, old.id, me, &emoji)? {
+            return Ok(old);
+        }
+        let body = EventBody::ReactionRemoved { channel_id: old.channel_id, message_id: old.id, emoji, user_id: me };
+        out.events.push(Sent { channel_id: Some(old.channel_id), user_id: None, body });
+        store::message(tx, old.id)
+    });
+    Ok(message.await?)
 }
 
 /// The same words for one that is somewhere else: nobody learns that there is one.

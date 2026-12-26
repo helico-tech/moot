@@ -116,6 +116,26 @@ test("the button writes the sign, and Tab picks", async ({ server }) => {
   await expect(chips(page)).toHaveText(["@ben", "@channel"]);
 });
 
+test("the keys that work everywhere work while names are offered", async ({ server }) => {
+  const mia = await server.setup();
+  await mia.api("channel.create", { name: "plans" });
+  const page = await mia.open("/c/1"), palette = page.getByRole("dialog", { name: "Find a channel, person or action" });
+  await box(page).pressSequentially("ask @");
+  await expect(offers(page)).toHaveText(/Everyone in #general/);
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(palette).toBeVisible();
+  await expect(page.getByRole("listbox", { name: "People", exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(palette).toHaveCount(0);
+  await expect(box(page)).toBeFocused();
+  await expect(box(page)).toHaveValue("ask @");
+  await box(page).pressSequentially("ch");
+  await expect(offers(page)).toHaveCount(1);
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect(box(page, "plans")).toBeFocused();
+  await expect(offers(page)).toHaveCount(0);
+});
+
 test("a channel that one may see is offered and is a link @webkit", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
   await mia.api("channel.create", { name: "website" });

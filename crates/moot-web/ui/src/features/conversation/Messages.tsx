@@ -1,9 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type Dispatch, type MouseEvent, type ReactNode, type Ref, type RefObject, type SetStateAction, useCallback, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useMatch } from "react-router";
+import { useLocation, useMatch, useNavigate } from "react-router";
 import { ApiError, words } from "@/api/client";
 import type { Boot } from "@/api/events";
 import { listKey, loadNewer, loadOlder, lookAgain, type Message as Of, type Page, readPage, readRun } from "@/api/messages";
+import { react } from "@/api/reactions";
 import { firstNew, markRead, nothingNew } from "@/api/read";
 import { drop, inOrder, listed, sendAgain, type Unsent, useUnsent } from "@/api/unsent";
 import { isAdmin } from "@/app/boot";
@@ -15,19 +16,22 @@ import { replies, ThreadLine } from "@/features/thread/ThreadLine";
 import { ThreadSkeleton } from "@/features/thread/ThreadSkeleton";
 import { focusPage, front, pageOf } from "@/lib/focus";
 import { count, day, sameDay } from "@/lib/format";
+import { keep, kept } from "@/lib/kept";
 import { NamesContext } from "@/lib/mentions";
+import { usePaneLink } from "@/lib/pane";
 import { usePresent } from "@/lib/present";
 import { say } from "@/lib/say";
 import { useToday } from "@/lib/today";
 import { cn } from "@/lib/utils";
-import type { Channel } from "./channels";
+import { type Channel, nameOf, takesText } from "./channels";
 import { ConversationSkeleton } from "./ConversationSkeleton";
 import { DayLine } from "./DayLine";
 import { DeleteMessage } from "./DeleteMessage";
-import { Editor } from "./Editor";
+import { Editor, editKey } from "./Editor";
 import { type Act, joins, Message } from "./Message";
 import { MessageList, type MessageListHandle, type Place } from "./MessageList";
 import { useNames } from "./names";
+import type { Reacting } from "./Reactions";
 
 const LIT = 1600; // ms
 const AGAIN = 3000; // ms until a page that did not come is asked for once more
@@ -51,6 +55,13 @@ async function readNew(channel: number, mark: number, me: number, signal: AbortS
   return page.has_newer && !firstNew(page, mark, me) ? readPage(channel, {}, signal) : page;
 }
 
+/** Whether it was deleted: it would be among the messages that are loaded, and is not. */
+function isGone({ items, root, has_older, has_newer }: Page, id: number) {
+  const message = root?.id === id ? root : items.find((one) => one.id === id);
+  if (message) return message.deleted_at !== null;
+  return (!has_older || id > (items[0]?.id ?? id)) && (!has_newer || id < (items.at(-1)?.id ?? id));
+}
+
 /** The number in an address, when it can be the id of a message. */
 export const idIn = (text: string | null | undefined) => { const id = Number(text); return Number.isSafeInteger(id) && id > 0 ? id : undefined; };
 
@@ -62,7 +73,7 @@ function useWanted(thread: number | undefined) {
 }
 
 /** One page at a time. With another `load` nobody waits any more for what the old one is loading. */
-function useLoad(load: (signal: AbortSignal) => Promise<void>) {
+function useLoad(load: (signal: AbortSignal) => Promise<unknown>) {
   const busy = useRef<AbortController>(undefined), [round, setRound] = useState(0);
   useEffect(() => () => { busy.current?.abort(); busy.current = undefined; }, [load]);
   return useCallback(() => {
@@ -95,6 +106,8 @@ type Props = {
   top?: ReactNode;
   /** Something lies over all of it. */
   covered?: boolean;
+  /** The message that somebody was changing is gone, and this is what they had typed: nothing, if it was as before. */
+  onLost: (text: string) => void;
   /** Only this message and its replies: a thread. */
   thread?: number;
   /** The thread hangs on another message than `thread`, or on none. */
@@ -118,14 +131,14 @@ export function Messages(props: Props) {
   // The read mark that the line "New" stands after. It stays while the mark moves on, so that the line does not move under their eyes.
   const [line, setLine] = useState(thread === undefined && me && me.unread_count > 0 ? me.last_read_id : undefined);
   const [view, setView] = useState<View>(wanted === undefined ? { round: 0, mark: line, wrote: false } : { round: 0, at: wanted, wrote: false });
-  // Events keep what is cached up to date, but it can end in the middle, after a jump, or begin after what is new.
+  // Events keep what is cached up to date, but it can end in the middle, after a jump, begin after what is new, or miss some after a `reset`.
   useState(() => {
     const page = qc.getQueryData<Page>(queryKey);
-    if (page && !(wanted !== undefined ? has(page, wanted) : line !== undefined ? firstNew(page, line, user) : !page.has_newer)) qc.removeQueries({ queryKey, exact: true });
+    if (page && (page.behind || !(wanted !== undefined ? has(page, wanted) : line !== undefined ? firstNew(page, line, user) : !page.has_newer))) qc.removeQueries({ queryKey, exact: true });
   });
   // After a `reset` it is read again. Who is not at the end keeps what is loaded, and so their place in it.
   const reading = useRef(false);
-  const { data: page, error, isError, refetch } = useQuery({
+  const { data: page, error, isError, isFetching, refetch } = useQuery({
     queryKey,
     queryFn: ({ signal }) => {
       const loaded = qc.getQueryData<Page>(queryKey);
@@ -147,6 +160,13 @@ export function Messages(props: Props) {
   useEffect(() => { if (hangsOn !== thread) onRoot?.(hangsOn); }, [thread, hangsOn]);
   const again = () => void refetch();
   useEffect(() => { if (isError) again(); }, [written]);
+  // Messages are missing in it, and nobody else asks for them.
+  const behind = !!page?.behind && !isFetching;
+  useEffect(() => {
+    if (!behind) return;
+    const timer = setTimeout(again, AGAIN);
+    return () => clearTimeout(timer);
+  }, [behind]);
   useEffect(() => { if (page) listed(qc, id, page); }, [qc, id, page]);
 
   // Of a channel that one only looks at no event tells.
@@ -191,16 +211,21 @@ type ShownProps = Props & {
   middle?: boolean;
 };
 
-function Shown({ ref, channel, boot, top, covered = false, thread, onThread, news = NOTHING, page, unsent, view, setView, line, setLine, written, reading, again, middle }: ShownProps) {
-  const { id, name, last_message_id, me: place, archived_at } = channel;
+function Shown({ ref, channel, boot, top, covered = false, thread, onThread, onLost, news = NOTHING, page, unsent, view, setView, line, setLine, written, reading, again, middle }: ShownProps) {
+  const { id, last_message_id, me: place, archived_at } = channel;
   const qc = useQueryClient(), wanted = useWanted(thread), today = useToday(), barred = hasBar(useConnection()) && thread === undefined && !middle, list = useRef<MessageListHandle>(null), me = boot.me.user.id;
   const users = useMemo(() => new Map(boot.users.map((user) => [user.id, user])), [boot.users]);
+  // An edit that was left open is there again, and the list opens at it, unless the address is about another message.
+  const [back] = useState(() => {
+    const mine = place && archived_at === null && wanted.id === undefined ? page.items.findLast((message) => message.user_id === me && message.deleted_at === null && has(page, message.id) && kept(editKey(message)) !== null) : undefined;
+    return mine && { id: mine.id, round: view.round, written };
+  });
   const opensAt = view.mark === undefined ? undefined : firstNew(page, view.mark, me)?.id;
-  const start = view.at !== undefined && has(page, view.at) ? { id: view.at } : opensAt !== undefined ? { id: opensAt, lead: true } : "end";
+  const start = view.at !== undefined && has(page, view.at) ? { id: view.at } : back?.round === view.round ? { id: back.id } : opensAt !== undefined ? { id: opensAt, lead: true } : "end";
   const [{ atEnd, far }, setPlace] = useState<Place>({ atEnd: start === "end", far: false });
   useEffect(() => { reading.current = !atEnd; }, [reading, atEnd]);
 
-  const [lit, setLit] = useState(start === "end" ? undefined : view.at);
+  const [lit, setLit] = useState(start === "end" || start.id !== view.at ? undefined : start.id);
   useEffect(() => {
     if (lit === undefined) return;
     const timer = setTimeout(() => setLit(undefined), LIT);
@@ -237,7 +262,7 @@ function Shown({ ref, channel, boot, top, covered = false, thread, onThread, new
   const elsewhere = view.at !== undefined || view.mark !== undefined;
   useLayoutEffect(() => {
     latest.current = written;
-    if (!elsewhere) list.current?.toEnd();
+    if (!elsewhere && back?.written !== written) list.current?.toEnd();
   }, [written, toNewest]);
 
   // My own that the server has not said yes to stand last. Among old ones, with others missing in between, they show once I write there, and so does what has got through meanwhile.
@@ -257,13 +282,17 @@ function Shown({ ref, channel, boot, top, covered = false, thread, onThread, new
   const end = () => { if (page.has_newer) jump(); else list.current?.toEnd(); };
 
   // One at a time.
-  // shortcut: a jump to messages that are not loaded makes another list, and an edit starts again there; keep its text when somebody misses it
-  const [editing, setEditing] = useState<{ id: number; keyed: boolean }>(), stop = () => setEditing(undefined);
+  const [editing, setEditing] = useState<{ id: number; keyed: boolean; reopened?: boolean } | undefined>(back && { id: back.id, keyed: false, reopened: true }), stop = () => setEditing(undefined);
   const [asks, setAsks] = useState<{ message: Of; open: boolean }>();
   const edit = useCallback<Act>(({ id }, keyed) => setEditing({ id, keyed }), []);
-  const writes = !!place && archived_at === null, admin = isAdmin(boot), box = useRef<HTMLDivElement>(null);
+  const writes = !!place && archived_at === null, answers = takesText(channel, boot), admin = isAdmin(boot), box = useRef<HTMLDivElement>(null);
+  // The same ones for as long as they are here, or each message would be drawn again with every address.
+  const navigate = useNavigate(), pane = usePaneLink(`/c/${id}`, "u"), opens = useRef<{ person: (user: number) => void; thread: ((root: number) => void) | undefined }>(undefined);
+  useEffect(() => { opens.current = { person: (user) => navigate(`${pane.to}/${user}`, pane), thread: onThread }; });
+  const who = useCallback((user: number) => opens.current?.person(user), []), open = useCallback<Act>(({ id }) => opens.current?.thread?.(id), []);
+  const reacting = useMemo((): Reacting => ({ me, people: users, onReact: (message, emoji, on) => void react(qc, message, emoji, me, on), onPerson: who }), [qc, me, users, who]);
   // Read is what has been on the screen of somebody who is there, up to the newest message. It can be a reply, or deleted.
-  const present = usePresent(), last = last_message_id ?? 0, readTo = useRef(0), sees = present && !covered && !again && atEnd && !page.has_newer;
+  const present = usePresent(), last = last_message_id ?? 0, readTo = useRef(0), sees = present && !covered && !again && atEnd && !page.has_newer && !page.behind;
   const markAll = () => {
     readTo.current = last;
     if (place && place.last_read_id < last) markRead(qc, id, last);
@@ -280,8 +309,7 @@ function Shown({ ref, channel, boot, top, covered = false, thread, onThread, new
 
   useImperativeHandle(ref, () => ({
     readAll: () => {
-      if (again) return;
-      markAll();
+      if (!again) markAll();
       end();
     },
     focusOn: (id) => {
@@ -310,8 +338,20 @@ function Shown({ ref, channel, boot, top, covered = false, thread, onThread, new
     const near = around.current.slice(gone ? 1 : 0).find((row) => row?.isConnected);
     next.current = !gone && editing ? null : near?.querySelector("article") ?? front(pageOf(box.current));
     if (gone) stop();
+    if (gone && asks) keep(editKey(asks.message), "");
     setAsks((asks) => asks && { ...asks, open: false });
   };
+
+  // Somebody else deleted what I am changing, or I did on another device. My own question about it is answered first.
+  const lost = editing !== undefined && !asks?.open && isGone(page, editing.id);
+  const rescue = useEffectEvent(() => {
+    const key = editKey({ channel_id: id, id: editing!.id }), text = kept(key) ?? "";
+    keep(key, "");
+    stop();
+    toast("That message is gone.");
+    onLost(text);
+  });
+  useEffect(() => { if (lost) rescue(); }, [lost]);
 
   // What came in while the end was not on the screen. Who opens at the line has not been there yet: then it is all that is unread.
   const newest = (page.beyond?.at(-1) ?? page.items.at(-1))?.id ?? 0;
@@ -321,7 +361,7 @@ function Shown({ ref, channel, boot, top, covered = false, thread, onThread, new
   const fresh = seen === undefined ? (place?.unread_count ?? 0) : since;
 
   // Who hears the page is told what others write here, and not what was there before.
-  const [heard, setHeard] = useState(Math.max(newest, last)), untold = newest > heard;
+  const [heard, setHeard] = useState(() => Math.max(newest, last)), untold = newest > heard;
   const tell = useEffectEvent(() => {
     const news = [...page.items, ...(page.beyond ?? [])].filter((message) => message.id > heard && message.user_id !== me && message.deleted_at === null);
     setHeard(newest);
@@ -335,14 +375,13 @@ function Shown({ ref, channel, boot, top, covered = false, thread, onThread, new
     return () => clearTimeout(timer);
   }, [untold, heard]);
 
-  const open = useCallback<Act>(({ id }) => onThread?.(id), [onThread]);
   return (
     <NamesContext value={names}>
       <div ref={box} hidden />
       <MessageList
         key={view.round}
         ref={list}
-        label={thread === undefined ? `Messages in #${name}` : "Replies"}
+        label={thread !== undefined ? "Replies" : `Messages ${channel.kind === "dm" ? "with" : "in"} ${nameOf(channel, boot)}`}
         messages={messages}
         top={top ?? <div className="h-4.5" />} // room for the toolbar of the first message
         middle={middle}
@@ -371,10 +410,13 @@ function Shown({ ref, channel, boot, top, covered = false, thread, onThread, new
               mine={message.user_id === me}
               forYou={message.mentions.includes(me)}
               today={thread === undefined ? undefined : today}
-              onThread={onThread && (writes || message.reply_count > 0) ? open : undefined}
+              onAuthor={users.has(message.user_id) ? who : undefined}
+              reacting={"failed" in message ? undefined : reacting}
+              writes={writes}
+              onThread={onThread && (answers || message.reply_count > 0) ? open : undefined}
               onEdit={writes && message.user_id === me ? edit : undefined}
               onDelete={admin || message.user_id === me ? ask : undefined}
-              editor={editing?.id === message.id && writes && <Editor key={message.id} message={message} channel={channel} boot={boot} keyed={editing.keyed} onDone={stop} onEmpty={() => ask(message, false)} />}
+              editor={editing?.id === message.id && writes && <Editor key={message.id} message={message} channel={channel} boot={boot} keyed={editing.keyed} reopened={editing.reopened} onDone={stop} onEmpty={() => ask(message, false)} />}
             >
               {"failed" in message && message.failed && <NotSent message={message} again={again} />}
               {onThread && message.reply_count > 0 && (
@@ -383,7 +425,6 @@ function Shown({ ref, channel, boot, top, covered = false, thread, onThread, new
                   users={message.reply_user_ids.map((id) => users.get(id) ?? { id, name: "Somebody" })}
                   today={today}
                   news={news.includes(message.id)}
-                  stop={tab}
                   onOpen={() => onThread(message.id)}
                 />
               )}

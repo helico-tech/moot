@@ -5,6 +5,7 @@ mod events;
 mod invites;
 mod messages;
 mod people;
+mod reactions;
 
 use std::fmt;
 use std::fs::{self, File};
@@ -24,9 +25,9 @@ use tokio::sync::broadcast;
 
 use crate::{Clock, log};
 pub use channels::{
-    Door, add_channel, add_member, archive, can_read, channel, channel_for, channels, channels_of, door, is_channel,
-    mark_read, members, membership, name_workspace, readable, remove_member, rename_workspace, update_channel,
-    workspace, workspace_name,
+    Door, add_channel, add_dm, add_member, archive, can_read, channel, channel_for, channels, channels_of, dm, door,
+    is_channel, mark_read, member, members, membership, name_workspace, readable, remove_member, rename_workspace,
+    update_channel, workspace, workspace_name,
 };
 pub use events::{Frame, Live, Out, Page, Sent, events_after, newest_seq};
 pub use invites::{
@@ -40,6 +41,7 @@ pub use people::{
     NewUser, add_session, add_token, add_user, deactivate, end_old_sessions, end_session, has_users, is_deactivated,
     is_taken, lock_of, me, session_caller, set_status, still_fits, token_caller, use_key, user, users,
 };
+pub use reactions::{add_reaction, remove_reaction};
 
 /// File number N brings `PRAGMA user_version` to N.
 const MIGRATIONS: &[&str] = &[

@@ -2,6 +2,7 @@ import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, expect, test, vi } from "vitest";
 import { applyEvent, BOOT, type Boot, type Event, startOver } from "./events";
 import { changed, listKey, loadNewer, loadOlder, lookAgain, type Message, type Page, patchPage, put, readPage } from "./messages";
+import { UNSENT } from "./unsent";
 
 const message = (id: number, more: Partial<Message> = {}): Message => ({
   id, channel_id: 1, user_id: 2, text: `number ${id}`, thread_id: null, nonce: null, created_at: id * 1000, edited_at: null, deleted_at: null,
@@ -11,17 +12,27 @@ const page = (ids: number[], more: Partial<Page> = {}): Page => ({ items: ids.ma
 const created = (m: Message, seq = m.id): Event => ({ seq, at: 1, type: "message.created", data: { message: m, thread: null } });
 const ids = (from: Page | undefined) => from?.items.map(({ id }) => id);
 
-/** The server's side: what `message.list` answers, once it does. */
-function server(...answers: (Page | Error)[]) {
-  const asked: unknown[] = [], held: (() => void)[] = [];
+/** The server's side: what `message.list` answers, once it does. What is loaded and read again, 200 at a time, is in `again`: `reread` says what that gets, at once, and without it there is no answer. */
+const server = (...answers: (Page | Error)[]) => serve(true, answers);
+/** For who has joined: that is asked for and answered like any other. */
+const anyway = (...answers: (Page | Error)[]) => serve(false, answers);
+function serve(apart: boolean, answers: (Page | Error)[]) {
+  const asked: unknown[] = [], again: unknown[] = [], held: (() => void)[] = [];
+  let loaded: Page | Error | undefined;
   vi.stubGlobal("fetch", async (_: string, { body }: { body: string }) => {
-    asked.push(JSON.parse(body));
+    const input = JSON.parse(body) as { limit?: number };
+    if (apart && input.limit === 200) {
+      again.push(input);
+      if (loaded instanceof Error) throw loaded;
+      return loaded ? Response.json(loaded) : new Promise(() => {});
+    }
+    asked.push(input);
     const answer = answers.shift()!;
     await new Promise<void>((go) => held.push(go));
     if (answer instanceof Error) throw answer;
     return Response.json(answer);
   });
-  return { asked, answer: () => held.shift()!() };
+  return { asked, again, answer: () => held.shift()!(), reread: (now: Page | Error) => { loaded = now; } };
 }
 afterEach(() => vi.unstubAllGlobals());
 
@@ -148,8 +159,56 @@ test("looking again that fails is done by the list", async () => {
   await vi.waitFor(() => expect(now()!.has_newer).toBe(true));
 });
 
+/** Somebody who has the list on the screen. */
+const reader = (qc: QueryClient) => new QueryObserver(qc, { queryKey: listKey(1), queryFn: ({ signal }) => readPage(1, {}, signal), staleTime: Infinity }).subscribe(() => {});
+
+test("looking again when the last message is gone finds what came after it, however fast the server answers", async () => {
+  const { qc, now } = cache(page([1, 2, 3])), { answer, reread } = server(page([4, 5], { has_older: true }));
+  reread(page([1, 2, 4, 5]));
+  lookAgain(qc, 1);
+  await new Promise((then) => setTimeout(then));
+  answer();
+  await vi.waitFor(() => expect(ids(now())).toEqual([1, 2, 4, 5]));
+});
+
+test("what came is not lost when the last message goes while it is looked for", async () => {
+  const { qc, now } = cache(page([1, 2, 3])), { asked, answer } = server(page([4, 5], { has_older: true }), page([1, 2, 4, 5])), stop = reader(qc);
+  lookAgain(qc, 1);
+  applyEvent(qc, deleted(message(3)));
+  answer();
+  await vi.waitFor(() => expect(asked).toEqual([{ channel: 1, limit: 50, after: 3 }, { channel: 1, limit: 50 }]));
+  answer();
+  await vi.waitFor(() => expect(ids(now())).toEqual([1, 2, 4, 5]));
+  stop();
+});
+
+test("what is loaded and cannot be read again is read by the list", async () => {
+  const { qc, now } = cache(page([1, 2], { has_newer: true })), { asked, answer, reread } = server(page([1, 2, 3])), stop = reader(qc);
+  reread(new Error("no network"));
+  lookAgain(qc, 1);
+  await vi.waitFor(() => expect(asked).toEqual([{ channel: 1, limit: 50 }]));
+  answer();
+  await vi.waitFor(() => expect(ids(now())).toEqual([1, 2, 3]));
+  stop();
+});
+
+test("looking again in a thread finds new replies, and what happened to the message it hangs on", async () => {
+  const { qc, now } = cache(page([1, 2, 3])), before = now(), thread = () => qc.getQueryData<Page>(listKey(1, 2))!;
+  const seen = message(2, { text: "better", edited_at: 9000, reply_count: 2, reactions: [{ emoji: "👀", user_ids: [3] }] });
+  for (const start of [[4], []]) {
+    qc.setQueryData<Page>(listKey(1, 2), page(start, { root: message(2) }));
+    const { asked, again, answer, reread } = server(page([5], { root: seen }));
+    reread(page([...start, 5], { root: seen }));
+    void lookAgain(qc, 1, 2);
+    answer();
+    await vi.waitFor(() => expect([ids(thread()), thread().root]).toEqual([[...start, 5], seen]));
+    expect([asked, again]).toEqual([[{ channel: 1, thread: 2, limit: 50, after: start[0] ?? 0 }], [{ channel: 1, thread: 2, limit: 200, after: (start[0] ?? 1) - 1 }]]);
+  }
+  expect(now()).toBe(before);
+});
+
 test("what happened between reading and joining a channel is looked for: messages, and replies", async () => {
-  const { qc, now } = cache(page([1])), { asked, answer } = server({ ...page([1, 2]), items: [message(1, { reply_count: 2 }), message(2)] });
+  const { qc, now } = cache(page([1])), { asked, answer } = anyway({ ...page([1, 2]), items: [message(1, { reply_count: 2 }), message(2)] });
   const stop = new QueryObserver(qc, { queryKey: listKey(1), queryFn: ({ signal }) => readPage(1, {}, signal), staleTime: Infinity }).subscribe(() => {});
   const channel = { id: 1, kind: "public", name: "photography" } as never;
   qc.setQueryData<Boot>(BOOT, { me: { user: { id: 1 } }, channels: [] } as unknown as Boot);
@@ -173,7 +232,7 @@ const looks = (qc: QueryClient, thread?: number) =>
 
 test("who joins and leaves before the answer still gets what no event has told of, in the channel and in a thread", async () => {
   // 3 and 5 came before they joined, and 6 and 7 after it. The first message was edited, and has a reply more.
-  const { qc, now } = cache(page([1, 2])), { asked, answer } = server(
+  const { qc, now } = cache(page([1, 2])), { asked, answer } = anyway(
     { ...page([1, 2, 3]), items: [message(1, { text: "better", edited_at: 9000 }), message(2, { reply_count: 2 }), message(3)] },
     page([4, 5], { root: message(2, { reply_count: 2 }) }),
   );
@@ -193,7 +252,7 @@ test("who joins and leaves before the answer still gets what no event has told o
 
 test("when what came before joining cannot be read, no list looks complete without it", async () => {
   for (const stays of [true, false]) {
-    const { qc, now } = cache(page([1, 2])), { asked, answer } = server(new Error("no network"), page([3, 4], { has_older: true })), leave = looks(qc);
+    const { qc, now } = cache(page([1, 2])), { asked, answer } = anyway(new Error("no network"), page([3, 4], { has_older: true })), leave = looks(qc);
     joins(qc);
     await vi.waitFor(() => expect(asked.length).toBe(1));
     applyEvent(qc, created(message(4)));
@@ -253,20 +312,33 @@ test("newer messages that are on their way are read once more when events can ha
   // Joining also reads what is loaded once more.
   const ways = { "joining a channel": { again: joins, run: [{ channel: 1, limit: 200, after: 9 }] }, "a reset": { again: startOver, run: [] } };
   for (const [name, { again, run }] of Object.entries(ways)) {
-    const { qc, now } = cache(page([10, 11], { has_newer: true })), { asked, answer } = server(page([12, 13]), ...run.map(() => page([10, 11], { has_newer: true })), page([12, 13, 14]));
+    const { qc, now } = cache(page([10, 11], { has_newer: true })), { asked, answer } = anyway(page([12, 13]), ...run.map(() => page([10, 11], { has_newer: true })), page([12, 13, 14]));
     const stop = new QueryObserver(qc, { queryKey: listKey(1), queryFn: () => new Promise<Page>(() => {}), staleTime: Infinity }).subscribe(() => {}); // somebody looks at it
     const loading = loadNewer(qc, 1); // the server has read them, before number 14
     await again(qc);
     answer();
     await vi.waitFor(() => expect(asked, name).toEqual([newer, ...run, newer]));
     for (const _ of run) answer();
-    await vi.waitFor(() => expect(qc.getQueryState(listKey(1))!.dataUpdateCount, name).toBe(1 + run.length));
+    await vi.waitFor(() => expect(qc.getQueryState(listKey(1))!.dataUpdateCount, name).toBe(2)); // read once more, or told that it is behind
     answer();
     await loading;
     applyEvent(qc, created(message(15)));
     expect([ids(now()), now()!.has_newer], name).toEqual([[10, 11, 12, 13, 14, 15], false]);
     stop();
   }
+});
+
+test("after a reset a list that nobody looked at is read from the server, and has no hole", async () => {
+  const { qc, now } = cache(page([1, 2])), { asked, answer } = server(page([1, 2, 3, 4, 5])), mine = [message(9, { nonce: "a" })];
+  qc.setQueryData(UNSENT, mine);
+  await startOver(qc);
+  applyEvent(qc, created(message(5)));
+  const stop = new QueryObserver(qc, { queryKey: listKey(1), queryFn: ({ signal }) => readPage(1, {}, signal), staleTime: Infinity }).subscribe(() => {});
+  expect(asked.length).toBe(1);
+  answer();
+  await vi.waitFor(() => expect(ids(now())).toEqual([1, 2, 3, 4, 5]));
+  expect(qc.getQueryData(UNSENT)).toBe(mine);
+  stop();
 });
 
 const edited = (m: Message): Event => ({ seq: 100, at: 1, type: "message.updated", data: { message: m, thread: null } });
@@ -401,4 +473,15 @@ test("a reply that overtakes the answer of the server is on both pages", async (
   const [channel, thread] = await Promise.all(read);
   expect([counts(channel), ids(thread), thread!.root!.reply_count]).toEqual([[[1, 0], [2, 1]], [4], 1]);
   expect(asked[1]).toMatchObject({ channel: 1, thread: 2 });
+});
+
+test("after a reset a list is behind until it is read again, whatever events come in meanwhile", async () => {
+  const { qc, now } = cache(page([1])), { answer } = server(page([1, 2, 3]));
+  const stop = new QueryObserver(qc, { queryKey: listKey(1), queryFn: () => readPage(1), staleTime: Infinity }).subscribe(() => {}); // one that nobody looks at goes
+  await startOver(qc);
+  applyEvent(qc, created(message(3)));
+  expect([ids(now()), now()!.behind]).toEqual([[1, 3], true]);
+  await vi.waitFor(answer);
+  await vi.waitFor(() => expect([ids(now()), now()!.behind]).toEqual([[1, 2, 3], undefined]));
+  stop();
 });

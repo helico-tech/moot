@@ -303,7 +303,7 @@ test("the keys of the box, and its size @webkit", async ({ server, browserName }
   const { x, y } = (await composer(page).boundingBox())!;
   await page.mouse.click(x + 200, y + 60);
   await expect(box(page)).toBeFocused();
-  for (const name of ["Mention someone", "Send"]) {
+  for (const name of ["Mention someone", "Add an emoji", "Send"]) {
     await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
     await expect(button(page, name)).toBeFocused();
   }
@@ -311,6 +311,21 @@ test("the keys of the box, and its size @webkit", async ({ server, browserName }
   await expect(texts(page)).toHaveText(["now", "small again"]);
   await expect(box(page)).toBeFocused();
   await tabBack(page, message(page, "small again"), browserName === "webkit" ? "Alt+Tab" : "Tab");
+});
+
+test("on a phone the box grows in whole lines too, and what it is for ends in … where it does not fit @webkit", async ({ server }) => {
+  const mia = await server.setup(), name = "customer-support-and-warranty-claims-europe-2026", { id } = await mia.api("channel.create", { name, topic: "" });
+  const page = await mia.open(`/c/${id}`, { size: "phone" }), all = page.getByRole("group", { name: `Message #${name}` }), what = all.getByText(`Message #${name}`);
+  await expect(what).toBeVisible();
+  expect(await what.evaluate((el) => [el.scrollWidth > el.clientWidth, getComputedStyle(el).textOverflow])).toEqual([true, "ellipsis"]);
+  expect((await all.boundingBox())!.height).toBe(44);
+  await box(page, name).fill(Array.from({ length: 60 }, (_, n) => `line ${n}`).join("\n"));
+  await expect(what).toHaveCount(0);
+  const [lines, top, bottom, masked] = await box(page, name).evaluate((el) => {
+    const { paddingTop, paddingBottom, maskImage } = getComputedStyle(el);
+    return [(el.clientHeight - 20) / 24, paddingTop, paddingBottom, maskImage.includes("10px")];
+  });
+  expect([Number.isInteger(lines), Number(lines) > 8, top, bottom, masked]).toEqual([true, true, "10px", "10px", true]);
 });
 
 test("sending goes to the newest message, wherever one was reading", async ({ server }) => {
@@ -546,6 +561,7 @@ test.describe(() => {
     const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/"), context = page.context();
     ben.expectErrors(REFUSED, /ERR_INTERNET_DISCONNECTED/);
     await page.clock.setFixedTime(NOW);
+    await expect(box(page)).toBeVisible(); // what comes before the page is there is unread, and it opens at that
     for (let n = 1; n <= 80; n++) await mia.api("message.send", { channel: 1, text: `number ${n}` });
     await expect(message(page, "number 80")).toBeInViewport();
     await page.waitForLoadState("networkidle");
@@ -568,10 +584,63 @@ test.describe(() => {
     expect(opened.times).toBe(0);
   });
 
+  test("@clock who was taken out of the channel on the page meanwhile goes home, and is told", async ({ server }) => {
+    const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await mia.api("channel.create", { name: "money", kind: "private" });
+    await mia.api("channel.add_member", { channel: id, user: "ben" });
+    const page = await ben.open(`/c/${id}`), told: string[] = [];
+    ben.expectErrors(REFUSED, /ERR_INTERNET_DISCONNECTED/);
+    await page.clock.setFixedTime(NOW);
+    await expect(page.getByRole("main", { name: "#money" })).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    page.on("websocket", (socket) => socket.on("framereceived", ({ payload }) => told.push((JSON.parse(String(payload)) as { type: string }).type)));
+    await page.context().setOffline(true);
+    await mia.api("channel.remove_member", { channel: id, user: "ben" });
+    await mia.api("message.send", { channel: 1, text: "meanwhile" }); // the newest event is always kept
+    await server.stop();
+    await server.start({ MOOT_TEST_NOW: String(NOW + MONTH) });
+    await page.clock.setFixedTime(NOW + MONTH);
+    await page.context().setOffline(false);
+    await expect(page.getByText("You’re no longer in #money.")).toBeVisible();
+    await expect(page.getByRole("main", { name: "#general" })).toBeVisible();
+    expect(told[0]).toBe("reset");
+  });
+
+  test("@clock what a page has missed is not read before it is there", async ({ server }) => {
+    const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/"), context = page.context();
+    ben.expectErrors(REFUSED, /ERR_INTERNET_DISCONNECTED/, /500/);
+    await page.clock.setFixedTime(NOW);
+    const unread = async () => (await ben.api("channel.show", { channel: 1 })).me!.unread_count;
+    await mia.api("message.send", { channel: 1, text: "before" });
+    await expect(message(page, "before")).toBeInViewport();
+    await expect.poll(unread).toBe(0);
+    await page.waitForLoadState("networkidle");
+    await context.setOffline(true);
+    const three = ["one", "two", "three"];
+    for (const text of three) await mia.api("message.send", { channel: 1, text });
+    await server.stop();
+    await server.start({ MOOT_TEST_NOW: String(NOW + MONTH) });
+    let marks = 0, asked = 0;
+    page.on("request", (request) => { if (request.url().endsWith("/channel.mark_read")) marks++; });
+    await page.route(LIST, (route) => { asked++; return route.fulfill(SAY_NO); });
+    await context.setOffline(false);
+    await expect.poll(() => asked).toBeGreaterThan(1);
+    // One that the stream brings stands right after the old ones, and is no reason to think that all is there.
+    await mia.api("message.send", { channel: 1, text: "four" });
+    await expect(message(page, "four")).toBeInViewport();
+    const before = asked;
+    await expect.poll(() => asked, { timeout: 10_000 }).toBeGreaterThan(before + 1);
+    expect([marks, await unread()]).toEqual([0, 4]);
+
+    await page.unroute(LIST);
+    await expect(texts(page)).toHaveText(["before", ...three, "four"], { timeout: 10_000 });
+    await expect.poll(unread).toBe(0);
+  });
+
   test("@clock who reads old messages keeps their place when the stream starts over", async ({ server }) => {
     const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/"), context = page.context();
     ben.expectErrors(REFUSED, /ERR_INTERNET_DISCONNECTED/);
     await page.clock.setFixedTime(NOW);
+    await expect(box(page)).toBeVisible(); // what comes before the page is there is unread, and it opens at that
     for (let n = 1; n <= 80; n++) await mia.api("message.send", { channel: 1, text: `number ${n}` });
     await expect(message(page, "number 80")).toBeInViewport();
     const old = message(page, "number 10"); // not among the newest 50
@@ -741,6 +810,10 @@ for (const asleep of [false, true]) test(`a tab goes to whoever has signed in si
   cut();
   await context.clearCookies();
   await signIn(context, server, { handle: "ben", password: OWNER.password });
+  let asked = 0;
+  page.on("request", (request) => { if (request.isNavigationRequest()) asked++; });
+  // Playwright cannot look at a page that is on its way out, so it writes down itself whether there was still something to see.
+  await page.evaluate(() => window.addEventListener("beforeunload", () => localStorage.setItem("test.seen", String(document.body.checkVisibility()))));
   const opened = loads(page), second = await context.newPage();
   await second.goto("/");
   await expect(button(second, "Ben Okafor")).toBeVisible();
@@ -752,4 +825,6 @@ for (const asleep of [false, true]) test(`a tab goes to whoever has signed in si
   await expect(page.getByText("hers-alone")).toHaveCount(0);
   await expect(page.getByText("Only for Mia’s eyes")).toHaveCount(0);
   expect(await drafts(page)).toEqual([]);
+  expect(await page.evaluate(() => localStorage.getItem("test.seen"))).toBe("false"); // the new page can take a while to come
+  expect(asked).toBe(1); // a second reload breaks off the first
 });

@@ -4,8 +4,23 @@ What changed for people who use or host moot. Newest first.
 
 ## Unreleased
 
+- See what is new: a channel with unread messages is bold in the sidebar. It opens at the line "New", above the first message you have not seen, and is read once its newest message has been on your screen, in all your tabs. Esc marks it read and goes to the bottom. Alt+Shift+Down and Alt+Shift+Up go to the next and the previous unread channel. ⌘K, or Ctrl K, lists the unread channels first.
+- Keep a channel to a few people: switch on "Private" when you make it. It has a lock before its name, and nobody else learns that it is there, not even an admin. Whoever is in it adds others, who can then read all of its past.
+- Add people to any channel, from the "⋯" at its top or from the list of its people. Whoever made the channel, or an admin, can take people out of it again, from the "⋯" beside their name.
+- Mention somebody with `@` and their handle, or everyone in the channel with `@channel`. For them the channel has a pill with the number of messages that are for them, the message stands out, and the browser's tab has the number and a dot. Everybody else sees only that there is something new. In code nobody is mentioned.
+- Write to one person or to a few: "+" beside "Direct messages", or ⇧⌘K (Ctrl Shift K). The same people always have the same conversation, and nobody else can read it or learn that it is there; with a bot in it, admins can. Every message in it is for the others, so it has a pill. On a phone the arrow back says how much is waiting in your other conversations.
+- See who somebody is: press a name, a face or a mention. "Message" there opens your conversation with them, and so does their name in ⌘K.
+- Type `@` or `#` in the box for a message and moot offers people and channels. `#website` in a message is a link to that channel.
+- React to a message with an emoji: the ☺ on the message, the R key, or on a phone press and hold it. Press a reaction to add yours or take it off, and point at it, or hold it on a phone, to see who reacted.
+- Answer in a thread: point at a message and press "Reply in thread", press T on it, or on a phone keep your finger on it. The answers stay beside their question, and the message shows how many there are. Whoever wrote or was named in a thread is told of new replies, and "New replies in a thread" at the top of the channel leads there. Nobody else has something unread because of them.
+- Pick an emoji from the ☺ in the box for a message, or type `:ta` and choose. `:tada:` becomes 🎉.
+- The logo stays when the server is away.
+- Over HTTP, for a session that is signed in: `channel.mark_read`, for how far you have read, and `dm.open`, for the direct message with the people you name.
+
+## 0.2.0 (2026-12-26)
+
 - Open the setup link that `moot serve` prints: name your workspace and make your account. `moot setup-link` makes a new link.
-- Invite people with a link: "Invite people" is in the sidebar, in the workspace menu and in `#general`. You choose how long the link works, 1, 7 or 30 days, and for how many people, 1, 10 or 100. Whoever opens it picks a name, a handle and a password, and is in.
+- Invite people with a link: "Invite people" is in the sidebar, in the workspace menu and in `#general`. You choose how long the link works, 1, 7 or 30 days, and for how many people, 1, 10 or 100. Whoever opens it picks a name, a handle and a password, and is in. Who has an account already can sign in from there.
 - See the invites that are still open, and revoke them, in Settings, Invites. You see your own, an admin sees all of them.
 - An invite link has the address in `MOOT_URL`, or else the one you opened moot at. The dialog warns when that works only on this computer. The README says how to run moot for your team.
 - Sign in with your handle and password, and sign out from your menu at the bottom of the sidebar. Signing out also ends it in your other tabs.
@@ -19,11 +34,9 @@ What changed for people who use or host moot. Newest first.
 - For scripts: all of this is there over HTTP too, for a session that is signed in, such as `POST /api/v1/channel.create`. `"kind": "private"` makes a channel that only the people in it know of; the web app does not make those yet. The commands, such as `moot channel create`, and MCP need an access token, and nobody can make one yet: that comes in a later version.
 - The web app opens in `#general` and shows your channels. It keeps itself up to date.
 - Read a channel: its messages are there, the newest at the bottom, and new ones come in by themselves. Scroll up and the older ones load while you read, without a jump. "Jump to latest" brings you back, and says how many are new.
-- See what is new: a channel with unread messages is bold in the sidebar. It opens at the line "New", above the first message you have not seen, and is read once its newest message has been on your screen, in all your tabs. Esc marks it read and goes to the bottom. Alt+Shift+Down and Alt+Shift+Up go to the next and the previous unread channel.
-- Mention somebody with `@` and their handle, or everyone in the channel with `@channel`. For them the channel has a pill with the number of messages that are for them, the message stands out, and the browser's tab has the number and a dot. Everybody else sees only that there is something new. In code nobody is mentioned.
-- Type `@` or `#` in the box for a message and moot offers people and channels. `#website` in a message is a link to that channel.
-- Answer in a thread: point at a message and press "Reply in thread", press T on it, or on a phone keep your finger on it. The answers stay beside their question, and the message shows how many there are. Whoever wrote or was named in a thread is told of new replies, and "New replies in a thread" at the top of the channel leads there. Nobody else has something unread because of them.
 - Write a message: press Enter and it is there. Shift+Enter is a new line, and on a phone Enter is, where the button sends. What does not get through says "Not sent.", with "Try again" and "Delete", also after a reload. What you were writing is kept for each channel until you sign out, and nobody else who signs in on the same browser sees it.
+- Edit, delete and copy a message: its buttons are there when you point at it, or press it long on a phone. An edited message says so.
+- Write with Markdown: bold, italic, lists, quotes, links, tables and code.
 - Look at a public channel before you join it: you see its messages, and "Join channel". An archived channel says that it is archived, and an admin can bring it back there.
 - Jump anywhere with ⌘K, or Ctrl K: type a few letters of a channel or an action and press Enter. The box at the top of the sidebar opens it too, also on a phone.
 - Everything works without a mouse. "Keyboard shortcuts" in the workspace menu, or ⌘/ (Ctrl /), lists the keys: from channel to channel, from one part of the page to the next, and to the newest message. A screen reader is told of new messages, of one that was not sent, and of the connection.
@@ -33,7 +46,7 @@ What changed for people who use or host moot. Newest first.
 - `moot serve` copies the data before an upgrade changes it, to `moot.db.v1` in the same folder, so that you can go back. If the copy fails nothing is changed. The copy stays there: remove it when you no longer need it.
 - What is no longer needed goes every hour: events after 30 days, sessions that nobody has used for 90 days, and invites 30 days after they ended.
 - An address such as `/c/general?m=42` opens a channel at one message.
-- Over HTTP, for a session that is signed in: `message.send`, `message.list` and `message.show`, and `channel.mark_read` for how far you have read. 30 messages at once are fine, after that one a second.
+- Over HTTP, for a session that is signed in: `message.send`, `message.list`, `message.show`, `message.edit` and `message.delete`. 30 messages at once are fine, after that one a second.
 - The made-up team of `moot serve --demo` has written in its channels.
 - A request that is never finished no longer keeps others out.
 

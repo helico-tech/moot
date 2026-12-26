@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { taken } from "@/lib/esc";
 import { focusPage, pageOf } from "@/lib/focus";
+import { keep, kept } from "@/lib/kept";
+import { onTouch } from "@/lib/phone";
 import type { Channel } from "./channels";
 import { useCompletions } from "./useCompletions";
 import { measure, WriteBox } from "./WriteBox";
@@ -17,24 +19,33 @@ type Props = {
   boot: Boot;
   /** Somebody came here from the message, with a key: it has the focus again. Else the page has, to write on. */
   keyed: boolean;
+  /** Somebody comes back to an edit that they left open. It takes the focus only from nothing, and on a phone the keyboard stays away. */
+  reopened?: boolean;
   onDone: () => void;
   /** All of its text is gone. */
   onEmpty: () => void;
 };
 
+/** Where a change stays that is not saved: until it is, or is given up. With its channel, for it goes when one is out of a private one. */
+export const editKey = ({ channel_id, id }: Pick<Message, "channel_id" | "id">) => `edit.${channel_id}.${id}`;
+
 /** In place of the text of a message, while one changes it. */
-export function Editor({ message, channel, boot, keyed, onDone, onEmpty }: Props) {
-  const qc = useQueryClient(), box = useRef<HTMLTextAreaElement>(null), [text, setText] = useState(message.text), [sending, setSending] = useState(false);
+export function Editor({ message, channel, boot, keyed, reopened = false, onDone, onEmpty }: Props) {
+  const qc = useQueryClient(), box = useRef<HTMLTextAreaElement>(null), [text, setText] = useState(() => kept(editKey(message)) ?? message.text), [sending, setSending] = useState(false);
   const { shown, left } = measure(text, boot), completing = useCompletions(box, channel, boot);
+  const type = (now: string) => { setText(now); keep(editKey(message), now === message.text ? "" : now); };
 
   useEffect(() => {
-    const field = box.current!;
+    const field = box.current!, now = document.activeElement, page = pageOf(field);
+    // Nor from the thread beside the channel, or the other way round.
+    if (reopened && (onTouch() || !(now === document.body || now === page || (now instanceof HTMLTextAreaElement && now.value === "" && pageOf(now) === page)))) return;
     field.focus({ preventScroll: true });
     field.setSelectionRange(field.value.length, field.value.length);
     field.closest("article")?.scrollIntoView({ block: "nearest" }); // the box is higher than the text was
   }, []);
 
   const leave = () => {
+    keep(editKey(message), "");
     if (keyed) box.current?.closest("article")?.focus();
     else focusPage(pageOf(box.current));
     onDone();
@@ -53,9 +64,10 @@ export function Editor({ message, channel, boot, keyed, onDone, onEmpty }: Props
     }
   };
 
-  // Wherever the focus is: an edit closes before the pane does. What lies above the page keeps its Esc for itself.
+  // Wherever the focus is: an edit closes before the pane does. What lies above the page keeps its Esc for itself. With one in the channel and one in its thread it closes the one with the focus.
   const onEsc = useEffectEvent((event: KeyboardEvent) => {
-    if (event.key !== "Escape" || event.isComposing) return;
+    const at = document.activeElement?.closest("article [data-slot=composer]");
+    if (event.key !== "Escape" || event.isComposing || taken.has(event) || (at && !at.contains(box.current))) return;
     taken.add(event);
     leave();
   });
@@ -64,7 +76,7 @@ export function Editor({ message, channel, boot, keyed, onDone, onEmpty }: Props
     return () => window.removeEventListener("keydown", onEsc);
   }, []);
 
-  return <EditorBox box={box} boot={boot} text={text} onText={setText} onSubmit={() => void save()} onCancel={leave} busy={sending} completing={completing} />;
+  return <EditorBox box={box} boot={boot} text={text} onText={type} onSubmit={() => void save()} onCancel={leave} busy={sending} completing={completing} />;
 }
 
 type BoxProps = Pick<ComponentProps<typeof WriteBox>, "box" | "boot" | "text" | "onText" | "onSubmit" | "busy" | "completing"> & { onCancel: () => void };
@@ -74,7 +86,7 @@ export function EditorBox({ onCancel, ...props }: BoxProps) {
   return (
     <div className="max-w-170 py-1 max-sm:[&_textarea]:pr-4">
       <WriteBox label="Edit message" {...props}>
-        <div className="flex justify-end gap-2 px-2 pb-2">
+        <div className="flex justify-end gap-2 px-2 pb-1.5">
           <Button size="sm" onClick={onCancel}>Cancel</Button>
           <Button size="sm" variant="primary" disabled={measure(props.text, props.boot).left < 0} loading={props.busy} onClick={props.onSubmit}>Save</Button>
         </div>

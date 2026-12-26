@@ -33,9 +33,9 @@ export function Invites() {
   ) : <InvitesSkeleton />;
 
   const by = ({ created_by }: Invite) => created_by === me.user.id ? "you" : users.find(({ id }) => id === created_by)?.name;
-  // An item of a menu is gone by then, and the button of the menu had the focus before. A row that has gone took its button along: then it is the start of the page.
+  // An item of a menu is gone by then, and the button of the menu had the focus before. A row that has gone took its button along: then it is the first control of the page.
   const back = () => {
-    if (!data.items.some(({ id }) => id === asked?.id)) return document.querySelector("main");
+    if (!data.items.some(({ id }) => id === asked?.id)) return [...document.querySelectorAll("main button")].find((one) => one.checkVisibility()) ?? null; // the arrow is only seen on a phone
     return asked?.opener.isConnected ? asked.opener : null;
   };
   const start = <Button variant="primary" icon="plus" onClick={invite}>New invite</Button>;
@@ -47,6 +47,7 @@ export function Invites() {
           <ul aria-label="Open invites" className="-mx-2 mt-4">
             {data.items.map((one) => {
               const made = `Made by ${by(one)}`, used = `${one.uses} of ${one.max_uses} used`, ends = until(one.expires_at);
+              const named = `the invite made by ${by(one)}, ${used}, ends ${ends}`; // no two buttons sound alike
               const ask = ({ currentTarget }: MouseEvent) => { setAsked({ id: one.id, which: `${made}, ${used}, ends ${ends}.`, opener: currentTarget }); setAsks(true); };
               return (
                 <ListRow
@@ -54,10 +55,10 @@ export function Invites() {
                   title={made}
                   text={`${used} · Ends ${ends}`}
                   actions={phone ? (
-                    <Menu align="end" trigger={<IconButton icon="more" label="More" />}>
+                    <Menu align="end" trigger={<IconButton icon="more" label={`More about ${named}`} />}>
                       <MenuItem icon="trash" danger onClick={ask}>Revoke</MenuItem>
                     </Menu>
-                  ) : <Button size="sm" onClick={ask}>Revoke</Button>}
+                  ) : <Button size="sm" aria-label={`Revoke ${named}`} onClick={ask}>Revoke</Button>}
                 />
               );
             })}

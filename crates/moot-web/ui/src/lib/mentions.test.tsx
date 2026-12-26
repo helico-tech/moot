@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { expect, test } from "vitest";
+import { Reach } from "./focus";
 import { MessageText } from "./markdown";
 import { channelsIn, type Names, NamesContext } from "./mentions";
 
@@ -46,6 +47,18 @@ test("a name is a chip when the server says so", () => {
   expect(chips("@anna, @mia and @gus")).toEqual(["@anna"]);
   expect(chips("@channel", [], { everyone: false })).toEqual([]);
   expect(chips("[@anna](https://a.example)", [2])).toEqual([]);
+});
+
+test("a name leads to who that is, beside the conversation", () => {
+  const to = (text: string) => Array.from(html(text, [1, 2], { here: "/c/5" }).matchAll(/href="([^"]*)"[^>]*data-slot="mention"|data-slot="mention"[^>]*href="([^"]*)"/g), ([, a, b]) => a ?? b);
+  expect(to("@anna and @mia, not @channel or @ben")).toEqual(["/c/5/u/2", "/c/5/u/1"]);
+});
+
+test("Tab goes past the links of a message that has not the stop of its list", () => {
+  const text = "@anna #general https://a.example", out = (stop: boolean) => renderToStaticMarkup(
+    <MemoryRouter><Reach value={stop}><NamesContext value={{ ...names, here: "/c/5" }}><MessageText text={text} named={[2]} /></NamesContext></Reach></MemoryRouter>);
+  expect(out(true)).not.toContain("tabindex");
+  expect(out(false).match(/<a [^>]*tabindex="-1"/g)).toHaveLength(3);
 });
 
 test("the name of a channel that one may see is a link to it", () => {

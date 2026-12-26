@@ -7,7 +7,8 @@ type Props = Omit<Base.Root.Props, "className" | "children"> & { label: string; 
 /** On or off, at once: what waits for a "Save" is a check box. */
 export function Switch({ label, hint, ...props }: Props) {
   return (
-    <Choice label={label} hint={hint} indent="pl-10 max-sm:pl-13">
+    // On a phone its 44 px reach into the gap above, or it would stand further from a field there than fields do.
+    <Choice label={label} hint={hint} indent="pl-10 max-sm:pl-13" className="max-sm:-mt-2.5">
       {(names) => (
         <Base.Root
           data-slot="switch"

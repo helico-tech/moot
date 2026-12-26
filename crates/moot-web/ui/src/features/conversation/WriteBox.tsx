@@ -68,7 +68,7 @@ export function WriteBox({ label, placeholder, text, onText, onSubmit, onKey, co
 
   // A press beside the text is one on the text, and one on a button leaves the focus where it is: on a phone the keyboard stays open.
   const onMouseDown = (event: MouseEvent) => {
-    if (event.target === box.current) return;
+    if (event.target === box.current || !event.currentTarget.contains(event.target as Element)) return; // what a button has opened lies elsewhere
     event.preventDefault();
     if (!(event.target as Element).closest("button")) box.current?.focus();
   };
@@ -90,7 +90,7 @@ export function WriteBox({ label, placeholder, text, onText, onSubmit, onKey, co
           aria-label={label}
           aria-describedby={near ? told : undefined}
           placeholder={placeholder}
-          onChange={(event) => { onText(event.target.value); completing?.look(true); }}
+          onChange={(event) => { onText(event.target.value); completing?.look(true, (event.nativeEvent as InputEvent).data); }}
           onSelect={() => completing?.look(false)}
           onBlur={completing?.close}
           {...completing?.aria}

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { belongTo } from "@/lib/kept";
 import { applyEvent, type Event } from "./events";
 import { listKey, type Message, type Page } from "./messages";
-import { drop, inOrder, listed, send, sendAgain, type Unsent, unsentQuery } from "./unsent";
+import { drop, dropAll, inOrder, listed, send, sendAgain, type Unsent, unsentQuery } from "./unsent";
 
 const ME = 1;
 /** What the browser has kept, as `localStorage`. */
@@ -64,6 +64,15 @@ test("my own message shows once, whichever comes first: its event or its answer"
       expect([unsent(), kept(), sent()], event).toEqual([[], [], ["1 hello"]]);
     }
   }
+});
+
+test("what was not sent goes with a channel that I am out of, and with no other", () => {
+  const { qc, unsent, kept } = browser();
+  server();
+  send(qc, ME, 1, "here");
+  send(qc, ME, 2, "there");
+  dropAll(qc, 1);
+  expect([unsent(), kept()]).toEqual([["there"], ["there"]]);
 });
 
 test("an answer that comes after an edit or a delete of the message does not undo it", async () => {

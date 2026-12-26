@@ -116,6 +116,7 @@ test("Esc keeps what was chosen, and still closes the dialog", async ({ page }) 
   await button(page, "New message").click();
   const dialog = page.getByRole("dialog"), to = dialog.getByRole("combobox", { name: "To" });
   await to.fill("priya");
+  await expect(page.getByRole("option", { name: "Priya Nair" })).toHaveAttribute("data-highlighted"); // Enter picks nobody who is not in sight
   await to.press("Enter");
   await expect(button(dialog, "Remove Priya Nair")).toBeVisible();
   await to.press("Escape");
@@ -243,11 +244,29 @@ test("one person and Enter twice is enough @webkit", async ({ page }) => {
   await expect(page.getByText("Opened with Priya Nair.")).toBeVisible();
 });
 
+test("nobody is ready for Enter while nothing is typed", async ({ page }) => {
+  await page.goto("/kit/dialogs");
+  await button(page, "New message").click();
+  const dialog = page.getByRole("dialog"), to = dialog.getByRole("combobox", { name: "To" }), ready = page.locator("[role=option][data-highlighted]");
+  await to.fill("tom");
+  await expect(ready).toHaveCount(1);
+  await to.fill("");
+  await expect(page.getByRole("option")).not.toHaveCount(1);
+  await expect(ready).toHaveCount(0);
+  await to.press("Enter");
+  await expect(to).toHaveAccessibleDescription("Pick at least one person.");
+  await expect(button(dialog, "Remove Mia Larsen")).toHaveCount(0);
+  await to.press("ArrowDown"); // whoever goes to somebody has them ready
+  await to.press("ArrowDown");
+  await expect(ready).toHaveCount(1);
+});
+
 test("Enter sends nothing while the text matches nobody", async ({ page }) => {
   await page.goto("/kit/dialogs");
   await button(page, "New message").click();
   const dialog = page.getByRole("dialog"), to = dialog.getByRole("combobox", { name: "To" });
   await to.fill("pri");
+  await expect(page.getByRole("option", { name: "Priya Nair" })).toHaveAttribute("data-highlighted"); // Enter picks nobody who is not in sight
   await to.press("Enter");
   await expect(button(dialog, "Remove Priya Nair")).toBeVisible();
   await to.pressSequentially("tmo");
@@ -358,6 +377,7 @@ test("the button of a form takes who is highlighted along, and says so when the 
   };
   await isRefused("zzz", "Pick at least one person.");
   await to.fill("priya");
+  await expect(page.getByRole("option", { name: "Priya Nair" })).toHaveAttribute("data-highlighted"); // Enter picks nobody who is not in sight
   await to.press("Enter");
   await expect(button(dialog, "Remove Priya Nair")).toBeVisible();
   await isRefused("tmo", "Nobody matches “tmo”"); // somebody was picked, so that is not what is wrong
@@ -378,7 +398,7 @@ test("people are chosen, leave the list, and can be taken out again", async ({ p
     await expect(button(dialog, `Remove ${name}`)).toBeVisible();
   }
   await to.fill("tom");
-  await expect(page.getByText("Nobody matches “tom”")).toBeVisible();
+  await expect(page.getByText("Tom Becker is already picked.")).toBeVisible();
   await to.fill("");
   await to.press("Backspace"); // the last one
   await expect(button(dialog, "Remove Mia Larsen")).toHaveCount(0);
@@ -402,7 +422,7 @@ test("a list that opened upwards goes below its field when the window has room f
 
 test("a command list: the field keeps the focus, the first row is ready, arrows move and Enter picks", async ({ page }) => {
   await page.goto("/kit/overlays");
-  const field = page.getByRole("combobox", { name: "Jump to or search" }), list = page.getByRole("listbox", { name: "Channels, people and actions" });
+  const field = page.getByRole("combobox", { name: "Find a channel, person or action" }), list = page.getByRole("listbox", { name: "Channels, people and actions" });
   const ready = list.locator("[data-highlighted]");
   await expect(ready).toHaveText(/Mia Larsen/);
   await field.press("ArrowDown");

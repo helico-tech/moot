@@ -6,6 +6,7 @@ import { toast } from "@/components/ui/toast";
 import { keep, kept } from "@/lib/kept";
 
 export type Channel = Schema<"Channel">;
+export type Person = Schema<"User">;
 
 export const channelIcon = ({ kind }: Channel) => (kind === "private" ? "lock" : "hash");
 
@@ -17,8 +18,31 @@ export const byName = (a: Channel, b: Channel) => (a.name ?? "").localeCompare(b
 /** The ones of the sidebar, by name: those you are in. An archived one is found in the list of all channels. */
 export const listed = ({ channels }: Boot) => channels.filter(({ kind, archived_at, me }) => kind !== "dm" && archived_at === null && me).sort(byName);
 
-/** How many messages are for you, over all channels: the sum of what the sidebar shows in its pills. */
-export const forYou = ({ channels }: Boot) => channels.reduce((sum, { me, archived_at }) => sum + (me && archived_at === null ? me.mention_count : 0), 0);
+/** Who you talk to in a direct message. In your notes to yourself that is you. */
+export function others({ member_ids }: Channel, { me, users }: Pick<Boot, "me" | "users">) {
+  const ids = member_ids?.filter((id, _, all) => id !== me.user.id || all.length === 1) ?? [];
+  return ids.flatMap((id) => users.find((user) => user.id === id) ?? []);
+}
+
+/** What a conversation is called: "#general", "Tom Becker", "Priya Nair, Jonas Weber". */
+export const nameOf = (channel: Channel, boot: Boot) => (channel.kind === "dm" ? others(channel, boot).map(({ name }) => name).join(", ") : `#${channel.name}`);
+
+/** Whether you can write there. Not in an archived channel, and not in a direct message where whoever else was in it is deactivated. */
+export const takesText = (channel: Channel, boot: Pick<Boot, "me" | "users">) =>
+  !!channel.me && channel.archived_at === null && !(channel.kind === "dm" && others(channel, boot).every(({ deactivated_at }) => deactivated_at !== null));
+
+const at = ({ last_message_at, created_at }: Channel) => last_message_at ?? created_at;
+
+/** Your direct messages, the newest message first. One that somebody else has only opened is not among them, unless it is this one that you look at. */
+export const directs = ({ channels, me }: Boot, open?: string) => channels
+  .filter((channel) => channel.kind === "dm" && channel.me && (channel.last_message_id !== null || channel.created_by === me.user.id || String(channel.id) === open))
+  .sort((a, b) => at(b) - at(a) || b.id - a.id);
+
+/** All of the sidebar, from top to bottom. */
+export const conversations = (boot: Boot, open?: string) => [...listed(boot), ...directs(boot, open)];
+
+/** How many messages are for you, over all conversations, or all but one: the sum of what the sidebar shows in its pills. */
+export const forYou = ({ channels }: Boot, but?: number) => channels.reduce((sum, { id, me, archived_at }) => sum + (me && archived_at === null && id !== but ? me.mention_count : 0), 0);
 
 /** The next one with something new after this one in the sidebar, or before it. After the last one comes the first. */
 export function nextUnread(all: Channel[], open: number | undefined, step: 1 | -1) {

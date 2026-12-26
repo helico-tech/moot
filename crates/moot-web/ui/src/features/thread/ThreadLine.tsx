@@ -1,5 +1,7 @@
+import { use } from "react";
 import type { Message } from "@/api/messages";
 import { AvatarGroup, type Face } from "@/components/ui/avatar";
+import { Reach } from "@/lib/focus";
 import { sameDay, shortMoment, time } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -14,17 +16,15 @@ type Props = {
   today: number;
   /** There are replies for you that you have not seen. */
   news: boolean;
-  /** Tab goes to it from its message, and not from all the others: the list is one stop. */
-  stop: boolean;
   onOpen: () => void;
 };
 
 /** Below a message: the way to its thread. */
-export function ThreadLine({ root: { reply_count, last_reply_at }, users, today, news, stop, onOpen }: Props) {
+export function ThreadLine({ root: { reply_count, last_reply_at }, users, today, news, onOpen }: Props) {
   const isToday = last_reply_at !== null && sameDay(last_reply_at, today);
   return (
     // Its ground goes further out to the left than what is in it, which stands on the column of the texts. With a mouse it ends there, or a pill over the list would lie on it.
-    <button type="button" tabIndex={stop ? 0 : -1} onClick={onOpen} className="group/thread mt-1 -ml-1.5 flex h-7 max-w-[calc(100%+6px)] items-center rounded-md px-1.5 text-left text-sm transition-colors hover:bg-accent active:bg-pressed max-sm:h-11 max-sm:w-[calc(100%+6px)]">
+    <button type="button" tabIndex={use(Reach) ? 0 : -1} onClick={onOpen} className="group/thread mt-1 -ml-1.5 flex h-7 max-w-[calc(100%+6px)] items-center rounded-md px-1.5 text-left text-sm transition-colors hover:bg-accent active:bg-pressed max-sm:h-11 max-sm:w-[calc(100%+6px)]">
       <span data-slot="message-thread" className="flex min-w-0 items-center gap-2">
         <AvatarGroup users={users} className="shrink-0" />
         <span className={cn("shrink-0 text-link tabular-nums group-hover/thread:underline", news ? "font-semibold" : "font-medium")}>{replies(reply_count)}</span>

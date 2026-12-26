@@ -1,7 +1,8 @@
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { expect, test, vi } from "vitest";
 import type { Schema } from "./client";
-import { applyEvent, backoff, BOOT, type Boot, CHANNELS, type Event, INFO, MEMBERS, putChannel } from "./events";
+import { listKey } from "./messages";
+import { applyEvent, backoff, BOOT, type Boot, CHANNELS, type Event, INFO, MEMBERS, putChannel, startOver } from "./events";
 
 const user = (id: number, name: string): Schema<"User"> => ({
   id, kind: "human", handle: name.toLowerCase(), name, role: "member", status: "", avatar_url: null, created_at: 1, deactivated_at: null,
@@ -13,6 +14,7 @@ const place = (channel_id: number, counted_to = 0): Schema<"Membership"> => ({
 const channel = (id: number, name: string, member_count = 1): Schema<"Channel"> => ({
   id, kind: "public", name, topic: "", created_by: 1, created_at: 1, archived_at: null, member_count, member_ids: null, last_message_id: null, last_message_at: null,
 });
+const direct = (id: number, member_ids: number[]): Schema<"Channel"> => ({ ...channel(id, "", member_ids.length), kind: "dm", name: null, member_ids });
 
 const mia = user(1, "Mia"), ben = user(2, "Ben");
 const start: Boot = {
@@ -56,6 +58,7 @@ const EVENTS: Record<string, { event: Event; boot: Partial<Boot> }> = {
   "me, leaving one that I do not know": { event: left(channel(2, "plans"), 1), boot: {} },
   "my place in a channel": { event: read(place(1, 9)), boot: { channels: [{ ...channel(1, "general"), me: place(1, 9) }] } },
   "my place, overtaken by a newer one": { event: read(place(1, 4)), boot: {} },
+  "a direct message that somebody opened with me": { event: { seq: 6, at: 1, type: "channel.created", data: { channel: direct(3, [1, 2]) } }, boot: { channels: [...start.channels, direct(3, [1, 2])] } },
   "a type that nobody knows": { event: { seq: 6, at: 1, type: "moon.landed", data: {} } as unknown as Event, boot: {} },
 };
 
@@ -111,6 +114,32 @@ test("who joins a channel has the list of its people read again, and no other li
   expect(old()).toEqual([true, true]);
 });
 
+test("who is out of a private channel keeps nothing of it, and who is out of a public one keeps what they can still read", () => {
+  for (const [kind, rest] of [["private", [false, true]], ["public", [true, true]]] as const) {
+    const qc = new QueryClient(), of = (id: number) => [listKey(id), [...MEMBERS, id]];
+    qc.setQueryData<Boot>(BOOT, start);
+    for (const key of [...of(1), ...of(2)]) qc.setQueryData(key, { items: [] });
+    applyEvent(qc, left({ ...channel(1, "general"), kind }, 2)); // somebody else
+    expect(of(1).every((key) => qc.getQueryData(key)), kind).toBe(true);
+    applyEvent(qc, left({ ...channel(1, "general"), kind }, 1));
+    expect([1, 2].map((id) => of(id).every((key) => qc.getQueryData(key))), kind).toEqual(rest);
+  }
+});
+
+test("who was taken out of a private channel while events were missed keeps nothing of it either", async () => {
+  const qc = new QueryClient(), boot: Boot = { ...start, channels: [{ ...channel(1, "general"), kind: "private", me: place(1) }] };
+  let now = boot;
+  qc.setQueryDefaults(BOOT, { queryFn: () => now });
+  qc.setQueryData<Boot>(BOOT, boot);
+  qc.setQueryData(listKey(1), { items: [] });
+  new QueryObserver(qc, { queryKey: listKey(1), enabled: false }).subscribe(() => {}); // it is on the page: one that nobody looks at goes anyway
+  expect(await startOver(qc)).toEqual([]);
+  expect(qc.getQueryData(listKey(1))).toBeDefined();
+  now = { ...boot, channels: [] };
+  expect((await startOver(qc)).map(({ name }) => name)).toEqual(["general"]);
+  expect(qc.getQueryData(listKey(1))).toBeUndefined();
+});
+
 test("the list of all channels is read again when one of them changes", () => {
   for (const [name, again] of [["a channel that somebody made", true], ["another channel, with another name", true], ["somebody who joins my channel", true], ["a new person", false]] as const) {
     const qc = new QueryClient();
@@ -118,6 +147,19 @@ test("the list of all channels is read again when one of them changes", () => {
     applyEvent(qc, EVENTS[name]!.event);
     expect(qc.getQueryState(CHANNELS)?.isInvalidated, name).toBe(again);
   }
+});
+
+test.each([info, undefined])("an answer that was read before the workspace got its new name does not bring the old one back: %j", async (before) => {
+  const qc = new QueryClient(), answers: ((name: string) => void)[] = [];
+  if (before) qc.setQueryData(INFO, before);
+  const queryFn = () => new Promise((then) => answers.push((name) => then({ ...info, name })));
+  const stop = new QueryObserver(qc, { queryKey: INFO, queryFn }).subscribe(() => {});
+  applyEvent(qc, EVENTS["a workspace with a new name"]!.event);
+  answers[0]!("Test");
+  await expect.poll(() => answers.length).toBe(2);
+  answers[1]!("Harbour Bikes");
+  await expect.poll(() => [qc.isFetching(), qc.getQueryData(INFO)]).toEqual([0, { ...info, name: "Harbour Bikes" }]);
+  stop();
 });
 
 test("an event before anything is loaded is no fault", () => {
@@ -204,5 +246,23 @@ test("a change to an unread message has the channel counted again, until the cou
   expect(unread()).toBe(3);
   answers[1]!({ ...place(1, 5), counted_to: 8, unread_count: 2 });
   await vi.waitFor(() => expect(unread()).toBe(2));
+  vi.unstubAllGlobals();
+});
+
+test("a count that does not come is asked for again, and one that is refused is not", async () => {
+  vi.useFakeTimers();
+  const statuses = [503, 429, 403];
+  let asked = 0;
+  vi.stubGlobal("fetch", async () => Response.json({}, { status: statuses[asked++]! }));
+  const qc = new QueryClient();
+  qc.setQueryData<Boot>(BOOT, start);
+  applyEvent(qc, created(said(6)));
+  applyEvent(qc, { seq: 206, at: 1, type: "message.deleted", data: { message: said(6, { deleted_at: 9 }), thread: null } });
+  for (const times of [1, 2, 3, 3]) {
+    await vi.advanceTimersByTimeAsync(100);
+    expect(asked).toBe(times);
+    await vi.advanceTimersByTimeAsync(3000);
+  }
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });

@@ -65,15 +65,29 @@ const createLink = async (page: Page) => {
 
 /** The palette with this in its field. A phone has no keys, but the box at the top of the list. */
 const jump = (text = "") => async (page: Page) => {
-  await page.getByRole("button", { name: "Jump to or search" }).click();
+  await page.getByRole("button", { name: "Find a channel, person or action" }).click();
   await page.getByRole("option").first().waitFor();
   await page.waitForLoadState("networkidle"); // the channels that one is not in
-  if (text) await page.getByRole("combobox", { name: "Jump to or search" }).fill(text);
+  if (text) await page.getByRole("combobox", { name: "Find a channel, person or action" }).fill(text);
 };
 const newChannel = async (page: Page) => {
   await page.getByRole("button", { name: "New channel" }).click();
   await page.getByRole("dialog", { name: "New channel" }).waitFor();
 };
+/** The direct message with this name in the sidebar. */
+const direct = (name: string) => (page: Page) => page.getByRole("group", { name: "Direct messages" }).getByRole("link", { name }).click();
+const newMessage = (...people: string[]) => async (page: Page) => {
+  await page.getByRole("button", { name: "New message" }).click();
+  await page.getByRole("dialog", { name: "New message" }).waitFor();
+  for (const name of people) {
+    await page.getByRole("combobox", { name: "To" }).fill(name);
+    await page.getByRole("option", { name }).click();
+  }
+};
+/** Who somebody is, from the list of people. */
+const who = (name: string) => (page: Page) => page.getByRole("complementary").getByRole("link", { name }).click();
+/** The same from a message: its author, or on a phone the face. */
+const author = (name: string) => (page: Page) => page.getByRole("article").getByRole("button", { name, exact: true }).last().click();
 /** Everything has come, and then the server stops. */
 const gone = async (page: Page, server: TestServer) => { await page.waitForLoadState("networkidle"); await server.stop(); };
 /** An item of the menu ⋯ in the header of a channel. */
@@ -97,6 +111,27 @@ const actions = async (page: Page, text: string) => {
   }
 };
 const act = (text: string, item: string) => async (page: Page) => { await actions(page, text); await page.getByRole("menuitem", { name: item }).click(); };
+/** The message with 12 reactions, in the middle. Only what is near is on the page. */
+const reacted = async (page: Page) => {
+  const row = page.getByRole("article").filter({ hasText: "Thank you all for three wonderful years" });
+  while (!(await row.count())) {
+    await page.getByRole("log").evaluate((el) => { el.scrollTop -= el.clientHeight / 2; });
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+  }
+  await row.evaluate((el) => el.scrollIntoView({ block: "center" }));
+};
+/** The picker for one of Tom's messages, with this in its field. */
+const pick = (text = "") => async (page: Page) => {
+  if (await page.evaluate(() => matchMedia("(pointer: coarse)").matches)) {
+    await actions(page, TOMS);
+    await page.getByRole("menuitem", { name: "Another emoji" }).click();
+  } else {
+    await message(page, TOMS).hover();
+    await page.getByRole("button", { name: "React to Tom Becker’s message" }).click();
+  }
+  await page.getByRole("group", { name: "Flags" }).waitFor({ state: "attached" });
+  if (text) await page.getByRole("combobox", { name: "Search emoji" }).fill(text);
+};
 /** In `#general`. The one of Mia follows close on another one of hers. */
 const MINE = "And Lee has started on the window. Go and see it from the street.", TOMS = "Helmets, please. Both of you.", EDITED = "We say 15. (edited)";
 const SENT = "I’ll bring the spare battery.";
@@ -189,7 +224,7 @@ export const screens: Screen[] = [
     reach: async (page) => {
       const tab = await page.context().newPage();
       await tab.goto("/");
-      await tab.getByRole("button", { name: "Mia Larsen" }).click();
+      await tab.getByRole("navigation").getByRole("button", { name: "Mia Larsen" }).click();
       await tab.getByRole("menuitem", { name: "Sign out" }).click();
       await page.getByText("You were signed out.").waitFor();
       await tab.close();
@@ -227,11 +262,13 @@ export const screens: Screen[] = [
     before: ownServer,
   },
   { id: "home/workspace-menu", path: "/", reach: (page) => page.getByRole("button", { name: "Harbour Bikes" }).click() },
-  { id: "home/user-menu", path: "/", reach: (page) => page.getByRole("button", { name: "Mia Larsen" }).click() },
+  { id: "home/user-menu", path: "/", reach: (page) => page.getByRole("navigation").getByRole("button", { name: "Mia Larsen" }).click() },
   { id: "home/member", path: "/", as: PRIYA },
   { id: "conversation/long", path: "/c/general" },
   { id: "conversation/unread", path: "/c/deploys" },
   { id: "conversation/mentioned", path: "/c/website", reach: (page) => page.getByRole("article").filter({ hasText: "@mia" }).waitFor() },
+  { id: "conversation/reactions", path: "/c/general", reach: reacted },
+  { id: "conversation/private", path: "/c/money" },
   { id: "conversation/first-message", path: "/c/general", reach: toStart },
   { id: "conversation/scrolled-up", path: "/c/general", reach: scrolledUp },
   { id: "conversation/empty", path: "/c/ideas" },
@@ -330,6 +367,15 @@ export const screens: Screen[] = [
   },
   { id: "conversation/thread-news", path: "/c/website", reach: threadNews },
   {
+    id: "conversation/people-menu",
+    path: "/c/website",
+    reach: async (page) => {
+      await page.getByRole("main").getByRole("button", { name: "5 people" }).click();
+      await page.getByRole("button", { name: "More about Priya Nair" }).click();
+      await page.getByRole("menu").waitFor();
+    },
+  },
+  {
     id: "conversation/sending",
     path: "/c/general",
     before: (page) => page.route("**/api/v1/message.send", () => {}),
@@ -377,14 +423,31 @@ export const screens: Screen[] = [
     reach: (page) => page.getByRole("heading", { name: "Something broke here" }).waitFor(),
     allow: [/TypeError/],
   },
+  { id: "conversation/back-count", path: "/c/website", only: "phone", reach: (page) => page.getByRole("button", { name: "Back to your conversations, 1 new for you" }).waitFor() },
   { id: "conversation/channel-menu", path: "/c/website", reach: (page) => page.getByRole("main").getByRole("button", { name: "More", exact: true }).click() },
-  { id: "composer/text", path: "/c/general", reach: (page) => box(page).fill("The van leaves at eight.\nFirst stop is the harbour office, then the school.\nWho comes along?\nI need two people for the cargo bikes.") },
+  // A draft: put there all at once it would make the box grow without a key, and that counts as a jump when the empty box was drawn already.
+  { id: "composer/text", path: "/c/general", reach: async (page) => { await box(page).fill("The van leaves at eight.\nFirst stop is the harbour office, then the school.\nWho comes along?\nI need two people for the cargo bikes."); await page.reload(); await box(page).waitFor(); } },
   { id: "composer/too-long", path: "/c/general", reach: async (page) => { await box(page).fill(`${"The van leaves at eight. ".repeat(320)}!`); await page.reload(); await page.getByText("1 character too long").waitFor(); } }, // it is a draft
-  ...([["at", "@m"], ["at-channel", "@ch"], ["hash", "#w"]] as const).map(([state, text]): Screen => ({
+  ...([["at", "@m"], ["at-channel", "@ch"], ["hash", "#w"], ["emoji", ":ta"]] as const).map(([state, text]): Screen => ({
     id: `composer/${state}`,
     path: "/c/general",
     reach: async (page) => { await box(page).pressSequentially(text); await page.getByRole("listbox").waitFor(); },
   })),
+  { id: "emoji/open", path: "/c/general", reach: pick() },
+  { id: "emoji/found", path: "/c/general", reach: pick("heart") },
+  { id: "emoji/none", path: "/c/general", reach: pick("zzzz") },
+  { id: "direct/one", path: "/", reach: direct("Tom Becker") },
+  { id: "direct/several", path: "/", reach: direct("Priya Nair, Jonas Weber") },
+  { id: "direct/long-name", path: "/", reach: direct("Maximiliane von Hohenberg-Lichtenstein") },
+  { id: "direct/deactivated", path: "/", reach: direct("Noor de Vries") },
+  { id: "direct/right-to-left", path: "/", reach: async (page) => { await newMessage("عمر حداد")(page); await page.getByRole("button", { name: "Open" }).click(); await page.getByText("This is the start of your messages with").waitFor(); } },
+  { id: "message-new/empty", path: "/", reach: newMessage() },
+  { id: "message-new/picked", path: "/", reach: newMessage("Priya Nair", "Workshop bot") },
+  { id: "profile/other", path: "/c/general", reach: author("Priya Nair") },
+  { id: "profile/me", path: "/c/general", reach: author("Mia Larsen") },
+  { id: "profile/long-name", path: "/c/general/people", reach: who("Maximiliane von Hohenberg-Lichtenstein") },
+  { id: "profile/bot", path: "/c/general/people", reach: who("Workshop bot") },
+  { id: "profile/deactivated", path: "/", reach: async (page) => { await direct("Noor de Vries")(page); await page.getByRole("main").getByRole("button", { name: "Noor de Vries", exact: true }).first().click(); await page.getByRole("complementary", { name: "Profile" }).waitFor(); } },
   { id: "channel-new/empty", path: "/", reach: newChannel },
   {
     id: "channel-new/taken",
@@ -397,7 +460,22 @@ export const screens: Screen[] = [
     },
     allow: [/409/],
   },
+  { id: "channel-new/private", path: "/", reach: async (page) => { await newChannel(page); await page.getByRole("switch", { name: "Private" }).click(); } },
   { id: "channel-edit/default", path: "/c/general", reach: inMenu("Edit channel") },
+  {
+    id: "channel-add-people/picked",
+    path: "/c/money",
+    // One of them a bot, which has a line of its own.
+    reach: async (page) => {
+      await inMenu("Add people")(page);
+      for (const name of ["Priya Nair", "Workshop bot"]) {
+        await page.getByRole("combobox", { name: "People" }).fill(name);
+        await page.getByRole("option", { name }).click();
+      }
+    },
+  },
+  { id: "channel-add-people/everyone", path: "/c/random", reach: inMenu("Add people") },
+  { id: "channel-leave/confirm", path: "/c/money", reach: inMenu("Leave channel") },
   { id: "channel-leave/undo", path: "/c/random", reach: async (page) => { await inMenu("Leave channel")(page); await page.getByText("You left #random.").waitFor(); } },
   { id: "channel-archive/confirm", path: "/c/website", reach: inMenu("Archive channel") },
   { id: "invite-people/empty", path: "/", reach: invitePeople },

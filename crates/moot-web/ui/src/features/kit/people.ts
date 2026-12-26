@@ -22,4 +22,9 @@ export const PEOPLE: Choice[] = [
   { id: 3, name: priya.name, note: "@priya", user: priya }, { id: 4, name: jonas.name, note: "@jonas", user: jonas },
   { id: 10, name: maximiliane.name, note: "@maximiliane-hohenberg", user: maximiliane }, { id: 12, name: bot.name, note: "@workshop-bot", user: bot },
 ];
-export const nobody = (typed: string) => (typed ? `Nobody matches “${typed}”` : "Everyone is already in it.");
+/** For a list of these people without those who are picked. */
+export function nobody(typed: string) {
+  const wanted = typed.trim().toLowerCase(), one = PEOPLE.find(({ name, note }) => name.toLowerCase().includes(wanted) || note?.includes(wanted));
+  if (!wanted) return "You picked everyone.";
+  return one ? `${one.name} is already picked.` : `Nobody matches “${typed.trim()}”`;
+}

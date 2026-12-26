@@ -5,6 +5,7 @@ import { Setup } from "@/features/auth/Setup";
 import { Channels } from "@/features/channels/Channels";
 import { Conversation } from "@/features/conversation/Conversation";
 import { People } from "@/features/people/People";
+import { Profile } from "@/features/people/Profile";
 import { FormSkeleton } from "@/features/settings/FormSkeleton";
 import { InvitesSkeleton } from "@/features/settings/InvitesSkeleton";
 import { DEVICE, Invites, INVITES, Settings, SETTINGS, WORKSPACE, Workspace } from "@/features/settings/pages";
@@ -42,6 +43,7 @@ export function Pages() {
               <Route path="/c/:channel" element={<Conversation />}>
                 <Route path="people" element={<People />} />
                 <Route path="t/:root" element={<Thread />} />
+                <Route path="u/:user" element={<Profile />} />
               </Route>
               <Route path="/channels" element={<Channels />} />
               <Route path={DEVICE.to} element={<Page title="Settings" back={HOME} loading={<FormSkeleton heading />}><Settings /></Page>} />

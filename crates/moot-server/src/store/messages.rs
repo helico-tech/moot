@@ -1,5 +1,6 @@
 use moot_api::{Message, MessagePage, ThreadState, Time};
 use rusqlite::{OptionalExtension, Row, Transaction, params, types::Type};
+use serde::de::DeserializeOwned;
 
 use super::{Result, channels::can_read};
 use crate::mentions::Named;
@@ -12,17 +13,16 @@ const MESSAGE: &str =
       SELECT user_id, max(id) AS newest FROM messages WHERE thread_id = m.id AND deleted_at IS NULL
       GROUP BY user_id ORDER BY newest DESC LIMIT 3))),
     (SELECT json_group_array(user_id) FROM mentions WHERE message_id = m.id AND reason IN ('user', 'channel')),
-    (SELECT json_group_array(user_id) FROM mentions WHERE message_id = m.id)";
+    (SELECT json_group_array(user_id) FROM mentions WHERE message_id = m.id),
+    (SELECT json_group_array(json_object('emoji', emoji, 'user_ids', json(users)) ORDER BY first)
+     FROM (SELECT emoji, min(created_at) AS first, json_group_array(user_id ORDER BY created_at) AS users
+           FROM reactions WHERE message_id = m.id GROUP BY emoji))";
 /// A deleted one still shows when it has replies.
 const SHOWN: &str = "(m.deleted_at IS NULL OR m.reply_count > 0)";
 
-// shortcut: nothing writes files and reactions yet, upgrade when M2 and M3 bring them
+// shortcut: nothing writes files yet, upgrade when M3 brings them
 fn message_of(r: &Row) -> rusqlite::Result<Message> {
     let time = |column| Ok::<_, rusqlite::Error>(r.get::<_, Option<i64>>(column)?.map(Time));
-    let ids = |column| {
-        let wrong = |e| rusqlite::Error::FromSqlConversionFailure(column, Type::Text, Box::new(e));
-        serde_json::from_str(r.get_ref(column)?.as_str()?).map_err(wrong)
-    };
     Ok(Message {
         id: r.get(0)?,
         channel_id: r.get(1)?,
@@ -35,12 +35,18 @@ fn message_of(r: &Row) -> rusqlite::Result<Message> {
         deleted_at: time(8)?,
         reply_count: r.get(9)?,
         last_reply_at: time(10)?,
-        reply_user_ids: ids(11)?,
+        reply_user_ids: list(r, 11)?,
         files: Vec::new(),
-        reactions: Vec::new(),
-        mentions: ids(12)?,
-        notifies: ids(13)?,
+        reactions: list(r, 14)?,
+        mentions: list(r, 12)?,
+        notifies: list(r, 13)?,
     })
+}
+
+/// A column that is a list in JSON.
+fn list<T: DeserializeOwned>(r: &Row, column: usize) -> rusqlite::Result<Vec<T>> {
+    let wrong = |e| rusqlite::Error::FromSqlConversionFailure(column, Type::Text, Box::new(e));
+    serde_json::from_str(r.get_ref(column)?.as_str()?).map_err(wrong)
 }
 
 /// Its id. `thread` is the root that it answers.
@@ -92,12 +98,8 @@ pub fn edit_message(tx: &Transaction, id: i64, text: &str, now: Time) -> Result<
 /// Works out who a message is for, in place of what it was before: contract.md, section 6, "Who a message is for". Whoever is
 /// named by handle has that reason, also when the text has `@channel`. A reply (`thread` is its root) is also for whoever wrote
 /// in the thread or was named there.
-// shortcut: nobody is told because of a direct message, upgrade when M2-06 brings those
 pub fn set_mentions(tx: &Transaction, id: i64, thread: Option<i64>, named: &Named) -> Result<()> {
     tx.execute("DELETE FROM mentions WHERE message_id = ?1", [id])?;
-    if thread.is_none() && *named == Named::default() {
-        return Ok(());
-    }
     let sql = "INSERT INTO mentions (user_id, channel_id, message_id, reason)
                WITH named (handle) AS (SELECT value FROM json_each(?2)),
                  thread (id) AS (SELECT id FROM messages WHERE id = ?4 UNION SELECT id FROM messages WHERE thread_id = ?4),
@@ -105,19 +107,21 @@ pub fn set_mentions(tx: &Transaction, id: i64, thread: Option<i64>, named: &Name
                    SELECT user_id FROM messages WHERE id IN thread AND (id = ?4 OR deleted_at IS NULL)
                    UNION SELECT user_id FROM mentions WHERE message_id IN thread AND reason = 'user')
                SELECT u.id, m.channel_id, m.id, CASE
-                 WHEN u.handle IN named THEN 'user' WHEN ?3 AND u.kind = 'human' THEN 'channel' ELSE 'thread' END
+                 WHEN u.handle IN named THEN 'user' WHEN c.kind = 'dm' THEN 'dm'
+                 WHEN ?3 AND u.kind = 'human' THEN 'channel' ELSE 'thread' END
                FROM messages m JOIN channels c ON c.id = m.channel_id
                  JOIN members p ON p.channel_id = m.channel_id JOIN users u ON u.id = p.user_id
                WHERE m.id = ?1 AND u.id <> m.user_id AND u.deactivated_at IS NULL
-                 AND (u.handle IN named OR (?3 AND c.kind <> 'dm' AND u.kind = 'human') OR u.id IN inside)";
+                 AND (u.handle IN named OR c.kind = 'dm' OR (?3 AND u.kind = 'human') OR u.id IN inside)";
     tx.prepare_cached(sql)?.execute(params![id, serde_json::to_string(&named.handles)?, named.channel, thread])?;
     Ok(())
 }
 
-/// The row stays, without its text, and is for nobody any more. The thread that a reply was in counts what is left.
+/// The row stays, without its text and its reactions, and is for nobody any more. The thread that a reply was in counts what is left.
 pub fn delete_message(tx: &Transaction, id: i64, now: Time) -> Result<()> {
     tx.execute("UPDATE messages SET text = '', deleted_at = ?1 WHERE id = ?2", params![now.0, id])?;
     tx.execute("DELETE FROM mentions WHERE message_id = ?1", [id])?;
+    tx.execute("DELETE FROM reactions WHERE message_id = ?1", [id])?;
     count_replies(tx, id)
 }
 
