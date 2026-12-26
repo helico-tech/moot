@@ -110,7 +110,7 @@ const PEOPLE: &[(&str, &str, Role)] = &[
 /// A server in memory with one workspace. The people and `#general` are written straight into the databases,
 /// and everything they do comes from calling operations.
 pub async fn server(settings: Settings) -> Result<Server> {
-    let server = Server::in_memory(settings)?;
+    let server = Server::demo(settings)?;
     let start = Time(server.clock.now().0 - TEAM_AGE);
     let uid = |i: usize| -> Uid { [i as u8 + 1; 16] };
     let (address, name) = ("harbour-bikes", "Harbour Bikes");
@@ -119,7 +119,7 @@ pub async fn server(settings: Settings) -> Result<Server> {
         store::make_ready(tx, id)?;
         for (i, &(handle, name, role)) in PEOPLE.iter().enumerate() {
             let server_admin = role == Role::Owner;
-            let person = NewAccount { uid: uid(i), handle, name, password_hash: PASSWORD, server_admin };
+            let person = NewAccount { uid: uid(i), handle, name, password_hash: Some(PASSWORD), server_admin };
             let account = store::add_account(tx, &person, start)?;
             // She is in no workspace any more.
             if handle != "noor" {

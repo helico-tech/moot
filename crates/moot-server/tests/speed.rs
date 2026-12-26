@@ -133,7 +133,7 @@ async fn fill(data: &Path) -> Vec<String> {
             let (handle, name, server_admin) = (&handle, &name, i == 0);
             store::add_account(
                 tx,
-                &NewAccount { uid: uid(i), handle, name, password_hash: "none", server_admin },
+                &NewAccount { uid: uid(i), handle, name, password_hash: Some("none"), server_admin },
                 now,
             )?;
         }

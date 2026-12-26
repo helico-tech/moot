@@ -14,7 +14,7 @@ use futures_util::{SinkExt, StreamExt};
 use moot_api::{ChannelKind, OPS, Role, Scope, Time};
 use moot_server::events::Times;
 use moot_server::store::{self, NewAccount, NewUser, Store, Uid};
-use moot_server::{App, Clock, Server, Settings, auth, http};
+use moot_server::{App, Clock, Server, Settings, auth, demo, http};
 use serde_json::{Value, json};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::oneshot;
@@ -42,6 +42,8 @@ pub struct Options {
     pub empty: bool,
     /// It starts on a copy of these two, a `server.db` and a `workspace.db`, instead of empty, and nobody sets it up again.
     pub data: Option<PathBuf>,
+    /// The made-up team, in memory.
+    pub demo: bool,
 }
 
 /// A running server, and its workspace at `/test`.
@@ -118,6 +120,14 @@ impl TestServer {
         let token = auth::secret().unwrap();
         let (hash, now) = (auth::hash(&token), self.clock().now());
         self.server.accounts.write(move |tx, _| store::add_setup_link(tx, &hash, now)).await.unwrap();
+        token
+    }
+
+    /// The token of a new sign-in link for somebody.
+    pub async fn sign_in_token(&self, client: &Client) -> String {
+        let token = auth::secret().unwrap();
+        let (id, hash, now) = (client.account, auth::hash(&token), self.clock().now());
+        self.server.accounts.write(move |tx, _| store::add_sign_in_link(tx, id, &hash, now)).await.unwrap();
         token
     }
 
@@ -284,7 +294,7 @@ async fn account(server: &Server, handle: &str) -> (i64, Uid) {
             return Ok((tx.query_row("SELECT id FROM accounts WHERE uid = ?1", [&uid[..]], |r| r.get(0))?, uid));
         }
         let (uid, server_admin) = (auth::uid()?, !store::has_accounts(tx)?);
-        let person = NewAccount { uid, handle: &handle, name: &handle, password_hash: NO_PASSWORD, server_admin };
+        let person = NewAccount { uid, handle: &handle, name: &handle, password_hash: Some(NO_PASSWORD), server_admin };
         Ok((store::add_account(tx, &person, now)?, uid))
     });
     account.await.unwrap()
@@ -297,7 +307,10 @@ async fn run(
     o: &Options,
 ) -> (Server, oneshot::Sender<()>, JoinHandle<()>) {
     let settings = Settings { clock, limits: o.limits, times: o.times, url: o.url.clone() };
-    let server = Server::open(dir.path(), settings).await.unwrap();
+    let server = match o.demo {
+        true => demo::server(settings).await.unwrap(),
+        false => Server::open(dir.path(), settings).await.unwrap(),
+    };
     let (stop, stopped) = oneshot::channel();
     let listener = From { tcp: listener, from: o.from };
     let serve = http::serve(listener, server.clone(), http::router(server.clone()), async {
@@ -352,7 +365,7 @@ pub struct ApiError {
 }
 
 impl Client {
-    /// Without any header, so not signed in.
+    /// Not signed in. It asks at the address on which passkeys work without a `MOOT_URL`.
     fn new(server: &Server, addr: SocketAddr, address: &str, id: i64, account: i64) -> Self {
         Self {
             id,
@@ -363,6 +376,7 @@ impl Client {
             headers: HeaderMap::new(),
             kept: None,
         }
+        .with("host", &format!("localhost:{}", addr.port()))
     }
 
     fn store(&self) -> std::sync::Arc<Store> {
@@ -374,14 +388,14 @@ impl Client {
         let token = format!("moot_{}", auth::secret().unwrap());
         let (id, hash, now) = (self.id, auth::hash(&token), self.server.clock.now());
         self.store().write(move |tx, _| store::add_token(tx, id, "a test", &hash, id, now)).await.unwrap();
-        Self { headers: HeaderMap::new(), ..self.clone() }.with("authorization", &format!("Bearer {token}"))
+        self.clone().without("cookie").without("sec-fetch-site").with("authorization", &format!("Bearer {token}"))
     }
 
     /// The same person in another browser: with a session of its own.
     pub async fn with_session(&self) -> Self {
         let cookie = auth::secret().unwrap();
         let (id, hash, now) = (self.account, auth::hash(&cookie), self.server.clock.now());
-        self.server.accounts.write(move |tx, _| store::add_session(tx, id, &hash, "a test", now)).await.unwrap();
+        self.server.accounts.write(move |tx, _| store::add_session(tx, id, &hash, None, "a test", now)).await.unwrap();
         self.clone().without("authorization").in_browser(&cookie)
     }
 
@@ -457,8 +471,11 @@ impl Client {
         let body: Value = res.json().await.unwrap();
         let cookie = cookie.unwrap_or_else(|| panic!("{id} gave no cookie: {body}"));
         let mut client = self.clone().with("cookie", cookie.split(';').next().unwrap());
-        let account = body.get("account").unwrap_or(&body);
-        client.account = account["id"].as_i64().unwrap();
+        // The answer to that one is the passkey.
+        if id != "passkey.finish" {
+            let account = body.get("account").unwrap_or(&body);
+            client.account = account["id"].as_i64().unwrap_or_else(|| panic!("{id}: {body}"));
+        }
         if let Some(address) = body["workspace"]["address"].as_str() {
             client.address = address.into();
         }

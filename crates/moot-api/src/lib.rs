@@ -12,9 +12,10 @@ pub use openapi::openapi;
 pub use ops::{Kind, OPS, Op, Scope, Who};
 pub use types::{
     AcceptInvite, Account, AccountShown, Boot, Channel, ChannelKind, ChannelRef, CompleteSetup, CreateChannel,
-    CreateInvite, CreateWorkspace, EditMessage, File, Invite, InviteShown, List, ListChannels, ListMembers,
-    ListMessages, ListUsers, Login, MarkRead, Me, Member, Membership, Message, MessagePage, MyWorkspace,
-    NewChannelKind, NewInvite, Nothing, Notify, OneChannel, OneMember, OneMessage, OpenDm, ReactToMessage, Reaction,
-    RevokeInvite, Role, SendMessage, ServerInfo, SetNotify, SetupDone, ShowInvite, ShowUser, ThreadState, Time,
-    UpdateChannel, UpdateWorkspace, User, UserKind, UserRef, Workspace,
+    CreateInvite, CreateWorkspace, DemoPerson, EditMessage, File, Finish, FinishPasskey, Invite, InviteShown, List,
+    ListChannels, ListMembers, ListMessages, ListUsers, Login, MakeSignInLink, MarkRead, Me, Member, Membership,
+    Message, MessagePage, MyWorkspace, NewChannelKind, NewInvite, Nothing, Notify, OneChannel, OneMember, OneMessage,
+    OpenDm, Passkey, PickDemoPerson, ReactToMessage, Reaction, RemovePasskey, RenamePasskey, RevokeInvite, Role,
+    SendMessage, ServerInfo, SetNotify, SetupDone, ShowInvite, ShowUser, SignInLink, Start, StartInvite, StartSetup,
+    ThreadState, Time, UpdateChannel, UpdateWorkspace, UseSignInLink, User, UserKind, UserRef, Workspace, a_passkey,
 };

@@ -6,6 +6,7 @@ mod channels;
 mod events;
 mod invites;
 mod messages;
+mod passkeys;
 mod people;
 mod reactions;
 mod workspaces;
@@ -28,9 +29,10 @@ use tokio::sync::broadcast;
 
 use crate::{Clock, log};
 pub use accounts::{
-    Account, Handles, Lock, NewAccount, Uid, account, add_account, add_session, add_setup_link, end_old_sessions,
-    end_session, handles, has_accounts, has_handle, is_setup_link, lock_of, remove_setup_link, session, still_fits,
-    still_signed_in, use_session,
+    Account, Handles, Lock, NewAccount, Uid, account, account_with, add_account, add_session, add_setup_link,
+    add_sign_in_link, demo_people, end_old_sessions, end_session, handles, has_accounts, is_setup_link, lock_of,
+    remove_setup_link, remove_sign_in_link, renew_session, session, still_fits, still_signed_in, use_session,
+    use_sign_in_link,
 };
 pub use channels::{
     Door, add_channel, add_dm, add_member, archive, can_read, channel, channel_for, channels, channels_of, dm, door,
@@ -42,6 +44,9 @@ pub use invites::{add_invite, count_use, invite_behind, open_invites, revoke_inv
 pub use messages::{
     Part, add_message, channel_of_message, delete_message, edit_message, message, message_for, message_with_nonce,
     messages, newest_message, root_of, set_mentions, thread_of,
+};
+pub use passkeys::{
+    Known, add_passkey, credential_ids, known_passkey, passkeys, remove_passkey, rename_passkey, use_passkey,
 };
 pub use people::{
     NewUser, add_token, add_user, deactivate, handle_changes, is_deactivated, me, people, set_handles, set_status,
@@ -270,7 +275,8 @@ pub fn clean_up(tx: &Transaction, now: Time) -> Result<()> {
 
 /// The same in the server's database.
 pub fn clean_up_accounts(tx: &Transaction, now: Time) -> Result<()> {
-    accounts::remove_old_sessions(tx, now)
+    accounts::remove_old_sessions(tx, now)?;
+    accounts::remove_old_links(tx, now)
 }
 
 /// The id in a typed reference. No handle and no name of a channel is digits alone.

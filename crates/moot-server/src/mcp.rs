@@ -56,6 +56,7 @@ struct Call {
     app: App,
     asks: Asks,
     address: IpAddr,
+    browser: Browser,
 }
 
 /// Lets in who has a token. A cookie counts for nothing here.
@@ -69,7 +70,9 @@ pub async fn admit(
     match auth::token_caller(&app, req.headers()).await? {
         Some(caller) => {
             let address = auth::address(&server, req.headers(), peer.ip());
-            req.extensions_mut().insert(Call { app, asks: Asks { account: None, caller: Some(caller) }, address });
+            let browser = Browser::of(&server, req.headers());
+            let asks = Asks { account: None, caller: Some(caller) };
+            req.extensions_mut().insert(Call { app, asks, address, browser });
             Ok(next.run(req).await)
         }
         None => Ok(([(WWW_AUTHENTICATE, "Bearer")], Fail::from(auth::sign_in_first())).into_response()),
@@ -100,8 +103,9 @@ impl ServerHandler for Mcp {
             tool.ok_or_else(|| ErrorData::invalid_params(format!("There is no tool called {}.", req.name), None))?;
         let parts = ctx.extensions.get::<http::request::Parts>();
         let call = parts.and_then(|parts| parts.extensions.get::<Call>()).cloned();
-        let Call { app, asks, address } = call.ok_or_else(|| ErrorData::internal_error("Nobody asks.", None))?;
-        let cx = Cx { asks, address, browser: Browser::default() };
+        let Call { app, asks, address, browser } =
+            call.ok_or_else(|| ErrorData::internal_error("Nobody asks.", None))?;
+        let cx = Cx { asks, address, browser };
         let place = match row.0.scope {
             Scope::Server => Place::Server(self.server.clone()),
             Scope::Workspace => Place::Workspace(app),

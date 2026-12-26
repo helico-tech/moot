@@ -351,9 +351,11 @@ async fn the_demo_is_in_memory() {
     let url = server.url();
 
     let version = env!("CARGO_PKG_VERSION");
-    let line = format!("{{\"version\":\"{version}\",\"needs_setup\":false,\"min_password\":10}}\n");
-    let compact = run(home.path(), &["server", "info", "--json", "--server", &url]);
-    assert_eq!(compact, (Some(0), line.clone(), String::new()));
+    let (code, line, stderr) = run(home.path(), &["server", "info", "--json", "--server", &url]);
+    assert_eq!((code, stderr.as_str(), line.lines().count()), (Some(0), "", 1), "{line}");
+    let mia = "{\"handle\":\"mia\",\"name\":\"Mia Larsen\"}";
+    let start = format!("{{\"version\":\"{version}\",\"needs_setup\":false,\"open_at\":null,\"demo\":[{mia},");
+    assert!(line.starts_with(&start) && line.ends_with("],\"min_password\":10}\n"), "{line}");
     // Without --json the same, laid out for people. The flag may also come first.
     let (code, stdout, stderr) = run(home.path(), &["--server", &url, "server", "info"]);
     assert_eq!((code, stderr.as_str()), (Some(0), ""));
@@ -388,6 +390,8 @@ async fn post(server: &Server, op: &str, cookie: &str, body: String) -> reqwest:
     let workspace = if ours { "" } else { "/harbour-bikes" };
     let request = reqwest::Client::new().post(format!("http://{}{workspace}/api/v1/{op}", server.addr)).body(body);
     let request = request.header("content-type", "application/json").header("cookie", cookie);
+    // As people open it: at another address nobody signs in.
+    let request = request.header("host", server.url().trim_start_matches("http://"));
     request.header("sec-fetch-site", "same-origin").send().await.unwrap()
 }
 
@@ -501,13 +505,22 @@ async fn no_secret_is_written_down() {
     ] {
         assert_eq!(post(&server, op, cookie, body).await.status(), status, "{op}");
     }
+    // What a browser answers with a passkey, for the log too: that says why it did not fit.
+    let start: Value = post(&server, "auth.start", "", "{}".into()).await.json().await.unwrap();
+    let attempt = start["attempt"].as_str().unwrap();
+    let answer = json!({"attempt": attempt, "credential": {"id": "what a passkey says", "type": 1}}).to_string();
+    assert_eq!(post(&server, "auth.finish", "", answer).await.status(), 400);
+    let made: Value = post(&server, "account.sign_in_link", &second, "{}".into()).await.json().await.unwrap();
+    let sign_in_link = made["url"].as_str().unwrap().split_once("/link#").unwrap().1;
     // Something for the log: a database that lost a table.
     let store = Store::open(&data.join("server.db"), Kind::Server, Clock::default()).unwrap();
     store.write(|tx, _| Ok(tx.execute_batch("ALTER TABLE accounts RENAME COLUMN password_hash TO x")?)).await.unwrap();
     assert_eq!(post(&server, "auth.login", &second, sign_in("ten or more")).await.status(), 500);
 
     let setup = link.split_once('#').unwrap().1;
-    let secrets = [setup, invite, "ten or more", "his own password", wrong, "a broken password"];
+    let passkey = "what a passkey says";
+    let secrets =
+        [setup, invite, sign_in_link, attempt, passkey, "ten or more", "his own password", wrong, "a broken password"];
     let cookies = [&first, &second, &ben].map(|cookie| cookie.split_once('=').unwrap().1);
     // While it runs, what is new is in the second file. The end moves it into the first.
     drop(store);
@@ -571,6 +584,49 @@ async fn setup_link() {
     // Set up, it prints no link any more.
     let (_, stdout, _) = Server::start_ready(home.path(), &folder, &[]).end("-TERM").await;
     assert_eq!(stdout, "");
+}
+
+/// testing.md, section 2.7: beside a running server, which finds the link in the database.
+#[tokio::test]
+async fn sign_in_link() {
+    let home = tempfile::tempdir().unwrap();
+    let data = home.path().join("data");
+    let folder = ["--data", data.to_str().unwrap()];
+    let make = |handle: &str, more: &[&str]| run(home.path(), &[&["sign-in-link", handle], &folder[..], more].concat());
+    let no_moot = format!("There is no moot in {}. Is the server using another one? Pass --data.\n", data.display());
+    assert_eq!(make("mia", &[]), (Some(4), String::new(), no_moot));
+    assert!(!data.exists(), "it made something");
+
+    let server = Server::start(home.path(), &folder, &[]);
+    let nobody = |handle: &str| (Some(4), String::new(), format!("There is nobody called @{handle} on this server.\n"));
+    assert_eq!(make("mia", &[]), nobody("mia"));
+    assert_eq!(set_up(&server, &server.setup_link.clone().unwrap()).await.0, 200);
+    let made = |handle: &str, more: &[&str], start: &str| {
+        let (code, link, stderr) = make(handle, more);
+        assert_eq!((code, stderr.as_str(), link.lines().count()), (Some(0), "", 1), "{link}");
+        let token = link.trim_end().strip_prefix(&format!("{start}/link#")).unwrap_or_else(|| panic!("{link}"));
+        assert_eq!(token.len(), 43);
+        token.to_string()
+    };
+    let before = made("mia", &[], "http://localhost:8484");
+    let link = made(" @Mia", &["--url", "https://chat.example.com"], "https://chat.example.com");
+    assert_eq!(make("ben", &[]), nobody("ben"));
+
+    let sign_in = async |token: &str| post(&server, "auth.use_link", "", json!({"token": token}).to_string()).await;
+    assert_eq!(sign_in(&before).await.status(), 404);
+    let res = sign_in(&link).await;
+    assert_eq!(res.status(), 200);
+    let cookie = res.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string();
+    assert_eq!(post(&server, "client.boot", &cookie, "{}".into()).await.status(), 200);
+    assert_eq!(sign_in(&link).await.status(), 404);
+
+    // One that is made in the app: the log says who made it and for whom, and no more.
+    let own: Value = post(&server, "account.sign_in_link", &cookie, "{}".into()).await.json().await.unwrap();
+    let own = own["url"].as_str().unwrap().split_once("/link#").unwrap().1.to_string();
+    let (_, stdout, log) = server.end("-TERM").await;
+    assert_eq!(stdout, "");
+    assert!(log.contains("@mia made a sign-in link for @mia\n"), "{log}");
+    assert!([before, link, own].iter().all(|token| !log.contains(token.as_str())), "{log}");
 }
 
 /// The new version is installed, and the old server still runs: bringing its database to the new version would break it.

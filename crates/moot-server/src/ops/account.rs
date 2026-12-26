@@ -1,7 +1,7 @@
-use moot_api::{AccountShown, ApiError, List, Me, MyWorkspace, Nothing, Notify};
+use moot_api::{AccountShown, ApiError, ErrorCode, List, MakeSignInLink, Me, MyWorkspace, Nothing, Notify, SignInLink};
 
 use super::Cx;
-use crate::{App, Server, store};
+use crate::{App, Server, auth, log, store};
 
 /// The most workspaces that one account shows.
 const MOST: u32 = 1000;
@@ -20,6 +20,32 @@ pub async fn show(server: &Server, cx: &Cx, _: Nothing) -> Result<AccountShown, 
     items.truncate(MOST as usize);
     let count = items.len() as u32;
     Ok(AccountShown { account, workspaces: List { items, count, limit: MOST, truncated, next_cursor: None } })
+}
+
+pub async fn sign_in_link(server: &Server, cx: &Cx, input: MakeSignInLink) -> Result<SignInLink, ApiError> {
+    let me = cx.account()?;
+    let whose = input.account_id.unwrap_or(me.id);
+    let admins_only = || ApiError::new(ErrorCode::Forbidden, "Only a server admin can do this.");
+    if whose != me.id && !me.server_admin {
+        return Err(admins_only());
+    }
+    let me = auth::fresh(server, cx).await?.clone();
+    let site = server.sites().first().unwrap_or(cx.site(server)?);
+    let (token, now) = (auth::secret()?, server.clock.now());
+    let url = format!("{}/link#{token}", site.address());
+    let hash = auth::hash(&token);
+    let made = server.accounts.write(move |tx, _| {
+        auth::still_there(tx, &me, now)?;
+        let by = store::account(tx, me.id)?;
+        if whose != me.id && !by.server_admin {
+            return Err(admins_only().into());
+        }
+        let of = store::account(tx, whose)?;
+        Ok((store::add_sign_in_link(tx, whose, &hash, now)?, by.handle, of.handle))
+    });
+    let (expires_at, by, of) = made.await?;
+    log(format_args!("@{by} made a sign-in link for @{of}"));
+    Ok(SignInLink { url, expires_at })
 }
 
 /// A workspace as somebody who is in it sees it from outside: what its sidebar would say. `None` when they are not in it, or

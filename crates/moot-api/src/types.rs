@@ -1,5 +1,6 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 /// An input or an output without fields.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -57,8 +58,19 @@ pub struct ServerInfo {
     pub version: String,
     /// Whether nobody has an account yet: the setup link makes the first one.
     pub needs_setup: bool,
+    /// The address to open instead, when nobody can sign in at the one that this was asked at: passkeys do not work there.
+    pub open_at: Option<String>,
+    /// Whom one can sign in as. `null`, but for `moot serve --demo`.
+    pub demo: Option<Vec<DemoPerson>>,
     /// How many characters a new password must have.
     pub min_password: u32,
+}
+
+/// Somebody of the made-up team.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct DemoPerson {
+    pub handle: String,
+    pub name: String,
 }
 
 /// A person on this server. In each workspace that they are in they are a `User`.
@@ -97,6 +109,38 @@ pub struct AccountShown {
 pub struct SetupDone {
     pub account: Account,
     pub workspace: MyWorkspace,
+}
+
+/// What the browser needs to make a passkey, or to use one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Start {
+    /// To send back with what the browser answers: within 5 minutes, and once.
+    pub attempt: String,
+    /// What `navigator.credentials` takes, in the JSON form of the standard.
+    pub options: Map<String, Value>,
+}
+
+/// One of your passkeys. moot has only its public half.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Passkey {
+    pub id: i64,
+    pub name: String,
+    /// Whether this session was last opened with it.
+    pub current: bool,
+    /// The host name it was made at. It works nowhere else.
+    pub host: String,
+    /// Whether that is the one that this was asked at.
+    pub works_here: bool,
+    pub created_at: Time,
+    pub last_used_at: Time,
+}
+
+/// A link that signs one browser in, once.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SignInLink {
+    /// The link itself. It is told only here.
+    pub url: String,
+    pub expires_at: Time,
 }
 
 /// A person or a bot, as everyone sees them.
@@ -350,6 +394,82 @@ pub struct CompleteSetup {
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct StartSetup {
+    /// What stands behind `#` in the setup link
+    pub token: String,
+    pub workspace_name: String,
+    /// Where it is: 2 to 32 small letters, digits and dashes. It cannot be changed later
+    pub workspace_address: String,
+    pub name: String,
+    /// What people type after @ to mention you
+    pub handle: String,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Finish {
+    /// What the start answered
+    pub attempt: String,
+    /// What the browser answered, in the JSON form of the standard
+    pub credential: Map<String, Value>,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UseSignInLink {
+    /// What stands behind `#` in the sign-in link
+    pub token: String,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickDemoPerson {
+    /// Of somebody of the made-up team
+    pub handle: String,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MakeSignInLink {
+    /// Whom it signs in. Without it: you
+    pub account_id: Option<i64>,
+}
+
+/// How a passkey is called when nobody says so.
+pub fn a_passkey() -> String {
+    "Passkey".into()
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FinishPasskey {
+    /// What `passkey.start` answered
+    pub attempt: String,
+    /// What the browser answered, in the JSON form of the standard
+    pub credential: Map<String, Value>,
+    /// What to call it, such as "Safari on Mac"
+    #[serde(default = "a_passkey")]
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RenamePasskey {
+    /// Its id, from the list
+    pub passkey_id: i64,
+    /// The new name
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RemovePasskey {
+    /// Its id, from the list
+    pub passkey_id: i64,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct Login {
     pub handle: String,
     pub password: String,
@@ -591,6 +711,16 @@ pub struct RevokeInvite {
 pub struct ShowInvite {
     /// What stands behind `#` in the invite link
     pub token: String,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StartInvite {
+    /// What stands behind `#` in the invite link
+    pub token: String,
+    pub name: String,
+    /// What people type after @ to mention you
+    pub handle: String,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]

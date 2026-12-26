@@ -96,3 +96,99 @@ mod show {
         }
     }
 }
+
+mod sign_in_link {
+    use moot_server::store::newest_seq;
+    use serde_json::{Value, json};
+
+    use crate::server::{Options, TestServer, nothing};
+    use crate::signing_in::with_link;
+
+    const ADMINS: &str = "Only a server admin can do this.";
+
+    fn token(made: &Value) -> Value {
+        json!({"token": made["url"].as_str().unwrap().split_once("/link#").unwrap().1})
+    }
+
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let (ada, olga) = (s.member("ada").await, s.owner());
+        let made = ada.call("account.sign_in_link", nothing()).await;
+        let url = made["url"].as_str().unwrap();
+        assert!(url.starts_with(&format!("http://localhost:{}/link#", s.addr.port())), "{url}");
+        assert_eq!(url.split_once('#').unwrap().1.len(), 43);
+        assert_eq!(made["expires_at"], s.clock().now().0 + 3_600_000);
+        let kept = "SELECT json_array(kind, account_id, created_at, expires_at) FROM links";
+        let now = s.clock().now().0;
+        assert_eq!(s.ask_server(kept).await, json!(["sign_in", ada.account, now, now + 3_600_000]));
+
+        // The server admin makes one for anybody, also for who is in no workspace of theirs. The one before is gone.
+        let hers = olga.call("account.sign_in_link", json!({"account_id": ada.account})).await;
+        assert_eq!(s.nobody().fails("auth.use_link", token(&made)).await.status, 404);
+        let (account, _, again) = s.nobody().sign_in("auth.use_link", token(&hers)).await;
+        assert_eq!((&account["handle"], again.id), (&json!("ada"), ada.id));
+        let root = s.outside("root", true).await;
+        let own = root.call("account.sign_in_link", json!({"account_id": root.account})).await;
+        s.nobody().sign_in("auth.use_link", token(&own)).await;
+        assert_eq!(s.app.store.read(newest_seq).await.unwrap(), 0, "it writes no event");
+    }
+
+    /// Whoever opens it is to make a passkey, so it leads to where people open moot, and not to where it was made.
+    #[tokio::test]
+    async fn leads_to_where_people_open_moot() {
+        for (url, start) in [
+            ("https://chat.example.com", "https://chat.example.com/link#"),
+            ("http://192.168.1.5:8484", "http://localhost:"),
+        ] {
+            let s = TestServer::with(Options { url: Some(url.into()), ..Default::default() }).await;
+            let made = s.owner().call("account.sign_in_link", nothing()).await;
+            assert!(made["url"].as_str().unwrap().starts_with(start), "{made}");
+        }
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        let s = TestServer::start().await;
+        let ada = s.member("ada").await;
+        for client in [s.nobody(), s.owner().with_token().await, s.bot("bot").await] {
+            assert_eq!(client.fails("account.sign_in_link", nothing()).await.status, 401);
+        }
+        // Being an admin or an owner of a workspace changes nothing here.
+        let other = s.workspace("other").await;
+        for client in [&ada, &s.admin("ben").await, &other.owner()] {
+            for id in [s.owner().account, 999] {
+                let e = client.fails("account.sign_in_link", json!({"account_id": id})).await;
+                assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (403, "forbidden", ADMINS));
+            }
+        }
+        assert_eq!(s.ask_server("SELECT json(count(*)) FROM links").await, 0);
+
+        // Whoever is no server admin any more, or whose session has just ended.
+        let root = s.outside("root", true).await;
+        root.call("account.sign_in_link", json!({"account_id": ada.account})).await;
+        s.outside("root", false).await;
+        let e = root.fails("account.sign_in_link", json!({"account_id": ada.account})).await;
+        assert_eq!((e.status, e.message.as_str()), (403, ADMINS));
+        let linked = with_link(&s, &s.nobody(), &ada).await;
+        linked.call("auth.logout", nothing()).await;
+        assert_eq!(linked.fails("account.sign_in_link", nothing()).await.status, 401);
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        let s = TestServer::start().await;
+        let olga = s.owner();
+        for id in [0, -1, 999] {
+            let e = olga.fails("account.sign_in_link", json!({"account_id": id})).await;
+            assert_eq!(
+                (e.status, e.code.as_str(), e.message.as_str()),
+                (404, "not_found", "There is no such account.")
+            );
+        }
+        for wrong in [json!({"account_id": "olga"}), json!({"user": 1})] {
+            assert_eq!(olga.fails("account.sign_in_link", wrong).await.code, "invalid");
+        }
+        assert_eq!(s.ask_server("SELECT json(count(*)) FROM links").await, 0);
+    }
+}
