@@ -122,7 +122,7 @@ export const Message = memo(function Message({ message, author, joined, stop, li
           <div className="flex h-5 items-baseline gap-2 max-sm:h-[22px]">
             {gone && <span className="-mr-2 w-0 text-base">&nbsp;</span> /* the time stands as high as beside a name */}
             {!gone && <Reach value={inside}><AuthorName {...who} /></Reach>}
-            {!gone && author.kind === "bot" && <Tag className="self-center">Bot</Tag>}
+            {!gone && author.kind === "bot" && <Tag className="relative top-px self-center">Bot</Tag>}
             <time {...clock} className="shrink-0 text-xs text-faint tabular-nums">{at}</time>
           </div>
         )}
