@@ -336,7 +336,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Takes a passkey away, and signs out where it was used. One that works here is always left. */
+        /** Takes a passkey away, and signs out everywhere but here. One that works here is always left. */
         post: operations["passkey.remove"];
         delete?: never;
         options?: never;

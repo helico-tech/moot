@@ -14,6 +14,7 @@ use moot_server::{Server, Settings};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio::time::sleep;
 
 use crate::access::NO_WORKSPACE;
 use crate::ops::types;
@@ -412,6 +413,36 @@ mod between_two_databases {
 
     /// Whatever a backup of one of the two databases can leave.
     #[tokio::test]
+    async fn a_new_handle_while_a_workspace_waits() {
+        let s = TestServer::start().await;
+        let (olga, accounts) = (s.owner(), s.server.accounts.clone());
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let held = tokio::spawn(async move {
+            accounts
+                .write(move |_, _| {
+                    wait.recv().unwrap();
+                    Ok(())
+                })
+                .await
+                .unwrap()
+        });
+        sleep(Duration::from_millis(100)).await;
+        let ask = |op: &'static str, input: Value| {
+            let olga = olga.clone();
+            tokio::spawn(async move { olga.call(op, input).await })
+        };
+        let renamed = ask("account.update", json!({"handle": "oprah"}));
+        sleep(Duration::from_millis(200)).await;
+        let made = ask("workspace.create", json!({"name": "Harbour", "address": "harbour"}));
+        sleep(Duration::from_millis(200)).await;
+        go.send(()).unwrap();
+        held.await.unwrap();
+        renamed.await.unwrap();
+        made.await.unwrap();
+        assert_eq!(olga.at("harbour").call("client.boot", nothing()).await["me"]["user"]["handle"], "oprah");
+    }
+
+    #[tokio::test]
     async fn a_new_handle() {
         let s = TestServer::start().await;
         for handle in ["ada", "ben", "cara", "dan"] {
@@ -468,6 +499,19 @@ fn files(dir: &Path) -> BTreeMap<String, Vec<u8>> {
         }
     }
     all
+}
+
+/// What is asked there takes as long as at a real address: both have a file. Whatever is left of an older one goes.
+#[tokio::test]
+async fn where_nobody_is_has_a_database_too() {
+    let dir = TestServer::start().await.stop().await;
+    let file = dir.path().join("nowhere.db");
+    assert!(file.exists());
+    fs::write(&file, "nonsense").unwrap();
+    let s = TestServer::on(dir, Options::default()).await;
+    assert!(fs::read(s.dir().join("nowhere.db")).unwrap().starts_with(b"SQLite format 3"));
+    let e = s.member("ada").await.at("nowhere").fails("client.boot", nothing()).await;
+    assert_eq!((e.status, e.message.as_str()), (404, "There is no workspace here, or you are not in it."));
 }
 
 /// Else moot would make a new one in its place, and everybody would think that all is lost.

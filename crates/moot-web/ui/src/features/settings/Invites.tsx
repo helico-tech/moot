@@ -20,7 +20,7 @@ type Invite = Schema<"Invite">;
 
 /** `/settings/invites`: the links that still let somebody in. Yours, and for an admin everyone's. */
 export function Invites() {
-  const { me, users } = useBoot(), phone = usePhone(), { ask: invite, dialog } = useInvite({});
+  const { me, users } = useBoot(), phone = usePhone(), { ask: invite, dialog, waits } = useInvite({});
   const { data, error, refetch } = useQuery({ queryKey: INVITES, queryFn: ({ signal }) => call("invite.list", {}, signal) });
   const [asked, setAsked] = useState<Asked>(), [asks, setAsks] = useState(false);
 
@@ -39,7 +39,7 @@ export function Invites() {
     if (!data.items.some(({ id }) => id === asked?.id)) return [...document.querySelectorAll("main button")].find((one) => one.checkVisibility()) ?? null; // the arrow is only seen on a phone
     return asked?.opener.isConnected ? asked.opener : null;
   };
-  const start = <Button variant="primary" icon="plus" onClick={invite}>New invite</Button>;
+  const start = <Button variant="primary" icon="plus" loading={waits} onClick={invite}>New invite</Button>;
   return (
     <>
       {data.items.length === 0 ? <EmptyState icon="link" title="No open invites" text="Create a link and send it to someone." action={start} /> : (

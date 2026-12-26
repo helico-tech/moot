@@ -14,7 +14,7 @@ use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::time::{Instant, MissedTickBehavior, interval_at, sleep_until, timeout};
 
-use crate::auth::{Asks, Caller, Still};
+use crate::auth::{Asks, Caller, SignedIn, Still};
 use crate::http::{At, Fail};
 use crate::store::{Live, events_after, newest_seq};
 use crate::{App, VERSION, auth};
@@ -102,6 +102,7 @@ impl Drop for Open {
 type Close = (u16, &'static str);
 const RESET: Close = (1000, "reset");
 const RESTARTING: Close = (1001, "restarting");
+const NEW_COOKIE: Close = (1001, "new cookie");
 const BAD_SINCE: Close = (4400, "bad since");
 const SIGNED_OUT: Close = (4401, "signed out");
 const DEACTIVATED: Close = (4401, "deactivated");
@@ -142,17 +143,17 @@ pub async fn stream(
             (Ok(Asks { caller: None, .. }), _) => SIGNED_OUT,
             (_, Err(why)) => why,
             (Ok(Asks { account, caller: Some(who) }), Ok(since)) => {
-                return follow(app, account.map(|account| account.id), who, since, socket).await;
+                return follow(app, account, who, since, socket).await;
             }
         };
         close(&app, &mut socket, why).await;
     }))
 }
 
-async fn follow(app: App, account: Option<i64>, who: Caller, since: Option<i64>, mut socket: WebSocket) {
+async fn follow(app: App, account: Option<SignedIn>, who: Caller, since: Option<i64>, mut socket: WebSocket) {
     // Held until the client has the close: a stop waits for that.
     let Some(_open) = app.streams.open(who.id) else { return close(&app, &mut socket, TOO_MANY).await };
-    let mut stream = Stream { app: &app, account, who: &who, socket: &mut socket };
+    let mut stream = Stream { app: &app, account: account.as_ref(), who: &who, socket: &mut socket };
     let why = tokio::select! {
         why = stream.run(since) => why,
         () = app.stopped() => Ok(RESTARTING),
@@ -180,7 +181,7 @@ async fn close(app: &App, socket: &mut WebSocket, (code, reason): Close) {
 struct Stream<'a> {
     app: &'a App,
     /// Whose session it is. `None`: they came with a token.
-    account: Option<i64>,
+    account: Option<&'a SignedIn>,
     who: &'a Caller,
     socket: &'a mut WebSocket,
 }
@@ -238,7 +239,7 @@ impl Stream<'_> {
                 biased;
                 got = ended.recv() => {
                     let mine = match got.as_deref() {
-                        Ok(Live::Check(account)) => Some(*account) == self.account,
+                        Ok(Live::Check(account)) => self.account.is_some_and(|mine| mine.id == *account),
                         Ok(Live::Event(_)) => false,
                         // Theirs can have been among those that it missed.
                         Err(RecvError::Lagged(_)) => true,
@@ -290,8 +291,9 @@ impl Stream<'_> {
 
     /// Looks the session or token up again: the reason to close when it is gone. A database that is busy is no sign-out.
     async fn signed_out(&mut self) -> Option<Close> {
-        match auth::still(self.app, self.who).await {
+        match auth::still(self.app, self.account, self.who).await {
             Ok(Still::SignedOut) => Some(SIGNED_OUT),
+            Ok(Still::Renewed) => Some(NEW_COOKIE),
             Ok(Still::Out) => Some(DEACTIVATED),
             Ok(Still::Here) | Err(_) => None,
         }

@@ -172,7 +172,8 @@ impl Workspace {
         let account = account(server, &handle).await;
         let me = server.accounts.read(move |tx| Ok((store::account(tx, account.0)?, account.1)));
         let (one, uid) = me.await.unwrap();
-        let app = server.make(moot_server::folder::Owner::of(&one, uid), name.into(), address.into()).await.unwrap();
+        let owner = moot_server::folder::Owner::of(&one, uid);
+        let app = server.make(owner, name.into(), address.into(), |_| Ok(())).await.unwrap();
         // The tests count from 1.
         app.store.write(|tx, _| Ok(tx.execute_batch("DELETE FROM events")?)).await.unwrap();
         let general = app.store.read(|tx| Ok(store::workspace(tx)?.general_id)).await.unwrap();

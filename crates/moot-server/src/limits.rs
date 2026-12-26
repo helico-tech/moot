@@ -50,8 +50,10 @@ impl Limits {
         let from = cx.address;
         let Asks { account, caller } = &cx.asks;
         let (key, rate) = match op {
-            "setup.start" | "setup.finish" | "auth.start" | "auth.finish" | "auth.use_link" | "invite.show"
-            | "invite.start" | "invite.finish" | "invite.join" => (Key::Link(from), LINK),
+            "setup.start" | "setup.finish" | "auth.start" | "auth.finish" | "auth.use_link" | "passkey.start"
+            | "passkey.finish" | "invite.show" | "invite.start" | "invite.finish" | "invite.join" => {
+                (Key::Link(from), LINK)
+            }
             "message.send" if let Some(caller) = caller => (Key::Writer(caller.workspace, caller.id), MESSAGES),
             _ => {
                 let whose = match (account, caller) {

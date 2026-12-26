@@ -105,17 +105,32 @@ test("`now` does not wait", () => {
 
 test("a stream that is signed out opens once more: another tab can have changed the cookie", () => {
   const { stop } = connect(5, on), out = () => last().onclose!({ code: 4401, reason: "signed out" });
+  const waits = (before: number) => {
+    vi.advanceTimersByTime(199);
+    expect(Socket.all).toHaveLength(before);
+    vi.advanceTimersByTime(1); // by then the browser has the new cookie
+    expect(Socket.all).toHaveLength(before + 1);
+  };
   out();
-  expect(Socket.all).toHaveLength(2);
+  waits(1);
   last().says(ping);
   out();
-  expect(Socket.all).toHaveLength(3);
+  waits(2);
   expect(on.signedOut).not.toHaveBeenCalled();
   expect(on.lost).not.toHaveBeenCalled();
   out();
   expect(on.signedOut).toHaveBeenCalledExactlyOnceWith("signed out");
   vi.advanceTimersByTime(100_000);
   expect(Socket.all).toHaveLength(3);
+  stop();
+});
+
+test("a session with a new cookie is no sign-out: the stream comes back with it", () => {
+  const { stop } = connect(5, on);
+  last().onclose!({ code: 1001, reason: "new cookie" });
+  vi.advanceTimersByTime(1000);
+  expect(Socket.all).toHaveLength(2);
+  expect(on.signedOut).not.toHaveBeenCalled();
   stop();
 });
 

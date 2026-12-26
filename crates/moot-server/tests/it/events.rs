@@ -619,18 +619,22 @@ async fn ends_with_its_session() {
     assert_eq!(streams.remove(0).closed().await, close(4401, "signed out"));
     assert!(streams[0].up_to_now().await.is_empty());
 
-    // `passkey.remove`: whatever was opened with it, in both workspaces, but not the browser that asks.
-    let dora = s.member("dora").await;
+    // `passkey.remove`: all others of the account, in both workspaces, but not the browser that asks. Also one that was opened with
+    // it and then used a link: nothing says any more that it was.
+    let (dora, eli) = (s.member("dora").await, s.member("eli").await);
     other.member("dora").await;
     let (phone, lost, dora) = another(&dora, "Phone").await;
     let thief = signing_in::sign_in(&s.nobody(), &phone).await;
+    let hidden = with_link(&s, &signing_in::sign_in(&s.nobody(), &phone).await, &dora).await;
     let own = signing_in::sign_in(&dora, &phone).await;
-    let linked = with_link(&s, &s.nobody(), &dora).await;
-    let (mut here, mut there) = (thief.events().await, thief.at("other").events().await);
-    let mut stay = [own.events().await, linked.events().await];
-    another(&linked, "Laptop").await;
+    another(&with_link(&s, &s.nobody(), &dora).await, "Laptop").await;
+    let mut end = Vec::new();
+    for client in [&thief, &hidden] {
+        end.extend([client.events().await, client.at("other").events().await]);
+    }
+    let mut stay = [own.events().await, own.with_token().await.events().await, eli.events().await];
     own.call("passkey.remove", json!({"passkey_id": lost["id"]})).await;
-    for stream in [&mut here, &mut there] {
+    for stream in &mut end {
         assert_eq!(stream.closed().await, close(4401, "signed out"));
     }
     for stream in &mut stay {

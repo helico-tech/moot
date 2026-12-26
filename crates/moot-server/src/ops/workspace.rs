@@ -5,7 +5,7 @@ use moot_api::{
 
 use super::{Cx, account, channel};
 use crate::folder::Owner;
-use crate::store::{self, NewUser, Out, Sent, Transaction};
+use crate::store::{self, NewUser, Out, Sent, Transaction, Uid};
 use crate::{App, Server, auth, log, text};
 
 /// From the server's own database: no workspace is opened for it.
@@ -17,18 +17,27 @@ pub async fn list(server: &Server, _: &Cx, _: Nothing) -> Result<List<ServerWork
 pub async fn create(server: &Server, cx: &Cx, input: CreateWorkspace) -> Result<MyWorkspace, ApiError> {
     let name = text::name(&input.name).map_err(|e| e.at("name"))?;
     let address = text::address(&input.address).map_err(|e| e.at("address"))?;
-    let me = cx.account()?;
-    let id = me.id;
-    let account = server.accounts.read(move |tx| store::account(tx, id)).await?;
-    make(server, Owner::of(&account, me.uid), name, address).await
+    let (me, now) = (cx.account()?.clone(), server.clock.now());
+    let whose = (me.id, me.uid);
+    // It can have waited behind many others, and nobody can take a workspace away again.
+    make(server, whose, name, address, move |tx| account::still_admin(tx, &me, now).map(drop)).await
 }
 
-/// Makes a workspace, in turn with everything else that writes a handle. It goes on when whoever asked has gone.
-pub async fn make(server: &Server, owner: Owner, name: String, address: String) -> Result<MyWorkspace, ApiError> {
-    let (server, uid) = (server.clone(), owner.uid);
+/// Makes a workspace, in turn with everything else that writes a handle. It goes on when whoever asked has gone. `may`: whether
+/// they still can, once it is their turn.
+pub async fn make(
+    server: &Server,
+    (account, uid): (i64, Uid),
+    name: String,
+    address: String,
+    may: impl FnOnce(&Transaction) -> store::Result<()> + Send + 'static,
+) -> Result<MyWorkspace, ApiError> {
+    let server = server.clone();
     auth::to_the_end(async move {
         let _turn = server.turn.clone().lock_owned().await;
-        let app = server.make(owner, name, address).await?;
+        // Not before their turn: the handle can have changed since.
+        let account = server.accounts.read(move |tx| store::account(tx, account)).await?;
+        let app = server.make(Owner::of(&account, uid), name, address, may).await?;
         let mine = account::mine(&app, uid).await?;
         Ok(mine.ok_or_else(|| store::Error::Other("a new workspace has no owner".into()))?)
     })

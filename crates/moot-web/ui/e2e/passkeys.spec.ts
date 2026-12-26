@@ -117,7 +117,7 @@ test("E7-07 a second device", async ({ browser, server, expectErrors, page: phon
   await expect(phone.getByRole("button", { name: "More about The old laptop" })).toBeFocused();
   await more(phone, "The old laptop", "Remove");
   const asks = phone.getByRole("alertdialog", { name: "Remove “The old laptop”?" });
-  await expect(asks).toContainText("where it was used you are signed out");
+  await expect(asks).toContainText("you are signed out everywhere but here");
   await asks.getByRole("button", { name: "Remove" }).click();
   await expect(rows(phone, "Passkeys")).toHaveText([/^Chrome on \w+This device/]);
   await expect(heading(page, "Sign in to moot")).toBeVisible();

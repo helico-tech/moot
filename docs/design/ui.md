@@ -301,7 +301,7 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | Active | `--pressed`: the hover colour with 6% `--text` mixed in |
 | Focus (keyboard only) | 2 px `--accent` ring, 2 px away; inside a list or menu 0 px away. The composer is the one exception: its border turns `--control` and there is no ring, because it has the focus nearly all day |
 | Disabled | 50% opacity, no hover, `aria-disabled`; a tooltip says why when it is not obvious |
-| Loading | a 14 px spinner in place of the icon or before the label, same width, `aria-busy`, presses ignored. An `sm` button without an icon has no room for it: there it lies over the label |
+| Loading | a 14 px spinner in place of the icon or before the label, same width, `aria-busy`, presses ignored. An `sm` button without an icon has no room for it: there it lies over the label. What was pressed is also busy while a part of the app that it opens is still on its way |
 | Error | `--danger` border and a message under it |
 
 | Component | Variants and sizes | Notes |
@@ -626,6 +626,10 @@ avatar anywhere (message, reaction list, mention) opens this pane. Long names wr
 
 ### 5.9 Dialogs from the shell
 
+A dialog never opens over what somebody has gone on to. Those that make or change something can still be on their way when they
+are asked for: what was pressed is busy then (after a menu, the button of that menu; the palette stays open and its row is busy).
+The last press counts. A press elsewhere, a key, another page or another layer that opens ends the wait: nothing opens, and nothing is said.
+
 | Dialog | Contents | Calls |
 |---|---|---|
 | New channel | Name (prefix `#`; becomes lower case with `-` for spaces as you type, and drops a `#` in front; a space at the end goes when you leave the field or send), Topic (optional), switch "Private" with its hint, "Create channel" | `channel.create`, opens it. Name taken: field error |
@@ -733,7 +737,7 @@ navigation, rows below it lead to Account (from M2.5), Invites and, for an admin
 | Back again | the bar goes away, and a focus on its button goes to the page. What could not load meanwhile loads now. The stream sends what was missed, or `reset` and then `client.boot`; your place and drafts stay |
 | Server was updated (the `version` in a `ping` differs from the one in the first `client.boot` of this page load) | `page-bar` (info): "moot was updated." and "Reload". A part of the app that loads late and is gone after an upgrade reloads the page by itself: once, and only when the server answers. After that it is a screen that crashed |
 | Somebody else has signed in to this browser, in another tab | the page loads again, and is theirs. A tab that slept through it does the same before it connects |
-| Any call answers "not signed in", or the stream closes with `signed out` | the app tries once more, because a passkey that was used in another tab has just changed the cookie. The same again: `/login` with "You were signed out."; signing in returns to the same page; drafts stay (a new person's sign-in clears them). Who was not signed in in this browser before gets the plain sign-in page, without the notice |
+| Any call answers "not signed in", or the stream closes with `signed out` | the app tries once more after 0.2 s, because a passkey that was used in another tab has just changed the cookie. The same again: `/login` with "You were signed out."; signing in returns to the same page; drafts stay (a new person's sign-in clears them). Who was not signed in in this browser before gets the plain sign-in page, without the notice |
 | The workspace is not there for you: a wrong address, or you were taken out of it | a page of the server, without a sidebar: "There’s no workspace here for you", why, and "Go to your workspaces", which is `/`. While you are in it and it happens: the same page, at once |
 | A settings page for admins, opened by someone else | the not-found page; when you stop being an admin the pages go away at once |
 | Unknown address | main area (or a plain page when signed out): "This page doesn't exist", why, "Go to your messages". On a phone the header has the back arrow and the workspace's name |
@@ -916,7 +920,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | Sign-in link for somebody | Make a sign-in link for {Noor de Vries}? · Whoever opens it is signed in as {Noor}, in every workspace {Noor} is in. Give it to {Noor} and nobody else. It works once, for one hour. · Create link · then: Sign-in link for {Noor de Vries} · It works once, for one hour. Whoever opens it is signed in as {Noor}. · Give it to {Noor} and nobody else. |
 | No passkey that works here | Make a passkey, so that you can sign in here again. |
 | Rename a passkey | Rename this passkey · Name |
-| Remove a passkey | Remove “{Safari on iPhone}”? · You can’t sign in with it any more, and where it was used you are signed out. A sign-in link that you made and nobody used stops too. (from M5-04 also: Access tokens go on working. Look at them in each workspace.) |
+| Remove a passkey | Remove “{Safari on iPhone}”? · You can’t sign in with it any more, and you are signed out everywhere but here. A sign-in link that nobody has used stops too. (from M5-04 also: Access tokens go on working. Look at them in each workspace.) |
 | Where you are signed in, below the rows (from M5-04) | Access tokens go on working. Look at them in each workspace. |
 | The last passkey | This is your last passkey here. Add another one first. |
 | Handle, in Account | You are @{mia} in all your workspaces. |
@@ -1175,6 +1179,7 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `profile/bot` | press Workshop bot | M2 |
 | `profile/deactivated` | press Noor | M2 |
 | `channel-new/empty` | + beside Channels | M1 |
+| `channel-new/coming` | the same, with the file of the dialogs held back | M2.5 |
 | `channel-new/private` | switch Private on | M2 |
 | `channel-new/taken` | name `website`, submit | M1 |
 | `channel-edit/default` | `#general`, ⋯, Edit channel | M1 |
@@ -1186,12 +1191,14 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `message-new/empty` | + beside Direct messages | M2 |
 | `message-new/picked` | pick two | M2 |
 | `invite-people/empty` | Invite people | M1 |
+| `invite-people/coming` | the same, with the file of the dialogs held back | M2.5 |
 | `invite-people/created` | then Create link, on a server with an https `MOOT_URL` | M1 |
 | `invite-people/local` | the same, the link's host is this computer | M1 |
 | `channels/default` | `/channels` | M1 |
 | `channels/archived` | with "Show archived" | M1 |
 | `channels/none` | `zzz` in the field | M1 |
 | `channels/loading` | `channel.list` held back | M1 |
+| `channels/coming` | the list itself held back: it is in the file of the dialogs | M2.5 |
 | `search/empty` | `/search` | M3 |
 | `search/results` | `frame` | M3 |
 | `search/filtered` | then From: Tom, last 30 days | M3 |

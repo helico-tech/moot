@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import { Avatar, type Face } from "./avatar";
 import { CountPill } from "./count-pill";
 import { Icon, type IconName } from "./icon";
+import { Spinner } from "./spinner";
 import { Tooltip } from "./tooltip";
 
 const LOOK = {
@@ -30,11 +31,13 @@ type Props = {
   /** Where it goes. A row without it is a button, for `onClick`. */
   to?: string;
   onClick?: (event: MouseEvent) => void;
+  /** What it opens is on its way: a spinner in place of the icon. */
+  loading?: boolean;
   className?: string;
 };
 
 /** A row of the sidebar: a channel, a person or an action. */
-export function NavItem({ name, icon, user, presence, state = "read", count = 0, unsent = 0, selected = false, to, onClick, className }: Props) {
+export function NavItem({ name, icon, user, presence, state = "read", count = 0, unsent = 0, selected = false, to, onClick, loading = false, className }: Props) {
   const news = state === "quiet" ? 0 : count, unread = state === "unread" || news > 0;
   const from = useLocation().pathname; // so that the arrow on a phone goes back, and not on
   // "website, 1 new for you" · "deploys, unread" · "general, 1 message not sent" · "Tom Becker, active". What one sees is hidden, or its count would run into the name.
@@ -42,6 +45,7 @@ export function NavItem({ name, icon, user, presence, state = "read", count = 0,
   const row = {
     "data-slot": "nav-item",
     onClick,
+    "aria-busy": loading || undefined,
     className: cn(
       "relative block w-full rounded-md text-left text-sm transition-colors select-none hover:bg-accent focus-visible:outline-offset-0 active:bg-pressed",
       unread ? LOOK.unread : LOOK[state],
@@ -53,7 +57,7 @@ export function NavItem({ name, icon, user, presence, state = "read", count = 0,
         <span className="sr-only">{said}</span>
         <span aria-hidden="true" className="flex h-7 items-center gap-2 px-2 max-sm:h-11">
           <span className="grid w-5 shrink-0 place-items-center">
-            {user ? <Avatar user={user} size={20} presence={presence} /> : icon && <Icon name={icon} className="max-sm:size-5" />}
+            {loading ? <Spinner /> : user ? <Avatar user={user} size={20} presence={presence} /> : icon && <Icon name={icon} className="max-sm:size-5" />}
           </span>
           <span className="flex-1 truncate">{name}</span>
           {unsent > 0 && <Icon name="warning" className="text-destructive" />}

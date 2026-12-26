@@ -252,6 +252,7 @@ mod tests {
                 used_at: Time(0),
                 verified_at: Time(0),
                 passkey: None,
+                hash: [0; 32],
             });
             let caller = role.map(|role| Caller { id: 1, workspace: 1, role, key: Key::Session(1), used_at: None });
             let asks = Asks { account, caller };

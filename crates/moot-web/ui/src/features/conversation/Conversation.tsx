@@ -44,7 +44,7 @@ export function Conversation() {
 
 function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
   const { name, topic, member_count: count, archived_at } = channel, icon = channelIcon(channel), to = `/c/${channel.id}`, direct = channel.kind === "dm";
-  const { ask: invite, dialog } = useInvite({}), { ask: edit, dialog: editor } = useChannelForm({ channel }), { ask: add, dialog: adder } = useAddPeople({ channel, invite });
+  const { ask: invite, dialog, waits: inviting } = useInvite({}), { ask: edit, dialog: editor, waits: editing } = useChannelForm({ channel }), { ask: add, dialog: adder, waits: adding } = useAddPeople({ channel, invite });
   const navigate = useNavigate(), { pathname } = useLocation(), phone = usePhone(), narrow = useNarrow(), pane = useOutlet(boot), open = pane !== null, close = useLeave(to);
   const thread = idIn(useMatch("/c/:channel/t/:root")?.params.root), news = useNews(channel, thread);
 
@@ -77,7 +77,7 @@ function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
   };
 
   const archived = archived_at !== null && <Tag>Archived</Tag>;
-  const people = peopleOf(channel), bell = <NotifyMenu channel={channel} boot={boot} />, menu = <ChannelMenu channel={channel} boot={boot} onEdit={edit} onInvite={invite} onAdd={add} />;
+  const people = peopleOf(channel), bell = <NotifyMenu channel={channel} boot={boot} />, menu = <ChannelMenu channel={channel} boot={boot} onEdit={edit} onInvite={invite} onAdd={add} waits={inviting || editing || adding} />;
   const link = usePaneLink(to, "");
   const opens = (pane: string): ButtonProps => {
     const here = pathname === `${to}/${pane}`;
@@ -122,7 +122,7 @@ function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
           </div>
         )}
       >
-        <Messages ref={messages} channel={channel} boot={boot} covered={open && narrow} onThread={openThread} news={news} onLost={(text) => composer.current?.take(text)} top={direct ? <DirectTop channel={channel} boot={boot} /> : <Top channel={channel} boot={boot} onEdit={edit} onInvite={invite} onAdd={add} />} />
+        <Messages ref={messages} channel={channel} boot={boot} covered={open && narrow} onThread={openThread} news={news} onLost={(text) => composer.current?.take(text)} top={direct ? <DirectTop channel={channel} boot={boot} /> : <Top channel={channel} boot={boot} onEdit={edit} onInvite={invite} onAdd={add} editing={editing} adding={inviting || adding} />} />
         {takesText(channel, boot) ? <Composer ref={composer} channel={channel} boot={boot} onEditLast={() => messages.current?.editLast() ?? false} /> : <Closed channel={channel} boot={boot} />}
       </Page>
       <Rescue value={rescue}>{pane}</Rescue>
@@ -133,10 +133,10 @@ function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
   );
 }
 
-type TopProps = ComponentProps<typeof ChannelMenu>;
+type TopProps = Omit<ComponentProps<typeof ChannelMenu>, "waits"> & Record<"editing" | "adding", boolean>;
 
 /** Above the first message: what the channel is, and what one can do with it. */
-function Top({ channel, boot, onEdit, onInvite, onAdd }: TopProps) {
+function Top({ channel, boot, onEdit, onInvite, onAdd, editing, adding }: TopProps) {
   const { id, name, topic, me, archived_at } = channel, title = useId();
   return (
     // A group: its buttons are also in the sidebar and in the pane.
@@ -147,8 +147,8 @@ function Top({ channel, boot, onEdit, onInvite, onAdd }: TopProps) {
       {topic && <p className="mt-1 max-w-170 text-sm wrap-anywhere text-muted-foreground">{topic}</p>}
       {me && archived_at === null && (
         <div className="mt-4 flex gap-2">
-          {id === boot.workspace.general_id ? <Button variant={isAdmin(boot) ? "primary" : "secondary"} onClick={onInvite}>Invite people</Button> : <Button onClick={onAdd}>Add people</Button>}
-          <Button onClick={onEdit}>Edit channel</Button>
+          {id === boot.workspace.general_id ? <Button variant={isAdmin(boot) ? "primary" : "secondary"} loading={adding} onClick={onInvite}>Invite people</Button> : <Button loading={adding} onClick={onAdd}>Add people</Button>}
+          <Button loading={editing} onClick={onEdit}>Edit channel</Button>
         </div>
       )}
     </div>

@@ -867,7 +867,7 @@
     "/api/v1/passkey.remove": {
       "post": {
         "operationId": "passkey.remove",
-        "summary": "Takes a passkey away, and signs out where it was used. One that works here is always left.",
+        "summary": "Takes a passkey away, and signs out everywhere but here. One that works here is always left.",
         "tags": [
           "passkey"
         ],

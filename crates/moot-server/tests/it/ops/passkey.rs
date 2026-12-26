@@ -229,14 +229,18 @@ mod remove {
         let (laptop, two, ada) = another(&ada, "Laptop").await;
         let (on_phone, on_laptop) = (sign_in(&s.nobody(), &phone).await, sign_in(&s.nobody(), &laptop).await);
         let linked = with_link(&s, &s.nobody(), &ada).await;
+        // Whoever has the phone can use a link in the browser that they opened with it.
+        let hidden = with_link(&s, &sign_in(&s.nobody(), &phone).await, &ada).await;
         let token = ada.with_token().await;
         s.sign_in_token(&ada).await;
         s.sign_in_token(&s.owner()).await;
         // Its own session stays, though it was opened with it.
         let again = sign_in(&s.nobody(), &phone).await;
         again.call("passkey.remove", json!({"passkey_id": one["id"]})).await;
-        assert_eq!(on_phone.fails("client.boot", nothing()).await.status, 401);
-        for client in [&again, &on_laptop, &linked, &token, &ada] {
+        for client in [&on_phone, &on_laptop, &linked, &hidden, &ada] {
+            assert_eq!(client.fails("client.boot", nothing()).await.status, 401);
+        }
+        for client in [&again, &token, &s.owner()] {
             client.call("client.boot", nothing()).await;
         }
         let left = again.call("passkey.list", nothing()).await;

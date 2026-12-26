@@ -16,6 +16,8 @@ use crate::{App, Server, Settings, Shared, log};
 pub const SERVER_DB: &str = "server.db";
 /// That of a workspace, in the folder with its number. Directly in the data folder it is from before 0.4.0.
 pub const WORKSPACE_DB: &str = "moot.db";
+/// What is asked at an address that nobody has: see `Server::nowhere`. It has nothing in it, and each start makes a new one.
+const NOWHERE_DB: &str = "nowhere.db";
 const WORKSPACES: &str = "workspaces";
 
 /// Who makes a workspace: its first owner.
@@ -45,7 +47,15 @@ impl Server {
         look(data)?;
         let file = data.join(SERVER_DB);
         let accounts = named(&file, Store::open(&file, Kind::Server, settings.clock.clone()))?;
-        let server = Self::new(Shared::new(accounts, settings), Some(data.join(WORKSPACES)))?;
+        let nowhere = data.join(NOWHERE_DB);
+        for ending in ["", "-wal", "-shm"] {
+            match fs::remove_file(data.join(format!("{NOWHERE_DB}{ending}"))) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
+                _ => {}
+            }
+        }
+        let nowhere = named(&nowhere, Store::open(&nowhere, Kind::Workspace, settings.clock.clone()))?;
+        let server = Self::new(Shared::new(accounts, settings), Some(data.join(WORKSPACES)), nowhere);
         server.repair().await?;
         Ok(server)
     }
@@ -106,14 +116,24 @@ impl Server {
     }
 
     /// Makes a workspace. Whoever calls it holds the `turn`, and goes on when the client has gone: contract.md, section 2, "When a
-    /// write needs both databases".
-    pub async fn make(&self, owner: Owner, name: String, address: String) -> Result<App> {
+    /// write needs both databases". `may` stands in the transaction that holds the address: when it fails, nothing is made.
+    pub async fn make(
+        &self,
+        owner: Owner,
+        name: String,
+        address: String,
+        may: impl FnOnce(&Transaction) -> Result<()> + Send + 'static,
+    ) -> Result<App> {
         let above = match &self.folder {
             Some(folder) => names(folder)?.iter().filter_map(|name| number(name)).max().unwrap_or(0),
             None => 0,
         };
         let (held, called, now) = (address.clone(), name.clone(), self.clock.now());
-        let id = self.accounts.write(move |tx, _| store::add_workspace(tx, above, &held, &called, now)).await?;
+        let hold = self.accounts.write(move |tx, _| {
+            may(tx)?;
+            store::add_workspace(tx, above, &held, &called, now)
+        });
+        let id = hold.await?;
         self.step().await;
         match self.fill(id, owner, name, &address).await {
             Ok(app) => {

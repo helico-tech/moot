@@ -57,7 +57,7 @@ export function Toasts({ className }: { className?: string }) {
       ref={measured}
       onFocus={(event) => { setInside(true); enter(event); }}
       onBlur={({ currentTarget, relatedTarget }) => { if (!currentTarget.contains(relatedTarget)) setInside(false); }}
-      className={cn("pointer-events-none z-70 flex flex-col items-center gap-2 px-(--gutter) outline-none", className)}
+      className={cn("pointer-events-none z-70 flex flex-col items-center gap-2 px-(--gutter) outline-none with-dialog:fixed with-dialog:inset-x-0 with-dialog:top-[calc(8px+env(safe-area-inset-top))]", className)}
     >
       {toasts.map((toast) => {
         const error = toast.type === "error", action = toast.data?.action;

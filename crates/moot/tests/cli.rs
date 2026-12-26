@@ -237,7 +237,11 @@ async fn a_folder_open_to_others_has_private_files() {
     let mut files: Vec<_> = fs::read_dir(&data).unwrap().map(|entry| mode(entry.unwrap())).collect();
     files.sort();
     let private = |name: &str| (name.to_string(), 0o600);
-    assert_eq!(files, ["moot.lock", "server.db", "server.db-shm", "server.db-wal"].map(private));
+    assert_eq!(
+        files,
+        ["moot.lock", "nowhere.db", "nowhere.db-shm", "nowhere.db-wal", "server.db", "server.db-shm", "server.db-wal",]
+            .map(private)
+    );
     let link = server.setup_link.clone().unwrap();
     assert_eq!(set_up(&server, &link).await.0, 200);
     for (path, private) in [("workspaces", 0o700), ("workspaces/1", 0o700), ("workspaces/1/moot.db", 0o600)] {

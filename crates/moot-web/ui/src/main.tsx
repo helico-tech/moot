@@ -16,7 +16,7 @@ const retry = (times: number, error: Error) => times < 1 && !(error instanceof A
 const queries = new QueryClient({ defaultOptions: { queries: { retry, networkMode: "always", refetchOnWindowFocus: false } } });
 
 loadOnBack();
-fetchLater();
+fetchLater(queries);
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     {/* Our policy refuses a <style> in the page; what Base UI would put in one is in our own style sheet. */}

@@ -2,7 +2,7 @@ use moot_api::{ApiError, ErrorCode, FinishPasskey, List, Nothing, Passkey, Remov
 
 use super::Cx;
 use crate::auth::{self, Opening, SignedIn, still_there};
-use crate::passkeys::{self, What};
+use crate::passkeys::{self, What, Whose};
 use crate::store::{self, Transaction};
 use crate::{Server, text};
 
@@ -21,7 +21,7 @@ pub async fn start(server: &Server, cx: &Cx, _: Nothing) -> Result<Start, ApiErr
         .await?;
     let (options, made) = passkeys::ask_for_new(site, &me.uid, &account.handle, &account.name, have)?;
     let what = What::Another { session: me.session, made };
-    Ok(Start { attempt: server.attempts.add(site, what, server.clock.now())?, options })
+    Ok(Start { attempt: server.attempts.add(Whose::of(cx), site, what, server.clock.now())?, options })
 }
 
 pub async fn finish(server: &Server, cx: &Cx, input: FinishPasskey) -> Result<Passkey, ApiError> {
@@ -74,8 +74,10 @@ pub async fn remove(server: &Server, cx: &Cx, input: RemovePasskey) -> Result<No
             let text = "This is your last passkey here. Add another one first.";
             return Err(ApiError::new(ErrorCode::Conflict, text).into());
         }
-        store::remove_passkey(tx, id, me.session)?;
-        // Whoever had it may have made one.
+        store::remove_passkey(tx, id)?;
+        // Whoever had it can have used a link in the same browser, or have made one: what a session was opened with first is not
+        // kept, so all others end.
+        store::end_other_sessions(tx, me.id, me.session)?;
         store::remove_sign_in_link(tx, me.id)?;
         out.check.push(me.id);
         Ok(Nothing {})

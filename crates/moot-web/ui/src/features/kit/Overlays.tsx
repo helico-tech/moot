@@ -64,7 +64,7 @@ function Said() {
     toaster.add({ id: "left", title: "You left #random.", timeout: 0, data: { action: { label: "Undo", run: nothing } } });
     toaster.add({ id: "saved", title: "Saved.", timeout: 0 });
   }, [toaster]);
-  return <ToastProvider toaster={toaster}><Toasts /></ToastProvider>;
+  return <ToastProvider toaster={toaster}><Toasts className="with-dialog:static" /></ToastProvider>; // the sheet beside it is drawn open too
 }
 
 /** `/kit/overlays`: what opens beside a control or says something, drawn open in its place. */

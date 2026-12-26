@@ -903,9 +903,9 @@ some browsers leave that header out. A bearer token needs neither.
 | an invite that is expired, revoked or used up; two people using the last use at the same moment | refused; one of the two gets in |
 | a sign-in link used twice; by two browsers at the same moment; one made before a newer one; one after an hour | refused; one of the two gets in |
 | a sign-in link as an invite, an invite as a sign-in link, the setup token as either | refused |
-| a sign-in link made before a passkey of that account was removed, or before a session of it was ended by hand | refused |
+| a sign-in link made before a passkey of that account was removed, before a session of it was ended by hand, or before somebody signed out of it | refused |
 | a sign-in link, for anybody, that was open when somebody stopped being server admin | refused |
-| a cookie after sign out, after it was ended from another device, and after the passkey it was opened with is removed | 401 in every workspace; its open event streams close |
+| a cookie after sign out, after it was ended from another device, and after a passkey of the account is removed in another session, also when a link was used in that browser since | 401 in every workspace; its open event streams close |
 | a cookie after deactivation | 404 in that workspace, its stream there closes; the others go on |
 | any invite of the workspace that was open when somebody was deactivated, opened signed out | `gone`; no account and no user is made |
 | a token after revoking it; a deactivated person's or bot's token; a bot's token whose maker is deactivated or no longer an admin | 401; its open event stream closes; the next MCP call gets 401 |
@@ -941,7 +941,10 @@ looked up in the wrong place finds something.
 | a credential that is registered already, for another account | `conflict` |
 | `passkey.start`, `passkey.remove`, `account.sign_in_link`, `account.set_admin`, `token.create` 11 minutes after the last passkey | 403 with the field `session` |
 | the same with a copied cookie and `Host: localhost:<port>`, on a server with an https `MOOT_URL`: a session that a passkey opened, and one that a link opened, of an account with a passkey for the real name | 403 with the field `session` |
-| a copy of the cookie from before "use your passkey again", and one from before a passkey was made in that session | 401 from then on; the browser's own cookie works, and its open stream stays |
+| a copy of the cookie from before "use your passkey again", and one from before a passkey was made in that session | 401 from then on, and a stream that was opened with it closes with 1001 `new cookie`; the browser's own cookie works, and its stream comes back |
+| one address, one account and one IPv6 /48 that each start more attempts than there can be of all together | only their own go; somebody who was at the fingerprint prompt meanwhile gets in |
+| `workspace.create` that waits for its turn while the session ends, or the role is taken away | 401, 403; no workspace |
+| a session that removes the passkey it was opened with, 11 minutes later, with `MOOT_URL` https and passkeys for localhost only | 403 with the field `session` |
 | `auth.start` and `auth.finish` with `Host: chat.example.com:9999`, another name or an IP address, with and without `X-Forwarded-Proto: https`; the same for each operation that contract.md names there | `invalid`; no attempt is kept and no link is used up; `open_at` in `server.info` names the right address, and is null at the two that count |
 | `passkey.remove` for the only one that works here; for one of an old name with none of this name left; for that same one after a new one was made here | `conflict`, `conflict`, removed |
 | `setup.finish` twice at once | one account and one workspace |
@@ -975,8 +978,8 @@ The longest task is the longest one over 50 ms: a browser reports no shorter one
 The slowed page opens in a browser that has nothing of moot yet.
 
 Settings, search, the emoji set, the image viewer and `/kit` are not in the first screen: they load when first opened. So do the
-pages for who is not signed in. The dialogs that make or change something, and the list of all channels, come at the first move
-of the mouse, press or key, and after 5 seconds without one (`app/later.tsx`): so they still open at once.
+pages for who is not signed in. The dialogs that make or change something, and the list of all channels, come right after it: once
+the first screen has its answers and the browser is idle (`app/later.tsx`). So they still open at once, and they do not count here.
 Times are for an Apple silicon laptop. A budget changes only with a line in the commit that says why.
 
 ## 11. CI

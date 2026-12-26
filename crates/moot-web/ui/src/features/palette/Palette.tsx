@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "react-router";
 import { words } from "@/api/client";
 import type { Boot } from "@/api/events";
 import type { Start } from "@/app/boot";
+import { come, isHere } from "@/app/later";
 import type { Make } from "@/app/Shell";
 import { setTheme, useTheme } from "@/app/theme";
 import type { Command, CommandGroup } from "@/components/ui/command-list";
@@ -23,7 +24,7 @@ const THEMES = [["light", "sun"], ["dark", "moon"], ["system", "screen"]] as con
 /** What it finds. Messages come with the search (M3-04). */
 export const JUMP = "Find a channel, person or action";
 
-type Action = Command & { icon: IconName; run: () => void };
+type Action = Command & { icon: IconName; run: () => void; /** It opens what may not be here yet. */ late?: boolean };
 type Props = Make & {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -42,9 +43,10 @@ const face = (user: Person): Command => ({ id: `u${user.id}`, label: user.name, 
 export function Palette({ open, onOpenChange, start: { boot, signOut }, onShortcuts, onMessage, opener, invite, newChannel }: Props) {
   const navigate = useNavigate(), { pathname } = useLocation(), theme = useTheme(), { contains, startsWith } = useFinder(), openDirect = useOpenDirect(open);
   const { channels } = useChannelsWith(boot?.channels ?? [], open && boot !== undefined);
-  const went = useRef<"here" | "away">(undefined);
+  const went = useRef<"here" | "away">(undefined), times = useRef(0);
 
   useEffect(() => { if (open) Settings.fetch(); }, [open]); // it is there before one picks it
+  useEffect(() => () => { times.current++; }, [open]);
 
   const go = (to: string) => {
     went.current = to === pathname ? "here" : "away"; // now: when the palette has closed, the address is the new one already
@@ -53,9 +55,9 @@ export function Palette({ open, onOpenChange, start: { boot, signOut }, onShortc
   const actions: Action[] = [
     ...(boot ? [
       { id: "new-message", label: "New message", icon: "plus", keys: "Mod+Shift+K", run: onMessage },
-      { id: "new-channel", label: "New channel", icon: "plus", run: () => newChannel({ currentTarget: opener.current }) },
+      { id: "new-channel", label: "New channel", icon: "plus", late: true, run: () => newChannel({ currentTarget: opener.current }) },
       { id: "channels", label: "Browse channels", icon: "search", run: () => go("/channels") },
-      { id: "invite", label: "Invite people", icon: "plus", run: () => invite({ currentTarget: opener.current }) },
+      { id: "invite", label: "Invite people", icon: "plus", late: true, run: () => invite({ currentTarget: opener.current }) },
     ] as const : []),
     { id: "settings", label: "Settings", icon: "settings", run: () => go("/settings") },
     ...(onTouch() ? [] : [{ id: "shortcuts", label: "Keyboard shortcuts", icon: "keyboard", keys: "Mod+/", run: onShortcuts } as const]),
@@ -99,10 +101,17 @@ export function Palette({ open, onOpenChange, start: { boot, signOut }, onShortc
       return false;
     }
   };
+  /** The same for what an action opens: who has closed it meanwhile wants none of it. */
+  const bring = async ({ run }: Action) => {
+    const mine = times.current, comes = await come(() => mine === times.current);
+    if (comes) { onOpenChange(false); run(); }
+    return comes;
+  };
   const pick = ({ id }: Command) => {
     if (id.startsWith("u")) return write(Number(id.slice(1)));
-    onOpenChange(false);
     const action = actions.find((one) => one.id === id);
+    if (action?.late && !isHere()) return bring(action);
+    onOpenChange(false);
     if (action) return action.run();
     go(`/c/${id.slice(1)}`);
   };

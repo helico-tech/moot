@@ -12,13 +12,13 @@ import { usePhone } from "@/lib/phone";
 
 /** `/server/workspaces`: every workspace of the server, by name and number of people, and the way to a new one. */
 export default function Workspaces() {
-  const mine = useMine(), phone = usePhone(), { ask: newWorkspace, dialog } = useNewWorkspace({});
+  const mine = useMine(), phone = usePhone(), { ask: newWorkspace, dialog, waits } = useNewWorkspace({});
   const { data, error, refetch } = useQuery({ queryKey: ["workspace.list"], queryFn: ({ signal }) => call("workspace.list", {}, signal) });
   const isMine = (id: number) => mine.workspaces.items.some((one) => one.id === id);
   return (
     <Page title={WORKSPACES.name} back={wayBack(mine)}>
       <Content>
-        <Button variant="primary" icon="plus" onClick={newWorkspace}>New workspace</Button>
+        <Button variant="primary" icon="plus" loading={waits} onClick={newWorkspace}>New workspace</Button>
         {data ? (
           <>
             <ul aria-label="Workspaces" className="-mx-2 mt-4">

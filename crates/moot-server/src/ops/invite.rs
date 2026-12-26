@@ -6,7 +6,7 @@ use moot_api::{
 use super::{Cx, channel, invalid};
 use crate::auth::{Opening, add_person};
 use crate::folder::settle;
-use crate::passkeys::{self, New, Person, What};
+use crate::passkeys::{self, New, Person, What, Whose};
 use crate::store::{self, Handles, NewUser, Sent, Transaction, Uid};
 use crate::{App, auth, log, text};
 
@@ -98,7 +98,7 @@ pub async fn start(app: &App, cx: &Cx, input: StartInvite) -> Result<Start, ApiE
     let uid = auth::uid()?;
     let (options, made) = passkeys::ask_for_new(site, &uid, &handle, &name, Vec::new())?;
     let what = What::Invite { workspace: app.id, token, person: Person { uid, handle, name, made } };
-    Ok(Start { attempt: app.attempts.add(site, what, app.clock.now())?, options })
+    Ok(Start { attempt: app.attempts.add(Whose::of(cx), site, what, app.clock.now())?, options })
 }
 
 pub async fn finish(app: &App, cx: &Cx, input: FinishPasskey) -> Result<Account, ApiError> {

@@ -2,10 +2,11 @@ use std::sync::Arc;
 
 use moot_api::{
     Account, AccountShown, ApiError, ErrorCode, List, ListAccounts, MakeSignInLink, Me, MyWorkspace, Nothing, Notify,
-    ServerAccount, SetServerAdmin, SignInLink, UpdateAccount,
+    ServerAccount, SetServerAdmin, SignInLink, Time, UpdateAccount,
 };
 
 use super::{Cx, Page};
+use crate::auth::SignedIn;
 use crate::folder::settle;
 use crate::{App, Server, auth, log, store, text};
 
@@ -81,11 +82,7 @@ pub async fn set_admin(server: &Server, cx: &Cx, input: SetServerAdmin) -> Resul
     let SetServerAdmin { account_id, server_admin } = input;
     let now = server.clock.now();
     let written = server.accounts.write(move |tx, _| {
-        auth::still_there(tx, &me, now)?;
-        let by = store::account(tx, me.id)?;
-        if !by.server_admin {
-            return Err(admins_only().into());
-        }
+        let by = still_admin(tx, &me, now)?;
         let before = store::account(tx, account_id)?;
         if before.server_admin == server_admin {
             return Ok((before, None));
@@ -107,6 +104,13 @@ pub async fn set_admin(server: &Server, cx: &Cx, input: SetServerAdmin) -> Resul
         log(format_args!("@{by} {does} @{}{what}", account.handle));
     }
     Ok(account)
+}
+
+/// Who asks, when they are still signed in and a server admin, in the transaction that depends on it.
+pub fn still_admin(tx: &store::Transaction, me: &SignedIn, now: Time) -> store::Result<Account> {
+    auth::still_there(tx, me, now)?;
+    let account = store::account(tx, me.id)?;
+    if account.server_admin { Ok(account) } else { Err(admins_only().into()) }
 }
 
 fn admins_only() -> ApiError {

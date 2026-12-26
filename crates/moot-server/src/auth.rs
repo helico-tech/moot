@@ -33,6 +33,8 @@ pub struct SignedIn {
     pub verified_at: Time,
     /// The passkey that it was last opened with. `None`: it was a link.
     pub passkey: Option<i64>,
+    /// Of the secret that they came with: see [`hash`].
+    pub hash: [u8; 32],
 }
 
 /// Somebody in a workspace: a person or a bot.
@@ -177,20 +179,30 @@ pub async fn token_caller(app: &App, headers: &HeaderMap) -> Result<Option<Calle
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Still {
     Here,
+    /// Their session goes on, with a secret that they did not come with: a passkey or a link was shown in it since.
+    Renewed,
     SignedOut,
     /// Not active in this workspace any more.
     Out,
 }
 
-/// Looks the session or the token up again, by its id: the secret in a cookie can change.
-pub async fn still(app: &App, who: &Caller) -> Result<Still, ApiError> {
+/// Looks the session or the token up again. `account`: whose session it is, when they did not come with a token.
+pub async fn still(app: &App, account: Option<&SignedIn>, who: &Caller) -> Result<Still, ApiError> {
     let (id, key, now) = (who.id, who.key, app.clock.now());
-    let works = match key {
-        Key::Session(session) => app.accounts.read(move |tx| store::still_signed_in(tx, session, now)).await?,
-        Key::Token(token) => app.store.read(move |tx| store::still_has_token(tx, token)).await?,
-    };
-    if !works {
-        return Ok(Still::SignedOut);
+    match key {
+        Key::Session(session) => {
+            let hash = app.accounts.read(move |tx| store::session_hash(tx, session, now)).await?;
+            match (hash, account) {
+                (None, _) => return Ok(Still::SignedOut),
+                (Some(hash), Some(account)) if hash != account.hash => return Ok(Still::Renewed),
+                _ => {}
+            }
+        }
+        Key::Token(token) => {
+            if !app.store.read(move |tx| store::still_has_token(tx, token)).await? {
+                return Ok(Still::SignedOut);
+            }
+        }
     }
     let out = app.store.read(move |tx| store::is_deactivated(tx, id)).await?;
     Ok(if out { Still::Out } else { Still::Here })
@@ -251,6 +263,8 @@ impl Opening {
         if let Some(was) = was.as_ref().filter(|was| was.id == account_id)
             && store::renew_session(tx, was.session, hash, passkey, *now)?
         {
+            // A stream that was opened with a copy of the old cookie goes too.
+            out.check.push(account_id);
             return Ok(());
         }
         store::add_session(tx, account_id, hash, passkey, user_agent, *now)?;
@@ -285,9 +299,13 @@ pub async fn fresh<'a>(server: &Shared, cx: &'a Cx) -> Result<&'a SignedIn, ApiE
         return Ok(me);
     }
     // Whoever came in with a link may have no passkey to show. Which address was asked plays no part: anybody can write that.
-    if let (None, Some(own)) = (me.passkey, server.sites().first()) {
-        let (id, host) = (me.id, own.host().to_string());
-        if server.accounts.read(move |tx| store::credential_ids(tx, id, &host)).await?.is_empty() {
+    if me.passkey.is_none() {
+        let (id, sites) = (me.id, server.sites().to_vec());
+        let shows = server.accounts.read(move |tx| {
+            let have = sites.iter().map(|site| store::credential_ids(tx, id, site.host()));
+            Ok(have.collect::<store::Result<Vec<_>>>()?.iter().any(|have| !have.is_empty()))
+        });
+        if !shows.await? {
             return Ok(me);
         }
     }

@@ -15,7 +15,7 @@ import { useNewWorkspace } from "./later";
 
 /** `/`: on to the workspace that this browser had last, or to the only one. Else the list of yours, or that there is none. */
 export function Entrance() {
-  const { data, error, isFetching, refetch } = useAccount(), { ask: newWorkspace, dialog } = useNewWorkspace({});
+  const { data, error, isFetching, refetch } = useAccount(), { ask: newWorkspace, dialog, waits } = useNewWorkspace({});
   const all = data?.workspaces.items ?? [];
   // The first answer says where to go. After that somebody is looking at the list: what comes later is only news in it.
   const [to, setTo] = useState<string | null>();
@@ -29,7 +29,7 @@ export function Entrance() {
   if (to !== null) return null;
 
   const { account } = data, none = all.length === 0, make = account.server_admin && (
-    <Button variant={none ? "primary" : "secondary"} size="lg" icon="plus" className="w-full" onClick={newWorkspace}>New workspace</Button>
+    <Button variant={none ? "primary" : "secondary"} size="lg" icon="plus" className="w-full" loading={waits} onClick={newWorkspace}>New workspace</Button>
   );
   if (none && !make) return <Card title="You’re in no workspace" text="Ask somebody for an invite."><SignOut /></Card>;
   return (

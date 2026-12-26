@@ -188,7 +188,7 @@ function Passkeys() {
           <Rename key={one.id} one={one} open={ask === "rename"} onClose={() => setAsk(undefined)} back={back} />
           <Ask
             title={`Remove “${one.name}”?`}
-            text="You can’t sign in with it any more, and where it was used you are signed out. A sign-in link that you made and nobody used stops too."
+            text="You can’t sign in with it any more, and you are signed out everywhere but here. A sign-in link that nobody has used stops too."
             verb="Remove"
             open={ask === "remove"}
             onClose={() => setAsk(undefined)}

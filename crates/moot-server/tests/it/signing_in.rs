@@ -338,28 +338,50 @@ async fn an_older_session_has_to_show_a_passkey_again() {
     }
 }
 
+/// Removing the passkey that a session was opened with does not make it one that has none to show.
+#[tokio::test]
+async fn whoever_removes_their_own_passkey_shows_another_one() {
+    let s = TestServer::with(Options { url: Some(NAMED.into()), ..Default::default() }).await;
+    // All that he has is for the machine itself, and people open moot at the name.
+    let (key, own, dan) = another(&s.member("dan").await, "First").await;
+    another(&dan, "Second").await;
+    let dan = sign_in(&s.nobody(), &key).await;
+    dan.call("passkey.remove", json!({"passkey_id": own["id"]})).await;
+    s.clock().advance(11 * MINUTE);
+    for op in ["passkey.start", "account.sign_in_link"] {
+        asks_for_a_passkey(dan.fails(op, nothing()).await);
+    }
+}
+
 /// A copy of a cookie must not become fresh together with its owner.
 #[tokio::test]
 async fn a_shown_passkey_gives_the_session_a_new_secret() {
     for (s, browser) in both().await {
         let first = with_link(&s, &browser, &s.member("ada").await).await;
-        let mut stream = first.events().await;
+        let mut streams = vec![first.events().await];
         let (key, _, second) = another(&first, "Mine").await;
+        streams.push(second.events().await);
         let third = sign_in(&second, &key).await;
+        streams.push(third.events().await);
         let fourth = with_link(&s, &third, &third).await;
+        // Each was opened with a cookie that anybody can have a copy of. The browser comes back with the one that it has now.
+        for stream in &mut streams {
+            assert_eq!(stream.closed().await, (1001, "new cookie".into()));
+        }
+        let mut stream = fourth.events().await;
         for (old, new) in [(&first, &second), (&second, &third), (&third, &fourth)] {
             assert_ne!(old.header("cookie"), new.header("cookie"));
             assert!(!works(old).await, "a copy of the old cookie still works");
         }
         assert!(works(&fourth).await);
-        // It is one session all the time, and nothing that it had open closes.
+        // It is one session all the time.
         assert_eq!(count(&s, "SELECT json(count(*)) FROM sessions WHERE account_id = 2").await, 2);
-        assert!(stream.up_to_now().await.is_empty());
 
         // Somebody else at the same browser: the session of whoever was there stays as it is.
         let ben = with_link(&s, &fourth, &s.member("ben").await).await;
         assert_ne!(ben.account, fourth.account);
         assert!(works(&fourth).await && works(&ben).await);
+        assert!(stream.up_to_now().await.is_empty());
     }
 }
 
@@ -570,10 +592,10 @@ mod links {
         for place in ["test", "other"] {
             assert_eq!(thief.at(place).fails("client.boot", nothing()).await.status, 401);
         }
-        assert!(works(&ada).await && works(&other).await);
+        assert!(works(&ada).await && !works(&other).await, "hers stays, and no other");
     }
 
-    /// Whoever was in that session may have made it. Signing out by yourself takes nothing away.
+    /// Whoever was in that session may have made it.
     #[tokio::test]
     async fn one_goes_with_a_session_that_is_ended_by_hand() {
         let s = TestServer::start().await;
@@ -588,6 +610,10 @@ mod links {
         let session = all["items"].as_array().unwrap().iter().find(|one| one["current"] == true).unwrap();
         ada.call("auth.revoke_session", json!({"session_id": session["id"]})).await;
         assert!(!works(&thief).await && works(&ada).await);
+        is(s.nobody().fails("auth.use_link", link).await, 404, WRONG);
+        // Signing out, on a computer that others use too.
+        let link = made(&ada).await;
+        ada.call("auth.logout", nothing()).await;
         is(s.nobody().fails("auth.use_link", link).await, 404, WRONG);
         s.nobody().sign_in("auth.use_link", of_ben).await;
     }
@@ -662,6 +688,7 @@ async fn a_session_that_ends_meanwhile_leaves_no_way_in() {
         ("dora", "account.set_admin"),
         ("eve", "account.update"),
         ("fay", "auth.revoke_session"),
+        ("gus", "workspace.create"),
     ] {
         let ada = s.member(handle).await;
         let (_, first, ada) = another(&ada, "First").await;
@@ -674,17 +701,53 @@ async fn a_session_that_ends_meanwhile_leaves_no_way_in() {
             "passkey.remove" => json!({"passkey_id": first["id"]}),
             "account.set_admin" => json!({"account_id": ada.account, "server_admin": true}),
             "account.update" => json!({"handle": "somebody"}),
+            "workspace.create" => json!({"name": "Harbour", "address": "harbour"}),
             "auth.revoke_session" => json!({"session_id": 1}),
             _ => nothing(),
         };
-        if op == "account.set_admin" {
+        if ["account.set_admin", "workspace.create"].contains(&op) {
             s.outside(handle, true).await;
         }
         let had = count(&s, PASSKEYS).await;
         is(meanwhile(&s, &ada, op, input, "DELETE FROM sessions").await, 401, "Sign in to go on.");
         assert_eq!(count(&s, PASSKEYS).await, had, "{op}");
         assert_eq!(count(&s, "SELECT json(count(*)) FROM links").await, 0, "{op}");
+        assert_eq!(count(&s, "SELECT json(count(*)) FROM workspaces").await, 1, "{op}");
     }
+
+    // The role alone. Nobody can take a workspace away again, and it holds its address for ever.
+    let (hal, input) = (s.outside("hal", true).await, json!({"name": "Harbour", "address": "harbour"}));
+    let e = meanwhile(&s, &hal, "workspace.create", input, "UPDATE accounts SET server_admin = 0").await;
+    is(e, 403, "Only a server admin can do this.");
+    assert_eq!(count(&s, "SELECT json(count(*)) FROM workspaces").await, 1);
+}
+
+/// Else one member, or somebody with one address, could keep all others from signing in: the oldest attempt goes first.
+#[tokio::test]
+async fn whoever_starts_too_often_loses_their_own_attempts_only() {
+    let s = TestServer::start().await;
+    let at = |address: &str| s.nobody().with("x-forwarded-for", address);
+    let (key, _, ada) = another(&s.member("ada").await, "Mine").await;
+    let ben = s.member("ben").await;
+    let (hers, of_ada) = (show(&at("203.0.113.9"), &key).await, show(&ada, &key).await);
+
+    let flooder = at("198.51.100.1");
+    let first = show(&flooder, &key).await;
+    let start = ben.call("passkey.start", nothing()).await;
+    for i in 0..20 {
+        flooder.call("auth.start", nothing()).await;
+        // Another address and another session are still the same account.
+        ben.with_session()
+            .await
+            .with("x-forwarded-for", &format!("192.0.2.{i}"))
+            .call("passkey.start", nothing())
+            .await;
+    }
+    is(flooder.fails("auth.finish", first).await, 400, TOO_LATE);
+    let made = json!({"attempt": start["attempt"], "credential": Passkey::make(&start, &origin(&ben)).1});
+    is(ben.fails("passkey.finish", made).await, 400, TOO_LATE);
+    at("203.0.113.9").sign_in("auth.finish", hers).await;
+    ada.sign_in("auth.finish", of_ada).await;
 }
 
 /// Of the two databases and what is beside them, while the server runs and after it.

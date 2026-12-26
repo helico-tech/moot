@@ -14,6 +14,7 @@ import { Menu, MenuGroup, MenuItem, MenuLine, MenuLink, MenuNote } from "@/compo
 import { NavItem, NavList } from "@/components/ui/nav-item";
 import { SectionLabel } from "@/components/ui/section-label";
 import { Loading, Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
 import { Tooltip } from "@/components/ui/tooltip";
 import logo from "@/components/logo.svg?inline";
 import { conversations, forYou, listed, stateOf } from "@/features/conversation/channels";
@@ -30,15 +31,15 @@ const ON_SIDE = "bg-pressed";
 const OPEN = "data-popup-open:bg-pressed";
 
 /** The mark and the workspace's name. Without a name: the server has not said it yet. `news`: another workspace has something new. */
-function Workspace({ name, news, className, ...props }: ButtonProps & { name: string | undefined; news: boolean }) {
+function Workspace({ name, news, waits, className, ...props }: ButtonProps & { name: string | undefined; news: boolean; /** What was picked in its menu is on its way. */ waits: boolean }) {
   const label = name === undefined ? "Loading" : news ? `${name}, something new in another workspace` : undefined;
   return (
     <Tooltip text={name ?? ""} side="right" whenCut>
       {/* 4 px around the mark, one of them the border. The name then starts where the names of the rows below it do. */}
-      <Button variant="ghost" aria-label={label} aria-busy={name === undefined} className={cn("max-w-full min-w-0 gap-2 pr-2 pl-[3px] font-semibold max-sm:pr-2 max-sm:pl-[3px]", className, OPEN)} {...props}>
+      <Button variant="ghost" aria-label={label} aria-busy={waits || name === undefined} className={cn("max-w-full min-w-0 gap-2 pr-2 pl-[3px] font-semibold max-sm:pr-2 max-sm:pl-[3px]", className, OPEN)} {...props}>
         <img src={logo} alt="" className="size-6" />
         {name === undefined ? <Skeleton className={cn("w-24", ON_SIDE)} /> : <span className="truncate">{name}</span>}
-        <Icon name="chevron-down" className="text-muted-foreground" />
+        {waits ? <Spinner className="mx-px" /> : <Icon name="chevron-down" className="text-muted-foreground" />}
         {news && <span className="ml-1 size-2 shrink-0 rounded-full border-4 border-brand" />}
       </Button>
     </Tooltip>
@@ -71,7 +72,7 @@ function You({ user, faceOnly, className, ...props }: YouProps) {
 }
 
 /** The left column; on a phone the home page. */
-export function Sidebar({ start: { boot, failed, mine, askMine, again, signOut }, open: show, invite, newChannel, newWorkspace }: { start: Start; open: Open } & Make) {
+export function Sidebar({ start: { boot, failed, mine, askMine, again, signOut }, open: show, invite, newChannel, newWorkspace, waits }: { start: Start; open: Open } & Make) {
   const navigate = useNavigate(), { pathname } = useLocation(), phone = usePhone();
   const toChannels = () => navigate("/channels", { state: { from: pathname } });
   const toSettings = () => navigate("/settings", { state: { from: pathname } });
@@ -88,7 +89,7 @@ export function Sidebar({ start: { boot, failed, mine, askMine, again, signOut }
   return (
     <nav aria-label="Channels and direct messages" className="flex h-full flex-col">
       <div className="flex h-13 shrink-0 items-center justify-between gap-2 px-2">
-        <Menu onOpenChange={(opens) => { ahead(opens); if (opens && boot) askMine(); }} trigger={<Workspace name={boot?.workspace.name ?? (failed ? "moot" : undefined)} news={all.some((one) => one.id !== boot?.workspace_id && hasNews(one))} />}>
+        <Menu onOpenChange={(opens) => { ahead(opens); if (opens && boot) askMine(); }} trigger={<Workspace name={boot?.workspace.name ?? (failed ? "moot" : undefined)} news={all.some((one) => one.id !== boot?.workspace_id && hasNews(one))} waits={waits === "newWorkspace"} />}>
           {all.length > 1 && (
             <>
               <MenuGroup label="Workspaces">
@@ -113,7 +114,7 @@ export function Sidebar({ start: { boot, failed, mine, askMine, again, signOut }
           <NavList>
             {/* A group: its button is also on the page of all channels. */}
             <div role="group" aria-label="Channels" className="px-2">
-              <SectionLabel action={<IconButton icon="plus" label="New channel" size="sm" onClick={newChannel} />}>Channels</SectionLabel>
+              <SectionLabel action={<IconButton icon="plus" label="New channel" size="sm" loading={waits === "newChannel"} onClick={newChannel} />}>Channels</SectionLabel>
               <ul>
                 {listed(boot).map((channel) => (
                   <li key={channel.id}><TalkItem channel={channel} boot={boot} open={open} /></li>
@@ -122,7 +123,7 @@ export function Sidebar({ start: { boot, failed, mine, askMine, again, signOut }
               </ul>
             </div>
             <DirectMessages boot={boot} open={open} onNew={(event) => show("message", event)} />
-            <ul className="mt-2 px-2"><li><NavItem icon="plus" name="Invite people" onClick={invite} /></li></ul>
+            <ul className="mt-2 px-2"><li><NavItem icon="plus" name="Invite people" loading={waits === "invite"} onClick={invite} /></li></ul>
           </NavList>
         ) : failed ? phone && <CantBoot again={again} /> : (
           // The label, and then the rows with their icons.

@@ -1,4 +1,4 @@
-import { type MouseEvent, type Ref, useEffect, useEffectEvent, useImperativeHandle, useRef, useState } from "react";
+import { type MouseEvent, useEffect, useEffectEvent, useRef, useState } from "react";
 import { Outlet, useLocation, useMatch, useNavigate, useNavigationType, useOutletContext } from "react-router";
 import { SkipLink } from "@/components/ui/skip-link";
 import { Toasts } from "@/components/ui/toast";
@@ -36,8 +36,9 @@ function lost() {
 /** What opens over any page, by a key or from the sidebar. */
 type Over = "palette" | "shortcuts" | "message";
 export type Open = (over: Over, event: MouseEvent) => void;
-/** Opens a dialog that makes something. */
-export type Make = Record<"invite" | "newChannel" | "newWorkspace", Ask>;
+type Makes = "invite" | "newChannel" | "newWorkspace";
+/** Opens a dialog that makes something. `waits`: which of them is on its way. */
+export type Make = Record<Makes, Ask> & { waits: Makes | undefined };
 
 /** The frame of every page: the sidebar and the main area. A phone shows one of them at a time, and its home page is the sidebar. The window itself never scrolls. */
 export function Shell() {
@@ -87,7 +88,9 @@ export function Shell() {
   const layer = (name: Over) => ({ open: over === name, onOpenChange: (opens: boolean) => setOver(opens ? name : undefined), opener });
   useEffect(() => setOver(undefined), [pathname]);
 
-  const makes = useRef<Make>(null), make: Make = { invite: (event) => makes.current?.invite(event), newChannel: (event) => makes.current?.newChannel(event), newWorkspace: (event) => makes.current?.newWorkspace(event) };
+  // Here, and not in the sidebar: that is another one after the window has crossed to another layout, and a dialog would go with it.
+  const invite = useInvite({}), channel = useChannelForm({}), workspace = useNewWorkspace({});
+  const make: Make = { invite: invite.ask, newChannel: channel.ask, newWorkspace: workspace.ask, waits: invite.waits ? "invite" : channel.waits ? "newChannel" : workspace.waits ? "newWorkspace" : undefined };
 
   /** To the conversation above or below this one in the sidebar, or to the next one there with something new. From elsewhere: the first or the last. */
   const goBy = (step: 1 | -1, unread: boolean) => {
@@ -127,24 +130,17 @@ export function Shell() {
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           {list ? <main aria-label={name} tabIndex={-1} className="min-h-0 flex-1 outline-none"><Pane><Sidebar start={start} open={open} {...make} /></Pane></main> : <Pane whole><SignOutContext value={start.signOut}><Outlet context={start} /></SignOutContext></Pane>}
           {/* Below the header, the bar when there is one, and on the home page of a phone the search box. With a dialog: above that. */}
-          <Toasts className={cn("absolute inset-x-0 with-dialog:fixed with-dialog:top-[calc(8px+env(safe-area-inset-top))]", list ? (hasBar(connection) ? "top-37" : "top-28") : hasBar(connection) ? "top-24" : "top-15")} />
+          <Toasts className={cn("absolute inset-x-0", list ? (hasBar(connection) ? "top-37" : "top-28") : hasBar(connection) ? "top-24" : "top-15")} />
         </div>
         <Voice connection={connection} />
         {!end && boot && <Failures boot={boot} />}
         {!end && <Palette {...layer("palette")} start={start} onShortcuts={() => setOver("shortcuts")} onMessage={() => setOver("message")} {...make} />}
         {!end && boot && <NewMessage {...layer("message")} boot={boot} />}
         <Shortcuts {...layer("shortcuts")} />
-        <Makes ref={makes} />
+        {invite.dialog}{channel.dialog}{workspace.dialog}
       </div>
     </ForYou></WorkspaceName></ConnectionContext>
   );
-}
-
-/** Beside the frame, and not in the sidebar: that is another one after the window has crossed to another layout, and a dialog would go with it. */
-function Makes({ ref }: { ref: Ref<Make> }) {
-  const { ask: invite, dialog: inviting } = useInvite({}), { ask: newChannel, dialog: making } = useChannelForm({}), { ask: newWorkspace, dialog: founding } = useNewWorkspace({});
-  useImperativeHandle(ref, () => ({ invite, newChannel, newWorkspace }));
-  return <>{inviting}{making}{founding}</>;
 }
 
 function ToLogin({ why }: { why: End }) {

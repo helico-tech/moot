@@ -40,6 +40,8 @@ In the rest of this page a path that belongs to a workspace is written without t
 - **A workspace that somebody is not in does not exist for them.** Signed in, but no active user there: 404 `not_found`, "There is
   no workspace here, or you are not in it.", word for word what an address gives that nobody has. Not signed in: 401 for both. The
   event stream says the same with its close codes ([section 5](#the-stream)). So nobody can find out which workspaces there are.
+  An address that nobody has is asked in a database of its own, `nowhere.db`, a file like that of a workspace: so the answer takes
+  as long as well, but for about a millionth of a second. That is less than a network adds by itself.
   The app's pages are the same files for every address and tell nothing either.
 
 ### Requests and answers
@@ -218,6 +220,7 @@ The data folder:
 <data>/
   moot.lock
   server.db                 accounts, passkeys, sessions, links, workspaces
+  nowhere.db                what is asked at an address that nobody has. Empty, and new at each start
   workspaces/
     1/                      the id of the workspace; 1.new/ while it is being made
       moot.db               everything else
@@ -808,7 +811,8 @@ stored. [Passkeys](#passkeys) has the rules, and the errors that all of them hav
 - Moves the passkey's `last_used_at`, and stores its counter when that changed.
 - With a session of the same account already: that session stays and is fresh again, with a **new secret**: in the same
   transaction its `hash` changes, and the answer sets the new cookie. So a copy of the old cookie is worth nothing from then on,
-  and never becomes fresh together with its owner. Its id, its streams and its pushes stay.
+  and never becomes fresh together with its owner. Its id and its pushes stay. Its streams close with 1001 `new cookie`, because
+  one of them can be of such a copy; the browser opens them again with the cookie that it has now.
 - Else a new session is made, and one of somebody else stays as it is. Over 50 sessions of one account, the one used longest ago
   ends.
 
@@ -827,13 +831,14 @@ stored. [Passkeys](#passkeys) has the rules, and the errors that all of them hav
 **`auth.logout`**
 - In: nothing. Out: `{}`, and the cookie is cleared. Who: account.
 - Ends the session for all workspaces: its streams close with 4401 in each, and its push subscriptions go in each.
+- An open sign-in link of the account goes in the same transaction: it may have been made in that session, on a computer that others
+  use too.
 
 **`auth.sessions`** — In: nothing. Out: `List<Session>`, last used first. Who: account; own sessions only.
 
 **`auth.revoke_session`**
 - In: `<session_id>: Id`. Out: `{}`. Who: account; own sessions only, else `not_found`.
 - As `auth.logout` for that session. The current one is allowed.
-- An open sign-in link of the account goes in the same transaction: whoever was in that session may have made it.
 
 ### account
 
@@ -877,8 +882,9 @@ start, when the tab is shown again, when the switcher opens, and once a minute w
 - In: `<passkey_id>: Id`. Out: `{}`. Who: account; fresh.
 - Errors: `conflict`, "This is your last passkey here. Add another one first.", unless one that works at the host name of this
   request is left. So one of an old host name can go once there is one of the new name.
-- Ends every session that was opened with it, but not the current one, and removes an open sign-in link of the account, in the same
-  transaction. So this is what somebody does who lost a phone. Access tokens belong to no session and go on working: the app says
+- Ends **every other session** of the account, and removes an open sign-in link of it, in the same transaction. So this is what
+  somebody does who lost a phone. Not only the sessions that this passkey opened: whoever has the phone can have used a link in
+  one, and then nothing says any more what it was opened with. Access tokens belong to no session and go on working: the app says
   so, here and where it lists the sessions.
 
 ### workspace, on the server
@@ -891,7 +897,8 @@ none.
 - Errors: `invalid`, field `address`, for one that is refused ([addresses](#addresses)); `conflict`, field `address`, "There is
   already a workspace at this address."
 - Makes the folder and the database, the owner (the caller, with the name and handle of their account) and the public channel
-  `general` with the owner in it. Its first events are `workspace.updated`, `user.created`, `channel.created`, `member.joined`,
+  `general` with the owner in it. They are made one after the other, and when it is its turn it looks again whether the caller is
+  still signed in and a server admin: nobody can take a workspace away again. Its first events are `workspace.updated`, `user.created`, `channel.created`, `member.joined`,
   `read.updated`.
 
 ### invite
@@ -1284,13 +1291,13 @@ What the server does, in this order:
 6. Send live events, skipping those it already sent, and a `ping` every 15 seconds.
 
 **Signing out ends a stream at once.** Besides events, the server tells its open sockets to look their own session or token up
-again, after the commit of anything that ends one. A socket knows its session by the id: the secret in the cookie can change
-(`auth.finish`). It closes with 4401 when its session or token is gone, or its user is not active in this workspace any more. It
-does the same with every ping. A database that is busy is not a sign-out.
+again, after the commit of anything that ends one or gives it another secret. It closes with 4401 when its session or token is
+gone, or its user is not active in this workspace any more; and with 1001 `new cookie` when the session goes on with another secret
+than the one that this socket came with. It does the same with every ping. A database that is busy is not a sign-out.
 
 | What | Which sockets look |
 |---|---|
-| `auth.logout`, `auth.revoke_session`, `passkey.remove`, `auth.finish` or `auth.use_link` when it ends the oldest of 50 sessions | those of the account, **in every workspace** |
+| `auth.logout`, `auth.revoke_session`, `passkey.remove`, `passkey.finish`; `auth.finish` and `auth.use_link` when they give a session a new secret, or end the oldest of 50 | those of the account, **in every workspace** |
 | `user.deactivate`, `token.revoke`, and `user.set_role` to member | those of the user, in this workspace |
 
 `{"seq":812,"type":"ping","at":…,"data":{"version":"0.4.0"}}`: `seq` is as far as this socket has looked,
@@ -1301,6 +1308,7 @@ one without an answer for 45 seconds. On `SIGTERM` it closes every socket with 1
 |---|---|---|
 | 1000 | `reset` | calls `client.boot`, opens the stream with the new `seq` |
 | 1001 | `restarting`: the server stops, or could not read its database | connects again |
+| 1001 | `new cookie`: a passkey or a link was used in this session | connects again, with the cookie that it has by then |
 | 4400 | `bad since` | as for 1000 |
 | 4401 | `signed out`, `deactivated` | stops; the web app goes to sign in and says so, or for `deactivated` the page "There’s no workspace here for you" ([ui.md, 5.14](ui.md#514-when-something-is-wrong)). The CLI exits 3 |
 | 4408 | `too slow`: more than 1 024 events behind | connects again with its last `seq` |
@@ -1528,7 +1536,10 @@ WebAuthn through `webauthn-rs`; how, is in [passkeys.md](../references/passkeys.
   credential is new or belongs to the account that the answer names.
 - **An attempt** is what `start` keeps: in memory, for 5 minutes, for one `finish` of the same operation, successful or not. It
   holds the challenge, the origin, and what was checked: for a setup or an invite the names and the hash of the link's token, for
-  a new passkey the session. At most 10 000; then the oldest goes. After a restart all are gone.
+  a new passkey the session. After a restart all are gone.
+- **Nobody can push out the attempts of others.** At most 20 are of one account, or of one [address](#rate-and-size-limits) when
+  nobody is signed in, and at most 200 of the addresses in one IPv6 /48; then the oldest of those goes. Of all together there are at
+  most 10 000.
 - Every `finish` can answer `invalid`, "That took too long. Try again.", for an attempt that is not there (any more), and
   `invalid`, "That passkey did not work. Try again.", when the answer of the browser does not fit. The reason is in the log. A
   credential that is registered already is `conflict`, with the text "That passkey is in use already."
@@ -1570,9 +1581,11 @@ on after the session has ended (`token.create`), needs a session that showed a p
 minutes (`sessions.verified_at`). Otherwise somebody at an unlocked laptop could make the account theirs for good, or read along
 for good. The app then runs `auth.start` and `auth.finish` and calls the operation again.
 
-One session is let through without: one that came in with a link (`passkey_id` is null), of an account that has no passkey for the
-host name of the server (that of `MOOT_URL`, else `localhost`). It has nothing to show. The request's `Host` plays no part in this,
-and a session that was opened with a passkey always has one to show. In the demo every session is fresh.
+One session is let through without: one that came in with a link (`passkey_id` is null), of an account that has no passkey for any
+of the [addresses that count](#where-passkeys-work). It has nothing to show. The request's `Host` plays no part in this, and a
+session that was opened with a passkey always has one to show, also after it has removed that one. So whoever has passkeys for
+`localhost` only, and came in at the name with a link, makes one there in the first 10 minutes, or needs another link. In the demo
+every session is fresh.
 
 ### Lifetimes and secrets
 
@@ -1585,7 +1598,7 @@ only the SHA-256 of it. The one exception is an outgoing webhook's signing key.
 | API token | `moot_` + 43 characters, `Authorization: Bearer` | removed. It has its user's rights, in its workspace; in another one it is unknown |
 | Setup link | `<url>/setup#<token>` | setup is done, or a new link is made. `moot serve` makes and prints one at each start while there is no account; `moot setup-link` makes another. Only the latest works |
 | Invite link | `<url>/<workspace>/invite#<token>` | 1 to 30 days (7), 1 to 100 uses (10), or withdrawn |
-| Sign-in link | `<url>/link#<token>` | 1 hour, one use, or a newer one for the same account. Or until a passkey of the account is removed, a session of it is ended by hand, or somebody stops being server admin. The same from `moot sign-in-link <handle>` on the server |
+| Sign-in link | `<url>/link#<token>` | 1 hour, one use, or a newer one for the same account. Or until a passkey of the account is removed, somebody signs out or ends a session of it, or somebody stops being server admin. The same from `moot sign-in-link <handle>` on the server |
 | Attempt at a passkey | 43 characters, in the answer of `start` | 5 minutes, one use. In memory only |
 | Incoming webhook | `<url>/<workspace>/hooks/<token>` | deleted |
 
@@ -1607,7 +1620,7 @@ Token buckets in memory: a bucket holds `size` and refills at the given rate. Em
 
 | What | Counted per | Size | Refill |
 |---|---|---:|---|
-| `setup.*`, `auth.start`, `auth.finish`, `auth.use_link`, `invite.show`, `invite.start`, `invite.finish`, `invite.join` | address | 120 | 1 a second |
+| `setup.*`, `auth.start`, `auth.finish`, `auth.use_link`, `passkey.start`, `passkey.finish`, `invite.show`, `invite.start`, `invite.finish`, `invite.join` | address | 120 | 1 a second |
 | `message.send` | user of a workspace | 30 | 1 a second |
 | `search.messages` | user of a workspace | 20 | 2 a second |
 | uploads | user of a workspace | 60 | 1 a second |

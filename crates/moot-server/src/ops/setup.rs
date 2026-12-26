@@ -2,8 +2,7 @@ use moot_api::{ApiError, ErrorCode, FinishPasskey, SetupDone, Start, StartSetup}
 
 use super::{Cx, workspace};
 use crate::auth::{Opening, add_person};
-use crate::folder::Owner;
-use crate::passkeys::{self, New, Person, What};
+use crate::passkeys::{self, New, Person, What, Whose};
 use crate::store::{self, Transaction, Uid};
 use crate::{Server, auth, text};
 
@@ -17,7 +16,7 @@ pub async fn start(server: &Server, cx: &Cx, input: StartSetup) -> Result<Start,
     let uid = auth::uid()?;
     let (options, made) = passkeys::ask_for_new(site, &uid, &handle, &name, Vec::new())?;
     let what = What::Setup { workspace_name, address, token, person: Person { uid, handle, name, made } };
-    Ok(Start { attempt: server.attempts.add(site, what, server.clock.now())?, options })
+    Ok(Start { attempt: server.attempts.add(Whose::of(cx), site, what, server.clock.now())?, options })
 }
 
 pub async fn finish(server: &Server, cx: &Cx, input: FinishPasskey) -> Result<SetupDone, ApiError> {
@@ -75,7 +74,7 @@ async fn set_up(
     // Also when there is no workspace in the end: with the account they can make one.
     cx.browser.keep(&session);
     server.step().await;
-    let workspace = workspace::make(server, Owner::of(&account, uid), workspace_name, address).await?;
+    let workspace = workspace::make(server, (account.id, uid), workspace_name, address, |_| Ok(())).await?;
     Ok(SetupDone { account, workspace })
 }
 

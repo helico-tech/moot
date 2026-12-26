@@ -154,24 +154,143 @@ test("a part of the app that does not load says so in its pane, and the rest wor
   expect(opened, "and no other").toBe(3);
 });
 
-test("the dialogs come at the first sign of somebody, and one that does not come says so", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open("/kit/lists"), part = "**/assets/later-parts*", dialog = page.getByRole("dialog", { name: "Invite people" });
-  const invite = page.getByRole("navigation").getByRole("button", { name: "Invite people" });
-  let asked = 0, opened = 0;
-  page.on("request", (request) => { if (request.url().includes("/later-parts")) asked++; });
-  await page.goto("/");
-  await expect(home(page)).toBeVisible();
-  await page.waitForLoadState("networkidle");
-  expect(asked, "nothing of it for the first screen").toBe(0);
-  const come = page.waitForResponse(part);
-  await page.mouse.move(400, 400);
-  await come;
-  await invite.click();
-  await expect(dialog).toBeVisible();
-  expect(asked).toBe(1);
+/** The file with the dialogs that make something. */
+const LATER = "**/assets/later-parts*";
+/** Holds it back until what this gives is called. */
+async function holdLater(page: Page) {
+  let let_go!: () => void;
+  const gate = new Promise<void>((go) => { let_go = go; });
+  await page.route(LATER, async (route) => { await gate; await route.continue(); });
+  return async () => { const came = page.waitForResponse(LATER); let_go(); await (await came).finished(); };
+}
 
+/** What waited for an answer that has come has had its turn. */
+const settled = (page: Page) => page.evaluate(() => new Promise((then) => setTimeout(() => requestAnimationFrame(() => setTimeout(then)))));
+
+test("the dialogs come once the first screen is there, without a press or a key", async ({ server }) => {
+  const mia = await server.setup();
+  await mia.api("message.send", { channel: 1, text: "Hello" });
+  const page = await mia.open("/kit/lists"), LIST = "**/api/v1/message.list", at: string[] = [];
+  page.on("request", (request) => { const name = /later-parts|message\.list/.exec(request.url())?.[0]; if (name) at.push(name); });
+  let answer!: () => void;
+  const held = new Promise<void>((go) => { answer = go; });
+  await page.route(LIST, async (route) => { await held; await route.continue(); });
+  await page.goto("/c/1");
+  await expect(home(page)).toBeVisible();
+  await expect(page.getByRole("navigation").getByRole("button", { name: "Invite people" })).toBeVisible();
+  await page.evaluate(() => new Promise((then) => requestIdleCallback(then))); // idle, but not there yet
+  expect(at).toEqual(["message.list"]);
+  const come = page.waitForResponse(LATER, { timeout: 3000 }); // and not some seconds after it
+  answer();
+  await (await come).finished();
+  expect(at).toEqual(["message.list", "later-parts"]);
+  // So it opens also when there is no connection any more.
+  mia.expectErrors(/ERR_INTERNET_DISCONNECTED/);
+  await page.context().setOffline(true);
+  await page.getByRole("navigation").getByRole("button", { name: "Invite people" }).click();
+  await expect(page.getByRole("dialog", { name: "Invite people" })).toBeVisible();
+});
+
+test("a dialog that is slow to come opens for the last press, and over nothing that somebody has gone on to", async ({ server }) => {
+  const mia = await server.setup(), { id: crew } = await mia.api("channel.create", { name: "crew", kind: "public" }), page = await mia.open("/kit/lists");
+  const side = page.getByRole("navigation"), dialogs = page.locator("[data-slot=dialog][data-open]"), add = side.getByRole("button", { name: "New channel" }), invite = side.getByRole("button", { name: "Invite people" });
+  const start = async (at = "/c/1") => {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    const come = await holdLater(page);
+    await page.goto(at);
+    await expect(box(page, at === "/c/1" ? "general" : "crew")).toBeFocused();
+    return async () => { await come(); await settled(page); };
+  };
+
+  // Whoever goes on to write: all of it is in the message, and Enter sends that.
+  let come = await start();
+  await add.click();
+  await expect(add).toHaveAttribute("aria-busy", "true");
+  await expect(add).toBeFocused();
+  await box(page).click();
+  await expect(add, "it is over").not.toHaveAttribute("aria-busy");
+  await page.keyboard.type("The van leaves ");
+  await come();
+  await page.keyboard.type("at eight.");
+  await expect(box(page)).toHaveValue("The van leaves at eight.");
+  await expect(dialogs).toHaveCount(0);
+  await add.click(); // now it is there
+  await expect(dialogs).toHaveAccessibleName("New channel");
+
+  // Two presses: the last one. And once more on the same is the same press.
+  come = await start();
+  await add.click();
+  await invite.click();
+  await expect(add).not.toHaveAttribute("aria-busy");
+  await expect(invite).toHaveAttribute("aria-busy", "true");
+  await invite.click();
+  await expect(invite).toHaveAttribute("aria-busy", "true");
+  await come();
+  await expect(dialogs).toHaveCount(1);
+  await expect(dialogs).toHaveAccessibleName("Invite people");
+  await page.keyboard.press("Escape");
+  await expect(dialogs).toHaveCount(0);
+  await expect(invite).toBeFocused();
+  await expect(invite).not.toHaveAttribute("aria-busy");
+
+  // The palette in between has what is typed.
+  come = await start();
+  await add.click();
+  await page.keyboard.press("ControlOrMeta+K");
+  await page.keyboard.type("crew");
+  await come();
+  await expect(dialogs).toHaveCount(1);
+  await expect(page.getByRole("combobox", { name: "Find a channel, person or action" })).toHaveValue("crew");
+  await page.keyboard.press("Escape");
+  await expect(dialogs).toHaveCount(0);
+
+  // Another page, with the browser's own button: that is no press and no key in here.
+  come = await start();
+  await side.getByRole("link", { name: "crew" }).click();
+  await expect(box(page, "crew")).toBeFocused();
+  await add.click();
+  await page.goBack();
+  await expect(home(page)).toBeVisible();
+  await come();
+  await expect(dialogs).toHaveCount(0);
+
+  // From a menu, which is gone by then: its button is busy.
+  come = await start(`/c/${crew}`);
+  const more = page.getByRole("main").getByRole("button", { name: "More", exact: true });
+  await more.click();
+  await page.getByRole("menuitem", { name: "Edit channel" }).click();
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(more).toHaveAttribute("aria-busy", "true");
+  await expect(more).toBeFocused();
+  await page.keyboard.press("Shift"); // nobody has gone on with this alone
+  await come();
+  await expect(dialogs).toHaveAccessibleName("Edit channel");
+  await page.keyboard.press("Escape");
+  await expect(more).toBeFocused();
+
+  // From the palette, which waits for it. Whoever closes it wants no dialog.
+  for (const stays of [true, false]) {
+    come = await start();
+    await page.keyboard.press("ControlOrMeta+K");
+    await page.keyboard.type("new channel");
+    await page.keyboard.press("Enter");
+    await expect(page.locator("[role=option][aria-busy=true]")).toHaveText("New channel");
+    if (!stays) {
+      await page.keyboard.press("Escape");
+      await expect(dialogs).toHaveCount(0);
+    }
+    await come();
+    if (stays) await expect(dialogs).toHaveAccessibleName("New channel");
+    await expect(dialogs).toHaveCount(stays ? 1 : 0);
+  }
+});
+
+test("a dialog that does not come says so, to whoever still waits for it", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/kit/lists"), dialog = page.getByRole("dialog", { name: "Invite people" });
+  const invite = page.getByRole("navigation").getByRole("button", { name: "Invite people" }), failed = page.getByRole("alert").filter({ hasText: "That didn’t work. Try again." });
+  let opened = 0;
   mia.expectErrors(/502/, /import|module script/i);
-  await page.route(part, (route) => route.fulfill({ status: 502 }));
+  await page.route(LATER, (route) => route.fulfill({ status: 502 }));
   await page.goto("/");
   await expect(home(page)).toBeVisible();
   page.on("domcontentloaded", () => { opened++; });
@@ -179,9 +298,27 @@ test("the dialogs come at the first sign of somebody, and one that does not come
   await expect.poll(() => opened, "one reload, in case the server has a newer app").toBe(1);
   await expect(home(page)).toBeVisible();
   await invite.click();
-  await expect(page.getByRole("alert").filter({ hasText: "That didn’t work. Try again." })).toBeVisible();
+  await expect(failed).toBeVisible();
+  await expect(invite).not.toHaveAttribute("aria-busy");
   await expect(dialog).toHaveCount(0);
-  await page.unroute(part);
+  await failed.getByRole("button", { name: "Close notice" }).click();
+
+  // Whoever has gone on hears nothing of it.
+  await page.unroute(LATER);
+  let refuse!: () => void;
+  const gate = new Promise<void>((go) => { refuse = go; });
+  await page.route(LATER, async (route) => { await gate; await route.fulfill({ status: 502 }); });
+  await invite.click();
+  await box(page).click();
+  const refused = page.waitForResponse(LATER);
+  refuse();
+  await refused;
+  await settled(page);
+  await page.keyboard.type("Hello");
+  await expect(box(page)).toHaveValue("Hello");
+  await expect(page.locator("[data-slot=toast]")).toHaveCount(0);
+
+  await page.unroute(LATER);
   await invite.click();
   await expect(dialog).toBeVisible();
   await page.keyboard.press("Escape");
@@ -312,7 +449,7 @@ for (const [width, height] of [[1280, 900], [1280, 420], [390, 844], [390, 480]]
     await page.getByRole("menuitem", { name: "Edit channel" }).click();
     await expect(dialog).toBeVisible();
   };
-  await edit(); // the dialogs come with the first sign of somebody, and here that would be when the connection is gone
+  await edit(); // it is there before the connection is gone
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await context.setOffline(true);
@@ -376,6 +513,20 @@ for (const [width, height] of [[1280, 900], [1280, 420], [390, 844], [390, 480]]
 test.describe("with the demo team", () => {
   test.use({ serve: { kind: "team" } });
   test.beforeEach(({ context, server }) => signIn(context, server));
+
+  for (const [width, height] of [[1280, 720], [390, 844]] as const) test(`toasts leave a dialog free in the server’s settings too: ${width}×${height}`, async ({ page, server, expectErrors }) => {
+    expectErrors(/500/);
+    await page.setViewportSize({ width, height });
+    await page.route("**/api/v1/account.sign_in_link", (route) => route.fulfill({ status: 500, json: { error: { code: "internal", message: "no" } } }));
+    await page.goto(`${server.url}/server/people`);
+    await page.getByRole("button", { name: "More about Priya Nair" }).click();
+    await page.getByRole("menuitem", { name: "Make a sign-in link" }).click();
+    const dialog = page.locator("[data-slot=dialog]"), toast = page.locator("[data-slot=toast]");
+    await dialog.getByRole("button", { name: "Create link" }).click();
+    await expect(toast).toBeVisible();
+    await expect.poll(async () => (await toast.boundingBox())!.y, "at the top of the window").toBe(8);
+    await expect.poll(async () => { const { y, height } = (await toast.boundingBox())!; return (await dialog.boundingBox())!.y - y - height; }, "above the dialog").toBeGreaterThanOrEqual(0);
+  });
 
   test("the workspace menu leads to settings and back, with the keyboard alone @webkit", async ({ page, server, browserName }) => {
     const tab = browserName === "webkit" ? "Alt+Tab" : "Tab"; // Safari's way to the buttons

@@ -15,6 +15,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { SearchInput } from "@/components/ui/input";
 import { ListRow, ListSkeleton } from "@/components/ui/list-row";
 import { Menu, MenuItem, MenuTitle } from "@/components/ui/menu";
+import { Spinner } from "@/components/ui/spinner";
 import { Tag } from "@/components/ui/tag";
 import { toast } from "@/components/ui/toast";
 import { Ask } from "@/features/channels/Ask";
@@ -36,7 +37,7 @@ export function People() {
 type Person = Schema<"User">;
 
 function List({ channel }: { channel: Schema<"Channel"> }) {
-  const boot = useBoot(), { users, workspace, me } = boot, { ask: invite, dialog } = useInvite({}), { ask: add, dialog: adder } = useAddPeople({ channel, invite });
+  const boot = useBoot(), { users, workspace, me } = boot, { ask: invite, dialog, waits: inviting } = useInvite({}), { ask: add, dialog: adder, waits: adding } = useAddPeople({ channel, invite });
   const qc = useQueryClient(), { contains } = useFinder(), [typed, setTyped] = useState(""), { data, error, refetch } = useMembers(channel.id);
   const box = useRef<HTMLDivElement>(null), [asked, setAsked] = useState<Person>(), [asks, setAsks] = useState(false), gone = useRef(false), phone = usePhone();
 
@@ -91,9 +92,10 @@ function List({ channel }: { channel: Schema<"Channel"> }) {
         {first && (
           <ul>
             <ListRow
-              start={<span className="grid size-9 place-items-center rounded-full border text-muted-foreground"><Icon name="plus" className="max-sm:size-5" /></span>}
+              start={<span className="grid size-9 place-items-center rounded-full border text-muted-foreground">{inviting || adding ? <Spinner /> : <Icon name="plus" className="max-sm:size-5" />}</span>}
               title={general ? "Invite people" : "Add people"}
               onClick={general ? invite : add}
+              loading={inviting || adding}
               className="h-14"
             />
           </ul>

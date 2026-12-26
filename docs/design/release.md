@@ -961,7 +961,7 @@ The end-to-end scenario E6-03 needs the last released binary. On Linux and in CI
 | Docker | the volume `moot-data`, at `/data` | `docker compose logs moot` |
 | By hand | the same on a Mac; `~/.local/share/moot` on Linux | the terminal |
 
-It holds `server.db`, `moot.lock`, and for each workspace `workspaces/<id>/` with `moot.db` and `files/` (`<id>.new/` while it is being made); beside each database a
+It holds `server.db`, `nowhere.db` (empty, and new at each start), `moot.lock`, and for each workspace `workspaces/<id>/` with `moot.db` and `files/` (`<id>.new/` while it is being made); beside each database a
 `-wal` and a `-shm`, and after an upgrade a copy such as `moot.db.v<number>`. Everything is in it: accounts, the public halves of
 passkeys, messages, the push keys. Never copy a database alone from a running server: the newest messages are in its `-wal`. Which
 folder is which workspace, the server's settings and `moot backup` say; `sqlite3 server.db 'SELECT id, address FROM workspaces'`

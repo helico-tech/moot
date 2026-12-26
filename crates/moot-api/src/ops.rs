@@ -81,7 +81,7 @@ macro_rules! operations {
                 /// Gives a passkey another name.
                 /// passkey.rename {"passkey_id": 3, "name": "The old laptop"}
                 passkey.rename(passkey_id, name): Edit, Account, mcp: false, RenamePasskey => Passkey;
-                /// Takes a passkey away, and signs out where it was used. One that works here is always left.
+                /// Takes a passkey away, and signs out everywhere but here. One that works here is always left.
                 /// passkey.remove {"passkey_id": 3}
                 passkey.remove(passkey_id): Destructive, Account, mcp: false, RemovePasskey => Nothing;
                 /// Every workspace: its name, its address and how many people are in it.

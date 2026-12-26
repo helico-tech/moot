@@ -1,7 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { base } from "@/lib/address";
 import { isOthers, unwrite, writtenIn } from "@/lib/kept";
-import { againIn, ApiError, call, type Schema } from "./client";
+import { againIn, ApiError, call, COOKIE, type Schema } from "./client";
 import { catchUp, listKey, type Message, patchLists, readAgain } from "./messages";
 import { arrived, dropAll, UNSENT, unsentIn } from "./unsent";
 
@@ -80,8 +80,8 @@ export function connect(since: number, on: Handlers) {
     };
     ws.onclose = ({ code, reason }) => {
       if (ws !== socket) return;
-      // A passkey that was used in another tab can have changed the cookie while this one was on its way.
-      if (code === 4401 && reason === "signed out" && !asked) { asked = true; open(); }
+      // A passkey that was used in another tab can have changed the cookie while this one was on its way: it waits for it as a call does.
+      if (code === 4401 && reason === "signed out" && !asked) { asked = true; drop(); retry = setTimeout(open, COOKIE); }
       else if (code === 4401) { stop(); on.signedOut(reason); }
       else if (code === 4400 || reason === "reset") restart();
       else lost(code === 4429 ? 30_000 : undefined);

@@ -49,6 +49,9 @@ const signInWith = (whose?: { passkey?: Passkey }) => async (page: Page) => {
   await page.getByRole("alert").waitFor();
 };
 
+/** The file with the dialogs and the list of all channels never comes (`app/later.tsx`). */
+const noDialogs = (page: Page) => page.route("**/assets/later-parts*", () => {});
+
 /** An invite link, for somebody who is signed out. `ended`: Mia has cancelled it since. */
 const inviteLink = (ended = false) => async (server: TestServer) => {
   const api = callerOf(server, MIA), { url, invite } = await api("invite.create", {});
@@ -549,6 +552,7 @@ export const screens: Screen[] = [
   { id: "profile/bot", path: "/c/general/people", reach: who("Workshop bot") },
   { id: "profile/deactivated", path: "/", reach: async (page) => { await direct("Noor de Vries")(page); await page.getByRole("main").getByRole("button", { name: "Noor de Vries", exact: true }).first().click(); await page.getByRole("complementary", { name: "Profile" }).waitFor(); } },
   { id: "channel-new/empty", path: "/", reach: newChannel },
+  { id: "channel-new/coming", path: "/", busy: true, before: noDialogs, reach: async (page) => { await press(page, "New channel"); await page.locator("nav [data-slot=icon-button][aria-busy=true]").waitFor(); } },
   {
     id: "channel-new/taken",
     path: "/",
@@ -579,12 +583,14 @@ export const screens: Screen[] = [
   { id: "channel-leave/undo", path: "/c/random", reach: async (page) => { await inMenu("Leave channel")(page); await page.getByText("You left #random.").waitFor(); } },
   { id: "channel-archive/confirm", path: "/c/website", reach: inMenu("Archive channel") },
   { id: "invite-people/empty", path: "/", reach: invitePeople },
+  { id: "invite-people/coming", path: "/", busy: true, before: noDialogs, reach: async (page) => { await page.getByRole("navigation").getByRole("button", { name: "Invite people" }).click(); await page.locator("nav [data-slot=nav-item][aria-busy=true]").waitFor(); } },
   { id: "invite-people/created", path: "/", env: { MOOT_URL: "https://chat.example.com" }, before: sameLink, reach: createLink },
   { id: "invite-people/local", path: "/", before: sameLink, reach: createLink },
   { id: "channels/default", path: "/channels" },
   { id: "channels/archived", path: "/channels", reach: (page) => page.getByRole("checkbox", { name: "Show archived" }).click() },
   { id: "channels/none", path: "/channels", reach: (page) => page.getByRole("textbox", { name: "Find a channel" }).fill("zzz") },
   { id: "channels/loading", path: "/channels", busy: true, before: (page) => page.route("**/api/v1/channel.list", () => {}) },
+  { id: "channels/coming", path: "/channels", busy: true, before: noDialogs },
   { id: "palette/empty", path: "/", reach: jump() },
   { id: "palette/typed", path: "/", reach: jump("ma") },
   { id: "palette/none", path: "/", reach: jump("zzz") },

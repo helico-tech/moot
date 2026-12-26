@@ -121,8 +121,7 @@ pub fn add_session(
     Ok(tx.last_insert_rowid())
 }
 
-/// Gives a session another secret, because a passkey or a link was shown in it. Its id stays, and so do its streams. `false`: it
-/// has ended.
+/// Gives a session another secret, because a passkey or a link was shown in it. Its id stays. `false`: it has ended.
 pub fn renew_session(tx: &Transaction, id: i64, hash: &[u8; 32], passkey: Option<i64>, now: Time) -> Result<bool> {
     let sql = "UPDATE sessions SET hash = ?2, passkey_id = ?3, verified_at = ?4, last_used_at = ?4
                WHERE id = ?1 AND last_used_at > ?5";
@@ -131,7 +130,7 @@ pub fn renew_session(tx: &Transaction, id: i64, hash: &[u8; 32], passkey: Option
 
 /// Whose session this is, while it works.
 pub fn session(tx: &Transaction, hash: &[u8; 32], now: Time) -> Result<Option<SignedIn>> {
-    let sql = "SELECT a.id, a.uid, a.server_admin, s.id, s.last_used_at, s.verified_at, s.passkey_id
+    let sql = "SELECT a.id, a.uid, a.server_admin, s.id, s.last_used_at, s.verified_at, s.passkey_id, s.hash
                FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.hash = ?1 AND s.last_used_at > ?2";
     let signed_in = |r: &Row| {
         Ok(SignedIn {
@@ -142,9 +141,16 @@ pub fn session(tx: &Transaction, hash: &[u8; 32], now: Time) -> Result<Option<Si
             used_at: Time(r.get(4)?),
             verified_at: Time(r.get(5)?),
             passkey: r.get(6)?,
+            hash: r.get(7)?,
         })
     };
     Ok(tx.prepare_cached(sql)?.query_row(params![hash, now.0 - SESSION], signed_in).optional()?)
+}
+
+/// The hash of the secret that this session has now, while it works.
+pub fn session_hash(tx: &Transaction, session: i64, now: Time) -> Result<Option<[u8; 32]>> {
+    let sql = "SELECT hash FROM sessions WHERE id = ?1 AND last_used_at > ?2";
+    Ok(tx.prepare_cached(sql)?.query_row([session, now.0 - SESSION], |r| r.get(0)).optional()?)
 }
 
 /// Whether this session still works.
@@ -161,6 +167,12 @@ pub fn use_session(tx: &Transaction, id: i64, now: Time, before: Time) -> Result
 
 pub fn end_session(tx: &Transaction, id: i64) -> Result<()> {
     tx.execute("DELETE FROM sessions WHERE id = ?1", [id])?;
+    Ok(())
+}
+
+/// Ends every session of an account but this one.
+pub fn end_other_sessions(tx: &Transaction, account_id: i64, but: i64) -> Result<()> {
+    tx.execute("DELETE FROM sessions WHERE account_id = ?1 AND id <> ?2", [account_id, but])?;
     Ok(())
 }
 

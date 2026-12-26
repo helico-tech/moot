@@ -2,7 +2,7 @@
 //! the library is in docs/references/passkeys.md.
 
 use std::collections::VecDeque;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Mutex, PoisonError};
 
 use axum::http::HeaderMap;
@@ -15,7 +15,7 @@ use webauthn_rs::prelude::{
 };
 use webauthn_rs_proto::ResidentKeyRequirement;
 
-use crate::ops::invalid;
+use crate::ops::{Cx, invalid};
 use crate::store::{self, Uid};
 use crate::{Server, auth, log};
 
@@ -23,6 +23,10 @@ use crate::{Server, auth, log};
 const ATTEMPT: i64 = 5 * 60_000;
 /// How many can be under way at the same time.
 const ATTEMPTS: usize = 10_000;
+/// How many of these one account can have, or one address when nobody is signed in. An office has one address for all.
+const SHARE: usize = 20;
+/// How many the addresses of one IPv6 /48 have together: that is what one line can get, and it has 65 536 of them.
+const NETWORK: usize = 200;
 /// The most bytes of what a browser answers.
 const MAX_CREDENTIAL: usize = 16 * 1024;
 /// The longest id of a passkey that the standard allows.
@@ -130,8 +134,31 @@ pub struct Person {
     pub made: PasskeyRegistration,
 }
 
+/// Whose attempt it is. Somebody who makes too many loses only their own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Whose {
+    Account(i64),
+    /// See [`crate::auth::address`].
+    Address(IpAddr),
+}
+
+impl Whose {
+    pub fn of(cx: &Cx) -> Self {
+        cx.asks.account.as_ref().map_or(Self::Address(cx.address), |account| Self::Account(account.id))
+    }
+
+    /// The /48 that they are in.
+    fn network(self) -> Option<u128> {
+        match self {
+            Self::Address(IpAddr::V6(ip)) => Some(ip.to_bits() >> 80),
+            _ => None,
+        }
+    }
+}
+
 struct Attempt {
     key: String,
+    whose: Whose,
     since: Time,
     site: Site,
     what: What,
@@ -142,14 +169,17 @@ struct Attempt {
 pub struct Attempts(Mutex<VecDeque<Attempt>>);
 
 impl Attempts {
-    pub fn add(&self, site: &Site, what: What, now: Time) -> Result<String, ApiError> {
+    pub fn add(&self, whose: Whose, site: &Site, what: What, now: Time) -> Result<String, ApiError> {
         let key = auth::secret()?;
         let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         // The oldest is in front.
-        while all.len() >= ATTEMPTS || all.front().is_some_and(|old| is_over(old, now)) {
+        while all.front().is_some_and(|old| is_over(old, now)) {
             all.pop_front();
         }
-        all.push_back(Attempt { key: key.clone(), since: now, site: site.clone(), what });
+        make_room(&mut all, SHARE, |one| one == whose);
+        make_room(&mut all, NETWORK, |one| one.network().is_some() && one.network() == whose.network());
+        make_room(&mut all, ATTEMPTS, |_| true);
+        all.push_back(Attempt { key: key.clone(), whose, since: now, site: site.clone(), what });
         Ok(key)
     }
 
@@ -159,6 +189,16 @@ impl Attempts {
         let place = all.iter().position(|one| one.key == key).ok_or_else(too_late)?;
         let one = all.remove(place).filter(|one| !is_over(one, now)).ok_or_else(too_late)?;
         if one.site == *site { Ok(one.what) } else { Err(refused("it was started at another address")) }
+    }
+}
+
+/// When there are `most` of these already, the oldest of them goes.
+fn make_room(all: &mut VecDeque<Attempt>, most: usize, theirs: impl Fn(Whose) -> bool) {
+    let mut places = all.iter().enumerate().filter(|(_, one)| theirs(one.whose)).map(|(place, _)| place);
+    if let Some(oldest) = places.next()
+        && places.count() + 1 >= most
+    {
+        all.remove(oldest);
     }
 }
 
@@ -328,20 +368,44 @@ mod tests {
     }
 
     #[test]
-    fn the_oldest_attempt_goes() {
+    fn whoever_makes_too_many_attempts_loses_their_own() {
         let site = &sites(None, Some(8484))[0];
         let all = Attempts::default();
         let (_, state) = ask_for_one(site).unwrap();
-        let add = |now| all.add(site, What::SignIn(state.clone()), Time(now)).unwrap();
-        let (first, second) = (add(0), add(1));
-        for _ in 2..=ATTEMPTS {
-            add(2);
+        let add = |whose, now| all.add(whose, site, What::SignIn(state.clone()), Time(now)).unwrap();
+        let count = || all.0.lock().unwrap().len();
+        let at = |ip: &str| Whose::Address(ip.parse().unwrap());
+        let others = [add(at("203.0.113.9"), 0), add(at("2001:db8:1:7::"), 0), add(Whose::Account(1), 0)];
+
+        // More than there can be of all together: from one address, from one account, and from a whole /48.
+        for whose in [at("198.51.100.1"), Whose::Account(2)] {
+            let (first, before) = (add(whose, 1), count());
+            let mut last = String::new();
+            for _ in 0..=ATTEMPTS {
+                last = add(whose, 1);
+            }
+            assert_eq!(count() - before + 1, SHARE);
+            assert!(all.take(&first, site, Time(1)).is_err(), "{whose:?} has more than {SHARE}");
+            assert!(all.take(&last, site, Time(1)).is_ok());
         }
-        assert_eq!(all.0.lock().unwrap().len(), ATTEMPTS);
-        assert!(all.take(&first, site, Time(2)).is_err(), "there are more than {ATTEMPTS}");
-        assert!(all.take(&second, site, Time(2)).is_ok());
+        let before = count();
+        for i in 0..=ATTEMPTS as u128 {
+            add(Whose::Address(IpAddr::V6(((0x2001_0db8_0002_0000 | i) << 64).into())), 1);
+        }
+        assert_eq!(count() - before, NETWORK);
+        for (i, other) in others.iter().enumerate() {
+            assert!(all.take(other, site, Time(1)).is_ok(), "{i}");
+        }
+
+        // Of ever more people the oldest one goes.
+        let first = add(Whose::Account(3), 1);
+        for i in 0..ATTEMPTS as i64 {
+            add(Whose::Account(10 + i), 1);
+        }
+        assert_eq!(count(), ATTEMPTS);
+        assert!(all.take(&first, site, Time(1)).is_err());
         // Those that took too long go with the next one.
-        add(2 + ATTEMPT);
-        assert_eq!(all.0.lock().unwrap().len(), 1);
+        add(Whose::Account(1), 1 + ATTEMPT);
+        assert_eq!(count(), 1);
     }
 }

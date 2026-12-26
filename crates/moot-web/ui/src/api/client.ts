@@ -56,7 +56,7 @@ export function onSignedOut(heard: () => void) {
 export const pathOf = (op: Op, base: string) => `${op in OF_SERVER ? "" : base}/api/v1/${op}`;
 
 /** How long to wait before a call that was signed out goes out once more, in ms. By then the browser has the new cookie, if there is one. */
-const COOKIE = 200;
+export const COOKIE = 200;
 
 export async function call<O extends Op>(op: O, input: Input<O>, signal?: AbortSignal): Promise<Output<O>> {
   const ask = () => fetch(pathOf(op, base()), {

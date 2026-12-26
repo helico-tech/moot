@@ -85,9 +85,7 @@ pub fn rename_passkey(tx: &Transaction, id: i64, name: &str) -> Result<()> {
     Ok(())
 }
 
-/// Removes it, and ends every session that was opened with it but this one.
-pub fn remove_passkey(tx: &Transaction, id: i64, but: i64) -> Result<()> {
-    tx.execute("DELETE FROM sessions WHERE passkey_id = ?1 AND id <> ?2", [id, but])?;
+pub fn remove_passkey(tx: &Transaction, id: i64) -> Result<()> {
     tx.execute("DELETE FROM passkeys WHERE id = ?1", [id])?;
     Ok(())
 }

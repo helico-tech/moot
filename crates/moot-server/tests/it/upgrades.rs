@@ -64,11 +64,11 @@ async fn before_0_4_0() {
     let here = |s: &TestServer| {
         let mut all: Vec<_> =
             fs::read_dir(s.dir()).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
-        all.retain(|name| !name.starts_with("server.db-"));
+        all.retain(|name| !name.contains(".db-"));
         all.sort();
         all
     };
-    assert_eq!(here(&s), ["before-0.4.0", "moot.lock", "notes.txt", "server.db"]);
+    assert_eq!(here(&s), ["before-0.4.0", "moot.lock", "notes.txt", "nowhere.db", "server.db"]);
 
     // It is a new server: one sets it up, and the old one's people are not in it.
     assert_eq!(s.nobody().call("server.info", nothing()).await["needs_setup"], true);
@@ -82,7 +82,7 @@ async fn before_0_4_0() {
     // A second start moves nothing.
     let s = s.restart().await;
     assert_eq!(files(&aside), was);
-    assert_eq!(here(&s), ["before-0.4.0", "moot.lock", "notes.txt", "server.db", "workspaces"]);
+    assert_eq!(here(&s), ["before-0.4.0", "moot.lock", "notes.txt", "nowhere.db", "server.db", "workspaces"]);
 
     // An older moot was started on the folder, and made a new one. That goes too, to a place of its own.
     fs::copy(old(), s.dir().join("moot.db")).unwrap();

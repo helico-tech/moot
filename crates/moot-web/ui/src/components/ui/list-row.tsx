@@ -24,13 +24,15 @@ type Props = {
   /** It leads one step further into the settings, or to another workspace: a chevron says so. */
   onward?: boolean;
   onClick?: (event: MouseEvent) => void;
+  /** What it opens is on its way. `start` shows it. */
+  loading?: boolean;
   /** It has a hairline above it also when it is the first one: something else stands there. */
   lined?: boolean;
   className?: string;
 };
 
 /** A row of a list, in a `<ul>`. All of it but its buttons can be pressed when it goes somewhere. */
-export function ListRow({ title, start, tags, text, actions, to, href, news, onward = false, onClick, lined = false, className }: Props) {
+export function ListRow({ title, start, tags, text, actions, to, href, news, onward = false, onClick, loading = false, lined = false, className }: Props) {
   const from = useLocation().pathname; // so that the arrow on a phone goes back, and not on
   const body = {
     className: cn("flex h-full min-w-0 flex-1 items-center gap-3 pl-2 text-left outline-none max-sm:[&>svg]:size-5", !actions && "pr-2"),
@@ -50,7 +52,7 @@ export function ListRow({ title, start, tags, text, actions, to, href, news, onw
       </>
     ),
   };
-  const press = { ...body, "data-press": "", onClick };
+  const press = { ...body, "data-press": "", onClick, "aria-busy": loading || undefined };
   return (
     // The hairline is as wide as what is in the row, and the hover is wider. It lies over the row: a phone's are 44 px high with it.
     // With buttons a phone's row is higher: they are 44 px high themselves.

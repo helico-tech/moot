@@ -4,13 +4,14 @@ use moot_api::{
 
 use super::Cx;
 use crate::auth::Opening;
-use crate::passkeys::{self, What};
+use crate::passkeys::{self, What, Whose};
 use crate::{Server, auth, store, text};
 
 pub async fn start(server: &Server, cx: &Cx, _: Nothing) -> Result<Start, ApiError> {
     let site = cx.site(server)?;
     let (options, state) = passkeys::ask_for_one(site)?;
-    Ok(Start { attempt: server.attempts.add(site, What::SignIn(state), server.clock.now())?, options })
+    let attempt = server.attempts.add(Whose::of(cx), site, What::SignIn(state), server.clock.now())?;
+    Ok(Start { attempt, options })
 }
 
 pub async fn finish(server: &Server, cx: &Cx, input: Finish) -> Result<Account, ApiError> {
@@ -106,6 +107,8 @@ pub async fn logout(server: &Server, cx: &Cx, _: Nothing) -> Result<Nothing, Api
     let (session, id) = (cx.account()?.session, cx.account()?.id);
     let end = server.accounts.write(move |tx, out| {
         store::end_session(tx, session)?;
+        // It may have been made in it, on a computer that others use too.
+        store::remove_sign_in_link(tx, id)?;
         out.check.push(id);
         Ok(())
     });

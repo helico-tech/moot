@@ -9,9 +9,9 @@ const loading = <Content><ListSkeleton rows={4} start="icon" className="-mx-2"><
 
 /** `/channels`. */
 export function Channels() {
-  const { ask, dialog } = useChannelForm({});
+  const { ask, dialog, waits } = useChannelForm({});
   return (
-    <Page title="Channels" back={HOME} action={<Button variant="primary" icon="plus" onClick={ask}>New channel</Button>} loading={loading}>
+    <Page title="Channels" back={HOME} action={<Button variant="primary" icon="plus" loading={waits} onClick={ask}>New channel</Button>} loading={loading}>
       <ChannelList />
       {dialog}
     </Page>

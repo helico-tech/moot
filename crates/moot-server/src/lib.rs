@@ -122,7 +122,8 @@ pub struct Server {
     // shortcut: every workspace is open from the start, upgrade when a server has hundreds
     workspaces: Arc<RwLock<BTreeMap<String, App>>>,
     /// Stands at every address that nobody has. Nobody is in it and it has no invite, so all that it answers is what a workspace
-    /// answers to somebody who is not in it.
+    /// answers to somebody who is not in it. Its database is of the same kind as theirs, a file too: else the time that an answer
+    /// takes would say which addresses there are.
     nowhere: Arc<App>,
     /// `<data>/workspaces`. `None`: everything is in memory.
     folder: Option<PathBuf>,
@@ -137,16 +138,16 @@ impl Deref for Server {
 }
 
 impl Server {
-    fn new(shared: Shared, folder: Option<PathBuf>) -> store::Result<Self> {
-        let store = Store::in_memory(Kind::Workspace, shared.clock.clone())?;
+    fn new(shared: Shared, folder: Option<PathBuf>, store: Arc<Store>) -> Self {
         let nowhere = App { id: 0, address: "".into(), store, streams: Default::default(), shared: shared.clone() };
-        Ok(Self { shared, workspaces: Default::default(), nowhere: Arc::new(nowhere), folder })
+        Self { shared, workspaces: Default::default(), nowhere: Arc::new(nowhere), folder }
     }
 
     /// A server that is gone when it stops, for the made-up team. Nothing else makes one of those.
     fn demo(settings: Settings) -> store::Result<Self> {
         let accounts = Store::in_memory(Kind::Server, settings.clock.clone())?;
-        Self::new(Shared { demo: true, ..Shared::new(accounts, settings) }, None)
+        let nowhere = Store::in_memory(Kind::Workspace, settings.clock.clone())?;
+        Ok(Self::new(Shared { demo: true, ..Shared::new(accounts, settings) }, None, nowhere))
     }
 
     /// The workspace at this address, or [`Server::nowhere`].

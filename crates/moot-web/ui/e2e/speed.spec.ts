@@ -65,8 +65,11 @@ test("the budgets hold", async ({ page, context, server, browser }) => {
   rows.push({ what: "start to /healthz, demo, slowest of 5", measured: Math.max(...starts), budget: 300, unit: "ms" });
 
   await page.goto("/", { waitUntil: "networkidle" });
-  const files = await page.evaluate(() =>
-    (performance.getEntriesByType("resource") as PerformanceResourceTiming[]).map((file) => ({ url: file.name, bytes: file.encodedBodySize })));
+  // Without what comes behind it: the dialogs, and what only they need. Theirs is the first of those files.
+  const files = await page.evaluate(() => {
+    const all = performance.getEntriesByType("resource") as PerformanceResourceTiming[], later = all.find(({ name }) => name.includes("/later-parts"));
+    return all.filter(({ startTime }) => later && startTime < later.startTime).map((file) => ({ url: file.name, bytes: file.encodedBodySize }));
+  });
   for (const [what, ending, budget] of [["JavaScript", ".js", 340], ["CSS", ".css", 20]] as const) {
     const sent = files.filter(({ url }) => url.endsWith(ending)).reduce((sum, { bytes }) => sum + bytes, 0);
     expect(sent, `${what} of the web app; is it in this binary?`).toBeGreaterThan(0);
