@@ -135,7 +135,7 @@ test("a part of the app that does not load says so in its pane, and the rest wor
   await page.route(part, (route) => route.fulfill({ status: 502 }));
   await page.goto("/");
   await page.getByRole("button", { name: "Test", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Settings" }).click();
+  await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
   await expect(broken).toBeVisible();
   await expect(main.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
   expect(opened, "one reload, in case the server has a newer app").toBe(2);
@@ -239,7 +239,7 @@ test("with the network gone the app stays, and goes on when it is back @webkit",
   page.on("domcontentloaded", () => { opened++; });
   const settings = async () => {
     await page.getByRole("button", { name: "Test", exact: true }).click();
-    await page.getByRole("menuitem", { name: "Settings" }).click();
+    await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
   };
   await page.goto("/");
   await expect(home(page)).toBeVisible();
@@ -271,17 +271,16 @@ test.describe("with the demo team", () => {
     await expect(box(page)).toBeFocused();
     await tabBack(page, workspace, tab);
     await page.keyboard.press("Enter");
-    await expect(menu.getByRole("menuitem")).toHaveText(["Invite people", "Browse channels", "Settings", "Keyboard shortcuts"]);
+    await expect(menu.getByRole("menuitem")).toHaveText([/^Canal Rowing Club/, /^Harbour Bikes/, "Invite people", "Browse channels", "Settings", "Keyboard shortcuts", "New workspace", "Server settings"]);
     await expect(menu).toContainText(`moot ${version}`);
     await page.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);
     await expect(workspace).toBeFocused();
 
     await page.keyboard.press("Enter");
-    await expect(menu.getByRole("menuitem", { name: "Invite people" })).toBeFocused();
-    await page.keyboard.press("ArrowDown");
-    await page.keyboard.press("ArrowDown");
-    await expect(menu.getByRole("menuitem", { name: "Settings" })).toBeFocused();
+    await expect(menu.getByRole("menuitem", { name: "Canal Rowing Club" })).toBeFocused();
+    for (let steps = 0; steps < 4; steps++) await page.keyboard.press("ArrowDown");
+    await expect(menu.getByRole("menuitem", { name: "Settings", exact: true })).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(server.at("/settings"));
     await expect(page).toHaveTitle("(2) Settings · Harbour Bikes");
@@ -319,7 +318,7 @@ test.describe("with the demo team", () => {
     await page.goBack();
 
     await page.getByRole("button", { name: "Harbour Bikes" }).click();
-    await page.getByRole("menuitem", { name: "Settings" }).click();
+    await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
     await expect(page.getByRole("navigation")).toHaveCount(0);
     await back("Back to chat");
@@ -481,7 +480,7 @@ test.describe("with the demo team", () => {
         else if (since) { seen.busy = Math.max(seen.busy!, now - since); since = 0; }
       }).observe(document.body, { childList: true, subtree: true });
     });
-    await page.getByRole("menuitem", { name: "Settings" }).click();
+    await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
     await expect(page.getByRole("radio", { name: "System" })).toBeVisible();
     await page.getByRole("link", { name: "Workspace" }).click();
     await expect(page.getByRole("textbox", { name: "Name" })).toBeFocused();

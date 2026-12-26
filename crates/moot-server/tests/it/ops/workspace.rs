@@ -1,3 +1,70 @@
+mod list {
+    use moot_server::store::newest_seq;
+    use serde_json::{Value, json};
+
+    use crate::server::{TestServer, nothing};
+
+    /// What a server admin knows of workspaces that they are in none of: names and counts, and nothing from inside.
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let (zoo, dock) = (s.workspace("zoo").await, s.workspace("dock").await);
+        for handle in ["ada", "ben"] {
+            dock.member(handle).await;
+        }
+        // A bot is no person, and who was taken out is not in it.
+        dock.bot("scout").await;
+        dock.gone("gus").await;
+        dock.owner().call("workspace.update", json!({"name": "Dry Dock"})).await;
+        dock.owner().call("channel.create", json!({"name": "secret-plans"})).await;
+        dock.owner().call("message.send", json!({"channel": "secret-plans", "text": "Nobody knows"})).await;
+        // One that is still being made is not there yet.
+        let half = "INSERT INTO workspaces (address, name, created_at) VALUES ('half', 'Half', 0)";
+        s.server.accounts.write(move |tx, _| Ok(tx.execute(half, [])?)).await.unwrap();
+        let root = s.outside("root", true).await;
+        // What `gone` leaves in the server's own list, `user.deactivate` takes out.
+        let out = "DELETE FROM memberships WHERE account_id = (SELECT id FROM accounts WHERE handle = 'gus')";
+        s.server.accounts.write(move |tx, _| Ok(tx.execute(out, [])?)).await.unwrap();
+
+        let at = s.clock().now();
+        let one = |id: i64, address: &str, name: &str, people: u32| json!({"id": id, "address": address, "name": name, "member_count": people, "created_at": at});
+        let shown = root.call("workspace.list", nothing()).await;
+        assert_eq!(
+            shown,
+            json!({
+                "items": [one(dock.app.id, "dock", "Dry Dock", 3), one(1, "test", "Test", 1), one(zoo.app.id, "zoo", "zoo", 1)],
+                "count": 3, "limit": 1000, "truncated": false, "next_cursor": null,
+            })
+        );
+        // And none of them is there for them.
+        for item in shown["items"].as_array().unwrap() {
+            let e = root.at(item["address"].as_str().unwrap()).fails("client.boot", nothing()).await;
+            assert_eq!(e.status, 404);
+        }
+        assert_eq!(s.app.store.read(newest_seq).await.unwrap(), 0, "a query writes no event");
+        // Whoever is in one sees no more of it here.
+        assert_eq!(s.owner().call("workspace.list", nothing()).await, shown);
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        let s = TestServer::start().await;
+        let other = s.workspace("other").await;
+        for (client, status, message) in [
+            (s.nobody(), 401, "Sign in to go on."),
+            (s.owner().with_token().await, 401, "Sign in to go on."),
+            (other.owner(), 403, "Only a server admin can do this."),
+            (s.admin("ben").await, 403, "Only a server admin can do this."),
+        ] {
+            let e = client.fails("workspace.list", nothing()).await;
+            assert_eq!((e.status, e.message.as_str(), e.field), (status, message, None));
+        }
+        let e = s.owner().fails("workspace.list", json!({"limit": 1})).await;
+        assert_eq!((e.status, e.code.as_str()), (400, "invalid"));
+        assert_eq!(s.ask_server("SELECT json(count(*)) FROM workspaces").await, Value::from(2));
+    }
+}
+
 mod create {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;

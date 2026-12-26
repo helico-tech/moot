@@ -11,6 +11,8 @@ What changed for people who use or host moot. Newest first.
 - Passkeys need HTTPS and a name, such as `https://chat.example.com`, or `http://localhost` on the computer that runs moot. Anywhere else the page says so, and what to do.
 - The sign-in page of `moot serve --demo` shows the team: pick who you want to be.
 - `moot sign-in-link <handle>`, beside the running server, prints a link that signs somebody in once, within an hour. It is for whoever has no other way in.
+- Go from one workspace to another in the menu behind its name. It shows what is new in each, and a dot stands behind the name while something is new in another one. Each keeps its own drafts, and opens at the conversation you had there last.
+- Whoever runs the server makes further workspaces: "New workspace" in that menu. "Server settings" there lists all of them, by name and number of people, and not what is in them. Over HTTP: `workspace.list`.
 - The CLI takes the workspace with the server: `--server https://chat.example.com/harbour-bikes`. For scripts, what belongs to a workspace is at `/harbour-bikes/api/v1/`.
 - On this computer moot calls itself `http://localhost:8484`, and a page at `127.0.0.1` goes there.
 

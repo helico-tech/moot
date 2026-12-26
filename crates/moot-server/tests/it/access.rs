@@ -54,7 +54,7 @@ fn rule(id: &str) -> Rule {
         "passkey.finish" => Rule::AccountWith("That took too long. Try again."),
         "passkey.rename" | "passkey.remove" => Rule::AccountWith("You have no such passkey."),
         "auth.logout" | "account.show" => Rule::Account,
-        "workspace.create" => Rule::ServerAdmin,
+        "workspace.list" | "workspace.create" => Rule::ServerAdmin,
         "invite.create" => Rule::WithASession,
         "client.boot" | "user.list" | "user.show" | "channel.create" | "channel.list" | "dm.open" => Rule::SignedIn,
         "workspace.update" => Rule::Admin,

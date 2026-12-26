@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { matchPath, useNavigate, useOutletContext } from "react-router";
 import { ApiError, call, onSignedOut, words } from "@/api/client";
@@ -6,6 +6,7 @@ import { applyEvent, BOOT, type Boot, connect, readFailed, startOver, tidy } fro
 import { toast } from "@/components/ui/toast";
 import { base, goTo, within } from "@/lib/address";
 import { belongTo, forget, inUse, isOthers } from "@/lib/kept";
+import { ACCOUNT, type Mine, useAccount } from "./account";
 import { type Connection, useTrouble } from "./connection";
 
 /** How it came that nobody is signed in: they chose to, nobody ever was, or it was done to them. `not here`: they are, and this workspace is not there for them. */
@@ -17,6 +18,9 @@ export type Start = {
   /** What the server said at the start, with every event since then on it. */
   boot: Boot | undefined;
   failed: boolean;
+  /** Who is signed in, and what is new in their other workspaces: as it was a minute ago at most. */
+  mine: Mine | undefined;
+  askMine: () => void;
   end: End | undefined;
   connection: Connection;
   again: () => void;
@@ -28,14 +32,16 @@ let version: string | undefined;
 /** The account that this page is of. */
 let whose: number | undefined;
 
-async function read(signal: AbortSignal) {
+async function read(qc: QueryClient, signal: AbortSignal) {
   const ask = () => Promise.all([call("client.boot", {}, signal), call("account.show", {}, signal)]);
-  let [boot, { account }] = await ask();
-  if (boot.me.user.handle !== account.handle) [boot, { account }] = await ask(); // somebody else has signed in between the two
+  let [boot, mine] = await ask();
+  if (boot.me.user.handle !== mine.account.handle) [boot, mine] = await ask(); // somebody else has signed in between the two
+  const { account } = mine;
   belongTo(account.id, { id: boot.workspace_id, address: base().slice(1) });
   if (whose !== undefined && whose !== account.id) return leave(); // the session behind this tab is another one since
   whose = account.id;
   version ??= boot.version;
+  qc.setQueryData<Mine>(ACCOUNT, mine);
   return boot;
 }
 
@@ -60,9 +66,10 @@ export const isAt = (channel: number) => matchPath("/c/:channel/*", within(locat
 export function useStart(): Start {
   const qc = useQueryClient(), navigate = useNavigate();
   // Nobody keeps it up to date once the app's frame is gone, so it goes with it.
-  const { data: boot, error, refetch } = useQuery({ queryKey: BOOT, queryFn: ({ signal }) => read(signal), staleTime: Infinity, gcTime: 0 });
+  const { data: boot, error, refetch } = useQuery({ queryKey: BOOT, queryFn: ({ signal }) => read(qc, signal), staleTime: Infinity, gcTime: 0 });
   const [end, setEnd] = useState<End>(), [round, setRound] = useState(0), leaving = useRef(false);
   const ready = boot !== undefined && !end, stream = useRef<ReturnType<typeof connect>>(undefined);
+  const { data: mine, refetch: askMine } = useAccount(ready);
   const [retryAt, setRetryAt] = useState<number>(), [outdated, setOutdated] = useState(false), trouble = useTrouble(retryAt !== undefined);
   const over = (why: End) => {
     if (leaving.current) forget();
@@ -125,7 +132,7 @@ export function useStart(): Start {
   };
   const nowhere = error instanceof ApiError && error.status === 404;
   const connection = { trouble, retryAt, outdated, tryNow: () => stream.current?.now() };
-  return { boot, failed: !boot && error !== null, end: end ?? (nowhere ? "not here" : undefined), connection, again: () => void refetch(), signOut: () => void signOut() };
+  return { boot, mine, askMine: () => void askMine(), failed: !boot && error !== null, end: end ?? (nowhere ? "not here" : undefined), connection, again: () => void refetch(), signOut: () => void signOut() };
 }
 
 /** To the sign-in page, and from there back to this one. Who chose to sign out was going nowhere. */

@@ -112,6 +112,19 @@ test("the budgets hold", async ({ page, context, server, browser }) => {
     rows.push({ what: `switch to a channel ${what}, slowest`, measured: Math.max(...times), budget, unit: "ms" });
   }
 
+  // The browser loads the other one: the press is noted on the page that goes.
+  const moves: number[] = [];
+  for (const name of ["Canal Rowing Club", "Harbour Bikes", "Canal Rowing Club"]) {
+    await page.getByRole("navigation").getByRole("button").first().click();
+    const link = page.getByRole("menuitem", { name });
+    await expect(link).toBeVisible();
+    await page.evaluate(() => document.addEventListener("click", (event) => sessionStorage.setItem("pressed", String(performance.timeOrigin + event.timeStamp)), { capture: true, once: true }));
+    const [loaded] = await Promise.all([page.waitForEvent("domcontentloaded"), link.click()]);
+    const shown = await lookOut(loaded);
+    moves.push(await shown() - Number(await loaded.evaluate(() => sessionStorage.getItem("pressed"))));
+  }
+  rows.push({ what: "going to another workspace, slowest of 3", measured: Math.max(...moves), budget: 1000, unit: "ms" });
+
   // A slow machine that has never been here: nothing is in its cache.
   const opened: number[] = [];
   for (let i = 0; i < 3; i++) {

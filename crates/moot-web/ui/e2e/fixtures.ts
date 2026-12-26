@@ -8,8 +8,8 @@ import { Watch } from "./watch";
 export type TestServer = Server & {
   /** Makes the workspace "Test", at `/test`, and gives its owner, Mia, in `#general`. */
   setup: () => Promise<Person>;
-  /** Somebody new in `#general`, whom Mia has invited: `join("ben", "Ben Okafor")`. After `setup`. */
-  join: (handle: string, name: string) => Promise<Person>;
+  /** Somebody new in `#general`, whom Mia has invited: `join("ben", "Ben Okafor")`. After `setup`. Or in the `#general` of another workspace of hers alone: `/other`. */
+  join: (handle: string, name: string, workspace?: string) => Promise<Person>;
 };
 
 type Fixtures = {
@@ -28,9 +28,9 @@ export const test = base.extend<Fixtures>({
   server: async ({ serve, browser }, use, info) => {
     const server = await Server.start(serve), people: Person[] = [];
     /** Makes an account with the token of this link and a passkey, and keeps the session that comes with it. */
-    const enter = async (noun: "setup" | "invite", link: string, you: { handle: string; name: string }, more: object = {}) => {
+    const enter = async (noun: "setup" | "invite", link: string, you: { handle: string; name: string }, more: object = {}, workspace = server.workspace) => {
       const post = async (op: Op, input: object) => {
-        const answer = await fetch(server.url + pathOf(op, server.workspace), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) });
+        const answer = await fetch(server.url + pathOf(op, workspace), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) });
         if (!answer.ok) throw new Error(`${op}: ${await answer.text()}`);
         return answer;
       };
@@ -41,10 +41,10 @@ export const test = base.extend<Fixtures>({
       return person;
     };
     const setup = async () => enter("setup", await server.setupLink, { handle: "mia", name: "Mia Larsen" }, { workspace_name: "Test", workspace_address: "test" });
-    const join = async (handle: string, name: string) => {
+    const join = async (handle: string, name: string, workspace = server.workspace) => {
       const [mia] = people;
       if (!mia) throw new Error("join: nobody has set it up");
-      return enter("invite", (await mia.api("invite.create", { max_uses: 1 })).url, { handle, name });
+      return enter("invite", (await mia.in(workspace)("invite.create", { max_uses: 1 })).url, { handle, name }, {}, workspace);
     };
     let well = false;
     try {

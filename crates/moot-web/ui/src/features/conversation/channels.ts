@@ -11,7 +11,7 @@ export type Person = Schema<"User">;
 export const channelIcon = ({ kind }: Channel) => (kind === "private" ? "lock" : "hash");
 
 /** "1 person", "12 people" */
-export const people = ({ member_count: count }: Channel) => `${count} ${count === 1 ? "person" : "people"}`;
+export const people = ({ member_count: count }: { member_count: number }) => `${count} ${count === 1 ? "person" : "people"}`;
 
 export const byName = (a: Channel, b: Channel) => (a.name ?? "").localeCompare(b.name ?? "");
 

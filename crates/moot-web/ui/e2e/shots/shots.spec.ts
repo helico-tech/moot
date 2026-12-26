@@ -74,7 +74,8 @@ for (const size of ["desktop", "phone"] as const) for (const screen of screens.f
       await page.clock.setFixedTime(NOW);
       if ((screen.server ?? "team") === "team" && screen.as !== "nobody") await signIn(context, server, screen.as);
       await screen.before?.(page, server);
-      await page.goto(typeof screen.path === "string" ? screen.path : await screen.path(server));
+      const path = typeof screen.path === "string" ? screen.path : await screen.path(server);
+      await page.goto(screen.at === "server" ? server.url + path : path);
       await settled(page, screen); // a person also waits for the page before pressing something
       await screen.reach?.(page, server);
       await settled(page, screen);

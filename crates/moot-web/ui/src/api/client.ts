@@ -14,7 +14,7 @@ const OF_SERVER: Record<ServerOp, true> = {
   "auth.start": true, "auth.finish": true, "auth.use_link": true, "auth.demo": true, "auth.logout": true,
   "account.show": true, "account.sign_in_link": true,
   "passkey.start": true, "passkey.finish": true, "passkey.list": true, "passkey.rename": true, "passkey.remove": true,
-  "workspace.create": true,
+  "workspace.list": true, "workspace.create": true,
 };
 
 export class ApiError extends Error {

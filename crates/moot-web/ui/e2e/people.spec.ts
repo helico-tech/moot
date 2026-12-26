@@ -80,7 +80,7 @@ test.describe("the people of a channel", () => {
     await people.click();
 
     // An Esc that closes a menu leaves them open.
-    await button(page, "Harbour Bikes").click();
+    await page.getByRole("button", { name: "Harbour Bikes" }).click();
     await expect(page.getByRole("menu")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("menu")).toHaveCount(0);
@@ -156,7 +156,7 @@ test.describe("the workspace", () => {
 
   test("gets another name from an admin, and everyone sees it at once", async () => {
     const page = await mia.open("/"), other = await priya.open("/");
-    await expect(button(other, "Harbour Bikes")).toBeVisible();
+    await expect(other.getByRole("button", { name: "Harbour Bikes" })).toBeVisible();
     await button(page, "Settings").click();
     await page.getByRole("link", { name: "Workspace" }).click();
     await expect(page).toHaveTitle("(2) Workspace · Harbour Bikes");
@@ -186,7 +186,7 @@ test.describe("the workspace", () => {
     // It can be saved again. And what nobody has typed in changes along with the name.
     await name.fill("Harbour Bikes");
     await save.click();
-    await expect(button(other, "Harbour Bikes")).toBeVisible();
+    await expect(other.getByRole("button", { name: "Harbour Bikes" })).toBeVisible();
     await mia.api("workspace.update", { name: "Harbour Bikes & Co" });
     await expect(name).toHaveValue("Harbour Bikes & Co");
   });
