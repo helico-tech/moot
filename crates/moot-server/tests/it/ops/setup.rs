@@ -181,8 +181,15 @@ mod finish {
             assert_eq!(s.nobody().fails("setup.finish", wrong).await.code, "invalid");
         }
         assert_eq!(s.nobody().call("server.info", nothing()).await["needs_setup"], true);
-        // And the link still works.
-        s.nobody().sign_in("setup.finish", finish(&s, input(&token)).await.1).await;
+        // The link still works, and a bad name for the passkey costs no attempt.
+        let (_, mut made) = finish(&s, input(&token)).await;
+        for (name, message) in [("", "Enter a name."), (&"é".repeat(81), "Use at most 80 characters.")] {
+            made["name"] = json!(name);
+            let e = s.nobody().fails("setup.finish", made.clone()).await;
+            assert_eq!((e.status, e.message.as_str(), e.field.as_deref()), (400, message, Some("name")));
+        }
+        made["name"] = json!("é".repeat(80));
+        s.nobody().sign_in("setup.finish", made).await;
     }
 
     #[tokio::test]

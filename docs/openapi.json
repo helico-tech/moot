@@ -4138,6 +4138,11 @@
       "DemoPerson": {
         "type": "object",
         "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of their `User` in the oldest of their workspaces, for the colour of the face."
+          },
           "handle": {
             "type": "string"
           },
@@ -4149,6 +4154,7 @@
           }
         },
         "required": [
+          "id",
           "handle",
           "name",
           "role"

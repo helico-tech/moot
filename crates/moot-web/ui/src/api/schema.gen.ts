@@ -1544,6 +1544,11 @@ export interface components {
         };
         /** @description Somebody of the made-up team. */
         DemoPerson: {
+            /**
+             * Format: int64
+             * @description Of their `User` in the oldest of their workspaces, for the colour of the face.
+             */
+            id: number;
             handle: string;
             name: string;
             role: components["schemas"]["Role"];

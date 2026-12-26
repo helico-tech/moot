@@ -188,11 +188,13 @@ pub fn user_of_account(tx: &Transaction, uid: &Uid) -> Result<Option<(i64, Role)
 
 /// Everybody who has an account and is in this workspace, for the page of the demo that asks who to be.
 pub fn demo_people(tx: &Transaction) -> Result<Vec<DemoPerson>> {
-    let sql = "SELECT handle, name, role FROM users
+    let sql = "SELECT id, handle, name, role FROM users
                WHERE account IS NOT NULL AND deactivated_at IS NULL ORDER BY id";
     let mut all = tx.prepare_cached(sql)?;
-    let person =
-        |r: &Row| Ok(DemoPerson { handle: r.get(0)?, name: r.get(1)?, role: role_of(r.get_ref(2)?.as_str()?) });
+    let person = |r: &Row| {
+        let role = role_of(r.get_ref(3)?.as_str()?);
+        Ok(DemoPerson { id: r.get(0)?, handle: r.get(1)?, name: r.get(2)?, role })
+    };
     Ok(all.query_map([], person)?.collect::<rusqlite::Result<_>>()?)
 }
 

@@ -229,6 +229,16 @@ test("an address with nothing stays that while others make channels, until one h
   await expect(chat(page, "plans")).toBeVisible();
 });
 
+test("the link of a channel is its whole address", async ({ server }) => {
+  const mia = await server.setup(), { id } = await mia.api("channel.create", { name: "plans" }), page = await mia.open(`/c/${id}`);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await inMenu(page, "Copy link");
+  await expect(page.getByText("Link copied.")).toBeVisible();
+  await box(page, "plans").click();
+  await page.keyboard.press("ControlOrMeta+V");
+  await expect(box(page, "plans")).toHaveText(server.at(`/c/${id}`));
+});
+
 test("a private channel does not exist for who is not in it", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
   const page = await mia.open("/channels"), his = await ben.open("/");

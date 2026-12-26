@@ -358,7 +358,7 @@ async fn the_demo_is_in_memory() {
     let version = env!("CARGO_PKG_VERSION");
     let (code, line, stderr) = run(home.path(), &["server", "info", "--json", "--server", &url]);
     assert_eq!((code, stderr.as_str(), line.lines().count()), (Some(0), "", 1), "{line}");
-    let mia = "{\"handle\":\"mia\",\"name\":\"Mia Larsen\",\"role\":\"owner\"}";
+    let mia = "{\"id\":1,\"handle\":\"mia\",\"name\":\"Mia Larsen\",\"role\":\"owner\"}";
     let start = format!("{{\"version\":\"{version}\",\"needs_setup\":false,\"open_at\":null,\"demo\":[{mia},");
     assert!(line.starts_with(&start) && line.ends_with("\"}]}\n"), "{line}");
     // Without --json the same, laid out for people. The flag may also come first.

@@ -29,5 +29,10 @@ export function Passkeys({ loading = null, children }: { loading?: ReactNode; ch
   return children;
 }
 
-/** A command for the server. Without the address of this page, moot makes a link for `localhost`. */
-export const Command = ({ children }: { children: string }) => <Code>{`moot ${children}${location.hostname === "localhost" ? "" : ` --url ${location.origin}`}`}</Code>;
+/**
+ * A command for the server. Without the address of this page, moot makes a link for `localhost`. With it the command is mostly longer
+ * than a line: then it is a box of its own between the lines. No full stop after it, which would stand alone.
+ */
+export const Command = ({ children }: { children: string }) => (
+  location.hostname === "localhost" ? <Code>{`moot ${children}`}</Code> : <span className="my-1 inline-block max-w-full"><Code>{`moot ${children} --url ${location.origin}`}</Code></span>
+);

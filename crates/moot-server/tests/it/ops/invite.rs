@@ -458,6 +458,16 @@ mod finish {
         }
         let made = "SELECT json_array((SELECT count(*) FROM accounts), (SELECT count(*) FROM passkeys))";
         assert_eq!(s.ask_server(made).await, json!([2, 0]));
+
+        // A bad name for the passkey costs no attempt.
+        let (_, mut made) = ready(&s, &token, "dora").await;
+        for (name, message) in [("", "Enter a name."), (&"é".repeat(81), "Use at most 80 characters.")] {
+            made["name"] = json!(name);
+            let e = s.nobody().fails("invite.finish", made.clone()).await;
+            assert_eq!((e.status, e.message.as_str(), e.field.as_deref()), (400, message, Some("name")));
+        }
+        made["name"] = json!("é".repeat(80));
+        s.nobody().sign_in("invite.finish", made).await;
     }
 
     #[tokio::test]

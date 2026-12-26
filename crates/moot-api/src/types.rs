@@ -67,6 +67,8 @@ pub struct ServerInfo {
 /// Somebody of the made-up team.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct DemoPerson {
+    /// Of their `User` in the oldest of their workspaces, for the colour of the face.
+    pub id: i64,
     pub handle: String,
     pub name: String,
     pub role: Role,

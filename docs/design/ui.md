@@ -396,12 +396,13 @@ The mark (40 px), a `hero` title, one line in `--text-dim`, fields 16 px apart, 
 ```
 
 "Make a passkey" checks the fields with `….start`, then opens the browser's own window, then calls `….finish`. While that window
-is open the button is loading and says "Look at your browser…".
+is open the button is loading and says "Look at your browser…". A second button stands beside it, and on a phone below it, both at
+full width.
 
 | Page | Calls | States |
 |---|---|---|
 | Setup | `server.info`, then `setup.start`, `setup.finish` → `#general` of the new workspace | no token in the link: says where to find it, no form. Token refused: the same, in place of the form. Already set up: says so, with "Sign in". Field errors. The passkey was not made |
-| Sign in | `server.info`, then `auth.start`, `auth.finish` → where you were going, else `/` | the browser gave none: notice. moot does not know the passkey, or has another address: notice. Too many tries: notice with the wait, button disabled until then. "You were signed out" as an info notice. Not set up yet: says so, no button. The demo: one row for each of the made-up people instead of the button, `auth.demo` |
+| Sign in | `server.info`, then `auth.start`, `auth.finish` → where you were going, else `/` | the browser gave none: notice. moot does not know the passkey, or has another address: notice. Too many tries: notice with the wait, button disabled until then. "You were signed out" as an info notice. Not set up yet: says so, no button. The demo: one row for each of the made-up people instead of the button, with their avatar at 28 px, `auth.demo` |
 | Sign-in link | `server.info`, then `auth.use_link`; then `passkey.start`, `passkey.finish` → `/` | first a button "Sign in on this device", so that opening the page does not use the link up; then "Make a passkey" with "Not on this device" beside it. Ended or wrong: says so, no button. The passkey was not made: notice, and one is signed in all the same |
 | Invite, no account here | `server.info` and `invite.show`, then `invite.start`, `invite.finish` → `#general` | loading. No token in the link: says where the link is, no form. Ended: a title that says how (expired, used, cancelled) and a sentence, no form; the same for a link that never worked, and when it ends while somebody types. Handle taken: field error, which also says to sign in when it is yours. Below the form: "Already have an account? Sign in", which comes back to this page. Not loaded: says so, with "Try again" |
 | Invite, signed in | `invite.show`, then `invite.join` → `#general` | "Join Harbour Bikes", as whom, and one button "Join". In it already, whatever the link: says so, and "Open moot". Taken out of it (`me` in `invite.show`): says so, no button |
@@ -871,7 +872,8 @@ Sentence case, no exclamation marks, no "please", no "oops". "you", never "the u
 Buttons say what they do; a confirmation's button repeats its verb (Delete, Leave, Revoke), next to Cancel. An error says what happened, then what to do. `{x}` is filled in. A message that comes from the server is shown as it is; the server uses the texts of this table.
 
 A command for the server that a page shows, `moot setup-link` or `moot sign-in-link`, has `--url {https://chat.example.com}` in it when
-the page is not at `localhost`: without it the link can be one for `localhost`, and so the passkey.
+the page is not at `localhost`: without it the link can be one for `localhost`, and so the passkey. With an address in it, it has 4 px
+above and below. A command that ends a text has no full stop after it.
 
 **Words.** channel, direct message (sidebar title), message, thread, reply, handle, workspace, people (not users, members), admin,
 server admin, passkey, sign-in link, account (what is the same everywhere; not for a person in one workspace), sign in, sign out,
@@ -886,7 +888,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | Setup, already done | moot is already set up · Sign in |
 | Passkey hint, on Setup and Invite | You sign in with your finger, your face or a PIN. There is no password. |
 | Sign in | Sign in to moot |
-| Sign in, below the button | No passkey on this device? On a device where you are signed in, open Settings, Account, and press Add a device. Lost them all? Ask a server admin for a sign-in link. If you run this server: `moot sign-in-link <handle>`. New here? Ask for an invite. |
+| Sign in, below the button | No passkey on this device? On a device where you are signed in, open Settings, Account, and press Add a device. Lost them all? Ask a server admin for a sign-in link. If you run this server: `moot sign-in-link <handle>` New here? Ask for an invite. |
 | The demo | Look around as · {Mia Larsen}, {owner} · This is a made-up team. Nothing you do here is kept. |
 | While the browser asks | Look at your browser… |
 | No passkey was used | No passkey was used. Try again, or see below. (making one: No passkey was made. Try again.) |
@@ -915,7 +917,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | Invite, below the form | Already have an account? Sign in |
 | Too many tries | Too many tries. Wait {2 minutes} and try again. |
 | Signed out | You were signed out. Sign in to go on. |
-| Not set up | This server isn’t set up yet. Open the setup link it printed, or run `moot setup-link`. |
+| Not set up | This server isn’t set up yet. Open the setup link it printed, or run `moot setup-link` |
 | Invite, with an account | You’re signed in as {Mia Larsen}. · Join · Not you? Sign out |
 | Invite, taken out | You were taken out of this workspace. Ask an admin to let you back in. |
 | Invite | Join {workspace} · {Tom Becker} invited you to the team chat. |
@@ -1063,15 +1065,18 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `setup/bad-token` | `/setup#wrong`, fill in, submit | M1 |
 | `setup/passkey-failed` | fill in, submit, the authenticator refuses | M2.5 |
 | `signin/empty` | signed out, `/login`, on a server that was set up; not the demo | M1 |
+| `signin/named` | the same at `https://chat.example.com`, where the command has the address in it | M2.5 |
 | `signin/limited` | press Sign in, `auth.start` answers 429 | M1 |
 | `signin/failed` | press Sign in, the authenticator refuses | M2.5 |
 | `signin/unknown` | sign in with a passkey that the server does not have | M2.5 |
 | `signin/demo` | the demo, signed out, `/login` | M2.5 |
+| `signin/demo-failed` | then press a person, `auth.demo` answers 500 | M2.5 |
 | `signin/needs-https` | a server that was set up, at `http://moot.test:<port>/login` | M2.5 |
 | `signin/other-address` | a server that was set up, with `MOOT_URL=https://chat.example.com`, at `http://moot.localhost:<port>/login`: a secure page for the browser, and not an address of moot | M2.5 |
 | `signin/old-browser` | `/login` in a browser without `PublicKeyCredential` | M2.5 |
 | `link/ready` | a sign-in link for Mia | M2.5 |
 | `link/passkey` | then "Sign in on this device" | M2.5 |
+| `link/asking` | then "Make a passkey", and the browser goes on asking | M2.5 |
 | `link/ended` | the same link again | M2.5 |
 | `start/choose` | signed in as Mia, `/`, nothing kept in this browser | M2.5 |
 | `start/none` | signed in as somebody who was taken out of their only workspace, `/` | M2.5 |

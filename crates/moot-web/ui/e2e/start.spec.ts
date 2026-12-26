@@ -224,7 +224,7 @@ test.describe("with the limits on", () => {
       await expect(notice(page)).toHaveText("No passkey was used. Try again, or see below.");
       await expect(enter(page)).toBeEnabled();
     }
-    await expect(page.getByRole("main")).toContainText("If you run this server: moot sign-in-link <handle>.");
+    await expect(page.getByRole("main")).toContainText("If you run this server: moot sign-in-link <handle>");
     await device.refuse(false);
     await enter(page).click();
     await expect(notice(page)).toHaveText("moot does not know this passkey. It may have been removed, or made at another address.");

@@ -56,6 +56,13 @@ export class Passkey {
 /** Has a passkey for this address, and moot does not know it: from an older data folder, say. */
 export const stranger = () => ({ passkey: Passkey.make({ attempt: "", options: { publicKey: { challenge: "", rp: { id: "localhost" }, user: { id: "c29tZWJvZHkgZWxzZSEhIQ" } } } }, "").key });
 
+/** This server at another address, `https://chat.example.com` say, as with HTTPS in front of it and `MOOT_URL` set. Signed out. */
+export const under = (page: Page, server: { url: string }, origin: string) => page.route(`${origin}/**`, async (route) => {
+  const url = new URL(route.request().url());
+  if (url.pathname.endsWith("/server.info")) return route.fulfill({ json: { version: "1", needs_setup: false, open_at: null, demo: null } });
+  await route.fulfill({ response: await page.request.fetch(server.url + url.pathname) });
+});
+
 /**
  * Gives this page an authenticator, as a computer that knows the finger of its owner has one, with the passkey of `whose` or with none.
  * Chromium only. Another tab needs its own.

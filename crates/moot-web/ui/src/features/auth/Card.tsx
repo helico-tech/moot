@@ -64,10 +64,11 @@ type SubmitProps = {
 /**
  * The button of the form on such a page. On a phone that is too small for all of it the fields go past behind it, and it stays
  * at the very bottom. On a lower screen, as beside a keyboard, it would cover the field that one is at: there it goes along.
+ * As the first thing of the form it has no gap of its own: the card's is there.
  */
 export const Submit = ({ busy, disabled, beside, children }: SubmitProps) => (
-  <div className="flex gap-2 bg-background pt-2 max-sm:-mt-1 max-sm:-mb-3 max-sm:py-3 tall-phone:sticky tall-phone:-bottom-6 tall-phone:before:pointer-events-none tall-phone:before:absolute tall-phone:before:inset-x-0 tall-phone:before:bottom-full tall-phone:before:h-2 tall-phone:before:bg-linear-to-t tall-phone:before:from-background">
-    <Button type="submit" variant="primary" size="lg" className="flex-1" loading={busy !== undefined} disabled={disabled}>{busy === "browser" ? "Look at your browser…" : children}</Button>
+  <div className="flex gap-2 bg-background pt-2 first:pt-0 max-sm:-mt-1 max-sm:-mb-3 max-sm:flex-col max-sm:py-3 max-sm:first:mt-0 max-sm:first:pt-0 tall-phone:sticky tall-phone:-bottom-6 tall-phone:before:pointer-events-none tall-phone:before:absolute tall-phone:before:inset-x-0 tall-phone:before:bottom-full tall-phone:before:h-2 tall-phone:before:bg-linear-to-t tall-phone:before:from-background">
+    <Button type="submit" variant="primary" size="lg" className="sm:flex-1" loading={busy !== undefined} disabled={disabled}>{busy === "browser" ? "Look at your browser…" : children}</Button>
     {beside}
   </div>
 );

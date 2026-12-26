@@ -4,6 +4,7 @@ import { call, type Schema } from "@/api/client";
 import { showPasskey } from "@/api/passkey";
 import type { Way } from "@/app/boot";
 import { useServer } from "@/app/server";
+import { Avatar } from "@/components/ui/avatar";
 import { Form } from "@/components/ui/field";
 import { FormNotice } from "@/components/ui/form-notice";
 import { ListRow } from "@/components/ui/list-row";
@@ -16,7 +17,7 @@ import { usePress } from "./press";
 /** Where everybody goes who is not signed in. */
 export function Login() {
   const { needsSetup, demo } = useServer(), navigate = useNavigate(), way = useLocation().state as Way | null;
-  if (needsSetup) return <Card title="This server isn’t set up yet" text={<>Open the setup link it printed, or run <Command>setup-link</Command>.</>} />;
+  if (needsSetup) return <Card title="This server isn’t set up yet" text={<>Open the setup link it printed, or run <Command>setup-link</Command></>} />;
 
   /** To where one was going. */
   const goOn = () => { if (way) goTo(way.from); else navigate("/", { replace: true }); };
@@ -40,7 +41,7 @@ function SignIn({ out, goOn }: Props) {
       </Form>
       <div className="mt-6 flex flex-col gap-3 text-sm text-pretty text-muted-foreground">
         <p>No passkey on this device? On a device where you are signed in, open Settings, Account, and press Add a device.</p>
-        <p>Lost them all? Ask a server admin for a <span className="whitespace-nowrap">sign-in</span> link. If you run this server: <Command>{"sign-in-link <handle>"}</Command>.</p>
+        <p>Lost them all? Ask a server admin for a <span className="whitespace-nowrap">sign-in</span> link. If you run this server: <Command>{"sign-in-link <handle>"}</Command></p>
         <p>New here? Ask for an invite.</p>
       </div>
     </Card>
@@ -55,10 +56,14 @@ function Demo({ people, out, goOn }: Props & { people: Schema<"DemoPerson">[] })
   const be = (handle: string) => { if (!busy) void press(async () => { await call("auth.demo", { handle }); goOn(); }); };
   return (
     <Card title="Look around as">
-      {notice || out}
-      <ul className="-mx-2" aria-busy={busy !== undefined}>
-        {people.map(({ handle, name, role }) => <ListRow key={handle} title={name} tags={ROLES[role] && <Tag>{ROLES[role]}</Tag>} onClick={() => be(handle)} />)}
-      </ul>
+      <div className="flex flex-col gap-4">
+        {notice || out}
+        <ul className="-mx-2" aria-busy={busy !== undefined}>
+          {people.map(({ id, handle, name, role }) => (
+            <ListRow key={handle} start={<Avatar user={{ id, name }} size={28} />} title={name} tags={ROLES[role] && <Tag>{ROLES[role]}</Tag>} onClick={() => be(handle)} />
+          ))}
+        </ul>
+      </div>
       <p className="mt-6 text-sm text-pretty text-muted-foreground">This is a made-up team. Nothing you do here is kept.</p>
     </Card>
   );

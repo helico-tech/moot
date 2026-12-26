@@ -212,12 +212,13 @@ mod demo {
         let nobody = s.nobody().at("harbour-bikes");
         // Whoever can be picked is somebody, and in a workspace. Noor has left.
         let people = nobody.call("server.info", nothing()).await["demo"].clone();
-        assert_eq!(people[0], json!({"handle": "mia", "name": "Mia Larsen", "role": "owner"}));
+        assert_eq!(people[0], json!({"id": 1, "handle": "mia", "name": "Mia Larsen", "role": "owner"}));
         assert_eq!(people.as_array().unwrap().len(), 10);
         for person in people.as_array().unwrap() {
             let (account, _, client) = nobody.sign_in("auth.demo", json!({"handle": person["handle"]})).await;
             assert_eq!(account["name"], person["name"]);
-            assert_eq!(client.call("client.boot", nothing()).await["me"]["user"]["handle"], person["handle"]);
+            let user = client.call("client.boot", nothing()).await["me"]["user"].clone();
+            assert_eq!((&user["id"], &user["handle"]), (&person["id"], &person["handle"]));
         }
         // Nobody there has a passkey, so every session is fresh.
         let (_, _, mia) = nobody.sign_in("auth.demo", json!({"handle": "@Mia"})).await;

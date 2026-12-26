@@ -2,7 +2,7 @@ import type { Locator, Page, Route } from "@playwright/test";
 import type { Output } from "../../src/api/client";
 import { box, message, send, toStart } from "../chat";
 import type { TestServer } from "../fixtures";
-import { type Passkey, passkeys, stranger } from "../passkey";
+import { type Passkey, passkeys, stranger, under } from "../passkey";
 import { callerOf, MIA, PRIYA, signIn, TOM, type Who } from "../person";
 import type { Serve } from "../server";
 
@@ -220,6 +220,7 @@ export const screens: Screen[] = [
   { id: "signin/empty", path: "/login", server: "empty", before: setUp },
   { id: "signin/failed", path: "/login", server: "empty", before: setUp, reach: signInWith() },
   { id: "signin/unknown", path: "/login", server: "empty", before: setUp, reach: signInWith(stranger()), allow: [/401/] },
+  { id: "signin/named", path: "https://chat.example.com/login", server: "empty", before: async (page, server) => { await server.setup(); await under(page, server, "https://chat.example.com"); } },
   {
     id: "signin/limited",
     path: "/login",
@@ -233,11 +234,27 @@ export const screens: Screen[] = [
     allow: [/429/],
   },
   { id: "signin/demo", path: "/login", as: "nobody" },
+  {
+    id: "signin/demo-failed",
+    path: "/login",
+    as: "nobody",
+    before: (page) => page.route("**/api/v1/auth.demo", (route) => route.fulfill({ status: 500 })),
+    reach: async (page) => { await press(page, "Tom Becker"); await page.getByRole("alert").waitFor(); },
+    allow: [/500/],
+  },
   { id: "signin/needs-https", path: (server) => Promise.resolve(`${server.lanUrl}/login`), server: "empty", before: setUp, reach: samePort },
   { id: "signin/other-address", path: (server) => Promise.resolve(`${server.url.replace("//", "//moot.")}/login`), server: "empty", env: { MOOT_URL: "https://chat.example.com" }, before: setUp },
   { id: "signin/old-browser", path: "/login", server: "empty", before: async (page, server) => { await server.setup(); await page.addInitScript(() => { Reflect.deleteProperty(window, "PublicKeyCredential"); }); } },
   { id: "link/ready", path: signInLink, as: "nobody" },
   { id: "link/passkey", path: signInLink, as: "nobody", reach: async (page) => { await press(page, "Sign in on this device"); await page.getByRole("button", { name: "Make a passkey" }).waitFor(); } },
+  {
+    id: "link/asking",
+    path: signInLink,
+    as: "nobody",
+    busy: true,
+    before: (page) => page.addInitScript(() => { navigator.credentials.create = () => new Promise(() => {}); }),
+    reach: async (page) => { await press(page, "Sign in on this device"); await make(page); await page.getByRole("button", { name: "Look at your browser…" }).waitFor(); },
+  },
   {
     id: "link/ended",
     path: async (server) => {

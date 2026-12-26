@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { box } from "./chat";
 import { expect, passkeys, test } from "./fixtures";
+import { under } from "./passkey";
 import { signIn } from "./person";
 
 // Passkeys, and the one-use link of whoever has none: docs/design/ui.md, section 5.1; docs/design/testing.md, section 4.4.
@@ -122,16 +123,22 @@ test("E7-10 where passkeys cannot work", async ({ page, server, expectErrors }) 
   await expect(heading(page, "You’re signed in, Mia")).toBeVisible();
 });
 
+test("E7-10 an address of numbers has no passkeys, also with HTTPS", async ({ page, server }) => {
+  for (const origin of ["https://192.168.1.2", "https://[::1]"]) {
+    await under(page, server, origin);
+    await page.goto(`${origin}/login`);
+    await expect(heading(page, "moot needs HTTPS here")).toBeVisible();
+    expect(await page.evaluate(() => isSecureContext), origin).toBe(true); // so it is the address that says it
+    await expect(page.locator("form, input, main button")).toHaveCount(0);
+  }
+});
+
 test("a command that a page shows has the address of that page", async ({ page, server }) => {
   await page.goto("/login");
-  await expect(page.getByText("Open the setup link it printed, or run moot setup-link.")).toBeVisible();
-  await page.route("https://chat.example.com/**", async (route) => {
-    const url = new URL(route.request().url());
-    if (url.pathname.endsWith("/server.info")) return route.fulfill({ json: { version: "1", needs_setup: false, open_at: null, demo: null } });
-    await route.fulfill({ response: await page.request.fetch(server.url + url.pathname) });
-  });
+  await expect(page.getByText("Open the setup link it printed, or run moot setup-link")).toBeVisible();
+  await under(page, server, "https://chat.example.com");
   await page.goto("https://chat.example.com/login");
-  await expect(page.getByRole("main")).toContainText("moot sign-in-link <handle> --url https://chat.example.com.");
+  await expect(page.getByRole("main")).toContainText("moot sign-in-link <handle> --url https://chat.example.com");
 });
 
 test("a workspace's own page sends whoever has an account to sign in, and back", async ({ page, server, expectErrors }) => {
@@ -158,7 +165,7 @@ test.describe("the demo", () => {
     await expect(page.getByRole("main")).toContainText("This is a made-up team. Nothing you do here is kept.");
     const people = page.getByRole("main").getByRole("listitem");
     await expect(people).toHaveCount(10); // Noor is deactivated
-    await expect(people.first()).toHaveText("Mia LarsenOwner");
+    await expect(people.first()).toHaveText("MLMia LarsenOwner");
     await page.getByRole("button", { name: "Priya Nair" }).click();
     await expect(box(page, "random")).toBeVisible(); // where they were going
     await expect(button(page, "Priya Nair")).toBeVisible();
