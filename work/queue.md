@@ -31,8 +31,8 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 
 | With | Issue |
 |---|---|
-| M1 | [What the design review of M0 left: minor and polish](issues/M0-design-polish.md). Each goes with the story that touches the file |
-| M2 | [What the design review of M1 left: minor and polish](issues/M1-design-polish.md). Each goes with the story that touches the file. Before the release of 0.2.0: R1-118 and R2-81. With M2-02, before mentions, threads and reactions: R1-99 |
+| M2 | [What the design review of M0 left: minor and polish](issues/M0-design-polish.md). Each goes with the story that touches the file |
+| M2 | [What the design review of M1 left: minor and polish](issues/M1-design-polish.md). Each goes with the story that touches the file. With M2-02, before mentions, threads and reactions: R1-99 |
 | M2 | [The logo is missing while the server is away](issues/logo-while-away.md) |
 | M2 | [Once, a tab did not go to whoever had signed in since](issues/tab-of-somebody-else.md) |
 | M6-03 | [As a Homebrew service moot can have 256 open files](issues/open-files.md) |

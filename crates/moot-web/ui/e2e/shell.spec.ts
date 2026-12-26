@@ -436,23 +436,20 @@ test.describe("with the demo team", () => {
     expect(await page.evaluate(() => (window as { busy?: number }).busy)).toBeLessThan(150);
   });
 
-  test("the three layouts hold, and the window itself never scrolls", async ({ page }) => {
-    test.slow(); // 56 pages: on GitHub that takes about 30 seconds
-    for (const path of ["/", "/c/general", "/channels", "/settings", "/settings/invites", "/settings/workspace", "/nothing/here"]) {
-      for (const [width, height] of [[1920, 1080], [1100, 900], [1099, 900], [700, 900], [699, 900], [390, 844], [320, 568], [844, 200]] as const) {
-        await page.setViewportSize({ width, height });
-        await page.goto(path);
-        const main = page.getByRole("main"), at = `${path} at ${width}×${height}`;
-        await expect(main).toBeVisible();
-        await expect(page.locator("[aria-busy=true]")).toHaveCount(0);
-        const { x, y, width: wide, height: high } = (await main.boundingBox())!, sidebar = await page.getByRole("navigation").count();
-        if (width >= 700) expect([x, y, wide, high, sidebar], at).toEqual([256, 0, width - 256, height, 1]);
-        else expect([x, y, wide, high, sidebar], at).toEqual([0, 0, width, height, path === "/" ? 1 : 0]);
-        const { scrollWidth, scrollHeight } = await page.evaluate(() => ({ scrollWidth: document.documentElement.scrollWidth, scrollHeight: document.documentElement.scrollHeight }));
-        expect([scrollWidth, scrollHeight], at).toEqual([width, height]);
-        // The text of a field lies over the 1 px border of its box on purpose.
-        expect(await main.evaluate((el) => [...el.querySelectorAll("div:not([data-slot=input])")].every((part) => part.scrollWidth <= part.clientWidth)), `${at}: nothing scrolls sideways`).toBe(true);
-      }
+  for (const path of ["/", "/c/general", "/channels", "/settings", "/settings/invites", "/settings/workspace", "/nothing/here"]) test(`the three layouts hold, and the window itself never scrolls: ${path}`, async ({ page }) => {
+    for (const [width, height] of [[1920, 1080], [1100, 900], [1099, 900], [700, 900], [699, 900], [390, 844], [320, 568], [844, 200]] as const) {
+      await page.setViewportSize({ width, height });
+      await page.goto(path);
+      const main = page.getByRole("main"), at = `${path} at ${width}×${height}`;
+      await expect(main).toBeVisible();
+      await expect(page.locator("[aria-busy=true]")).toHaveCount(0);
+      const { x, y, width: wide, height: high } = (await main.boundingBox())!, sidebar = await page.getByRole("navigation").count();
+      if (width >= 700) expect([x, y, wide, high, sidebar], at).toEqual([256, 0, width - 256, height, 1]);
+      else expect([x, y, wide, high, sidebar], at).toEqual([0, 0, width, height, path === "/" ? 1 : 0]);
+      const { scrollWidth, scrollHeight } = await page.evaluate(() => ({ scrollWidth: document.documentElement.scrollWidth, scrollHeight: document.documentElement.scrollHeight }));
+      expect([scrollWidth, scrollHeight], at).toEqual([width, height]);
+      // The text of a field lies over the 1 px border of its box on purpose.
+      expect(await main.evaluate((el) => [...el.querySelectorAll("div:not([data-slot=input])")].every((part) => part.scrollWidth <= part.clientWidth)), `${at}: nothing scrolls sideways`).toBe(true);
     }
   });
 });

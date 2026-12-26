@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-25T20:43:58.760Z",
+  "updated": "2026-12-26T05:32:17.270Z",
   "phase": "build",
   "now": "M1 gate: just shots",
   "milestones": [
@@ -102,7 +102,7 @@
       "gates": {
         "ci": "pass",
         "e2e": "pass",
-        "design": "fail",
+        "design": "pass",
         "security": "pass"
       },
       "stories": [
@@ -179,7 +179,7 @@
         {
           "id": "M1-11",
           "title": "Release 0.2.0",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": false,
           "release": true
@@ -507,6 +507,14 @@
   ],
   "log": [
     {
+      "at": "2026-12-26T05:32:17.270Z",
+      "text": "M1 design pass"
+    },
+    {
+      "at": "2026-12-26T05:32:17.244Z",
+      "text": "M1-11 doing"
+    },
+    {
       "at": "2026-12-25T20:43:58.759Z",
       "text": "M1 security pass"
     },
@@ -617,14 +625,6 @@
     {
       "at": "2026-12-25T16:41:54.840Z",
       "text": "M2-04 doing"
-    },
-    {
-      "at": "2026-12-25T16:40:55.301Z",
-      "text": "M2-06 doing"
-    },
-    {
-      "at": "2026-12-25T16:39:08.145Z",
-      "text": "M2-03 review"
     }
   ]
 }

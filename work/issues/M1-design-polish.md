@@ -2,12 +2,12 @@
 
 **Found in** the review of M1, [M1.md](../design-review/M1.md). **Pick up with** the next story that touches the file.
 
-135 problems are left. None is a blocker or major: the three majors of round 4 are fixed, see the record.
+132 problems are left. None is a blocker or major: the three majors of round 4 are fixed, see the record.
 An id names the round and the finding; several ids are one problem that was found more than once. Where a line says that
 ui.md changes, or the words are those of ui.md, section 8, change the page in the same commit. When a problem is fixed, take
 its line out, and delete this file with the last one.
 
-Two have a time: R2-81 before the release of 0.2.0, and R1-99 before replies and reactions (M2) come into a message.
+One has a time: R1-99 before replies and reactions (M2) come into a message.
 
 ## Server
 
@@ -38,14 +38,6 @@ Two have a time: R2-81 before the release of 0.2.0, and R1-99 before replies and
 
 ## Pages and the release
 
-- **GitHub Actions, ci** (minor; R2-81). No run on GitHub has the fixes of this review yet. The last one, on 936c318, failed
-  on R1-100 and R1-101. **Do:** Look at the run of the push that brings this record. **Before the release**:
-  `scripts/release.sh` stops without a green one.
-- **M1-11** (minor; R2-83). moot is not installed on the owner's Mac any more, so the release cannot upgrade it from 0.1.0 as
-  the epic says. Homebrew is managed by Nix there, and moot must be on that list. **Do:** Install 0.1.0 again first, or say
-  in M1-11 that it was a new install.
-- **work/queue.md** (polish; R2-86). M0's issue stands under M1. **Do:** Move it to M2 in the release story, and take out
-  what M1 has fixed.
 - **docs/design/contract.md, "Line"** (polish; R1-129). It says that white space is joined first and hidden characters go
   next; the code does it the other way round. **Do:** Turn the sentence round.
 - **AGENTS.md, docs/architecture.md** (polish; R1-130). They name `files` and `push` as if they were there. **Do:** "from M3"
