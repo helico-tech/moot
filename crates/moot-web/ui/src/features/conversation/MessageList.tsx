@@ -8,6 +8,9 @@ const END = 40;
 /** So near an edge the messages after it are loaded, and so far from the end it is worth a button to go there. */
 const NEAR = 400;
 
+/** So much of a page stays on the screen when one turns it with a key, in px. */
+const OVERLAP = 40;
+
 /** The height of a bar that lies over the list (page-bar.tsx), in px. */
 const BAR = 36;
 
@@ -196,6 +199,34 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
     wanted.current = -1;
     if (!message.contains(document.activeElement)) message.focus({ preventScroll: true }); // else what is in it has taken it
   });
+  // A page further on the focus comes along, to the nearest message that is all there. Until it has, no key does anything to the one that is out of sight.
+  const turned = useRef(false);
+  const turn = (by: number) => {
+    turned.current = true;
+    if (by === Infinity) return toEnd();
+    pinned.current = false;
+    scroll((options) => (by === -Infinity ? list.scrollToOffset(0, options) : list.scrollBy(by * (scroller.current!.clientHeight - OVERLAP), options)));
+  };
+  useEffect(() => {
+    if (!still || !turned.current) return;
+    turned.current = false;
+    const { scrollTop: top, clientHeight } = scroller.current!, { startIndex: from, endIndex: to } = list.range ?? { startIndex: 0, endIndex: -1 };
+    // Nothing scrolls for it: older ones can be on their way by now, and they move what a scroll aims at.
+    const there = list.measurementsCache.slice(from, to + 1).filter(({ index }) => at(index)), whole = there.filter(({ start, end }) => start >= top && end <= top + clientHeight);
+    const seen = whole.length ? whole : there, next = seen.at(kept < (seen[0]?.index ?? 0) ? 0 : -1);
+    if (kept < 0 || !next || seen.some(({ index }) => index === kept)) return;
+    wanted.current = next.index;
+    setFocused(keyOf(at(next.index)));
+  }, [still]);
+  const onKeyDownCapture = (event: KeyboardEvent<HTMLElement>) => {
+    if (!(event.target as HTMLElement).matches("article")) return;
+    const is = (...keys: string[]) => keys.some((key) => pressed(event, key));
+    const by = is("PageUp", "Shift+ ") ? -1 : is("PageDown", " ") ? 1 : is("Home") ? -Infinity : is("End") ? Infinity : 0;
+    if (by) turn(by);
+    else if (!turned.current || event.key === "Tab") return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const step = pressed(event, "Up") ? -1 : pressed(event, "Down") ? 1 : 0;
     if (!step || !(event.target as HTMLElement).matches("article")) return;
@@ -216,6 +247,7 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
       aria-live="off"
       aria-label={label}
       onScroll={onScroll}
+      onKeyDownCapture={onKeyDownCapture}
       onKeyDown={onKeyDown}
       onFocus={({ target }) => setFocused(keyOf(at(Number(target.closest<HTMLElement>("[data-index]")?.dataset.index))))}
       onBlur={({ currentTarget, relatedTarget }) => { if (!currentTarget.contains(relatedTarget)) setFocused(undefined); }}

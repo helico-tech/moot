@@ -261,6 +261,39 @@ test.describe("with the demo team", () => {
     await expect(page.getByRole("main")).toBeFocused();
   });
 
+  test("the keys that scroll the messages take the focus along @webkit", async ({ page }) => {
+    await page.goto("/c/general");
+    const keys = page.keyboard, last = page.getByRole("log").getByRole("article").last(), on = page.getByRole("log").locator("article:focus"), id = () => on.getAttribute("data-message").then(Number);
+    await expect(last).toBeInViewport();
+    await last.focus();
+    const newest = await id();
+    await keys.press("PageUp");
+    await keys.press("PageUp");
+    await keys.press("ArrowUp");
+    await expect.poll(id).toBeLessThan(newest);
+    await expect(on).toBeInViewport({ ratio: 1 });
+    const above = await id();
+    await keys.press("ArrowUp");
+    await expect.poll(id).toBeLessThan(above);
+    await expect(on).toBeInViewport({ ratio: 1 });
+    // What is pressed right behind them is not for the message that is gone from the screen.
+    await keys.press("End");
+    await keys.press("Delete");
+    await expect.poll(id).toBeGreaterThan(above);
+    await expect(on).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Jump to latest" })).toHaveCount(0);
+    const below = await id();
+    await keys.press("Home");
+    await expect.poll(id).toBeLessThan(below);
+    await expect(on).toBeInViewport({ ratio: 1 });
+    const top = await id();
+    await keys.press("PageDown");
+    await keys.press("Space");
+    await expect.poll(id).toBeGreaterThan(top);
+    await expect(on).toBeInViewport({ ratio: 1 });
+  });
+
   test("F6 goes from area to area, and Tab in the order of the screen @webkit", async ({ page, browserName }) => {
     const tab = browserName === "webkit" ? "Alt+Tab" : "Tab"; // Safari's way to the links
     await page.goto("/c/general/people");
