@@ -308,7 +308,7 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 |---|---|---|
 | `button` | `primary`, `secondary` (border), `ghost`, `danger`; `sm` `md` `lg`; optional icon left | padding 12 (`sm` 8, `lg` 16); at most one primary per view |
 | `icon-button` | `ghost`, `outline`, `primary` (send); 28, 32, phone 44 | always a name and a tooltip. On a phone the ring of a `ghost` is drawn inside its 44 px, because they may end at the edge of the screen |
-| `input` | text, search (icon, clear), with prefix (`#`, `@`: their icons, not typed letters), with suffix button; `md` `lg` | placeholder never replaces the label |
+| `input` | text, search (icon, clear), with prefix (`#`, `@`: their icons, not typed letters, or a text such as `chat.example.com/`), with suffix button; `md` `lg` | placeholder never replaces the label |
 | `textarea` | grows with its text | |
 | `field` | label, control, hint, error | error takes the hint's place, and goes away at the first letter that is typed; linked with `aria-describedby`; a press on the label gives the control the focus and changes nothing. A `Form` around the fields gives the first wrong one the focus. It is sent once: until there is an answer, and after a good one, it takes no other press. An answer that is late says nothing about a field that was typed in since |
 | `select` | `md` | list as wide as the trigger; phone: sheet |
@@ -325,7 +325,7 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `kbd` | | the shortcut, for this system: ⌘K or Ctrl K |
 | `reaction` | yours, others'; `add-reaction` | the chips of section 6 |
 | `tooltip` | text, text and `kbd` | after 400 ms, at once when moving between; `--text` behind, `--bg` text; not on touch, also not when the focus comes to its control |
-| `menu` | rows may be links, with a tick for the one that one is at and a `count-pill` at the right; the button that opened it keeps `--hover` behind it while it is open, on `--sidebar` `--pressed`; actions, with icons, `danger` item last after a line, radio group, a note of plain text (the version), submenu-free | 32 px rows, 4 px padding, at least 200 px wide; phone: sheet with 48 px rows. A sheet that is about one thing starts with its name (`title`) and a line about it. Under that there can be a row of `menu-faces`: single emoji to press, 44 px high |
+| `menu` | rows may be links, with a tick for the one that one is at and a `count-pill` at the right; the button that opened it keeps `--hover` behind it while it is open; actions, with icons, `danger` item last after a line, radio group, a note of plain text (the version), submenu-free | 32 px rows, 4 px padding, at least 200 px wide; phone: sheet with 48 px rows. A sheet that is about one thing starts with its name (`title`) and a line about it. Under that there can be a row of `menu-faces`: single emoji to press, 44 px high |
 | `popover` | | 8 px from its trigger |
 | `dialog` | `form` 480, `confirm` 400 | title left, no ✕ on `confirm`; buttons right, primary last; phone: sheet, buttons fill the width, primary on top |
 | `sheet` | bottom | phone only |
@@ -923,7 +923,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | Invite, taken out | You were taken out of this workspace. Ask an admin to let you back in. |
 | Invite | Join {workspace} · {Tom Becker} invited you to the team chat. |
 | Invite, no token | Open the invite link · It is in the message that somebody sent you. Ask them for a new one if it is gone. |
-| Invite ended | This invite has expired · This invite was already used · This invite was cancelled · This invite link doesn’t work (it never was one) · Ask the person who sent it for a new one to join {Harbour Bikes}. |
+| Invite ended | This invite has expired · This invite was already used · This invite was cancelled · This invite link doesn’t work (it never was one) · Ask the person who sent it for a new one. |
 | Invite, not loaded | Can’t open this invite · That didn’t work. Try again. (the button: Try again) |
 | Already signed in | You’re already in {Harbour Bikes} · You’re signed in as {Mia Larsen}. · Open moot |
 | Field errors | Enter a name. · Enter a name for the workspace. (Setup) · Enter a handle. · That handle is taken. (on Invite also: If it is yours, sign in.) · Use letters, numbers, dots, dashes and underscores. · Start with a letter, and end with a letter or a number. · Use at most {300} characters. · There is already a channel called #{website}. · Use letters, numbers, dashes and underscores. · Start with a letter or a number. · Use at least one letter. · Pick at least one person. · Pick a channel. |

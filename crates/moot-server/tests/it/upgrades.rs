@@ -1,105 +1,134 @@
-//! A database from an older version: the copy that is made of it first, and the way back. docs/design/release.md, section 8,
-//! "Upgrades".
+//! A folder from before 0.4.0: contract.md, section 2, "A folder from before 0.4.0". What an upgrade of one database does is
+//! tested beside it, in `store/mod.rs`.
 
+use std::collections::BTreeMap;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use moot_server::Clock;
-use moot_server::store::Store;
-use serde_json::{Value, json};
+use moot_server::{Server, Settings};
+use serde_json::json;
 
-use crate::server::{Options, TestServer};
+use crate::server::{Options, TestServer, nothing};
 
-/// What 0.1.0 left behind: version 1, from before there were messages.
+/// What 0.3.0 left behind.
 fn old() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/v0.1.0.db")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/v0.3.0.db")
 }
 
-/// The `user_version` in the header of the file: nobody has to open it, which could change it.
-fn version(db: &Path) -> u32 {
-    u32::from_be_bytes(fs::read(db).unwrap()[60..64].try_into().unwrap())
+/// Every file under a folder, by its path in there, with all that is in it.
+fn files(dir: &Path) -> BTreeMap<String, Vec<u8>> {
+    let mut all = BTreeMap::new();
+    let mut folders = vec![dir.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(&folder).into_iter().flatten() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else {
+                all.insert(path.strip_prefix(dir).unwrap().to_str().unwrap().into(), fs::read(&path).unwrap());
+            }
+        }
+    }
+    all
 }
 
-async fn upgraded(db: PathBuf) -> TestServer {
-    TestServer::with(Options { db: Some(db), ..Default::default() }).await
+/// A folder of 0.3.0 that a crash left: with a `-wal`, the copy of an earlier upgrade, and an upload.
+fn filled(dir: &Path) -> BTreeMap<String, Vec<u8>> {
+    fs::copy(old(), dir.join("moot.db")).unwrap();
+    fs::create_dir_all(dir.join("files/ab")).unwrap();
+    for name in ["moot.db-wal", "moot.db-shm", "moot.db.v1", "moot.db.v2", "files/ab/photo"] {
+        fs::write(dir.join(name), format!("this is {name}")).unwrap();
+    }
+    files(dir)
 }
 
-const TOLD: &str =
-    "SELECT json_group_array(json_array(seq, type, json_extract(payload, '$.workspace.name'))) FROM events";
-const PEOPLE: &str = "SELECT json_group_array(json_array(id, handle, name, password_hash)) FROM users";
+/// In the order in which they are moved: the database last.
+const PARTS: [&str; 6] = ["files", "moot.db-shm", "moot.db-wal", "moot.db.v1", "moot.db.v2", "moot.db"];
+
+async fn open(dir: &Path) -> Server {
+    Server::open(dir, Settings::default()).await.unwrap()
+}
 
 #[tokio::test]
-async fn an_older_database_is_copied_first_and_one_can_go_back_to_it() {
-    let s = upgraded(old()).await;
-    let copy = s.db().with_file_name("moot.db.v1");
-    assert_eq!(version(&copy), 1);
-    assert_eq!(fs::metadata(&copy).unwrap().permissions().mode() & 0o777, 0o600);
-    let owner = s.user(1).await;
-    let boot = owner.call("client.boot", json!({})).await;
-    let (people, newest) = (s.ask(PEOPLE).await, boot["seq"].as_i64().unwrap());
-    owner.call("message.send", json!({"channel": "general", "text": "After the upgrade"})).await;
-    let place = newest + 1;
-    drop(owner); // she holds the store open
+async fn before_0_4_0() {
+    let dir = tempfile::tempdir().unwrap();
+    let was = filled(dir.path());
+    // Of somebody else, and of the server itself: they stay where they are.
+    fs::write(dir.path().join("moot.lock"), "").unwrap();
+    fs::write(dir.path().join("notes.txt"), "mine").unwrap();
 
-    // Going back: the copy is a whole database of the old version, with a place for events far above any that a tab knows.
-    // The old program is not here, so it is this one that opens it, and upgrades it once more.
-    let dir = s.stop().await;
-    let files = || {
-        let mut all: Vec<_> = fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
+    let aside = dir.path().join("before-0.4.0");
+    let s = TestServer::on(dir, Options { empty: true, ..Default::default() }).await;
+    assert_eq!(files(&aside), was);
+    let here = |s: &TestServer| {
+        let mut all: Vec<_> =
+            fs::read_dir(s.dir()).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        all.retain(|name| !name.starts_with("server.db-"));
         all.sort();
         all
     };
-    assert_eq!(files(), ["moot.db", "moot.db.v1"], "something else is left");
-    assert_eq!(version(&dir.path().join("moot.db")), fs::read_dir("migrations").unwrap().count() as u32);
-    let s = upgraded(copy).await;
-    assert_eq!(version(&s.db().with_file_name("moot.db.v1")), 1);
-    assert_eq!(s.ask(PEOPLE).await, people);
-    assert_eq!(s.ask(TOLD).await, json!([[newest + 1_000_000, "workspace.updated", boot["workspace"]["name"]]]));
-    let owner = s.user(1).await;
-    assert_eq!(owner.call("message.list", json!({"channel": "general"})).await["items"], json!([]));
-    for since in [0, newest, place] {
-        assert_eq!(owner.events_since(since).await.frame().await.unwrap()["type"], "reset", "since={since}");
+    assert_eq!(here(&s), ["before-0.4.0", "moot.lock", "notes.txt", "server.db"]);
+
+    // It is a new server: one sets it up, and the old one's people are not in it.
+    assert_eq!(s.nobody().call("server.info", nothing()).await["needs_setup"], true);
+    let input = json!({
+        "token": s.setup_token().await, "workspace_name": "Test", "workspace_address": "test", "handle": "olga",
+        "name": "Olga", "password": "ten or more",
+    });
+    let (_, _, olga) = s.nobody().sign_in("setup.complete", input).await;
+    olga.call("message.send", json!({"channel": "general", "text": "Hello"})).await;
+
+    // A second start moves nothing.
+    let s = s.restart().await;
+    assert_eq!(files(&aside), was);
+    assert_eq!(here(&s), ["before-0.4.0", "moot.lock", "notes.txt", "server.db", "workspaces"]);
+
+    // An older moot was started on the folder, and made a new one. That goes too, to a place of its own.
+    fs::copy(old(), s.dir().join("moot.db")).unwrap();
+    let s = s.restart().await;
+    assert_eq!(files(&aside), was);
+    let again = files(&s.dir().join("before-0.4.0-2"));
+    assert_eq!(again.keys().collect::<Vec<_>>(), ["moot.db"]);
+    assert!(again["moot.db"] == fs::read(old()).unwrap());
+    assert_eq!(olga.call("message.list", json!({"channel": "general"})).await["items"][0]["text"], "Hello");
+}
+
+/// After each rename: what a crash there leaves is moved the rest of the way, into the same folder.
+#[tokio::test]
+async fn before_0_4_0_stopped_halfway() {
+    for moved in 0..=PARTS.len() {
+        let dir = tempfile::tempdir().unwrap();
+        let was = filled(dir.path());
+        let aside = dir.path().join("before-0.4.0");
+        fs::create_dir(&aside).unwrap();
+        for part in &PARTS[..moved] {
+            fs::rename(dir.path().join(part), aside.join(part)).unwrap();
+        }
+        for _ in 0..2 {
+            drop(open(dir.path()).await);
+            assert_eq!(files(&aside), was, "after {moved}");
+            assert!(!dir.path().join("before-0.4.0-2").exists());
+        }
     }
 }
 
-/// The copy is that of the last time, and what a crash left in the middle of one is no trouble.
+/// An older moot ran on what was left, and made a new write-ahead log and new files. Nothing takes the place of what is there.
 #[tokio::test]
-async fn an_earlier_copy_gives_way() {
+async fn before_0_4_0_with_an_older_moot_in_between() {
     let dir = tempfile::tempdir().unwrap();
-    let file = |name: &str| dir.path().join(name);
-    fs::copy(old(), file("moot.db")).unwrap();
-    for name in ["moot.db.v1", "moot.db.v1.part"] {
-        fs::write(file(name), "from another time").unwrap();
+    let was = filled(dir.path());
+    let aside = dir.path().join("before-0.4.0");
+    fs::create_dir(&aside).unwrap();
+    for part in &PARTS[..3] {
+        fs::rename(dir.path().join(part), aside.join(part)).unwrap();
     }
-    drop(Store::open(&file("moot.db"), Clock::default()).unwrap());
-    assert_eq!(version(&file("moot.db.v1")), 1);
-    assert!(!file("moot.db.v1.part").exists());
+    let first = files(&aside);
+    fs::write(dir.path().join("moot.db-wal"), "a new one").unwrap();
+    drop(open(dir.path()).await);
 
-    // Neither a new database nor one of this version is copied.
-    fs::remove_file(file("moot.db.v1")).unwrap();
-    drop(Store::open(&file("moot.db"), Clock::default()).unwrap());
-    drop(Store::open(&file("new.db"), Clock::default()).unwrap());
-    let made = fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap());
-    assert_eq!(made.filter(|name| name.contains(".v")).count(), 0);
-}
-
-#[tokio::test]
-async fn without_a_copy_nothing_changes() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("moot.db");
-    fs::copy(old(), &db).unwrap();
-    let before = fs::read(&db).unwrap();
-    // Nothing can take the place of a folder with something in it.
-    fs::create_dir_all(dir.path().join("moot.db.v1/x")).unwrap();
-    let Err(e) = Store::open(&db, Clock::default()) else { panic!("it was opened") };
-    let start = "Cannot copy the database before the upgrade, so nothing was changed: ";
-    assert!(e.to_string().starts_with(start), "{e}");
-    assert!(fs::read(&db).unwrap() == before, "the file changed");
-    assert!(!dir.path().join("moot.db.v1.part").exists());
-
-    fs::remove_dir_all(dir.path().join("moot.db.v1")).unwrap();
-    let store = Store::open(&db, Clock::default()).unwrap();
-    let count = store.read(|tx| Ok(tx.query_row("SELECT count(*) FROM messages", [], |r| r.get::<_, i64>(0))?)).await;
-    assert_eq!(json!(count.unwrap()), Value::from(0));
+    assert_eq!(files(&aside), first);
+    let second = files(&dir.path().join("before-0.4.0-2"));
+    assert_eq!(second.keys().collect::<Vec<_>>(), ["moot.db", "moot.db-wal", "moot.db.v1", "moot.db.v2"]);
+    assert_eq!(second["moot.db-wal"], b"a new one");
+    assert!(second["moot.db"] == was["moot.db"]);
 }

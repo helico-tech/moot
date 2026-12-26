@@ -3,18 +3,18 @@
 use std::fs;
 use std::io;
 use std::net::{IpAddr, SocketAddr};
+use std::ops::Deref;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method};
 use axum::serve::Listener;
 use futures_util::{SinkExt, StreamExt};
-use moot_api::{ChannelKind, Role, Time, UserKind};
+use moot_api::{ChannelKind, OPS, Role, Scope, Time};
 use moot_server::events::Times;
-use moot_server::store::{self, NewUser, Store};
-use moot_server::{App, Clock, auth, http};
+use moot_server::store::{self, NewAccount, NewUser, Store, Uid};
+use moot_server::{App, Clock, Server, Settings, auth, http};
 use serde_json::{Value, json};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::oneshot;
@@ -38,21 +38,29 @@ pub struct Options {
     pub times: Times,
     /// `MOOT_URL`
     pub url: Option<String>,
-    /// Nobody has set it up: no owner, no `general`.
+    /// Nobody has set it up: no account and no workspace.
     pub empty: bool,
-    /// It starts on a copy of this database instead of an empty one, and nobody sets it up again.
-    pub db: Option<PathBuf>,
+    /// It starts on a copy of these two, a `server.db` and a `workspace.db`, instead of empty, and nobody sets it up again.
+    pub data: Option<PathBuf>,
 }
 
+/// A running server, and its workspace at `/test`.
 pub struct TestServer {
-    pub app: App,
+    pub server: Server,
     pub addr: SocketAddr,
-    pub general: i64,
+    test: Workspace,
     options: Options,
-    owner: Client,
     dir: tempfile::TempDir,
     stop: oneshot::Sender<()>,
     task: JoinHandle<()>,
+}
+
+impl Deref for TestServer {
+    type Target = Workspace;
+
+    fn deref(&self) -> &Workspace {
+        &self.test
+    }
 }
 
 impl TestServer {
@@ -62,91 +70,46 @@ impl TestServer {
 
     pub async fn with(options: Options) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        if let Some(db) = &options.db {
-            fs::copy(db, dir.path().join("moot.db")).unwrap();
+        if let Some(data) = &options.data {
+            fs::create_dir_all(dir.path().join("workspaces/1")).unwrap();
+            fs::copy(data.join("server.db"), dir.path().join("server.db")).unwrap();
+            fs::copy(data.join("workspace.db"), dir.path().join("workspaces/1/moot.db")).unwrap();
         }
+        Self::on(dir, options).await
+    }
+
+    /// On what is in this folder.
+    pub async fn on(dir: tempfile::TempDir, options: Options) -> Self {
         let clock = Clock::stopped_at(options.now.map_or_else(|| Clock::default().now(), Time));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        let (app, stop, task) = run(listener, dir.path().join("moot.db"), clock, &options);
-
-        let nobody = Client::new(&app, addr, 0);
-        let mut s = Self { app, addr, general: 0, options, owner: nobody, dir, stop, task };
-        if !s.options.empty && s.options.db.is_none() {
-            s.set_up().await;
-        }
-        s
+        let (server, stop, task) = run(listener, &dir, clock, &options).await;
+        let test = match server.workspaces().is_empty() && !options.empty {
+            true => Workspace::make(&server, addr, "test", "Test").await,
+            false => Workspace::there(&server, addr, "test").await,
+        };
+        Self { server, addr, test, options, dir, stop, task }
     }
 
-    async fn set_up(&mut self) {
-        self.owner = person(&self.app, self.addr, "olga", UserKind::Human, Role::Owner, None).await;
-        let (id, now) = (self.owner.id, self.clock().now());
-        let general = self.app.store.write(move |tx, _| {
-            let general = store::add_channel(tx, ChannelKind::Public, "general", "", id, now)?;
-            store::add_member(tx, general, id, now)?;
-            store::name_workspace(tx, "Test", general)?;
-            Ok(general)
-        });
-        self.general = general.await.unwrap();
+    /// Another workspace on the same server, with an owner of its own who is not the server admin.
+    pub async fn workspace(&self, address: &str) -> Workspace {
+        Workspace::make(&self.server, self.addr, address, address).await
     }
 
-    /// A person in `general`, with a session.
-    pub async fn member(&self, handle: &str) -> Client {
-        person(&self.app, self.addr, handle, UserKind::Human, Role::Member, Some(self.general)).await
-    }
-
-    pub async fn admin(&self, handle: &str) -> Client {
-        person(&self.app, self.addr, handle, UserKind::Human, Role::Admin, Some(self.general)).await
-    }
-
-    /// A bot, which is in no channel, with a token.
-    pub async fn bot(&self, handle: &str) -> Client {
-        person(&self.app, self.addr, handle, UserKind::Bot, Role::Member, None).await.with_token().await
-    }
-
-    pub fn owner(&self) -> Client {
-        self.owner.clone()
-    }
-
-    /// Someone who is in the database already, with a token.
-    pub async fn user(&self, id: i64) -> Client {
-        Client::new(&self.app, self.addr, id).with_token().await
-    }
-
-    /// Someone who was deactivated, with the session they had.
-    pub async fn gone(&self, handle: &str) -> Client {
-        let client = self.member(handle).await;
-        let (id, now) = (client.id, self.clock().now());
-        self.app.store.write(move |tx, _| store::deactivate(tx, id, now)).await.unwrap();
-        client
-    }
-
-    /// A private channel with these people in it. The first one made it.
-    pub async fn private(&self, name: &str, people: &[i64]) -> i64 {
-        self.channel(ChannelKind::Private, name, people).await
-    }
-
-    /// The same, of any kind but a direct message.
-    pub async fn channel(&self, kind: ChannelKind, name: &str, people: &[i64]) -> i64 {
-        let (name, people, now) = (name.to_string(), people.to_vec(), self.clock().now());
-        let add = self.app.store.write(move |tx, _| {
-            let id = store::add_channel(tx, kind, &name, "", people[0], now)?;
-            for user in people {
-                store::add_member(tx, id, user, now)?;
-            }
-            Ok(id)
-        });
-        add.await.unwrap()
+    /// Somebody who has an account and is in no workspace.
+    pub async fn outside(&self, handle: &str, server_admin: bool) -> Client {
+        let (id, _) = account(&self.server, handle).await;
+        let sql = "UPDATE accounts SET server_admin = ?1 WHERE id = ?2";
+        self.server.accounts.write(move |tx, _| Ok(tx.execute(sql, (server_admin, id))?)).await.unwrap();
+        Client::new(&self.server, self.addr, &self.address, 0, id).with_session().await
     }
 
     /// Gives somebody a password that fits.
     pub async fn set_password(&self, client: &Client, password: &str) {
-        let hash = auth::hash_password(&self.app, password.into()).await.unwrap();
-        let id = client.id;
-        let set = self
-            .app
-            .store
-            .write(move |tx, _| Ok(tx.execute("UPDATE users SET password_hash = ?1 WHERE id = ?2", (hash, id))?));
+        let hash = auth::hash_password(&self.server, password.into()).await.unwrap();
+        let id = client.account;
+        let sql = "UPDATE accounts SET password_hash = ?1 WHERE id = ?2";
+        let set = self.server.accounts.write(move |tx, _| Ok(tx.execute(sql, (hash, id))?));
         assert_eq!(set.await.unwrap(), 1);
     }
 
@@ -154,27 +117,22 @@ impl TestServer {
     pub async fn setup_token(&self) -> String {
         let token = auth::secret().unwrap();
         let (hash, now) = (auth::hash(&token), self.clock().now());
-        self.app.store.write(move |tx, _| store::add_setup_link(tx, &hash, now)).await.unwrap();
+        self.server.accounts.write(move |tx, _| store::add_setup_link(tx, &hash, now)).await.unwrap();
         token
     }
 
-    /// The answer to a question in SQL that has one: for what no operation tells.
-    pub async fn ask(&self, sql: &'static str) -> Value {
-        let text = self.app.store.read(move |tx| Ok(tx.query_row(sql, [], |r| r.get::<_, String>(0))?)).await.unwrap();
-        serde_json::from_str(&text).unwrap()
-    }
-
-    /// No session, no token.
-    pub fn nobody(&self) -> Client {
-        Client::new(&self.app, self.addr, 0)
+    /// The answer to a question in SQL to the server's database: for what no operation tells.
+    pub async fn ask_server(&self, sql: &'static str) -> Value {
+        ask(&self.server.accounts, sql).await
     }
 
     pub fn clock(&self) -> &Clock {
-        &self.app.clock
+        &self.server.clock
     }
 
-    pub fn db(&self) -> PathBuf {
-        self.dir.path().join("moot.db")
+    /// The data folder.
+    pub fn dir(&self) -> &std::path::Path {
+        self.dir.path()
     }
 
     /// Ends the server as SIGTERM does, and hands over its folder.
@@ -186,27 +144,166 @@ impl TestServer {
 
     /// The same folder, port and clock.
     pub async fn restart(self) -> Self {
-        let Self { app, addr, general, options, owner, dir, stop, task } = self;
+        let Self { server, addr, test, options, dir, stop, task } = self;
         stop.send(()).unwrap();
         task.await.unwrap();
-        let clock = app.clock.clone();
-        drop(app);
+        let clock = server.clock.clone();
+        let (address, name) = (test.address.clone(), test.owner.clone());
+        drop((server, test));
         let listener = TcpListener::bind(addr).await.unwrap();
-        let (app, stop, task) = run(listener, dir.path().join("moot.db"), clock, &options);
-        Self { app, addr, general, options, owner, dir, stop, task }
+        let (server, stop, task) = run(listener, &dir, clock, &options).await;
+        let test = Workspace { owner: name, ..Workspace::there(&server, addr, &address).await };
+        Self { server, addr, test, options, dir, stop, task }
     }
 }
 
-fn run(listener: TcpListener, db: PathBuf, clock: Clock, o: &Options) -> (App, oneshot::Sender<()>, JoinHandle<()>) {
-    let store = Store::open(&db, clock.clone()).unwrap();
-    let app = App { limits: o.limits, times: o.times, url: o.url.clone(), ..App::new(store, clock) };
+/// One workspace of a [`TestServer`].
+pub struct Workspace {
+    pub app: App,
+    pub address: String,
+    pub general: i64,
+    server: Server,
+    addr: SocketAddr,
+    owner: Client,
+}
+
+impl Workspace {
+    /// With an owner `olga` in the first one, who is the server admin. In another she is `olga-<address>`.
+    async fn make(server: &Server, addr: SocketAddr, address: &str, name: &str) -> Self {
+        let handle = if server.workspaces().is_empty() { "olga".into() } else { format!("olga-{address}") };
+        let account = account(server, &handle).await;
+        let me = server.accounts.read(move |tx| Ok((store::account(tx, account.0)?, account.1)));
+        let (one, uid) = me.await.unwrap();
+        let app = server.make(moot_server::folder::Owner::of(&one, uid), name.into(), address.into()).await.unwrap();
+        // The tests count from 1.
+        app.store.write(|tx, _| Ok(tx.execute_batch("DELETE FROM events")?)).await.unwrap();
+        let general = app.store.read(|tx| Ok(store::workspace(tx)?.general_id)).await.unwrap();
+        let owner = Client::new(server, addr, address, 1, one.id).with_session().await;
+        Self { app, address: address.into(), general, server: server.clone(), addr, owner }
+    }
+
+    /// One that is there already, or an address where there is none.
+    async fn there(server: &Server, addr: SocketAddr, address: &str) -> Self {
+        let app = server.at(address);
+        let general = app
+            .store
+            .read(|tx| Ok(tx.query_row("SELECT ifnull(max(general_id), 0) FROM workspace", [], |r| r.get(0))?));
+        let general = general.await.unwrap();
+        let owner = Client::new(server, addr, address, 0, 0);
+        Self { app, address: address.into(), general, server: server.clone(), addr, owner }
+    }
+
+    /// A person in `general`, with a session. Who has this handle in another workspace is the same person here.
+    pub async fn member(&self, handle: &str) -> Client {
+        self.person(handle, Role::Member).await
+    }
+
+    pub async fn admin(&self, handle: &str) -> Client {
+        self.person(handle, Role::Admin).await
+    }
+
+    /// Writes someone straight into the two stores.
+    pub async fn person(&self, handle: &str, role: Role) -> Client {
+        let (account, uid) = account(&self.server, handle).await;
+        let (id, now, general, name) = (self.app.id, self.app.clock.now(), self.general, handle.to_string());
+        let join = self.server.accounts.write(move |tx, _| store::add_membership(tx, account, id));
+        join.await.unwrap();
+        let user = self.app.store.write(move |tx, _| {
+            let id = store::add_user(tx, &NewUser { account: Some(uid), handle: &name, name: &name, role }, now)?;
+            store::add_member(tx, general, id, now)?;
+            Ok(id)
+        });
+        Client::new(&self.server, self.addr, &self.address, user.await.unwrap(), account).with_session().await
+    }
+
+    /// A bot, which is in no channel, with a token.
+    pub async fn bot(&self, handle: &str) -> Client {
+        let (now, handle) = (self.app.clock.now(), handle.to_string());
+        let bot = self.app.store.write(move |tx, _| {
+            store::add_user(tx, &NewUser { account: None, handle: &handle, name: &handle, role: Role::Member }, now)
+        });
+        self.user(bot.await.unwrap()).await
+    }
+
+    pub fn owner(&self) -> Client {
+        self.owner.clone()
+    }
+
+    /// Someone who is in the database already, with a token.
+    pub async fn user(&self, id: i64) -> Client {
+        Client::new(&self.server, self.addr, &self.address, id, 0).with_token().await
+    }
+
+    /// Someone who was deactivated, with the session they had.
+    pub async fn gone(&self, handle: &str) -> Client {
+        let client = self.member(handle).await;
+        let (id, now) = (client.id, self.app.clock.now());
+        self.app.store.write(move |tx, _| store::deactivate(tx, id, now)).await.unwrap();
+        client
+    }
+
+    /// A private channel with these people in it. The first one made it.
+    pub async fn private(&self, name: &str, people: &[i64]) -> i64 {
+        self.channel(ChannelKind::Private, name, people).await
+    }
+
+    /// The same, of any kind but a direct message.
+    pub async fn channel(&self, kind: ChannelKind, name: &str, people: &[i64]) -> i64 {
+        let (name, people, now) = (name.to_string(), people.to_vec(), self.app.clock.now());
+        let add = self.app.store.write(move |tx, _| {
+            let id = store::add_channel(tx, kind, &name, "", people[0], now)?;
+            for user in people {
+                store::add_member(tx, id, user, now)?;
+            }
+            Ok(id)
+        });
+        add.await.unwrap()
+    }
+
+    /// The answer to a question in SQL that has one: for what no operation tells.
+    pub async fn ask(&self, sql: &'static str) -> Value {
+        ask(&self.app.store, sql).await
+    }
+
+    /// No session, no token.
+    pub fn nobody(&self) -> Client {
+        Client::new(&self.server, self.addr, &self.address, 0, 0)
+    }
+}
+
+async fn ask(store: &std::sync::Arc<Store>, sql: &'static str) -> Value {
+    let text = store.read(move |tx| Ok(tx.query_row(sql, [], |r| r.get::<_, String>(0))?)).await.unwrap();
+    serde_json::from_str(&text).unwrap()
+}
+
+/// The account with this handle, a new one when there is none. The first one is the server admin.
+async fn account(server: &Server, handle: &str) -> (i64, Uid) {
+    let (handle, now) = (handle.to_string(), server.clock.now());
+    let account = server.accounts.write(move |tx, _| {
+        if let Some((&uid, _)) = store::handles(tx)?.iter().find(|(_, name)| **name == handle) {
+            return Ok((tx.query_row("SELECT id FROM accounts WHERE uid = ?1", [&uid[..]], |r| r.get(0))?, uid));
+        }
+        let (uid, server_admin) = (auth::uid()?, !store::has_accounts(tx)?);
+        let person = NewAccount { uid, handle: &handle, name: &handle, password_hash: NO_PASSWORD, server_admin };
+        Ok((store::add_account(tx, &person, now)?, uid))
+    });
+    account.await.unwrap()
+}
+
+async fn run(
+    listener: TcpListener,
+    dir: &tempfile::TempDir,
+    clock: Clock,
+    o: &Options,
+) -> (Server, oneshot::Sender<()>, JoinHandle<()>) {
+    let settings = Settings { clock, limits: o.limits, times: o.times, url: o.url.clone() };
+    let server = Server::open(dir.path(), settings).await.unwrap();
     let (stop, stopped) = oneshot::channel();
     let listener = From { tcp: listener, from: o.from };
-    let serve = http::serve(listener, app.clone(), http::router(app.clone()), async {
+    let serve = http::serve(listener, server.clone(), http::router(server.clone()), async {
         let _ = stopped.await;
     });
-    let task = tokio::spawn(serve);
-    (app, stop, task)
+    (server, stop, tokio::spawn(serve))
 }
 
 /// Says of every connection that it is from this address.
@@ -229,29 +326,17 @@ impl Listener for From {
     }
 }
 
-/// Writes someone straight into the store, with a session as a browser has it.
-async fn person(app: &App, addr: SocketAddr, handle: &str, kind: UserKind, role: Role, channel: Option<i64>) -> Client {
-    let cookie = auth::secret().unwrap();
-    let (hash, now, handle) = (auth::hash(&cookie), app.clock.now(), handle.to_string());
-    let id = app.store.write(move |tx, _| {
-        let password_hash = (kind == UserKind::Human).then_some(NO_PASSWORD);
-        let id = store::add_user(tx, &NewUser { kind, handle: &handle, name: &handle, role, password_hash }, now)?;
-        store::add_session(tx, id, &hash, "a test", now)?;
-        if let Some(channel) = channel {
-            store::add_member(tx, channel, id, now)?;
-        }
-        Ok(id)
-    });
-    Client::new(app, addr, id.await.unwrap()).in_browser(&cookie)
-}
-
 /// Someone who talks to the server over HTTP.
 #[derive(Clone)]
 pub struct Client {
+    /// In the workspace.
     pub id: i64,
+    /// Of their account on the server. A bot has none: 0.
+    pub account: i64,
     pub addr: SocketAddr,
-    store: Arc<Store>,
-    clock: Clock,
+    /// Of the workspace that they ask.
+    pub address: String,
+    server: Server,
     headers: HeaderMap,
     /// Keeps its connections, for `keeping`.
     kept: Option<reqwest::Client>,
@@ -268,28 +353,45 @@ pub struct ApiError {
 
 impl Client {
     /// Without any header, so not signed in.
-    fn new(app: &App, addr: SocketAddr, id: i64) -> Self {
-        Self { id, addr, store: app.store.clone(), clock: app.clock.clone(), headers: HeaderMap::new(), kept: None }
+    fn new(server: &Server, addr: SocketAddr, address: &str, id: i64, account: i64) -> Self {
+        Self {
+            id,
+            account,
+            addr,
+            address: address.into(),
+            server: server.clone(),
+            headers: HeaderMap::new(),
+            kept: None,
+        }
+    }
+
+    fn store(&self) -> std::sync::Arc<Store> {
+        self.server.at(&self.address).store
     }
 
     /// The same person with a token instead of a cookie.
     pub async fn with_token(&self) -> Self {
         let token = format!("moot_{}", auth::secret().unwrap());
-        let (id, hash, now) = (self.id, auth::hash(&token), self.clock.now());
-        self.store.write(move |tx, _| store::add_token(tx, id, "a test", &hash, id, now)).await.unwrap();
+        let (id, hash, now) = (self.id, auth::hash(&token), self.server.clock.now());
+        self.store().write(move |tx, _| store::add_token(tx, id, "a test", &hash, id, now)).await.unwrap();
         Self { headers: HeaderMap::new(), ..self.clone() }.with("authorization", &format!("Bearer {token}"))
     }
 
     /// The same person in another browser: with a session of its own.
     pub async fn with_session(&self) -> Self {
         let cookie = auth::secret().unwrap();
-        let (id, hash, now) = (self.id, auth::hash(&cookie), self.clock.now());
-        self.store.write(move |tx, _| store::add_session(tx, id, &hash, "a test", now)).await.unwrap();
+        let (id, hash, now) = (self.account, auth::hash(&cookie), self.server.clock.now());
+        self.server.accounts.write(move |tx, _| store::add_session(tx, id, &hash, "a test", now)).await.unwrap();
         self.clone().without("authorization").in_browser(&cookie)
     }
 
     fn in_browser(self, cookie: &str) -> Self {
         self.with("cookie", &format!("moot_session={cookie}")).with("sec-fetch-site", "same-origin")
+    }
+
+    /// The same client, asking the workspace at this address. They need not be in it, and it need not be there.
+    pub fn at(&self, address: &str) -> Self {
+        Self { address: address.into(), ..self.clone() }
     }
 
     /// The same client with another header, in the place of an earlier one of that name.
@@ -309,13 +411,25 @@ impl Client {
         self
     }
 
+    pub fn has(&self, name: &str) -> Option<&str> {
+        self.headers.get(name).map(|value| value.to_str().unwrap())
+    }
+
     pub fn header(&self, name: &str) -> &str {
         self.headers[name].to_str().unwrap()
     }
 
+    /// Where an operation is: under the address of the workspace, or not.
+    pub fn path(&self, id: &str) -> String {
+        match OPS.iter().find(|op| op.id == id).map(|op| op.scope) {
+            Some(Scope::Server) => format!("/api/v1/{id}"),
+            _ => format!("/{}/api/v1/{id}", self.address),
+        }
+    }
+
     /// Calls an operation that must work.
     pub async fn call(&self, id: &str, input: Value) -> Value {
-        let res = self.raw(self.request(Method::POST, &format!("/api/v1/{id}")).json(&input)).await;
+        let res = self.raw(self.request(Method::POST, &self.path(id)).json(&input)).await;
         let status = res.status();
         let body = res.text().await.unwrap();
         assert_eq!(status, 200, "{id}: {body}");
@@ -324,7 +438,7 @@ impl Client {
 
     /// Calls an operation that must not work.
     pub async fn fails(&self, id: &str, input: Value) -> ApiError {
-        let res = self.raw(self.request(Method::POST, &format!("/api/v1/{id}")).json(&input)).await;
+        let res = self.raw(self.request(Method::POST, &self.path(id)).json(&input)).await;
         let status = res.status().as_u16();
         let wait = res.headers().get("retry-after").map(|v| v.to_str().unwrap().parse::<u64>().unwrap());
         let body: Value = res.json().await.unwrap();
@@ -338,13 +452,27 @@ impl Client {
 
     /// Calls an operation that signs a browser in: the answer, its `Set-Cookie`, and the client with that cookie.
     pub async fn sign_in(&self, id: &str, input: Value) -> (Value, String, Self) {
-        let res = self.raw(self.request(Method::POST, &format!("/api/v1/{id}")).json(&input)).await;
+        let res = self.raw(self.request(Method::POST, &self.path(id)).json(&input)).await;
         let cookie = res.headers().get("set-cookie").map(|v| v.to_str().unwrap().to_string());
         let body: Value = res.json().await.unwrap();
         let cookie = cookie.unwrap_or_else(|| panic!("{id} gave no cookie: {body}"));
         let mut client = self.clone().with("cookie", cookie.split(';').next().unwrap());
-        client.id = body["user"]["id"].as_i64().unwrap();
+        let account = body.get("account").unwrap_or(&body);
+        client.account = account["id"].as_i64().unwrap();
+        if let Some(address) = body["workspace"]["address"].as_str() {
+            client.address = address.into();
+        }
+        client.id = client.user().await;
         (body, cookie, client.with("sec-fetch-site", "same-origin"))
+    }
+
+    /// Who has this account in the workspace. 0: nobody.
+    async fn user(&self) -> i64 {
+        let (account, sql) = (self.account, "SELECT uid FROM accounts WHERE id = ?1");
+        let uid = self.server.accounts.read(move |tx| Ok(tx.query_row(sql, [account], |r| r.get::<_, Uid>(0))?));
+        let uid = uid.await.unwrap();
+        let user = self.store().read(move |tx| store::user_of_account(tx, &uid)).await.unwrap();
+        user.map_or(0, |(id, _)| id)
     }
 
     /// Makes an invite, and tells the token of its link.
@@ -377,15 +505,16 @@ impl Client {
     }
 
     pub async fn stream(&self, query: &str) -> Events {
-        let mut request = format!("ws://{}/api/v1/events{query}", self.addr).into_client_request().unwrap();
+        let mut request =
+            format!("ws://{}/{}/api/v1/events{query}", self.addr, self.address).into_client_request().unwrap();
         request.headers_mut().extend(self.headers.clone());
         Events { socket: connect_async(request).await.unwrap().0, reader: self.clone() }
     }
 
-    /// The first owner of the same server, signed in anew.
+    /// The first owner of the same workspace, signed in anew.
     async fn owner(&self) -> Self {
         let owner = "SELECT min(id) FROM users WHERE role = 'owner'";
-        let id = self.store.read(move |tx| Ok(tx.query_row(owner, [], |r| r.get(0))?)).await.unwrap();
+        let id = self.store().read(move |tx| Ok(tx.query_row(owner, [], |r| r.get(0))?)).await.unwrap();
         Self { id, ..self.clone() }.with_token().await
     }
 }

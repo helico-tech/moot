@@ -29,7 +29,10 @@ test("E0-01 first start @webkit", async ({ page, server, expectErrors }) => {
   await expect(heading(page, "Set up moot")).toBeVisible();
   await expect(page).toHaveURL(`${server.url}/setup`); // without the token
   await expect(field(page, "Workspace name")).toBeFocused();
-  await field(page, "Workspace name").fill("Harbour Bikes");
+  await field(page, "Workspace name").fill("Harbour Bikes & Co");
+  await expect(field(page, "Address")).toHaveValue("harbour-bikes-co");
+  await field(page, "Address").fill("harbour-bikes");
+  await field(page, "Workspace name").fill("Harbour Bikes"); // an address that was typed stays
   await field(page, "Your name").fill("Lucía Fernández");
   await expect(field(page, "Handle")).toHaveValue("lucia-fernandez");
   await field(page, "Handle").fill("lucia");
@@ -38,6 +41,7 @@ test("E0-01 first start @webkit", async ({ page, server, expectErrors }) => {
   await expect(field(page, "Handle")).toHaveAccessibleDescription("You sign in with it, and people use it to mention you: @lucia");
   await page.reload(); // as a phone does by itself, when one comes back from another app
   await expect(field(page, "Workspace name")).toHaveValue("Harbour Bikes");
+  await expect(field(page, "Address")).toHaveValue("harbour-bikes");
   await expect(field(page, "Your name")).toHaveValue("Lucía");
   await expect(field(page, "Handle")).toHaveValue("lucia");
   await field(page, "Password").fill("ten or more");
@@ -50,6 +54,7 @@ test("E0-01 first start @webkit", async ({ page, server, expectErrors }) => {
     await expect(channel).toHaveAttribute("aria-current", "page");
     await expect(main.getByText("This is the start of #general.")).toBeVisible();
     await expect(page).toHaveTitle("#general · Harbour Bikes");
+    await expect(page).toHaveURL(`${server.url}/harbour-bikes/c/1`);
     await expect(box(page)).toBeFocused();
   }
 
@@ -63,7 +68,7 @@ test("E0-01 first start @webkit", async ({ page, server, expectErrors }) => {
   expectErrors(/401/);
   await page.goto(link);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(heading(page, "Sign in to Harbour Bikes")).toBeVisible();
+  await expect(heading(page, "Sign in to moot")).toBeVisible();
   await expect(page).toHaveURL("/login");
 });
 
@@ -96,12 +101,12 @@ test("E0-03 sign in and out @webkit", async ({ page, context, server, browserNam
   await page.getByRole("link", { name: "Back to chat" }).click();
   await expect(general(page)).toBeVisible();
   expect(await page.evaluate(() => document.cookie), "no script reads the cookie").toBe("");
-  expect(await kept(page)).toEqual(["moot.last", "moot.theme", "moot.user"]);
+  expect(await kept(page)).toEqual(["moot.1.last", "moot.theme", "moot.user", "moot.workspace"]);
 
   await signOut(page);
-  await expect(heading(page, "Sign in to Test")).toBeVisible();
+  await expect(heading(page, "Sign in to moot")).toBeVisible();
   await expect(page).toHaveURL("/login");
-  await expect(page).toHaveTitle("Sign in to Test");
+  await expect(page).toHaveTitle("Sign in to moot");
   await expect(field(page, "Handle")).toBeFocused();
   await expect(notice(page)).toHaveCount(0); // they know that they did
   expect(await kept(page)).toEqual(["moot.theme"]);
@@ -109,12 +114,13 @@ test("E0-03 sign in and out @webkit", async ({ page, context, server, browserNam
 
   expectErrors(/401/);
   await page.goBack();
-  await expect(heading(page, "Sign in to Test")).toBeVisible();
+  await expect(heading(page, "Sign in to moot")).toBeVisible();
   await expect(page).toHaveURL("/login");
   await expect(page.getByRole("navigation")).toHaveCount(0);
 
   await signInAs(page, " @Mia", OWNER.password);
-  await page.waitForURL("/settings"); // where Back was going
+  await page.waitForURL(server.at("/settings")); // where Back was going
+  await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
   expect(await page.evaluate(() => document.cookie)).toBe("");
@@ -133,10 +139,10 @@ test("E0-03 sign in and out @webkit", async ({ page, context, server, browserNam
 test("E0-05 a deep link when signed out", async ({ page, server, expectErrors }) => {
   const mia = await server.setup(), { workspace } = await mia.api("client.boot", {});
   const { id } = await mia.api("message.send", { channel: workspace.general_id, text: "Here it is" }); // one that is gone would leave the address
-  const link = `/c/${workspace.general_id}?m=${id}#here`;
+  const link = server.at(`/c/${workspace.general_id}?m=${id}#here`);
   expectErrors(/401/);
   await page.goto(link);
-  await expect(heading(page, "Sign in to Test")).toBeVisible();
+  await expect(heading(page, "Sign in to moot")).toBeVisible();
   await expect(page).toHaveURL("/login");
   await expect(notice(page)).toHaveCount(0); // nobody was signed in here
   await page.reload();
@@ -151,6 +157,8 @@ test("E0-06 keyboard only", async ({ page, server }) => {
   await page.goto(await server.setupLink);
   await expect(field(page, "Workspace name")).toBeFocused();
   await type("Harbour Bikes");
+  await press("Tab");
+  await expect(field(page, "Address")).toBeFocused();
   await press("Tab");
   await type("Mia Larsen");
   await press("Tab");
@@ -170,7 +178,7 @@ test("E0-06 keyboard only", async ({ page, server }) => {
   await press("Enter");
   await expect(page.getByRole("menuitem", { name: "Settings" })).toBeFocused();
   await press("ArrowDown", "Enter");
-  await expect(heading(page, "Sign in to Harbour Bikes")).toBeVisible();
+  await expect(heading(page, "Sign in to moot")).toBeVisible();
 
   // Sent too early: the first empty field has the focus.
   await expect(field(page, "Handle")).toBeFocused();
@@ -209,7 +217,7 @@ for (const [width, height] of [[390, 844], [320, 568]] as const) test.describe(`
     await page.getByRole("button", { name: "Back to your conversations" }).tap();
     await page.getByRole("button", { name: "Mia Larsen" }).tap(); // the face in the corner
     await page.getByRole("menuitem", { name: "Sign out" }).tap();
-    await expect(heading(page, "Sign in to Harbour Bikes")).toBeVisible();
+    await expect(heading(page, "Sign in to moot")).toBeVisible();
     await fits(enter(page));
     await signInAs(page, "mia-larsen", "ten or more");
     await expect(page.getByRole("link", { name: "general" })).toBeVisible();
@@ -277,12 +285,12 @@ test("who is signed out elsewhere hears it, and comes back to the same page", as
   const mia = await server.setup(), page = await mia.open("/settings"), tab = await mia.open("/");
   await expect(page.getByRole("radio", { name: "System" })).toBeVisible();
   await signOut(tab);
-  await expect(heading(tab, "Sign in to Test")).toBeVisible();
+  await expect(heading(tab, "Sign in to moot")).toBeVisible();
   await expect(notice(tab)).toHaveCount(0);
-  await expect(heading(page, "Sign in to Test")).toBeVisible();
+  await expect(heading(page, "Sign in to moot")).toBeVisible();
   await expect(notice(page)).toHaveText("You were signed out. Sign in to go on.");
   await signInAs(page, "mia", OWNER.password);
-  await expect(page).toHaveURL("/settings");
+  await expect(page).toHaveURL(server.at("/settings"));
 
   // The same when moot is opened again after the session has ended.
   await page.goto("/c/general");
@@ -293,22 +301,23 @@ test("who is signed out elsewhere hears it, and comes back to the same page", as
   await page.goto("/settings");
   await expect(notice(page)).toHaveText("You were signed out. Sign in to go on.");
   await signInAs(page, "mia", OWNER.password);
-  await expect(page).toHaveURL("/settings");
+  await expect(page).toHaveURL(server.at("/settings"));
 
   // Nobody can be deactivated in this version, so the stream is ours here. M5-02 has the real thing.
   await page.goto("/kit/lists");
   await page.routeWebSocket(/\/api\/v1\/events/, (socket) => { void socket.close({ code: 4401, reason: "deactivated" }); });
   await page.goto("/settings");
-  await expect(notice(page)).toHaveText("This account is deactivated. Ask an admin.");
+  await expect(heading(page, "There’s no workspace here for you")).toBeVisible();
+  await expect(page.getByRole("navigation")).toHaveCount(0);
 });
 
 test("an address that starts with two slashes does not stop who signs in again", async ({ server }) => {
-  const mia = await server.setup(), page = await mia.open(`${server.url}//example.com/c/1`);
+  const mia = await server.setup(), page = await mia.open(`${server.url}/test//example.com/c/1`);
   mia.expectErrors(/401/);
   await expect(heading(page, "This page doesn’t exist")).toBeVisible();
   const out = await page.context().request.post("/api/v1/auth.logout", { data: {}, headers: { origin: server.url } });
   expect(out.ok()).toBe(true);
-  await expect(heading(page, "Sign in to Test")).toBeVisible();
+  await expect(heading(page, "Sign in to moot")).toBeVisible();
   await signInAs(page, "mia", OWNER.password);
   await expect(heading(page, "This page doesn’t exist")).toBeVisible();
 });
@@ -320,7 +329,7 @@ test("a sign-out that does not get through says so, and nothing is lost", async 
   await signOut(page);
   await expect(page.getByRole("alert")).toHaveText("That didn’t work. Try again.");
   await expect(general(page)).toBeVisible();
-  expect(await kept(page)).toEqual(["moot.last", "moot.user"]);
+  expect(await kept(page)).toEqual(["moot.1.last", "moot.user", "moot.workspace"]);
   await page.unroute("**/api/v1/auth.logout");
   await page.goto("/nothing/here"); // also from a page that needs no sign-in
   await signOut(page);
@@ -331,7 +340,7 @@ test("setup says what is wrong at the field, and keeps the rest", async ({ page,
   await page.goto(await server.setupLink);
   await start(page).click();
   const wrong = page.getByRole("main").locator("[data-slot=field][data-invalid]");
-  await expect(wrong).toHaveText([/Enter a name for the workspace\.$/, /Enter a name\.$/, /Enter a handle\.$/, /Use at least 10 characters\.$/]);
+  await expect(wrong).toHaveText([/Enter a name for the workspace\.$/, /Enter an address\.$/, /Enter a name\.$/, /Enter a handle\.$/, /Use at least 10 characters\.$/]);
   await expect(field(page, "Workspace name")).toBeFocused();
 
   await field(page, "Workspace name").fill("Harbour Bikes");

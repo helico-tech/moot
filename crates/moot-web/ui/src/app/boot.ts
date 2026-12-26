@@ -1,14 +1,15 @@
-import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { matchPath, useNavigate, useOutletContext } from "react-router";
 import { ApiError, call, onSignedOut, words } from "@/api/client";
 import { applyEvent, BOOT, type Boot, connect, readFailed, startOver, tidy } from "@/api/events";
 import { toast } from "@/components/ui/toast";
+import { base, goTo, within } from "@/lib/address";
 import { belongTo, forget, inUse, isOthers } from "@/lib/kept";
 import { type Connection, useTrouble } from "./connection";
 
-/** How it came that nobody is signed in: they chose to, nobody ever was, or it was done to them. */
-export type End = "left" | "nobody" | "signed out" | "deactivated";
+/** How it came that nobody is signed in: they chose to, nobody ever was, or it was done to them. `not here`: they are, and this workspace is not there for them. */
+export type End = "left" | "nobody" | "signed out" | "not here";
 /** What the sign-in page is told in the browser's history: where the person was going, and why they are not there. */
 export type Way = { from: string; why: End };
 
@@ -24,11 +25,16 @@ export type Start = {
 
 /** The version of the server that this page is from: that of its first client.boot. */
 let version: string | undefined;
+/** The account that this page is of. */
+let whose: number | undefined;
 
-async function read(qc: QueryClient, signal: AbortSignal) {
-  const boot = await call("client.boot", {}, signal), { id } = boot.me.user, before = qc.getQueryData<Boot>(BOOT)?.me.user.id;
-  belongTo(id);
-  if (before !== undefined && before !== id) return leave(); // the session behind this tab is another one since
+async function read(signal: AbortSignal) {
+  const ask = () => Promise.all([call("client.boot", {}, signal), call("account.show", {}, signal)]);
+  let [boot, { account }] = await ask();
+  if (boot.me.user.handle !== account.handle) [boot, { account }] = await ask(); // somebody else has signed in between the two
+  belongTo(account.id, { id: boot.workspace_id, address: base().slice(1) });
+  if (whose !== undefined && whose !== account.id) return leave(); // the session behind this tab is another one since
+  whose = account.id;
   version ??= boot.version;
   return boot;
 }
@@ -48,13 +54,13 @@ function leave() {
 }
 
 /** Whether this page is one of that channel. */
-export const isAt = (channel: number) => matchPath("/c/:channel/*", location.pathname)?.params.channel === String(channel);
+export const isAt = (channel: number) => matchPath("/c/:channel/*", within(location.pathname) ?? "")?.params.channel === String(channel);
 
 /** client.boot, then the stream from its seq. Called once, above every screen that reads. */
 export function useStart(): Start {
   const qc = useQueryClient(), navigate = useNavigate();
   // Nobody keeps it up to date once the app's frame is gone, so it goes with it.
-  const { data: boot, error, refetch } = useQuery({ queryKey: BOOT, queryFn: ({ signal }) => read(qc, signal), staleTime: Infinity, gcTime: 0 });
+  const { data: boot, error, refetch } = useQuery({ queryKey: BOOT, queryFn: ({ signal }) => read(signal), staleTime: Infinity, gcTime: 0 });
   const [end, setEnd] = useState<End>(), [round, setRound] = useState(0), leaving = useRef(false);
   const ready = boot !== undefined && !end, stream = useRef<ReturnType<typeof connect>>(undefined);
   const [retryAt, setRetryAt] = useState<number>(), [outdated, setOutdated] = useState(false), trouble = useTrouble(retryAt !== undefined);
@@ -91,7 +97,7 @@ export function useStart(): Start {
         down = false;
       },
       lost: (at) => { down = true; setRetryAt(at); },
-      signedOut: (reason) => over(reason === "deactivated" ? reason : "signed out"),
+      signedOut: (reason) => over(reason === "deactivated" ? "not here" : "signed out"),
       // Not up to date until the next connection says so.
       reset: () => { setRetryAt((at) => at ?? Date.now()); void again(); },
       others: () => void leave(),
@@ -117,9 +123,16 @@ export function useStart(): Start {
       toast(words(error), { kind: "error" });
     }
   };
+  const nowhere = error instanceof ApiError && error.status === 404;
   const connection = { trouble, retryAt, outdated, tryNow: () => stream.current?.now() };
-  return { boot, failed: !boot && error !== null, end, connection, again: () => void refetch(), signOut: () => void signOut() };
+  return { boot, failed: !boot && error !== null, end: end ?? (nowhere ? "not here" : undefined), connection, again: () => void refetch(), signOut: () => void signOut() };
 }
+
+/** To the sign-in page, and from there back to this one. Who chose to sign out was going nowhere. */
+export const toLogin = (why: End) => {
+  const { pathname, search, hash } = location;
+  goTo("/login", why === "left" ? null : { from: pathname + search + hash, why } satisfies Way);
+};
 
 /** Whether you run the workspace, as its owner or as an admin. */
 export const isAdmin = ({ me }: Boot) => me.user.role !== "member";

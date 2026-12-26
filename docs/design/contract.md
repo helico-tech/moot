@@ -1850,9 +1850,9 @@ The code is in [rust-stack.md](../references/rust-stack.md#the-operation-table).
   follow the path in OpenAPI (`/api/v1/{op}` or `/{workspace}/api/v1/{op}`), the address that the web app and the CLI call, and
   which of the two kinds of handler the row takes. `Who` has two values more: `Account` and `ServerAdmin`.
 - There is one `Server` in the process: `server.db`, the clock, the limits, the attempts, and the list of workspaces by address. A
-  workspace is an `App`, as before, with its own store and streams. `/{workspace}/…` is one route that looks the address up, cuts
-  it off and hands the request to that workspace's router. For an address that nobody has it answers itself, the event stream too.
-  The list changes while the server runs, so nothing may keep a router of its own.
+  workspace is an `App`, as before, with its own store and streams. There is one router. Each route under `/{workspace}/` looks the
+  address up for every request, for the list changes while the server runs. For an address that nobody has it gets a workspace that
+  is empty and in no list, so its answers are word for word those of a workspace that you are not in, the event stream's too.
 - A handler of the server gets `(server, cx, input)` and one of a workspace `(app, cx, input)`. Only the few of
   [two databases](#when-a-write-needs-both-databases) use both, and never one transaction inside the other. Three more read
   `accounts` for a bot's handle, and take their turn with those: `user.create_bot`, `user.update` and `webhook.create`.

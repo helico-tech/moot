@@ -46,7 +46,7 @@ test("E1-07 a channel that somebody makes, and somebody else finds @webkit", asy
   // Ben has the page of all channels open before he looks for it, and in another tab only the list beside a conversation.
   const tab = await ben.open("/");
   await his.getByRole("navigation").getByRole("link", { name: "Browse channels" }).click();
-  await expect(his).toHaveURL("/channels");
+  await expect(his).toHaveURL(server.at("/channels"));
   await expect(row(his, "general")).toContainText("Joined");
   await expect(row(his, "plans")).toContainText("1 person · What we do next");
   await row(his, "plans").getByRole("button", { name: "Join" }).click();
@@ -236,7 +236,7 @@ test("a private channel does not exist for who is not in it", async ({ server })
   await expect(mine(his)).toHaveText(["general", "secret", "Browse channels"]);
   await his.goto("/c/secret");
   await expect(chat(his, "secret")).toBeVisible();
-  await expect(his).toHaveURL(`/c/${secret.id}`);
+  await expect(his).toHaveURL(server.at(`/c/${secret.id}`));
   await his.getByRole("main").getByRole("button", { name: "More", exact: true }).click();
   await expect(items(his)).toHaveText(["Add people", "Edit channel", "Copy link", "Leave channel", "Archive channel"]);
 
@@ -246,7 +246,7 @@ test("a private channel does not exist for who is not in it", async ({ server })
     await page.goto(`/c/${at}`);
     await expect(nothing(page), `${at}`).toBeVisible();
     await expect(page.getByRole("main")).toHaveText("TestThere’s nothing here for youThis conversation doesn’t exist, or you’re not in it.Go to your messages");
-    await expect(page).toHaveURL(`/c/${at}`);
+    await expect(page).toHaveURL(server.at(`/c/${at}`));
   }
   await button(page, "Go to your messages").click();
   await expect(chat(page, "general")).toBeVisible();
@@ -369,10 +369,10 @@ test("who leaves a private channel is out of it in every tab, also before the an
   await expect(left).toHaveCount(0);
   // The answer takes nobody away from where they went meanwhile.
   await page.getByRole("link", { name: "Browse channels" }).click();
-  await expect(page).toHaveURL("/channels");
+  await expect(page).toHaveURL(server.at("/channels"));
   answer.resolve();
   await expect(left).toBeVisible();
-  await expect(page).toHaveURL("/channels");
+  await expect(page).toHaveURL(server.at("/channels"));
   await expect(tab.locator("[data-slot=toast]")).toHaveCount(0);
 });
 
@@ -484,7 +484,7 @@ test.describe("with the demo team", () => {
     await inMenu(page, "Edit channel");
     await expect(field(page, "Topic (optional)")).toHaveValue("The shop’s pages, prices and texts");
     await field(page, "Name").fill("shop");
-    await priya.api("channel.update", { channel: Number(new URL(page.url()).pathname.slice(3)), topic: "All of the web shop" });
+    await priya.api("channel.update", { channel: Number(page.url().split("/").at(-1)), topic: "All of the web shop" });
     await button(page, "Save").click();
     await expect(chat(page, "shop")).toBeVisible();
     await expect(header(page)).toContainText("All of the web shop");
@@ -601,20 +601,20 @@ test.describe("with the demo team", () => {
   test("the link of a channel is copied, also where the browser has no clipboard for it", async ({ page: lan, context, server, watch }) => {
     // shortcut: plain HTTP on a name of the network is only in Chromium here
     watch.allow(/401/);
-    await lan.goto(`${server.lanUrl}/`);
+    await lan.goto(`${server.lanUrl}/harbour-bikes`);
     await lan.getByRole("textbox", { name: "Handle" }).fill(MIA.handle);
     await lan.getByRole("textbox", { name: "Password" }).fill(MIA.password);
     await button(lan, "Sign in").click();
     await expect(chat(lan, "general")).toBeVisible();
     expect(await lan.evaluate(() => navigator.clipboard)).toBeUndefined();
-    await lan.goto(`${server.lanUrl}/c/random`);
+    await lan.goto(`${server.lanUrl}/harbour-bikes/c/random`);
     await inMenu(lan, "Copy link");
     await expect(lan.getByText("Link copied.")).toBeVisible();
     // What was copied, as a paste shows it.
     const channel = lan.url();
-    expect(channel).toMatch(new RegExp(`^${server.lanUrl}/c/\\d+$`));
+    expect(channel).toMatch(new RegExp(`^${server.lanUrl}/harbour-bikes/c/\\d+$`));
     const paper = await context.newPage();
-    await paper.goto(`${server.lanUrl}/channels`);
+    await paper.goto(`${server.lanUrl}/harbour-bikes/channels`);
     const line = paper.getByRole("textbox", { name: "Find a channel" });
     await line.press("ControlOrMeta+v");
     await expect(line).toHaveValue(channel);
@@ -710,7 +710,7 @@ test.describe("with the demo team", () => {
     await expect(page.getByRole("button", { name: /^More about / }).and(page.getByRole("complementary").getByRole("button"))).toHaveCount(0);
   });
 
-  test("on a phone all of it is in the sheet of ⋯, and leaving leads to the list @webkit", async () => {
+  test("on a phone all of it is in the sheet of ⋯, and leaving leads to the list @webkit", async ({ server }) => {
     const page = await mia.open("/", { size: "phone" }), sheet = page.getByRole("menu");
     await page.getByRole("link", { name: "website" }).click();
     await page.getByRole("main").getByRole("button", { name: "More", exact: true }).click();
@@ -725,7 +725,7 @@ test.describe("with the demo team", () => {
     await button(page, "Back to #website").click();
     await inMenu(page, "Leave channel");
     await expect(page.getByText("You left #website.")).toBeVisible();
-    await expect(page).toHaveURL("/");
+    await expect(page).toHaveURL(server.at("/"));
     await expect(page.getByRole("main", { name: "Harbour Bikes" })).toBeVisible();
     await expect(page.getByRole("link", { name: "website" })).toHaveCount(0);
 

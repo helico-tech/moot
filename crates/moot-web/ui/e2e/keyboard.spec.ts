@@ -129,7 +129,7 @@ test.describe("with the demo team", () => {
   test.use({ serve: { kind: "team" } });
   test.beforeEach(({ context, server }) => signIn(context, server));
 
-  test("the palette finds channels and actions, best match first, and says when there is nothing", async ({ page, context }) => {
+  test("the palette finds channels and actions, best match first, and says when there is nothing", async ({ page, context, server }) => {
     await page.goto("/");
     const keys = page.keyboard, field = page.getByRole("combobox", { name: "Find a channel, person or action" }), ready = rows(page).and(page.locator("[data-highlighted]"));
     await expect(box(page)).toBeFocused();
@@ -179,7 +179,7 @@ test.describe("with the demo team", () => {
     await expect(heading(page, "On this device")).toBeVisible();
     await expect(page.getByRole("main")).toBeFocused(); // and not its first control
     await does("Browse channels");
-    await expect(page).toHaveURL("/channels");
+    await expect(page).toHaveURL(server.at("/channels"));
     await expect(page.getByRole("main")).toBeFocused();
     await does("Browse channels"); // from itself
     await expect(page.getByRole("main")).toBeFocused();

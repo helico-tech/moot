@@ -49,12 +49,12 @@ test("E1-11 Markdown and hostile text @webkit", async ({ server }) => {
 
 test("a link opens beside moot, and one to moot in place", async ({ server }) => {
   const mia = await server.setup(), page = await mia.open("/c/1");
-  await mia.api("message.send", { channel: 1, text: `first ${server.url}/c/1?m=1` });
+  await mia.api("message.send", { channel: 1, text: `first ${server.at("/c/1?m=1")}` });
   await page.context().route("https://example.com/**", (route) => route.fulfill({ body: "elsewhere" }));
   await mia.api("message.send", { channel: 1, text: "then https://example.com/a" });
   await page.evaluate(() => { (window as { same?: boolean }).same = true; });
   await texts(page).first().getByRole("link").click();
-  await expect(page).toHaveURL("/c/1?m=1");
+  await expect(page).toHaveURL(server.at("/c/1?m=1"));
   await expect(page.getByRole("article").first()).toHaveCSS("background-color", /rgba|color/);
   expect(await page.evaluate(() => (window as { same?: boolean }).same)).toBe(true);
   const [other] = await Promise.all([page.context().waitForEvent("page"), texts(page).last().getByRole("link").click()]);
@@ -81,7 +81,7 @@ test("what is wide scrolls in itself, and text keeps its measure", async ({ serv
 
 test("the messages are one stop for Tab, and what is in one comes after it @webkit", async ({ server, browserName }) => {
   const mia = await server.setup(), tab = browserName === "webkit" ? "Alt+Tab" : "Tab"; // Safari's way to the links
-  for (const text of ["old https://example.com/old", "```\nold code\n```", ...Array.from({ length: 12 }, (_, i) => `line ${i}\n\nmore\n\nand more`), `new https://example.com/new ${server.url}/c/1?m=1 #general`, "last"]) {
+  for (const text of ["old https://example.com/old", "```\nold code\n```", ...Array.from({ length: 12 }, (_, i) => `line ${i}\n\nmore\n\nand more`), `new https://example.com/new ${server.at("/c/1?m=1")} #general`, "last"]) {
     const { id } = await mia.api("message.send", { channel: 1, text });
     if (/^(old|new) /.test(text)) await mia.api("message.react", { message_id: id, emoji: "🎉" });
     if (/^(old|new) /.test(text)) await mia.api("message.send", { channel: 1, text: "a reply", thread: id });

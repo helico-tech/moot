@@ -9,6 +9,7 @@ use moot_api::{ApiError, ErrorCode};
 use serde_json::Value;
 use tokio::time::Instant;
 
+use crate::auth::{Asks, Caller};
 use crate::ops::Cx;
 use crate::{auth, text};
 
@@ -39,8 +40,11 @@ enum Key {
     Password(IpAddr, String),
     Passwords(IpAddr),
     Link(IpAddr),
-    Writer(i64),
-    Caller(auth::Key),
+    /// The workspace, and the user in it.
+    Writer(i64, i64),
+    Session(i64),
+    /// The workspace, and the token in it.
+    Token(i64, i64),
     Nobody(IpAddr),
 }
 
@@ -51,6 +55,7 @@ impl Limits {
     /// Takes one from each bucket that this call counts in, or says how long to wait.
     pub fn check(&self, cx: &Cx, op: &str, input: &Value) -> Result<(), ApiError> {
         let from = cx.address;
+        let Asks { account, caller } = &cx.asks;
         let all = match op {
             "auth.login" => {
                 // Empty when nobody can have it.
@@ -58,8 +63,15 @@ impl Limits {
                 vec![(Key::Password(from, handle), PASSWORD), (Key::Passwords(from), PASSWORDS)]
             }
             "setup.complete" | "invite.show" | "invite.accept" => vec![(Key::Link(from), LINK)],
-            "message.send" if let Some(caller) = &cx.caller => vec![(Key::Writer(caller.id), MESSAGES)],
-            _ => vec![(cx.caller.as_ref().map_or(Key::Nobody(from), |caller| Key::Caller(caller.key)), OTHER)],
+            "message.send" if let Some(caller) = caller => vec![(Key::Writer(caller.workspace, caller.id), MESSAGES)],
+            _ => {
+                let whose = match (account, caller) {
+                    (Some(account), _) => Key::Session(account.session),
+                    (None, Some(Caller { workspace, key: auth::Key::Token(id), .. })) => Key::Token(*workspace, *id),
+                    _ => Key::Nobody(from),
+                };
+                vec![(whose, OTHER)]
+            }
         };
         let mut buckets = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         buckets.take(all, Instant::now()).map_err(too_many)

@@ -3,9 +3,8 @@
 use std::time::Duration;
 
 use axum::http::Method;
-use moot_api::{Role, UserKind};
+use moot_api::Role;
 use moot_server::auth::{self, Key};
-use moot_server::store::{self, NewUser};
 
 use crate::server::{Client, TestServer, nothing};
 
@@ -13,7 +12,7 @@ const DAY: u64 = 86_400;
 
 /// Calls an operation that needs a sign-in: the status, and the `Set-Cookie` of the answer.
 async fn boot(client: &Client) -> (u16, Option<String>) {
-    let res = client.raw(client.request(Method::POST, "/api/v1/client.boot").json(&nothing())).await;
+    let res = client.raw(client.request(Method::POST, "/test/api/v1/client.boot").json(&nothing())).await;
     (res.status().as_u16(), res.headers().get("set-cookie").map(|v| v.to_str().unwrap().to_string()))
 }
 
@@ -24,13 +23,15 @@ async fn whoever_comes_back_in_time_stays_signed_in() {
     let ada = s.member("ada").await;
     let token = ada.with_token().await;
     let cookie = format!("{}; Path=/; HttpOnly; SameSite=Lax; Max-Age=7776000", ada.header("cookie"));
-    let used =
-        "SELECT json_array(s.last_used_at, t.last_used_at) FROM sessions s, tokens t WHERE s.user_id = t.user_id";
+    let used = async || {
+        let session = s.ask_server("SELECT json(last_used_at) FROM sessions WHERE account_id = 2").await;
+        serde_json::json!([session, s.ask("SELECT ifnull(json(last_used_at), 'null') FROM tokens").await])
+    };
 
     let start = s.clock().now().0;
     assert_eq!(boot(&ada).await, (200, None), "she has the cookie since just now");
     assert_eq!(boot(&token).await, (200, None));
-    assert_eq!(s.ask(used).await, serde_json::json!([start, start]));
+    assert_eq!(used().await, serde_json::json!([start, start]));
 
     // At most once an hour.
     s.clock().advance(Duration::from_secs(3599));
@@ -38,7 +39,7 @@ async fn whoever_comes_back_in_time_stays_signed_in() {
     // The stream has no way to send a cookie, so it counts for nothing.
     s.clock().advance(Duration::from_secs(1));
     ada.events().await;
-    assert_eq!(s.ask(used).await, serde_json::json!([start, start]));
+    assert_eq!(used().await, serde_json::json!([start, start]));
 
     for _ in 0..2 {
         s.clock().advance(Duration::from_secs(89 * DAY));
@@ -46,7 +47,7 @@ async fn whoever_comes_back_in_time_stays_signed_in() {
         assert_eq!(boot(&ada).await, (200, None));
         assert_eq!(boot(&token).await, (200, None));
         let now = s.clock().now().0;
-        assert_eq!(s.ask(used).await, serde_json::json!([now, now]));
+        assert_eq!(used().await, serde_json::json!([now, now]));
     }
     s.clock().advance(Duration::from_secs(90 * DAY));
     assert_eq!(boot(&ada).await, (401, None));
@@ -57,7 +58,7 @@ async fn a_call_goes_on_when_its_use_cannot_be_noted() {
     let s = TestServer::start().await;
     let ada = s.member("ada").await;
     let stuck = "CREATE TRIGGER stuck BEFORE UPDATE ON sessions BEGIN SELECT raise(ABORT, 'stuck'); END";
-    s.app.store.write(move |tx, _| Ok(tx.execute_batch(stuck)?)).await.unwrap();
+    s.server.accounts.write(move |tx, _| Ok(tx.execute_batch(stuck)?)).await.unwrap();
     s.clock().advance(Duration::from_secs(DAY));
     assert_eq!(boot(&ada).await, (200, None));
 }
@@ -66,28 +67,41 @@ async fn a_call_goes_on_when_its_use_cannot_be_noted() {
 #[tokio::test]
 async fn everyone_is_who_the_database_says() {
     let s = TestServer::start().await;
-    let now = s.clock().now();
-    for (i, (kind, role)) in [
-        (UserKind::Human, Role::Owner),
-        (UserKind::Human, Role::Admin),
-        (UserKind::Human, Role::Member),
-        (UserKind::Bot, Role::Member),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let (session, token) = (auth::hash(&format!("session {i}")), auth::hash(&format!("token {i}")));
-        let look = s.app.store.write(move |tx, _| {
-            let password_hash = (kind == UserKind::Human).then_some("x");
-            let handle = format!("user-{i}");
-            let id = store::add_user(tx, &NewUser { kind, handle: &handle, name: "x", role, password_hash }, now)?;
-            let keys =
-                [store::add_session(tx, id, &session, "", now)?, store::add_token(tx, id, "x", &token, id, now)?];
-            Ok((id, keys, store::session_caller(tx, &session, now)?, store::token_caller(tx, &token)?))
-        });
-        let (id, keys, session, token) = look.await.unwrap();
-        let (session, token) = (session.unwrap(), token.unwrap());
-        assert_eq!((session.id, session.role, session.key), (id, role, Key::Session(keys[0])));
-        assert_eq!((token.id, token.role, token.key), (id, role, Key::Token(keys[1])));
+    let other = s.workspace("other").await;
+    for role in [Role::Owner, Role::Admin, Role::Member] {
+        let handle = format!("{role:?}").to_lowercase();
+        let person = s.person(&handle, role).await;
+        let headers = |client: &Client| {
+            let mut headers = axum::http::HeaderMap::new();
+            for name in ["cookie", "authorization", "sec-fetch-site"] {
+                if let Some(value) = client.has(name) {
+                    headers.insert(name, value.parse().unwrap());
+                }
+            }
+            headers
+        };
+        let asks = auth::identify(&s.server, Some(&s.app), &headers(&person)).await.unwrap();
+        let (account, caller) = (asks.account.unwrap(), asks.caller.unwrap());
+        assert_eq!((account.id, account.server_admin), (person.account, false));
+        assert_eq!((caller.id, caller.workspace, caller.role), (person.id, s.app.id, role));
+        assert_eq!(caller.key, Key::Session(account.session));
+
+        // The same person elsewhere: an account, and no more.
+        for app in [Some(&other.app), None] {
+            let asks = auth::identify(&s.server, app, &headers(&person)).await.unwrap();
+            assert_eq!((asks.account.unwrap(), asks.caller.is_none()), (account.clone(), true));
+        }
+
+        let token = headers(&person.with_token().await);
+        let asks = auth::identify(&s.server, Some(&s.app), &token).await.unwrap();
+        let caller = asks.caller.unwrap();
+        assert_eq!((asks.account, caller.id, caller.role), (None, person.id, role));
+        assert!(matches!(caller.key, Key::Token(_)));
+        for app in [Some(&other.app), None] {
+            let asks = auth::identify(&s.server, app, &token).await.unwrap();
+            assert!(asks.account.is_none() && asks.caller.is_none());
+        }
     }
+    let bot = s.bot("bot").await;
+    assert_eq!(bot.call("client.boot", nothing()).await["me"]["user"]["role"], "member");
 }
