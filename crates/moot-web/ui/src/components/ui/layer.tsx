@@ -1,4 +1,4 @@
-import { type ComponentProps, createContext, useLayoutEffect, useRef } from "react";
+import { type ComponentProps, createContext, useEffect, useLayoutEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 
 /** Where everything that opens is put: at the end of the page, as nothing says otherwise. The kit gives it a box, to show open things side by side. */
@@ -42,6 +42,12 @@ function Alone({ open, children, ...props }: ComponentProps<"div"> & { open: boo
  * comes to it, also from the address bar. Only what speaks by itself goes on: a toast shows over a dialog, and can be closed.
  */
 export const alone = (props: ComponentProps<"div">, { open }: { open: boolean }) => <Alone {...props} open={open} />;
+
+/** In everything that the browser's Back closes (app/back.ts). On the first page of a visit it gives Back a step to take away, or that would leave moot. */
+export function Step() {
+  useEffect(() => { if (history.state?.idx === 0 && !history.state.step) history.pushState({ ...history.state, step: true }, ""); }, []);
+  return null;
+}
 
 /** The bar at the top of a sheet. It shows that this is one; a press beside the sheet closes it. */
 export const Grab = ({ className }: { className?: string }) => <span aria-hidden="true" className={cn("mx-auto my-2 block h-1 w-9 shrink-0 rounded-full bg-input sm:hidden", className)} />;

@@ -3,7 +3,7 @@ import { type ReactElement, type ReactNode, use, useEffect, useRef } from "react
 import { giveBack } from "@/lib/focus";
 import { cn } from "@/lib/utils";
 import { Icon, type IconName } from "./icon";
-import { card, Grab, item, Layer, scrim } from "./layer";
+import { card, Grab, item, Layer, scrim, Step } from "./layer";
 import type { Option } from "./select";
 
 type Props = Omit<Base.Root.Props, "children"> & {
@@ -25,6 +25,7 @@ export function Menu({ trigger, align = "start", back, children, ...props }: Pro
         <Base.Backdrop className={cn(scrim, "z-60 sm:hidden")} />
         <Base.Positioner align={align} sideOffset={4} className="z-60 max-sm:sheet-place!">
           <Base.Popup finalFocus={back && ((how) => giveBack(back(how)))} data-slot="menu" className={cn(card, "max-w-80 min-w-50 p-1 max-sm:sheet max-sm:pt-0")}>
+            <Step />
             <Grab />
             {children}
           </Base.Popup>

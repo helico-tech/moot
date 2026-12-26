@@ -6,7 +6,7 @@ import { onTouch } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 import { Button } from "./button";
 import { firstControl, Form, type OnSubmit } from "./field";
-import { alone, Grab, InDialog, Layer, scrim } from "./layer";
+import { alone, Grab, InDialog, Layer, scrim, Step } from "./layer";
 import { IconButton } from "./icon-button";
 
 type Props = {
@@ -86,6 +86,7 @@ export function Dialog({ title, kind = "form", text, trigger, open, onOpenChange
             kind === "confirm" ? "w-100" : "w-120",
           )}
         >
+          <Step />
           <InDialog value={here ? "here" : "coming"}>{onSubmit ? <Form className="contents" onSubmit={onSubmit}>{content}</Form> : content}</InDialog>
         </Base.Popup>
       </Base.Portal>

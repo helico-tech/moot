@@ -9,15 +9,17 @@ let returning = false;
 let pressed = ""; // with what somebody pressed last: `mouse`, `touch` or `pen`. After a key, nothing
 
 function onBack(event: PopStateEvent) {
-  const layer = [...document.querySelectorAll(LAYERS)].at(-1), to = event.state?.idx;
+  const layer = [...document.querySelectorAll(LAYERS)].at(-1), to = event.state?.idx, under = to === at && !event.state?.step;
   if (returning) returning = false;
-  else if (layer && at !== undefined && typeof to === "number" && to !== at) {
+  else if (at === undefined || typeof to !== "number") return;
+  else if (layer && (to !== at || under)) {
     returning = true;
-    history.go(at - to);
+    history.go(at - to || 1);
     const how = { bubbles: true, cancelable: true };
     // An Esc. Base UI shows a ring at what has the focus next when a key closed the layer: with `pointerType` it goes by that, as after a press beside it.
     layer.dispatchEvent(pressed ? Object.assign(new Event("keydown", how), { key: "Escape", pointerType: pressed }) : new KeyboardEvent("keydown", { key: "Escape", ...how }));
-  } else return;
+  } else if (under) history.back(); // the step of a layer that has closed since: nobody sees it, so it takes no Back of its own
+  else return;
   event.stopImmediatePropagation();
 }
 // Before the router has its own, which it gets when it is drawn: Chrome asks those of the window in the order in which they came.
@@ -27,8 +29,8 @@ window.addEventListener("keydown", (event) => { if (event.isTrusted) pressed = "
 
 /**
  * The browser's Back closes the top layer, as Esc does, and the page below it stays. The browser has gone back by the time
- * that it says so: it is sent forward again, and the router hears of neither.
- * shortcut: only between pages of moot, a Back that leaves moot takes a dialog along; give each layer an entry in the history when somebody misses it
+ * that it says so: it is sent forward again, and the router hears of neither. Below the first page of a visit there is nothing
+ * of moot: there each layer that opens sees to it that Back has a `step` to take away (layer.tsx).
  */
 export function useBackCloses() {
   const location = useLocation();

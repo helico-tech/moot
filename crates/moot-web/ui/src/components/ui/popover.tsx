@@ -2,7 +2,7 @@ import { Popover as Base } from "@base-ui/react/popover";
 import { type ReactElement, type ReactNode, use } from "react";
 import { giveBack } from "@/lib/focus";
 import { cn } from "@/lib/utils";
-import { card, Grab, Layer, scrim } from "./layer";
+import { card, Grab, Layer, scrim, Step } from "./layer";
 
 type Props = Omit<Base.Root.Props, "children"> & {
   /** The button that opens it. */
@@ -27,6 +27,7 @@ export function Popover({ trigger, label, align = "center", first, back, classNa
         <Base.Backdrop className={cn(scrim, "z-60 sm:hidden")} />
         <Base.Positioner align={align} sideOffset={8} className="z-60 max-sm:sheet-place!">
           <Base.Popup initialFocus={first} finalFocus={back && (() => giveBack(back()))} data-slot="popover" aria-label={label} className={cn(card, "p-4 max-sm:sheet max-sm:pt-0 max-sm:pb-[max(16px,env(safe-area-inset-bottom))]", className)}>
+            <Step />
             <Grab className="mb-3" />
             {children}
           </Base.Popup>

@@ -404,6 +404,44 @@ test.describe("with the demo team", () => {
     await mia.close();
   });
 
+  test("on the first page of a visit Back closes what is open too, and only the next one leaves moot @webkit", async ({ browser, server, page: desktop }) => {
+    const mia = new Person(browser, server, MIA), phone = await mia.open("/kit/foundations", { size: "phone" }), back = (page: Page) => page.evaluate(() => history.back());
+    await phone.goto("/");
+    const sheet = phone.getByRole("dialog", { name: "New message" }), to = sheet.getByRole("combobox");
+    for (let times = 0; times < 2; times++) {
+      await phone.getByRole("button", { name: "New message" }).tap();
+      await to.fill("sam");
+      await back(phone);
+      await expect(sheet).toHaveCount(0);
+      await expect(phone.getByRole("navigation")).toBeVisible();
+    }
+    await back(phone);
+    await expect(phone).toHaveURL("/kit/foundations");
+    await mia.close();
+
+    // Closed in another way, it takes no Back along. Nor does one that led to another page.
+    await desktop.goto("/kit/foundations");
+    await desktop.goto("/c/1");
+    const palette = desktop.getByRole("combobox");
+    await desktop.keyboard.press("ControlOrMeta+k");
+    await expect(palette).toBeFocused();
+    await back(desktop);
+    await expect(palette).toHaveCount(0);
+    await expect(desktop).toHaveURL("/c/1");
+    await desktop.keyboard.press("ControlOrMeta+k");
+    await palette.fill("ideas");
+    await desktop.keyboard.press("Enter");
+    await expect(desktop.getByRole("main", { name: "#ideas" })).toBeVisible();
+    await back(desktop);
+    await expect(desktop.getByRole("main", { name: "#general" })).toBeVisible();
+    await desktop.getByRole("button", { name: "More", exact: true }).click();
+    await expect(desktop.getByRole("menu")).toBeVisible();
+    await desktop.keyboard.press("Escape");
+    await expect(desktop.getByRole("menu")).toHaveCount(0);
+    await back(desktop);
+    await expect(desktop).toHaveURL("/kit/foundations");
+  });
+
   test("a dialog stays, with what is typed in it, when the window crosses to the other layout @webkit", async ({ page }) => {
     await page.setViewportSize(PHONE);
     await page.goto("/");

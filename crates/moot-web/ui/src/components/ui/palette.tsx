@@ -4,7 +4,7 @@ import { giveBack } from "@/lib/focus";
 import { cn } from "@/lib/utils";
 import { type Command, type CommandGroup, CommandInput, CommandList } from "./command-list";
 import { IconButton } from "./icon-button";
-import { alone, Layer, scrim } from "./layer";
+import { alone, Layer, scrim, Step } from "./layer";
 
 type Found = {
   groups: CommandGroup[];
@@ -44,6 +44,7 @@ export function Palette({ open, onOpenChange, back, ...body }: Props) {
           finalFocus={() => giveBack(back() as HTMLElement | null | false)}
           className="fixed inset-x-0 top-[12vh] z-50 mx-auto flex max-h-[76vh] w-140 flex-col rounded-xl border bg-popover text-sm shadow-lg outline-none transition-[opacity,translate] duration-(--base) data-ending-style:opacity-0 data-ending-style:duration-(--fast) data-starting-style:-translate-y-1 data-starting-style:opacity-0 max-sm:inset-0 max-sm:max-h-none max-sm:w-auto max-sm:rounded-none max-sm:border-0 max-sm:bg-background max-sm:pt-[env(safe-area-inset-top)] max-sm:shadow-none"
         >
+          <Step />
           <Base.Title className="sr-only">{body.label}</Base.Title>
           <Body {...body} />
         </Base.Popup>
