@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-26T08:02:46.541Z",
+  "updated": "2026-12-26T08:36:06.188Z",
   "phase": "build",
-  "now": "M2-04 last full checks on the merged code",
+  "now": "M2-07: on main",
   "milestones": [
     {
       "id": "M0",
@@ -247,7 +247,7 @@
         {
           "id": "M2-07",
           "title": "Notify levels",
-          "status": "review",
+          "status": "done",
           "note": "",
           "ui": true
         },
@@ -510,6 +510,18 @@
   ],
   "log": [
     {
+      "at": "2026-12-26T08:36:06.187Z",
+      "text": "M2-07 done"
+    },
+    {
+      "at": "2026-12-26T08:26:01.958Z",
+      "text": "M2 doing"
+    },
+    {
+      "at": "2026-12-26T08:10:29.702Z",
+      "text": "M2-07 blocked: see the run report"
+    },
+    {
       "at": "2026-12-26T08:02:46.540Z",
       "text": "M2-04 done"
     },
@@ -616,18 +628,6 @@
     {
       "at": "2026-12-25T18:22:47.193Z",
       "text": "M2-05 review"
-    },
-    {
-      "at": "2026-12-25T18:16:55.025Z",
-      "text": "M1 e2e pass"
-    },
-    {
-      "at": "2026-12-25T18:14:33.761Z",
-      "text": "M2-04 review"
-    },
-    {
-      "at": "2026-12-25T18:14:03.521Z",
-      "text": "M1 ci pass"
     }
   ]
 }
