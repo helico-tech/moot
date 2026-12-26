@@ -82,7 +82,7 @@ test("35 seconds of silence are a lost connection, and it goes on after the last
   expect(on.lost).toHaveBeenCalledOnce();
   expect(old.closed).toBe(true);
   vi.advanceTimersByTime(1000);
-  expect(last().url).toBe("/api/v1/events?since=9");
+  expect(last().url).toBe("/test/api/v1/events?since=9");
   // What the old one still has to say is not for anybody.
   old.says({ type: "user.created", seq: 10, data: {} });
   old.onclose!({ code: 1006, reason: "" });

@@ -2,7 +2,7 @@ import { stat } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { box, texts } from "./chat";
 import { expect, test } from "./fixtures";
-import { signIn, TOM } from "./person";
+import { atHome, signIn, TOM } from "./person";
 import type { Output } from "../src/api/client";
 import { BINARY, Server } from "./server";
 
@@ -77,7 +77,7 @@ test("the budgets hold", async ({ page, context, server, browser }) => {
 
   // Mia writes, and Tom has the same channel open.
   await context.addInitScript(tell);
-  const other = await browser.newContext({ baseURL: server.url });
+  const other = atHome(await browser.newContext(), server);
   await signIn(other, server, TOM);
   const his = await other.newPage(), mine: number[] = [], others: number[] = [];
   for (const where of [page, his]) await where.goto("/c/general");
@@ -95,16 +95,16 @@ test("the budgets hold", async ({ page, context, server, browser }) => {
   rows.push({ what: "Enter to shown in another browser, p95 of 20", measured: p95(others), budget: 150, unit: "ms" });
   rows.push({ what: "Enter to my own message shown, p95 of 20", measured: p95(mine), budget: 50, unit: "ms" });
 
-  const boot = (await (await context.request.post("/api/v1/client.boot", { data: {}, headers: { origin: server.url } })).json()) as Output<"client.boot">;
+  const boot = (await (await context.request.post(server.at("/api/v1/client.boot"), { data: {}, headers: { origin: server.url } })).json()) as Output<"client.boot">;
   const channels = new Map(boot.channels.map(({ name, id }) => [name, id]));
   // Each opens at its newest message, and not at the first unread one.
-  for (const name of ["website", "deploys", "random"]) await context.request.post("/api/v1/channel.mark_read", { data: { channel: channels.get(name)! }, headers: { origin: server.url } });
+  for (const name of ["website", "deploys", "random"]) await context.request.post(server.at("/api/v1/channel.mark_read"), { data: { channel: channels.get(name)! }, headers: { origin: server.url } });
   // From one channel to the next in the sidebar, first those that have not been open yet.
   for (const [what, budget] of [["not seen before", 200], ["seen before", 100]] as const) {
     const times: number[] = [];
     for (const name of ["random", "website", "workshop", "deploys", "general"]) {
       if (what === "not seen before" && name === "general") continue;
-      const last = (await context.request.post("/api/v1/message.list", { data: { channel: channels.get(name)!, limit: 1 }, headers: { origin: server.url } }).then((answer) => answer.json()) as Output<"message.list">).items[0]!.text;
+      const last = (await context.request.post(server.at("/api/v1/message.list"), { data: { channel: channels.get(name)!, limit: 1 }, headers: { origin: server.url } }).then((answer) => answer.json()) as Output<"message.list">).items[0]!.text;
       const shown = await lookOut(page, last.split("\n")[0]);
       await page.getByRole("navigation").getByRole("link", { name }).click();
       times.push(await shown() - (await told(page)).pressed);
@@ -115,7 +115,7 @@ test("the budgets hold", async ({ page, context, server, browser }) => {
   // A slow machine that has never been here: nothing is in its cache.
   const opened: number[] = [];
   for (let i = 0; i < 3; i++) {
-    const fresh = await browser.newContext({ baseURL: server.url });
+    const fresh = atHome(await browser.newContext(), server);
     await fresh.addInitScript(tell);
     await signIn(fresh, server);
     const slow = await fresh.newPage();

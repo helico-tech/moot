@@ -1,5 +1,6 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 /// An input or an output without fields.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -54,13 +55,91 @@ pub struct Workspace {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ServerInfo {
-    /// The workspace's name. `null` until it is set up.
-    pub name: Option<String>,
     pub version: String,
     /// Whether nobody has an account yet: the setup link makes the first one.
     pub needs_setup: bool,
-    /// How many characters a new password must have.
-    pub min_password: u32,
+    /// The address to open instead, when nobody can sign in at the one that this was asked at: passkeys do not work there.
+    pub open_at: Option<String>,
+    /// Whom one can sign in as. `null`, but for `moot serve --demo`.
+    pub demo: Option<Vec<DemoPerson>>,
+}
+
+/// Somebody of the made-up team.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct DemoPerson {
+    pub handle: String,
+    pub name: String,
+    pub role: Role,
+}
+
+/// A person on this server. In each workspace that they are in they are a `User`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Account {
+    pub id: i64,
+    /// The same in every workspace.
+    pub handle: String,
+    pub name: String,
+    pub server_admin: bool,
+    pub created_at: Time,
+}
+
+/// A workspace that you are in, and whether something is new there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MyWorkspace {
+    pub id: i64,
+    /// What stands behind the server's address: `harbour-bikes`.
+    pub address: String,
+    pub name: String,
+    pub role: Role,
+    /// Whether one of your channels has something new, but for those of which you hear nothing.
+    pub unread: bool,
+    /// The messages for you in the same channels. 100 means "100 or more".
+    pub mention_count: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct AccountShown {
+    pub account: Account,
+    /// Those that you are in, by name.
+    pub workspaces: List<MyWorkspace>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SetupDone {
+    pub account: Account,
+    pub workspace: MyWorkspace,
+}
+
+/// What the browser needs to make a passkey, or to use one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Start {
+    /// To send back with what the browser answers: within 5 minutes, and once.
+    pub attempt: String,
+    /// What `navigator.credentials` takes, in the JSON form of the standard.
+    pub options: Map<String, Value>,
+}
+
+/// One of your passkeys. moot has only its public half.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Passkey {
+    pub id: i64,
+    pub name: String,
+    /// Whether this session was last opened with it.
+    pub current: bool,
+    /// The host name it was made at. It works nowhere else.
+    pub host: String,
+    /// Whether that is the one that this was asked at.
+    pub works_here: bool,
+    pub created_at: Time,
+    pub last_used_at: Time,
+}
+
+/// A link that signs one browser in, once.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SignInLink {
+    /// The link itself. It is told only here.
+    pub url: String,
+    pub expires_at: Time,
 }
 
 /// A person or a bot, as everyone sees them.
@@ -73,7 +152,7 @@ pub struct User {
     pub role: Role,
     /// Empty when it is not set.
     pub status: String,
-    /// From the server's root: `/files/12/anna.png`.
+    /// From the workspace's address: `/files/12/anna.png`.
     pub avatar_url: Option<String>,
     pub created_at: Time,
     /// Set: they cannot sign in and are not offered for mentions. Their messages stay.
@@ -195,7 +274,7 @@ pub struct File {
     /// Of an image, as it is shown.
     pub width: Option<u32>,
     pub height: Option<u32>,
-    /// From the server's root: `/files/12/plan.pdf`.
+    /// From the workspace's address: `/files/12/plan.pdf`.
     pub url: String,
     pub created_at: Time,
 }
@@ -220,7 +299,7 @@ pub struct MessagePage {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Invite {
     pub id: i64,
-    pub created_by: Option<i64>,
+    pub created_by: i64,
     pub created_at: Time,
     pub expires_at: Time,
     pub max_uses: u32,
@@ -240,7 +319,7 @@ pub struct NewInvite {
 pub struct InviteShown {
     pub workspace_name: String,
     /// The name of the person who made it.
-    pub invited_by: Option<String>,
+    pub invited_by: String,
     pub expires_at: Time,
 }
 
@@ -279,6 +358,8 @@ pub enum ChannelRef {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Boot {
     pub me: Me,
+    /// On the server. What a browser keeps for this workspace is under it.
+    pub workspace_id: i64,
     pub workspace: Workspace,
     /// Everyone, the deactivated too.
     pub users: Vec<User>,
@@ -298,21 +379,86 @@ pub struct Boot {
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct CompleteSetup {
+pub struct StartSetup {
     /// What stands behind `#` in the setup link
     pub token: String,
     pub workspace_name: String,
+    /// Where it is: 2 to 32 small letters, digits and dashes. It cannot be changed later
+    pub workspace_address: String,
+    pub name: String,
     /// What people type after @ to mention you
     pub handle: String,
-    pub name: String,
-    pub password: String,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct Login {
+pub struct Finish {
+    /// What the start answered
+    pub attempt: String,
+    /// What the browser answered, in the JSON form of the standard
+    pub credential: Map<String, Value>,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UseSignInLink {
+    /// What stands behind `#` in the sign-in link
+    pub token: String,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickDemoPerson {
+    /// Of somebody of the made-up team
     pub handle: String,
-    pub password: String,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MakeSignInLink {
+    /// Whom it signs in. Without it: you
+    pub account_id: Option<i64>,
+}
+
+/// How a passkey is called when nobody says so.
+fn a_passkey() -> String {
+    "Passkey".into()
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FinishPasskey {
+    /// What the start answered
+    pub attempt: String,
+    /// What the browser answered, in the JSON form of the standard
+    pub credential: Map<String, Value>,
+    /// What to call it, such as "Safari on Mac"
+    #[serde(default = "a_passkey")]
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RenamePasskey {
+    /// Its id, from the list
+    pub passkey_id: i64,
+    /// The new name
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RemovePasskey {
+    /// Its id, from the list
+    pub passkey_id: i64,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreateWorkspace {
+    pub name: String,
+    /// 2 to 32 small letters, digits and dashes. It cannot be changed later
+    pub address: String,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
@@ -547,11 +693,10 @@ pub struct ShowInvite {
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct AcceptInvite {
+pub struct StartInvite {
     /// What stands behind `#` in the invite link
     pub token: String,
+    pub name: String,
     /// What people type after @ to mention you
     pub handle: String,
-    pub name: String,
-    pub password: String,
 }

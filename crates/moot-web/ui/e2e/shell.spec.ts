@@ -100,8 +100,8 @@ test("`/` leads to the conversation that was open last, and a name to its channe
   await expect(home(page)).toBeVisible();
   await expect(page).toHaveURL(/\/c\/\d+$/);
   const general = new URL(page.url()).pathname;
-  expect(await page.evaluate(() => localStorage.getItem("moot.last"))).toBe(general.split("/").at(-1));
-  await page.evaluate(() => localStorage.setItem("moot.last", "12345")); // one that is gone
+  expect(await page.evaluate(() => localStorage.getItem("moot.1.last"))).toBe(general.split("/").at(-1));
+  await page.evaluate(() => localStorage.setItem("moot.1.last", "12345")); // one that is gone
   await page.goto("/");
   await expect(page).toHaveURL(general);
   await expect(page.getByRole("link", { name: "general" })).toHaveAttribute("aria-current", "page");
@@ -283,7 +283,7 @@ test.describe("with the demo team", () => {
     await page.keyboard.press("ArrowDown");
     await expect(menu.getByRole("menuitem", { name: "Settings" })).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL("/settings");
+    await expect(page).toHaveURL(server.at("/settings"));
     await expect(page).toHaveTitle("(2) Settings · Harbour Bikes");
     await expect(menu).toHaveCount(0);
     await expect(main).toBeFocused(); // what was pressed is gone
@@ -301,13 +301,13 @@ test.describe("with the demo team", () => {
     await expect(main).toHaveAccessibleName("#general");
   });
 
-  test("a phone shows one pane at a time, and its back works @webkit", async ({ page }) => {
+  test("a phone shows one pane at a time, and its back works @webkit", async ({ page, server }) => {
     const list = page.getByRole("main", { name: "Harbour Bikes" }), general = list.getByRole("link", { name: "general" }), channel = home(page);
     const back = (name: string) => page.getByRole("button", { name }).click();
     await page.setViewportSize(PHONE);
     await page.goto("/");
     await expect(general).toBeVisible();
-    await expect(page).toHaveURL("/");
+    await expect(page).toHaveURL(server.at("/"));
     await expect(page).toHaveTitle("(2) Harbour Bikes");
     await general.click();
     await expect(box(page)).toBeFocused();
@@ -427,7 +427,7 @@ test.describe("with the demo team", () => {
     await expect(palette).toBeFocused();
     await back(desktop);
     await expect(palette).toHaveCount(0);
-    await expect(desktop).toHaveURL("/c/1");
+    await expect(desktop).toHaveURL(server.at("/c/1"));
     await desktop.keyboard.press("ControlOrMeta+k");
     await palette.fill("ideas");
     await desktop.keyboard.press("Enter");

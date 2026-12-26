@@ -1,8 +1,8 @@
 import { connect, createServer, type Socket } from "node:net";
 import type { Page } from "@playwright/test";
 import { box, message, send, tabBack, texts, toStart } from "./chat";
-import { expect, test } from "./fixtures";
-import { OWNER, signIn } from "./person";
+import { expect, passkeys, test } from "./fixtures";
+import { type Person, signIn } from "./person";
 
 // Writing and sending, and how it gets to the others (ui.md, 5.4 and section 6, "Sending").
 
@@ -36,7 +36,7 @@ test("E1-16 on a phone @webkit", async ({ server }) => {
     await expect(box(page)).not.toBeFocused(); // or the keyboard would lie over half of the page
     await back();
     await expect(general).toBeVisible();
-    await expect(page).toHaveURL("/");
+    await expect(page).toHaveURL(server.at("/"));
     await expect(page.getByRole("log")).toHaveCount(0);
   }
 
@@ -250,14 +250,13 @@ test("each conversation keeps its draft, until it is sent @webkit", async ({ ser
 });
 
 test("somebody else who signs in sees no draft, and the same person has theirs", async ({ server }) => {
-  const mia = await server.setup();
-  await server.join("ben", "Ben Okafor");
-  const page = await mia.open("/");
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  const page = await mia.open("/"), device = await passkeys(page);
   mia.expectErrors(/401/, /500/);
-  const signInAs = async (handle: string) => {
-    await page.getByRole("textbox", { name: "Handle" }).fill(handle);
-    await page.getByRole("textbox", { name: "Password" }).fill(OWNER.password);
-    await button(page, "Sign in").click();
+  const signInAs = async (person: Person) => {
+    await device.forget();
+    await device.has(person);
+    await button(page, "Sign in with a passkey").click();
   };
   /** Her session ends, and she did not choose that. */
   const ends = async () => {
@@ -270,12 +269,12 @@ test("somebody else who signs in sees no draft, and the same person has theirs",
   await expect(page.getByText("Not sent.")).toBeVisible();
   await page.keyboard.type("Ben must not see this");
   await ends();
-  await signInAs("mia");
+  await signInAs(mia);
   await expect(box(page)).toHaveValue("Ben must not see this");
   await expect(message(page, "not for Ben")).toContainText("Not sent.");
 
   await ends();
-  await signInAs("ben");
+  await signInAs(ben);
   await expect(button(page, "Ben Okafor")).toBeVisible();
   await expect(box(page)).toHaveValue("");
   await expect(page.getByText("This is the start of #general.")).toBeVisible();
@@ -286,7 +285,7 @@ test("somebody else who signs in sees no draft, and the same person has theirs",
   await page.keyboard.type("Ben’s own");
   await button(page, "Ben Okafor").click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
-  await expect(button(page, "Sign in")).toBeVisible();
+  await expect(button(page, "Sign in with a passkey")).toBeVisible();
   expect(await page.evaluate(() => Object.keys(localStorage))).toEqual([]);
 });
 
@@ -462,7 +461,7 @@ test("sending goes to the newest message, also while more of the old ones are on
 
   // And on the way to them, from the newest: as a link in the app goes there, without loading the page.
   const there = await hold("around");
-  await page.evaluate((to) => { history.pushState({ key: "link" }, "", to); dispatchEvent(new PopStateEvent("popstate", { state: history.state })); }, `/c/1?m=${ids[19]}`);
+  await page.evaluate((to) => { history.pushState({ key: "link" }, "", to); dispatchEvent(new PopStateEvent("popstate", { state: history.state })); }, server.at(`/c/1?m=${ids[19]}`));
   await there.asked;
   await send(page, "three");
   const came = page.waitForResponse(LIST);
@@ -734,10 +733,10 @@ test.describe(() => {
 
 test("E1-15 silent connection", async ({ server }) => {
   // Between Ben and the server. While it is `deaf` it holds on to every byte, and closes nothing.
-  const ends = new Set<Socket>(), { hostname, port } = new URL(server.url);
+  const ends = new Set<Socket>(), { port } = new URL(server.url);
   let deaf = false;
   const relay = createServer((near) => {
-    const far = connect(Number(port), hostname);
+    const far = connect(Number(port), "127.0.0.1");
     for (const [from, to] of [[near, far], [far, near]] as const) {
       ends.add(from);
       from.pipe(to);
@@ -747,12 +746,12 @@ test("E1-15 silent connection", async ({ server }) => {
       from.on("again", () => from.pipe(to));
     }
   });
-  await new Promise<void>((done) => relay.listen(0, hostname, done));
+  await new Promise<void>((done) => relay.listen(0, "127.0.0.1", done));
   try {
     const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/kit/lists");
     const address = relay.address() as { port: number };
     await page.clock.install();
-    await page.goto(`http://${hostname}:${address.port}/`);
+    await page.goto(`http://localhost:${address.port}/test`);
     await mia.api("message.send", { channel: 1, text: "before" });
     await expect(message(page, "before")).toBeVisible();
     await page.waitForLoadState("networkidle");
@@ -857,8 +856,7 @@ test("the bar is there when moot was updated, and Reload brings the new app", as
 
 // Mia's tab is open while her session ends, and Ben signs in to the same browser. With `asleep` the tab is not told of it.
 for (const asleep of [false, true]) test(`a tab goes to whoever has signed in since, ${asleep ? "also when it slept through that" : "at once"}`, async ({ server }) => {
-  const mia = await server.setup();
-  await server.join("ben", "Ben Okafor");
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
   const channel = await mia.api("channel.create", { kind: "private", name: "hers-alone" });
   const page = await mia.open("/kit/lists"), context = page.context();
   mia.expectErrors(/401/);
@@ -876,7 +874,7 @@ for (const asleep of [false, true]) test(`a tab goes to whoever has signed in si
   gone = true;
   cut();
   await context.clearCookies();
-  await signIn(context, server, { handle: "ben", password: OWNER.password });
+  await signIn(context, server, ben);
   let asked = 0;
   page.on("request", (request) => { if (request.isNavigationRequest()) asked++; });
   // Playwright cannot look at a page that is on its way out, so it writes down itself whether there was still something to see.

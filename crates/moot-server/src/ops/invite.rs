@@ -1,19 +1,21 @@
 use moot_api::{
-    AcceptInvite, ApiError, CreateInvite, ErrorCode, EventBody, Invite, InviteShown, List, Me, NewInvite, Nothing,
-    RevokeInvite, Role, ShowInvite, Time, UserKind, UserRef,
+    Account, ApiError, CreateInvite, ErrorCode, EventBody, FinishPasskey, Invite, InviteShown, List, NewInvite,
+    Nothing, RevokeInvite, Role, ShowInvite, Start, StartInvite, Time, UserRef,
 };
 
 use super::{Cx, channel, invalid};
-use crate::store::{self, NewUser, Sent, Transaction};
-use crate::{App, auth, text};
+use crate::auth::{Opening, add_person};
+use crate::folder::settle;
+use crate::passkeys::{self, New, Person, What};
+use crate::store::{self, NewUser, Sent, Transaction, Uid};
+use crate::{App, auth, log, text};
 
 /// How many can be open at the same time.
 const MOST: u32 = 100;
 const DAY: i64 = 86_400_000;
 
 pub async fn create(app: &App, cx: &Cx, input: CreateInvite) -> Result<NewInvite, ApiError> {
-    cx.session()?;
-    let me = cx.caller()?.id;
+    let me = cx.with_a_session()?.id;
     if !(1..=30).contains(&input.days) {
         return Err(invalid("Choose 1 to 30 days.").at("days"));
     }
@@ -23,7 +25,7 @@ pub async fn create(app: &App, cx: &Cx, input: CreateInvite) -> Result<NewInvite
     let address = cx.browser.address.as_deref();
     let address = address.ok_or_else(|| invalid("This request doesn’t say at which address people open moot."))?;
     let (token, now) = (auth::secret()?, app.clock.now());
-    let url = format!("{address}/invite#{token}");
+    let url = format!("{address}/{}/invite#{token}", app.address);
     let (hash, expires_at) = (auth::hash(&token), Time(now.0 + i64::from(input.days) * DAY));
     let invite = app.store.write(move |tx, _| {
         if store::open_invites(tx, None, now)?.len() >= MOST as usize {
@@ -58,57 +60,103 @@ pub async fn show(app: &App, _: &Cx, input: ShowInvite) -> Result<InviteShown, A
     let (token, now) = (auth::hash(&input.token), app.clock.now());
     let shown = app.store.read(move |tx| {
         let invite = store::invite_behind(tx, &token, now)?;
-        let by = invite.created_by.map(|id| store::user(tx, &UserRef::Id(id))).transpose()?;
         Ok(InviteShown {
             workspace_name: store::workspace(tx)?.name,
-            invited_by: by.map(|user| user.name),
+            invited_by: store::user(tx, &UserRef::Id(invite.created_by))?.name,
             expires_at: invite.expires_at,
         })
     });
     Ok(shown.await?)
 }
 
-pub async fn accept(app: &App, cx: &Cx, input: AcceptInvite) -> Result<Me, ApiError> {
+pub async fn start(app: &App, cx: &Cx, input: StartInvite) -> Result<Start, ApiError> {
+    let site = cx.site(app)?;
     let name = text::name(&input.name).map_err(|e| e.at("name"))?;
     let handle = text::handle(&input.handle).map_err(|e| e.at("handle"))?;
-    text::new_password(&input.password).map_err(|e| e.at("password"))?;
-    let (token, wanted, now) = (auth::hash(&input.token), handle.clone(), app.clock.now());
-    // Before the password is hashed, so that junk costs no hash.
-    app.store.read(move |tx| check(tx, &token, &wanted, now)).await?;
-
-    let password_hash = auth::hash_password(app, input.password).await?;
-    let session = auth::secret()?;
-    let (hash, user_agent, now) = (auth::hash(&session), cx.browser.user_agent.clone(), app.clock.now());
-    let me = app.store.write(move |tx, out| {
-        // Hashing took a while: somebody else may have had the last use, or the handle.
-        let invite = check(tx, &token, &handle, now)?;
-        let user = NewUser {
-            kind: UserKind::Human,
-            handle: &handle,
-            name: &name,
-            role: Role::Member,
-            password_hash: Some(&password_hash),
-        };
-        let id = store::add_user(tx, &user, now)?;
-        store::count_use(tx, invite)?;
-        store::add_session(tx, id, &hash, &user_agent, now)?;
-        let me = store::me(tx, id)?;
-        out.events.push(Sent::to_everyone(EventBody::UserCreated { user: me.user.clone() }));
-        channel::enter(tx, out, store::workspace(tx)?.general_id, id, id, now)?;
-        Ok(me)
-    });
-    let me = me.await?;
-    cx.browser.keep(&session);
-    Ok(me)
+    let token = auth::hash(&input.token);
+    may_come(app, token, &handle).await?;
+    let uid = auth::uid()?;
+    let (options, made) = passkeys::ask_for_new(site, &uid, &handle, &name, Vec::new())?;
+    let what = What::Invite { workspace: app.id, token, person: Person { uid, handle, name, made } };
+    Ok(Start { attempt: app.attempts.add(site, what, app.clock.now())?, options })
 }
 
-/// The id of the invite with this token, when it works and nobody has the handle.
-fn check(tx: &Transaction, token: &[u8; 32], handle: &str, now: Time) -> store::Result<i64> {
-    let invite = store::invite_behind(tx, token, now)?;
-    if store::is_taken(tx, handle)? {
-        return Err(ApiError::new(ErrorCode::Conflict, "That handle is taken. If it is yours, sign in.")
-            .at("handle")
-            .into());
+pub async fn finish(app: &App, cx: &Cx, input: FinishPasskey) -> Result<Account, ApiError> {
+    let site = cx.site(app)?;
+    let called = text::name(&input.name).map_err(|e| e.at("name"))?;
+    passkeys::check_size(&input.credential)?;
+    let (token, person) = match app.attempts.take(&input.attempt, site, app.clock.now())? {
+        What::Invite { workspace, token, person } if workspace == app.id => (token, person),
+        _ => return Err(passkeys::too_late()),
+    };
+    let Person { uid, handle, name, made } = person;
+    let new = passkeys::new_one(site, &made, input.credential, called)?;
+    let_in(app, cx, token, (uid, handle, name), new).await
+}
+
+/// Makes an account for somebody with an invite, and puts them in the workspace.
+async fn let_in(
+    app: &App,
+    cx: &Cx,
+    token: [u8; 32],
+    (uid, handle, name): (Uid, String, String),
+    new: New,
+) -> Result<Account, ApiError> {
+    let ((session, opening), app) = (Opening::of(app, cx)?, app.clone());
+    let account = auth::to_the_end(async move {
+        let _turn = app.turn.clone().lock_owned().await;
+        // It took a while to get here: somebody else may have had the last use, or the handle.
+        works(&app, token).await?;
+        let (now, start, own) = (app.clock.now(), name.clone(), handle.clone());
+        let account = app.accounts.write(move |tx, out| {
+            free(tx, &own)?;
+            let account = add_person(tx, out, (uid, &own, &start), false, &new, &opening)?;
+            Ok((account, store::handles(tx)?))
+        });
+        let (account, handles) = account.await?;
+        app.step().await;
+        let user = app.store.write(move |tx, out| {
+            let invite = store::invite_behind(tx, &token, now)?;
+            settle(tx, out, &handles, Some(&handle))?;
+            let user = NewUser { account: Some(uid), handle: &handle, name: &name, role: Role::Member };
+            let id = store::add_user(tx, &user, now)?;
+            store::count_use(tx, invite.id)?;
+            out.events.push(Sent::to_everyone(EventBody::UserCreated { user: store::me(tx, id)?.user }));
+            channel::enter(tx, out, store::workspace(tx)?.general_id, id, id, now)
+        });
+        user.await?;
+        app.step().await;
+        let (id, workspace) = (account.id, app.id);
+        // The next start does it again, so nothing has failed for whoever asked.
+        if let Err(e) = app.accounts.write(move |tx, _| store::add_membership(tx, id, workspace)).await {
+            log(format_args!("The server does not know yet that @{} is in /{}: {e}", account.handle, app.address));
+        }
+        app.step().await;
+        Ok(account)
+    });
+    let account = account.await?;
+    cx.browser.keep(&session);
+    Ok(account)
+}
+
+/// Whether the invite lets somebody in who wants this handle.
+async fn may_come(app: &App, token: [u8; 32], handle: &str) -> Result<(), ApiError> {
+    works(app, token).await?;
+    let handle = handle.to_string();
+    Ok(app.accounts.read(move |tx| free(tx, &handle)).await?)
+}
+
+/// Whether the invite with this token still lets somebody in.
+async fn works(app: &App, token: [u8; 32]) -> Result<(), ApiError> {
+    let now = app.clock.now();
+    Ok(app.store.read(move |tx| store::invite_behind(tx, &token, now).map(drop)).await?)
+}
+
+/// Whether no account has this handle. A bot that has it gives way.
+fn free(tx: &Transaction, handle: &str) -> store::Result<()> {
+    if store::account_with(tx, handle)?.is_some() {
+        let text = "That handle is taken. If it is yours, sign in.";
+        return Err(ApiError::new(ErrorCode::Conflict, text).at("handle").into());
     }
-    Ok(invite.id)
+    Ok(())
 }

@@ -1,5 +1,5 @@
 import { type MouseEvent, type Ref, useEffect, useEffectEvent, useImperativeHandle, useRef, useState } from "react";
-import { Navigate, Outlet, useLocation, useMatch, useNavigate, useNavigationType, useOutletContext } from "react-router";
+import { Outlet, useLocation, useMatch, useNavigate, useNavigationType, useOutletContext } from "react-router";
 import { SkipLink } from "@/components/ui/skip-link";
 import { Toasts } from "@/components/ui/toast";
 import { useChannelForm } from "@/features/channels/ChannelForm";
@@ -18,14 +18,14 @@ import { useNarrow, usePhone } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 import { goToArea } from "./areas";
 import { useBackCloses } from "./back";
-import { type End, isAdmin, type Start, useBoot, useStart, type Way } from "./boot";
+import { type End, isAdmin, type Start, toLogin, useBoot, useStart } from "./boot";
 import { CantBoot } from "./CantBoot";
 import { ConnectionContext, hasBar } from "./connection";
+import { NoWorkspace } from "./Entrance";
 import { NotFound } from "./NotFound";
 import { Page } from "./Page";
 import { Pane } from "./Pane";
-import { useServer } from "./server";
-import { ForYou, titled, useDot } from "./title";
+import { ForYou, titled, useDot, WorkspaceName } from "./title";
 import { Voice } from "./Voice";
 
 /** Whether what had the focus is gone. */
@@ -42,9 +42,9 @@ export type Make = Record<"invite" | "newChannel", (event: { currentTarget: Elem
 
 /** The frame of every page: the sidebar and the main area. A phone shows one of them at a time, and its home page is the sidebar. The window itself never scrolls. */
 export function Shell() {
-  const { pathname } = useLocation(), how = useNavigationType(), phone = usePhone(), narrow = useNarrow(), { name } = useServer();
+  const { pathname } = useLocation(), how = useNavigationType(), phone = usePhone(), narrow = useNarrow();
   const inSettings = useMatch("/settings/*") !== null, talk = useMatch("/c/:channel/*")?.params.channel;
-  const start = useStart(), { boot, end, connection } = start;
+  const start = useStart(), { boot, end, connection } = start, name = boot?.workspace.name ?? "moot";
   const list = phone && pathname === "/" && !end;
   const frame = useRef<HTMLDivElement>(null);
 
@@ -120,9 +120,10 @@ export function Shell() {
   }, []);
 
   // Whoever was signed in goes, wherever they are. A page that needs no sign-in stays for who is not.
+  if (end === "not here") return <NoWorkspace />;
   if (end && boot) return <ToLogin why={end} />;
   return (
-    <ConnectionContext value={connection}><ForYou value={count}>
+    <ConnectionContext value={connection}><WorkspaceName value={name}><ForYou value={count}>
       <div ref={frame} className="flex h-dvh overflow-hidden bg-sidebar pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
         {!phone && talk && <SkipLink onSkip={() => front()?.focus()}>Skip to the conversation</SkipLink>}
         {!phone && !end && <div className="w-64 shrink-0 border-r"><Pane as="h2">{inSettings ? <SettingsNav boot={boot} /> : <Sidebar start={start} open={open} {...make} />}</Pane></div>}
@@ -138,7 +139,7 @@ export function Shell() {
         <Shortcuts {...layer("shortcuts")} />
         <Makes ref={makes} />
       </div>
-    </ForYou></ConnectionContext>
+    </ForYou></WorkspaceName></ConnectionContext>
   );
 }
 
@@ -149,10 +150,9 @@ function Makes({ ref }: { ref: Ref<Make> }) {
   return <>{inviting}{making}</>;
 }
 
-/** To the sign-in page, and from there back to this one. Who chose to sign out was going nowhere. */
 function ToLogin({ why }: { why: End }) {
-  const { pathname, search, hash } = useLocation(), from = pathname.replace(/^\/+/, "/") + search + hash; // with two in front it is the address of another server
-  return <Navigate to="/login" replace state={why === "left" ? null : { from, why } satisfies Way} />;
+  useEffect(() => toLogin(why), [why]);
+  return null;
 }
 
 /** Around the pages that need a sign-in and what the server says at the start: `useBoot` has it for them. */

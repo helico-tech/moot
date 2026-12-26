@@ -1,6 +1,9 @@
 import { BrowserRouter, Route, Routes } from "react-router";
+import { CardSkeleton } from "@/features/auth/Card";
 import { Invite } from "@/features/auth/Invite";
+import { Link } from "@/features/auth/Link";
 import { Login } from "@/features/auth/Login";
+import { Passkeys } from "@/features/auth/Passkeys";
 import { Setup } from "@/features/auth/Setup";
 import { Channels } from "@/features/channels/Channels";
 import { Conversation } from "@/features/conversation/Conversation";
@@ -10,8 +13,10 @@ import { FormSkeleton } from "@/features/settings/FormSkeleton";
 import { InvitesSkeleton } from "@/features/settings/InvitesSkeleton";
 import { DEVICE, Invites, INVITES, Settings, SETTINGS, WORKSPACE, Workspace } from "@/features/settings/pages";
 import { Thread } from "@/features/thread/Thread";
+import { base } from "@/lib/address";
+import { Entrance } from "./Entrance";
 import { Home } from "./Home";
-import { NotFound } from "./NotFound";
+import { NoPage, NotFound } from "./NotFound";
 import { HOME, Page } from "./Page";
 import { late, Pane } from "./Pane";
 import { Admins, Booted, Shell } from "./Shell";
@@ -23,39 +28,49 @@ const Lists = late(() => import("@/features/kit/Lists"));
 const KitMessages = late(() => import("@/features/kit/Messages"));
 const Overlays = late(() => import("@/features/kit/Overlays"));
 
+/** The pages of the server. */
+const OfServer = () => (
+  <Routes>
+    <Route path="/kit/foundations" element={<Foundations />} />
+    <Route path="/kit/controls" element={<Controls />} />
+    <Route path="/kit/lists" element={<Lists />} />
+    <Route path="/kit/messages" element={<KitMessages />} />
+    <Route path="/kit/overlays" element={<Overlays />} />
+    <Route path="/kit/dialogs" element={<Dialogs />} />
+    <Route path="/setup" element={<Passkeys><Setup /></Passkeys>} />
+    <Route path="/login" element={<Passkeys><Login /></Passkeys>} />
+    <Route path="/link" element={<Passkeys><Link /></Passkeys>} />
+    <Route path="/" element={<Entrance />} />
+    <Route path="*" element={<NoPage />} />
+  </Routes>
+);
+
+/** Those of a workspace. Their addresses leave out the workspace's own, which the router puts in front. */
+const OfWorkspace = () => (
+  <Routes>
+    <Route path="/invite" element={<Passkeys loading={<CardSkeleton />}><Invite /></Passkeys>} />
+    <Route element={<Shell />}>
+      <Route element={<Booted />}>
+        <Route path="/" element={<Home />} />
+        <Route path="/c/:channel" element={<Conversation />}>
+          <Route path="people" element={<People />} />
+          <Route path="t/:root" element={<Thread />} />
+          <Route path="u/:user" element={<Profile />} />
+        </Route>
+        <Route path="/channels" element={<Channels />} />
+        <Route path={DEVICE.to} element={<Page title="Settings" back={HOME} loading={<FormSkeleton heading />}><Settings /></Page>} />
+        <Route path={INVITES.to} element={<Page title={INVITES.name} back={SETTINGS} loading={<InvitesSkeleton />}><Invites /></Page>} />
+        <Route element={<Admins />}>
+          <Route path={WORKSPACE.to} element={<Page title={WORKSPACE.name} back={SETTINGS} loading={<FormSkeleton />}><Workspace /></Page>} />
+        </Route>
+      </Route>
+      <Route path="*" element={<NotFound />} />
+    </Route>
+  </Routes>
+);
+
+/** A page never goes from one to the other, or to another workspace, without being loaded again: `goTo`. */
 export function Pages() {
-  return (
-    <BrowserRouter>
-      <Pane whole>
-        <Routes>
-          <Route path="/kit/foundations" element={<Foundations />} />
-          <Route path="/kit/controls" element={<Controls />} />
-          <Route path="/kit/lists" element={<Lists />} />
-          <Route path="/kit/messages" element={<KitMessages />} />
-          <Route path="/kit/overlays" element={<Overlays />} />
-          <Route path="/kit/dialogs" element={<Dialogs />} />
-          <Route path="/setup" element={<Setup />} />
-          <Route path="/login" element={<Login />} />
-          <Route path="/invite" element={<Invite />} />
-          <Route element={<Shell />}>
-            <Route element={<Booted />}>
-              <Route path="/" element={<Home />} />
-              <Route path="/c/:channel" element={<Conversation />}>
-                <Route path="people" element={<People />} />
-                <Route path="t/:root" element={<Thread />} />
-                <Route path="u/:user" element={<Profile />} />
-              </Route>
-              <Route path="/channels" element={<Channels />} />
-              <Route path={DEVICE.to} element={<Page title="Settings" back={HOME} loading={<FormSkeleton heading />}><Settings /></Page>} />
-              <Route path={INVITES.to} element={<Page title={INVITES.name} back={SETTINGS} loading={<InvitesSkeleton />}><Invites /></Page>} />
-              <Route element={<Admins />}>
-                <Route path={WORKSPACE.to} element={<Page title={WORKSPACE.name} back={SETTINGS} loading={<FormSkeleton />}><Workspace /></Page>} />
-              </Route>
-            </Route>
-            <Route path="*" element={<NotFound />} />
-          </Route>
-        </Routes>
-      </Pane>
-    </BrowserRouter>
-  );
+  const at = base();
+  return <BrowserRouter basename={at || "/"}><Pane whole>{at ? <OfWorkspace /> : <OfServer />}</Pane></BrowserRouter>;
 }

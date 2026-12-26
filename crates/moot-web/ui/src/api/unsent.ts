@@ -59,8 +59,7 @@ export const inOrder = (unsent: Unsent[], time: number) => unsent.map((one) => (
 
 /** Puts a message at the end of its channel or its thread, and sends it. */
 export function send(qc: QueryClient, me: number, channel: number, text: string, thread?: number) {
-  // Not randomUUID: over plain HTTP there is none.
-  const nonce = Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const nonce = crypto.randomUUID();
   const one = { nonce, channel, ...(thread !== undefined && { thread }), text, at: Date.now() };
   store(nonce, one);
   change(qc, (all) => [...all, unsent(me, one, false)]);

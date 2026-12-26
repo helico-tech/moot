@@ -1,10 +1,12 @@
 import { test as base, expect } from "@playwright/test";
-import { OWNER, Person, type Who } from "./person";
+import { type Op, type Output, pathOf } from "../src/api/client";
+import { Passkey } from "./passkey";
+import { atHome, cookieOf, Person } from "./person";
 import { Server, type Serve } from "./server";
 import { Watch } from "./watch";
 
 export type TestServer = Server & {
-  /** Names the workspace "Test" and gives its owner, Mia, in `#general`. */
+  /** Makes the workspace "Test", at `/test`, and gives its owner, Mia, in `#general`. */
   setup: () => Promise<Person>;
   /** Somebody new in `#general`, whom Mia has invited: `join("ben", "Ben Okafor")`. After `setup`. */
   join: (handle: string, name: string) => Promise<Person>;
@@ -25,24 +27,24 @@ export const test = base.extend<Fixtures>({
 
   server: async ({ serve, browser }, use, info) => {
     const server = await Server.start(serve), people: Person[] = [];
-    /** Makes an account with the token of this link. */
-    const enter = async (op: "setup.complete" | "invite.accept", link: string, who: Who, more: object) => {
-      const answer = await fetch(`${server.url}/api/v1/${op}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ token: new URL(link).hash.slice(1), ...who, ...more }),
-      });
-      if (!answer.ok) throw new Error(`${op}: ${await answer.text()}`);
-      const person = new Person(browser, server, who);
+    /** Makes an account with the token of this link and a passkey, and keeps the session that comes with it. */
+    const enter = async (noun: "setup" | "invite", link: string, you: { handle: string; name: string }, more: object = {}) => {
+      const post = async (op: Op, input: object) => {
+        const answer = await fetch(server.url + pathOf(op, server.workspace), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) });
+        if (!answer.ok) throw new Error(`${op}: ${await answer.text()}`);
+        return answer;
+      };
+      const start = await post(`${noun}.start`, { token: new URL(link).hash.slice(1), ...you, ...more });
+      const { key: passkey, input } = Passkey.make((await start.json()) as Output<"passkey.start">, server.url);
+      const person = new Person(browser, server, { handle: you.handle, passkey }, cookieOf(await post(`${noun}.finish`, input)));
       people.push(person);
       return person;
     };
-    const setup = async () => enter("setup.complete", await server.setupLink, OWNER, { workspace_name: "Test", name: "Mia Larsen" });
+    const setup = async () => enter("setup", await server.setupLink, { handle: "mia", name: "Mia Larsen" }, { workspace_name: "Test", workspace_address: "test" });
     const join = async (handle: string, name: string) => {
       const [mia] = people;
       if (!mia) throw new Error("join: nobody has set it up");
-      const { url } = await mia.api("invite.create", { max_uses: 1 });
-      return enter("invite.accept", url, { handle, password: OWNER.password }, { name });
+      return enter("invite", (await mia.api("invite.create", { max_uses: 1 })).url, { handle, name });
     };
     let well = false;
     try {
@@ -56,7 +58,7 @@ export const test = base.extend<Fixtures>({
     }
   },
 
-  // `page.goto("/c/1")` is a page of the test's server.
+  // `page.goto("/c/1")` is a page of the test's server, in its workspace: `atHome`.
   baseURL: ({ server }, use) => use(server.url),
 
   // It asks for the server so that it ends first: a fault it finds then still gets the server's log.
@@ -66,7 +68,8 @@ export const test = base.extend<Fixtures>({
     expect(watch.take(), "what went wrong in the browser").toEqual([]);
   },
 
-  context: async ({ context, watch }, use) => {
+  context: async ({ context, server, watch }, use) => {
+    atHome(context, server);
     watch.listen(context);
     await use(context);
   },
@@ -74,4 +77,5 @@ export const test = base.extend<Fixtures>({
   expectErrors: ({ watch }, use) => use((...patterns) => watch.allow(...patterns)),
 });
 
+export { passkeys } from "./passkey";
 export { expect };

@@ -3,29 +3,45 @@
 use std::net::{IpAddr, Ipv6Addr};
 use std::sync::OnceLock;
 
-use argon2::{Argon2, PasswordHasher, PasswordVerifier, password_hash::phc::PasswordHash};
 use axum::http::{HeaderMap, HeaderValue, header};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use moot_api::{ApiError, ErrorCode, Role, Time};
+use moot_api::{Account, ApiError, ErrorCode, Role, Time};
 use sha2::{Digest, Sha256};
 
 use crate::ops::Cx;
-use crate::{App, log, store};
+use crate::passkeys::{self, New, Site};
+use crate::store::{NewAccount, Out, Transaction, Uid};
+use crate::{App, Shared, log, store};
 
-/// How many characters a new password must have.
-pub const MIN_PASSWORD: u32 = 10;
-/// How many passwords are hashed at a time: each takes 19 MiB and a whole core.
-pub const HASHERS: usize = 4;
-/// A hash that no password fits, with the numbers of the real ones: salt and hash are all zeros.
-const NOBODY: &str =
-    "$argon2id$v=19$m=19456,t=2,p=1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 /// How often `last_used_at` moves at most.
 const HOUR: i64 = 3_600_000;
+/// How long somebody who showed a passkey or a link can hand out their account.
+const FRESH: i64 = 10 * 60_000;
 
-/// Who is signed in.
+/// Somebody with an account, in a browser with its session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignedIn {
+    /// Of the account.
+    pub id: i64,
+    pub uid: Uid,
+    pub server_admin: bool,
+    /// The id of the session.
+    pub session: i64,
+    /// When the session was last used, to the hour.
+    pub used_at: Time,
+    /// When a passkey or a link was last shown in it.
+    pub verified_at: Time,
+    /// The passkey that it was last opened with. `None`: it was a link.
+    pub passkey: Option<i64>,
+}
+
+/// Somebody in a workspace: a person or a bot.
 #[derive(Debug, Clone)]
 pub struct Caller {
+    /// Of the user.
     pub id: i64,
+    /// In which their id, and that of a token, counts.
+    pub workspace: i64,
     pub role: Role,
     pub key: Key,
     /// When the key was last used, to the hour. `None`: never.
@@ -35,14 +51,27 @@ pub struct Caller {
 /// What somebody is signed in with, by its id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Key {
+    /// In the server's database.
     Session(i64),
+    /// In that of the workspace.
     Token(i64),
 }
 
+/// Who asks.
+#[derive(Debug, Clone, Default)]
+pub struct Asks {
+    /// `None`: nobody is signed in, or they came with a token.
+    pub account: Option<SignedIn>,
+    /// Who they are in the workspace that they ask. `None`: they are not in it, or it was the server that they asked.
+    pub caller: Option<Caller>,
+}
+
 /// What signing in and links need to know of the browser that asks, and the cookie that it gets with the answer.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Browser {
     https: bool,
+    /// The address that it asks, where passkeys work there.
+    pub site: Option<Site>,
     /// Where people open moot, for a link that somebody sends: `MOOT_URL`, or else where this browser opened it.
     pub address: Option<String>,
     /// The value of its session cookie.
@@ -53,14 +82,15 @@ pub struct Browser {
 }
 
 impl Browser {
-    pub fn of(app: &App, headers: &HeaderMap) -> Self {
+    pub fn of(server: &Shared, headers: &HeaderMap) -> Self {
         let user_agent = headers.get(header::USER_AGENT).map(|v| String::from_utf8_lossy(v.as_bytes()));
-        let https = is_https(app, headers);
+        let https = is_https(server, headers);
         let opened = text(headers, "host").map(|host| format!("{}://{host}", if https { "https" } else { "http" }));
         Self {
             https,
-            address: app.url.clone().or(opened),
-            session: cookie(headers, cookie_name(app, headers)).map(str::to_string),
+            site: passkeys::site_of(server.sites(), headers).cloned(),
+            address: server.url.clone().or(opened),
+            session: cookie(headers, cookie_name(server, headers)).map(str::to_string),
             user_agent: user_agent.unwrap_or_default().chars().take(300).collect(),
             cookie: OnceLock::new(),
         }
@@ -97,92 +127,196 @@ pub fn secret() -> Result<String, ApiError> {
     Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
+/// What the workspaces are to know a new account by.
+pub fn uid() -> Result<Uid, ApiError> {
+    let mut bytes = [0; 16];
+    getrandom::fill(&mut bytes).map_err(|e| store::Error::Other(format!("no random bytes: {e}")))?;
+    Ok(bytes)
+}
+
 /// All that the database keeps of a secret.
 pub fn hash(secret: &str) -> [u8; 32] {
     Sha256::digest(secret).into()
 }
 
-/// The user behind a request; `None` when nobody is signed in, or no longer. A request that comes with a cookie must come
-/// from moot's own pages, else it is `forbidden`. One with a bearer token may come from anywhere: its cookie is ignored.
-pub async fn identify(app: &App, headers: &HeaderMap) -> Result<Option<Caller>, ApiError> {
+/// Who is behind a request to the server or to a workspace. One that comes with a cookie must come from moot's own pages, else
+/// it is `forbidden`. One with a bearer token may come from anywhere: its cookie is ignored, and to the server it is nobody.
+pub async fn identify(server: &Shared, app: Option<&App>, headers: &HeaderMap) -> Result<Asks, ApiError> {
     if bearer(headers).is_some() {
-        return token_caller(app, headers).await;
+        let Some(app) = app else { return Ok(Asks::default()) };
+        return Ok(Asks { account: None, caller: token_caller(app, headers).await? });
     }
-    let Some(value) = cookie(headers, cookie_name(app, headers)) else { return Ok(None) };
+    let Some(value) = cookie(headers, cookie_name(server, headers)) else { return Ok(Asks::default()) };
     if !same_origin(headers) {
         return Err(ApiError::new(ErrorCode::Forbidden, "This request came from another site."));
     }
-    let (hash, now) = (hash(value), app.clock.now());
-    Ok(app.store.read(move |tx| store::session_caller(tx, &hash, now)).await?)
+    let (hash, now) = (hash(value), server.clock.now());
+    let account = server.accounts.read(move |tx| store::session(tx, &hash, now)).await?;
+    let caller = match (app, &account) {
+        (Some(app), Some(account)) => caller(app, account).await?,
+        _ => None,
+    };
+    Ok(Asks { account, caller })
+}
+
+/// Who somebody with an account is in a workspace. `None`: they are not in it.
+async fn caller(app: &App, account: &SignedIn) -> Result<Option<Caller>, ApiError> {
+    let (uid, key, used_at) = (account.uid, Key::Session(account.session), Some(account.used_at));
+    let user = app.store.read(move |tx| store::user_of_account(tx, &uid)).await?;
+    Ok(user.map(|(id, role)| Caller { id, workspace: app.id, role, key, used_at }))
 }
 
 /// The user behind a bearer token, and never behind a cookie.
 pub async fn token_caller(app: &App, headers: &HeaderMap) -> Result<Option<Caller>, ApiError> {
     let Some(token) = bearer(headers) else { return Ok(None) };
-    let hash = hash(token);
-    Ok(app.store.read(move |tx| store::token_caller(tx, &hash)).await?)
+    let (hash, workspace) = (hash(token), app.id);
+    Ok(app.store.read(move |tx| store::token_caller(tx, workspace, &hash)).await?)
+}
+
+/// Whether whoever opened a stream is still who they were.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Still {
+    Here,
+    SignedOut,
+    /// Not active in this workspace any more.
+    Out,
+}
+
+/// Looks the session or the token up again, by its id: the secret in a cookie can change.
+pub async fn still(app: &App, who: &Caller) -> Result<Still, ApiError> {
+    let (id, key, now) = (who.id, who.key, app.clock.now());
+    let works = match key {
+        Key::Session(session) => app.accounts.read(move |tx| store::still_signed_in(tx, session, now)).await?,
+        Key::Token(token) => app.store.read(move |tx| store::still_has_token(tx, token)).await?,
+    };
+    if !works {
+        return Ok(Still::SignedOut);
+    }
+    let out = app.store.read(move |tx| store::is_deactivated(tx, id)).await?;
+    Ok(if out { Still::Out } else { Still::Here })
 }
 
 /// Notes that the caller's session or token is used, at most once an hour. The browser then gets its cookie again, so it
 /// keeps it for as long as the session works. When this fails, the call goes on.
-pub async fn touch(app: &App, cx: &Cx) {
-    let Some(caller) = &cx.caller else { return };
-    let now = app.clock.now();
-    let key = caller.key;
-    if caller.used_at.is_some_and(|at| now.0 - at.0 < HOUR) {
-        return;
-    }
-    match app.store.write(move |tx, _| store::use_key(tx, key, now, Time(now.0 - HOUR))).await {
-        Ok(true) => {
-            if let (Key::Session(_), Some(session)) = (key, &cx.browser.session) {
-                cx.browser.keep(session);
+pub async fn touch(server: &Shared, app: Option<&App>, cx: &Cx) {
+    let now = server.clock.now();
+    let before = Time(now.0 - HOUR);
+    let failed = |e| log(format_args!("Cannot note that a session or token was used: {e}"));
+    match (&cx.asks, app) {
+        (Asks { account: Some(SignedIn { session, used_at, .. }), .. }, _) if *used_at <= before => {
+            let session = *session;
+            match server.accounts.write(move |tx, _| store::use_session(tx, session, now, before)).await {
+                Ok(true) => {
+                    if let Some(session) = &cx.browser.session {
+                        cx.browser.keep(session);
+                    }
+                }
+                // Another call was first, or it has just ended.
+                Ok(false) => {}
+                Err(e) => failed(e),
             }
         }
-        // Another call was first, or it has just ended.
-        Ok(false) => {}
-        Err(e) => log(format_args!("Cannot note that a session or token was used: {e}")),
+        (Asks { caller: Some(Caller { key: Key::Token(id), used_at, .. }), .. }, Some(app))
+            if used_at.is_none_or(|at| at <= before) =>
+        {
+            let id = *id;
+            if let Err(e) = app.store.write(move |tx, _| store::use_token(tx, id, now, before)).await {
+                failed(e);
+            }
+        }
+        _ => {}
     }
 }
 
-/// argon2id, 19 MiB, 2 passes, 1 lane: the crate's defaults. Never call it with a transaction open.
-pub async fn hash_password(app: &App, password: String) -> Result<String, ApiError> {
-    let hash = slowly(app, move || {
-        Argon2::default().hash_password(password.as_bytes()).map(|hash: PasswordHash| hash.to_string())
-    });
-    Ok(hash.await?.map_err(|e| store::Error::Other(format!("cannot hash a password: {e}")))?)
+/// A session that is about to be opened. Its secret is for the browser, once this is written.
+pub struct Opening {
+    hash: [u8; 32],
+    user_agent: String,
+    now: Time,
+    /// The session that the browser has already.
+    was: Option<SignedIn>,
 }
 
-/// Whether this password fits the hash. Without one the answer is no, and takes as long. Never call it with a transaction
-/// open.
-pub async fn check_password(app: &App, password: String, hash: Option<String>) -> Result<bool, ApiError> {
-    slowly(app, move || {
-        let hash = hash.as_deref().unwrap_or(NOBODY);
-        Argon2::default().verify_password(password.as_bytes(), hash).is_ok()
-    })
-    .await
+impl Opening {
+    pub fn of(server: &Shared, cx: &Cx) -> Result<(String, Self), ApiError> {
+        let (secret, now) = (secret()?, server.clock.now());
+        let (user_agent, was) = (cx.browser.user_agent.clone(), cx.asks.account.clone());
+        Ok((secret.clone(), Self { hash: hash(&secret), user_agent, now, was }))
+    }
+
+    /// The session that the browser has stays when it is of the same account: with another secret, so that a copy of the old
+    /// cookie is worth nothing. One of somebody else stays as it is.
+    pub fn open(&self, tx: &Transaction, out: &mut Out, account_id: i64, passkey: Option<i64>) -> store::Result<()> {
+        let Self { hash, user_agent, now, was } = self;
+        if let Some(was) = was.as_ref().filter(|was| was.id == account_id)
+            && store::renew_session(tx, was.session, hash, passkey, *now)?
+        {
+            return Ok(());
+        }
+        store::add_session(tx, account_id, hash, passkey, user_agent, *now)?;
+        if store::end_old_sessions(tx, account_id)? {
+            out.check.push(account_id);
+        }
+        Ok(())
+    }
 }
 
-/// Waits for its turn. It keeps its place until it is done, also when the client has gone.
-async fn slowly<T: Send + 'static>(app: &App, f: impl FnOnce() -> T + Send + 'static) -> Result<T, ApiError> {
-    let turn = app.hashers.clone().acquire_owned().await;
-    let done = tokio::task::spawn_blocking(move || {
-        let _turn = turn;
-        f()
-    });
-    Ok(done.await.map_err(|e| store::Error::Other(e.to_string()))?)
+/// Makes an account with its passkey, and opens its first session.
+pub fn add_person(
+    tx: &Transaction,
+    out: &mut Out,
+    (uid, handle, name): (Uid, &str, &str),
+    server_admin: bool,
+    passkey: &New,
+    session: &Opening,
+) -> store::Result<Account> {
+    let id = store::add_account(tx, &NewAccount { uid, handle, name, server_admin }, session.now)?;
+    let passkey = store::add_passkey(tx, id, passkey, session.now)?;
+    session.open(tx, out, id, Some(passkey))?;
+    store::account(tx, id)
+}
+
+/// Who asks for something that hands their account to somebody, or that goes on after their session: they showed a passkey or a
+/// link just now. The only check of it: contract.md, section 6, "A fresh session".
+pub async fn fresh<'a>(server: &Shared, cx: &'a Cx) -> Result<&'a SignedIn, ApiError> {
+    let me = cx.account()?;
+    cx.site(server)?;
+    if server.demo || me.verified_at.0 >= server.clock.now().0 - FRESH {
+        return Ok(me);
+    }
+    // Whoever came in with a link may have no passkey to show. Which address was asked plays no part: anybody can write that.
+    if let (None, Some(own)) = (me.passkey, server.sites().first()) {
+        let (id, host) = (me.id, own.host().to_string());
+        if server.accounts.read(move |tx| store::credential_ids(tx, id, &host)).await?.is_empty() {
+            return Ok(me);
+        }
+    }
+    Err(ApiError::new(ErrorCode::Forbidden, "Use your passkey again to do this.").at("session"))
+}
+
+/// Whether the session that asks is still there, in the transaction that depends on it: it may have been ended since.
+pub fn still_there(tx: &Transaction, me: &SignedIn, now: Time) -> store::Result<()> {
+    if store::still_signed_in(tx, me.session, now)? { Ok(()) } else { Err(sign_in_first().into()) }
+}
+
+/// Runs something that has more than one step. A client that goes away does not stop it between two of them.
+pub async fn to_the_end<T: Send + 'static>(
+    work: impl Future<Output = Result<T, ApiError>> + Send + 'static,
+) -> Result<T, ApiError> {
+    tokio::spawn(work).await.map_err(|e| store::Error::Other(e.to_string()))?
 }
 
 /// Where a request comes from, for the limits: a whole /64 counts as one, because that is what one person gets. It is the
 /// address of the connection, or what the proxy in front says it was. Only a connection from this machine is a proxy, and
 /// one from a private address when `MOOT_URL` is https: anybody else could write there what they like.
-pub fn address(app: &App, headers: &HeaderMap, peer: IpAddr) -> IpAddr {
+pub fn address(server: &Shared, headers: &HeaderMap, peer: IpAddr) -> IpAddr {
     // `::ffff:10.0.0.1` is what an IPv4 address looks like to a server that listens on `[::]`.
     let peer = peer.to_canonical();
     let private = match peer {
         IpAddr::V4(ip) => ip.is_private(),
         IpAddr::V6(ip) => ip.is_unique_local(),
     };
-    let https = app.url.as_deref().is_some_and(|url| url.starts_with("https://"));
+    let https = server.url.as_deref().is_some_and(|url| url.starts_with("https://"));
     let proxy = peer.is_loopback() || (private && https);
     // The last one is what our own proxy added; those before it came with the request.
     let last = headers.get_all("x-forwarded-for").into_iter().next_back().filter(|_| proxy);
@@ -197,11 +331,21 @@ pub fn sign_in_first() -> ApiError {
     ApiError::new(ErrorCode::Unauthorized, "Sign in to go on.")
 }
 
+/// For a path that has nothing, and for an operation that this server does not have.
+pub fn nothing_here() -> ApiError {
+    ApiError::new(ErrorCode::NotFound, "There is nothing here.")
+}
+
+/// The same for a workspace that one is not in and for an address that nobody has, so that nobody finds out which there are.
+pub fn no_workspace() -> ApiError {
+    ApiError::new(ErrorCode::NotFound, "There is no workspace here, or you are not in it.")
+}
+
 fn text<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers.get(name)?.to_str().ok()
 }
 
-/// Another scheme, such as the password of a proxy in front, is not for moot.
+/// Another scheme, such as the `Basic` of a proxy in front, is not for moot.
 fn bearer(headers: &HeaderMap) -> Option<&str> {
     let value = text(headers, "authorization")?;
     let (scheme, token) = value.split_once(' ').unwrap_or((value, ""));
@@ -218,12 +362,12 @@ const COOKIE: &str = "moot_session";
 const SECURE_COOKIE: &str = "__Host-moot_session";
 
 /// The one name that fits this request.
-fn cookie_name(app: &App, headers: &HeaderMap) -> &'static str {
-    if is_https(app, headers) { SECURE_COOKIE } else { COOKIE }
+fn cookie_name(server: &Shared, headers: &HeaderMap) -> &'static str {
+    if is_https(server, headers) { SECURE_COOKIE } else { COOKIE }
 }
 
-fn is_https(app: &App, headers: &HeaderMap) -> bool {
-    let ours = app.url.as_deref().and_then(|url| url.strip_prefix("https://"));
+fn is_https(server: &Shared, headers: &HeaderMap) -> bool {
+    let ours = server.url.as_deref().and_then(|url| url.strip_prefix("https://"));
     text(headers, "x-forwarded-proto") == Some("https")
         || ours.zip(text(headers, "host")).is_some_and(|(ours, host)| ours.eq_ignore_ascii_case(host))
 }
@@ -246,13 +390,14 @@ fn same_origin(headers: &HeaderMap) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Clock;
-    use crate::store::Store;
+    use crate::store::{Kind, Store};
+    use crate::{Clock, Settings};
 
     #[test]
     fn the_address_of_whoever_asks() {
         let clock = Clock::default();
-        let mut app = App::new(Store::in_memory(clock.clone()).unwrap(), clock);
+        let accounts = Store::in_memory(Kind::Server, clock.clone()).unwrap();
+        let mut server = Shared::new(accounts, Settings { clock, ..Default::default() });
         let none: &[&str] = &[];
         let https = Some("https://chat.example.com");
         for (url, peer, forwarded, from) in [
@@ -280,24 +425,13 @@ mod tests {
             (None, "127.0.0.1", &["2001:db8:1:2:ffff::1"], "2001:db8:1:2::"),
             (None, "::ffff:203.0.113.9", none, "203.0.113.9"),
         ] {
-            app.url = url.map(str::to_string);
+            server.settings.url = url.map(str::to_string);
             let mut headers = HeaderMap::new();
             for line in forwarded {
                 headers.append("x-forwarded-for", HeaderValue::from_str(line).unwrap());
             }
-            let got = address(&app, &headers, peer.parse().unwrap());
+            let got = address(&server, &headers, peer.parse().unwrap());
             assert_eq!(got, from.parse::<IpAddr>().unwrap(), "{url:?}, {peer}, {forwarded:?}");
         }
-    }
-
-    /// One that cannot be read would be refused at once, and tell which handles exist.
-    #[test]
-    fn the_hash_of_nobody_takes_as_long_as_a_real_one() {
-        let real: PasswordHash = Argon2::default().hash_password(b"ten or more").unwrap();
-        let nobody = PasswordHash::new(NOBODY).unwrap();
-        assert_eq!((nobody.algorithm, nobody.version, &nobody.params), (real.algorithm, real.version, &real.params));
-        assert_eq!(nobody.hash.unwrap().as_ref().len(), real.hash.unwrap().as_ref().len());
-        let no = Argon2::default().verify_password(b"ten or more", NOBODY).unwrap_err();
-        assert_eq!(no, argon2::password_hash::Error::PasswordInvalid);
     }
 }

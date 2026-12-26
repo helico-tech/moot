@@ -4,17 +4,13 @@ use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::net::Ipv4Addr;
 
-use moot_api::{ChannelKind, Role, Time, UserKind, UserRef};
+use moot_api::{ChannelKind, Role, Time, UserRef};
 use serde_json::{Value, json};
 
-use crate::auth::{Browser, Caller, Key};
-use crate::ops::{self, Cx};
-use crate::store::{self, NewUser, Result};
-use crate::{App, Clock};
-
-/// The hash of `demo-team`, for all of them. It is no secret, and making it at each start would take time.
-const PASSWORD: &str =
-    "$argon2id$v=19$m=19456,t=2,p=1$tnqkM8AytjJL64k4KeGIkw$7WmrJt4miDLpFdr6ElfjB95xw/MnDgpEEhigSzdS6H8";
+use crate::auth::{Asks, Browser, Caller, Key};
+use crate::ops::{self, Cx, Place};
+use crate::store::{self, Kind, NewAccount, NewUser, Result, Store, Uid};
+use crate::{App, Clock, Server, Settings, Shared};
 
 const MINUTE: i64 = 60_000;
 const HOUR: i64 = 60 * MINUTE;
@@ -92,46 +88,69 @@ const FOR_NOOR: &[(&str, &[&str])] = &[
     ("🦆", &["sam", "aiko"]),
 ];
 
-/// Fills an empty store. The people and `#general` are written straight into it, and everything they do comes from calling
-/// operations.
-pub async fn fill(app: &App) -> Result<()> {
-    let now = app.clock.now();
-    let start = Time(now.0 - TEAM_AGE);
+/// Everyone with an account, and their role. The first one runs the server.
+const PEOPLE: &[(&str, &str, Role)] = &[
+    ("mia", "Mia Larsen", Role::Owner),
+    ("tom", "Tom Becker", Role::Admin),
+    ("priya", "Priya Nair", Role::Member),
+    ("jonas", "Jonas Weber", Role::Member),
+    ("aiko", "Aiko Tanaka 田中愛子", Role::Member),
+    ("sam", "Sam O'Neill", Role::Member),
+    ("lucia", "Lucía Fernández", Role::Member),
+    ("omar", "عمر حداد", Role::Member),
+    ("lee", "Lee", Role::Member),
+    ("maximiliane-hohenberg", "Maximiliane von Hohenberg-Lichtenstein", Role::Member),
+    ("noor", "Noor de Vries", Role::Member),
+];
+
+/// A server in memory with one workspace. The people and `#general` are written straight into the databases,
+/// and everything they do comes from calling operations.
+pub async fn server(settings: Settings) -> Result<Server> {
+    let server = Server::demo(settings)?;
+    let start = Time(server.clock.now().0 - TEAM_AGE);
+    let uid = |i: usize| -> Uid { [i as u8 + 1; 16] };
+    let (address, name) = ("harbour-bikes", "Harbour Bikes");
+    let place = server.accounts.write(move |tx, _| {
+        let id = store::add_workspace(tx, 0, address, name, start)?;
+        store::make_ready(tx, id)?;
+        for (i, &(handle, name, role)) in PEOPLE.iter().enumerate() {
+            let server_admin = role == Role::Owner;
+            let person = NewAccount { uid: uid(i), handle, name, server_admin };
+            let account = store::add_account(tx, &person, start)?;
+            // She is in no workspace any more.
+            if handle != "noor" {
+                store::add_membership(tx, account, id)?;
+            }
+        }
+        Ok(id)
+    });
+    let app = server.app(place.await?, address, Store::in_memory(Kind::Workspace, server.clock.clone())?);
     let people = app.store.write(move |tx, _| {
-        let add = |handle, name, role| {
-            let person = NewUser { kind: UserKind::Human, handle, name, role, password_hash: Some(PASSWORD) };
-            store::add_user(tx, &person, start)
-        };
-        let mia = add("mia", "Mia Larsen", Role::Owner)?;
-        add("tom", "Tom Becker", Role::Admin)?;
-        let priya = add("priya", "Priya Nair", Role::Member)?;
+        for (i, &(handle, name, role)) in PEOPLE.iter().enumerate() {
+            store::add_user(tx, &NewUser { account: Some(uid(i)), handle, name, role }, start)?;
+        }
+        let id = |handle: &str| store::user(tx, &UserRef::Handle(handle.into())).map(|user| user.id);
+        let (mia, priya) = (id("mia")?, id("priya")?);
         store::set_status(tx, priya, "At the workshop")?;
-        add("jonas", "Jonas Weber", Role::Member)?;
-        add("aiko", "Aiko Tanaka 田中愛子", Role::Member)?;
-        add("sam", "Sam O'Neill", Role::Member)?;
-        add("lucia", "Lucía Fernández", Role::Member)?;
-        add("omar", "عمر حداد", Role::Member)?;
-        add("lee", "Lee", Role::Member)?;
-        add("maximiliane-hohenberg", "Maximiliane von Hohenberg-Lichtenstein", Role::Member)?;
-        let noor = add("noor", "Noor de Vries", Role::Member)?;
-        let bot = NewUser {
-            kind: UserKind::Bot,
-            handle: "workshop-bot",
-            name: "Workshop bot",
-            role: Role::Member,
-            password_hash: None,
-        };
+        let bot = NewUser { account: None, handle: "workshop-bot", name: "Workshop bot", role: Role::Member };
         store::add_user(tx, &bot, start)?;
 
         let general = store::add_channel(tx, ChannelKind::Public, "general", "", mia, start)?;
-        store::name_workspace(tx, "Harbour Bikes", general)?;
+        store::name_workspace(tx, name, general)?;
         for user in store::users(tx, 0, u32::MAX)? {
             store::add_member(tx, general, user.id, start)?;
         }
-        Ok(noor)
+        id("noor")
     });
     let noor = people.await?;
+    work(&app, noor).await?;
+    server.add(app);
+    Ok(server)
+}
 
+/// What they all did since. `noor` is who has left.
+async fn work(app: &App, noor: i64) -> Result<()> {
+    let now = app.clock.now();
     let mut deeds: Vec<(i64, &str, &str, Value)> = Vec::new();
     let topic = "Who is where, deliveries and visitors. News for everyone at Harbour Bikes.";
     deeds.push((299 * DAY, "mia", "channel.update", json!({"channel": "general", "topic": topic})));
@@ -260,13 +279,15 @@ fn start_of(line: &str) -> Option<(i64, &str, &str)> {
 /// One of them called this operation, so long ago.
 async fn did(app: &App, ago: i64, handle: &str, op: &str, input: Value) -> Result<Value> {
     let then = Time(app.clock.now().0 - ago);
-    let app = App { clock: Clock::stopped_at(then), limits: false, ..app.clone() };
+    let settings = Settings { clock: Clock::stopped_at(then), limits: false, ..app.settings.clone() };
+    let app = App { shared: Shared { settings, ..app.shared.clone() }, ..app.clone() };
     let who = UserRef::Handle(handle.into());
     let user = app.store.read(move |tx| store::user(tx, &who)).await?;
     let mut browser = Browser::default();
     browser.address = Some("http://localhost".into());
-    let caller = Some(Caller { id: user.id, role: user.role, key: Key::Session(0), used_at: Some(then) });
-    let cx = Cx { caller, address: Ipv4Addr::LOCALHOST.into(), browser };
+    let caller =
+        Some(Caller { id: user.id, workspace: app.id, role: user.role, key: Key::Session(0), used_at: Some(then) });
+    let cx = Cx { asks: Asks { account: None, caller }, address: Ipv4Addr::LOCALHOST.into(), browser };
     let row = ops::find(op).ok_or_else(|| store::Error::Other(format!("there is no {op}")))?;
-    Ok(ops::call(&app, &cx, row, Ok(input)).await?)
+    Ok(ops::call(&Place::Workspace(app), &cx, row, Ok(input)).await?)
 }

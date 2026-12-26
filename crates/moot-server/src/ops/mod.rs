@@ -1,12 +1,14 @@
 //! What the operations do. One private module per noun: the compiler then names a row without a handler, and a handler
 //! without a row.
 
+mod account;
 mod auth;
 mod channel;
 mod client;
 mod dm;
 mod invite;
 mod message;
+mod passkey;
 mod server;
 mod setup;
 mod user;
@@ -16,55 +18,102 @@ use std::net::IpAddr;
 use std::pin::Pin;
 
 use moot_api::{
-    AcceptInvite, ApiError, Boot, Channel, CompleteSetup, CreateChannel, CreateInvite, EditMessage, ErrorCode, Invite,
-    InviteShown, List, ListChannels, ListMembers, ListMessages, ListUsers, Login, MarkRead, Me, Member, Membership,
-    Message, MessagePage, NewInvite, Nothing, OPS, OneChannel, OneMember, OneMessage, Op, OpenDm, ReactToMessage,
-    RevokeInvite, Role, SendMessage, ServerInfo, SetNotify, ShowInvite, ShowUser, UpdateChannel, UpdateWorkspace, User,
-    Who, Workspace,
+    Account, AccountShown, ApiError, Boot, Channel, CreateChannel, CreateInvite, CreateWorkspace, EditMessage,
+    ErrorCode, Finish, FinishPasskey, Invite, InviteShown, List, ListChannels, ListMembers, ListMessages, ListUsers,
+    MakeSignInLink, MarkRead, Member, Membership, Message, MessagePage, MyWorkspace, NewInvite, Nothing, OPS,
+    OneChannel, OneMember, OneMessage, Op, OpenDm, Passkey, PickDemoPerson, ReactToMessage, RemovePasskey,
+    RenamePasskey, RevokeInvite, Role, Scope, SendMessage, ServerInfo, SetNotify, SetupDone, ShowInvite, ShowUser,
+    SignInLink, Start, StartInvite, StartSetup, UpdateChannel, UpdateWorkspace, UseSignInLink, User, Who, Workspace,
 };
 use serde_json::Value;
 
-use crate::App;
-use crate::auth::{Browser, Caller, Key, sign_in_first, touch};
+use crate::auth::{Asks, Browser, Caller, Key, SignedIn, no_workspace, sign_in_first, touch};
+use crate::passkeys::{self, Site};
+use crate::{App, Server, Shared};
+pub(crate) use workspace::first_things;
 
 /// What a handler knows of the request.
 pub struct Cx {
-    /// `None`: nobody is signed in.
-    pub caller: Option<Caller>,
+    pub asks: Asks,
     /// Where they are: see [`crate::auth::address`].
     pub address: IpAddr,
     pub browser: Browser,
 }
 
 impl Cx {
-    pub fn caller(&self) -> Result<&Caller, ApiError> {
-        self.caller.as_ref().ok_or_else(sign_in_first)
+    /// Who is signed in on the server.
+    pub fn account(&self) -> Result<&SignedIn, ApiError> {
+        self.asks.account.as_ref().ok_or_else(sign_in_first)
     }
 
-    /// The id of the session, for what a leaked token must not reach.
-    pub fn session(&self) -> Result<i64, ApiError> {
-        match self.caller()?.key {
-            Key::Session(id) => Ok(id),
+    /// The address that was asked, when passkeys work there. For whatever signs somebody in.
+    pub fn site(&self, server: &Shared) -> Result<&Site, ApiError> {
+        self.browser.site.as_ref().ok_or_else(|| passkeys::elsewhere(server.sites()))
+    }
+
+    /// Who they are in this workspace.
+    pub fn caller(&self) -> Result<&Caller, ApiError> {
+        let Asks { account, caller } = &self.asks;
+        caller.as_ref().ok_or_else(|| if account.is_some() { no_workspace() } else { sign_in_first() })
+    }
+
+    /// For what a leaked token must not reach.
+    pub fn with_a_session(&self) -> Result<&Caller, ApiError> {
+        let caller = self.caller()?;
+        match caller.key {
+            Key::Session(_) => Ok(caller),
             Key::Token(_) => Err(ApiError::new(ErrorCode::Forbidden, "Sign in with a browser to do this.")),
         }
     }
 }
 
 type Answer<'a> = Pin<Box<dyn Future<Output = Result<Value, ApiError>> + Send + 'a>>;
-type Handler = for<'a> fn(&'a App, &'a Cx, Value) -> Answer<'a>;
+
+/// What an operation runs in.
+pub enum Place {
+    Server(Server),
+    Workspace(App),
+}
+
+impl Place {
+    /// What all places have, and the workspace when it is one.
+    pub fn parts(&self) -> (&Shared, Option<&App>) {
+        match self {
+            Self::Server(server) => (server, None),
+            Self::Workspace(app) => (app, Some(app)),
+        }
+    }
+}
+
+pub enum Handler {
+    Server(for<'a> fn(&'a Server, &'a Cx, Value) -> Answer<'a>),
+    Workspace(for<'a> fn(&'a App, &'a Cx, Value) -> Answer<'a>),
+}
+
+macro_rules! handler {
+    (server, $($run:tt)*) => {
+        Handler::Server(handler!(@ $($run)*))
+    };
+    (workspace, $($run:tt)*) => {
+        Handler::Workspace(handler!(@ $($run)*))
+    };
+    (@ $noun:ident . $verb:ident, $in:ty => $out:ty) => {
+        |place, cx, input| Box::pin(async move {
+            let input: $in = serde_json::from_value(input).map_err(|e| invalid(format!("Check the input: {e}.")))?;
+            let output: $out = $noun::$verb(place, cx, input).await?;
+            Ok(serde_json::to_value(output).map_err(crate::store::Error::from)?)
+        })
+    };
+}
 
 macro_rules! handlers {
-    ($(
+    ($($scope:ident {$(
         #[doc = $summary:literal]
         #[doc = $example:literal]
         $noun:ident . $verb:ident ($($positional:ident),*): $kind:ident, $who:ident, mcp: $mcp:literal, $in:ty => $out:ty;
-    )*) => {
+    )*})*) => {
         /// In the order of `OPS`: both come from the one table.
-        static HANDLERS: &[Handler] = &[$(|app, cx, input| Box::pin(async move {
-            let input: $in = serde_json::from_value(input).map_err(|e| invalid(format!("Check the input: {e}.")))?;
-            let output: $out = $noun::$verb(app, cx, input).await?;
-            Ok(serde_json::to_value(output).map_err(crate::store::Error::from)?)
-        })),*];
+        static HANDLERS: &[Handler] = &[$($(handler!($scope, $noun.$verb, $in => $out)),*),*];
     };
 }
 moot_api::operations!(handlers);
@@ -77,32 +126,63 @@ pub fn find(id: &str) -> Option<Row> {
 }
 
 /// Runs an operation for whoever asks. HTTP and MCP both go through here.
-pub async fn call(app: &App, cx: &Cx, (op, handler): Row, input: Result<Value, ApiError>) -> Result<Value, ApiError> {
-    if op.who != Who::Anyone {
-        cx.caller()?;
+pub async fn call(
+    place: &Place,
+    cx: &Cx,
+    (op, handler): Row,
+    input: Result<Value, ApiError>,
+) -> Result<Value, ApiError> {
+    let (shared, app) = place.parts();
+    if (op.scope == Scope::Workspace) != app.is_some() {
+        return Err(elsewhere(op));
     }
-    if app.limits {
-        app.buckets.check(cx, op.id, input.as_ref().unwrap_or(&Value::Null))?;
+    // Whether there is anybody at all comes before the limit; whether they are in here, and what they may do, after it.
+    match op.who {
+        Who::Anyone => {}
+        Who::Account | Who::ServerAdmin => drop(cx.account()?),
+        Who::Member | Who::Admin if cx.asks.caller.is_none() => drop(cx.account()?),
+        Who::Member | Who::Admin => {}
+    }
+    if shared.limits {
+        shared.buckets.check(cx, op.id)?;
     }
     admit(cx, op.who)?;
     // Only an object: serde would also fill the fields of a type from a list.
     let Value::Object(mut fields) = input? else { return Err(invalid("Send a JSON object.")) };
     // `null` and a field left out are the same, also for a field with a default.
     fields.retain(|_, value| !value.is_null());
-    let output = handler(app, cx, Value::Object(fields)).await;
+    let input = Value::Object(fields);
+    let output = match (handler, place) {
+        (Handler::Server(run), Place::Server(server)) => run(server, cx, input).await,
+        (Handler::Workspace(run), Place::Workspace(app)) => run(app, cx, input).await,
+        _ => Err(elsewhere(op)),
+    };
     // After the handler: the cookie of a new session goes before that of the one they came with.
-    touch(app, cx).await;
+    touch(shared, app, cx).await;
     output
 }
 
+/// It is there, but not where it was asked for.
+fn elsewhere(op: &Op) -> ApiError {
+    let id = op.id;
+    let text = match op.scope {
+        Scope::Server => format!("{id} belongs to the server: POST /api/v1/{id}."),
+        Scope::Workspace => format!("{id} belongs to a workspace: POST /<workspace>/api/v1/{id}."),
+    };
+    ApiError::new(ErrorCode::NotFound, text)
+}
+
 fn admit(cx: &Cx, who: Who) -> Result<(), ApiError> {
-    if who == Who::Anyone {
-        return Ok(());
+    let forbidden = |text| Err(ApiError::new(ErrorCode::Forbidden, text));
+    match who {
+        Who::Anyone => Ok(()),
+        Who::Account => cx.account().map(drop),
+        Who::ServerAdmin if !cx.account()?.server_admin => forbidden("Only a server admin can do this."),
+        Who::ServerAdmin => Ok(()),
+        Who::Member => cx.caller().map(drop),
+        Who::Admin if cx.caller()?.role == Role::Member => forbidden("Only an admin can do this."),
+        Who::Admin => Ok(()),
     }
-    if cx.caller()?.role == Role::Member && who == Who::Admin {
-        return Err(ApiError::new(ErrorCode::Forbidden, "Only an admin can do this."));
-    }
-    Ok(())
 }
 
 pub fn invalid(message: impl Into<String>) -> ApiError {
@@ -150,22 +230,41 @@ impl Page {
 mod tests {
     use std::net::Ipv4Addr;
 
+    use moot_api::Time;
+
     use super::*;
 
     #[test]
     fn admit_asks_for_a_session_and_then_for_the_role() {
-        let refusal = |role: Option<Role>, who| {
-            let caller = role.map(|role| Caller { id: 1, role, key: Key::Session(1), used_at: None });
-            let cx = Cx { caller, address: Ipv4Addr::LOCALHOST.into(), browser: Browser::default() };
+        let refusal = |account: Option<bool>, role: Option<Role>, who| {
+            let account = account.map(|server_admin| SignedIn {
+                id: 1,
+                uid: [1; 16],
+                server_admin,
+                session: 1,
+                used_at: Time(0),
+                verified_at: Time(0),
+                passkey: None,
+            });
+            let caller = role.map(|role| Caller { id: 1, workspace: 1, role, key: Key::Session(1), used_at: None });
+            let asks = Asks { account, caller };
+            let cx = Cx { asks, address: Ipv4Addr::LOCALHOST.into(), browser: Browser::default() };
             admit(&cx, who).err().map(|e| e.code)
         };
-        let signed_in = [Role::Member, Role::Admin, Role::Owner].map(Some);
-        for role in signed_in.into_iter().chain([None]) {
-            assert_eq!(refusal(role, Who::Anyone), None);
+        let (none, forbidden) = (Some(ErrorCode::Unauthorized), Some(ErrorCode::Forbidden));
+        for (account, role, account_may, server_admin, member, admin) in [
+            (None, None, none, none, none, none),
+            // With a token.
+            (None, Some(Role::Owner), none, none, None, None),
+            (Some(false), None, None, forbidden, Some(ErrorCode::NotFound), Some(ErrorCode::NotFound)),
+            (Some(true), None, None, None, Some(ErrorCode::NotFound), Some(ErrorCode::NotFound)),
+            (Some(false), Some(Role::Member), None, forbidden, None, forbidden),
+            (Some(false), Some(Role::Admin), None, forbidden, None, None),
+            (Some(false), Some(Role::Owner), None, forbidden, None, None),
+        ] {
+            let got = [Who::Account, Who::ServerAdmin, Who::Member, Who::Admin].map(|who| refusal(account, role, who));
+            assert_eq!(got, [account_may, server_admin, member, admin], "{account:?}, {role:?}");
+            assert_eq!(refusal(account, role, Who::Anyone), None);
         }
-        assert_eq!(refusal(None, Who::Member), Some(ErrorCode::Unauthorized));
-        assert_eq!(signed_in.map(|role| refusal(role, Who::Member)), [None, None, None]);
-        assert_eq!(refusal(None, Who::Admin), Some(ErrorCode::Unauthorized));
-        assert_eq!(signed_in.map(|role| refusal(role, Who::Admin)), [Some(ErrorCode::Forbidden), None, None]);
     }
 }

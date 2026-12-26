@@ -5,6 +5,9 @@ import { count } from "@/lib/format";
 export const ForYou = createContext(0);
 export const titled = (title: string, forYou: number) => (forYou > 0 ? `(${count(forYou)}) ${title}` : title);
 
+/** What the workspace is called, on each of its pages. moot's own name until the server has said it. */
+export const WorkspaceName = createContext("moot");
+
 /** The mark in the browser's tab has a dot while there are any. */
 export function useDot(some: boolean) {
   useEffect(() => {

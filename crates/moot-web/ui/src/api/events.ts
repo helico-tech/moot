@@ -1,4 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { base } from "@/lib/address";
 import { isOthers, unwrite, writtenIn } from "@/lib/kept";
 import { againIn, ApiError, call, type Schema } from "./client";
 import { catchUp, listKey, type Message, patchLists, readAgain } from "./messages";
@@ -9,8 +10,6 @@ export type Boot = Schema<"Boot">;
 
 /** Where the cache keeps the answer of client.boot. */
 export const BOOT = ["client.boot"] as const;
-/** And that of server.info. */
-export const INFO = ["server.info"] as const;
 /** And who is in a channel, with its id behind it. */
 export const MEMBERS = ["channel.members"] as const;
 /** And the public channels, to look for one that you are not in. */
@@ -65,7 +64,7 @@ export function connect(since: number, on: Handlers) {
     if (over) return;
     if (isOthers()) { stop(); return on.others(); } // the server would take this connection, as one of theirs
     drop();
-    const ws = (socket = new WebSocket(`/api/v1/events?since=${seq}`));
+    const ws = (socket = new WebSocket(`${base()}/api/v1/events?since=${seq}`));
     heard(); // a connection that never opens is lost after the same time
     ws.onopen = () => { if (ws === socket) openedAt = Date.now(); };
     ws.onmessage = (message) => {
@@ -141,6 +140,10 @@ export function patchBoot(boot: Boot, event: Event): Boot {
       return { ...boot, workspace: event.data.workspace };
     case "user.created":
       return { ...boot, users: put(boot.users, event.data.user) };
+    case "user.updated": {
+      const { user } = event.data, { me } = boot;
+      return { ...boot, users: put(boot.users, user), me: user.id === me.user.id ? { ...me, user } : me };
+    }
     case "channel.created":
     case "channel.updated":
     case "channel.archived":
@@ -247,11 +250,6 @@ export function applyEvent(qc: QueryClient, event: Event) {
   if (event.type === "message.updated" || event.type === "message.deleted") {
     const { id, channel_id } = event.data.message, place = placeIn(qc, channel_id);
     if (place && id > place.last_read_id) recount(qc, channel_id);
-  }
-  if (event.type === "workspace.updated") {
-    const { name } = event.data.workspace;
-    qc.setQueryData<Schema<"ServerInfo">>(INFO, (info) => info && { ...info, name });
-    if (qc.isFetching({ queryKey: INFO })) readAgain(qc, { queryKey: INFO }); // that answer may have been read before this happened
   }
   // Read again, and not written into it: a list that is on its way may have been read before this happened.
   if (!("channel" in event.data)) return;

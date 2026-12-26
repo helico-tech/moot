@@ -1,4 +1,5 @@
-//! The CLI made from the operation table: `moot server info` calls `server.info` on a server.
+//! The CLI made from the operation table: `moot server info` calls `server.info` on a server, and `moot user list` calls
+//! `user.list` in a workspace.
 
 use std::error::Error;
 use std::io::Write;
@@ -6,29 +7,34 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
-use moot_api::{ApiError, ErrorBody, ErrorCode, OPS, Op};
+use moot_api::{ApiError, ErrorBody, ErrorCode, OPS, Op, Scope};
 use moot_server::log;
 use reqwest::redirect::Policy;
 use serde_json::{Value, json};
 
 use crate::args::{self, kebab};
-use crate::serve::public_url;
+use crate::serve::workspace_url;
 
-/// Adds a command for every operation, under its noun, and the flag that says which server they ask.
+/// The operations that are commands.
+fn all() -> impl Iterator<Item = &'static Op> {
+    OPS.iter().filter(|op| op.cli())
+}
+
+/// Adds a command for each of them, under its noun, and the flag that says which workspace they ask.
 pub fn add_operations(root: Command) -> Command {
     let server = Arg::new("server")
         .long("server")
         .global(true)
         .value_name("url")
-        .value_parser(public_url)
-        .default_value("http://127.0.0.1:8484")
+        .value_parser(workspace_url)
+        .default_value("http://localhost:8484")
         .display_order(100)
-        .help("The server that a command asks");
+        .help("The workspace that a command asks: https://chat.example.com/harbour-bikes");
     let mut root = root.arg(server);
-    for op in OPS {
+    for op in all() {
         let Some((noun, verb)) = op.id.split_once('.') else { continue };
         if root.find_subcommand(noun).is_none() {
-            let verbs: Vec<_> = OPS.iter().filter_map(|op| op.id.strip_prefix(noun)?.strip_prefix('.')).collect();
+            let verbs: Vec<_> = all().filter_map(|op| op.id.strip_prefix(noun)?.strip_prefix('.')).collect();
             let about = kebab(&verbs.join(", "));
             root =
                 root.subcommand(Command::new(noun).about(about).subcommand_required(true).arg_required_else_help(true));
@@ -49,7 +55,7 @@ fn command(op: &Op, verb: &str) -> Command {
 
 fn find(noun: &str, verb: &str) -> Option<&'static Op> {
     let id = format!("{noun}.{}", verb.replace('-', "_"));
-    OPS.iter().find(|op| op.id == id)
+    all().find(|op| op.id == id)
 }
 
 /// Runs `moot <noun> <verb>`: the answer goes to stdout, what went wrong to stderr.
@@ -57,12 +63,22 @@ pub fn run(noun: &str, args: &ArgMatches) -> ExitCode {
     let Some((verb, args)) = args.subcommand() else { return ExitCode::FAILURE };
     let Some(op) = find(noun, verb) else { return ExitCode::FAILURE };
     let as_json = args.get_flag("json");
-    let server = args.get_one::<String>("server").map_or("", String::as_str);
+    let Some((server, workspace)) = args.get_one::<(String, Option<String>)>("server") else {
+        return ExitCode::FAILURE;
+    };
+    let url = match (op.scope, workspace) {
+        (Scope::Server, _) => server.clone(),
+        (Scope::Workspace, Some(workspace)) => format!("{server}/{workspace}"),
+        (Scope::Workspace, None) => {
+            let text = format!("Say which workspace: --server {server}/<workspace>");
+            return Failure::here(ErrorCode::Invalid, text).print(as_json);
+        }
+    };
     let input = args::to_input(&op.input_schema(), args);
 
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
     let done = runtime.map_err(|e| Failure::here(ErrorCode::Internal, e.to_string()));
-    match done.and_then(|runtime| runtime.block_on(call(server, op.id, &input))) {
+    match done.and_then(|runtime| runtime.block_on(call(&url, op.id, &input))) {
         Ok(output) => {
             let text = if as_json { output.to_string() } else { format!("{output:#}") };
             // Not `println!`, which panics when the reader is gone: `moot user list | head -1`.
@@ -188,16 +204,18 @@ mod tests {
         root.build();
         root.clone().debug_assert();
 
-        let made_by_hand = ["serve", "setup-link", "help"];
+        let made_by_hand = ["serve", "setup-link", "sign-in-link", "help"];
         let nouns = root.get_subcommands().filter(|noun| !made_by_hand.contains(&noun.get_name()));
         let commands: BTreeSet<_> = nouns
             .flat_map(|noun| noun.get_subcommands().map(move |verb| (noun.get_name(), verb.get_name())))
             .filter(|(_, verb)| *verb != "help")
             .map(|(noun, verb)| find(noun, verb).unwrap_or_else(|| panic!("{noun} {verb} is no operation")).id)
             .collect();
-        assert_eq!(commands, OPS.iter().map(|op| op.id).collect());
+        assert_eq!(commands, all().map(|op| op.id).collect());
+        let of_the_server: Vec<_> = all().filter(|op| op.scope == Scope::Server).map(|op| op.id).collect();
+        assert_eq!(of_the_server, ["server.info"]);
 
-        for op in OPS {
+        for op in all() {
             let args = root.clone().try_get_matches_from(words(op.example()));
             let args = args.unwrap_or_else(|e| panic!("the example of {} does not work: {e}", op.id));
             let (noun, args) = args.subcommand().unwrap();

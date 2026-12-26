@@ -1,0 +1,306 @@
+//! The data folder: `server.db`, and a folder for each workspace. contract.md, section 2.
+
+use std::fs::{self, DirBuilder, File};
+use std::io;
+use std::os::unix::fs::DirBuilderExt;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use moot_api::{Account, EventBody, UserRef};
+
+use crate::ops::first_things;
+use crate::store::{self, Error, Handles, Kind, Out, Result, Sent, Store, Transaction, Uid};
+use crate::{App, Server, Settings, Shared, log};
+
+/// The server's database.
+pub const SERVER_DB: &str = "server.db";
+/// That of a workspace, in the folder with its number. Directly in the data folder it is from before 0.4.0.
+pub const WORKSPACE_DB: &str = "moot.db";
+const WORKSPACES: &str = "workspaces";
+
+/// Who makes a workspace: its first owner.
+pub struct Owner {
+    pub account_id: i64,
+    pub uid: Uid,
+    pub handle: String,
+    pub name: String,
+}
+
+impl Owner {
+    pub fn of(account: &Account, uid: Uid) -> Self {
+        Self { account_id: account.id, uid, handle: account.handle.clone(), name: account.name.clone() }
+    }
+}
+
+impl Server {
+    /// Opens a data folder that this process holds, or fills a new one, and puts right what a crash or a backup left. When
+    /// something is missing, or is from a newer moot, it changes nothing but that a moot from before 0.4.0 is put aside.
+    pub async fn open(data: &Path, settings: Settings) -> Result<Self> {
+        if let Some(aside) = put_aside(data)? {
+            log(format_args!(
+                "Data from before 0.4.0 is now in {}. This moot starts new and does not use it.",
+                aside.display()
+            ));
+        }
+        look(data)?;
+        let file = data.join(SERVER_DB);
+        let accounts = named(&file, Store::open(&file, Kind::Server, settings.clock.clone()))?;
+        let server = Self::new(Shared::new(accounts, settings), Some(data.join(WORKSPACES)))?;
+        server.repair().await?;
+        Ok(server)
+    }
+
+    /// Before anybody can ask for anything: what is not ready is finished or goes, and what the server's database knows of each
+    /// workspace is what that says itself.
+    async fn repair(&self) -> Result<()> {
+        let Some(folder) = &self.folder else { return Ok(()) };
+        for place in self.accounts.read(store::workspaces).await?.into_iter().filter(|place| !place.ready) {
+            let whole = folder.join(place.id.to_string()).join(WORKSPACE_DB).exists();
+            if !whole {
+                remove(&folder.join(format!("{}.new", place.id)))?;
+            }
+            let end = move |tx: &Transaction, _: &mut Out| match whole {
+                true => store::make_ready(tx, place.id),
+                false => store::remove_unready(tx, place.id).map(drop),
+            };
+            self.accounts.write(end).await?;
+        }
+        let places = self.accounts.read(store::workspaces).await?;
+        for name in names(folder)? {
+            if !places.iter().any(|place| place.id.to_string() == name) {
+                let unknown = folder.join(name);
+                log(format_args!("{} is of no workspace of this server. It stays as it is.", unknown.display()));
+            }
+        }
+        let handles = Arc::new(self.accounts.read(store::handles).await?);
+        for place in places {
+            let file = folder.join(place.id.to_string()).join(WORKSPACE_DB);
+            let app = self.app(
+                place.id,
+                &place.address,
+                named(&file, Store::open(&file, Kind::Workspace, self.clock.clone()))?,
+            );
+            let accounts = handles.clone();
+            let (people, name) = app
+                .store
+                .write(move |tx, out| {
+                    settle(tx, out, &accounts, None)?;
+                    Ok((store::people(tx)?, store::workspace(tx)?.name))
+                })
+                .await?;
+            let unknown: Vec<_> = people.iter().filter(|(uid, ..)| !handles.contains_key(uid)).collect();
+            if !unknown.is_empty() {
+                let who = unknown.iter().map(|(_, handle, _)| format!("@{handle}")).collect::<Vec<_>>().join(", ");
+                log(format_args!("In /{} there are people without an account on this server: {who}", place.address));
+            }
+            let active: Vec<_> = people.into_iter().filter(|(.., active)| *active).map(|(uid, ..)| uid).collect();
+            let id = place.id;
+            let copy = self.accounts.write(move |tx, _| {
+                store::set_memberships(tx, id, &active)?;
+                store::call_workspace(tx, id, &name)
+            });
+            copy.await?;
+            self.add(app);
+        }
+        Ok(())
+    }
+
+    /// Makes a workspace. Whoever calls it holds the `turn`, and goes on when the client has gone: contract.md, section 2, "When a
+    /// write needs both databases".
+    pub async fn make(&self, owner: Owner, name: String, address: String) -> Result<App> {
+        let above = match &self.folder {
+            Some(folder) => names(folder)?.iter().filter_map(|name| number(name)).max().unwrap_or(0),
+            None => 0,
+        };
+        let (held, called, now) = (address.clone(), name.clone(), self.clock.now());
+        let id = self.accounts.write(move |tx, _| store::add_workspace(tx, above, &held, &called, now)).await?;
+        self.step().await;
+        match self.fill(id, owner, name, &address).await {
+            Ok(app) => {
+                self.add(app.clone());
+                Ok(app)
+            }
+            Err(e) => {
+                self.unmake(id).await;
+                Err(e)
+            }
+        }
+    }
+
+    async fn fill(&self, id: i64, owner: Owner, name: String, address: &str) -> Result<App> {
+        let account_id = owner.account_id;
+        let now = self.clock.now();
+        let first = move |tx: &Transaction, out: &mut Out| first_things(tx, out, &owner, &name, now);
+        let store = match &self.folder {
+            None => {
+                let store = Store::in_memory(Kind::Workspace, self.clock.clone())?;
+                store.write(first).await?;
+                store
+            }
+            Some(folder) => {
+                let (new, whole) = (folder.join(format!("{id}.new")), folder.join(id.to_string()));
+                make_folder(folder)?;
+                DirBuilder::new().mode(0o700).create(&new)?;
+                self.step().await;
+                // Closed again at the end of this line: then all of it is in the one file.
+                Store::open(&new.join(WORKSPACE_DB), Kind::Workspace, self.clock.clone())?.write(first).await?;
+                self.step().await;
+                for name in names(&new)? {
+                    File::open(new.join(name))?.sync_all()?;
+                }
+                sync(&new)?;
+                fs::rename(&new, &whole)?;
+                sync(folder)?;
+                self.step().await;
+                Store::open(&whole.join(WORKSPACE_DB), Kind::Workspace, self.clock.clone())?
+            }
+        };
+        let ready = self.accounts.write(move |tx, _| {
+            store::make_ready(tx, id)?;
+            store::add_membership(tx, account_id, id)
+        });
+        ready.await?;
+        self.step().await;
+        Ok(self.app(id, address, store))
+    }
+
+    /// Removes what was made of a workspace that did not get ready. What cannot be removed now goes at the next start.
+    async fn unmake(&self, id: i64) {
+        let removed = self.accounts.write(move |tx, _| store::remove_unready(tx, id)).await;
+        let folders = match (removed, &self.folder) {
+            (Ok(true), Some(folder)) => [folder.join(format!("{id}.new")), folder.join(id.to_string())],
+            (Err(e), _) => return log(format_args!("Cannot remove workspace {id}, which was not finished: {e}")),
+            _ => return,
+        };
+        for folder in folders {
+            if let Err(e) = remove(&folder) {
+                log(format_args!("Cannot remove {}: {e}", folder.display()));
+            }
+        }
+    }
+}
+
+/// Gives everybody in a workspace the handle of their account, and takes the one of somebody who is coming from whoever has it.
+pub fn settle(tx: &Transaction, out: &mut Out, accounts: &Handles, coming: Option<&str>) -> Result<()> {
+    let changes = store::handle_changes(tx, accounts, coming)?;
+    store::set_handles(tx, &changes)?;
+    for (id, _) in changes {
+        let user = store::user(tx, &UserRef::Id(id))?;
+        out.events.push(Sent::to_everyone(EventBody::UserUpdated { user }));
+    }
+    Ok(())
+}
+
+/// Whether a server can open this folder: every database that should be there is, and none is from a newer moot. Changes nothing.
+fn look(data: &Path) -> Result<()> {
+    let (file, folder) = (data.join(SERVER_DB), data.join(WORKSPACES));
+    named(&file, store::refuse_newer(&file, Kind::Server))?;
+    let places = if file.exists() { named(&file, store::workspaces_in(&file))? } else { None };
+    let Some(places) = places else {
+        if names(&folder)?.is_empty() {
+            return Ok(());
+        }
+        let text = format!("{SERVER_DB} is missing in {}. Put it back from a backup.", data.display());
+        return Err(Error::Other(text));
+    };
+    for place in places {
+        let own = folder.join(place.id.to_string());
+        let db = own.join(WORKSPACE_DB);
+        if (place.ready || own.exists()) && !db.exists() {
+            let text =
+                format!("The data of /{} is missing: {}. Put it back from a backup.", place.address, db.display());
+            return Err(Error::Other(text));
+        }
+        named(&db, store::refuse_newer(&db, Kind::Workspace))?;
+    }
+    Ok(())
+}
+
+/// Moves what a moot from before 0.4.0 left into a folder of its own, and says which. `None`: there is nothing of it. Its
+/// database goes last, so a start after a crash goes on where this one stopped.
+fn put_aside(data: &Path) -> Result<Option<PathBuf>> {
+    if !data.join(WORKSPACE_DB).exists() {
+        return Ok(None);
+    }
+    let old = |name: &String| {
+        ["files", "moot.db-wal", "moot.db-shm"].contains(&name.as_str()) || name.starts_with("moot.db.v")
+    };
+    let mut moving: Vec<_> = names(data)?.into_iter().filter(old).collect();
+    moving.sort();
+    moving.push(WORKSPACE_DB.into());
+    // Nothing is ever put in the place of something that is there.
+    let is_free = |folder: &PathBuf| moving.iter().all(|name| fs::symlink_metadata(folder.join(name)).is_err());
+    let aside = (1..).map(|n| match n {
+        1 => data.join("before-0.4.0"),
+        n => data.join(format!("before-0.4.0-{n}")),
+    });
+    let Some(aside) = aside.take(1000).find(is_free) else {
+        return Err(Error::Other(format!("Cannot find a place in {} for the data from before 0.4.0.", data.display())));
+    };
+    make_folder(&aside)?;
+    for name in moving {
+        if name == WORKSPACE_DB {
+            sync(&aside)?;
+            sync(data)?;
+        }
+        fs::rename(data.join(&name), aside.join(&name))
+            .map_err(|e| Error::Other(format!("Cannot move {name} from before 0.4.0 to {}: {e}", aside.display())))?;
+    }
+    sync(&aside)?;
+    sync(data)?;
+    Ok(Some(aside))
+}
+
+/// The names of what is in a folder. None when it is not there.
+fn names(folder: &Path) -> Result<Vec<String>> {
+    match fs::read_dir(folder) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        all => all?
+            .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
+            .collect::<io::Result<_>>()
+            .map_err(Error::from),
+    }
+}
+
+/// The number that a folder of a workspace has, also one that was never finished. Ids stay below 2^53.
+fn number(name: &str) -> Option<i64> {
+    let id = name.strip_suffix(".new").unwrap_or(name).parse().ok()?;
+    (id < 1 << 52).then_some(id)
+}
+
+/// Makes a folder that only its owner can look into, when it is not there yet.
+fn make_folder(folder: &Path) -> Result<()> {
+    Ok(DirBuilder::new().recursive(true).mode(0o700).create(folder)?)
+}
+
+/// What a folder has in it is on disk after this.
+fn sync(folder: &Path) -> Result<()> {
+    Ok(File::open(folder)?.sync_all()?)
+}
+
+fn remove(folder: &Path) -> Result<()> {
+    match fs::remove_dir_all(folder) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e.into()),
+        _ => Ok(()),
+    }
+}
+
+/// Says which file it is about when SQLite cannot do something with it.
+fn named<T>(file: &Path, done: Result<T>) -> Result<T> {
+    done.map_err(|e| match e {
+        Error::Sql(e) => Error::Other(format!("Cannot open {}: {e}", file.display())),
+        e => e,
+    })
+}
+
+/// The database of a server that is set up here, for a command that runs beside it. `Err` says why there is none.
+pub fn beside(data: &Path, settings: &Settings) -> Result<Option<Arc<Store>>> {
+    let file = data.join(SERVER_DB);
+    if data.join(WORKSPACE_DB).exists() {
+        return Err(Error::Other("This folder is from before 0.4.0. Run moot serve on it once.".into()));
+    }
+    if !file.exists() {
+        return Ok(None);
+    }
+    Store::beside(&file, Kind::Server, settings.clock.clone()).map(Some)
+}

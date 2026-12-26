@@ -1,5 +1,6 @@
 import type { Browser, BrowserContext, Page } from "@playwright/test";
-import type { Input, Op, Output } from "../src/api/client";
+import { type Input, type Op, type Output, pathOf } from "../src/api/client";
+import type { Passkey } from "./passkey";
 import type { Server } from "./server";
 import { Watch } from "./watch";
 
@@ -9,56 +10,76 @@ export const SIZES = {
 };
 export type Size = keyof typeof SIZES;
 
-export type Who = { handle: string; password: string };
+/** Without a passkey it is somebody of the demo team: they need none. */
+export type Who = { handle: string; passkey?: Passkey };
 /** The owner of the demo team. */
-export const MIA: Who = { handle: "mia", password: "demo-team" };
+export const MIA: Who = { handle: "mia" };
 /** One of its members, who runs nothing. */
-export const PRIYA: Who = { handle: "priya", password: "demo-team" };
+export const PRIYA: Who = { handle: "priya" };
 /** Another one. */
-export const TOM: Who = { handle: "tom", password: "demo-team" };
-/** The one of a server that `server.setup()` has set up. */
-export const OWNER: Who = { handle: "mia", password: "a password for tests" };
+export const TOM: Who = { handle: "tom" };
+
+/** From here on `page.goto("/c/1")` is a page of the workspace, in every page of this browser. */
+export function atHome(context: BrowserContext, server: Server) {
+  context.on("page", (page) => {
+    const goto = page.goto.bind(page);
+    page.goto = (path, options) => goto(server.at(path), options);
+  });
+  return context;
+}
+
+/** Signs somebody in with these calls to the server: with their passkey, or as one of the demo team. */
+async function letIn<A>({ handle, passkey }: Who, server: Server, post: (op: Op, input: unknown) => Promise<A>, read: (answer: A) => Promise<unknown>) {
+  if (!passkey) return post("auth.demo", { handle });
+  return post("auth.finish", passkey.show((await read(await post("auth.start", {}))) as Output<"auth.start">, server.url));
+}
 
 /** Signs this browser in, over the API. */
 export async function signIn(context: BrowserContext, server: Server, who = MIA) {
-  const answer = await context.request.post(`${server.url}/api/v1/auth.login`, { data: who, headers: { origin: server.url } });
-  if (!answer.ok()) throw new Error(`${who.handle} cannot sign in: ${await answer.text()}`);
+  await letIn(who, server, async (op, data) => {
+    const answer = await context.request.post(`${server.url}/api/v1/${op}`, { data, headers: { origin: server.url } });
+    if (!answer.ok()) throw new Error(`${who.handle} cannot sign in: ${await answer.text()}`);
+    return answer;
+  }, (answer) => answer.json());
 }
 
-/** Calls operations as this person, without a browser. */
-export function callerOf(server: Server, who: Who) {
+/** Calls operations as this person, without a browser. `cookie`: the session that they have. */
+export function callerOf(server: Server, who: Who, cookie?: string) {
   const { url } = server;
   const post = async (op: Op, input: unknown, cookie = "") => {
-    const answer = await fetch(`${url}/api/v1/${op}`, { method: "POST", headers: { "content-type": "application/json", origin: url, cookie }, body: JSON.stringify(input) });
+    const answer = await fetch(url + pathOf(op, server.workspace), { method: "POST", headers: { "content-type": "application/json", origin: url, cookie }, body: JSON.stringify(input) });
     if (!answer.ok) throw new Error(`${op} as ${who.handle}: ${await answer.text()}`);
     return answer;
   };
-  let cookie: Promise<string> | undefined;
+  let mine = cookie === undefined ? undefined : Promise.resolve(cookie);
   return async <O extends Op>(op: O, input: Input<O>): Promise<Output<O>> => {
-    cookie ??= post("auth.login", who).then((answer) => answer.headers.getSetCookie()[0]!.split(";")[0]!);
-    const answer = await post(op, input, await cookie);
+    mine ??= letIn(who, server, post, (answer) => answer.json()).then(cookieOf);
+    const answer = await post(op, input, await mine);
     return (await answer.json()) as Output<O>;
   };
 }
 
+/** The session that this answer opened. */
+export const cookieOf = (answer: Response) => answer.headers.getSetCookie()[0]!.split(";")[0]!;
+
 /** Somebody on a server, with browsers of their own. */
-export class Person {
+export class Person implements Who {
   readonly handle: string;
+  readonly passkey?: Passkey;
   /** What goes wrong in their browsers. */
   readonly watch = new Watch();
-  #who: Who;
   #server: Server;
   #browser: Browser;
   #devices = new Map<Size, Promise<BrowserContext>>();
   /** Calls an operation as this person, without a browser. */
   readonly api: ReturnType<typeof callerOf>;
 
-  constructor(browser: Browser, server: Server, who: Who) {
+  constructor(browser: Browser, server: Server, who: Who, cookie?: string) {
     this.handle = who.handle;
-    this.#who = who;
+    this.passkey = who.passkey;
     this.#server = server;
     this.#browser = browser;
-    this.api = callerOf(server, who);
+    this.api = callerOf(server, who, cookie);
   }
 
   /** A page of their own, signed in. A second one is another tab of the same browser; a phone is another device. */
@@ -70,9 +91,9 @@ export class Person {
   }
 
   async #device(size: Size) {
-    const context = await this.#browser.newContext({ ...SIZES[size], baseURL: this.#server.url });
+    const context = atHome(await this.#browser.newContext({ ...SIZES[size], baseURL: this.#server.url }), this.#server);
     this.watch.listen(context);
-    await signIn(context, this.#server, this.#who);
+    await signIn(context, this.#server, this);
     return context;
   }
 

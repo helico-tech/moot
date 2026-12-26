@@ -17,7 +17,9 @@ fn command() -> Command {
         .arg_required_else_help(true);
     // The operations first: clap then sees when a command made by hand has the name of a noun.
     let root = cli::add_operations(root);
-    root.subcommand(serve::command().display_order(0)).subcommand(links::command().display_order(1))
+    root.subcommand(serve::command().display_order(0))
+        .subcommand(links::setup_command().display_order(1))
+        .subcommand(links::sign_in_command().display_order(1))
 }
 
 fn main() -> ExitCode {
@@ -33,7 +35,8 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        Some(("setup-link", args)) => links::run(args),
+        Some(("setup-link", args)) => links::setup(args),
+        Some(("sign-in-link", args)) => links::sign_in(args),
         Some((noun, args)) => cli::run(noun, args),
         None => ExitCode::SUCCESS,
     }

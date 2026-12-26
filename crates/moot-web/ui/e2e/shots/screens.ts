@@ -2,7 +2,8 @@ import type { Locator, Page, Route } from "@playwright/test";
 import type { Output } from "../../src/api/client";
 import { box, message, send, toStart } from "../chat";
 import type { TestServer } from "../fixtures";
-import { callerOf, MIA, OWNER, PRIYA, signIn, TOM, type Who } from "../person";
+import { type Passkey, passkeys, stranger } from "../passkey";
+import { callerOf, MIA, PRIYA, signIn, TOM, type Who } from "../person";
 import type { Serve } from "../server";
 
 /**
@@ -33,11 +34,17 @@ export type Screen = {
   allow?: RegExp[];
 };
 
-const start = (page: Page) => page.getByRole("button", { name: "Start moot" }).click();
-const wrongPassword = async (page: Page) => {
-  await page.getByRole("textbox", { name: "Handle" }).fill("mia");
-  await page.getByRole("textbox", { name: "Password" }).fill("not the right one");
-  await page.getByRole("button", { name: "Sign in" }).click();
+const press = (page: Page, name: string) => page.getByRole("button", { name }).click();
+const make = (page: Page) => press(page, "Make a passkey");
+const fill = async (page: Page, fields: Record<string, string>) => {
+  for (const [name, text] of Object.entries(fields)) await page.getByRole("textbox", { name, exact: true }).fill(text);
+};
+/** Signs in with an authenticator that has this passkey, or that refuses. */
+const signInWith = (whose?: { passkey?: Passkey }) => async (page: Page) => {
+  const device = await passkeys(page, whose);
+  if (!whose) await device.refuse();
+  await press(page, "Sign in with a passkey");
+  await page.getByRole("alert").waitFor();
 };
 
 /** An invite link, for somebody who is signed out. `ended`: Mia has cancelled it since. */
@@ -48,11 +55,17 @@ const inviteLink = (ended = false) => async (server: TestServer) => {
 };
 /** Two runs give the same picture: the link has a token that is not random, and for this computer a port that is not either. */
 const sameLink = (page: Page) => page.route("**/api/v1/invite.create", async (route) => {
-  const response = await route.fetch(), made = (await response.json()) as Output<"invite.create">, { protocol, origin } = new URL(made.url);
-  await route.fulfill({ response, json: { ...made, url: `${protocol === "https:" ? origin : "http://localhost:8484"}/invite#demo-link-not-real` } });
+  const response = await route.fetch(), made = (await response.json()) as Output<"invite.create">, { protocol, origin, pathname } = new URL(made.url);
+  await route.fulfill({ response, json: { ...made, url: `${protocol === "https:" ? origin : "http://localhost:8484"}${pathname}#demo-link-not-real` } });
 });
+/** A sign-in link for Mia. */
+const signInLink = async (server: TestServer) => (await callerOf(server, MIA)("account.sign_in_link", {})).url;
+/** The same for the address of a workspace, which begins with that of the server. */
+const samePort = (page: Page) => page.getByText(/localhost:\d+/).evaluate((el) => { el.firstChild!.nodeValue = el.firstChild!.nodeValue!.replace(/localhost:\d+/, "localhost:8484"); });
 /** A server that Mia has just set up, on which she is alone. */
-const ownServer = async (page: Page, server: TestServer) => { await server.setup(); await signIn(page.context(), server, OWNER); };
+const ownServer = async (page: Page, server: TestServer) => { await signIn(page.context(), server, await server.setup()); };
+/** One that is set up, and nobody is signed in. */
+const setUp = (_: Page, server: TestServer) => server.setup();
 const invitePeople = async (page: Page) => {
   await page.getByRole("button", { name: "Invite people" }).first().click();
   await page.getByRole("dialog", { name: "Invite people" }).waitFor();
@@ -178,49 +191,69 @@ const scrolledUp = async (page: Page, server: TestServer) => {
 };
 
 export const screens: Screen[] = [
-  { id: "setup/empty", path: (server) => server.setupLink, server: "empty" },
-  { id: "setup/errors", path: (server) => server.setupLink, server: "empty", reach: start },
+  { id: "setup/empty", path: (server) => server.setupLink, server: "empty", reach: samePort },
+  { id: "setup/errors", path: (server) => server.setupLink, server: "empty", reach: async (page) => { await make(page); await samePort(page); } },
   { id: "setup/no-token", path: "/setup", server: "empty" },
   {
     id: "setup/bad-token",
     path: "/setup#wrong",
     server: "empty",
     reach: async (page) => {
-      for (const [name, text] of [["Workspace name", "Harbour Bikes"], ["Your name", "Mia Larsen"], ["Password", "ten or more"]] as const) {
-        await page.getByRole("textbox", { name, exact: true }).fill(text);
-      }
-      await start(page);
+      await fill(page, { "Workspace name": "Harbour Bikes", "Your name": "Mia Larsen" });
+      await make(page);
       await page.getByRole("heading", { name: "This setup link doesn’t work" }).waitFor();
     },
     allow: [/404/],
   },
-  { id: "signin/empty", path: "/login", as: "nobody" },
   {
-    id: "signin/wrong-password",
-    path: "/login",
-    as: "nobody",
-    reach: async (page) => { await wrongPassword(page); await page.getByText("don’t match").waitFor(); },
-    allow: [/401/],
+    id: "setup/passkey-failed",
+    path: (server) => server.setupLink,
+    server: "empty",
+    reach: async (page) => {
+      await (await passkeys(page)).refuse();
+      await fill(page, { "Workspace name": "Harbour Bikes", "Your name": "Mia Larsen" });
+      await make(page);
+      await page.getByRole("alert").waitFor();
+      await samePort(page);
+    },
   },
+  { id: "signin/empty", path: "/login", server: "empty", before: setUp },
+  { id: "signin/failed", path: "/login", server: "empty", before: setUp, reach: signInWith() },
+  { id: "signin/unknown", path: "/login", server: "empty", before: setUp, reach: signInWith(stranger()), allow: [/401/] },
   {
     id: "signin/limited",
     path: "/login",
-    as: "nobody",
-    env: { MOOT_TEST_LIMITS: "on" },
-    reach: async (page) => {
-      for (let left = 10; left > 0; left--) {
-        const answer = page.waitForResponse("**/api/v1/auth.login");
-        await wrongPassword(page);
-        await answer;
-      }
-      await wrongPassword(page);
-      await page.getByText("Too many tries.").waitFor();
+    server: "empty",
+    before: async (page, server) => {
+      await server.setup();
+      const error = { code: "rate_limited", message: "Too many tries. Wait 2 minutes and try again.", field: null, retry_after: 90 };
+      await page.route("**/api/v1/auth.start", (route) => route.fulfill({ status: 429, json: { error } }));
     },
-    allow: [/401/, /429/],
+    reach: signInWith(stranger()),
+    allow: [/429/],
+  },
+  { id: "signin/demo", path: "/login", as: "nobody" },
+  { id: "signin/needs-https", path: (server) => Promise.resolve(`${server.lanUrl}/login`), server: "empty", before: setUp, reach: samePort },
+  { id: "signin/other-address", path: (server) => Promise.resolve(`${server.url.replace("//", "//moot.")}/login`), server: "empty", env: { MOOT_URL: "https://chat.example.com" }, before: setUp },
+  { id: "signin/old-browser", path: "/login", server: "empty", before: async (page, server) => { await server.setup(); await page.addInitScript(() => { Reflect.deleteProperty(window, "PublicKeyCredential"); }); } },
+  { id: "link/ready", path: signInLink, as: "nobody" },
+  { id: "link/passkey", path: signInLink, as: "nobody", reach: async (page) => { await press(page, "Sign in on this device"); await page.getByRole("button", { name: "Make a passkey" }).waitFor(); } },
+  {
+    id: "link/ended",
+    path: async (server) => {
+      const url = await signInLink(server);
+      await callerOf(server, MIA)("auth.use_link", { token: new URL(url).hash.slice(1) });
+      return url;
+    },
+    as: "nobody",
+    reach: (page) => press(page, "Sign in on this device"),
+    allow: [/404/],
   },
   {
     id: "signin/signed-out",
     path: "/",
+    server: "empty",
+    before: ownServer,
     reach: async (page) => {
       const tab = await page.context().newPage();
       await tab.goto("/");
@@ -236,10 +269,8 @@ export const screens: Screen[] = [
     path: inviteLink(),
     as: "nobody",
     reach: async (page) => {
-      for (const [name, text] of [["Your name", "Tom Berger"], ["Handle", "tom"], ["Password", "ten or more"]] as const) {
-        await page.getByRole("textbox", { name, exact: true }).fill(text);
-      }
-      await page.getByRole("button", { name: "Join" }).click();
+      await fill(page, { "Your name": "Tom Berger", Handle: "tom" });
+      await make(page);
       await page.getByText("That handle is taken.").waitFor();
     },
     allow: [/401/, /409/],
