@@ -21,7 +21,22 @@ export function late(load: Load) {
     const waiting = use(Waiting), [there, setThere] = useState(Part !== undefined), [failed, setFailed] = useState<{ why: unknown }>();
     useEffect(() => {
       if (there) return;
-      get().then(() => setThere(true), async (why: unknown) => { if (!(await renew())) setFailed({ why }); }); // else this page is on its way out
+      let leaving = false;
+      const leave = () => { leaving = true; };
+      /** Safari stops what still loads when one leaves the page: that is no failure. If the page stays after all, as for a download, it asks again. */
+      const come = async (): Promise<void> => {
+        try {
+          await get();
+        } catch (why) {
+          if (!leaving) throw why;
+          leaving = false;
+          await new Promise((later) => setTimeout(later, 5000)); // a page that goes does not get past this
+          await come();
+        }
+      };
+      addEventListener("beforeunload", leave);
+      come().then(() => setThere(true), async (why: unknown) => { if (!(await renew())) setFailed({ why }); }); // else this page is on its way out
+      return () => removeEventListener("beforeunload", leave);
     }, [there]);
     if (failed) throw failed.why;
     return there && Part ? <Part /> : waiting;
@@ -40,10 +55,7 @@ export async function renew() {
     if (!(await fetch("/", { method: "HEAD", signal: AbortSignal.timeout(5000) })).ok) return false;
     sessionStorage.setItem("moot.renewed", app);
   } catch {
-    // No answer, or a browser that keeps nothing. Or somebody has gone on to another page: WebKit then ends what is on its way
-    // with an error, and in a moment this one is not there to say so.
-    await new Promise((then) => setTimeout(then, 300));
-    return false;
+    return false; // no answer, or a browser that keeps nothing
   }
   location.reload();
   return true;

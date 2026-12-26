@@ -56,13 +56,15 @@ export function Palette({ open, onOpenChange, back, ...body }: Props) {
 function Body({ label, list, find, none, onPick }: BodyProps) {
   // At once, and not a frame later, as a dialog does it: who knows the keys types on right behind them.
   const top = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => { top.current?.querySelector("input")?.focus(); }, []);
+  const focus = () => top.current?.querySelector("input")?.focus();
+  useLayoutEffect(focus, []);
   const [text, setText] = useState(""), { groups, match } = find(text);
   return (
     <CommandList label={list} groups={groups} value={text} match={match} onValueChange={setText} onPick={onPick} none={none(text.trim())} className="px-2 pb-2 max-sm:flex-1 max-sm:pb-[max(8px,env(safe-area-inset-bottom))]">
       <div ref={top} className="flex shrink-0 items-center p-2 max-sm:h-15 max-sm:border-b max-sm:pr-(--gutter) max-sm:pl-0">
-        <Base.Close render={<IconButton icon="chevron-left" label="Close" className="sm:hidden" />} />
-        <CommandInput label={label} placeholder={label} />
+        {/* The arrow stands where that of every page does. */}
+        <Base.Close render={<IconButton icon="chevron-left" label="Close" className="justify-start max-sm:pl-[5px] sm:hidden" />} />
+        <CommandInput label={label} placeholder={label} onClear={text ? () => { setText(""); focus(); } : undefined} />
       </div>
     </CommandList>
   );

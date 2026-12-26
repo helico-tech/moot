@@ -203,7 +203,7 @@ smile, device, sun, moon, play. `more` is drawn with a 2 px stroke. New ones:
 ```
 ┌ sidebar 256 ───┬ conversation, at least 400 ──────────────┬ right pane 400 ───┐
 │ ▣ Workspace  ▾ │ # general  topic…            ⚇ 12  ♢  ⋯ │ Thread  #general ✕│ 52 header
-│ [⌕ Jump to… ⌘K]├──────────────────────────────────────────┼───────────────────┤
+│ [⌕ Find…    ⌘K]├──────────────────────────────────────────┼───────────────────┤
 │ Channels     + │                                          │                   │
 │ # general      │  messages                                │  replies          │ scrolls
 │ Direct mess. + │                                          │                   │
@@ -237,7 +237,7 @@ One pane at a time. Each pane is a route, so the browser's back works. The arrow
  /                         /c/7                      /c/7/t/42
 ┌─────────────────────┐  ┌─────────────────────┐  ┌─────────────────────┐
 │ ▣ Workspace ▾     ◍ │  │ ‹ (# general)  ♢  ⋯ │  │ ‹ Thread  #general  │
-│[⌕ Jump to or search]│  ├─────────────────────┤  ├─────────────────────┤
+│[⌕ Find a channel…  ]│  ├─────────────────────┤  ├─────────────────────┤
 │ Channels          + │  │ messages            │  │ replies             │
 │ # general           │─▶│                     │─▶│                     │
 │ Direct messages   + │  ├─────────────────────┤  ├─────────────────────┤
@@ -250,7 +250,7 @@ One pane at a time. Each pane is a route, so the browser's back works. The arrow
 - **The back arrow carries a pill** with the sum of the pills of all other conversations.
 - **Nothing needs a hover.** The sheet of a pressed message starts with its author, full date and time, and "Edited 09:25" on a line of its own when it was. Copy on code and Download on files are always visible.
 - Every control measures 44 × 44 px or more. A smaller drawing sits inside it: a reaction (32 px high), an avatar beside a message (36 px). An author's name is not a control here; the avatar is.
-- Dialogs, menus, popovers and the emoji picker are bottom sheets (12 px top radius, a 36 × 4 px grab bar, height at most 90%). The profile, the people list and search are full pages.
+- Dialogs, menus, popovers and the emoji picker are bottom sheets (12 px top radius, a 36 × 4 px grab bar, height at most 90%). The text of a menu starts 16 px from the edge, that of a dialog 24 px, as on a desktop: a menu keeps the 16 px for its rows, whose ground goes to 8. The profile, the people list and search are full pages.
 - Safe areas come from `env(safe-area-inset-*)`. The viewport has `interactive-widget=resizes-content`; on iOS the shell's height follows `visualViewport.height`, so the composer sits on the keyboard.
 - Text fields are 16 px, so iOS does not zoom. Nothing scrolls sideways except code blocks and tables.
 
@@ -269,8 +269,8 @@ One pane at a time. Each pane is a route, so the browser's back works. The arrow
 | `/kit/<part>` | every component, in six parts; not linked, loaded on its own, needs no sign-in |
 | anything else | not found |
 
-Kept in the browser (`localStorage`, prefix `moot.`): `theme`, `user` (the id of the person whose all the rest is), `last` (conversation), `draft.<channel>` and `draft.<channel>.<root>`, `unsent` (messages the server has not taken), `emoji` (recent). Signing out clears all but
-`theme`.
+Kept in the browser (`localStorage`, prefix `moot.`): `theme`, `user` (the id of the person whose all the rest is), `last` (conversation), `draft.<channel>` and `draft.<channel>.<root>`, `edit.<channel>.<message>` (a change that is not saved), `unsent` (messages the server has not taken), `emoji` (recent). Signing out clears all but
+`theme`. In the tab alone (`sessionStorage`): the link of `/setup` and `/invite`, and what was typed there but for the password, until there is an account.
 
 ## 4. Components
 
@@ -288,13 +288,13 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | Component | Variants and sizes | Notes |
 |---|---|---|
 | `button` | `primary`, `secondary` (border), `ghost`, `danger`; `sm` `md` `lg`; optional icon left | padding 12 (`sm` 8, `lg` 16); at most one primary per view |
-| `icon-button` | `ghost`, `outline`, `primary` (send); 28, 32, phone 44 | always a name and a tooltip |
+| `icon-button` | `ghost`, `outline`, `primary` (send); 28, 32, phone 44 | always a name and a tooltip. On a phone the ring of a `ghost` is drawn inside its 44 px, because they may end at the edge of the screen |
 | `input` | text, search (icon, clear), with prefix (`#`, `@`: their icons, not typed letters), with suffix button; `md` `lg` | placeholder never replaces the label |
 | `password-input` | `md` `lg` | an eye button "Show password" / "Hide password" |
 | `textarea` | grows with its text | |
 | `field` | label, control, hint, error | error takes the hint's place, and goes away at the first letter that is typed; linked with `aria-describedby`; a press on the label gives the control the focus and changes nothing. A `Form` around the fields gives the first wrong one the focus. It is sent once: until there is an answer, and after a good one, it takes no other press. An answer that is late says nothing about a field that was typed in since |
 | `select` | `md` | list as wide as the trigger; phone: sheet |
-| `combobox` | one, many (chosen ones as chips, `--hover` with a `--border-strong` line; a bot has its tag). A single one has its icon or face before its name | people and channels. What starts with the text comes first, and matched letters are 600, as in a `command-list`. The first match is highlighted. Enter picks the highlighted one, and so do Tab, which then goes on, and the button of the form, which then sends it. Typed text that nobody was picked for stays when the list closes, and the form does not go without it. When it matches somebody, Enter and the button open the closed list again. When it matches nothing they close the list, and the field shows its error; with somebody picked already the error is that nobody matches. The list opens 8 below the field, clear of its ring; above it only when there is no room. In a dialog on a phone the sheet grows once to have that room, and stays so. A hint or an error stands in it, 4 below the field as always, and does not show while the list is over it |
+| `combobox` | one, many (chosen ones as chips, `--hover` with a `--border-strong` line; a bot has its tag). A single one has its icon or face before its name | people and channels. What starts with the text comes first, and matched letters are 600, as in a `command-list`. The first match is highlighted, and nobody while the field is empty, until an arrow key or the mouse goes to a row. Enter picks the highlighted one, and so do Tab, which then goes on, and the button of the form, which then sends it. Typed text that nobody was picked for stays when the list closes, and the form does not go without it. When it matches somebody, Enter and the button open the closed list again. When it matches nothing they close the list, and the field shows its error; with somebody picked already the error is that nobody matches. The list opens 8 below the field, clear of its ring; above it only when there is no room. In a dialog on a phone the sheet grows once to have that room, and stays so. A hint or an error stands in it, 4 below the field as always, and does not show while the list is over it |
 | `checkbox`, `radio-group`, `switch` | one size | unchecked in `--control`; the whole label is the target |
 | `segmented` | 2 to 3 options | theme. On a phone as wide as a field |
 | `out-link` | | to a page that is not ours: `--link`, underlined, with the external icon; opens in a new tab |
@@ -306,7 +306,7 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `count-pill` | `accent` | 18 px high; "99+" above 99 |
 | `kbd` | | the shortcut, for this system: ⌘K or Ctrl K |
 | `reaction` | yours, others'; `add-reaction` | the chips of section 6 |
-| `tooltip` | text, text and `kbd` | after 400 ms, at once when moving between; `--text` behind, `--bg` text; not on touch |
+| `tooltip` | text, text and `kbd` | after 400 ms, at once when moving between; `--text` behind, `--bg` text; not on touch, also not when the focus comes to its control |
 | `menu` | the button that opened it keeps `--hover` behind it while it is open; actions, with icons, `danger` item last after a line, radio group, a note of plain text (the version), submenu-free | 32 px rows, 4 px padding, at least 200 px wide; phone: sheet with 48 px rows. A sheet that is about one thing starts with its name (`title`) and a line about it. Under that there can be a row of `menu-faces`: single emoji to press, 44 px high |
 | `popover` | | 8 px from its trigger |
 | `dialog` | `form` 480, `confirm` 400 | title left, no ✕ on `confirm`; buttons right, primary last; phone: sheet, buttons fill the width, primary on top |
@@ -322,7 +322,7 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `copy-field` | one line, block | read-only value on `--code` with a `--border-strong` line, Copy button; becomes "Copied" with a tick for 2 s. Where the browser has no clipboard (plain HTTP) and copying fails, the text is selected and the button says "Press ⌘C" or "Press Ctrl C", and on a touch screen "Hold to copy" |
 | `progress` | 2 px line | uploads |
 | `spinner` | 14, 20 | |
-| `skeleton` | line, circle, block | `--hover`, a slow 1.6 s fade; appears only after 150 ms. Shapes below |
+| `skeleton` | line, circle, block | `--hover`, on `--sidebar` `--pressed`; a slow 1.6 s fade; appears only after 150 ms. Shapes below |
 | `empty-state` | page, inline | icon 24 in `--text-faint`, one title line, one sentence, at most one button |
 | `icon` | 16, 20, 24 | |
 
@@ -344,8 +344,8 @@ Built from these in `features/`: `message`, `message-list`, `composer`, `file-ti
 
 | Where | Shape |
 |---|---|
-| Sidebar | 8 lines in 28 px rows, 50 to 80% wide |
-| Conversation | 6 messages: a 36 px circle, a 96 px name line, 1 or 2 text lines |
+| Sidebar | a 64 px line where the first label comes, then 7 rows with a 16 px block and a line, 50 to 80% wide; your face and your name |
+| Conversation | 6 messages: a 36 px circle, a 96 px name line, 1 or 2 text lines. While the app starts also the header, with a 128 px line, and a block where the composer comes, so that nothing moves |
 | Thread | 1 message, the divider, 3 messages |
 | People, settings lists | 6 `list-row`s with a circle and two lines; no circle where the rows have no face. A button above the rows has its place too, or is there already |
 | Profile | a 72 px circle and 3 lines |
@@ -356,7 +356,7 @@ Built from these in `features/`: `message`, `message-list`, `composer`, `file-ti
 ## 5. Screens and dialogs
 
 Rules for all: the first field of a dialog or page has focus, and a dialog without one has it as a whole, but a confirmation at its first button; Enter submits a form; a press beside a dialog closes it, but not a confirmation, not a form that was typed in, and not what is shown only once; Esc closes the top layer and gives
-focus back to what opened it; a form button is enabled unless the form is sending (errors show on
+focus back to what opened it, or to the page when that is gone; the browser's Back closes the top layer in the same way, but after a press the focus gets no ring, and only the next Back leaves the page; a dialog stays, with all that is in it, when the window crosses to another layout; a form button is enabled unless the form is sending (errors show on
 press, not while typing); after an error, focus goes to the first wrong field. An unexpected failure of an
 operation outside a form is an error toast. "Loading" means the skeleton after 150 ms. A menu item, palette action,
 header button or settings row appears only from the milestone that builds what it opens (section 10 has the
@@ -382,14 +382,15 @@ The mark (40 px), a `hero` title, one line in `--text-dim`, fields 16 px apart, 
 |---|---|---|
 | Setup | `server.info`, then `setup.complete` → `#general` | no token in the link: says where to find it, no form. Token refused on submit: the same, in place of the form. Already set up: says so, with "Sign in". Field errors |
 | Sign in | `server.info` for the name, `auth.login` → where you were going, else `/` | wrong pair: notice, password emptied and focused. Too many tries: notice with the wait, button disabled until then, and what was typed stays. "You were signed out" and "Password changed" as an info notice. Not set up yet: says so instead of a form |
-| Invite | `invite.show`, then `invite.accept` → `#general` | loading. No token in the link: says where the link is, no form. Ended: a title that says how (expired, used, cancelled) and a sentence, no form; the same for a link that never worked, and when it ends while somebody types. Handle taken: field error. Already signed in, whatever the link: the workspace's name, as whom, and "Open moot". Not loaded: says so, with "Try again" |
+| Invite | `invite.show`, then `invite.accept` → `#general` | loading. No token in the link: says where the link is, no form. Ended: a title that says how (expired, used, cancelled) and a sentence, no form; the same for a link that never worked, and when it ends while somebody types. Handle taken: field error, which also says to sign in when it is yours. Below the form: the way to Sign in. Already signed in, whatever the link: where, as whom, and "Open moot". Not loaded: says so, with "Try again" |
 | Reset password | `auth.reset_password` → `/login`, with the handle from the answer filled in | one field: new password. A link that has ended is noticed on submit: it is said in place of the form |
 
 On a phone the button of Setup, Invite and Sign in sticks to the bottom of the screen while the form is longer than that, so it
 is in view beside a keyboard too.
 
 The handle is suggested from the name while the person has not typed one: lower case, spaces to `-`, only allowed
-characters. Tokens are read from the `#` part, then removed from the address bar. For password managers: a handle has
+characters. Tokens are read from the `#` part, then removed from the address bar. The tab keeps the token, and what was typed but for
+the password, until there is an account: a phone reloads a page by itself when one comes back from another app. For password managers: a handle has
 `autocomplete="username"`; a password `current-password` on Sign in, and `new-password` on Setup, Invite, Reset
 and Change password.
 
@@ -397,7 +398,7 @@ and Change password.
 
 ```
 ▣ Harbour Bikes ▾         workspace menu
-[⌕ Jump to or search ⌘K]  opens the palette
+[⌕ Find a channel…   ⌘K]  opens the palette
 Channels               +  new channel
 # deploys                 unread: bold
 # general                 selected
@@ -426,6 +427,7 @@ Direct messages        +  new message
   | Quiet (notify: Nothing) | `--text-faint`, weight 400, never bold; bell-off at 16 px in `--text-faint` where the pill would be |
   | Selected | on `--selected`, in `--text`; weight and pill as above. Never `--text-faint` |
 - **Selected** follows the route; in settings, search and the channel browser nothing is selected, except "Browse channels" on its page.
+- "Browse channels" stands 8 px below the last channel: from there on the rows do something.
 - The rows are a list, and the start of a conversation is a group with the conversation's name: "Invite people" is in both, and in the people pane, and one who hears the page must know which it is. For the same reason the rows with their "+" are the group "Channels": "New channel" is also in the header of `/channels`.
 - **Workspace menu:** Invite people, People, Browse channels, Settings, Keyboard shortcuts, then "moot 1.4.2" as plain text. **Your menu:** Set a status (profile settings with that field focused), Settings, Sign out (`auth.logout`).
 - **Browser tab:** `(3) #general · Harbour Bikes`, the number being all pills together; on other pages their title, `Settings · Harbour Bikes`, with the number too. The favicon gets a red dot (`--danger-fill`, 10 of 32 units, top right) while it is above 0.
@@ -433,7 +435,7 @@ Direct messages        +  new message
 | State | Look |
 |---|---|
 | Booting | the frame with skeleton lines in the sidebar and the main area, both named "Loading" |
-| Boot failed | main area: empty state "Can't load your messages" with "Try again" |
+| Boot failed | main area: empty state "Can't load your messages" with "Try again"; the frame stays. On a phone the home page keeps its top, and has it below that |
 | Just set up | `#general` and "Invite people"; no direct messages |
 | Very many | the list scrolls between the search box and your name, which stay |
 | Long names | end in "…", full name in a tooltip; the pill never shrinks |
@@ -462,7 +464,7 @@ Priya is typing…                                  Shift+Enter for a new line
 
 | Part | What |
 |---|---|
-| Header, channel | `#` or lock, name (`title`), topic (`small`, one line, "…", full text in a tooltip); people button with the count (opens the people pane), bell (notify menu), ⋯ |
+| Header, channel | `#` or lock, name (`title`), the tag "Archived" when it is, topic (`small`, one line, "…", full text in a tooltip); people button with the count (opens the people pane), bell (notify menu), ⋯ |
 | Header, direct message | avatar 28 with presence, name (opens the profile), status text; with more people: names, people button. Bell, ⋯ (Copy link only) |
 | Channel menu ⋯ | Add people, Edit channel, Copy link, then Leave channel, Archive channel (admin or creator) or Bring it back (admin, archived). In `#general`, which everyone is in: Invite people, Edit channel, Copy link, and nothing else |
 | Bell menu | radio: Every message, Mentions, Nothing → `channel.set_notify`. The icon is bell-off for Nothing |
@@ -479,11 +481,10 @@ Priya is typing…                                  Shift+Enter for a new line
 | Archived | in its place: "This channel is archived." and, for admins, "Bring it back" (`channel.unarchive`) |
 | A deactivated person's direct message | in its place: "Noor de Vries can't read messages any more." |
 | Not found or not allowed | main area: "There's nothing here for you", one text for both |
-| Removed from it while open | goes to `/` with a toast |
+| Removed from it while open | goes to `/` with a toast, also from a public one. Of a private one nothing stays in the browser: not its messages, nor what was written there and not sent or saved |
 
-Leaving a public channel happens at once (`channel.leave`) with a toast and "Undo" (`channel.join`); leaving a private one asks first.
+Leaving a public channel happens at once (`channel.leave`) with a toast and "Undo" (`channel.join`); leaving a private one asks first, and has no "Undo".
 Archiving asks first (`channel.archive`), with a `primary` button: nothing is lost. Who leaves goes to `/`: the conversation that was open last, and on a phone the list.
-Until M2-02 a private channel has no "Leave channel", because the question that it needs comes with its people.
 
 ### 5.4 Composer
 
@@ -504,7 +505,7 @@ lines break where they will once the message is sent.
 | Too long | from 500 characters before the limit a counter appears on the line below; past it the counter is `--danger` and send is disabled. It counts as the server does: a face is one character, and spaces at the end do not count |
 | Draft | kept per conversation and thread with every letter, restored with its text (not its files) and the caret after it |
 | Not sent | see "Sending" in section 6 |
-| Edit | the message's text becomes this box in place, with "Cancel" and "Save" (`sm`); Enter saves (`message.edit`), Esc cancels. No files. Emptying the text and saving asks to delete |
+| Edit | the message's text becomes this box in place, with "Cancel" and "Save" (`sm`); Enter saves (`message.edit`), Esc cancels. No files. Emptying the text and saving asks to delete. What is typed is kept like a draft until it is saved or given up: who comes back to the channel finds the edit open, with the list at it (not when the address is about another message). When the message is deleted meanwhile a toast says "That message is gone.", and what was typed goes to the message box, after what is there |
 | Phone | one row, 44 px high, a 22 px radius: attach, text, emoji, send (a circle of 36 px in its 44). No `@` button, and no line below but the one with the counter |
 
 ### 5.5 Message actions
@@ -540,8 +541,8 @@ States: no replies yet (the divider says "No replies yet"; composer focused), lo
 ### 5.8 People and profile
 
 **People pane** (`channel.members`): a filter field when there are more than 10, "Add people" row first, 56 px high like the others (in `#general`: "Invite people"), then two-line rows: avatar with
-presence, name, handle; active first, then by name. A row opens the profile. On hover ⋯: "Remove from channel"
-(`channel.remove_member`, admin or creator; asks for private channels; not in `#general`). The header says "People" and the channel's
+presence, name, handle; active first, then by name. A row opens the profile. On hover ⋯, on a touch screen always: "Remove from channel"
+(`channel.remove_member`, admin or creator; asks for private channels; not in `#general`, and not on your own row: that is "Leave channel"). Who only looks at a channel, or at an archived one, has no "Add people". The header says "People" and the channel's
 name; the people button of the conversation closes the pane too. The pane takes the focus as a whole: who opens it wants to
 read, and on a phone a keyboard would cover the list. The filter finds a part of a name or a handle, without capitals and accents.
 States: loading and failed, both below the filter and the first row, which are there at once; nobody found.
@@ -566,7 +567,7 @@ avatar anywhere (message, reaction list, mention) opens this pane. Long names wr
 |---|---|---|
 | New channel | Name (prefix `#`; becomes lower case with `-` for spaces as you type, and drops a `#` in front; a space at the end goes when you leave the field or send), Topic (optional), switch "Private" with its hint, "Create channel" | `channel.create`, opens it. Name taken: field error |
 | Edit channel | Name, Topic, "Save" | `channel.update` |
-| Add people | combobox of people and bots who are not in it, chips, "Add". With a bot picked for a private channel, a line: "Admins can read what a bot can read." | `channel.add_member` for each. Everyone is in it: says so, with "Invite people" |
+| Add people | combobox of people and bots who are not in it, chips, "Add". With a bot picked for a private channel, a line: "Admins can read what a bot can read." | `channel.add_member` for each. What does not get through stays picked, with the reason above it. Everyone is in it: says so, with "Invite people" |
 | New message | combobox of people and bots, chips; "Open" | `dm.open`, opens it. Mod+Shift+K. One person and Enter twice is enough |
 | Invite people | Expires after (1, 7 or 30 days; default 7), People who can use it (1, 10, 100; default 10), "Create link". Then: the link in a `copy-field`, "Anyone with this link can join until 31 December, 10 people at most. It is shown only once.", "Done". When the link's host is `localhost`, `127.0.0.1` or `::1`: a `warn` notice above it, because the link works only on this computer | `invite.create` |
 | Keyboard shortcuts | the table of section 7 in two columns: what a key does, and the key | none |
@@ -596,7 +597,8 @@ thread. Up, Down and Enter work from the field; back returns to the same results
 
 ### 5.12 Command palette, Mod+K
 
-560 px at 12vh; phone: a full page. One field, then groups:
+560 px at 12vh; phone: a full page. Its header is 60 px high where that of other pages is 52, because the ring of the field needs 4 px
+above and below; its arrow stands on the gutter as theirs. One field, with "Clear" once there is text in it, then groups:
 
 | Field | Groups |
 |---|---|
@@ -606,11 +608,11 @@ thread. Up, Down and Enter work from the field; back returns to the same results
 Actions: New message, New channel, Browse channels, Invite people, People, Notifications, Settings, Keyboard shortcuts, Use the light / dark / system theme, Sign out.
 A person opens with `dm.open`. The first row is selected; Enter opens it. Nothing matches: only the search row.
 
-- **Recent** are the conversations with the newest messages, without the one that is open and the unread ones above it.
+- **Unread** and **Recent** are the conversations with the newest messages, those first. The one that is open is in neither, and an unread one is not in Recent too.
 - **Channels** are yours and the public ones, but not the archived ones. What starts with the text comes before what has it further on. With `#` in front there are channels only.
 - **The theme that it has** is not offered.
 - Mod+K again closes it, and so does going to another page. It does not open over a dialog or a menu. An action that opens a dialog gives the focus back to what had it before the palette.
-- Until people are in it (M2-06) the group is called "Channels". Until it can search (M3-04) it says "Nothing found for “zzz”" when nothing matches.
+- Until people are in it (M2-06) the group is called "Channels". Until it can search (M3-04) its box says what it does find, and "No channel or action called “zzz”" when nothing matches.
 
 ### 5.13 Settings
 
@@ -680,9 +682,9 @@ the browser: dates are always written by `lib/format` as here, and never break o
 stays until you leave it, so it never moves under your eyes. A message that arrives while you are away from the window puts it there too. Your own message never gets it. If it falls on a day line, the
 two become one: `Today · New`.
 
-**Opening.** Nothing unread: at the bottom. Unread that fits on the screen: at the bottom. More: the unread line a quarter from the top (`message.list` around the read mark). With `?m=`: that message in the middle with a 1.6 s `--selected` flash. A `?m=` that no longer exists: at the bottom, with a toast.
+**Opening.** Nothing unread: at the bottom. Unread that fits on the screen: at the bottom. More: the unread line a quarter from the top (`message.list` around the read mark). A change of a message that was left open comes before the line: the list is at it, and the pill says how many are new. With `?m=`: that message in the middle with a 1.6 s `--selected` flash. A `?m=` that no longer exists: at the bottom, with a toast.
 
-**Read mark.** `channel.mark_read` goes out when the newest message is on screen in a visible, focused window; at most once a second. The mark is the newest message of the channel, replies included. Esc in a conversation marks it read and goes to the bottom.
+**Read mark.** `channel.mark_read` goes out when the newest message is on screen in a visible, focused window; at most once a second. The mark is the newest message of the channel, replies included. After a `reset` it waits until the list has been read again; a list that does not come is asked for again after 3 seconds. Esc in a conversation marks it read and goes to the bottom.
 
 **Scrolling.** At the bottom (within 40 px) new messages keep you there. Anywhere else nothing moves: older pages load 400 px before the top and keep what you read in place. More than 400 px up, the pill "Jump to latest" floats 16 px above the composer; with new messages it says "3 new messages"; in a channel that opened at the unread line that is all that is unread, until you have been at the bottom. It is also there closer to the bottom when a new message came in below, and as long as newer pages are missing. Sending always goes to the bottom. After jumping to an old message newer pages load downward the same way. The last of them does not take you to the bottom. A page that does not come is asked for again after 3 seconds while you are near that end. On a phone the last 8 px of the list fade, because the composer below it is round. The first loaded message shows once the one before it is there: only then is it known whether it joins that one or starts a day.
 
@@ -796,27 +798,28 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Where | Text |
 |---|---|
 | **Buttons** | Sign in · Join · Start moot · Send · Save · Save changes · Cancel · Delete · Try again · Try now · Reload · Copy / Copied · Done · Create channel · Join channel · Add people · Invite people · Create link · Message · Open · Add |
-| Setup title, line | Set up moot · Name your workspace and make your account. You can change both later. |
+| Setup title, line | Set up moot · Name your workspace and make your account. You can change the workspace’s name later. (from M4, when a person has a page for theirs: You can change both later.) |
 | Setup, no token | Open the setup link · The server printed it when it started. Run `moot setup-link` on the server for a new one. |
 | Setup, bad token | This setup link doesn’t work · Run `moot setup-link` on the server for a new one. |
 | Setup, already done | moot is already set up · Sign in |
 | Sign in, below the form | Forgot your password? Ask an admin for a reset link. If you run this server: `moot reset-link <handle>`. (both from M5) New here? Ask for an invite. |
+| Invite, below the form | Already have an account? Sign in |
 | Sign in, wrong | That handle and password don’t match. |
 | Too many tries | Too many tries. Wait {2 minutes} and try again. |
 | Signed out | You were signed out. Sign in to go on. |
 | Not set up | This server isn’t set up yet. Open the setup link it printed, or run `moot setup-link`. |
-| Invite | Join {workspace} · {Tom Becker} invited you. |
+| Invite | Join {workspace} · {Tom Becker} invited you to the team chat. |
 | Invite, no token | Open the invite link · It is in the message that somebody sent you. Ask them for a new one if it is gone. |
-| Invite ended | This invite has expired · This invite was already used · This invite was cancelled · This invite link doesn’t work (it never was one) · Ask the person who sent it for a new one. |
+| Invite ended | This invite has expired · This invite was already used · This invite was cancelled · This invite link doesn’t work (it never was one) · Ask the person who sent it for a new one to join {Harbour Bikes}. |
 | Invite, not loaded | Can’t open this invite · That didn’t work. Try again. (the button: Try again) |
 | Deactivated | This account is deactivated. Ask an admin. |
-| Already signed in | You’re signed in as {Mia Larsen}. · Open moot |
+| Already signed in | You’re already in {Harbour Bikes} · You’re signed in as {Mia Larsen}. · Open moot |
 | Reset | Choose a new password · Reset link ended: This link has ended · Ask an admin for a new one. |
 | Password changed | Your password is changed. Sign in with the new one. |
-| Field errors | Enter a name. · Enter a handle. · Enter a password. (Sign in) · That handle is taken. · Use letters, numbers, dots, dashes and underscores. · Start with a letter, and end with a letter or a number. · Use at least {10} characters. · Use at most {300} characters. · That’s not your current password. · There is already a channel called #{website}. · Use letters, numbers, dashes and underscores. · Start with a letter or a number. · Use at least one letter. · Pick at least one person. · Pick a channel. |
+| Field errors | Enter a name. · Enter a name for the workspace. (Setup) · Enter a handle. · Enter a password. (Sign in) · That handle is taken. (on Invite also: If it is yours, sign in.) · Use letters, numbers, dots, dashes and underscores. · Start with a letter, and end with a letter or a number. · Use at least {10} characters. · Use at most {300} characters. · That’s not your current password. · There is already a channel called #{website}. · Use letters, numbers, dashes and underscores. · Start with a letter or a number. · Use at least one letter. · Pick at least one person. · Pick a channel. |
 | Channel of a webhook | Channel name (the placeholder) · Where its messages go. (the hint) |
 | Password hint | At least {10} characters. |
-| Handle hint | People use it to mention you: @{mia} (while the field is empty: People use it to mention you.) |
+| Handle hint | You sign in with it, and people use it to mention you: @{mia} (while the field is empty: You sign in with it.) |
 | Topic | Topic (optional) · What is this channel for? (the hint) |
 | Private hint | Only people you add can find and read it. |
 | Composer | Message #{general} · Message {Tom Becker} · Reply… |
@@ -830,7 +833,7 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | No access, not found | There’s nothing here for you · This conversation doesn’t exist, or you’re not in it. · Go to your messages |
 | Page not found | This page doesn’t exist · The address may be wrong, or the page has moved. · Go to your messages |
 | Messages failed | Can’t load these messages · Check your connection and try again. |
-| Boot failed | Can’t load your messages · moot didn’t answer. |
+| Boot failed | Can’t load your messages · moot didn’t answer. Check your connection and try again. |
 | Crash | Something broke here · Try again. If it keeps happening, reload the page. |
 | Reconnecting | Reconnecting… · Can’t reach moot. Trying again in {8} s. |
 | Updated | moot was updated. · Reload |
@@ -843,7 +846,7 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Invite people | Expires after · 1 day, 7 days, 30 days · People who can use it · 1, 10, 100 · Create link |
 | Invite made | Anyone with this link can join until {31 December}, {10 people} at most. It is shown only once. (one: 1 person at most) · Done |
 | Invite, too many or not found (the server) | There are already 100 open invites. Revoke one first. · That invite doesn’t exist. · Choose 1 to 30 days. · Choose 1 to 100 people. |
-| Invite on this computer only | This link works only on this computer. Put moot on an address others can open (see “Run it for your team” in the README), then make a new link. |
+| Invite on this computer only | This link works only on this computer. Put moot on an address others can open, then make a new link. Below it the link "Run it for your team", to that part of the README |
 | Upload | {photo.png} is too big. The limit is {50 MB}. · Upload failed. · You can add 10 files at a time. · The server’s disk is full. Ask the person who runs it to make room. |
 | Deleted | This message was deleted. |
 | Message link gone (and the server) | That message is gone. |
@@ -851,7 +854,7 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Delete message | Delete this message? · It goes away for everyone. |
 | Delete file | Delete {frame-plan.pdf}? · It goes away for everyone. |
 | Remove a person | Remove {Lee} from #{money}? · They can come back only when someone adds them. |
-| Leave private channel | Leave #{money}? · You can come back only when someone adds you. |
+| Leave private channel | Leave #{money}? · You can come back only when someone adds you. (the last one in it: Nobody else is in it. Once you leave, nobody can read it any more.) |
 | Left | You left #{random}. · Undo |
 | Removed | You’re no longer in #{money}. |
 | Archive | Archive #{website}? · Nobody can write in it any more. Everyone can still read and search it. |
@@ -864,10 +867,10 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Emoji failed | Can’t load the emoji · Try again |
 | Reactions | {Tom}, {Priya} and you reacted with {🎉} · and {3} others (tooltip, after ten names) · Search emoji · Recent · Another emoji (phone) |
 | Reaction refused (the server) | Use one emoji. · A message can have 20 different emoji. |
-| People none | Nobody matches “{x}” · Everyone is already in #{general}. |
+| People none | Nobody matches “{x}” · Everyone is already in #{general}. · {Tom Becker} is already in #{money}. · {Tom Becker} is already picked. · You picked everyone. |
 | People failed | Can’t load these people · Check your connection and try again. |
 | Filter of people | Find someone (the placeholder) |
-| Person not found (the server) | That person doesn’t exist. |
+| Person not found, or deactivated (the server) | That person doesn’t exist. · {Noor de Vries} is deactivated. |
 | Role too low (the server) | Only an admin can do this. |
 | Not for this channel (the server) | Join #{website} first. · #{website} is archived. · Only an admin can do this, or the person who made #{website}. · Only the person who wrote it can do this. · Only an admin can do this, or the person who wrote it. · Everyone starts in #{general}. Nobody can leave it. · Everyone starts in #{general}. It stays open. · This is a direct message. |
 | Back arrow of a pane | Back to #{general} |
@@ -878,8 +881,8 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Push on iPhone | Add moot to your Home Screen first: Share, then Add to Home Screen. |
 | Tokens none | No tokens yet · A token lets the CLI, a script or an agent act as you. |
 | Copying failed | Press ⌘C, Press Ctrl C, on a touch screen: Hold to copy |
-| Palette | Jump to or search · Recent · Channels · Actions · Use the {light} theme · Nothing found for “{zzz}” |
-| Keyboard shortcuts | Everywhere: Jump to a conversation or an action · Previous, next conversation · Next, previous area · Close, or go to the newest message · Keyboard shortcuts. In the message box: Send · New line · Bold · Italic · Edit your last message (empty box). On a message: Previous, next message · React · Edit · Delete |
+| Palette | Find a channel or action · Unread · Recent · Channels · Actions · Use the {light} theme · No channel or action called “{zzz}” · Try fewer or other words. (with people, from M2-06: Find a channel, person or action. With the search, from M3-04: Jump to or search) |
+| Keyboard shortcuts | Everywhere: Jump to a conversation or an action · Previous, next conversation · Previous, next unread conversation · Next, previous area · Close, or go to the newest message · Keyboard shortcuts. In the message box: Send · New line · Bold · Italic · Edit your last message (empty box). On a message: Previous, next message · React · Edit · Delete |
 | For screen readers | {Tom Becker}: {the text} · {5} new messages · Message not sent · Connection lost · Connected |
 | Shown once | Copy it now. You won’t see it again. |
 | Revoke token | Revoke “{laptop}”? · Anything using it stops working at once. |
@@ -897,7 +900,7 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Saved | Saved. |
 | Link of a channel or a message | Copy link · Link copied. |
 | Text and code of a message | Copy text · Copied. · Copy code (the button on a code block) |
-| Message actions, for screen readers | More about your message · More about {Tom Becker}’s message · Edit message (the box) · Deleted message, {9:20 AM} |
+| Message actions, for screen readers | More about your message · More about {Tom Becker}’s message · More about {Tom Becker} (in the list of people) · Edit message (the box) · Deleted message, {9:20 AM} |
 | Any other failure | That didn’t work. Try again. (with the server’s message when it has one) |
 
 ## 9. Identity

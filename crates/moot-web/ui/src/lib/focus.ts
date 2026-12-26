@@ -1,12 +1,16 @@
+import { createContext } from "react";
 import { onTouch } from "./phone";
+
+/** Whether Tab stops at what stands in here. The list of messages is one stop: the links of a message are none until the focus is in it. */
+export const Reach = createContext(true);
 
 /** What has the focus of a page: the text one writes there, or all of it. On a touch screen the text would open the keyboard. The last box: one in a message that is edited comes before it. */
 export const front = (page: Element | null | undefined) =>
   ((!onTouch() && [...page?.querySelectorAll<HTMLElement>("[data-slot=composer] textarea") ?? []].at(-1)) || page || null) as HTMLElement | null;
 
-/** For the `finalFocus` of a menu and of the palette. Base UI goes on to the first control inside of what it is given, and a page or a message takes the focus as a whole. */
+/** For the `finalFocus` of a dialog, a menu and the palette. Base UI goes on to the first control inside of what it is given, and a page, a pane or a message takes the focus as a whole. */
 export function giveBack<T>(to: T) {
-  if (!(to instanceof HTMLElement && to.matches("main, article"))) return to;
+  if (!(to instanceof HTMLElement && to.matches("main, aside, article"))) return to;
   queueMicrotask(() => to.focus({ preventScroll: true })); // until it has closed they take none
   return false;
 }

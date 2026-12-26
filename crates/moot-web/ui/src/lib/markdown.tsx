@@ -9,6 +9,7 @@ import type { VFile } from "vfile";
 import { CodeBlock } from "@/components/ui/code";
 import { Icon } from "@/components/ui/icon";
 import { Sideways } from "@/components/ui/sideways";
+import { Reach } from "./focus";
 import { moment } from "./format";
 import { NamedContext, NamesContext, split } from "./mentions";
 import { cn } from "./utils";
@@ -26,7 +27,7 @@ const ONLY_EMOJI = new RegExp(String.raw`^\s*(?:${FACE}\s*){1,3}$`, "u");
 const TOO_DEEP = /(?:(?:>|[-+*][ \t]|\d+[.)][ \t])[ \t]*){30}|[*_~]{100}|(?:[*_~[][^*_~[]{0,4}){300}/;
 /**
  * At each mark in an address it reads on to the end of the marks, to see whether the address ends there. 8 000 "]" after
- * "www.a" take ten seconds.
+ * "www.a" take ten seconds. Without an address they cost nothing: a test that prints a hundred dots is a common thing to paste.
  */
 const LONG_END = /(?:[!"'),.:;?\]_*~]|&[a-z]+;){100}/i;
 /**
@@ -35,7 +36,12 @@ const LONG_END = /(?:[!"'),.:;?\]_*~]|&[a-z]+;){100}/i;
  * is none, which it finds at the end of it. Then the next one starts within it, where "www." comes after a "_".
  */
 const VAIN = /\\``|_www\./gi;
-const tooMuch = (text: string) => TOO_DEEP.test(text) || LONG_END.test(text) || (text.match(VAIN)?.length ?? 0) > 50;
+/** The start or the end of a code block. Each block has a frame and a button of its own: a thousand of them hold up the page of whoever reads there. */
+const FENCE = /^[^`~\n]{0,20}(?:```|~~~)/gm;
+/** After "> " or "- " it asks of each line that follows whether it still belongs there, and looks through all that came before. */
+const LINE = /\n/g;
+const many = (text: string, what: RegExp, most: number) => (text.match(what)?.length ?? 0) > most;
+const tooMuch = (text: string) => TOO_DEEP.test(text) || (/www\.|http/i.test(text) && LONG_END.test(text)) || many(text, VAIN, 50) || many(text, FENCE, 100) || many(text, LINE, 1000);
 
 /** `:tada:` is the character. A name that is none stays as it is. */
 const withEmoji = (text: string) => text.replace(EMOJI, (typed, name: string) => (Object.hasOwn(nameToEmoji, name) ? nameToEmoji[name]! : typed));
@@ -123,6 +129,11 @@ function here(href: string) {
   return origin === location.origin && !/^\/([\/\\]|(api|files|hooks|mcp|healthz)(\/|$))/.test(pathname) ? pathname + search + hash : undefined;
 }
 
+const Address: Components["a"] = ({ href = "", children }) => {
+  const to = here(href), rest = { title: children === href ? undefined : href, tabIndex: use(Reach) ? undefined : -1 };
+  return to ? <InPlace to={to} {...rest}>{children}</InPlace> : <a href={href} {...rest} target="_blank" rel="noopener noreferrer">{children}</a>;
+};
+
 type NameProps = { name: string; children: ReactNode };
 
 /** `@anna`, when the server says that the message names her. Until it has the message we read it ourselves, and do not know who is in the channel. */
@@ -145,8 +156,8 @@ function Mention({ name, children }: NameProps) {
 
 /** `#general`, when there is such a channel for you. */
 function ChannelName({ name, children }: NameProps) {
-  const id = use(NamesContext)?.channels.get(name);
-  return id === undefined ? children : <InPlace to={`/c/${id}`}>{children}</InPlace>;
+  const id = use(NamesContext)?.channels.get(name), tab = use(Reach) ? undefined : -1;
+  return id === undefined ? children : <InPlace to={`/c/${id}`} tabIndex={tab}>{children}</InPlace>;
 }
 
 const components: Components = {
@@ -157,10 +168,7 @@ const components: Components = {
     if (token === "channel") return <ChannelName name={name}>{children}</ChannelName>;
     return <span {...rest}>{children}</span>;
   },
-  a: ({ href = "", children }) => {
-    const to = here(href), title = children === href ? undefined : href;
-    return to ? <InPlace to={to} title={title}>{children}</InPlace> : <a href={href} title={title} target="_blank" rel="noopener noreferrer">{children}</a>;
-  },
+  a: Address,
   pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
   table: ({ children }) => <Sideways as="table">{children}</Sideways>,
   // The box of a task shows how it stands, where another list has its dot. It is no control.

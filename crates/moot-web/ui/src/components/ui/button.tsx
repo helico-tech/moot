@@ -36,14 +36,16 @@ export type ButtonProps = Omit<Base.Props, "className" | "focusableWhenDisabled"
 
 /** One that is off can still have the focus, so that a tooltip can say why. The one that sends a form needs `type="submit"`. */
 export function Button({ variant = "secondary", size = "md", icon, loading = false, disabled = false, className, children, ...props }: ButtonProps) {
-  const bare = loading && !icon, over = bare && size === "sm";
+  const off = disabled || loading, bare = loading && !icon, over = bare && size === "sm";
   return (
     <Base
       data-slot="button"
       focusableWhenDisabled
-      disabled={disabled || loading}
+      disabled={off}
       aria-busy={loading || undefined}
       className={cn(look({ variant, size }), bare && SQUEEZED[size], className)}
+      // Base UI takes every key from one that is off, and then no shortcut works from there. Only its own two are nothing.
+      render={({ onKeyDown, ...own }) => <button {...own} onKeyDown={(event) => { if (!off || event.key === "Enter" || event.key === " ") onKeyDown?.(event); }} />}
       {...props}
     >
       {icon ? (

@@ -57,7 +57,7 @@ async fn the_team() {
     assert_eq!((general.member_count, of_noor), (11, 1));
     assert!(!general.topic.is_empty());
 
-    // The public ones as Mia sees them: how many are in each, whether she is, and whether it is archived.
+    // All of them as Mia sees them: how many are in each, whether she is, and whether it is archived.
     let channels = app.store.read(|tx| store::channels(tx, 1, true, 0, 100)).await.unwrap();
     let channels: Vec<_> = channels
         .iter()
@@ -74,6 +74,7 @@ async fn the_team() {
         ("random", 11, true, false),
         ("photography", 3, false, false),
         (long, 4, true, false),
+        ("money", 3, true, false),
         ("ideas", 3, true, false),
     ];
     assert_eq!(channels, expected);
@@ -101,6 +102,14 @@ async fn the_team() {
     let with_bot = app.store.read(|tx| store::channels_of(tx, 12)).await.unwrap();
     let with_bot: Vec<_> = with_bot.iter().filter_map(|c| c.name.as_deref()).collect();
     assert_eq!(with_bot, ["general", "deploys", "random"]);
+
+    // Three people know of the private one, and Priya is not among them.
+    let private = app.store.read(|tx| {
+        let id = store::readable(tx, &ChannelRef::Name("money".into()), 1)?;
+        let people: Vec<_> = store::members(tx, id, 0, 10)?.iter().map(|member| member.user_id).collect();
+        Ok((store::channel(tx, id)?.kind, people, store::can_read(tx, id, 3)?))
+    });
+    assert_eq!(private.await.unwrap(), (ChannelKind::Private, vec![1, 2, 7], false));
 
     let hours = |n: i64| Time(NOW + n * 3_600_000);
     let invites = app.store.read(|tx| store::open_invites(tx, None, Time(NOW))).await.unwrap();

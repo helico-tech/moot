@@ -31,8 +31,9 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 
 | With | Issue |
 |---|---|
-| M1 | [What the design review of M0 left: minor and polish](issues/M0-design-polish.md). Each goes with the story that touches the file |
+| M2 | [What the design review of M0 left: minor and polish](issues/M0-design-polish.md). Each goes with the story that touches the file |
+| M2 | [What the design review of M1 left: minor and polish](issues/M1-design-polish.md). Each goes with the story that touches the file |
 | M2 | [Once, a tab did not go to whoever had signed in since](issues/tab-of-somebody-else.md) |
-| M2 | [The slowest text is near its limit on GitHub](issues/slow-text-on-ci.md) |
+| M2 | [WebKit now and then reports a ResizeObserver loop in the message list](issues/resize-loop-webkit.md) |
 | M6-03 | [As a Homebrew service moot can have 256 open files](issues/open-files.md) |
 | M5-04 | [Let Cargo warn about unused libraries again](issues/unused-dependencies.md) |

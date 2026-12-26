@@ -38,8 +38,12 @@ const CHANNELS: &[(i64, &str, &str, &[&str])] = &[
     ),
     (12, "ideas", "", &["priya", "mia", "lee"]),
     (270, "summer-fair-2025", "Our stand at the summer fair", &["priya", "mia", "tom", "sam"]),
+    (60, PRIVATE, "What we earn, owe and buy", &["mia", "tom", "lucia"]),
     (90, "photography", "Pictures of bikes, and how to take them", &["aiko", "sam", "priya"]),
 ];
+
+/// The one that only its people know of: whoever made it adds the others.
+const PRIVATE: &str = "money";
 
 /// What was written in each channel. [`start_of`] says how a message starts.
 const TALK: &[(&str, &str)] = &[
@@ -53,6 +57,7 @@ const TALK: &[(&str, &str)] = &[
         include_str!("../demo/customer-support-and-warranty-claims-europe-2026.txt"),
     ),
     ("summer-fair-2025", include_str!("../demo/summer-fair-2025.txt")),
+    (PRIVATE, include_str!("../demo/money.txt")),
     ("photography", include_str!("../demo/photography.txt")),
 ];
 
@@ -120,12 +125,14 @@ pub async fn fill(app: &App) -> Result<()> {
     deeds.push((299 * DAY, "mia", "channel.update", json!({"channel": "general", "topic": topic})));
     for &(days, name, topic, people) in CHANNELS {
         for (i, handle) in people.iter().enumerate() {
-            let (op, input) = if i == 0 {
-                ("channel.create", json!({"name": name, "topic": topic}))
-            } else {
-                ("channel.join", json!({"channel": name}))
-            };
-            deeds.push((days * DAY, handle, op, input));
+            let kind = if name == PRIVATE { "private" } else { "public" };
+            deeds.push(match i {
+                0 => (days * DAY, handle, "channel.create", json!({"name": name, "topic": topic, "kind": kind})),
+                _ if name == PRIVATE => {
+                    (days * DAY, people[0], "channel.add_member", json!({"channel": name, "user": handle}))
+                }
+                _ => (days * DAY, handle, "channel.join", json!({"channel": name})),
+            });
         }
     }
     deeds.push((200 * DAY, "tom", "channel.archive", json!({"channel": "summer-fair-2025"})));

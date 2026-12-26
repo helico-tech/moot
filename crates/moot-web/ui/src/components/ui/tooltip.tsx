@@ -1,5 +1,6 @@
 import { Tooltip as Base } from "@base-ui/react/tooltip";
 import type { ReactElement, ReactNode } from "react";
+import { onTouch } from "@/lib/phone";
 import { Kbd } from "./kbd";
 
 /** Around the app once: a tooltip comes after 400 ms, and at once when the mouse moves on from another one. */
@@ -24,7 +25,7 @@ export function Tooltip({ text, keys, open, side, whenCut = false, children }: P
     <Base.Root
       open={open}
       onOpenChange={(opens, event) => {
-        if (opens && whenCut && !isCut(event.trigger)) event.cancel();
+        if (opens && ((whenCut && !isCut(event.trigger)) || (event.reason === "trigger-focus" && onTouch()))) event.cancel();
         if (event.reason === "escape-key") event.allowPropagation(); // nobody opened it, so the Esc is for what is below it too
       }}
     >

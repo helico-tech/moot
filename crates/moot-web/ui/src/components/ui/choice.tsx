@@ -9,15 +9,16 @@ type Props = {
   hint?: string;
   /** As far in as the label starts: the hint starts there too. */
   indent: string;
+  className?: string;
   /** Draws the control with these on it. Without the name of its own it would take that of the `Field` around them all. */
   children: (names: { "aria-label": string; "aria-describedby"?: string }) => ReactNode;
 };
 
 /** The label of a check box, a radio or a switch, with the control in it: all of it can be pressed. */
-export function Choice({ label, hint, indent, children }: Props) {
+export function Choice({ label, hint, indent, className, children }: Props) {
   const id = useId();
   return (
-    <div>
+    <div className={className}>
       <label className="group flex min-h-6 w-fit items-center gap-2 text-sm has-[>[aria-disabled=true]]:opacity-50 max-sm:min-h-11 max-sm:gap-3">
         {children({ "aria-label": label, "aria-describedby": hint && id })}
         {label}

@@ -7,6 +7,8 @@ export type Message = Schema<"Message">;
 export type Page = Schema<"MessagePage"> & {
   /** What came in while newer messages are missing between it and this run. */
   beyond?: Message[];
+  /** Events can have told of too little since it was read, so messages can be missing in it. Until it is read again. */
+  behind?: true;
 };
 
 /** Where the cache keeps the messages of a channel. */
@@ -93,6 +95,8 @@ const aboutMessage = (event: Event): event is AboutMessage => event.type === "me
 export function patchLists(qc: QueryClient, event: Event) {
   recent.push(event);
   if (recent.length > 1000) recent.shift();
+  // In the page itself: that the query is out of date is forgotten with the next event that changes it.
+  if (event.type === "reset") qc.setQueriesData<Page>({ queryKey: [listKey(0)[0]] }, (page) => page && { ...page, behind: true });
   if (aboutMessage(event)) {
     qc.setQueryData<Page>(listKey(event.data.message.channel_id), (page) => page && patchPage(page, event));
   }

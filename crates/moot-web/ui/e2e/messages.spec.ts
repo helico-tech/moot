@@ -102,6 +102,30 @@ test("older messages come while the wheel turns, all of them and in order @webki
   }).toPass({ intervals: [0], timeout: 20_000 });
 });
 
+test("who scrolls up while it still opens gets the older messages too", async ({ server }) => {
+  const mia = await server.setup();
+  await fill([mia], 80);
+  // At any frame of the opening: one of them is that in which the list has come to rest.
+  for (let frame = 0; frame < 8; frame++) {
+    const page = await mia.open("/login");
+    await page.addInitScript((wait) => {
+      let left = wait;
+      const next = () => {
+        const list = document.querySelector("[role=log]");
+        if (!list?.scrollTop || left-- > 0) return requestAnimationFrame(next);
+        list.scrollTop = 0;
+        document.documentElement.dataset.scrolled = "";
+      };
+      requestAnimationFrame(next);
+    }, frame);
+    await page.goto("/c/1");
+    await page.locator("html[data-scrolled]").waitFor();
+    // Before it stands where it opens the list goes on to the end. Whoever is at the top has the page before that one.
+    await expect.poll(async () => (await message(page, "number 30").count()) > 0 || (await below(page)) < 1, { message: `scrolled up in frame ${frame}` }).toBe(true);
+    await page.close();
+  }
+});
+
 test("at the end new messages keep one there, also when the window gets smaller", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
   await fill([mia, ben], 40);

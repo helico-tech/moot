@@ -1,4 +1,6 @@
+import { Page } from "@/app/Page";
 import { Loading, Skeleton } from "@/components/ui/skeleton";
+import { usePhone } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 
 /** How wide the lines of text of each message are. */
@@ -17,4 +19,12 @@ export const ConversationSkeleton = () => (
       </div>
     ))}
   </Loading>
+);
+
+/** A whole conversation that is on its way, so that nothing moves when it comes. On a phone its header has the workspace's name. */
+export const ConversationFrame = () => (
+  <Page fill header={!usePhone() && <Skeleton className="w-32" />}>
+    <div className="min-h-0 flex-1 overflow-hidden"><ConversationSkeleton /></div>
+    <div className="px-(--gutter) pb-6 max-sm:pb-2"><Skeleton shape="block" className="h-18.5 rounded-lg max-sm:h-11 max-sm:rounded-[22px]" /></div>
+  </Page>
 );

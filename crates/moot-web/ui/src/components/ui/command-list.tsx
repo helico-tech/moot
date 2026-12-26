@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { Avatar, type Face } from "./avatar";
 import { EmptyState } from "./empty-state";
 import { Icon, type IconName } from "./icon";
+import { IconButton } from "./icon-button";
 import { Input } from "./input";
 import { Kbd } from "./kbd";
 import { Found, found } from "./layer";
@@ -34,7 +35,7 @@ type Props = {
   /** What was looked for, when that is only a part of the text. Its letters are bold in the list. */
   match?: string;
   onPick: (command: Command) => void;
-  /** What it says when there is nothing. */
+  /** What it says when there is nothing, above a hint to try something else. */
   none?: string;
   /** Of the list. */
   className?: string;
@@ -68,7 +69,7 @@ export function CommandList({ label, groups, value, onValueChange, match = value
       keepHighlight
     >
       {children}
-      {none && <Base.Empty><EmptyState inline icon="search" title={none} /></Base.Empty>}
+      {none && <Base.Empty><EmptyState inline icon="search" title={none} text="Try fewer or other words." /></Base.Empty>}
       <Base.List
         aria-label={label}
         data-slot="command-list"
@@ -97,7 +98,16 @@ export function CommandList({ label, groups, value, onValueChange, match = value
 /** Its icon and its text stand right above those of the rows. */
 const IN_LINE = "sm:[&>input]:pl-[35px] sm:[&>span]:left-px";
 
+type InputProps = {
+  label: string;
+  placeholder?: string;
+  /** Empties it: there is something in it. */
+  onClear?: () => void;
+  render?: ReactElement;
+};
+const clear = (onClear?: () => void) => onClear && <IconButton icon="close" label="Clear" size="sm" onClick={onClear} />;
+
 /** The field of the palette, or another one that is given. */
-export const CommandInput = ({ label, placeholder, render = <Input icon="search" enterKeyHint="go" className={IN_LINE} /> }: { label: string; placeholder?: string; render?: ReactElement }) => (
+export const CommandInput = ({ label, placeholder, onClear, render = <Input icon="search" enterKeyHint="go" className={IN_LINE} suffix={clear(onClear)} /> }: InputProps) => (
   <Base.Input aria-label={label} placeholder={placeholder} render={render} />
 );

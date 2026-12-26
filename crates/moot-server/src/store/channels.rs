@@ -136,6 +136,13 @@ pub fn members(tx: &Transaction, channel_id: i64, after: i64, most: u32) -> Resu
     Ok(all.query_map(params![channel_id, after, most], member)?.collect::<rusqlite::Result<_>>()?)
 }
 
+/// `None` when they are not in the channel.
+pub fn member(tx: &Transaction, channel_id: i64, user_id: i64) -> Result<Option<Member>> {
+    let sql = "SELECT user_id, joined_at FROM members WHERE channel_id = ?1 AND user_id = ?2";
+    let member = |r: &Row| Ok(Member { user_id: r.get(0)?, joined_at: Time(r.get(1)?) });
+    Ok(tx.prepare_cached(sql)?.query_row([channel_id, user_id], member).optional()?)
+}
+
 /// What a `Channel` is made from, in the order `channel_of` reads it.
 const CHANNEL: &str = "c.id, c.kind, c.name, c.topic, c.created_by, c.created_at, c.archived_at,
     (SELECT count(*) FROM members m JOIN users u ON u.id = m.user_id
