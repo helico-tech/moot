@@ -49,8 +49,9 @@ impl Server {
     fn start_ready(home: &Path, args: &[&str], env: &[(&str, &str)]) -> Self {
         let log = home.join("log");
         let mut child = moot(home)
-            .args(["serve", "--addr", "127.0.0.1:0"])
+            .arg("serve")
             .args(args)
+            .env("MOOT_ADDR", "127.0.0.1:0")
             .envs(env.iter().copied())
             .stdout(Stdio::piped())
             .stderr(fs::File::create(&log).unwrap())
@@ -281,9 +282,12 @@ async fn a_folder_from_before_0_4_0() {
     let old = Path::new(env!("CARGO_MANIFEST_DIR")).join("../moot-server/tests/data/v0.3.0.db");
     fs::copy(&old, data.join("moot.db")).unwrap();
     let folder = ["--data", data.to_str().unwrap()];
-    let (code, stdout, stderr) = run(home.path(), &["setup-link", folder[0], folder[1]]);
-    assert_eq!((code, stdout.as_str()), (Some(1), ""));
-    assert_eq!(stderr, "This folder is from before 0.4.0. Run moot serve on it once.\n");
+    for command in [&["setup-link"][..], &["sign-in-link", "mia"]] {
+        let (code, stdout, stderr) = run(home.path(), &[command, &folder].concat());
+        assert_eq!((code, stdout.as_str()), (Some(1), ""), "{command:?}");
+        assert_eq!(stderr, "This folder is from before 0.4.0. Run moot serve on it once.\n");
+    }
+    assert_eq!(fs::read_dir(&data).unwrap().count(), 1, "it made or moved something");
 
     let server = Server::start(home.path(), &folder, &[]);
     let link = server.setup_link.clone().unwrap();
@@ -321,6 +325,75 @@ async fn says_localhost() {
     assert_eq!(http.post(format!("{at}/api/v1/server.info")).json(&json!({})).send().await.unwrap().status(), 200);
     assert_eq!(http.get(format!("{at}/api/nothing")).send().await.unwrap().status(), 404);
     assert_eq!(server.healthz().await, "ok");
+    assert_eq!(said(server).await, [""; 0]);
+}
+
+/// What the log says beside the start and the stop.
+async fn said(server: Server) -> Vec<String> {
+    let log = server.end("-TERM").await.2;
+    let lines = log.lines().filter(|line| !line.starts_with("moot ") && *line != "Stopping");
+    lines.map(str::to_string).collect()
+}
+
+/// contract.md, section 6, "Where passkeys work": each line at the times it names, and at no other.
+#[tokio::test]
+async fn says_who_cannot_sign_in() {
+    const HTTPS: &str = "Others need HTTPS and a name to sign in: passkeys do not work without. Put Caddy, Tailscale or a \
+                         tunnel in front and set MOOT_URL: \
+                         https://github.com/helico-tech/moot/blob/main/docs/design/release.md#https-in-front";
+    let (here, everywhere) = ("127.0.0.1:0", "0.0.0.0:0");
+    let home = tempfile::tempdir().unwrap();
+    let start = async |addr: &str, url: &str, more: &[&str]| {
+        let mut env = vec![("MOOT_ADDR", addr)];
+        env.extend((!url.is_empty()).then_some(("MOOT_URL", url)));
+        said(Server::start_ready(home.path(), more, &env)).await
+    };
+    for (addr, url, https) in [
+        (here, "", false),
+        (here, "http://localhost:5173", false),
+        (here, "https://chat.example.com", false),
+        (everywhere, "https://chat.example.com", false),
+        (everywhere, "", true),
+        (everywhere, "http://localhost:5173", true),
+        (here, "http://chat.example.com", true),
+        (here, "https://192.168.1.5", true),
+    ] {
+        let lines = if https { vec![HTTPS] } else { vec![] };
+        assert_eq!(start(addr, url, &[]).await, lines, "{addr} {url}");
+    }
+    assert_eq!(start(everywhere, "", &["--demo"]).await, [HTTPS]);
+
+    // Somebody has a passkey for `localhost`, and nobody for another name.
+    let server = Server::start(home.path(), &["--data", home.path().join("data").to_str().unwrap()], &[]);
+    assert_eq!(set_up(&server, &server.setup_link.clone().unwrap()).await.0, 200);
+    said(server).await;
+    let data = home.path().join("data");
+    let add = async |host: &'static str| {
+        let store = Store::open(&data.join("server.db"), Kind::Server, Clock::default()).unwrap();
+        let sql = format!(
+            "INSERT INTO passkeys (account_id, credential_id, data, host, name, created_at, last_used_at)
+             VALUES (1, CAST('{host}' AS BLOB), '{{}}', '{host}', 'Safari on Mac', 1, 1)"
+        );
+        store.write(move |tx, _| Ok(tx.execute_batch(&sql)?)).await.unwrap();
+    };
+    let folder = ["--data", data.to_str().unwrap()];
+    let real = "https://chat.example.com";
+    assert_eq!(start(here, real, &folder).await, [""; 0], "nobody has a passkey yet");
+    add("localhost").await;
+    let go_on = "The passkeys on this server are for localhost and do not work at chat.example.com. Run moot sign-in-link \
+                 --url https://chat.example.com <your handle>, open the link and make a new passkey. Then make a link for \
+                 everybody else in the server settings, under People.";
+    for (url, line) in [
+        (real, Some(go_on)),
+        ("", None),
+        ("http://localhost:5173", None),
+        // No passkey can be made there: that comes first.
+        ("http://chat.example.com", Some(HTTPS)),
+    ] {
+        assert_eq!(start(here, url, &folder).await, Vec::from_iter(line), "{url}");
+    }
+    add("chat.example.com").await;
+    assert_eq!(start(everywhere, real, &folder).await, [""; 0], "somebody has one there");
 }
 
 #[test]

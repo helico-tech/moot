@@ -110,6 +110,9 @@ async fn serve(data: Option<&Path>, addr: &str, url: Option<String>) -> Result<(
         Some(data) => log(format_args!("moot {VERSION}, data in {}", data.display())),
         None => log(format_args!("moot {VERSION}, a demo in memory")),
     }
+    for line in server.warnings(local).await.map_err(|e| e.to_string())? {
+        log(line);
+    }
     let mut out = std::io::stdout();
     // stdout may be a file, or closed; neither stops the server.
     let mut say = |line: String| drop(writeln!(out, "{line}").and_then(|()| out.flush()));

@@ -2,6 +2,7 @@
 //! the library is in docs/references/passkeys.md.
 
 use std::collections::VecDeque;
+use std::net::SocketAddr;
 use std::sync::{Mutex, PoisonError};
 
 use axum::http::HeaderMap;
@@ -16,7 +17,7 @@ use webauthn_rs_proto::ResidentKeyRequirement;
 
 use crate::ops::invalid;
 use crate::store::{self, Uid};
-use crate::{auth, log};
+use crate::{Server, auth, log};
 
 /// How long the browser has between the start and the finish.
 const ATTEMPT: i64 = 5 * 60_000;
@@ -45,12 +46,52 @@ impl Site {
 
 /// The addresses that count: first that of `MOOT_URL`, when a browser allows passkeys there, and then `localhost`.
 pub fn sites(url: Option<&str>, port: Option<u16>) -> Vec<Site> {
-    let named = url.and_then(|url| Url::parse(url).ok()).filter(|url| match (url.scheme(), url.domain()) {
+    let local = port.and_then(|port| Url::parse(&format!("http://localhost:{port}")).ok());
+    named(url).into_iter().chain(local.map(Site)).collect()
+}
+
+/// That of `MOOT_URL`, when a browser allows passkeys there.
+fn named(url: Option<&str>) -> Option<Site> {
+    let url = url.and_then(|url| Url::parse(url).ok()).filter(|url| match (url.scheme(), url.domain()) {
         ("https", Some(_)) => true,
         (scheme, name) => scheme == "http" && name == Some("localhost"),
     });
-    let local = port.and_then(|port| Url::parse(&format!("http://localhost:{port}")).ok());
-    named.into_iter().chain(local).map(Site).collect()
+    url.map(Site)
+}
+
+/// Where the ways to put HTTPS in front of moot are.
+const HTTPS: &str = "https://github.com/helico-tech/moot/blob/main/docs/design/release.md#https-in-front";
+
+impl Server {
+    /// What whoever starts moot has to know before others come, a line each: nobody can sign in where they will open it, or
+    /// not with the passkey they have. `at`: where it listens.
+    pub async fn warnings(&self, at: SocketAddr) -> store::Result<Vec<String>> {
+        let named = named(self.url.as_deref());
+        let mut lines = Vec::new();
+        let https = named.as_ref().is_some_and(|site| site.0.scheme() == "https");
+        let useless = self.url.is_some() && named.is_none();
+        if !https && (useless || !at.ip().is_loopback()) {
+            lines.push(format!(
+                "Others need HTTPS and a name to sign in: passkeys do not work without. Put Caddy, Tailscale or a tunnel in \
+                 front and set MOOT_URL: {HTTPS}"
+            ));
+        }
+        // In the demo nobody needs a passkey, and no command can make a link for it.
+        if let Some(site) = named.filter(|_| !self.demo) {
+            let hosts = self.accounts.read(store::passkey_hosts).await?;
+            if !hosts.is_empty() && !hosts.iter().any(|host| host == site.host()) {
+                lines.push(format!(
+                    "The passkeys on this server are for {} and do not work at {}. Run moot sign-in-link --url {} <your \
+                     handle>, open the link and make a new passkey. Then make a link for everybody else in the server \
+                     settings, under People.",
+                    hosts.join(" and "),
+                    site.host(),
+                    site.address(),
+                ));
+            }
+        }
+        Ok(lines)
+    }
 }
 
 /// Which of them a request was sent to.

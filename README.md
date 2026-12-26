@@ -15,18 +15,27 @@ docker run --rm -p 127.0.0.1:8484:8484 -v moot-data:/data ghcr.io/helico-tech/mo
 
 ## Run it for your team
 
-Everyone opens moot at one address, and an invite link has that address in it. So pick one that the others can reach, put HTTPS in
-front of it, and tell moot:
+Do these in this order. People sign in with a passkey: browsers allow one only at an address with HTTPS and a name, and it works only
+at the name where it was made.
 
-```sh
-docker run --detach --name moot --restart unless-stopped -p 127.0.0.1:8484:8484 -v moot-data:/data \
-  -e MOOT_URL=https://chat.example.com ghcr.io/helico-tech/moot
-```
+1. **Pick the name** that everybody will open, such as `chat.example.com`, and put HTTPS in front of port 8484. Caddy,
+   `tailscale serve` or a Cloudflare Tunnel on the same machine does that, with [a few lines for each](docs/design/release.md#https-in-front).
+2. **Start moot, and tell it that address:**
 
-The first time, `docker logs moot` shows the link to set it up with.
+   ```sh
+   docker run --detach --name moot --restart unless-stopped -p 127.0.0.1:8484:8484 -v moot-data:/data \
+     -e MOOT_URL=https://chat.example.com ghcr.io/helico-tech/moot
+   ```
 
-Caddy, `tailscale serve` or a Cloudflare Tunnel on the same machine gives you the HTTPS.
-[Running it for real](docs/design/release.md#8-running-it-for-real) has the few lines for each, backups, and a checklist.
+3. **Open the setup link** that `docker logs moot` shows. For a new one: `docker exec moot moot setup-link`. Without Docker, add
+   the address: `moot setup-link --url https://chat.example.com`.
+
+**When the name changes**, also from `localhost` to a real one, nothing is lost, but no passkey works at the new name. Stop moot
+(`docker rm --force moot`; the volume keeps everything) and start it with the new `MOOT_URL`. Make yourself a link with
+`docker exec moot moot sign-in-link <your handle>`, open it, and make a new passkey. Without Docker, add
+`--url https://chat.example.com`. Then make a link for each of the others, in the server settings.
+
+[Running it for real](docs/design/release.md#8-running-it-for-real) has the rest: backups, upgrades and a checklist.
 
 To look around first, `docker run --rm -p 127.0.0.1:8484:8484 ghcr.io/helico-tech/moot serve --demo` shows a made-up team. Open
 http://localhost:8484 and sign in as `mia`, with the password `demo-team`.
@@ -51,3 +60,7 @@ Report a problem with GitHub's private form (Security, Report a vulnerability), 
 ## Licence
 
 [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), as you choose. Contributions are under both.
+
+The program also has parts of others in it that are under [MPL-2.0](https://www.mozilla.org/MPL/2.0/), unchanged: `webauthn-rs`,
+`webauthn-rs-core`, `webauthn-rs-proto` and `webauthn-attestation-ca` ([source](https://github.com/kanidm/webauthn-rs)), and
+`crypto-glue` ([source](https://github.com/kanidm/crypto-glue)). `Cargo.lock` has the version of each.
