@@ -25,7 +25,8 @@ const Overlays = late(() => import("@/features/kit/Overlays"));
 
 export function Pages() {
   return (
-    <BrowserRouter>
+    // No transitions: until React comes to one, the page that somebody has left stays, and what comes in there counts as read.
+    <BrowserRouter useTransitions={false}>
       <Pane whole>
         <Routes>
           <Route path="/kit/foundations" element={<Foundations />} />

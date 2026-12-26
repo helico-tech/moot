@@ -13,3 +13,5 @@ const load = () => import("./Settings");
 export const Settings = late(async () => ({ default: (await load()).Settings }));
 export const Invites = late(async () => ({ default: (await load()).Invites }));
 export const Workspace = late(async () => ({ default: (await load()).Workspace }));
+/** All of them, or the first look at each of the others would say that it is loading. */
+export const fetchSettings = () => { for (const page of [Settings, Invites, Workspace]) page.fetch(); };

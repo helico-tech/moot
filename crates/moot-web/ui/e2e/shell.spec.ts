@@ -549,25 +549,21 @@ test.describe("with the demo team", () => {
 
   test("settings are there at once when they are opened from the menu", async ({ page }) => {
     await page.goto("/");
+    await expect(page.getByRole("log").getByRole("article").last()).toBeVisible(); // the conversation says that it is loading too
     const file = page.waitForResponse("**/assets/Settings*");
     await page.getByRole("button", { name: "Harbour Bikes" }).click();
     await (await file).finished();
-    // How long the page says that it is loading. A skeleton shows after 150 ms, and React's own `lazy` would hold it for 300.
+    // Whether the page ever says that it is loading: nothing is. For how long says more of the machine than of the page.
     await page.evaluate(() => {
-      const seen = window as { busy?: number };
-      let since = 0;
-      seen.busy = 0;
-      new MutationObserver(() => {
-        const now = performance.now(), busy = document.querySelector("main [aria-busy=true]") !== null;
-        if (busy) since ||= now;
-        else if (since) { seen.busy = Math.max(seen.busy!, now - since); since = 0; }
-      }).observe(document.body, { childList: true, subtree: true });
+      const seen = window as { busy?: boolean };
+      seen.busy = false;
+      new MutationObserver(() => { seen.busy ||= document.querySelector("main [aria-busy=true]") !== null; }).observe(document.body, { childList: true, subtree: true });
     });
     await page.getByRole("menuitem", { name: "Settings" }).click();
     await expect(page.getByRole("radio", { name: "System" })).toBeVisible();
     await page.getByRole("link", { name: "Workspace" }).click();
     await expect(page.getByRole("textbox", { name: "Name" })).toBeFocused();
-    expect(await page.evaluate(() => (window as { busy?: number }).busy)).toBeLessThan(150);
+    expect(await page.evaluate(() => (window as { busy?: boolean }).busy)).toBe(false);
   });
 
   for (const path of ["/", "/c/general", "/channels", "/settings", "/settings/invites", "/settings/workspace", "/nothing/here"]) test(`the three layouts hold, and the window itself never scrolls: ${path}`, async ({ page }) => {

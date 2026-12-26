@@ -11,7 +11,7 @@ import type { IconName } from "@/components/ui/icon";
 import { Palette as Box } from "@/components/ui/palette";
 import { type Channel, channelIcon, conversations, directs, nameOf, others, type Person, stateOf, useChannelsWith } from "@/features/conversation/channels";
 import { useOpenDirect } from "@/features/people/direct";
-import { Settings } from "@/features/settings/pages";
+import { fetchSettings } from "@/features/settings/pages";
 import { useFinder } from "@/lib/find";
 import { front } from "@/lib/focus";
 import { onTouch } from "@/lib/phone";
@@ -44,7 +44,7 @@ export function Palette({ open, onOpenChange, start: { boot, signOut }, onShortc
   const { channels } = useChannelsWith(boot?.channels ?? [], open && boot !== undefined);
   const went = useRef<"here" | "away">(undefined);
 
-  useEffect(() => { if (open) Settings.fetch(); }, [open]); // it is there before one picks it
+  useEffect(() => { if (open) fetchSettings(); }, [open]); // it is there before one picks it
 
   const go = (to: string) => {
     went.current = to === pathname ? "here" : "away"; // now: when the palette has closed, the address is the new one already
