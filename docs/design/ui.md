@@ -316,7 +316,7 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `command-list` | palette, `@` `#` `:` completions | 36 px rows, first one highlighted with `--selected`; matched letters 600, in the handle 500 and in `--text`. In a narrow row, here and in a `combobox`, the handle is cut before the name, and left out when less than 48 px of it would show. For `:` a row is the character and its short name |
 | `toast` | `info`, `error`; optional action | top centre of the main area, 8 px under the header (under the `page-bar` when there is one, and on the home page of a phone under the search box), on every size, so it never covers the composer; 5 s, errors 10 s and a ✕; at most 3 |
 | `page-bar` | `warn`, `info` | 36 px. In a conversation it lies over the top of the list, under the header, and moves nothing; on other pages it pushes content down. Its button is in `--link` on `info`, and in `--text` on `warn`. On a phone its text and button are `small`, so that the longest line fits |
-| `nav-item` | channel, person, action; `selected`, `unread`, `quiet` | 28 px high, icon 16 or avatar 20 in a 20 px column, 8 px gap |
+| `nav-item` | channel, person, action; `selected`, `unread`, `quiet`, `unsent` | 28 px high, icon 16 or avatar 20 in a 20 px column, 8 px gap |
 | `section-label` | with an action button | 28 px high, 8 px above |
 | `list-row` | one line 44 (phone, with actions: 56), two lines 56; actions right | hairline between rows, which takes no height and is as wide as what is in the row, while the hover reaches 8 px further; optional press; hover when there is something to press. A row that leads a step further into the settings ends in a chevron |
 | `copy-field` | one line, block | read-only value on `--code` with a `--border-strong` line, Copy button; becomes "Copied" with a tick for 2 s. Where the browser has no clipboard (plain HTTP) and copying fails, the text is selected and the button says "Press ⌘C" or "Press Ctrl C", and on a touch screen "Hold to copy" |
@@ -416,7 +416,7 @@ Direct messages        +  new message
   Set a status            or the status
 ```
 
-- **Data:** `client.boot`. Channels you are in, by name. Direct messages by newest message; the first 15 and every unread one, then "Show 12 more", which gives the focus to the first of them. Archived channels are not listed, and neither is a direct message that somebody has opened with you and not written in yet, unless you look at it.
+- **Data:** `client.boot`. Channels you are in, by name. Direct messages by newest message; the first 15 and every one that is unread or has a message that was not sent, then "Show 12 more", which gives the focus to the first of them. Archived channels are not listed, and neither is a direct message that somebody has opened with you and not written in yet, unless you look at it.
 - **Bold** when there is something unread (`unread_count`). **Pill**: messages for you (`mention_count`; section 6, Notifications). A row looks like this:
 
   | Row | Look |
@@ -425,6 +425,7 @@ Direct messages        +  new message
   | Unread | `--text`, weight 600 |
   | For you | `--text`, weight 600, and the pill |
   | Quiet (notify: Nothing) | `--text-faint`, weight 400, never bold; bell-off at 16 px in `--text-faint` where the pill would be |
+  | Not sent | as above, and before the pill or the bell the warning icon in `--danger`: a message of yours there, or in a thread of it, was not sent |
   | Selected | on `--selected`, in `--text`; weight and pill as above. Never `--text-faint` |
 - **Quiet** is all of it: no number in the tab's title, no dot, no part in the pill of a phone's back arrow, not under "Unread" in the palette, and passed over by the keys for the next unread one. The server counts on, so with another level what is waiting shows at once.
 - **Selected** follows the route; in settings, search and the channel browser nothing is selected, except "Browse channels" on its page.
@@ -742,7 +743,7 @@ Title: "Tom in #website" or "Tom"; body: the text without Markdown, 140 characte
 | Slower | its text in `--text-dim` |
 | No connection, refused, or 15 s without an answer | normal text, and below it `--danger` "Not sent." with "Try again" and "Delete" |
 
-Order never changes afterwards. "Try again" sends the same nonce, so a message cannot arrive twice. Unsent messages (text, file ids, nonce) are kept in the browser and are back as "Not sent." after a reload.
+Order never changes afterwards. "Try again" sends the same nonce, so a message cannot arrive twice. Who has left the conversation is told too: its row in the sidebar has the warning icon for as long as one is there, and at the moment that it fails an error toast says "Message not sent in #general." with "Open", one for each conversation or thread. No toast where the message itself says it. Unsent messages (text, file ids, nonce) are kept in the browser and are back as "Not sent." after a reload.
 
 Messages go out one after the other, so that none overtakes another. When one gets no answer, those that wait behind it say "Not sent." too; when one is refused, the next goes on. "Delete" does not ask. Those that are not sent stand below all others, also where the list is missing: then they are below the skeleton, or below "Can't load these messages", and sending one asks for the list again. What the server has taken stays there too, as sent, until the list comes. Who writes while reading old messages sees it at once, after those that are loaded, and then the newest ones come in place of the old ones, whatever else was on its way. When those do not come, they are asked for again every 3 seconds while one is at the end.
 
@@ -778,7 +779,7 @@ F6 goes to the selected row of the sidebar, to a message, to the text of the com
 |---|---|
 | Areas | `nav` "Channels and direct messages", `main` "#general", `aside` "Thread in #general", "People in #general", "Profile" |
 | People button of a channel | "11 people", `aria-expanded`; on a phone, where it is the name: "general, 11 people" |
-| Sidebar row | link "website, 1 new for you", "deploys, unread", "Tom Becker, active"; `aria-current="page"` |
+| Sidebar row | link "website, 1 new for you", "deploys, unread", "general, 1 message not sent", "Tom Becker, active"; `aria-current="page"` |
 | Message list | `role="log"`, `aria-live="off"`, "Messages in #general", "Messages with Tom Becker" |
 | Message | `role="article"`, "Tom Becker, 09:20" |
 | Avatar and author of a message | desktop: the name is the button "Tom Becker", the avatar is pressable but hidden from screen readers and Tab; phone: the avatar is the button "Tom Becker". Tab stops there only in the message that has the focus in it |
@@ -787,7 +788,7 @@ F6 goes to the selected row of the sidebar, to a message, to the text of the com
 | Icon buttons in a row | name what they act on: "React to Tom's message", "Reply in thread to Tom's message" |
 | Day and unread lines | `role="separator"` with the label |
 
-**Live regions.** One polite region says new messages by others in the open conversation: "Tom Becker: can you check the numbers" (200 characters at most); three or more within half a second: "5 new messages". An assertive one says errors ("Message not sent") and "Connection lost", "Connected". Older pages are never announced.
+**Live regions.** One polite region says new messages by others in the open conversation: "Tom Becker: can you check the numbers" (200 characters at most); three or more within half a second: "5 new messages". An assertive one says errors ("Message not sent", unless a toast says it) and "Connection lost", "Connected". Older pages are never announced.
 
 **Also.** Colour never stands alone: unread is bold, errors have text, presence has a name. Works at 200% zoom (it becomes the phone layout). `forced-colors`: borders and the ring stay visible. There a ground of our own is gone, so what is on, chosen or done also has an edge or one of the system's colours. Desktop targets are at least 24 × 24 px (an author's name and the channel link in a pane's header get padding). No text is under 11 px.
 
@@ -840,7 +841,7 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | Crash | Something broke here · Try again. If it keeps happening, reload the page. |
 | Reconnecting | Reconnecting… · Can’t reach moot. Trying again in {8} s. |
 | Updated | moot was updated. · Reload |
-| Not sent | Not sent. · Try again · Delete |
+| Not sent | Not sent. · Try again · Delete · elsewhere: Message not sent in #{general}. {2} messages not sent in #{general}. Message not sent to {Tom Becker}. · Open |
 | In the list | Today · Yesterday · New · (edited) · {4} replies, 1 reply · Last reply at {09:41}, Last reply {2 March, 09:20} · Jump to latest · {3} new messages, 1 new message · New replies in a thread, New replies in {3} threads |
 | Thread | Thread · {4} replies · No replies yet · Can’t load this thread |
 | Under the composer | {Priya} is typing… · {Priya} and {Tom} are typing… · Several people are typing… · Shift+Enter for a new line · {120} characters left · {35} characters too long |

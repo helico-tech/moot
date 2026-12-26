@@ -16,12 +16,13 @@ import { SectionLabel } from "@/components/ui/section-label";
 import { Loading, Skeleton } from "@/components/ui/skeleton";
 import { Tooltip } from "@/components/ui/tooltip";
 import logo from "@/components/logo.svg?inline";
-import { channelIcon, listed, stateOf } from "@/features/conversation/channels";
+import { listed } from "@/features/conversation/channels";
 import { JUMP } from "@/features/palette/Palette";
 import { Settings } from "@/features/settings/pages";
 import { cn } from "@/lib/utils";
 import { usePhone } from "@/lib/phone";
 import { DirectMessages } from "./DirectMessages";
+import { TalkItem } from "./TalkItem";
 
 /** A skeleton here: its own grey can hardly be seen on that of the sidebar. */
 const ON_SIDE = "bg-pressed";
@@ -101,7 +102,7 @@ export function Sidebar({ start: { boot, failed, again, signOut }, open: show, i
               <SectionLabel action={<IconButton icon="plus" label="New channel" size="sm" onClick={newChannel} />}>Channels</SectionLabel>
               <ul>
                 {listed(boot).map((channel) => (
-                  <li key={channel.id}><NavItem name={channel.name ?? ""} icon={channelIcon(channel)} to={`/c/${channel.id}`} state={stateOf(channel, boot)} count={channel.me!.mention_count} selected={open === String(channel.id)} /></li>
+                  <li key={channel.id}><TalkItem channel={channel} boot={boot} open={open} /></li>
                 ))}
                 <li className="mt-2"><NavItem icon="search" name="Browse channels" to="/channels" selected={pathname === "/channels"} /></li>
               </ul>

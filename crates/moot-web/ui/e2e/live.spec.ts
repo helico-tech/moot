@@ -183,6 +183,50 @@ test("a message that takes its time is dim, and after fifteen seconds not sent",
   held.resolve();
 });
 
+test("who has gone somewhere else is told that a message was not sent @webkit", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await mia.api("channel.create", { name: "plans" }), page = await mia.open("/");
+  const at = await ben.api("message.send", { channel: 1, text: "Shall we?" }), toasts = page.locator("[data-slot=toast]");
+  const row = (name: string) => page.getByRole("navigation").getByRole("link", { name, exact: true });
+  mia.expectErrors(/message\.send.*(ERR_FAILED|access control)/i, /Failed to load resource/);
+  let held = Promise.withResolvers<void>();
+  await page.route(SEND, async (route) => { await held.promise; await route.abort(); });
+  await expect(message(page, "Shall we?")).toBeVisible();
+  await send(page, "one");
+  await send(page, "two");
+  await row("plans").click();
+  await expect(box(page, "plans")).toBeFocused();
+  await expect(toasts).toHaveCount(0);
+  held.resolve();
+  await expect(toasts).toHaveText("2 messages not sent in #general.Open");
+  await expect(row("general, 2 messages not sent").locator("svg")).toHaveCount(2); // the # and the mark
+  await toasts.getByRole("button", { name: "Open" }).click();
+  await expect(page.getByText("Not sent.")).toHaveCount(2);
+  await expect(toasts).toHaveCount(0);
+
+  // Where the message says it no toast does. The mark goes with the last one.
+  await message(page, "one").getByRole("button", { name: "Delete" }).click();
+  await expect(row("general, 1 message not sent")).toBeVisible();
+  await message(page, "two").getByRole("button", { name: "Try again" }).click();
+  await expect(message(page, "two")).toContainText("Not sent.");
+  await expect(toasts).toHaveCount(0);
+  await message(page, "two").getByRole("button", { name: "Delete" }).click();
+  await expect(row("general")).toBeVisible();
+
+  // Of a reply the row of its channel has the mark, and the toast leads to the thread.
+  held = Promise.withResolvers<void>();
+  await page.goto(`/c/1/t/${at.id}`);
+  const reply = page.getByRole("textbox", { name: "Reply in thread" });
+  await reply.pressSequentially("Yes");
+  await reply.press("Enter");
+  await page.getByRole("complementary").getByRole("button", { name: "Close" }).click();
+  held.resolve();
+  await expect(toasts).toHaveText("Message not sent in #general.Open");
+  // It is there after a reload too, which is no news.
+  await page.goto(`/c/${id}`);
+  await expect(row("general, 1 message not sent")).toBeVisible();
+  await expect(toasts).toHaveCount(0);
+});
+
 test("each conversation keeps its draft, until it is sent @webkit", async ({ server }) => {
   const mia = await server.setup(), { id } = await mia.api("channel.create", { name: "plans" }), page = await mia.open("/");
   const to = (name: string) => page.getByRole("navigation").getByRole("link", { name }).click();

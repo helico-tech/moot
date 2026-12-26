@@ -1,12 +1,11 @@
 import { type QueryClient, queryOptions, useQuery } from "@tanstack/react-query";
 import { keep, kept } from "@/lib/kept";
-import { say } from "@/lib/say";
 import { ApiError, call } from "./client";
 import { listKey, type Message, type Page, patchLists } from "./messages";
 
 /* My own messages until the server has them: ui.md, section 6, "Sending". The browser keeps them too, so a reload loses none. */
 
-/** Stands after every message that the server has. `failed`: it says "Not sent.", and waits for a person. Without it: the server has it, and there is no list yet to hold it. */
+/** Stands after every message that the server has. `failed`: it says "Not sent.", and waits for a person (Failures.tsx tells them). Without it: the server has it, and there is no list yet to hold it. */
 export type Unsent = Message & { failed?: boolean };
 /** What the browser keeps of one. */
 type Kept = { nonce: string; channel: number; thread?: number; text: string; at: number };
@@ -50,6 +49,10 @@ export const unsentQuery = (me: number) => queryOptions({
 /** Those of a channel, or of a thread in it. */
 export const useUnsent = (channel: number, me: number, thread?: number) =>
   useQuery({ ...unsentQuery(me), select: (all) => all.filter((message) => message.channel_id === channel && message.thread_id === (thread ?? null)) }).data;
+
+const notSent = (all: Unsent[]) => all.filter(({ failed }) => failed);
+/** Those that wait for a person, of every channel. */
+export const useNotSent = (me: number) => useQuery({ ...unsentQuery(me), select: notSent }).data;
 
 /** As they stand below a message of that time. One that was tried again has a later time than when it was written, and none below it an earlier one. */
 export const inOrder = (unsent: Unsent[], time: number) => unsent.map((one) => ({ ...one, created_at: (time = Math.max(time, one.created_at)) }));
@@ -120,7 +123,6 @@ async function work(qc: QueryClient) {
       // Without an answer the ones behind it would not get through either.
       const refused = error instanceof ApiError && error.code !== "network";
       change(qc, (all) => all.map((one) => (one.failed === false && (one.nonce === nonce || !refused) ? { ...one, failed: true } : one)));
-      say("Message not sent", { now: true });
     } finally {
       clearTimeout(timer);
     }

@@ -65,6 +65,8 @@ export default function Lists() {
               <NavItem icon="lock" name="money" to="/kit/lists" />
               <NavItem icon="hash" name="random" state="quiet" to="/kit/lists" />
               <NavItem icon="hash" name="website" count={3} to="/kit/lists" />
+              <NavItem icon="hash" name="workshop" unsent={1} to="/kit/lists" />
+              <NavItem icon="hash" name="visitors" count={2} unsent={1} to="/kit/lists" />
               <NavItem icon="hash" name="customer-support-and-warranty-claims-europe-2026" count={128} to="/kit/lists" />
               <NavItem icon="search" name="Browse channels" onClick={nothing} />
               <SectionLabel action={<IconButton icon="plus" label="New message" size="sm" />}>Direct messages</SectionLabel>
@@ -81,6 +83,7 @@ export default function Lists() {
               <NavItem icon="hash" name="unread" state="unread" selected to="/kit/lists" />
               <NavItem icon="hash" name="for you" count={12} selected to="/kit/lists" />
               <NavItem icon="hash" name="quiet" state="quiet" selected to="/kit/lists" />
+              <NavItem icon="hash" name="not sent" unsent={1} selected to="/kit/lists" />
               <NavItem user={jonas} presence="away" name="Jonas Weber" selected to="/kit/lists" />
               <NavItem icon="plus" name="an action" selected to="/kit/lists" />
             </Sidebar>

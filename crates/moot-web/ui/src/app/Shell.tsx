@@ -4,6 +4,7 @@ import { SkipLink } from "@/components/ui/skip-link";
 import { Toasts } from "@/components/ui/toast";
 import { useChannelForm } from "@/features/channels/ChannelForm";
 import { ConversationFrame } from "@/features/conversation/ConversationSkeleton";
+import { Failures } from "@/features/conversation/Failures";
 import { conversations, forYou, nextUnread } from "@/features/conversation/channels";
 import { useInvite } from "@/features/invites/InvitePeople";
 import { Palette } from "@/features/palette/Palette";
@@ -131,6 +132,7 @@ export function Shell() {
           <Toasts className={cn("absolute inset-x-0", list ? (hasBar(connection) ? "top-37" : "top-28") : hasBar(connection) ? "top-24" : "top-15")} />
         </div>
         <Voice connection={connection} />
+        {!end && boot && <Failures boot={boot} />}
         {!end && <Palette {...layer("palette")} start={start} onShortcuts={() => setOver("shortcuts")} onMessage={() => setOver("message")} {...make} />}
         {!end && boot && <NewMessage {...layer("message")} boot={boot} />}
         <Shortcuts {...layer("shortcuts")} />

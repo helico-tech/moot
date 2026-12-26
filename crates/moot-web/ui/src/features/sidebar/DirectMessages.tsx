@@ -1,19 +1,21 @@
 import { type MouseEvent, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { Boot } from "@/api/events";
+import { useNotSent } from "@/api/unsent";
 import { IconButton } from "@/components/ui/icon-button";
 import { NavItem } from "@/components/ui/nav-item";
 import { SectionLabel } from "@/components/ui/section-label";
-import { directs, nameOf, others, stateOf } from "@/features/conversation/channels";
+import { directs, stateOf } from "@/features/conversation/channels";
+import { TalkItem } from "./TalkItem";
 
 const FIRST = 15;
 
 type Props = { boot: Boot; /** The conversation of the address. */ open: string | undefined; onNew: (event: MouseEvent) => void };
 
-/** The newest direct messages, and every one with something new. The others come with a press. */
+/** The newest direct messages, and every one with something new or not sent. The others come with a press. */
 export function DirectMessages({ boot, open, onNew }: Props) {
-  const [all, setAll] = useState(false), list = useRef<HTMLUListElement>(null), rows = directs(boot, open);
-  const shown = rows.filter((row, i) => all || i < FIRST || stateOf(row, boot) === "unread" || String(row.id) === open), more = rows.length - shown.length;
+  const [all, setAll] = useState(false), list = useRef<HTMLUListElement>(null), rows = directs(boot, open), unsent = useNotSent(boot.me.user.id);
+  const shown = rows.filter((row, i) => all || i < FIRST || stateOf(row, boot) === "unread" || unsent.some(({ channel_id }) => channel_id === row.id) || String(row.id) === open), more = rows.length - shown.length;
   const showAll = () => {
     const at = rows.findIndex((row) => !shown.includes(row));
     flushSync(() => setAll(true));
@@ -24,11 +26,7 @@ export function DirectMessages({ boot, open, onNew }: Props) {
     <div role="group" aria-label="Direct messages" className="px-2">
       <SectionLabel action={<IconButton icon="plus" label="New message" keys="Mod+Shift+K" size="sm" onClick={onNew} />}>Direct messages</SectionLabel>
       <ul ref={list}>
-        {shown.map((channel) => (
-          <li key={channel.id}>
-            <NavItem name={nameOf(channel, boot)} user={others(channel, boot)[0]} to={`/c/${channel.id}`} state={stateOf(channel, boot)} count={channel.me!.mention_count} selected={open === String(channel.id)} />
-          </li>
-        ))}
+        {shown.map((channel) => <li key={channel.id}><TalkItem channel={channel} boot={boot} open={open} /></li>)}
         {more > 0 && <li><NavItem icon="chevron-down" name={`Show ${more} more`} onClick={showAll} /></li>}
       </ul>
     </div>

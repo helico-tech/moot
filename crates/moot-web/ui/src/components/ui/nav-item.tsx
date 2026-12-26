@@ -23,6 +23,8 @@ type Props = {
   state?: keyof typeof LOOK;
   /** Messages for you. A quiet row shows none. */
   count?: number;
+  /** How many of your own messages there did not get through. */
+  unsent?: number;
   /** This is what the main area shows. */
   selected?: boolean;
   /** Where it goes. A row without it is a button, for `onClick`. */
@@ -32,11 +34,11 @@ type Props = {
 };
 
 /** A row of the sidebar: a channel, a person or an action. */
-export function NavItem({ name, icon, user, presence, state = "read", count = 0, selected = false, to, onClick, className }: Props) {
+export function NavItem({ name, icon, user, presence, state = "read", count = 0, unsent = 0, selected = false, to, onClick, className }: Props) {
   const news = state === "quiet" ? 0 : count, unread = state === "unread" || news > 0;
   const from = useLocation().pathname; // so that the arrow on a phone goes back, and not on
-  // "website, 1 new for you" · "deploys, unread" · "Tom Becker, active". What one sees is hidden, or its count would run into the name.
-  const said = [name, news > 0 ? `${news} new for you` : unread ? "unread" : state === "quiet" && "quiet", presence].filter(Boolean).join(", ");
+  // "website, 1 new for you" · "deploys, unread" · "general, 1 message not sent" · "Tom Becker, active". What one sees is hidden, or its count would run into the name.
+  const said = [name, news > 0 ? `${news} new for you` : unread ? "unread" : state === "quiet" && "quiet", unsent > 0 && `${unsent} ${unsent === 1 ? "message" : "messages"} not sent`, presence].filter(Boolean).join(", ");
   const row = {
     "data-slot": "nav-item",
     onClick,
@@ -54,6 +56,7 @@ export function NavItem({ name, icon, user, presence, state = "read", count = 0,
             {user ? <Avatar user={user} size={20} presence={presence} /> : icon && <Icon name={icon} className="max-sm:size-5" />}
           </span>
           <span className="flex-1 truncate">{name}</span>
+          {unsent > 0 && <Icon name="warning" className="text-destructive" />}
           {state === "quiet" ? <Icon name="bell-off" className={cn(selected && "text-muted-foreground")} /> : <CountPill count={news} />}
         </span>
       </>
