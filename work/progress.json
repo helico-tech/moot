@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-26T05:49:02.398Z",
+  "updated": "2026-12-26T05:49:22.818Z",
   "phase": "build",
   "now": "",
   "milestones": [
@@ -182,7 +182,7 @@
         {
           "id": "M1-11",
           "title": "Release 0.2.0",
-          "status": "doing",
+          "status": "done",
           "note": "",
           "ui": false,
           "release": true
@@ -510,6 +510,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-26T05:49:22.817Z",
+      "text": "M1-11 done"
+    },
+    {
       "at": "2026-12-26T05:49:02.375Z",
       "text": "M1 released as v0.2.0, in Homebrew"
     },
@@ -624,10 +628,6 @@
     {
       "at": "2026-12-25T16:48:49.927Z",
       "text": "M1 review"
-    },
-    {
-      "at": "2026-12-25T16:48:45.511Z",
-      "text": "M1-10 done"
     }
   ]
 }
