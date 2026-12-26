@@ -150,11 +150,13 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
   useEffect(() => { if (still) onPlace(now); }, [still, now, onPlace]);
 
   // Asks the virtualizer: while a wheel turns in Safari the element can be behind it. A page that does not fill the box asks again after each page.
+  // And again when the virtualizer comes to an edge after the element: `place` has said so by then, and does not change any more.
+  const nearTop = (list.scrollOffset ?? 0) < NEAR, nearEnd = list.getDistanceFromEnd() < NEAR;
   useEffect(() => {
     if (!still) return;
     if (hasOlder && (list.scrollOffset ?? 0) < NEAR) loadOlder();
     if (hasNewer && list.getDistanceFromEnd() < NEAR) loadNewer();
-  }, [still, place, messages, hasOlder, loadOlder, hasNewer, loadNewer, list]);
+  }, [still, place, nearTop, nearEnd, messages, hasOlder, loadOlder, hasNewer, loadNewer, list]);
 
   // One stop for Tab. The arrows go from message to message, and one that is not in the page yet gets the focus once it is.
   const wanted = useRef(-1);

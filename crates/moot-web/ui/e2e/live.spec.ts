@@ -558,6 +558,7 @@ test.describe(() => {
     const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/"), context = page.context();
     ben.expectErrors(REFUSED, /ERR_INTERNET_DISCONNECTED/);
     await page.clock.setFixedTime(NOW);
+    await expect(box(page)).toBeVisible(); // what comes before the page is there is unread, and it opens at that
     for (let n = 1; n <= 80; n++) await mia.api("message.send", { channel: 1, text: `number ${n}` });
     await expect(message(page, "number 80")).toBeInViewport();
     await page.waitForLoadState("networkidle");
@@ -636,6 +637,7 @@ test.describe(() => {
     const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/"), context = page.context();
     ben.expectErrors(REFUSED, /ERR_INTERNET_DISCONNECTED/);
     await page.clock.setFixedTime(NOW);
+    await expect(box(page)).toBeVisible(); // what comes before the page is there is unread, and it opens at that
     for (let n = 1; n <= 80; n++) await mia.api("message.send", { channel: 1, text: `number ${n}` });
     await expect(message(page, "number 80")).toBeInViewport();
     const old = message(page, "number 10"); // not among the newest 50

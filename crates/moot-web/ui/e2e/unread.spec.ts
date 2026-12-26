@@ -173,6 +173,7 @@ test("a change that was left open comes before the line, and the button says how
 
 test("what comes in while one is away has the line above it, and is read when one is back", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), his = await ben.open("/c/1");
+  await expect(box(his)).toBeVisible(); // or it would be unread when the page opens
   await say(mia, 1, 1, "seen");
   await expect(message(his, "seen 1")).toBeVisible();
   await expect.poll(() => unreadOf(ben)).toBe(0);
