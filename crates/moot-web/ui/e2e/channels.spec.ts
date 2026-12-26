@@ -100,6 +100,41 @@ test("a channel that one joins from the page of all channels has every message, 
   await expect(inPane).toHaveText(["one", "first reply", "second reply", "third reply"]);
 });
 
+test("a channel that one joins and leaves at once has every message", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await mia.api("channel.create", { name: "plans" });
+  const say = (text: string, thread?: number) => mia.api("message.send", { channel: id, text, thread });
+  const root = (await say("one")).id;
+  await say("first reply", root);
+  const page = await ben.open(`/c/${id}/t/${root}`), pane = page.getByRole("complementary", { name: "Thread in #plans" });
+  const inList = chat(page, "plans").locator("[data-slot=message-text]"), inPane = pane.locator("[data-slot=message-text]");
+  await expect(inList).toHaveText(["one"]);
+  await expect(inPane).toHaveText(["one", "first reply"]);
+  // No event tells him of these.
+  await say("two");
+  await say("second reply", root);
+  const late = Promise.withResolvers<void>();
+  let asked = 0;
+  await page.route("**/api/v1/message.list", async (route) => {
+    if ((route.request().postDataJSON() as { channel: number }).channel === id) { asked++; await late.promise; }
+    await route.continue().catch(() => {}); // when nobody waits for it any more
+  });
+  await button(page, "Join channel").click();
+  await expect.poll(() => asked).toBe(2);
+  const nav = page.getByRole("navigation"), link = nav.getByRole("link", { name: /^plans/ });
+  await say("three"); // before he leaves
+  await expect(inList.last()).toHaveText("three");
+  await nav.getByRole("link", { name: /^general/ }).click();
+  await expect(chat(page, "general")).toBeVisible();
+  await say("third reply", root); // and after it
+  await say("four");
+  await expect(link).toHaveAccessibleName(/unread/);
+  late.resolve();
+  await link.click();
+  await expect(inList).toHaveText(["one", "two", "three", "four"]);
+  await chat(page, "plans").getByRole("button", { name: /^3 replies/ }).click();
+  await expect(inPane).toHaveText(["one", "first reply", "second reply", "third reply"]);
+});
+
 test("E1-09 rename, topic, archive", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await mia.api("channel.create", { name: "plans" });
   await ben.api("channel.join", { channel: id });

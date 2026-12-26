@@ -534,7 +534,7 @@ keywords. Name of the highlighted emoji under the grid. Picking closes it: `mess
 Header: "Thread", the channel's name (a link, `small`), ✕. Then the root message in full, a divider "4 replies", the replies,
 and a composer "Reply…" that sends `message.send` with `thread`. Reads `message.list` for that thread. Opens at the newest reply.
 States: no replies yet (the divider says "No replies yet"; composer focused), loading, failed, many (loads older on scroll,
-"Jump to latest" works), root deleted (its placeholder stays), root not found (closes with a toast, and so it does when a deleted root loses its last reply), not a member (no composer, the join bar).
+"Jump to latest" works), root deleted (its placeholder stays), root not found (closes with a toast, and so it does when a deleted root loses its last reply), not a member (no composer, the join bar; the channel beside it has one too, so this button is called "Join channel to reply").
 A few replies stand at the top. There are no day lines: a time from another day has its date. The channel's name leads to the root in the channel. The address of a reply gives way to that of its root.
 
 ### 5.8 People and profile
@@ -994,6 +994,8 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `conversation/thread-scrolled-up` | the thread of 14 at its first message | M2 |
 | `conversation/thread-deleted` | the thread whose root was deleted | M2 |
 | `conversation/thread-loading` | the thread, its `message.list` held back | M2 |
+| `conversation/thread-failed` | the thread, its `message.list` answers 500 | M2 |
+| `conversation/thread-not-joined` | `#photography`, a thread that Priya has answered in | M2 |
 | `conversation/thread-news` | Tom replies in a thread of Mia while she is in `#website`; open `#general` | M2 |
 | `conversation/typing` | `#general`, Priya types | M4 |
 | `conversation/pictures` | `#workshop` | M3 |

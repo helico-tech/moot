@@ -1,5 +1,5 @@
-import type { QueryClient, QueryFilters } from "@tanstack/react-query";
-import { call, type Schema } from "./client";
+import { CancelledError, type QueryClient, type QueryFilters } from "@tanstack/react-query";
+import { ApiError, call, type Schema } from "./client";
 import type { Event } from "./events";
 
 export type Message = Schema<"Message">;
@@ -164,4 +164,26 @@ export function lookAgain(qc: QueryClient, channel: number, thread?: number) {
   if (page.has_newer) return; // the reader gets there by loadNewer or a jump, and readPage sees to one that is on its way
   // When that fails the list does it, as soon as somebody reads there.
   loadNewer(qc, channel, undefined, thread).catch(() => qc.setQueryData<Page>(queryKey, (page) => page && { ...page, has_newer: true }));
+}
+
+/**
+ * For who has joined a channel. From now on the events tell of each message there, and not of what happened since its messages and
+ * its threads were read. The next event makes a list look up to date, so what is missing before it has to come whatever the reader does.
+ */
+export function catchUp(qc: QueryClient, channel: number) {
+  // What nobody looks at is read when somebody does.
+  qc.removeQueries({ queryKey: listKey(channel), type: "inactive" });
+  for (const [queryKey, page] of qc.getQueriesData<Page>({ queryKey: listKey(channel) })) {
+    const which = { queryKey, exact: true };
+    if (!page) { readAgain(qc, which); continue; } // when they leave before that is there, there is no list
+    void qc.cancelQueries(which);
+    // Without the `signal`: TanStack stops a read that takes it as soon as nobody looks at the list.
+    qc.fetchQuery({ queryKey, queryFn: () => readRun(channel, qc.getQueryData<Page>(queryKey) ?? page) }).catch((error: unknown) => {
+      if (error instanceof CancelledError || (error instanceof ApiError && error.code === "not_found")) return; // it is read by somebody else, or gone
+      qc.removeQueries({ ...which, type: "inactive" });
+      // Who is still there gets it as they get any newer messages. What events have told of waits until the messages before it are there.
+      const last = page.items.at(-1)?.id ?? 0;
+      qc.setQueryData<Page>(queryKey, (now) => now && { ...now, items: now.items.filter((m) => m.id <= last), has_newer: true, beyond: [...now.items.filter((m) => m.id > last), ...(now.beyond ?? [])] });
+    });
+  }
 }

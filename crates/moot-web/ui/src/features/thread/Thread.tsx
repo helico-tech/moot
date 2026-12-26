@@ -30,7 +30,7 @@ function Replies({ channel, root }: { channel: Channel; root: number }) {
   return (
     <>
       <Messages ref={messages} channel={channel} boot={boot} thread={root} onRoot={onRoot} />
-      {channel.me && channel.archived_at === null ? <Composer channel={channel} boot={boot} thread={root} onEditLast={() => messages.current?.editLast() ?? false} /> : <Closed channel={channel} boot={boot} />}
+      {channel.me && channel.archived_at === null ? <Composer channel={channel} boot={boot} thread={root} onEditLast={() => messages.current?.editLast() ?? false} /> : <Closed channel={channel} boot={boot} thread />}
     </>
   );
 }

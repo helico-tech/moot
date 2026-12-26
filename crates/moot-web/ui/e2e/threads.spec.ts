@@ -304,7 +304,7 @@ test("who is not in the channel can read a thread, and join to answer", async ({
   // No event tells him of this one, and joining does.
   await mia.api("message.send", { channel, text: "The best one", thread: id });
   await expect(aside.getByRole("textbox")).toHaveCount(0);
-  await aside.getByRole("button", { name: "Join channel" }).click();
+  await aside.getByRole("button", { name: "Join channel to reply" }).click();
   await expect(aside.getByText("The best one")).toBeVisible();
   await expect(line(his, "A plan")).toHaveAccessibleName(/^2 replies/);
   await aside.getByRole("textbox", { name: "Reply in thread" }).fill("I am in");

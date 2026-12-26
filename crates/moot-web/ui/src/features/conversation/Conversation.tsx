@@ -130,9 +130,10 @@ function Top({ channel, boot, onEdit, onInvite }: TopProps) {
   );
 }
 
-/** In place of the composer, with its lower edge and its text column, where one cannot write: why, and what to do about it. */
-export function Closed({ channel, boot }: { channel: Of; boot: Boot }) {
+/** In place of the composer, with its lower edge and its text column, where one cannot write: why, and what to do about it. The channel and a `thread` in it can both show it, and their buttons do not have the same name. */
+export function Closed({ channel, boot, thread = false }: { channel: Of; boot: Boot; thread?: boolean }) {
   const qc = useQueryClient(), [sending, setSending] = useState(false), { id, name, archived_at } = channel;
+  const named = (label: string) => (thread ? { "aria-label": `${label} to reply` } : {});
   const press = (run: () => Promise<void>) => async (event: MouseEvent) => {
     pageOf(event.currentTarget)?.focus(); // the button goes, and the focus would go with it
     setSending(true);
@@ -142,8 +143,8 @@ export function Closed({ channel, boot }: { channel: Of; boot: Boot }) {
   return (
     <div className="mx-(--gutter) mb-6 flex min-h-13 items-center justify-between gap-4 rounded-lg border bg-card py-2 pr-2 pl-3 text-sm max-sm:mb-2 max-sm:pl-4">
       <p className="min-w-0 text-balance wrap-anywhere">{archived_at === null ? `You’re looking at #${name}.` : "This channel is archived. Nobody can write here."}</p>
-      {archived_at === null ? <Button variant="primary" onClick={press(() => join(qc, channel))}>Join channel</Button>
-        : isAdmin(boot) && <Button loading={sending} onClick={press(() => bringBack(qc, id))}>Bring it back</Button>}
+      {archived_at === null ? <Button variant="primary" {...named("Join channel")} onClick={press(() => join(qc, channel))}>Join channel</Button>
+        : isAdmin(boot) && <Button loading={sending} {...named("Bring it back")} onClick={press(() => bringBack(qc, id))}>Bring it back</Button>}
     </div>
   );
 }

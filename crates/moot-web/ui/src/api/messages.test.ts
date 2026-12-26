@@ -163,6 +163,56 @@ test("what happened between reading and joining a channel is looked for: message
   stop();
 });
 
+const joins = (qc: QueryClient) => {
+  qc.setQueryData<Boot>(BOOT, { me: { user: { id: 1 } }, channels: [] } as unknown as Boot);
+  applyEvent(qc, { seq: 1, at: 1, type: "member.joined", data: { channel: { id: 1, kind: "public" } as never, user_id: 1, by_id: 1 } });
+};
+/** Somebody looks at the channel, or at a thread in it, until they leave. */
+const looks = (qc: QueryClient, thread?: number) =>
+  new QueryObserver(qc, { queryKey: listKey(1, thread), queryFn: ({ signal }) => readPage(1, { thread }, signal), staleTime: Infinity, retry: false }).subscribe(() => {});
+
+test("who joins and leaves before the answer still gets what no event has told of, in the channel and in a thread", async () => {
+  // 3 and 5 came before they joined, and 6 and 7 after it. The first message was edited, and has a reply more.
+  const { qc, now } = cache(page([1, 2])), { asked, answer } = server(
+    { ...page([1, 2, 3]), items: [message(1, { text: "better", edited_at: 9000 }), message(2, { reply_count: 2 }), message(3)] },
+    page([4, 5], { root: message(2, { reply_count: 2 }) }),
+  );
+  const thread = () => qc.getQueryData<Page>(listKey(1, 2));
+  qc.setQueryData<Page>(listKey(1, 2), page([4], { root: message(2, { reply_count: 1 }) }));
+  const leaves = [looks(qc), looks(qc, 2)];
+  joins(qc);
+  await vi.waitFor(() => expect(asked).toEqual([{ channel: 1, limit: 200, after: 0 }, { channel: 1, thread: 2, limit: 200, after: 3 }]));
+  applyEvent(qc, created(message(6))); // the one before they leave, the other after it
+  for (const leave of leaves) leave();
+  applyEvent(qc, reply("message.created", message(7), 3, [2]));
+  answer();
+  answer();
+  await vi.waitFor(() => expect([counts(now()), ids(thread())]).toEqual([[[1, 0], [2, 3], [3, 0], [6, 0]], [4, 5, 7]]));
+  expect([now()!.items[0]!.text, now()!.has_newer, thread()!.has_newer, thread()!.root!.reply_count]).toEqual(["better", false, false, 3]);
+});
+
+test("when what came before joining cannot be read, no list looks complete without it", async () => {
+  for (const stays of [true, false]) {
+    const { qc, now } = cache(page([1, 2])), { asked, answer } = server(new Error("no network"), page([3, 4], { has_older: true })), leave = looks(qc);
+    joins(qc);
+    await vi.waitFor(() => expect(asked.length).toBe(1));
+    applyEvent(qc, created(message(4)));
+    if (!stays) leave();
+    answer();
+    if (!stays) {
+      await vi.waitFor(() => expect(now()).toBeUndefined()); // the next one who looks reads it
+      continue;
+    }
+    await vi.waitFor(() => expect([ids(now()), now()!.has_newer]).toEqual([[1, 2], true]));
+    const loading = loadNewer(qc, 1);
+    await vi.waitFor(() => expect(asked[1]).toEqual({ channel: 1, limit: 50, after: 2 }));
+    answer();
+    await loading;
+    expect([ids(now()), now()!.has_newer]).toEqual([[1, 2, 3, 4], false]);
+    leave();
+  }
+});
+
 test("after joining, a list or a thread that nobody looked at is read from the server, and has no hole", async () => {
   const { qc, now } = cache(page([1, 2])), { asked, answer } = server(page([1, 2, 6, 7]), page([3, 4, 5], { root: message(2, { reply_count: 3 }) }));
   const other = page([1]), thread = () => qc.getQueryData<Page>(listKey(1, 2));
@@ -199,20 +249,18 @@ test("a list that is on its way starts over when events can have told of too lit
 });
 
 test("newer messages that are on their way are read once more when events can have told of too little", async () => {
-  const ways = {
-    "joining a channel": (qc: QueryClient) => {
-      qc.setQueryData<Boot>(BOOT, { me: { user: { id: 1 } }, channels: [] } as unknown as Boot);
-      applyEvent(qc, { seq: 1, at: 1, type: "member.joined", data: { channel: { id: 1, kind: "public" } as never, user_id: 1, by_id: 1 } });
-    },
-    "a reset": startOver,
-  };
-  for (const [name, again] of Object.entries(ways)) {
-    const { qc, now } = cache(page([10, 11], { has_newer: true })), { asked, answer } = server(page([12, 13]), page([12, 13, 14]));
+  const newer = { channel: 1, limit: 50, after: 11 };
+  // Joining also reads what is loaded once more.
+  const ways = { "joining a channel": { again: joins, run: [{ channel: 1, limit: 200, after: 9 }] }, "a reset": { again: startOver, run: [] } };
+  for (const [name, { again, run }] of Object.entries(ways)) {
+    const { qc, now } = cache(page([10, 11], { has_newer: true })), { asked, answer } = server(page([12, 13]), ...run.map(() => page([10, 11], { has_newer: true })), page([12, 13, 14]));
     const stop = new QueryObserver(qc, { queryKey: listKey(1), queryFn: () => new Promise<Page>(() => {}), staleTime: Infinity }).subscribe(() => {}); // somebody looks at it
     const loading = loadNewer(qc, 1); // the server has read them, before number 14
     await again(qc);
     answer();
-    await vi.waitFor(() => expect(asked, name).toEqual(Array(2).fill({ channel: 1, limit: 50, after: 11 })));
+    await vi.waitFor(() => expect(asked, name).toEqual([newer, ...run, newer]));
+    for (const _ of run) answer();
+    await vi.waitFor(() => expect(qc.getQueryState(listKey(1))!.dataUpdateCount, name).toBe(1 + run.length));
     answer();
     await loading;
     applyEvent(qc, created(message(15)));
