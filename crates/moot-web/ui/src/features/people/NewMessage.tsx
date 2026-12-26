@@ -21,14 +21,14 @@ function AtOnce() {
 
 /** Mod+Shift+K, or the "+" beside "Direct messages": to one person or a few. */
 export function NewMessage({ open, onOpenChange, opener, boot: { users, me } }: Props) {
-  const go = useOpenDirect(), { contains } = useFinder(), went = useRef(false);
+  const find = useOpenDirect(open), { contains } = useFinder(), went = useRef(false);
   const [picked, setPicked] = useState<number[]>([]), [wrong, setWrong] = useState<string>(), [failure, setFailure] = useState<string>(), [sending, setSending] = useState(false);
   const others = users.filter(({ id, deactivated_at }) => deactivated_at === null && id !== me.user.id).sort((a, b) => a.name.localeCompare(b.name));
 
   const [was, setWas] = useState(open);
   if (was !== open) {
     setWas(open);
-    if (open) { setPicked([]); setWrong(undefined); setFailure(undefined); }
+    if (open) { setPicked([]); setWrong(undefined); setFailure(undefined); setSending(false); }
   }
   const pick = (next: number[]) => { setPicked(next); setWrong(undefined); };
   const send = async () => {
@@ -36,16 +36,17 @@ export function NewMessage({ open, onOpenChange, opener, boot: { users, me } }: 
     if (picked.length === 0) { setWrong("Pick at least one person."); return false; }
     setSending(true);
     try {
+      const go = await find(picked);
+      if (!go) return true; // it was closed meanwhile
       went.current = true;
-      await go(picked);
-      onOpenChange(false);
+      if (!go()) onOpenChange(false);
+      return true;
     } catch (error) {
-      went.current = false;
       if (error instanceof ApiError && error.field) setWrong(words(error));
       else setFailure(words(error));
     }
     setSending(false);
-    return went.current;
+    return false;
   };
   const nobody = (typed: string) => {
     const wanted = typed.trim(), one = users.find((user) => contains(user.name, wanted) || contains(`@${user.handle}`, wanted));

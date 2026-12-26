@@ -107,6 +107,117 @@ test("the keys open a new message, and the palette finds people", async ({ serve
   await expect(box(page)).toBeFocused();
 });
 
+test("until a new conversation is there nothing that is typed goes to the one behind", async ({ server }) => {
+  const mia = await server.setup();
+  await server.join("ben", "Ben Okafor");
+  await server.join("cara", "Cara Lind");
+  mia.expectErrors(/500/);
+  const page = await mia.open("/c/1"), keys = page.keyboard, palette = page.getByRole("dialog", { name: "Find a channel, person or action" }), find = palette.getByRole("combobox"), row = palette.getByRole("option");
+  /** Holds the next answer to `dm.open` until the test lets it go. */
+  const slow = async (status?: number) => {
+    const goes = Promise.withResolvers<void>(), answered = Promise.withResolvers<void>();
+    await page.route("**/api/v1/dm.open", async (route) => { await goes.promise; await (status ? route.fulfill({ status }) : route.fulfill({ response: await route.fetch() })); answered.resolve(); }, { times: 1 });
+    return async () => { goes.resolve(); await answered.promise; };
+  };
+  const pick = async (typed: string) => {
+    await keys.press("ControlOrMeta+K");
+    await keys.type(typed);
+    await expect(row).toHaveCount(1);
+    await keys.press("Enter");
+  };
+  // Whether the box of the channel has had the focus since.
+  await expect(box(page)).toBeFocused();
+  const watch = () => page.evaluate(() => {
+    const seen = window as { behind?: number };
+    if (seen.behind === undefined) document.addEventListener("focusin", ({ target }) => { if ((target as Element).getAttribute("aria-label") === "Message #general") seen.behind!++; });
+    seen.behind = 0;
+  });
+  const behind = () => page.evaluate(() => (window as { behind?: number }).behind);
+
+  // It fails: the palette says so and is still there, with what was typed.
+  await watch();
+  let answer = await slow(500);
+  await pick("ben");
+  await expect(row).toHaveAttribute("aria-busy", "true");
+  await answer();
+  await expect(page.getByRole("alert")).toHaveText("That didn’t work. Try again.");
+  await expect(row).not.toHaveAttribute("aria-busy");
+  await expect(find).toBeFocused();
+  await expect(find).toHaveValue("ben");
+
+  // It takes a while, and somebody writes on.
+  answer = await slow();
+  await keys.press("Enter");
+  await expect(row).toHaveAttribute("aria-busy", "true");
+  await keys.type("Can we talk about Lee?");
+  await keys.press("Enter");
+  await expect(find).toBeFocused();
+  await expect(find).toHaveValue("ben");
+  await answer();
+  await expect(field(page, "Ben Okafor")).toBeFocused();
+  expect(await behind(), "times that the box behind had the focus").toBe(0);
+  await expect(palette).toHaveCount(0);
+  await keys.type("Lee?");
+  await expect(field(page, "Ben Okafor")).toHaveValue("Lee?");
+  await page.goto("/c/1");
+  await expect(box(page)).toHaveValue("");
+  await expect(page.getByRole("article")).toHaveCount(0);
+
+  // Who closes the palette before the answer stays where they are.
+  await expect(box(page)).toBeFocused();
+  answer = await slow();
+  await pick("cara");
+  await expect(row).toHaveAttribute("aria-busy", "true");
+  await keys.press("Escape");
+  await expect(palette).toHaveCount(0);
+  await expect(box(page)).toBeFocused();
+  await keys.type("still");
+  await answer();
+  await expect(rows(page).filter({ hasText: "Cara Lind" })).toBeVisible();
+  await keys.type(" here");
+  await expect(box(page)).toHaveValue("still here");
+  await expect(page).toHaveURL(/\/c\/1$/);
+});
+
+test("who does not wait for a new conversation is not taken to it later", async ({ server }) => {
+  const mia = await server.setup();
+  for (const [handle, name] of [["ben", "Ben Okafor"], ["cara", "Cara Lind"]] as const) await server.join(handle, name);
+  const page = await mia.open("/c/1/people"), keys = page.keyboard, dialog = page.getByRole("dialog", { name: "New message" });
+  const held: (() => void)[] = [];
+  await page.route("**/api/v1/dm.open", async (route) => { await new Promise<void>((go) => held.push(go)); await route.continue(); });
+  /** Writes on in the channel, and gets the answer in between. */
+  const stays = async (who: string, text: string) => {
+    await expect(box(page)).toBeFocused();
+    await keys.type(text);
+    await expect.poll(() => held.length).toBe(1);
+    held.pop()!();
+    await expect(rows(page).filter({ hasText: who })).toBeVisible();
+    await keys.type("!");
+    await expect(box(page)).toHaveValue(`${text}!`);
+    await expect(page).toHaveURL(/\/c\/1(\/|$)/);
+    await box(page).fill("");
+  };
+  // From a profile, which is still there.
+  await page.getByRole("complementary").getByRole("link", { name: /^Ben Okafor/ }).click();
+  await profile(page).getByRole("button", { name: "Message" }).click();
+  await box(page).click();
+  await stays("Ben Okafor", "from a profile");
+  await profile(page).getByRole("button", { name: "Message" }).click(); // now it is known, and needs no answer
+  await expect(field(page, "Ben Okafor")).toBeFocused();
+
+  await page.goto("/c/1");
+  await expect(box(page)).toBeFocused();
+  await keys.press("ControlOrMeta+Shift+K");
+  await keys.type("cara");
+  await expect(page.getByRole("option")).toBeVisible();
+  await keys.press("Enter");
+  await keys.press("Enter");
+  await expect(dialog.getByRole("button", { name: "Open" })).toHaveAttribute("aria-busy", "true");
+  await keys.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await stays("Cara Lind", "from the dialog");
+});
+
 test("a name, a face and a mention show who it is, and closing goes back to the message", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
   await ben.api("message.send", { channel: 1, text: "Hello @mia" });

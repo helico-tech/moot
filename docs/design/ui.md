@@ -573,7 +573,7 @@ avatar anywhere (message, reaction list, mention) opens this pane. Long names wr
 | New channel | Name (prefix `#`; becomes lower case with `-` for spaces as you type, and drops a `#` in front; a space at the end goes when you leave the field or send), Topic (optional), switch "Private" with its hint, "Create channel" | `channel.create`, opens it. Name taken: field error |
 | Edit channel | Name, Topic, "Save" | `channel.update` |
 | Add people | combobox of people and bots who are not in it, chips, "Add". With a bot picked for a private channel, a line: "Admins can read what a bot can read." | `channel.add_member` for each. What does not get through stays picked, with the reason above it. Everyone is in it: says so, with "Invite people" |
-| New message | combobox of people and bots, not yourself, chips; "Open". With a bot picked: "Admins can read what a bot can read." | `dm.open`, opens it. Mod+Shift+K. One person and Enter twice is enough |
+| New message | combobox of people and bots, not yourself, chips; "Open", which waits for the conversation as the palette does. With a bot picked: "Admins can read what a bot can read." | `dm.open`, opens it. Mod+Shift+K. One person and Enter twice is enough |
 | Invite people | Expires after (1, 7 or 30 days; default 7), People who can use it (1, 10, 100; default 10), "Create link". Then: the link in a `copy-field`, "Anyone with this link can join until 31 December, 10 people at most. It is shown only once.", "Done". When the link's host is `localhost`, `127.0.0.1` or `::1`: a `warn` notice above it, because the link works only on this computer | `invite.create` |
 | Keyboard shortcuts | the table of section 7 in two columns: what a key does, and the key | none |
 | Image viewer | the picture on `--scrim-image`, at most its own size; name, author, time; Download, ✕; arrows between the message's pictures | none |
@@ -611,7 +611,7 @@ above and below; its arrow stands on the gutter as theirs. One field, with "Clea
 | Text | "Channels and people" (by name and handle, best match first), "Actions", and last "Search messages for “text”" |
 
 Actions: New message, New channel, Browse channels, Invite people, People, Notifications, Settings, Keyboard shortcuts, Use the light / dark / system theme, Sign out.
-A person opens with `dm.open`. The first row is selected; Enter opens it. Nothing matches: only the search row.
+A person opens with `dm.open`. Until the conversation is there the palette stays, with a spinner in that row, and takes no other text or row: the message box behind it is that of another conversation. When it fails a toast says so, and the palette is as it was. Esc goes back, and the answer then leads nowhere. The first row is selected; Enter opens it. Nothing matches: only the search row.
 
 - **Unread** and **Recent** are the conversations with the newest messages, those first. The one that is open is in neither, and an unread one is not in Recent too.
 - **Channels** are yours and the public ones, but not the archived ones. What starts with the text comes before what has it further on. With `#` in front there are channels only.
@@ -1065,6 +1065,8 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `palette/empty` | Mod+K (phone: the search box) | M1 |
 | `palette/typed` | `ma` | M1 |
 | `palette/none` | `zzz` | M1 |
+| `palette/opening` | a person without a conversation, `dm.open` on its way | M2 |
+| `palette/failed` | the same, refused: the toast above it | M2 |
 | `shortcuts/default` | Mod+/ | M1 |
 | `settings/list` | `/settings`. M0 to M3: "On this device" with Theme, on every size. For an admin on a phone also the row Workspace. From M4: the list on a phone, Profile when wider | M0 |
 | `settings/profile` | `/settings/profile` | M4 |

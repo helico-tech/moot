@@ -8,6 +8,7 @@ import { IconButton } from "./icon-button";
 import { Input } from "./input";
 import { Kbd } from "./kbd";
 import { Found, found } from "./layer";
+import { Spinner } from "./spinner";
 
 export type Command = {
   id: string;
@@ -35,6 +36,8 @@ type Props = {
   /** What was looked for, when that is only a part of the text. Its letters are bold in the list. */
   match?: string;
   onPick: (command: Command) => void;
+  /** The one that was picked and takes a while. Until it is done the text stays, and nothing can be picked. */
+  busy?: string;
   /** What it says when there is nothing, above a hint to try something else. */
   none?: string;
   /** Of the list. */
@@ -44,10 +47,10 @@ type Props = {
 };
 
 /** What stands in a row. */
-export const CommandLook = ({ command: { label, icon, user, emoji, note, keys }, match }: { command: Command; match: string }) => (
+export const CommandLook = ({ command: { label, icon, user, emoji, note, keys }, match, busy = false }: { command: Command; match: string; busy?: boolean }) => (
   <>
     <span className="grid w-5 shrink-0 place-items-center text-muted-foreground">
-      {user ? <Avatar user={user} size={20} /> : emoji ? <span className="text-base">{emoji}</span> : icon && <Icon name={icon} className="max-sm:size-5" />}
+      {busy ? <Spinner /> : user ? <Avatar user={user} size={20} /> : emoji ? <span className="text-base">{emoji}</span> : icon && <Icon name={icon} className="max-sm:size-5" />}
     </span>
     <Found name={label} note={note} match={match} />
     {keys && <Kbd keys={keys} className="ml-auto text-muted-foreground max-sm:hidden" />}
@@ -55,11 +58,12 @@ export const CommandLook = ({ command: { label, icon, user, emoji, note, keys },
 );
 
 /** What can be done or opened, below a field. The first row is always ready for Enter. */
-export function CommandList({ label, groups, value, onValueChange, match = value, onPick, none, className, children }: Props) {
+export function CommandList({ label, groups, value, onValueChange, match = value, onPick, busy, none, className, children }: Props) {
   return (
     <Base.Root
       open
       inline
+      readOnly={busy !== undefined}
       mode="none"
       items={groups.map(({ label, items }, i) => ({ value: label ?? String(i), items }))}
       itemToStringValue={(command: Command) => command.label}
@@ -82,10 +86,11 @@ export function CommandList({ label, groups, value, onValueChange, match = value
               <Base.Item
                 key={command.id}
                 value={command}
+                aria-busy={command.id === busy || undefined}
                 onClick={() => onPick(command)}
                 className={found}
               >
-                <CommandLook command={command} match={match} />
+                <CommandLook command={command} match={match} busy={command.id === busy} />
               </Base.Item>
             ))}
           </Base.Group>

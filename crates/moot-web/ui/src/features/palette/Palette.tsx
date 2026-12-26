@@ -40,7 +40,7 @@ const face = (user: Person): Command => ({ id: `u${user.id}`, label: user.name, 
 
 /** Mod+K, or the box at the top of the sidebar: to any conversation or action with a few letters. */
 export function Palette({ open, onOpenChange, start: { boot, signOut }, onShortcuts, onMessage, opener, invite, newChannel }: Props) {
-  const navigate = useNavigate(), { pathname } = useLocation(), theme = useTheme(), { contains, startsWith } = useFinder(), openDirect = useOpenDirect();
+  const navigate = useNavigate(), { pathname } = useLocation(), theme = useTheme(), { contains, startsWith } = useFinder(), openDirect = useOpenDirect(open);
   const { channels } = useChannelsWith(boot?.channels ?? [], open && boot !== undefined);
   const went = useRef<"here" | "away">(undefined);
 
@@ -86,13 +86,25 @@ export function Palette({ open, onOpenChange, start: { boot, signOut }, onShortc
     ];
     return { groups: groups.filter(({ items }) => items.length > 0), match };
   };
+  /** Stays open until the conversation is there: behind it is the message box of another one. */
+  const write = async (user: number) => {
+    try {
+      const go = await openDirect([user]);
+      if (!go) return true;
+      went.current = "here";
+      if (!go()) onOpenChange(false);
+      return true;
+    } catch (error) {
+      toast(words(error), { kind: "error" });
+      return false;
+    }
+  };
   const pick = ({ id }: Command) => {
+    if (id.startsWith("u")) return write(Number(id.slice(1)));
     onOpenChange(false);
     const action = actions.find((one) => one.id === id);
     if (action) return action.run();
-    if (id.startsWith("c")) return go(`/c/${id.slice(1)}`);
-    went.current = "here"; // until its page comes, and takes the focus itself
-    openDirect([Number(id.slice(1))]).catch((error) => toast(words(error), { kind: "error" }));
+    go(`/c/${id.slice(1)}`);
   };
   const back = () => {
     const to = went.current;
