@@ -52,10 +52,11 @@ export function Step() {
 }
 
 /**
- * Closes a dialog, a menu or a popover when somebody goes to another page, such as with the button of a toast above it: what
- * one types next is for that page. Not when an address gives way to another one: nobody has gone anywhere. What it returns is
- * for its `finalFocus`, and takes what has the focus after any other close: that page has it now. One that closes already, as a
- * menu does by the press on the toast, gives the focus back only when it has faded away, so it counts for as long as it is there.
+ * Closes a dialog, a sheet, a menu or a popover when somebody goes to another page, such as with the button of a toast above
+ * it: what one types next is for that page. Not when an address gives way to another one: nobody has gone anywhere. What it
+ * returns is for its `finalFocus`, and takes what has the focus after any other close: that page has it now. One that closes
+ * already, as a menu does by the press on the toast, gives the focus back only when it has faded away, so it counts for as long
+ * as it is there.
  */
 export function useLeaves(popup: RefObject<HTMLElement | null>, close: () => void) {
   const { pathname } = useLocation(), how = useNavigationType(), at = useRef(pathname), left = useRef(false);

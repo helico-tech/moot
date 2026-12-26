@@ -288,8 +288,8 @@ test("a menu and the picker of a message leave the cursor in the thread that a t
   const picker = async () => { await row.hover(); await button(page, "React to Ben Okafor’s message").click(); };
   const byR = async () => { await row.focus(); await keys.press("r"); };
   const press = () => open.click(), key = async () => { await keys.press("F6"); await expect(open).toBeFocused(); await keys.press("Enter"); };
+  await page.goto(`/c/1/t/${at.id}`);
   for (const [name, opens] of Object.entries({ menu, picker, byR })) for (const go of [press, key]) await test.step(`${name}, ${go === key ? "with the keyboard" : "with the mouse"}`, async () => {
-    await page.goto(`/c/1/t/${at.id}`);
     await reply.pressSequentially("lost");
     await reply.press("Enter");
     await thread.getByRole("button", { name: "Close" }).click();
@@ -306,6 +306,7 @@ test("a menu and the picker of a message leave the cursor in the thread that a t
     await expect(reply).toHaveValue("reply");
     await reply.fill("");
     await thread.getByRole("button", { name: "Delete" }).click();
+    await expect(open).toHaveCount(0); // it fades away too, and the next one has the same name
   });
 });
 

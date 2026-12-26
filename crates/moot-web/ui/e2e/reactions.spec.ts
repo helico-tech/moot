@@ -366,3 +366,26 @@ test("the message box on a phone has the picker too", async ({ server }) => {
   await send(page, " yes");
   await expect(texts(page)).toHaveText(["🎉 yes"]);
 });
+
+test("the list of who reacted makes way for the thread that a toast above it opens", async ({ server, browserName }) => {
+  test.skip(browserName !== "chromium", "only Chromium has a finger that can stay");
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await ben.api("message.send", { channel: 1, text: "one" });
+  await ben.api("message.react", { message_id: id, emoji: "👀" });
+  const page = await mia.open(`/c/1/t/${id}`, { size: "phone" }), thread = page.getByRole("complementary"), who = page.getByRole("dialog", { name: "Reactions" });
+  mia.expectErrors(/403/);
+  const asked = Promise.withResolvers<void>(), refused = Promise.withResolvers<void>();
+  await page.route("**/api/v1/message.send", async (route) => { asked.resolve(); await refused.promise; await route.fulfill({ status: 403 }); });
+  await thread.getByRole("textbox", { name: "Reply in thread" }).fill("lost");
+  await thread.getByRole("button", { name: "Send to thread" }).tap();
+  await asked.promise;
+  await thread.getByRole("button", { name: "Back to #general" }).tap();
+  await expect(thread).toHaveCount(0);
+  await page.clock.install();
+  await hold(page, chips(page));
+  await expect(who).toBeVisible();
+  refused.resolve();
+  await page.locator("[data-slot=toast]").getByRole("button", { name: "Open" }).tap();
+  await expect(page).toHaveURL(`/c/1/t/${id}`);
+  await expect(who).toHaveCount(0);
+  await expect(thread).toBeFocused();
+});
