@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-26T08:46:41.650Z",
+  "updated": "2026-12-26T12:07:19.149Z",
   "phase": "build",
-  "now": "M2: joining the stories",
+  "now": "M2 gate: ci, e2e and shots passed",
   "milestones": [
     {
       "id": "M0",
@@ -193,13 +193,13 @@
       "id": "M2",
       "title": "Conversations",
       "version": "0.3.0",
-      "status": "doing",
+      "status": "review",
       "release": null,
       "gates": {
-        "ci": "pending",
-        "e2e": "pending",
-        "design": "pending",
-        "security": "pending"
+        "ci": "pass",
+        "e2e": "pass",
+        "design": "fail",
+        "security": "pass"
       },
       "stories": [
         {
@@ -510,6 +510,50 @@
   ],
   "log": [
     {
+      "at": "2026-12-26T12:07:19.148Z",
+      "text": "M2 security pass"
+    },
+    {
+      "at": "2026-12-26T12:07:19.119Z",
+      "text": "M2 design fail"
+    },
+    {
+      "at": "2026-12-26T11:39:20.667Z",
+      "text": "M2 e2e pass"
+    },
+    {
+      "at": "2026-12-26T11:35:51.540Z",
+      "text": "M2 ci pass"
+    },
+    {
+      "at": "2026-12-26T10:45:39.543Z",
+      "text": "M2 e2e pass"
+    },
+    {
+      "at": "2026-12-26T10:42:28.633Z",
+      "text": "M2 ci pass"
+    },
+    {
+      "at": "2026-12-26T09:47:23.341Z",
+      "text": "M2 e2e pass"
+    },
+    {
+      "at": "2026-12-26T09:44:15.871Z",
+      "text": "M2 ci pass"
+    },
+    {
+      "at": "2026-12-26T08:50:28.209Z",
+      "text": "M2 e2e pass"
+    },
+    {
+      "at": "2026-12-26T08:47:35.066Z",
+      "text": "M2 ci pass"
+    },
+    {
+      "at": "2026-12-26T08:47:00.048Z",
+      "text": "M2 review"
+    },
+    {
       "at": "2026-12-26T08:46:41.650Z",
       "text": "M2: the stories are joined; ci, e2e, all screens and the speed budgets pass"
     },
@@ -584,50 +628,6 @@
     {
       "at": "2026-12-25T20:43:58.736Z",
       "text": "M1 design fail"
-    },
-    {
-      "at": "2026-12-25T20:18:37.423Z",
-      "text": "M1 e2e pass"
-    },
-    {
-      "at": "2026-12-25T20:16:03.829Z",
-      "text": "M1 ci pass"
-    },
-    {
-      "at": "2026-12-25T19:53:27.914Z",
-      "text": "M1 e2e fail"
-    },
-    {
-      "at": "2026-12-25T19:50:44.608Z",
-      "text": "M1 ci pass"
-    },
-    {
-      "at": "2026-12-25T19:17:01.489Z",
-      "text": "M1 e2e pass"
-    },
-    {
-      "at": "2026-12-25T19:14:15.900Z",
-      "text": "M1 ci pass"
-    },
-    {
-      "at": "2026-12-25T19:09:48.245Z",
-      "text": "M2-07 review"
-    },
-    {
-      "at": "2026-12-25T18:56:21.546Z",
-      "text": "M1 e2e fail"
-    },
-    {
-      "at": "2026-12-25T18:53:38.722Z",
-      "text": "M1 ci pass"
-    },
-    {
-      "at": "2026-12-25T18:47:28.635Z",
-      "text": "M1-06 done"
-    },
-    {
-      "at": "2026-12-25T18:24:36.585Z",
-      "text": "M2-07 doing"
     }
   ]
 }
