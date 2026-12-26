@@ -20,7 +20,7 @@ import { listed } from "@/features/conversation/channels";
 import { JUMP } from "@/features/palette/Palette";
 import { Settings } from "@/features/settings/pages";
 import { cn } from "@/lib/utils";
-import { usePhone } from "@/lib/phone";
+import { onTouch, usePhone } from "@/lib/phone";
 import { DirectMessages } from "./DirectMessages";
 import { TalkItem } from "./TalkItem";
 
@@ -87,7 +87,7 @@ export function Sidebar({ start: { boot, failed, again, signOut }, open: show, i
           {boot && <MenuItem icon="plus" onClick={invite}>Invite people</MenuItem>}
           {boot && <MenuItem icon="search" onClick={toChannels}>Browse channels</MenuItem>}
           <MenuItem icon="settings" onClick={toSettings}>Settings</MenuItem>
-          <MenuItem icon="keyboard" onClick={(event) => show("shortcuts", event)}>Keyboard shortcuts</MenuItem>
+          {!onTouch() && <MenuItem icon="keyboard" onClick={(event) => show("shortcuts", event)}>Keyboard shortcuts</MenuItem>}
           {version && <><MenuLine /><MenuNote>{`moot ${version}`}</MenuNote></>}
         </Menu>
         {phone && (yours || (!failed && <Skeleton shape="circle" className={cn("mr-1 size-7", ON_SIDE)} />))}

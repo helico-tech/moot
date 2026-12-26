@@ -14,6 +14,7 @@ import { useOpenDirect } from "@/features/people/direct";
 import { Settings } from "@/features/settings/pages";
 import { useFinder } from "@/lib/find";
 import { front } from "@/lib/focus";
+import { onTouch } from "@/lib/phone";
 
 const RECENT = 8;
 // shortcut: no more rows than anyone reads, draw only those on the screen when somebody has to scroll to a channel here
@@ -57,7 +58,7 @@ export function Palette({ open, onOpenChange, start: { boot, signOut }, onShortc
       { id: "invite", label: "Invite people", icon: "plus", run: () => invite({ currentTarget: opener.current }) },
     ] as const : []),
     { id: "settings", label: "Settings", icon: "settings", run: () => go("/settings") },
-    { id: "shortcuts", label: "Keyboard shortcuts", icon: "keyboard", keys: "Mod+/", run: onShortcuts },
+    ...(onTouch() ? [] : [{ id: "shortcuts", label: "Keyboard shortcuts", icon: "keyboard", keys: "Mod+/", run: onShortcuts } as const]),
     // Not the one that it has.
     ...THEMES.filter(([name]) => name !== theme).map(([name, icon]) => ({ id: name, label: `Use the ${name} theme`, icon, run: () => setTheme(name) })),
     ...(boot ? [{ id: "leave", label: "Sign out", icon: "leave", run: signOut } as const] : []),
