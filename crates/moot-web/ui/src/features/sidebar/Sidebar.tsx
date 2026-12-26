@@ -111,10 +111,10 @@ export function Sidebar({ start: { boot, failed, again, signOut }, open: show, i
           </NavList>
         ) : failed ? phone && <CantBoot again={again} /> : (
           // The label, and then the rows with their icons.
-          <Loading className="px-4 pt-2 *:flex *:h-7 *:items-center *:gap-2.5 max-sm:*:h-11">
+          <Loading className="px-4 pt-2 *:flex *:h-7 *:items-center *:gap-2.5 max-sm:*:h-11 max-sm:*:gap-2">
             <div><Skeleton className={cn("w-16", ON_SIDE)} /></div>
             {["w-3/5", "w-4/5", "w-2/3", "w-1/2", "w-3/4", "w-3/5", "w-2/3"].map((width, i) => (
-              <div key={i}><Skeleton shape="block" className={cn("ml-0.5 size-4 max-sm:size-5", ON_SIDE)} /><Skeleton className={cn(width, ON_SIDE)} /></div>
+              <div key={i}><Skeleton shape="block" className={cn("ml-0.5 size-4 max-sm:ml-0 max-sm:size-5", ON_SIDE)} /><Skeleton className={cn(width, ON_SIDE)} /></div>
             ))}
           </Loading>
         )}

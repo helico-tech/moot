@@ -344,7 +344,7 @@ Built from these in `features/`: `message`, `message-list`, `composer`, `file-ti
 
 | Where | Shape |
 |---|---|
-| Sidebar | a 64 px line where the first label comes, then 7 rows with a 16 px block and a line, 50 to 80% wide; your face and your name |
+| Sidebar | a 64 px line where the first label comes, then 7 rows with a 16 px block (phone: 20) and a line, 50 to 80% wide, which starts where the names do; your face and your name |
 | Conversation | 6 messages: a 36 px circle, a 96 px name line, 1 or 2 text lines. While the app starts also the header, with a 128 px line, and a block where the composer comes, so that nothing moves |
 | Thread | 1 message, the divider, 3 messages |
 | People, settings lists | 6 `list-row`s with a circle and two lines; no circle where the rows have no face. A button above the rows has its place too, or is there already |
