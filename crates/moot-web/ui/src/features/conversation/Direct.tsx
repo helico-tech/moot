@@ -22,7 +22,7 @@ export function DirectHeader({ channel, boot, opens }: Props & { /** What a butt
   if (!one) return null;
   const face = <Avatar user={one} size={28} />, inName = <span className="truncate">{name}</span>;
   const bell = <NotifyMenu channel={channel} boot={boot} />, menu = (
-    <Menu align="end" trigger={<IconButton icon="more" label="More" className="data-popup-open:bg-accent" />}>
+    <Menu align="end" trigger={<IconButton icon="more" label="More" />}>
       {phone && <MenuTitle title={name} text={several ? undefined : one.status} />}
       {phone && several && <MenuItem icon="users" onClick={() => navigate(all.to, all)}>{people(channel)}</MenuItem>}
       <MenuItem icon="link" onClick={() => void copyLink(channel.id)}>Copy link</MenuItem>

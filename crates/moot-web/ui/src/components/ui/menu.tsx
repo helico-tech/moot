@@ -20,7 +20,8 @@ type Props = Omit<Base.Root.Props, "children"> & {
 export function Menu({ trigger, align = "start", back, children, ...props }: Props) {
   return (
     <Base.Root {...props}>
-      <Base.Trigger render={trigger} />
+      {/* Drawn as under the mouse while it is open. */}
+      <Base.Trigger render={trigger} className="data-popup-open:bg-accent" />
       <Base.Portal container={use(Layer)}>
         <Base.Backdrop className={cn(scrim, "z-60 sm:hidden")} />
         <Base.Positioner align={align} sideOffset={4} className="z-60 max-sm:sheet-place!">

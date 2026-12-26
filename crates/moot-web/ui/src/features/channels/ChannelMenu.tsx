@@ -47,7 +47,7 @@ export function ChannelMenu({ channel, boot, onEdit, onInvite, onAdd }: Props) {
   ].filter(Boolean);
   return (
     <>
-      <Menu align="end" trigger={<IconButton icon="more" label="More" className="data-popup-open:bg-accent" />}>
+      <Menu align="end" trigger={<IconButton icon="more" label="More" />}>
         {phone && (
           <>
             <MenuTitle title={`#${name}`} text={topic} />
