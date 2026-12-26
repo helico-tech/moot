@@ -41,5 +41,6 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | M3 | [What the design review of M2 left: minor and polish](issues/M2-design-polish.md). Each goes with the story that touches the file |
 | M3 | [In a toast on a phone, "Open" lies on "Close"](issues/toast-buttons-on-a-phone.md) |
 | M3 | [In the channel nothing leads to a reply that was not sent](issues/unsent-reply.md) |
+| M3 | [New message closes when the window crosses to another layout](issues/new-message-crossing.md) |
 | M6-03 | [As a Homebrew service moot can have 256 open files](issues/open-files.md) |
 | M5-07 | [Let Cargo warn about unused libraries again](issues/unused-dependencies.md) |

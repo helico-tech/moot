@@ -7,6 +7,9 @@ export const Reach = createContext(true);
 /** The page that something is on, or the right pane. */
 export const pageOf = (el: Element | null | undefined) => el?.closest<HTMLElement>("main, aside") ?? null;
 
+/** What is in front: a right pane, or the page. */
+export const inFront = () => document.querySelector<HTMLElement>("aside") ?? document.querySelector<HTMLElement>("main");
+
 /** What has the focus of a page: the text one writes there, or all of it. On a touch screen the text would open the keyboard. The last box: one in a message that is edited comes before it. */
 export const front = (page: Element | null | undefined) =>
   ((!onTouch() && [...page?.querySelectorAll<HTMLElement>("[data-slot=composer] textarea") ?? []].at(-1)) || page || null) as HTMLElement | null;

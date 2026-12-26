@@ -1,12 +1,11 @@
 import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { Dialog as Base } from "@base-ui/react/dialog";
 import { type ReactElement, type ReactNode, use, useCallback, useRef, useState } from "react";
-import { giveBack } from "@/lib/focus";
 import { onTouch } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 import { Button } from "./button";
 import { firstControl, Form, type OnSubmit } from "./field";
-import { alone, Grab, InDialog, Layer, scrim, Step } from "./layer";
+import { alone, Grab, InDialog, Layer, scrim, Step, useLeaves } from "./layer";
 import { IconButton } from "./icon-button";
 
 type Props = {
@@ -30,9 +29,10 @@ type Props = {
   children?: ReactNode;
 };
 
-/** On top of the page, which waits. On a phone a sheet. A press beside it closes it, unless it asks something, was typed in, or shows what is shown once. */
+/** On top of the page, which waits. On a phone a sheet. A press beside it closes it, unless it asks something, was typed in, or shows what is shown once. Going to another page closes it. */
 export function Dialog({ title, kind = "form", text, trigger, open, onOpenChange, once = false, back, onSubmit, buttons, children }: Props) {
   const body = useRef<HTMLDivElement>(null), popup = useRef<HTMLDivElement>(null);
+  const left = useLeaves(open, () => onOpenChange?.(false));
   const Root = kind === "confirm" ? AlertDialog.Root : Base.Root;
   const [here, setHere] = useState(false), [scrolls, setScrolls] = useState(false);
   // Where nothing in it takes the focus, Tab stops at what scrolls as a whole, so that the arrow keys can scroll it.
@@ -80,7 +80,7 @@ export function Dialog({ title, kind = "form", text, trigger, open, onOpenChange
           data-slot="dialog"
           // The first field, and never the ✕, which comes before it: its tooltip would show unasked. Without a field, all of it. What asks something starts at its first button; but a finger has no use for the ring that it may get.
           initialFocus={() => firstControl(body.current) ?? (kind === "form" || onTouch() ? popup.current : true)}
-          finalFocus={back && (() => giveBack(back() as HTMLElement | null | false))}
+          finalFocus={back && (() => left(back()))}
           className={cn(
             "fixed inset-x-0 top-(--dialog-top) z-50 mx-auto flex max-h-(--dialog-height) flex-col rounded-xl border bg-popover py-6 text-sm shadow-lg outline-none transition-[opacity,translate] duration-(--base) data-ending-style:opacity-0 data-ending-style:duration-(--fast) data-starting-style:-translate-y-1 data-starting-style:opacity-0 max-sm:top-auto max-sm:bottom-0 max-sm:sheet max-sm:pb-[max(24px,env(safe-area-inset-bottom))]",
             kind === "confirm" ? "w-100" : "w-120",

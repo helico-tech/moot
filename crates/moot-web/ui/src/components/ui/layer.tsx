@@ -1,4 +1,6 @@
-import { type ComponentProps, createContext, useEffect, useLayoutEffect, useRef } from "react";
+import { type ComponentProps, createContext, useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
+import { useLocation, useNavigationType } from "react-router";
+import { front, giveBack, inFront } from "@/lib/focus";
 import { cn } from "@/lib/utils";
 
 /** Where everything that opens is put: at the end of the page, as nothing says otherwise. The kit gives it a box, to show open things side by side. */
@@ -47,6 +49,27 @@ export const alone = (props: ComponentProps<"div">, { open }: { open: boolean })
 export function Step() {
   useEffect(() => { if (history.state?.idx === 0 && !history.state.step) history.pushState({ ...history.state, step: true }, ""); }, []);
   return null;
+}
+
+/**
+ * Closes a dialog when somebody goes to another page, such as with the button of a toast above it: what one types next is for
+ * that page. Not when an address gives way to another one: nobody has gone anywhere. What it returns is for its
+ * `finalFocus`, and takes what has the focus after any other close: that page has it now.
+ */
+export function useLeaves(open: boolean | undefined, close: () => void) {
+  const { pathname } = useLocation(), how = useNavigationType(), at = useRef(pathname), left = useRef(false);
+  const moved = useEffectEvent(() => {
+    if (at.current === pathname) return;
+    at.current = pathname;
+    left.current = open === true && how !== "REPLACE";
+    if (left.current) close();
+  });
+  useEffect(() => moved(), [pathname]);
+  return (back: Element | null | false) => {
+    const to = left.current ? front(inFront()) : back;
+    left.current = false;
+    return giveBack(to as HTMLElement | null | false);
+  };
 }
 
 /** The bar at the top of a sheet. It shows that this is one; a press beside the sheet closes it. */
