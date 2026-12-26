@@ -185,8 +185,8 @@ test("from an old message one jumps to the newest, and back again", async ({ ser
   const mia = await server.setup(), ids = await fill([mia], 200), page = await mia.open(`/c/1?m=${ids[19]}`);
   await expect(message(page, "number 20")).toBeInViewport();
   await button(page, "Jump to latest").click();
+  await expect(box(page)).toBeFocused();
   await expect(message(page, "number 200")).toBeInViewport({ ratio: 1 });
-  await expect(page.getByRole("main", { name: "#general" })).toBeFocused();
   await expect(message(page, "number 20")).toHaveCount(0);
   await expect(button(page, "Jump to latest")).toHaveCount(0);
 

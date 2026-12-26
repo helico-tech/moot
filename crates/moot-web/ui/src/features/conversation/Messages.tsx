@@ -439,7 +439,7 @@ function Shown({ ref, channel, boot, top, covered = false, thread, onThread, onL
           <Button
             icon="arrow-down"
             className="pointer-events-auto rounded-full shadow-sm"
-            onClick={(event) => { pageOf(event.currentTarget)?.focus(); end(); }}
+            onClick={(event) => { focusPage(pageOf(event.currentTarget)); end(); }}
           >
             {fresh > 0 ? `${count(fresh)} new ${fresh === 1 ? "message" : "messages"}` : "Jump to latest"}
           </Button>
