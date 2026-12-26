@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use moot_api::{ApiError, ErrorCode, Me, Notify, Role, Time, User, UserKind, UserRef};
+use moot_api::{ApiError, DemoPerson, ErrorCode, Me, Notify, Role, Time, User, UserKind, UserRef};
 use rusqlite::{OptionalExtension, Row, Transaction, params};
 
 use super::{Handles, Result, Uid, id_in};
@@ -184,6 +184,16 @@ pub fn user_of_account(tx: &Transaction, uid: &Uid) -> Result<Option<(i64, Role)
     let sql = "SELECT id, role FROM users WHERE account = ?1 AND deactivated_at IS NULL";
     let user = |r: &Row| Ok((r.get(0)?, role_of(r.get_ref(1)?.as_str()?)));
     Ok(tx.prepare_cached(sql)?.query_row([uid], user).optional()?)
+}
+
+/// Everybody who has an account and is in this workspace, for the page of the demo that asks who to be.
+pub fn demo_people(tx: &Transaction) -> Result<Vec<DemoPerson>> {
+    let sql = "SELECT handle, name, role FROM users
+               WHERE account IS NOT NULL AND deactivated_at IS NULL ORDER BY id";
+    let mut all = tx.prepare_cached(sql)?;
+    let person =
+        |r: &Row| Ok(DemoPerson { handle: r.get(0)?, name: r.get(1)?, role: role_of(r.get_ref(2)?.as_str()?) });
+    Ok(all.query_map([], person)?.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Whom this token acts as, while it works.

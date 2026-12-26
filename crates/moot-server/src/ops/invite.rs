@@ -1,12 +1,12 @@
 use moot_api::{
-    AcceptInvite, Account, ApiError, CreateInvite, ErrorCode, EventBody, Finish, Invite, InviteShown, List, NewInvite,
-    Nothing, RevokeInvite, Role, ShowInvite, Start, StartInvite, Time, UserRef, a_passkey,
+    Account, ApiError, CreateInvite, ErrorCode, EventBody, FinishPasskey, Invite, InviteShown, List, NewInvite,
+    Nothing, RevokeInvite, Role, ShowInvite, Start, StartInvite, Time, UserRef,
 };
 
 use super::{Cx, channel, invalid};
-use crate::auth::{First, Opening, add_person};
+use crate::auth::{Opening, add_person};
 use crate::folder::settle;
-use crate::passkeys::{self, Person, What};
+use crate::passkeys::{self, New, Person, What};
 use crate::store::{self, NewUser, Sent, Transaction, Uid};
 use crate::{App, auth, log, text};
 
@@ -81,27 +81,17 @@ pub async fn start(app: &App, cx: &Cx, input: StartInvite) -> Result<Start, ApiE
     Ok(Start { attempt: app.attempts.add(site, what, app.clock.now())?, options })
 }
 
-pub async fn finish(app: &App, cx: &Cx, input: Finish) -> Result<Account, ApiError> {
+pub async fn finish(app: &App, cx: &Cx, input: FinishPasskey) -> Result<Account, ApiError> {
     let site = cx.site(app)?;
+    let called = text::name(&input.name).map_err(|e| e.at("name"))?;
     passkeys::check_size(&input.credential)?;
     let (token, person) = match app.attempts.take(&input.attempt, site, app.clock.now())? {
         What::Invite { workspace, token, person } if workspace == app.id => (token, person),
         _ => return Err(passkeys::too_late()),
     };
     let Person { uid, handle, name, made } = person;
-    let new = passkeys::new_one(site, &made, input.credential, a_passkey())?;
-    let_in(app, cx, token, (uid, handle, name), First::Passkey(Box::new(new))).await
-}
-
-pub async fn accept(app: &App, cx: &Cx, input: AcceptInvite) -> Result<Account, ApiError> {
-    let name = text::name(&input.name).map_err(|e| e.at("name"))?;
-    let handle = text::handle(&input.handle).map_err(|e| e.at("handle"))?;
-    text::new_password(&input.password).map_err(|e| e.at("password"))?;
-    let token = auth::hash(&input.token);
-    // Before the password is hashed, so that junk costs no hash.
-    may_come(app, token, &handle).await?;
-    let hash = auth::hash_password(app, input.password).await?;
-    let_in(app, cx, token, (auth::uid()?, handle, name), First::Password(hash)).await
+    let new = passkeys::new_one(site, &made, input.credential, called)?;
+    let_in(app, cx, token, (uid, handle, name), new).await
 }
 
 /// Makes an account for somebody with an invite, and puts them in the workspace.
@@ -110,7 +100,7 @@ async fn let_in(
     cx: &Cx,
     token: [u8; 32],
     (uid, handle, name): (Uid, String, String),
-    first: First,
+    new: New,
 ) -> Result<Account, ApiError> {
     let ((session, opening), app) = (Opening::of(app, cx)?, app.clone());
     let account = auth::to_the_end(async move {
@@ -120,7 +110,7 @@ async fn let_in(
         let (now, start, own) = (app.clock.now(), name.clone(), handle.clone());
         let account = app.accounts.write(move |tx, out| {
             free(tx, &own)?;
-            let account = add_person(tx, out, (uid, &own, &start), false, &first, &opening)?;
+            let account = add_person(tx, out, (uid, &own, &start), false, &new, &opening)?;
             Ok((account, store::handles(tx)?))
         });
         let (account, handles) = account.await?;

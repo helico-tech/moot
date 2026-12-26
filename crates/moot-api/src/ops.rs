@@ -5,12 +5,12 @@ use schemars::{Schema, SchemaGenerator};
 use serde_json::{Map, Value};
 
 use crate::{
-    AcceptInvite, Account, AccountShown, Boot, Channel, CompleteSetup, CreateChannel, CreateInvite, CreateWorkspace,
-    EditMessage, Finish, FinishPasskey, Invite, InviteShown, List, ListChannels, ListMembers, ListMessages, ListUsers,
-    Login, MakeSignInLink, MarkRead, Member, Membership, Message, MessagePage, MyWorkspace, NewInvite, Nothing,
-    OneChannel, OneMember, OneMessage, OpenDm, Passkey, PickDemoPerson, ReactToMessage, RemovePasskey, RenamePasskey,
-    RevokeInvite, SendMessage, ServerInfo, SetNotify, SetupDone, ShowInvite, ShowUser, SignInLink, Start, StartInvite,
-    StartSetup, UpdateChannel, UpdateWorkspace, UseSignInLink, User, Workspace,
+    Account, AccountShown, Boot, Channel, CreateChannel, CreateInvite, CreateWorkspace, EditMessage, Finish,
+    FinishPasskey, Invite, InviteShown, List, ListChannels, ListMembers, ListMessages, ListUsers, MakeSignInLink,
+    MarkRead, Member, Membership, Message, MessagePage, MyWorkspace, NewInvite, Nothing, OneChannel, OneMember,
+    OneMessage, OpenDm, Passkey, PickDemoPerson, ReactToMessage, RemovePasskey, RenamePasskey, RevokeInvite,
+    SendMessage, ServerInfo, SetNotify, SetupDone, ShowInvite, ShowUser, SignInLink, Start, StartInvite, StartSetup,
+    UpdateChannel, UpdateWorkspace, UseSignInLink, User, Workspace,
 };
 
 /// The table. Give it the name of a macro; that macro gets every row, those of the server and those of a workspace apart.
@@ -26,15 +26,12 @@ macro_rules! operations {
                 /// Version, whether setup is needed, and where one can sign in.
                 /// moot server info
                 server.info(): Query, Anyone, mcp: true, Nothing => ServerInfo;
-                /// Makes the first account and the first workspace, and signs this browser in.
-                /// setup.complete {"token": "6Yx…", "workspace_name": "Harbour Bikes", "workspace_address": "harbour-bikes", "handle": "mia", "name": "Mia Larsen", "password": "ten or more"}
-                setup.complete(): Edit, Anyone, mcp: false, CompleteSetup => SetupDone;
                 /// What the browser needs to make the first passkey.
                 /// setup.start {"token": "6Yx…", "workspace_name": "Harbour Bikes", "workspace_address": "harbour-bikes", "name": "Mia Larsen", "handle": "mia"}
                 setup.start(): Edit, Anyone, mcp: false, StartSetup => Start;
                 /// Makes the first account with that passkey, and the first workspace, and signs this browser in.
-                /// setup.finish {"attempt": "8sK…", "credential": {"id": "…"}}
-                setup.finish(): Edit, Anyone, mcp: false, Finish => SetupDone;
+                /// setup.finish {"attempt": "8sK…", "credential": {"id": "…"}, "name": "Safari on Mac"}
+                setup.finish(): Edit, Anyone, mcp: false, FinishPasskey => SetupDone;
                 /// What the browser needs to use a passkey.
                 /// auth.start {}
                 auth.start(): Edit, Anyone, mcp: false, Nothing => Start;
@@ -47,9 +44,6 @@ macro_rules! operations {
                 /// Signs this browser in as somebody of the made-up team. Only `moot serve --demo` has it.
                 /// auth.demo {"handle": "mia"}
                 auth.demo(handle): Edit, Anyone, mcp: false, PickDemoPerson => Account;
-                /// Signs a browser in.
-                /// auth.login {"handle": "mia", "password": "ten or more"}
-                auth.login(): Edit, Anyone, mcp: false, Login => Account;
                 /// Signs this browser out of all workspaces.
                 /// auth.logout {}
                 auth.logout(): Edit, Account, mcp: false, Nothing => Nothing;
@@ -171,10 +165,7 @@ macro_rules! operations {
                 invite.start(): Edit, Anyone, mcp: false, StartInvite => Start;
                 /// Makes the account with that passkey, puts it in the workspace, and signs this browser in to it.
                 /// moot invite finish --attempt 8sK… --credential {}
-                invite.finish(): Edit, Anyone, mcp: false, Finish => Account;
-                /// Makes an account with an invite link, and signs this browser in to it.
-                /// moot invite accept --token 6Yx… --handle ben --name "Ben Okafor" --password "ten or more"
-                invite.accept(): Edit, Anyone, mcp: false, AcceptInvite => Account;
+                invite.finish(): Edit, Anyone, mcp: false, FinishPasskey => Account;
             }
         }
     };

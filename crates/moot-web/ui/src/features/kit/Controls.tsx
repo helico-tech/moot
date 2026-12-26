@@ -7,7 +7,6 @@ import { IconButton } from "@/components/ui/icon-button";
 import { Input, SearchInput } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
 import { OutLink } from "@/components/ui/out-link";
-import { PasswordInput } from "@/components/ui/password-input";
 import { Progress } from "@/components/ui/progress";
 import { RadioGroup } from "@/components/ui/radio-group";
 import { Segmented } from "@/components/ui/segmented";
@@ -103,7 +102,7 @@ export default function Controls() {
           ))}
           <Shown state="Filled"><Field label="Your name"><Input defaultValue="Mia Larsen" /></Field></Shown>
           <Shown state="Disabled"><Field label="Your name" disabled><Input defaultValue="Mia Larsen" /></Field></Shown>
-          <Shown state="Prefix, hint"><Field label="Handle" hint="You sign in with it, and people use it to mention you: @mia"><Input prefix="@" defaultValue="mia" /></Field></Shown>
+          <Shown state="Prefix, hint"><Field label="Handle" hint="People use it to mention you: @mia"><Input prefix="@" defaultValue="mia" /></Field></Shown>
           <Shown state="Prefix, error"><Field label="Name" error="There is already a channel called #website."><Input prefix="#" defaultValue="website" /></Field></Shown>
           <Shown state="Search"><Search start="" /></Shown>
           <Shown state="Search, filled"><Search start="invoice" /></Shown>
@@ -112,18 +111,6 @@ export default function Controls() {
           <Shown state="lg"><Field label="Workspace name"><Input size="lg" defaultValue="Harbour Bikes" /></Field></Shown>
           <Shown state="lg, prefix"><Field label="Handle"><Input size="lg" prefix="@" defaultValue="mia" /></Field></Shown>
           <Shown state="lg, before"><Field label="Address"><Input size="lg" before="localhost:8484/" defaultValue="harbour-bikes" /></Field></Shown>
-        </Grid>
-      </Section>
-
-      <Section title="Password input">
-        <Grid>
-          <Shown state="md"><Field label="Current password"><PasswordInput autoComplete="current-password" defaultValue="tidewater-lamp" /></Field></Shown>
-          {STATES.filter(([, look]) => look === "hover" || look === "focus").map(([state, look]) => (
-            <Shown key={state} state={state} look={look}><Field label="Current password"><PasswordInput autoComplete="current-password" defaultValue="tidewater-lamp" /></Field></Shown>
-          ))}
-          <Shown state="lg, hint"><Field label="Password" hint="At least 10 characters."><PasswordInput size="lg" autoComplete="new-password" /></Field></Shown>
-          <Shown state="lg, error"><Field label="Password" error="Use at least 10 characters."><PasswordInput size="lg" autoComplete="new-password" defaultValue="lamp" /></Field></Shown>
-          <Shown state="Disabled"><Field label="Password"><PasswordInput disabled autoComplete="current-password" defaultValue="tidewater-lamp" /></Field></Shown>
         </Grid>
       </Section>
 

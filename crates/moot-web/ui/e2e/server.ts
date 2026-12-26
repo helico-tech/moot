@@ -56,7 +56,7 @@ export class Server {
   /** The whole address of a page, in the workspace unless it is one of the server's own: `/c/1` is `http://localhost:<port>/test/c/1`. What is whole already stays. */
   at(path: string) {
     if (!path.startsWith("/")) return path;
-    const known = /^\/(login|setup|kit|healthz)\b/.test(path) || `${path}/`.startsWith(`${this.workspace}/`);
+    const known = /^\/(login|setup|link|kit|healthz)\b/.test(path) || `${path}/`.startsWith(`${this.workspace}/`);
     return this.url + (known ? path : this.workspace + path.replace(/^\/$/, ""));
   }
 
@@ -65,6 +65,13 @@ export class Server {
 
   /** The link that this start printed, on a server that is not set up. */
   get setupLink() { return this.#link.promise; }
+
+  /** A link that signs this person in once, as whoever runs the server makes it. */
+  async link(handle: string) {
+    const { code, stdout, stderr } = await this.#run(["sign-in-link", handle, "--data", this.dir, "--url", this.url]);
+    if (code !== 0) throw new Error(stderr);
+    return stdout.trim();
+  }
 
   /** Everything the process printed, over all its starts. */
   log() { return this.#log; }
@@ -116,9 +123,11 @@ export class Server {
   }
 
   /** Runs the same binary as a client of this server: `server.cli(["server", "info", "--json"])`. */
-  cli(args: string[]) {
+  cli(args: string[]) { return this.#run(["--server", this.url + this.workspace, ...args]); }
+
+  #run(args: string[]) {
     return new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
-      execFile(this.#binary, ["--server", this.url + this.workspace, ...args], { env: this.#env }, (error, stdout, stderr) => {
+      execFile(this.#binary, args, { env: this.#env }, (error, stdout, stderr) => {
         resolve({ code: error ? Number(error.code ?? -1) : 0, stdout, stderr });
       });
     });

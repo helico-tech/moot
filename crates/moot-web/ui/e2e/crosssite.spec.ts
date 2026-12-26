@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, test } from "./fixtures";
-import { OWNER, signIn } from "./person";
+import { signIn } from "./person";
 
 // What another site can do in the name of somebody who is signed in here: nothing (docs/design/testing.md, section 9.4).
 
@@ -31,8 +31,7 @@ const attack = (ours: string) => `<!doctype html><title>attacker</title>
 
 for (const [host, cookie] of [["localhost", true], ["127.0.0.1", false]] as const) {
   test(`a page on another ${cookie ? "port of the same host" : "site"} gets nowhere`, async ({ page, context, server, expectErrors }) => {
-    await server.setup();
-    await signIn(context, server, OWNER);
+    await signIn(context, server, await server.setup());
     const answers: number[] = [];
     context.on("response", (answer) => { if (answer.url() === `${server.url}/api/v1/auth.logout`) answers.push(answer.status()); });
     // Blocked by CORS, refused by the server, or kept out of the frame.

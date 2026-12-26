@@ -206,7 +206,7 @@ async fn routes_are_the_table_plus_the_list() {
 /// The pages of the web app that are not a workspace's: ui.md, section 3.
 const PAGES: [&str; 5] = ["setup", "login", "link", "server", "kit"];
 /// Of these the web app has none yet. One that exists goes out of this list.
-const PAGES_TO_COME: [&str; 2] = ["link", "server"];
+const PAGES_TO_COME: [&str; 1] = ["server"];
 
 /// contract.md, section 1: else a workspace would stand in the way of the server, or the other way round.
 #[tokio::test]
@@ -358,10 +358,9 @@ fn every_operation_has_tests() {
 fn every_operation_is_in_the_spine() {
     let of_the_server = spine("Of the server, at `/api/v1/`");
     let of_a_workspace = spine("Of a workspace, at `/<workspace>/api/v1/`");
-    let old = spine("Until M2.5 has replaced them");
     for op in OPS {
         let rows = if op.scope == Scope::Server { &of_the_server } else { &of_a_workspace };
-        let row = rows.iter().chain(&old).find(|row| code(&row[0]).next() == Some(op.id));
+        let row = rows.iter().find(|row| code(&row[0]).next() == Some(op.id));
         let row = row.unwrap_or_else(|| panic!("docs/architecture.md does not list {}", op.id));
         let ours = (format!("{:?}", op.kind).to_lowercase(), if op.mcp { "yes" } else { "no" });
         assert_eq!(

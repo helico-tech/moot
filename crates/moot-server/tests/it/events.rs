@@ -507,7 +507,7 @@ async fn closes_with_4401_when_nobody_is_signed_in() {
     for (i, client) in wrong.iter().enumerate() {
         assert_eq!(client.stream("").await.closed().await, out, "case {i}");
     }
-    // A password for a proxy in front does not hide the cookie, nor do other cookies.
+    // What a proxy in front asks for does not hide the cookie, nor do other cookies.
     let cookies = format!("a=1; moot_session={secret}; b=2");
     ada.clone().with("authorization", "Basic YTpi").with("cookie", &cookies).events().await;
 }
@@ -546,13 +546,12 @@ async fn closes_with_4401_at_once_when_the_session_or_token_ends() {
 async fn ends_with_its_session() {
     let s = TestServer::start().await;
     let ada = s.member("ada").await;
-    s.set_password(&ada, "ten or more").await;
     let sign_in = async || {
         s.clock().advance(Duration::from_secs(1));
-        s.nobody().sign_in("auth.login", json!({"handle": "ada", "password": "ten or more"})).await.2
+        with_link(&s, &s.nobody(), &ada).await
     };
 
-    // `auth.login`, for the 51st: the one used longest ago ends.
+    // `auth.use_link`, for the 51st: the one used longest ago ends.
     let (mut oldest, mut token) = (ada.events().await, ada.with_token().await.events().await);
     let mut next = sign_in().await.events().await;
     for _ in 0..48 {

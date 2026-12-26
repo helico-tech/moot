@@ -10,8 +10,8 @@ export type Schema<K extends keyof components["schemas"]> = components["schemas"
 type ServerOp = { [P in keyof paths]: P extends `/api/v1/${infer O extends Op}` ? O : never }[keyof paths];
 const OF_SERVER: Record<ServerOp, true> = {
   "server.info": true,
-  "setup.start": true, "setup.finish": true, "setup.complete": true,
-  "auth.start": true, "auth.finish": true, "auth.use_link": true, "auth.demo": true, "auth.login": true, "auth.logout": true,
+  "setup.start": true, "setup.finish": true,
+  "auth.start": true, "auth.finish": true, "auth.use_link": true, "auth.demo": true, "auth.logout": true,
   "account.show": true, "account.sign_in_link": true,
   "passkey.start": true, "passkey.finish": true, "passkey.list": true, "passkey.rename": true, "passkey.remove": true,
   "workspace.create": true,
@@ -32,8 +32,11 @@ export class ApiError extends Error {
   }
 }
 
+/** The browser gave no passkey. Its message is for the person. */
+export class NoPasskey extends Error {}
+
 /** What to say about a failure that has no words of its own. */
-export const words = (error: unknown) => (error instanceof ApiError && error.code !== "network" ? error.message : "That didn’t work. Try again.");
+export const words = (error: unknown) => (error instanceof NoPasskey || (error instanceof ApiError && error.code !== "network") ? error.message : "That didn’t work. Try again.");
 
 /** How long to wait before the same call goes out again, in ms. Undefined when the server refused it: what it refuses it refuses again, but for "too often". */
 export const againIn = (error: unknown) => {
@@ -59,8 +62,8 @@ export async function call<O extends Op>(op: O, input: Input<O>, signal?: AbortS
     signal: signal ?? null,
   }).catch((e: unknown) => { throw signal?.aborted ? e : new ApiError(0); });
   const body: unknown = await res.json().catch(() => null);
-  // To auth.login it is a wrong password.
-  if (res.status === 401 && op !== "auth.login") for (const heard of signedOut) heard();
+  // To auth.finish it is a passkey that moot does not know.
+  if (res.status === 401 && op !== "auth.finish") for (const heard of signedOut) heard();
   if (!res.ok || body === null) throw new ApiError(res.status, (body as Schema<"ErrorBody"> | null)?.error);
   return body as Output<O>;
 }

@@ -315,7 +315,7 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `checkbox`, `radio-group`, `switch` | one size | unchecked in `--control`; the whole label is the target |
 | `segmented` | 2 to 3 options | theme. On a phone as wide as a field |
 | `out-link` | | to a page that is not ours: `--link`, underlined, with the external icon; opens in a new tab |
-| `code` | | a command inside a line of text, with the look of section 6. It never breaks |
+| `code` | | a command inside a line of text, with the look of section 6. It breaks only when it is longer than a line |
 | `form-notice` | `info`, `error`, `warn` | one line with an icon on the soft colour; top of a form or page |
 | `avatar` | 20, 28, 36, 48, 72; person (round), bot and webhook (22% radius) | picture or initials: two letters, at 20 px one; presence dot: active is filled `--ok`, away (also: no page open) a ring in `--control`; dot 8 px, 2 px gap. Initials are 11, 11, 13, 16, 24 px |
 | `avatar-group` | up to 3 at 20 | side by side, 4 px apart |
@@ -1058,12 +1058,11 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | Id | How to reach it | From |
 |---|---|---|
 | `setup/empty` | an empty server, its setup link | M1 |
-| `setup/errors` | press "Make a passkey" (before M2.5 "Start moot") with nothing filled in | M1 |
+| `setup/errors` | press "Make a passkey" with nothing filled in | M1 |
 | `setup/no-token` | `/setup` | M1 |
 | `setup/bad-token` | `/setup#wrong`, fill in, submit | M1 |
 | `setup/passkey-failed` | fill in, submit, the authenticator refuses | M2.5 |
 | `signin/empty` | signed out, `/login`, on a server that was set up; not the demo | M1 |
-| `signin/wrong-password` | sign in as `mia` with a wrong one. M2.5-03 takes this row out, with the password | M1 |
 | `signin/limited` | press Sign in, `auth.start` answers 429 | M1 |
 | `signin/failed` | press Sign in, the authenticator refuses | M2.5 |
 | `signin/unknown` | sign in with a passkey that the server does not have | M2.5 |
@@ -1077,7 +1076,7 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `start/choose` | signed in as Mia, `/`, nothing kept in this browser | M2.5 |
 | `start/none` | signed in as somebody who was taken out of their only workspace, `/` | M2.5 |
 | `start/none-admin` | `/` as Mia, `account.show` answers without workspaces | M2.5 |
-| `signin/signed-out` | signed in on a page, session ended elsewhere | M1 |
+| `signin/signed-out` | on a server that was set up: signed in on a page, session ended elsewhere | M1 |
 | `invite/empty` | signed out, a new invite link | M1 |
 | `invite/handle-taken` | join as `tom` | M1 |
 | `invite/ended` | a cancelled invite link | M1 |

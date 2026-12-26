@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { box, message, send } from "./chat";
 import { expect, test } from "./fixtures";
-import { callerOf, MIA, OWNER, Person, signIn } from "./person";
+import { callerOf, MIA, Person, signIn } from "./person";
 
 /* Everything without a mouse: docs/design/ui.md, sections 5.12 and 7. */
 
@@ -13,13 +13,8 @@ const voice = (page: Page, how: "polite" | "assertive") => page.locator(`[data-s
 test("E1-17 keyboard only @webkit", async ({ page, context, server }) => {
   const mia = await server.setup(), keys = page.keyboard;
   await mia.api("channel.create", { name: "random", topic: "" });
-  await context.clearCookies();
-  await page.goto("/login");
-  await expect(page.getByRole("textbox", { name: "Handle" })).toBeFocused();
-  await keys.type(OWNER.handle);
-  await keys.press("Tab");
-  await keys.type(OWNER.password);
-  await keys.press("Enter");
+  await signIn(context, server, mia);
+  await page.goto("/");
   await expect(box(page)).toBeFocused();
 
   await keys.press("ControlOrMeta+k");

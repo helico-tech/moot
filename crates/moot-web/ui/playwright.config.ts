@@ -1,8 +1,8 @@
 import { defineConfig } from "@playwright/test";
 
 // The full browser: the headless shell refuses notifications. `moot.test` is this machine as another one on the
-// network sees it: plain HTTP on a name that is not localhost.
-const hosts = "--host-resolver-rules=MAP moot.test 127.0.0.1";
+// network sees it: plain HTTP on a name that is not localhost. Where a browser finds `moot.localhost` by itself is not up to us.
+const hosts = "--host-resolver-rules=MAP moot.test 127.0.0.1, MAP moot.localhost 127.0.0.1";
 const chromium = { channel: "chromium", launchOptions: { args: [hosts] } };
 // Drawn by the graphics card, round corners differ by a shade from one run to the next, and so does the picture's sha256.
 const camera = { channel: "chromium", launchOptions: { args: [hosts, "--disable-gpu-rasterization"] } };

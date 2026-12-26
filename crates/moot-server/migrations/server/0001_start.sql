@@ -4,7 +4,6 @@ CREATE TABLE accounts (                              -- a person on this server;
   uid          BLOB    NOT NULL UNIQUE CHECK (length(uid) = 16),  -- random: the user id in a passkey, and users.account
   handle       TEXT    NOT NULL UNIQUE,              -- lower case; each workspace has a copy
   name         TEXT    NOT NULL,                     -- what they last called themselves: the start in a new workspace
-  password_hash TEXT,                                -- argon2id, PHC string; M2.5-03 takes it out
   server_admin INTEGER NOT NULL DEFAULT 0 CHECK (server_admin IN (0, 1)),
   issuer       TEXT,                                 -- a login provider (M5-10): who they are there
   subject      TEXT,

@@ -22,7 +22,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 
-use tokio::sync::{Mutex, Semaphore, watch};
+use tokio::sync::{Mutex, watch};
 
 pub use clock::Clock;
 use passkeys::{Attempts, Site};
@@ -62,8 +62,6 @@ pub struct Shared {
     attempts: Arc<Attempts>,
     /// Whether this is the made-up team. Only the function that makes that says so.
     demo: bool,
-    /// One permit for each password that may be hashed at the same time.
-    pub hashers: Arc<Semaphore>,
     /// Held by whatever writes somebody's handle into a workspace, and by whatever makes one: the handles of the accounts and
     /// the numbers of the folders stand still meanwhile.
     turn: Arc<Mutex<()>>,
@@ -90,7 +88,6 @@ impl Shared {
             sites: Default::default(),
             attempts: Default::default(),
             demo: false,
-            hashers: Arc::new(Semaphore::new(auth::HASHERS)),
             turn: Default::default(),
             stop_after: Default::default(),
             stopping: watch::Sender::new(false),
@@ -193,7 +190,7 @@ impl Deref for App {
     }
 }
 
-/// The server's log is stderr. It never has a token, a cookie, a password, message text or the path of `/hooks/`.
+/// The server's log is stderr. It never has a token, a cookie, what a passkey answered, message text or the path of `/hooks/`.
 pub fn log(line: impl Display) {
     // Not `eprintln!`, which panics when nobody reads the log any more.
     let _ = writeln!(std::io::stderr(), "{line}");

@@ -1,9 +1,9 @@
-use moot_api::{ApiError, CompleteSetup, ErrorCode, Finish, SetupDone, Start, StartSetup, a_passkey};
+use moot_api::{ApiError, ErrorCode, FinishPasskey, SetupDone, Start, StartSetup};
 
 use super::{Cx, workspace};
-use crate::auth::{First, Opening, add_person};
+use crate::auth::{Opening, add_person};
 use crate::folder::Owner;
-use crate::passkeys::{self, Person, What};
+use crate::passkeys::{self, New, Person, What};
 use crate::store::{self, Transaction, Uid};
 use crate::{Server, auth, text};
 
@@ -20,8 +20,9 @@ pub async fn start(server: &Server, cx: &Cx, input: StartSetup) -> Result<Start,
     Ok(Start { attempt: server.attempts.add(site, what, server.clock.now())?, options })
 }
 
-pub async fn finish(server: &Server, cx: &Cx, input: Finish) -> Result<SetupDone, ApiError> {
+pub async fn finish(server: &Server, cx: &Cx, input: FinishPasskey) -> Result<SetupDone, ApiError> {
     let site = cx.site(server)?;
+    let called = text::name(&input.name).map_err(|e| e.at("name"))?;
     passkeys::check_size(&input.credential)?;
     let What::Setup { workspace_name, address, token, person } =
         server.attempts.take(&input.attempt, site, server.clock.now())?
@@ -29,19 +30,9 @@ pub async fn finish(server: &Server, cx: &Cx, input: Finish) -> Result<SetupDone
         return Err(passkeys::too_late());
     };
     let Person { uid, handle, name, made } = person;
-    let new = passkeys::new_one(site, &made, input.credential, a_passkey())?;
+    let new = passkeys::new_one(site, &made, input.credential, called)?;
     let wanted = Wanted { workspace_name, address, name, handle };
-    set_up(server, cx, token, uid, wanted, First::Passkey(Box::new(new))).await
-}
-
-pub async fn complete(server: &Server, cx: &Cx, input: CompleteSetup) -> Result<SetupDone, ApiError> {
-    let wanted = Wanted::of(&input.workspace_name, &input.workspace_address, &input.name, &input.handle)?;
-    text::new_password(&input.password).map_err(|e| e.at("password"))?;
-    let token = auth::hash(&input.token);
-    // Before the password is hashed, so that junk costs no hash.
-    server.accounts.read(move |tx| check(tx, &token)).await?;
-    let hash = auth::hash_password(server, input.password).await?;
-    set_up(server, cx, token, auth::uid()?, wanted, First::Password(hash)).await
+    set_up(server, cx, token, uid, wanted, new).await
 }
 
 /// What the first person typed, checked.
@@ -69,14 +60,14 @@ async fn set_up(
     token: [u8; 32],
     uid: Uid,
     wanted: Wanted,
-    first: First,
+    new: New,
 ) -> Result<SetupDone, ApiError> {
     let Wanted { workspace_name, address, name, handle } = wanted;
     let (session, opening) = Opening::of(server, cx)?;
     let account = server.accounts.write(move |tx, out| {
         // Again: somebody else may have been first.
         check(tx, &token)?;
-        let account = add_person(tx, out, (uid, &handle, &name), true, &first, &opening)?;
+        let account = add_person(tx, out, (uid, &handle, &name), true, &new, &opening)?;
         store::remove_setup_link(tx)?;
         Ok(account)
     });

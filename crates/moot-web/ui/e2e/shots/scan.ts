@@ -45,7 +45,7 @@ const RADII = [0, 4, 6, 8, 12];
 const SIZES = [
   { of: "[data-slot=page-header]", side: "height", desktop: [52], phone: [52] },
   { of: "[data-slot=nav-item]", side: "height", desktop: [28], phone: [44] },
-  { of: "[data-slot=button], [data-slot=icon-button], [data-slot=input], [data-slot=password-input], [data-slot=select]", side: "height", desktop: [28, 32, 40], phone: [44] },
+  { of: "[data-slot=button], [data-slot=icon-button], [data-slot=input], [data-slot=select]", side: "height", desktop: [28, 32, 40], phone: [44] },
   { of: "[role=dialog]:not([data-slot=popover]), [role=alertdialog]", side: "width", desktop: [400, 480, 560], phone: null },
 ] as const;
 

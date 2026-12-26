@@ -1,73 +1,65 @@
-import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { ApiError, call, words } from "@/api/client";
+import { call, type Schema } from "@/api/client";
+import { showPasskey } from "@/api/passkey";
 import type { Way } from "@/app/boot";
 import { useServer } from "@/app/server";
-import { Code } from "@/components/ui/code";
-import { Field, Form } from "@/components/ui/field";
+import { Form } from "@/components/ui/field";
 import { FormNotice } from "@/components/ui/form-notice";
-import { Input } from "@/components/ui/input";
-import { PasswordInput } from "@/components/ui/password-input";
+import { ListRow } from "@/components/ui/list-row";
+import { Tag } from "@/components/ui/tag";
 import { goTo } from "@/lib/address";
 import { Card, Submit } from "./Card";
+import { Command } from "./Passkeys";
+import { usePress } from "./press";
 
 /** Where everybody goes who is not signed in. */
 export function Login() {
-  const { needsSetup, isPending } = useServer();
-  if (isPending) return null;
-  if (needsSetup) return <Card title="This server isn’t set up yet" text={<>Open the setup link it printed, or run <Code>moot setup-link</Code>.</>} />;
-  return <Card title="Sign in to moot"><SignIn /></Card>;
+  const { needsSetup, demo } = useServer(), navigate = useNavigate(), way = useLocation().state as Way | null;
+  if (needsSetup) return <Card title="This server isn’t set up yet" text={<>Open the setup link it printed, or run <Command>setup-link</Command>.</>} />;
+
+  /** To where one was going. */
+  const goOn = () => { if (way) goTo(way.from); else navigate("/", { replace: true }); };
+  const out = way?.why === "signed out" && <FormNotice>You were signed out. Sign in to go on.</FormNotice>;
+  return demo ? <Demo people={demo} out={out} goOn={goOn} /> : <SignIn out={out} goOn={goOn} />;
 }
 
-function SignIn() {
-  const navigate = useNavigate(), way = useLocation().state as Way | null, out = way?.why === "signed out";
-  const [handle, setHandle] = useState(""), [password, setPassword] = useState(""), passwordField = useRef<HTMLInputElement>(null);
-  const [missing, setMissing] = useState<{ handle?: string; password?: string }>({}), [sending, setSending] = useState(false);
-  // `times`: the same words again are said again.
-  const [failure, setFailure] = useState<{ text: string; times: number }>(), [wait, setWait] = useState<number>();
+type Props = { out: ReactNode; goOn: () => void };
 
-  useEffect(() => {
-    if (!wait) return;
-    const over = setTimeout(() => { setWait(undefined); setFailure(undefined); }, wait * 1000);
-    return () => clearTimeout(over);
-  }, [wait]);
-
-  const signIn = async () => {
-    if (wait) return false;
-    const missing = { handle: handle.trim() ? undefined : "Enter a handle.", password: password ? undefined : "Enter a password." };
-    setMissing(missing);
-    if (missing.handle || missing.password) return false;
-
-    setSending(true);
-    try {
-      await call("auth.login", { handle, password });
-    } catch (error) {
-      setSending(false);
-      setFailure((before) => ({ text: words(error), times: (before?.times ?? 0) + 1 }));
-      if (error instanceof ApiError && error.code === "unauthorized") {
-        setPassword("");
-        passwordField.current?.focus();
-      } else if (error instanceof ApiError && error.retryAfter) setWait(error.retryAfter);
-      return false;
-    }
-    if (way) goTo(way.from);
-    else navigate("/", { replace: true });
-    return true;
-  };
-
+function SignIn({ out, goOn }: Props) {
+  const { press, busy, waits, notice } = usePress();
+  const signIn = () => press(async (asking) => {
+    await call("auth.finish", await asking(showPasskey(await call("auth.start", {}))));
+    goOn();
+  });
   return (
-    <>
+    <Card title="Sign in to moot">
       <Form onSubmit={signIn} className="flex flex-col gap-4">
-        {failure ? <FormNotice key={failure.times} kind="error">{failure.text}</FormNotice> : out && <FormNotice>You were signed out. Sign in to go on.</FormNotice>}
-        <Field label="Handle" error={missing.handle}>
-          <Input size="lg" autoFocus prefix="@" autoComplete="username" autoCapitalize="none" spellCheck={false} value={handle} onValueChange={setHandle} />
-        </Field>
-        <Field label="Password" error={missing.password}>
-          <PasswordInput ref={passwordField} size="lg" autoComplete="current-password" value={password} onValueChange={setPassword} />
-        </Field>
-        <Submit loading={sending} disabled={wait !== undefined}>Sign in</Submit>
+        {notice || out}
+        <Submit busy={busy} disabled={waits}>Sign in with a passkey</Submit>
       </Form>
-      <p className="mt-6 text-sm text-muted-foreground">New here? Ask for an invite.</p>
-    </>
+      <div className="mt-6 flex flex-col gap-3 text-sm text-pretty text-muted-foreground">
+        <p>No passkey on this device? On a device where you are signed in, open Settings, Account, and press Add a device.</p>
+        <p>Lost them all? Ask a server admin for a <span className="whitespace-nowrap">sign-in</span> link. If you run this server: <Command>{"sign-in-link <handle>"}</Command>.</p>
+        <p>New here? Ask for an invite.</p>
+      </div>
+    </Card>
+  );
+}
+
+const ROLES = { owner: "Owner", admin: "Admin", member: undefined };
+
+/** `moot serve --demo`: nobody of the made-up team has a passkey, and anybody can be any of them. */
+function Demo({ people, out, goOn }: Props & { people: Schema<"DemoPerson">[] }) {
+  const { press, busy, notice } = usePress();
+  const be = (handle: string) => { if (!busy) void press(async () => { await call("auth.demo", { handle }); goOn(); }); };
+  return (
+    <Card title="Look around as">
+      {notice || out}
+      <ul className="-mx-2" aria-busy={busy !== undefined}>
+        {people.map(({ handle, name, role }) => <ListRow key={handle} title={name} tags={ROLES[role] && <Tag>{ROLES[role]}</Tag>} onClick={() => be(handle)} />)}
+      </ul>
+      <p className="mt-6 text-sm text-pretty text-muted-foreground">This is a made-up team. Nothing you do here is kept.</p>
+    </Card>
   );
 }

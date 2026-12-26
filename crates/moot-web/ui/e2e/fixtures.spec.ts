@@ -47,14 +47,6 @@ test("a server that does not start says why", async ({ server }) => {
   await expect(server.start({ MOOT_ADDR: "", MOOT_URL: "nonsense" })).rejects.toThrow(/did not start: it ended with exit 2[^]*https:\/\/chat\.example\.com/);
 });
 
-test("another machine on the network sees plain HTTP", async ({ page, server }) => {
-  await page.goto("/setup");
-  expect(await page.evaluate(() => isSecureContext)).toBe(true);
-  await page.goto(`${server.lanUrl}/setup`);
-  await expect(page.getByRole("heading", { name: "Open the setup link" })).toBeVisible();
-  expect(await page.evaluate(() => [isSecureContext, "clipboard" in navigator])).toEqual([false, false]);
-});
-
 const FAULTS: Record<string, { does: () => unknown; heard: RegExp }> = {
   "an error on the console": { does: () => console.error("a fault"), heard: /^error: a fault/ },
   "an uncaught error": { does: () => setTimeout(() => { throw new Error("a fault"); }), heard: /^uncaught: Error: a fault/ },

@@ -17,10 +17,13 @@ export function within(path: string) {
 
 /**
  * To a page of the server from one of a workspace, or the other way: the browser loads it, so nothing of the one stays for the
- * other. It takes the place of this page, and finds `state` in its `useLocation()`: the router keeps it under `usr`, and in `idx` the place in the history.
+ * other. It takes the place of this page, or comes `after` it for the browser's Back. It finds `state` in its `useLocation()`: the
+ * router keeps it under `usr`, and in `idx` the place in the history.
  */
-export function goTo(path: string, state: unknown = null) {
-  history.replaceState({ usr: state, idx: history.state?.idx }, "", path);
+export function goTo(path: string, state: unknown = null, after = false) {
+  const idx = history.state?.idx;
+  if (after) history.pushState({ usr: state, idx: idx + 1 }, "", path);
+  else history.replaceState({ usr: state, idx }, "", path);
   location.reload();
 }
 

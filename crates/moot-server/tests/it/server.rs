@@ -25,9 +25,6 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
 /// How long a test waits for a thing that should happen.
 const SOON: Duration = Duration::from_secs(2);
-/// So a test does not pay for argon2id. No password fits.
-const NO_PASSWORD: &str = "$argon2id$v=19$m=19456,t=2,p=1$bm9wYXNzd29yZA$bm9wYXNzd29yZGZpdHN0aGlz";
-
 #[derive(Clone, Default)]
 pub struct Options {
     /// Where the clock stands. Without it: at the time of the start. Either way it moves only when told.
@@ -104,15 +101,6 @@ impl TestServer {
         let sql = "UPDATE accounts SET server_admin = ?1 WHERE id = ?2";
         self.server.accounts.write(move |tx, _| Ok(tx.execute(sql, (server_admin, id))?)).await.unwrap();
         Client::new(&self.server, self.addr, &self.address, 0, id).with_session().await
-    }
-
-    /// Gives somebody a password that fits.
-    pub async fn set_password(&self, client: &Client, password: &str) {
-        let hash = auth::hash_password(&self.server, password.into()).await.unwrap();
-        let id = client.account;
-        let sql = "UPDATE accounts SET password_hash = ?1 WHERE id = ?2";
-        let set = self.server.accounts.write(move |tx, _| Ok(tx.execute(sql, (hash, id))?));
-        assert_eq!(set.await.unwrap(), 1);
     }
 
     /// The token of a new setup link.
@@ -294,7 +282,7 @@ async fn account(server: &Server, handle: &str) -> (i64, Uid) {
             return Ok((tx.query_row("SELECT id FROM accounts WHERE uid = ?1", [&uid[..]], |r| r.get(0))?, uid));
         }
         let (uid, server_admin) = (auth::uid()?, !store::has_accounts(tx)?);
-        let person = NewAccount { uid, handle: &handle, name: &handle, password_hash: Some(NO_PASSWORD), server_admin };
+        let person = NewAccount { uid, handle: &handle, name: &handle, server_admin };
         Ok((store::add_account(tx, &person, now)?, uid))
     });
     account.await.unwrap()

@@ -9,6 +9,7 @@ use moot_server::{Server, Settings};
 use serde_json::json;
 
 use crate::server::{Options, TestServer, nothing};
+use crate::signing_in::come_in;
 
 /// What 0.3.0 left behind.
 fn old() -> PathBuf {
@@ -73,9 +74,9 @@ async fn before_0_4_0() {
     assert_eq!(s.nobody().call("server.info", nothing()).await["needs_setup"], true);
     let input = json!({
         "token": s.setup_token().await, "workspace_name": "Test", "workspace_address": "test", "handle": "olga",
-        "name": "Olga", "password": "ten or more",
+        "name": "Olga",
     });
-    let (_, _, olga) = s.nobody().sign_in("setup.complete", input).await;
+    let (_, olga) = come_in(&s.nobody(), "setup", input).await;
     olga.call("message.send", json!({"channel": "general", "text": "Hello"})).await;
 
     // A second start moves nothing.

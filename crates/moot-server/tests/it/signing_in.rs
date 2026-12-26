@@ -36,6 +36,20 @@ pub async fn another(client: &Client, name: &str) -> (Passkey, Value, Client) {
     (key, shown, client)
 }
 
+/// The first half of `setup` or `invite`, for somebody new: their passkey, and the input of the finish.
+pub async fn new_person(client: &Client, noun: &str, input: Value) -> (Passkey, Value) {
+    let start = client.call(&format!("{noun}.start"), input).await;
+    let (key, credential) = Passkey::make(&start, &origin(client));
+    (key, json!({"attempt": start["attempt"], "credential": credential}))
+}
+
+/// Both halves: what the finish answers, and the client that is signed in.
+pub async fn come_in(client: &Client, noun: &str, input: Value) -> (Value, Client) {
+    let (_, made) = new_person(client, noun, input).await;
+    let (answer, _, client) = client.sign_in(&format!("{noun}.finish"), made).await;
+    (answer, client)
+}
+
 /// The input of `auth.finish`, for a start of its own.
 pub async fn show(client: &Client, key: &Passkey) -> Value {
     show_with(client, key, |_| {}).await
@@ -451,10 +465,6 @@ fn who_signs_somebody_in_is_known() {
         "auth.finish",
         "auth.use_link",
         "auth.demo",
-        // With a password, until M2.5-03.
-        "setup.complete",
-        "auth.login",
-        "invite.accept",
         "invite.show",
         "invite.start",
         "invite.finish",

@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from "react-router";
 import { base } from "@/lib/address";
 import { keepInTab, keptInTab } from "@/lib/tab";
 
-/** What this tab keeps of a page until somebody has an account: what the link had behind `#`, and what they typed but for the password. */
+/** What this tab keeps of a page until somebody has an account: what the link had behind `#`, and what they typed. */
 const PARTS = ["token", "workspace", "address", "name", "handle"];
 /** By which name: each workspace has an invite page of its own. */
 export const nameIn = (page: string, part: string) => base() + page + part;

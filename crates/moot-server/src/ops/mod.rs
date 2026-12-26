@@ -18,13 +18,12 @@ use std::net::IpAddr;
 use std::pin::Pin;
 
 use moot_api::{
-    AcceptInvite, Account, AccountShown, ApiError, Boot, Channel, CompleteSetup, CreateChannel, CreateInvite,
-    CreateWorkspace, EditMessage, ErrorCode, Finish, FinishPasskey, Invite, InviteShown, List, ListChannels,
-    ListMembers, ListMessages, ListUsers, Login, MakeSignInLink, MarkRead, Member, Membership, Message, MessagePage,
-    MyWorkspace, NewInvite, Nothing, OPS, OneChannel, OneMember, OneMessage, Op, OpenDm, Passkey, PickDemoPerson,
-    ReactToMessage, RemovePasskey, RenamePasskey, RevokeInvite, Role, Scope, SendMessage, ServerInfo, SetNotify,
-    SetupDone, ShowInvite, ShowUser, SignInLink, Start, StartInvite, StartSetup, UpdateChannel, UpdateWorkspace,
-    UseSignInLink, User, Who, Workspace,
+    Account, AccountShown, ApiError, Boot, Channel, CreateChannel, CreateInvite, CreateWorkspace, EditMessage,
+    ErrorCode, Finish, FinishPasskey, Invite, InviteShown, List, ListChannels, ListMembers, ListMessages, ListUsers,
+    MakeSignInLink, MarkRead, Member, Membership, Message, MessagePage, MyWorkspace, NewInvite, Nothing, OPS,
+    OneChannel, OneMember, OneMessage, Op, OpenDm, Passkey, PickDemoPerson, ReactToMessage, RemovePasskey,
+    RenamePasskey, RevokeInvite, Role, Scope, SendMessage, ServerInfo, SetNotify, SetupDone, ShowInvite, ShowUser,
+    SignInLink, Start, StartInvite, StartSetup, UpdateChannel, UpdateWorkspace, UseSignInLink, User, Who, Workspace,
 };
 use serde_json::Value;
 
@@ -145,7 +144,7 @@ pub async fn call(
         Who::Member | Who::Admin => {}
     }
     if shared.limits {
-        shared.buckets.check(cx, op.id, input.as_ref().unwrap_or(&Value::Null))?;
+        shared.buckets.check(cx, op.id)?;
     }
     admit(cx, op.who)?;
     // Only an object: serde would also fill the fields of a type from a list.

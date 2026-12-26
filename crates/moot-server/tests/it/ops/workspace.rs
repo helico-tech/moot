@@ -41,7 +41,7 @@ mod create {
         events.pop();
         let first = ["workspace.updated", "user.created", "channel.created", "member.joined", "read.updated"];
         assert_eq!(types(&events), first);
-        // A setup link makes the same: `setup.complete` tests these events in full.
+        // A setup link makes the same: `setup.finish` tests these events in full.
         assert!(here.up_to_now().await.is_empty(), "the other workspace is told");
         let shown = olga.call("account.show", nothing()).await;
         assert!(shown["workspaces"]["items"].as_array().unwrap().contains(&made), "{shown}");

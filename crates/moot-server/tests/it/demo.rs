@@ -1,6 +1,5 @@
 //! The made-up team of `moot serve --demo`.
 
-use argon2::{Argon2, PasswordVerifier};
 use moot_api::{ChannelKind, ChannelRef, EventBody, Message, Time, Workspace};
 use moot_server::store::{self, Part, Sent, newest_seq};
 use moot_server::{App, Clock, Settings, demo};
@@ -49,14 +48,6 @@ async fn the_team() {
         .map(|line| format!("{}|{}|{}|{}", line[0], line[1], i32::from(line[0] == "mia"), i32::from(line[0] != "noor")))
         .collect();
     assert_eq!(accounts.await.unwrap(), expected);
-
-    let hashes = app.accounts.read(|tx| {
-        let sql = "SELECT DISTINCT password_hash FROM accounts";
-        Ok(tx.prepare(sql)?.query_map([], |r| r.get(0))?.collect::<Result<Vec<String>, _>>()?)
-    });
-    let hashes = hashes.await.unwrap();
-    assert_eq!(hashes.len(), 1, "one for all of them");
-    Argon2::default().verify_password(b"demo-team", hashes[0].as_str()).unwrap();
 
     let general = app.store.read(|tx| {
         let general = store::workspace(tx)?.general_id;

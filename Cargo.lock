@@ -1877,17 +1877,21 @@ name = "moot"
 version = "0.2.0"
 dependencies = [
  "axum",
+ "base64 0.23.1",
  "clap",
  "futures-util",
+ "getrandom 0.4.4",
  "moot-api",
  "moot-server",
  "moot-web",
  "reqwest",
  "rpassword",
  "serde_json",
+ "sha2",
  "tempfile",
  "tokio",
  "tokio-tungstenite",
+ "web-push-native",
 ]
 
 [[package]]
@@ -1903,7 +1907,6 @@ dependencies = [
 name = "moot-server"
 version = "0.2.0"
 dependencies = [
- "argon2",
  "axum",
  "base64 0.23.1",
  "futures-util",
