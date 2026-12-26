@@ -294,6 +294,31 @@ test.describe("with the demo team", () => {
     await expect(on).toBeInViewport({ ratio: 1 });
   });
 
+  test("from a toast the way back is to the message whose button said it @webkit", async ({ page }) => {
+    await page.goto("/c/general");
+    const keys = page.keyboard, last = page.getByRole("log").getByRole("article").last(), toasts = page.locator("[data-slot=toast]");
+    await expect(last).toBeInViewport();
+    for (const back of ["F6", "Shift+F6", "Escape"]) {
+      await last.focus();
+      await keys.press("Shift+F6"); // a key, so that its toolbar shows
+      await keys.press("F6");
+      await expect(last).toBeFocused();
+      await last.getByRole("button", { name: /^More about/ }).focus();
+      await keys.press("Enter");
+      await expect(page.getByRole("menuitem", { name: "Copy text" })).toBeFocused();
+      await keys.press("Enter");
+      await expect(last.getByRole("button", { name: /^More about/ })).toBeFocused();
+      await expect(toasts).toHaveCount(1);
+      await keys.press("F6");
+      await expect(toasts).toBeFocused();
+      await keys.press(back);
+      await expect(last, back).toBeFocused();
+      if (back !== "Escape") { await keys.press("F6"); await keys.press("Escape"); }
+      await expect(toasts).toHaveCount(0);
+      await expect(last).toBeFocused();
+    }
+  });
+
   test("F6 goes from area to area, and Tab in the order of the screen @webkit", async ({ page, browserName }) => {
     const tab = browserName === "webkit" ? "Alt+Tab" : "Tab"; // Safari's way to the links
     await page.goto("/c/general/people");

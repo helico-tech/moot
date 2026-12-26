@@ -73,6 +73,8 @@ export const Message = memo(function Message({ message, author, joined, stop, li
   const reacts = does && writes && reacting ? { picking, setPicking: (opens: Turn) => { if (opens === true) byKey.current = false; pick(opens); }, back: () => (byKey.current ? row.current : undefined), reacting } : undefined;
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    // F6 leaves the toolbar, which then goes: the way back, from a toast too, is to the message.
+    if (event.key === "F6" && actions.current?.contains(event.target as Element)) row.current?.focus({ preventScroll: true });
     if (event.target !== event.currentTarget) return;
     if (reacts && pressed(event, "R")) {
       event.preventDefault();
