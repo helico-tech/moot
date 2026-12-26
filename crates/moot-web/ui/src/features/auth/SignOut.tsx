@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { ApiError, call, words } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { FormNotice } from "@/components/ui/form-notice";
@@ -6,8 +6,8 @@ import { TextButton } from "@/components/ui/text-button";
 import { goTo } from "@/lib/address";
 import { forget } from "@/lib/kept";
 
-/** Signs this browser out from a page of the server. Those of a workspace have their own way: their stream says it too. */
-function useSignOut() {
+/** Signs this browser out from a page without a stream, and goes `to` another. The others have their own way: their stream says it too. */
+function useSignOut(to = "/login") {
   const [leaving, setLeaving] = useState(false), [failure, setFailure] = useState<string>();
   const signOut = async () => {
     setLeaving(true);
@@ -22,7 +22,7 @@ function useSignOut() {
       }
     }
     forget();
-    goTo("/login");
+    goTo(to);
   };
   return { leaving, signOut: () => void signOut(), failed: failure && <div className="mb-4"><FormNotice kind="error">{failure}</FormNotice></div> };
 }
@@ -34,13 +34,18 @@ export function SignOut() {
 }
 
 /** The last line of such a page: as whom one is here, and the way out. */
-export function SignedInAs({ name }: { name: string }) {
-  const { leaving, signOut, failed } = useSignOut();
+export const SignedInAs = ({ name }: { name: string }) => <WayOut>Signed in as {name}.</WayOut>;
+
+/** The same where somebody else can go on: the page then starts over, and nobody is signed in. */
+export const NotYou = () => <WayOut to={location.pathname}>Not you?</WayOut>;
+
+function WayOut({ to, children }: { to?: string; children: ReactNode }) {
+  const { leaving, signOut, failed } = useSignOut(to);
   return (
     <div className="mt-6 max-sm:mt-3">
       {failed}
       <p className="flex flex-wrap items-center gap-x-1 text-sm text-muted-foreground">
-        <span className="min-w-0 wrap-anywhere">Signed in as {name}.</span>
+        <span className="min-w-0 wrap-anywhere">{children}</span>
         <TextButton loading={leaving} onClick={signOut}>Sign out</TextButton>
       </p>
     </div>

@@ -54,6 +54,14 @@ pub fn revoke_invite(tx: &Transaction, id: i64, of: Option<i64>, now: Time) -> R
 
 /// The invite behind the token with this hash, or why it lets nobody in.
 pub fn invite_behind(tx: &Transaction, hash: &[u8; 32], now: Time) -> Result<Invite> {
+    match find_invite(tx, hash, now)? {
+        (invite, None) => Ok(invite),
+        (_, Some(why)) => Err(ApiError::new(ErrorCode::Gone, why).into()),
+    }
+}
+
+/// The same, also when it has ended: then with how it did.
+pub fn find_invite(tx: &Transaction, hash: &[u8; 32], now: Time) -> Result<(Invite, Option<&'static str>)> {
     let sql = format!("SELECT {INVITE}, revoked_at IS NOT NULL FROM invites WHERE hash = ?1");
     let found = tx.prepare_cached(&sql)?.query_row([hash], |r| Ok((invite_of(r)?, r.get(6)?))).optional()?;
     let Some((invite, revoked)) = found else {
@@ -61,15 +69,15 @@ pub fn invite_behind(tx: &Transaction, hash: &[u8; 32], now: Time) -> Result<Inv
     };
     // In this order: one that was used up or cancelled in time did not end because it was too old.
     let why = if revoked {
-        "This invite was cancelled."
+        Some("This invite was cancelled.")
     } else if invite.uses >= invite.max_uses {
-        "This invite was already used."
+        Some("This invite was already used.")
     } else if invite.expires_at <= now {
-        "This invite has expired."
+        Some("This invite has expired.")
     } else {
-        return Ok(invite);
+        None
     };
-    Err(ApiError::new(ErrorCode::Gone, why).into())
+    Ok((invite, why))
 }
 
 /// One more has joined with it.

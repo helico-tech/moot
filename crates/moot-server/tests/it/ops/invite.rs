@@ -230,10 +230,16 @@ mod show {
         let token = made["url"].as_str().unwrap().split_once('#').unwrap().1;
         let input = json!({"token": token});
         let shown = json!({
-            "workspace_name": "Test", "invited_by": "ada", "expires_at": made["invite"]["expires_at"],
+            "workspace_name": "Test", "invited_by": "ada", "expires_at": made["invite"]["expires_at"], "me": "none",
         });
-        for client in [s.nobody(), s.bot("bot").await, ada] {
+        let (cara, gus, dan) =
+            (s.workspace("other").await.member("cara").await, s.gone("gus").await, s.member("dan").await);
+        for client in [&s.nobody(), &s.bot("bot").await, &cara.at("test")] {
             assert_eq!(client.call("invite.show", input.clone()).await, shown);
+        }
+        // Who is in it, or was, is told so.
+        for (client, me) in [(&ada, "in"), (&gus, "out")] {
+            assert_eq!(client.call("invite.show", input.clone()).await["me"], me);
         }
         // Looking uses nothing up.
         assert_eq!(s.owner().call("invite.list", nothing()).await["items"][0]["uses"], 0);
@@ -241,8 +247,12 @@ mod show {
         s.clock().advance(DAY - Duration::from_millis(1));
         s.nobody().call("invite.show", input.clone()).await;
         s.clock().advance(Duration::from_millis(1));
-        let e = s.nobody().fails("invite.show", input).await;
-        assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (410, "gone", "This invite has expired."));
+        for client in [&s.nobody(), &cara.at("test"), &gus] {
+            let e = client.fails("invite.show", input.clone()).await;
+            assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (410, "gone", "This invite has expired."));
+        }
+        // To who is in it that makes no difference.
+        assert_eq!(dan.call("invite.show", input).await["me"], "in");
     }
 
     #[tokio::test]
@@ -492,5 +502,132 @@ mod finish {
         got.sort_unstable_by_key(|(status, _)| *status);
         assert_eq!(got, [(200, json!(null)), (409, json!("handle"))]);
         come_in(&s.nobody(), "invite", input(&token, "cara")).await;
+    }
+}
+
+mod join {
+    use axum::http::Method;
+    use serde_json::json;
+    use tokio::join;
+
+    use super::DAY;
+    use crate::ops::types;
+    use crate::server::{Client, TestServer, nothing};
+
+    async fn places(client: &Client) -> Vec<String> {
+        let shown = client.call("account.show", nothing()).await;
+        let all = shown["workspaces"]["items"].as_array().unwrap().iter();
+        all.map(|one| one["address"].as_str().unwrap().to_string()).collect()
+    }
+
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let other = s.workspace("other").await;
+        let (olga, ben) = (s.owner(), other.member("ben").await);
+        let (mut hers, seq) = (olga.events().await, olga.call("client.boot", nothing()).await["seq"].as_i64().unwrap());
+        let token = json!({"token": olga.invite(json!({"max_uses": 1})).await});
+        let here = ben.at("test");
+
+        let user = here.call("invite.join", token.clone()).await;
+        // With the handle and the name of the account, and as a member in `general` only.
+        assert_eq!(
+            user,
+            json!({
+                "id": 2, "kind": "human", "handle": "ben", "name": "ben", "role": "member", "status": "",
+                "avatar_url": null, "created_at": s.clock().now(), "deactivated_at": null,
+            })
+        );
+        let boot = here.call("client.boot", nothing()).await;
+        assert_eq!((&boot["me"]["user"], boot["channels"].as_array().unwrap().len()), (&user, 1));
+        assert_eq!(
+            (&boot["channels"][0]["id"], &boot["channels"][0]["me"]["unread_count"]),
+            (&json!(s.general), &json!(0))
+        );
+        assert_eq!(places(&ben).await, ["other", "test"]);
+
+        let told = hers.up_to_now().await;
+        assert_eq!(types(&told), ["user.created", "member.joined"]);
+        assert_eq!((&told[0]["data"]["user"], &told[1]["data"]["user_id"]), (&user, &json!(2)));
+        let own = here.events_since(seq).await.until(|e| e["type"] == "ping").await;
+        assert_eq!(types(&own[..3]), ["user.created", "member.joined", "read.updated"]);
+
+        // Again: nothing changes, also now that the invite is used up. It is the same account, and one user.
+        assert_eq!(here.call("invite.join", token.clone()).await, user);
+        assert!(hers.up_to_now().await.is_empty());
+        assert_eq!(olga.call("invite.join", token).await["handle"], "olga");
+        assert_eq!(s.ask("SELECT json_array((SELECT count(*) FROM users), uses) FROM invites").await, json!([2, 1]));
+        assert_eq!(s.ask_server("SELECT json(count(*)) FROM accounts").await, 3);
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        let s = TestServer::start().await;
+        let (olga, gus, bot) = (s.owner(), s.gone("gus").await, s.bot("bot").await);
+        let token = json!({"token": olga.invite(json!({"max_uses": 1})).await});
+        let mut hers = olga.events().await;
+        let out = "You were taken out of this workspace. Ask an admin to let you back in.";
+        let browser = "Sign in with a browser to do this.";
+        for (client, status, code, message) in [
+            (&gus, 403, "forbidden", out),
+            (&bot, 403, "forbidden", browser),
+            (&olga.with_token().await, 403, "forbidden", browser),
+            (&s.nobody(), 401, "unauthorized", "Sign in to go on."),
+        ] {
+            let e = client.fails("invite.join", token.clone()).await;
+            assert_eq!((e.status, e.code.as_str(), e.message.as_str(), e.field), (status, code, message, None));
+        }
+        assert!(hers.up_to_now().await.is_empty());
+        assert_eq!(gus.fails("client.boot", nothing()).await.status, 404);
+        assert_eq!(places(&gus).await, [""; 0]);
+        assert_eq!(s.ask("SELECT json(uses) FROM invites").await, 0);
+
+        // And one that has ended lets nobody in.
+        let ben = s.outside("ben", false).await;
+        let (used, old, cancelled) =
+            (token, olga.invite(json!({"days": 1})).await, olga.invite(json!({"days": 1})).await);
+        s.outside("cara", false).await.call("invite.join", used.clone()).await;
+        olga.call("invite.revoke", json!({"invite_id": 3})).await;
+        s.clock().advance(DAY);
+        for (token, how) in [
+            (used, "was already used"),
+            (json!({"token": old}), "has expired"),
+            (json!({"token": cancelled}), "was cancelled"),
+        ] {
+            let e = ben.fails("invite.join", token).await;
+            assert_eq!((e.status, e.code.as_str(), e.message), (410, "gone", format!("This invite {how}.")));
+        }
+        assert_eq!(places(&ben).await, [""; 0]);
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        let s = TestServer::start().await;
+        let ben = s.outside("ben", false).await;
+        let token = s.owner().invite(nothing()).await;
+        for (client, wrong) in
+            [(&ben, "nothing"), (&ben, &token[..42]), (&s.owner(), "nothing"), (&ben.at("nowhere"), &token)]
+        {
+            let e = client.fails("invite.join", json!({"token": wrong})).await;
+            assert_eq!((e.status, e.message.as_str()), (404, "This invite link doesn’t work."), "{wrong}");
+        }
+        for wrong in [nothing(), json!({"token": 1}), json!({"token": token, "handle": "eve"})] {
+            assert_eq!(ben.fails("invite.join", wrong).await.code, "invalid");
+        }
+    }
+
+    #[tokio::test]
+    async fn of_two_at_once_one_gets_the_last_use() {
+        let s = TestServer::start().await;
+        let token = json!({"token": s.owner().invite(json!({"max_uses": 1})).await});
+        let (ben, cara) = (s.outside("ben", false).await, s.outside("cara", false).await);
+        let call = async |client: &Client| {
+            client.raw(client.request(Method::POST, "/test/api/v1/invite.join").json(&token)).await.status().as_u16()
+        };
+        // And who presses twice is in once.
+        let (one, again, two) = join!(call(&ben), call(&ben), call(&cara));
+        assert_eq!(one, again);
+        assert_eq!((one.min(two), one.max(two)), (200, 410));
+        assert_eq!(s.ask("SELECT json_array((SELECT count(*) FROM users), uses) FROM invites").await, json!([2, 1]));
     }
 }

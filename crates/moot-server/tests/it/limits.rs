@@ -105,7 +105,9 @@ async fn the_links_have_one_bucket() {
         assert!(calls(&guesser, op, sample(op)).await < 20, "{op} has a bucket of its own");
     }
     let same = bea.with("x-forwarded-for", "203.0.113.9");
-    assert!(calls(&same, "invite.show", sample("invite.show")).await < 20, "signing in helps");
+    for op in ["invite.show", "invite.join"] {
+        assert!(calls(&same, op, sample(op)).await < 20, "signing in helps with {op}");
+    }
     // Nothing else is held up, and nobody elsewhere.
     same.call("client.boot", nothing()).await;
     at("198.51.100.1").call("invite.show", json!({"token": token})).await;

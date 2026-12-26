@@ -49,7 +49,7 @@ pub fn sample(id: &str) -> Value {
         "invite.create" => json!({"days": 1, "max_uses": 1}),
         // The first one that is made.
         "invite.revoke" => json!({"invite_id": 1}),
-        "invite.show" => json!({"token": "nothing"}),
+        "invite.show" | "invite.join" => json!({"token": "nothing"}),
         _ => panic!("samples.rs has no input for {id}: add one"),
     }
 }

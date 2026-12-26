@@ -19,9 +19,9 @@ use std::pin::Pin;
 
 use moot_api::{
     Account, AccountShown, ApiError, Boot, Channel, CreateChannel, CreateInvite, CreateWorkspace, EditMessage,
-    ErrorCode, Finish, FinishPasskey, Invite, InviteShown, List, ListChannels, ListMembers, ListMessages, ListUsers,
-    MakeSignInLink, MarkRead, Member, Membership, Message, MessagePage, MyWorkspace, NewInvite, Nothing, OPS,
-    OneChannel, OneMember, OneMessage, Op, OpenDm, Passkey, PickDemoPerson, ReactToMessage, RemovePasskey,
+    ErrorCode, Finish, FinishPasskey, Invite, InviteShown, JoinInvite, List, ListChannels, ListMembers, ListMessages,
+    ListUsers, MakeSignInLink, MarkRead, Member, Membership, Message, MessagePage, MyWorkspace, NewInvite, Nothing,
+    OPS, OneChannel, OneMember, OneMessage, Op, OpenDm, Passkey, PickDemoPerson, ReactToMessage, RemovePasskey,
     RenamePasskey, RevokeInvite, Role, Scope, SendMessage, ServerInfo, ServerWorkspace, SetNotify, SetupDone,
     ShowInvite, ShowUser, SignInLink, Start, StartInvite, StartSetup, UpdateChannel, UpdateWorkspace, UseSignInLink,
     User, Who, Workspace,
@@ -44,7 +44,9 @@ pub struct Cx {
 impl Cx {
     /// Who is signed in on the server.
     pub fn account(&self) -> Result<&SignedIn, ApiError> {
-        self.asks.account.as_ref().ok_or_else(sign_in_first)
+        let Asks { account, caller } = &self.asks;
+        // To the server a token is nobody. In a workspace it is somebody, and still not enough.
+        account.as_ref().ok_or_else(|| if caller.is_some() { browsers_only() } else { sign_in_first() })
     }
 
     /// The address that was asked, when passkeys work there. For whatever signs somebody in.
@@ -63,7 +65,7 @@ impl Cx {
         let caller = self.caller()?;
         match caller.key {
             Key::Session(_) => Ok(caller),
-            Key::Token(_) => Err(ApiError::new(ErrorCode::Forbidden, "Sign in with a browser to do this.")),
+            Key::Token(_) => Err(browsers_only()),
         }
     }
 }
@@ -173,6 +175,10 @@ fn elsewhere(op: &Op) -> ApiError {
     ApiError::new(ErrorCode::NotFound, text)
 }
 
+fn browsers_only() -> ApiError {
+    ApiError::new(ErrorCode::Forbidden, "Sign in with a browser to do this.")
+}
+
 fn admit(cx: &Cx, who: Who) -> Result<(), ApiError> {
     let forbidden = |text| Err(ApiError::new(ErrorCode::Forbidden, text));
     match who {
@@ -256,7 +262,7 @@ mod tests {
         for (account, role, account_may, server_admin, member, admin) in [
             (None, None, none, none, none, none),
             // With a token.
-            (None, Some(Role::Owner), none, none, None, None),
+            (None, Some(Role::Owner), forbidden, forbidden, None, None),
             (Some(false), None, None, forbidden, Some(ErrorCode::NotFound), Some(ErrorCode::NotFound)),
             (Some(true), None, None, None, Some(ErrorCode::NotFound), Some(ErrorCode::NotFound)),
             (Some(false), Some(Role::Member), None, forbidden, None, forbidden),

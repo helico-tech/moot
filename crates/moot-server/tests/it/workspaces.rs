@@ -66,10 +66,15 @@ async fn an_invite_works_in_its_own_workspace_only() {
             let wrong = "This invite link doesn’t work.";
             assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (404, "not_found", wrong));
         }
+        // Not for somebody who has an account either, nor for who is in there.
+        for client in [&ada, &s.outside(&format!("dan-{address}"), false).await] {
+            let e = client.at(address).fails("invite.join", json!({"token": token})).await;
+            assert_eq!((e.status, e.message.as_str()), (404, "This invite link doesn’t work."));
+        }
     }
     assert_eq!(s.ask("SELECT json_group_array(uses) FROM invites").await, json!([0]));
     assert_eq!(b.ask("SELECT json(count(*)) FROM users").await, 2);
-    assert_eq!(s.ask_server("SELECT json(count(*)) FROM accounts").await, 4);
+    assert_eq!(s.ask_server("SELECT json(count(*)) FROM accounts").await, 6);
     come_in(&s.nobody(), "invite", input).await;
 }
 
@@ -141,6 +146,23 @@ async fn a_bot_gives_way_to_who_joins() {
     assert_eq!((&user["id"], &user["handle"], &user["kind"]), (&json!(bot.id), &json!("ben-3"), &json!("bot")));
     assert_eq!(bot.call("client.boot", nothing()).await["me"]["user"], *user);
     assert_eq!(second.call("client.boot", nothing()).await["me"]["user"]["handle"], "ben-2");
+}
+
+/// The same for somebody who had the handle before the bot, elsewhere.
+#[tokio::test]
+async fn a_bot_gives_way_to_an_account_that_joins() {
+    let s = TestServer::start().await;
+    let ben = s.workspace("other").await.member("ben").await;
+    let bot = s.bot("ben").await;
+    let mut hers = s.owner().events().await;
+    let token = s.owner().invite(nothing()).await;
+    assert_eq!(ben.at("test").call("invite.join", json!({"token": token})).await["handle"], "ben");
+    let told = hers.up_to_now().await;
+    assert_eq!(types(&told), ["user.updated", "user.created", "member.joined"]);
+    let user = &told[0]["data"]["user"];
+    assert_eq!((&user["id"], &user["handle"]), (&json!(bot.id), &json!("ben-2")));
+    assert_eq!(bot.call("client.boot", nothing()).await["me"]["user"], *user);
+    assert_eq!(ben.at("other").call("client.boot", nothing()).await["me"]["user"]["handle"], "ben");
 }
 
 /// By hand: a client library makes another path of these.
@@ -294,6 +316,41 @@ mod between_two_databases {
             }
             come_in(&s.nobody(), "invite", input("cara")).await;
         }
+    }
+
+    #[tokio::test]
+    async fn joining_with_an_account() {
+        // The user; that the server knows of it.
+        for step in 1..=2 {
+            println!("after step {step}");
+            let s = TestServer::start().await;
+            s.bot("ben").await;
+            let ben = s.outside("ben", false).await;
+            let token = json!({"token": s.owner().invite(json!({"max_uses": 1})).await});
+            let s = stopped(s, &ben, "invite.join", &token, step).await;
+
+            let ben = with_link(&s, &s.nobody(), &ben).await;
+            assert_eq!(workspaces_of(&ben).await, ["test"]);
+            // Whoever does it again is in once, and it costs no second use.
+            assert_eq!(ben.call("invite.join", token).await["handle"], "ben");
+            let people = "SELECT json_group_array(handle) FROM (SELECT handle FROM users ORDER BY id)";
+            assert_eq!(s.ask(people).await, json!(["olga", "ben-2", "ben"]));
+            assert_eq!(s.ask("SELECT json(uses) FROM invites").await, 1);
+        }
+    }
+
+    /// The server did not hear of it, and goes on running: then who presses again is in the list.
+    #[tokio::test]
+    async fn joining_again_tells_the_server() {
+        let s = TestServer::start().await;
+        let ben = s.outside("ben", false).await;
+        let token = json!({"token": s.owner().invite(nothing()).await});
+        ben.call("invite.join", token.clone()).await;
+        let forget = "DELETE FROM memberships WHERE account_id = (SELECT id FROM accounts WHERE handle = 'ben')";
+        s.server.accounts.write(move |tx, _| Ok(tx.execute(forget, [])?)).await.unwrap();
+        assert_eq!(workspaces_of(&ben).await, [""; 0]);
+        ben.call("invite.join", token).await;
+        assert_eq!(workspaces_of(&ben).await, ["test"]);
     }
 
     #[tokio::test]

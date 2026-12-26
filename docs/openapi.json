@@ -2355,6 +2355,57 @@
         },
         "security": []
       }
+    },
+    "/{workspace}/api/v1/invite.join": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "invite.join",
+        "summary": "Puts you in the workspace with the account that you have.",
+        "tags": [
+          "invite"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinInvite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3017,6 +3068,19 @@
           "token",
           "name",
           "handle"
+        ]
+      },
+      "JoinInvite": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "What stands behind `#` in the invite link"
+          }
+        },
+        "required": [
+          "token"
         ]
       },
       "ErrorBody": {
@@ -4939,14 +5003,28 @@
             "type": "integer",
             "format": "unix-ms",
             "description": "Unix milliseconds, UTC."
+          },
+          "me": {
+            "$ref": "#/components/schemas/Standing",
+            "description": "Whether the account that is signed in here is in the workspace already"
           }
         },
         "required": [
           "workspace_name",
           "invited_by",
-          "expires_at"
+          "expires_at",
+          "me"
         ],
         "description": "What an invite link is for, as whoever has the link sees it."
+      },
+      "Standing": {
+        "type": "string",
+        "enum": [
+          "none",
+          "in",
+          "out"
+        ],
+        "description": "Where somebody stands with a workspace: never there, in it, or taken out of it."
       }
     },
     "securitySchemes": {

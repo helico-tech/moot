@@ -332,6 +332,17 @@ pub struct InviteShown {
     /// The name of the person who made it.
     pub invited_by: String,
     pub expires_at: Time,
+    /// Whether the account that is signed in here is in the workspace already
+    pub me: Standing,
+}
+
+/// Where somebody stands with a workspace: never there, in it, or taken out of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Standing {
+    None,
+    In,
+    Out,
 }
 
 // One page of a list. Not `///`: schemars would copy it for every list as it is.
@@ -698,6 +709,13 @@ pub struct RevokeInvite {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ShowInvite {
+    /// What stands behind `#` in the invite link
+    pub token: String,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct JoinInvite {
     /// What stands behind `#` in the invite link
     pub token: String,
 }

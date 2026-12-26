@@ -157,7 +157,7 @@ test.describe("the demo", () => {
     await expect(heading(page, "Look around as")).toBeVisible();
     await expect(page.getByRole("main")).toContainText("This is a made-up team. Nothing you do here is kept.");
     const people = page.getByRole("main").getByRole("listitem");
-    await expect(people).toHaveCount(10); // Noor is deactivated
+    await expect(people).toHaveCount(11); // Noor is deactivated, and Vera is only in the other workspace
     await expect(people.first()).toHaveText("Mia LarsenOwner");
     await page.getByRole("button", { name: "Priya Nair" }).click();
     await expect(box(page, "random")).toBeVisible(); // where they were going

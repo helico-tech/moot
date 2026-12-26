@@ -3,7 +3,7 @@ import type { Output } from "../../src/api/client";
 import { box, message, send, toStart } from "../chat";
 import type { TestServer } from "../fixtures";
 import { type Passkey, passkeys, stranger } from "../passkey";
-import { callerOf, MIA, NOOR, PRIYA, signIn, TOM, type Who } from "../person";
+import { callerOf, MIA, NOOR, PRIYA, signIn, TOM, VERA, type Who } from "../person";
 import type { Serve } from "../server";
 
 /**
@@ -301,6 +301,8 @@ export const screens: Screen[] = [
   },
   { id: "invite/ended", path: inviteLink(true), as: "nobody", allow: [/401/, /410/] },
   { id: "invite/signed-in", path: inviteLink() },
+  { id: "invite/join", path: inviteLink(), as: VERA },
+  { id: "invite/taken-out", path: inviteLink(), as: NOOR },
   { id: "home/default", path: "/" },
   { id: "home/loading", path: "/", busy: true, before: (page) => page.route("**/api/v1/client.boot", () => {}) },
   {
