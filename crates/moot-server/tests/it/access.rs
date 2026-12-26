@@ -47,7 +47,7 @@ fn rule(id: &str) -> Rule {
         "setup.complete" => Rule::AnyoneWith("moot is already set up."),
         "auth.login" => Rule::AnyoneWith("That handle and password don’t match."),
         "auth.logout" | "account.show" => Rule::Account,
-        "workspace.create" => Rule::ServerAdmin,
+        "workspace.list" | "workspace.create" => Rule::ServerAdmin,
         "invite.create" => Rule::WithASession,
         "client.boot" | "user.list" | "user.show" | "channel.create" | "channel.list" | "dm.open" => Rule::SignedIn,
         "workspace.update" => Rule::Admin,

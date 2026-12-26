@@ -3,7 +3,7 @@ use moot_api::{AccountShown, ApiError, List, Me, MyWorkspace, Nothing, Notify};
 use super::Cx;
 use crate::{App, Server, store};
 
-/// The most workspaces that one account shows.
+/// The most workspaces in one answer.
 const MOST: u32 = 1000;
 
 pub async fn show(server: &Server, cx: &Cx, _: Nothing) -> Result<AccountShown, ApiError> {
@@ -15,11 +15,18 @@ pub async fn show(server: &Server, cx: &Cx, _: Nothing) -> Result<AccountShown, 
     for app in server.workspaces().into_iter().filter(|app| places.contains(&app.id)) {
         items.extend(mine(&app, me.uid).await?);
     }
-    items.sort_by_cached_key(|one: &MyWorkspace| (one.name.to_lowercase(), one.id));
+    Ok(AccountShown { account, workspaces: by_name(items, |one| (&one.name, one.id)) })
+}
+
+/// Workspaces as a list, in the order of their names.
+pub fn by_name<T>(mut items: Vec<T>, name: impl Fn(&T) -> (&String, i64)) -> List<T> {
+    items.sort_by_cached_key(|one| {
+        let (name, id) = name(one);
+        (name.to_lowercase(), id)
+    });
     let truncated = items.len() > MOST as usize;
     items.truncate(MOST as usize);
-    let count = items.len() as u32;
-    Ok(AccountShown { account, workspaces: List { items, count, limit: MOST, truncated, next_cursor: None } })
+    List { count: items.len() as u32, limit: MOST, truncated, next_cursor: None, items }
 }
 
 /// A workspace as somebody who is in it sees it from outside: what its sidebar would say. `None` when they are not in it, or

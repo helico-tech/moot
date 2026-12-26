@@ -8,8 +8,8 @@ use crate::{
     AcceptInvite, Account, AccountShown, Boot, Channel, CompleteSetup, CreateChannel, CreateInvite, CreateWorkspace,
     EditMessage, Invite, InviteShown, List, ListChannels, ListMembers, ListMessages, ListUsers, Login, MarkRead,
     Member, Membership, Message, MessagePage, MyWorkspace, NewInvite, Nothing, OneChannel, OneMember, OneMessage,
-    OpenDm, ReactToMessage, RevokeInvite, SendMessage, ServerInfo, SetNotify, SetupDone, ShowInvite, ShowUser,
-    UpdateChannel, UpdateWorkspace, User, Workspace,
+    OpenDm, ReactToMessage, RevokeInvite, SendMessage, ServerInfo, ServerWorkspace, SetNotify, SetupDone, ShowInvite,
+    ShowUser, UpdateChannel, UpdateWorkspace, User, Workspace,
 };
 
 /// The table. Give it the name of a macro; that macro gets every row, those of the server and those of a workspace apart.
@@ -37,6 +37,9 @@ macro_rules! operations {
                 /// Who you are, and your workspaces with what is new in each.
                 /// account.show {}
                 account.show(): Query, Account, mcp: false, Nothing => AccountShown;
+                /// Every workspace: its name, its address and how many people are in it.
+                /// workspace.list {}
+                workspace.list(): Query, ServerAdmin, mcp: false, Nothing => List<ServerWorkspace>;
                 /// Makes a workspace, with you as its owner.
                 /// workspace.create {"name": "Harbour Bikes", "address": "harbour-bikes"}
                 workspace.create(name, address): Edit, ServerAdmin, mcp: false, CreateWorkspace => MyWorkspace;

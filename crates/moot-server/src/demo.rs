@@ -26,7 +26,8 @@ const TEAM_AGE: i64 = 300 * DAY;
 const EVERYONE: &[&str] =
     &["mia", "tom", "priya", "jonas", "aiko", "sam", "lucia", "omar", "lee", "maximiliane-hohenberg", "workshop-bot"];
 /// How many days ago a channel was made, its name, its topic, and who is in it. The first of them made it.
-const CHANNELS: &[(i64, &str, &str, &[&str])] = &[
+type Channels = &'static [(i64, &'static str, &'static str, &'static [&'static str])];
+const CHANNELS: Channels = &[
     (290, "workshop", "What is on the stand, and photos of it", &["tom", "mia", "priya", "sam", "aiko", "omar", "lee"]),
     (280, "website", "The shop’s pages, prices and texts", &["tom", "mia", "priya", "jonas", "lucia"]),
     (240, "deploys", "What went live, and when", &["jonas", "mia", "tom", "priya", "workshop-bot"]),
@@ -47,7 +48,8 @@ const CHANNELS: &[(i64, &str, &str, &[&str])] = &[
 const PRIVATE: &str = "money";
 
 /// What was written in each channel. [`start_of`] says how a message starts.
-const TALK: &[(&str, &str)] = &[
+type Talk = &'static [(&'static str, &'static str)];
+const TALK: Talk = &[
     ("general", include_str!("../demo/general.txt")),
     ("workshop", include_str!("../demo/workshop.txt")),
     ("website", include_str!("../demo/website.txt")),
@@ -73,6 +75,12 @@ const DIRECT: &[(&str, &[&str], &str)] = &[
 /// How long ago Mia last read a channel in which something is new since: 3 messages, 128 and a few. Everybody has read the rest.
 const LEFT_BY_MIA: &[(&str, i64)] = &[("website", DAY), ("deploys", 110 * DAY), ("random", 3 * DAY)];
 
+/// The same three at the rowing club: 3 new messages in one channel, and one for her in the other.
+const AT_THE_CLUB: Channels = &[(35, "boats", "What is free, broken or being repaired", &["vera", "tom", "mia"])];
+const CLUB_TALK: Talk =
+    &[("general", include_str!("../demo/canal-general.txt")), ("boats", include_str!("../demo/canal-boats.txt"))];
+const LEFT_AT_THE_CLUB: &[(&str, i64)] = &[("general", DAY), ("boats", DAY)];
+
 /// The one that Mia hears nothing of.
 const QUIET: &str = "random";
 
@@ -92,8 +100,11 @@ const FOR_NOOR: &[(&str, &[&str])] = &[
     ("🦆", &["sam", "aiko"]),
 ];
 
-/// Everyone with an account, and their role. The first one runs the server.
-const PEOPLE: &[(&str, &str, Role)] = &[
+/// Who is in a workspace: handle, name and role. The first one owns it.
+type People = &'static [(&'static str, &'static str, Role)];
+
+/// Everyone at Harbour Bikes, and last the bot.
+const TEAM: People = &[
     ("mia", "Mia Larsen", Role::Owner),
     ("tom", "Tom Becker", Role::Admin),
     ("priya", "Priya Nair", Role::Member),
@@ -105,60 +116,97 @@ const PEOPLE: &[(&str, &str, Role)] = &[
     ("lee", "Lee", Role::Member),
     ("maximiliane-hohenberg", "Maximiliane von Hohenberg-Lichtenstein", Role::Member),
     ("noor", "Noor de Vries", Role::Member),
+    (BOT, "Workshop bot", Role::Member),
 ];
 
-/// A server in memory with one workspace. The people and `#general` are written straight into the databases,
+const BOT: &str = "workshop-bot";
+
+/// The other workspace, so that there is something to switch to. Two of the team are in it, and Mia has another name there.
+const ROWERS: People =
+    &[("vera", "Vera Lindqvist", Role::Owner), ("tom", "Tom Becker", Role::Member), ("mia", "Mia (cox)", Role::Member)];
+
+/// Everyone with an account: the team, and who is only at the other one.
+fn accounts() -> impl Iterator<Item = (&'static str, &'static str)> {
+    TEAM.iter().filter(|(handle, ..)| *handle != BOT).chain(ROWERS.first()).map(|&(handle, name, _)| (handle, name))
+}
+
+fn uid(handle: &str) -> Option<Uid> {
+    accounts().zip(1..).find(|((one, _), _)| *one == handle).map(|(_, i)| [i; 16])
+}
+
+/// A server in memory with two workspaces. The people and `#general` are written straight into the databases,
 /// and everything they do comes from calling operations.
 pub async fn server(settings: Settings) -> Result<Server> {
     let server = Server::in_memory(settings)?;
     let start = Time(server.clock.now().0 - TEAM_AGE);
-    let uid = |i: usize| -> Uid { [i as u8 + 1; 16] };
-    let (address, name) = ("harbour-bikes", "Harbour Bikes");
-    let place = server.accounts.write(move |tx, _| {
-        let id = store::add_workspace(tx, 0, address, name, start)?;
-        store::make_ready(tx, id)?;
-        for (i, &(handle, name, role)) in PEOPLE.iter().enumerate() {
-            let server_admin = role == Role::Owner;
-            let person = NewAccount { uid: uid(i), handle, name, password_hash: PASSWORD, server_admin };
-            let account = store::add_account(tx, &person, start)?;
-            // She is in no workspace any more.
-            if handle != "noor" {
-                store::add_membership(tx, account, id)?;
-            }
+    let everyone = server.accounts.write(move |tx, _| {
+        for (handle, name) in accounts() {
+            let Some(uid) = uid(handle) else { continue };
+            let person = NewAccount { uid, handle, name, password_hash: PASSWORD, server_admin: handle == "mia" };
+            store::add_account(tx, &person, start)?;
         }
-        Ok(id)
+        Ok(())
     });
-    let app = server.app(place.await?, address, Store::in_memory(Kind::Workspace, server.clock.clone())?);
-    let people = app.store.write(move |tx, _| {
-        for (i, &(handle, name, role)) in PEOPLE.iter().enumerate() {
-            store::add_user(tx, &NewUser { account: Some(uid(i)), handle, name, role }, start)?;
-        }
-        let id = |handle: &str| store::user(tx, &UserRef::Handle(handle.into())).map(|user| user.id);
-        let (mia, priya) = (id("mia")?, id("priya")?);
-        store::set_status(tx, priya, "At the workshop")?;
-        let bot = NewUser { account: None, handle: "workshop-bot", name: "Workshop bot", role: Role::Member };
-        store::add_user(tx, &bot, start)?;
+    everyone.await?;
 
-        let general = store::add_channel(tx, ChannelKind::Public, "general", "", mia, start)?;
-        store::name_workspace(tx, name, general)?;
-        for user in store::users(tx, 0, u32::MAX)? {
-            store::add_member(tx, general, user.id, start)?;
-        }
+    let bikes = workspace(&server, "harbour-bikes", "Harbour Bikes", TEAM, start).await?;
+    let noor = bikes.store.write(|tx, _| {
+        let id = |handle: &str| store::user(tx, &UserRef::Handle(handle.into())).map(|user| user.id);
+        store::set_status(tx, id("priya")?, "At the workshop")?;
         id("noor")
     });
-    let noor = people.await?;
-    work(&app, noor).await?;
-    server.add(app);
+    let noor = noor.await?;
+    at_the_shop(&bikes).await?;
+    // There is no operation for it yet. It was the evening of her last day.
+    let left = Time(server.clock.now().0 - 21 * HOUR);
+    bikes.store.write(move |tx, _| store::deactivate(tx, noor, left)).await?;
+    let stayed: Vec<_> = TEAM.iter().filter_map(|&(handle, ..)| uid(handle).filter(|_| handle != "noor")).collect();
+    let id = bikes.id;
+    server.accounts.write(move |tx, _| store::set_memberships(tx, id, &stayed)).await?;
+
+    let rowing = workspace(&server, "canal-rowing", "Canal Rowing Club", ROWERS, start).await?;
+    at_the_club(&rowing).await?;
+    server.add(bikes);
+    server.add(rowing);
     Ok(server)
 }
 
-/// What they all did since. `noor` is who has left.
-async fn work(app: &App, noor: i64) -> Result<()> {
-    let now = app.clock.now();
-    let mut deeds: Vec<(i64, &str, &str, Value)> = Vec::new();
-    let topic = "Who is where, deliveries and visitors. News for everyone at Harbour Bikes.";
-    deeds.push((299 * DAY, "mia", "channel.update", json!({"channel": "general", "topic": topic})));
-    for &(days, name, topic, people) in CHANNELS {
+/// A workspace with these people, who are all in `general`.
+async fn workspace(
+    server: &Server,
+    address: &'static str,
+    name: &'static str,
+    people: People,
+    start: Time,
+) -> Result<App> {
+    let id = server.accounts.write(move |tx, _| {
+        let id = store::add_workspace(tx, 0, address, name, start)?;
+        store::make_ready(tx, id)?;
+        store::set_memberships(tx, id, &people.iter().filter_map(|(handle, ..)| uid(handle)).collect::<Vec<_>>())?;
+        Ok(id)
+    });
+    let app = server.app(id.await?, address, Store::in_memory(Kind::Workspace, server.clock.clone())?);
+    let inside = app.store.write(move |tx, _| {
+        let mut ids = Vec::new();
+        for &(handle, name, role) in people {
+            ids.push(store::add_user(tx, &NewUser { account: uid(handle), handle, name, role }, start)?);
+        }
+        let owner = ids.first().copied().unwrap_or_default();
+        let general = store::add_channel(tx, ChannelKind::Public, "general", "", owner, start)?;
+        store::name_workspace(tx, name, general)?;
+        ids.into_iter().try_for_each(|id| store::add_member(tx, general, id, start))
+    });
+    inside.await?;
+    Ok(app)
+}
+
+/// How long ago, who, which operation, and its input.
+type Deed = (i64, &'static str, &'static str, Value);
+
+/// Makes the channels, and says in them what was said there.
+fn channels(channels: Channels, talk: Talk) -> Vec<Deed> {
+    let mut deeds: Vec<Deed> = Vec::new();
+    for &(days, name, topic, people) in channels {
         for (i, handle) in people.iter().enumerate() {
             let kind = if name == PRIVATE { "private" } else { "public" };
             deeds.push(match i {
@@ -170,12 +218,43 @@ async fn work(app: &App, noor: i64) -> Result<()> {
             });
         }
     }
-    deeds.push((200 * DAY, "tom", "channel.archive", json!({"channel": "summer-fair-2025"})));
-    for &(channel, talk) in TALK {
+    for &(channel, talk) in talk {
         for Said { ago, handle, thread, text } in messages(talk) {
             deeds.push((ago, handle, "message.send", json!({"channel": channel, "text": text, "thread": thread})));
         }
     }
+    deeds
+}
+
+/// Everybody has read everything, but for what Mia left.
+fn read(channels: Channels, everyone: &'static [&'static str], left_by_mia: &[(&str, i64)]) -> Vec<Deed> {
+    let mut deeds: Vec<Deed> = Vec::new();
+    for (channel, people) in channels.iter().map(|&(_, name, _, people)| (name, people)).chain([("general", everyone)])
+    {
+        for &handle in people {
+            let left = left_by_mia.iter().find(|(name, _)| handle == "mia" && *name == channel);
+            let ago = left.map_or(0, |&(_, ago)| ago);
+            deeds.push((ago, handle, "channel.mark_read", json!({"channel": channel})));
+        }
+    }
+    deeds
+}
+
+/// What they all did at the rowing club since.
+async fn at_the_club(app: &App) -> Result<()> {
+    let mut deeds = channels(AT_THE_CLUB, CLUB_TALK);
+    let topic = json!({"channel": "general", "topic": "Outings, times and who is coming"});
+    deeds.push((299 * DAY, "vera", "channel.update", topic));
+    deeds.extend(read(AT_THE_CLUB, &["vera", "tom", "mia"], LEFT_AT_THE_CLUB));
+    do_all(app, deeds).await
+}
+
+/// And at Harbour Bikes.
+async fn at_the_shop(app: &App) -> Result<()> {
+    let topic = "Who is where, deliveries and visitors. News for everyone at Harbour Bikes.";
+    let mut deeds = channels(CHANNELS, TALK);
+    deeds.push((299 * DAY, "mia", "channel.update", json!({"channel": "general", "topic": topic})));
+    deeds.push((200 * DAY, "tom", "channel.archive", json!({"channel": "summer-fair-2025"})));
     // He takes back what others have answered already.
     deeds.push((2 * HOUR, "sam", "message.delete", json!({"message_id": 2 * HOUR + 12 * MINUTE})));
     // Its id is known once it is there, so until then a deed has its place in `DIRECT`.
@@ -207,15 +286,12 @@ async fn work(app: &App, noor: i64) -> Result<()> {
     }
     deeds.push((DAY, "tom", "invite.create", json!({})));
     deeds.push((3 * HOUR, "priya", "invite.create", json!({"days": 1, "max_uses": 1})));
-    for (channel, people) in CHANNELS.iter().map(|&(_, name, _, people)| (name, people)).chain([("general", EVERYONE)])
-    {
-        for &handle in people {
-            let left = LEFT_BY_MIA.iter().find(|(name, _)| handle == "mia" && *name == channel);
-            let ago = left.map_or(0, |&(_, ago)| ago);
-            deeds.push((ago, handle, "channel.mark_read", json!({"channel": channel})));
-        }
-    }
+    deeds.extend(read(CHANNELS, EVERYONE, LEFT_BY_MIA));
     deeds.push((9 * DAY, "mia", "channel.set_notify", json!({"channel": QUIET, "notify": "none"})));
+    do_all(app, deeds).await
+}
+
+async fn do_all(app: &App, mut deeds: Vec<Deed>) -> Result<()> {
     // In the order in which it happened: the ids of the messages are their order too.
     deeds.sort_by_key(|(ago, ..)| Reverse(*ago));
     // Which message somebody means is said with its time, until it has an id. All of those are in #general.
@@ -241,9 +317,7 @@ async fn work(app: &App, noor: i64) -> Result<()> {
             ids.insert(ago, done["id"].as_i64());
         }
     }
-
-    // There is no operation for it yet. It was the evening of her last day.
-    app.store.write(move |tx, _| store::deactivate(tx, noor, Time(now.0 - 21 * HOUR))).await
+    Ok(())
 }
 
 /// A message of a file: how long ago, who, when that was said which it answers, and what.

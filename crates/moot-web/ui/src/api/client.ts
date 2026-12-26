@@ -8,7 +8,7 @@ export type Schema<K extends keyof components["schemas"]> = components["schemas"
 
 /** Those that belong to the server. All others belong to a workspace, and are asked for there. */
 type ServerOp = { [P in keyof paths]: P extends `/api/v1/${infer O extends Op}` ? O : never }[keyof paths];
-const OF_SERVER: Record<ServerOp, true> = { "server.info": true, "setup.complete": true, "auth.login": true, "auth.logout": true, "account.show": true, "workspace.create": true };
+const OF_SERVER: Record<ServerOp, true> = { "server.info": true, "setup.complete": true, "auth.login": true, "auth.logout": true, "account.show": true, "workspace.list": true, "workspace.create": true };
 
 export class ApiError extends Error {
   readonly status: number;

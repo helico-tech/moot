@@ -3,24 +3,63 @@
 use argon2::{Argon2, PasswordVerifier};
 use moot_api::{ChannelKind, ChannelRef, EventBody, Message, Time, Workspace};
 use moot_server::store::{self, Part, Sent, newest_seq};
-use moot_server::{App, Clock, Settings, demo};
+use moot_server::{App, Clock, Server, Settings, demo};
 
 /// 2026-03-12 14:30 UTC, as for the screenshots.
 const NOW: i64 = 1_773_325_800_000;
 
-async fn filled() -> App {
+async fn server() -> Server {
     let settings = Settings { clock: Clock::stopped_at(Time(NOW)), ..Default::default() };
-    demo::server(settings).await.unwrap().at("harbour-bikes")
+    demo::server(settings).await.unwrap()
+}
+
+async fn filled() -> App {
+    server().await.at("harbour-bikes")
+}
+
+/// Everyone in a workspace, in the order of their ids.
+async fn people(app: &App) -> Vec<String> {
+    let people = app.store.read(|tx| {
+        let sql = "SELECT concat_ws('|', handle, name, kind, role, status, deactivated_at IS NOT NULL) FROM users";
+        Ok(tx.prepare(sql)?.query_map([], |r| r.get(0))?.collect::<Result<Vec<String>, _>>()?)
+    });
+    people.await.unwrap()
+}
+
+/// So that the switcher has something to show: testing.md, section 5.
+#[tokio::test]
+async fn the_other_workspace() {
+    let server = server().await;
+    let all = server.accounts.read(store::all_workspaces).await.unwrap();
+    let all: Vec<_> = all.iter().map(|one| (one.address.as_str(), one.name.as_str(), one.member_count)).collect();
+    // Noor is in none any more, and the bot is no person.
+    assert_eq!(all, [("harbour-bikes", "Harbour Bikes", 10), ("canal-rowing", "Canal Rowing Club", 3)]);
+
+    let app = server.at("canal-rowing");
+    let club =
+        ["vera|Vera Lindqvist|human|owner||0", "tom|Tom Becker|human|member||0", "mia|Mia (cox)|human|member||0"];
+    assert_eq!(people(&app).await, club);
+    let (mia, vera, messages) = app
+        .store
+        .read(|tx| {
+            let general = store::messages(tx, 1, None, Part::Newest, 100)?.items;
+            Ok((store::channels_of(tx, 3)?, store::channels_of(tx, 1)?, general))
+        })
+        .await
+        .unwrap();
+    let counts = |channels: Vec<moot_api::Channel>| -> Vec<_> {
+        let count = |me: moot_api::Membership| (me.unread_count, me.mention_count);
+        channels.into_iter().map(|c| (c.name.unwrap(), count(c.me.unwrap()))).collect()
+    };
+    assert_eq!(counts(mia), [("general".to_string(), (2, 1)), ("boats".to_string(), (3, 0))]);
+    assert_eq!(counts(vera), [("general".to_string(), (0, 0)), ("boats".to_string(), (0, 0))]);
+    assert_eq!((messages.len(), messages.iter().filter(|m| m.text.contains("@mia")).count()), (12, 1));
 }
 
 #[tokio::test]
 async fn the_team() {
     // Two at once: each has a database of its own.
     let (app, _other) = (filled().await, filled().await);
-    let people = app.store.read(|tx| {
-        let sql = "SELECT concat_ws('|', handle, name, kind, role, status, deactivated_at IS NOT NULL) FROM users";
-        Ok(tx.prepare(sql)?.query_map([], |r| r.get(0))?.collect::<Result<Vec<String>, _>>()?)
-    });
     let team = [
         "mia|Mia Larsen|human|owner||0",
         "tom|Tom Becker|human|admin||0",
@@ -35,9 +74,10 @@ async fn the_team() {
         "noor|Noor de Vries|human|member||1",
         "workshop-bot|Workshop bot|bot|member||0",
     ];
-    assert_eq!(people.await.unwrap(), team);
+    assert_eq!(people(&app).await, team);
 
-    // Everyone has an account, the bot aside. Mia runs the server, and Noor is in no workspace any more.
+    // Everyone has an account, the bot aside. Mia runs the server, and Noor is in no workspace any more. Mia and Tom are in
+    // the other one too, and Vera only there.
     let accounts = app.accounts.read(|tx| {
         let sql = "SELECT concat_ws('|', handle, name, server_admin,
                                     (SELECT count(*) FROM memberships WHERE account_id = accounts.id)) FROM accounts";
@@ -46,7 +86,15 @@ async fn the_team() {
     let expected: Vec<_> = team[..11]
         .iter()
         .map(|line| line.split('|').collect::<Vec<_>>())
-        .map(|line| format!("{}|{}|{}|{}", line[0], line[1], i32::from(line[0] == "mia"), i32::from(line[0] != "noor")))
+        .map(|line| {
+            let workspaces = match line[0] {
+                "noor" => 0,
+                "mia" | "tom" => 2,
+                _ => 1,
+            };
+            format!("{}|{}|{}|{workspaces}", line[0], line[1], i32::from(line[0] == "mia"))
+        })
+        .chain(["vera|Vera Lindqvist|0|1".to_string()])
         .collect();
     assert_eq!(accounts.await.unwrap(), expected);
 
