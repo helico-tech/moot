@@ -100,6 +100,7 @@ test("more than fits on the screen opens at the line, and is read once one has b
   await expect.poll(() => unreadOf(ben)).toBe(0);
 
   // An address of one message is where it opens, whatever is unread.
+  await his.goto("/kit/lists"); // at the end of the list he would read the first of them as they come
   await say(mia, 40, 1, "more");
   await his.goto(`/c/1?m=${ids[4]}`);
   await expect(message(his, "number 5")).toBeInViewport();
