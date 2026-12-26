@@ -1153,6 +1153,8 @@ if let Some(token) = token {
 
 ## Passwords and secrets
 
+M2.5-03 takes the passwords out: [passkeys.md](passkeys.md) is in their place. The secrets stay.
+
 ```rust
 // moot-server/src/auth.rs
 /// argon2id, 19 MiB, 2 passes, 1 lane (the crate's defaults, OWASP's minimum). It makes the salt.

@@ -3,8 +3,10 @@
 moot is team chat a small team runs for itself. It should feel familiar in the first minute and
 never get in the way after that.
 
-- **Yours.** One binary, one data folder, on a machine you pick. No account anywhere else.
-- **Just works.** `moot serve` and a browser. Nothing else to install, configure or keep alive.
+- **Yours.** One binary, one data folder, on a machine you pick. No account anywhere else. One server holds the workspaces
+  of all your teams.
+- **Just works.** `moot serve` and a browser. Nothing else to install, configure or keep alive. For more people than you: a
+  name and HTTPS, because passkeys need them.
 - **Familiar.** Channels, threads, direct messages, reactions, mentions, files, search. A person
   who has used any team chat knows where everything is.
 - **Agents are users too.** Every action is an operation, so a person, the CLI, an MCP client and
@@ -21,11 +23,12 @@ Each of these is a decision. Adding one needs an ADR that says what changed.
 
 | Not building | Instead |
 |---|---|
-| Several workspaces on one server | one server per team |
-| Postgres, or any second database | SQLite |
+| Channels or direct messages shared between workspaces | a workspace per team, on one server, and one sign-in for all |
+| Postgres, or any other database server | SQLite: one small file for the server, one per workspace |
 | S3 or other object storage | a folder; revisit when someone asks |
-| Email, and sign-in by email | invite links and reset links |
-| SSO, OIDC, SCIM | handle and password |
+| Email, and sign-in by email | invite links and sign-in links |
+| Passwords, codes from an app (TOTP) | passkeys |
+| SAML, SCIM, more than one login provider | passkeys; from M5 one OpenID Connect provider per server, if the host wants it |
 | OAuth for MCP | a bearer token |
 | Calls, huddles, screen sharing | paste a link to a call |
 | Federation, shared channels between servers | |
