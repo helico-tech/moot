@@ -24,7 +24,7 @@ The epics decide what lands when. The design pages say what it is, and name the 
 | When | What |
 |---|---|
 | M4-06 | Try moot on an iPhone and an Android phone, with a real push, before the release |
-| M5.5-01 | Say yes to a trial in the owner's Cloudflare account. It holds other things: the trial has its own name and touches none of them |
+| M5.5-03 | Lend the Cloudflare account again, for the tests that need the real thing |
 | M5.5-05 | Make the public repository `helico-tech/moot-cloudflare` that the button points to |
 | M5.5-07 | Make the chart's package public at GitHub |
 | M6-03 | Lend a public name and a machine for the compose test |

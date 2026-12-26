@@ -108,10 +108,10 @@ beside the server; the demo.
 
 **What it costs a team.** Cloudflare's free plan allows 100 000 requests and 100 000 written rows a day. A message wrote 5 rows in the
 trial. So a small team fits, and one that does not gets errors until midnight UTC, unless it pays (from $5 a month). The page says
-both. M5.5-01 measures it again with what M3 to M5 added.
+both. M5.5-05 measures it again with what M3 to M5 added.
 
-**Known from the trial, and open:** a stream that the server closes was reported closed only 10 seconds later; there was no ping yet, and
-the web app gives a stream up after 35 quiet seconds; MCP never ran; the free plan's limit of 10 ms of computing for each request may
+**Known from the trial, and open:** a tab had not heard after 15 seconds that the server closed its stream. A ping every 20 seconds
+kept streams open for as long as was tried, half a minute. MCP never ran; the free plan's limit of 10 ms of computing for each request may
 be too little.
 
 ## 6. The deploy page

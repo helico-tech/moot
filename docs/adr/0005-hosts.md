@@ -1,7 +1,7 @@
 # ADR 0005: where moot runs, and Cloudflare as a second home
 
-Status: accepted, 26 December 2026. The Cloudflare half stands or falls with the trial of
-[M5.5-01](../../work/epics/M5.5-hosting.md#m55-01-the-trial-on-cloudflare-itself).
+Status: accepted, 26 December 2026. The trial on Cloudflare itself was that day too, and the owner said go
+([M5.5-01](../../work/epics/M5.5-hosting.md#m55-01-the-trial-on-cloudflare-itself)).
 
 ## Context
 
@@ -12,7 +12,8 @@ database of its own, and there is no disk and no operating system.
 
 A trial ran moot 0.2.0 in `workerd`, the program that Cloudflare runs, on a Mac (branch `spike/cloudflare`). Setup, sign in,
 sending, live events, going on after a gap, a restart and full-text search worked. No SQL and no operation changed; seven files of
-`moot-server` did. The libraries for passkeys and pushes compile for it too. It never ran on Cloudflare itself.
+`moot-server` did. The libraries for passkeys and pushes compile for it too. Then it ran on Cloudflare itself, at a public address: a message was
+seen by the other person within 41 ms, half of the time.
 
 ## Decision
 
@@ -47,4 +48,5 @@ Not chosen:
 - From 0.8.0 on a change to files, streams, timers or outgoing HTTP is made for both homes. CI builds and tests both.
 - What Cloudflare cannot do is in one list ([hosting.md](../design/hosting.md#5-cloudflare)), and the deploy page says it too.
 - Data can move from Cloudflare to the binary. The other way is not built.
-- When the trial fails, stories 02 to 05 of M5.5 go, this page says why, and moot stays a binary. The rest stands.
+- When something shows up that cannot be solved with one code for both homes, stories 02 to 05 of M5.5 stop, this page says why, and
+  moot stays a binary. The rest stands.
