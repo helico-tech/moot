@@ -8,10 +8,11 @@ The order of the work. One milestone at a time, its stories from top to bottom, 
 | 1 | [M0 Skeleton](epics/M0-skeleton.md) | 0.1.0 | install moot with Homebrew or Docker, start it, and see the shell in light and dark |
 | 2 | [M1 Core chat](epics/M1-core-chat.md) | 0.2.0 | set up a workspace, invite people, and talk with them live in public channels |
 | 3 | [M2 Conversations](epics/M2-conversations.md) | 0.3.0 | see what is new and what is for them, answer in threads, react, and talk in private |
-| 4 | [M3 Files and search](epics/M3-files-and-search.md) | 0.4.0 | share pictures and documents, and find any message they may read |
-| 5 | [M4 Notifications](epics/M4-notifications.md) | 0.5.0 | put moot on a phone, get a push for what is for them, and see who is there and who is typing |
-| 6 | [M5 Agents and admin](epics/M5-agents-and-admin.md) | 0.6.0 | use moot from a terminal, a script, a webhook or an agent, and run the workspace from the browser |
-| 7 | [M6 Release](epics/M6-release.md) | 1.0.0 | read what moot is at moot.helico.app, run it behind HTTPS with one file, and back it up and restore it |
+| 4 | [M2.5 Workspaces and passkeys](epics/M2.5-workspaces.md) | 0.4.0 | run several workspaces on one server, switch between them, and sign in to all of them once, with a passkey |
+| 5 | [M3 Files and search](epics/M3-files-and-search.md) | 0.5.0 | share pictures and documents, and find any message they may read |
+| 6 | [M4 Notifications](epics/M4-notifications.md) | 0.6.0 | put moot on a phone, get a push for what is for them, and see who is there and who is typing |
+| 7 | [M5 Agents and admin](epics/M5-agents-and-admin.md) | 0.7.0 | use moot from a terminal, a script, a webhook or an agent, and run the workspace from the browser |
+| 8 | [M6 Release](epics/M6-release.md) | 1.0.0 | read what moot is at moot.helico.app, run it behind HTTPS with one file, and back it up and restore it |
 
 The last story of a milestone is its release. `progress.json` marks it with `"release": true`, and it runs after the milestone's gates.
 
@@ -36,4 +37,4 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | M2 | [Once, a tab did not go to whoever had signed in since](issues/tab-of-somebody-else.md) |
 | M2 | [WebKit now and then reports a ResizeObserver loop in the message list](issues/resize-loop-webkit.md) |
 | M6-03 | [As a Homebrew service moot can have 256 open files](issues/open-files.md) |
-| M5-04 | [Let Cargo warn about unused libraries again](issues/unused-dependencies.md) |
+| M5-07 | [Let Cargo warn about unused libraries again](issues/unused-dependencies.md) |

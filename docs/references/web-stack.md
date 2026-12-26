@@ -1126,6 +1126,11 @@ An effect must not return what `scrollIntoView` does: in newer browsers that is 
 
 `public/manifest.webmanifest`. No Vite plugin.
 
+Since this was tried, a server has several workspaces (M2.5). The manifest stays as it is: the app is the server. The worker is
+registered once per workspace, with `register("/sw.js", { scope: "/harbour-bikes/" })`: a scope below the script's own folder is
+allowed, and each registration has its own subscription. Not tried yet. Then `navigator.serviceWorker.ready` gives the one of the
+page's own workspace, and `openApp` looks for a window whose address starts with the scope.
+
 ```json
 {
   "name": "moot",
