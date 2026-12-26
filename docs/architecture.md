@@ -138,7 +138,7 @@ names them.
 
 | Operation | Kind | Who | Does | MCP |
 |---|---|---|---|---|
-| `server.info` | query | anyone | version, whether setup is needed, whether it is the demo | yes |
+| `server.info` | query | anyone | version, whether setup is needed, where passkeys work, whether it is the demo | yes |
 | `setup.start` | edit | anyone with the setup token | what the browser needs to make the first passkey | no |
 | `setup.finish` | edit | anyone with the setup token | makes the first account and workspace, signs in | no |
 | `auth.start` | edit | anyone | what the browser needs to use a passkey | no |

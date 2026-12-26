@@ -1031,8 +1031,9 @@ docker compose start moot
 ```
 
 People sign in as before, at the same address; at another one everybody needs a sign-in link ([below](#when-the-address-changes)).
-What came after the backup is gone. Not one workspace alone: its people are in `server.db`. Open tabs get a `reset`
-([contract.md](contract.md#the-stream)) and load everything again.
+What came after the backup is gone. **So is what you took away since then:** removed passkeys, ended sessions and revoked tokens
+work again, and people you deactivated are back in. Do that again first, before you tell the others. Not one workspace alone: its
+people are in `server.db`. Open tabs get a `reset` ([contract.md](contract.md#the-stream)) and load everything again.
 
 ### Upgrades
 
@@ -1044,7 +1045,8 @@ What came after the backup is gone. Not one workspace alone: its people are in `
   stops and changes nothing. The number is the database's version (`PRAGMA user_version`), not moot's.
 - **Going back:** stop the server; for each database that has such a copy move the copy to its place and remove its `-wal` and
   `-shm`; start the old
-  version. What was written after the upgrade is gone. Uploads stay.
+  version. What was written after the upgrade is gone. Uploads stay. What you took away after it is back, as after a restore: do
+  that again first.
   A workspace that was made after the upgrade has no copy and cannot go back: the old moot refuses its database. Take it out before
   you start, folder and rows, here for the one with the id 3 (its messages stay in the folder, for the newer moot):
 
@@ -1123,6 +1125,7 @@ the old passkeys work again.
    a name, and a page there could ask for moot's passkeys. Give moot a name of its own when you can.
 9. You know who the server admins are. They see the names of all workspaces and people, and can make a link that signs in as
    anybody.
+10. When somebody leaves: first take server admin away from them in the server's settings, then deactivate them in each workspace.
 
 ## 9. The product site
 

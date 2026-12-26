@@ -16,8 +16,9 @@ to keep working.
 - **A sign-in link** is the one way back and the way to a second device. It works once, for one hour. The person makes one
   in settings; a server admin makes one for somebody who lost everything; `moot sign-in-link <handle>` makes one on the server.
 - An admin of a workspace cannot make one: the account may be in other workspaces too.
-- What hands over an account (a new passkey, a sign-in link, making a server admin) needs a passkey used in the last 10 minutes,
-  so an unlocked laptop is not enough.
+- What hands over an account (a new passkey, a sign-in link, making a server admin), and an access token, which outlives the
+  session, need a passkey used in the last 10 minutes, so an unlocked laptop is not enough. Each use gives the session a new
+  secret, so a copied cookie is not enough either.
 - **`moot-server` depends on `webauthn-rs` 0.6**, without its default features and with `conditional-ui`, and on
   `webauthn-rs-proto` for one type of its options. Checked notes: [passkeys.md](../references/passkeys.md). moot's own use of
   `argon2` goes. `rpassword` stays: `moot login` asks for a token with it, without showing it. The browser needs no library.

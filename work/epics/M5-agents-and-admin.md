@@ -62,7 +62,8 @@ before M5-09, which keeps its number.
 **Done when**
 
 - [ ] `token.create`, `token.list` and `token.revoke` do what contract 4 says. The secret is shown once and stored as a hash. The table
-      exists since M0-02.
+      exists since M0-02. `token.create` needs a fresh session (contract 6); the app's "Use your passkey again" deals with it.
+- [ ] `/settings/account` and the dialog that removes a passkey say that access tokens go on working (ui 8).
 - [ ] The operations of contract 4 ("With a session") refuse a token with "Sign in with a browser to do this." `webhook.create`
       comes with M5-07. A token is of one workspace: another one, and every operation of the server but `server.info`, answers
       401.
@@ -84,8 +85,9 @@ before M5-09, which keeps its number.
 - `crates/moot`, a unit test of the function that prints text: ESC comes out as `\u{1b}`. The server removes such characters from a message
   (contract 1), so a test through the server would prove nothing.
 - Rust: a cookie as a bearer token and the other way round; a token after it was revoked (testing 9.5). A token joins the test of the bytes and
-  the log (M1-02).
-- Screens: `settings/tokens`, `settings/tokens-empty`, `settings/token-created`, `settings/token-revoke`
+  the log (M1-02). `token.create` in the two rows of testing 9.6 about a session that is not fresh.
+- Screens: `settings/account` and `settings/passkey-remove` again, `settings/tokens`, `settings/tokens-empty`,
+  `settings/token-created`, `settings/token-revoke`
 
 ## M5-05 Read the events: `event.list` and `moot watch`
 

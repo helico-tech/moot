@@ -39,8 +39,9 @@ In the rest of this page a path that belongs to a workspace is written without t
 - **An address stays.** One picks it when the workspace is made, and there is no way to change it: links in messages, webhooks,
   MCP clients and the pushes of a browser all have it in them. So an address never leads to another workspace than before.
 - **A workspace that somebody is not in does not exist for them.** Signed in, but no active user there: 404 `not_found`, "There is
-  no workspace here, or you are not in it.", word for word what an address gives that nobody has. Not signed in: 401 for both. So
-  nobody can find out which workspaces there are. The app's pages are the same files for every address and tell nothing either.
+  no workspace here, or you are not in it.", word for word what an address gives that nobody has. Not signed in: 401 for both. The
+  event stream says the same with its close codes ([section 5](#the-stream)). So nobody can find out which workspaces there are.
+  The app's pages are the same files for every address and tell nothing either.
 
 ### Requests and answers
 
@@ -537,7 +538,7 @@ in who should not be, and that the same person can simply do it again.
 | Action | In this order | When it stops halfway |
 |---|---|---|
 | `setup.finish` | server: account (server admin), passkey, session; the setup row goes. Then as `workspace.create` | The person has an account and no workspace. They sign in with the passkey they just made and get "New workspace" |
-| `workspace.create` | server: the `workspaces` row with `ready` 0, which holds the address. Its id is above every id ever used and above every number in `workspaces/`. A new folder `<id>.new/` with the database, name, owner, `general`. The database is closed and the folder becomes `<id>/`. Server: `ready` 1 and the membership | The next start looks at each row that is not ready. With `<id>/` there the workspace is whole and becomes ready. Else the row goes, with `<id>.new/`: nobody was ever in it. When a step fails without a crash, the operation itself removes what it just made |
+| `workspace.create` | server: the `workspaces` row with `ready` 0, which holds the address. Its id is above every id ever used and above every number in `workspaces/`. A new folder `<id>.new/` with the database, name, owner, `general`. The database is closed, `<id>.new/` is synced to disk, becomes `<id>/`, and `workspaces/` is synced. Only then server: `ready` 1 and the membership. So a power cut never leaves a ready workspace without its folder | The next start looks at each row that is not ready. With `<id>/` there the workspace is whole and becomes ready. Else the row goes, with `<id>.new/`: nobody was ever in it. When a step fails without a crash, the operation itself removes what it just made |
 | `invite.finish` | server: account, passkey, session. Workspace: the invite's use, the user, `general`, events. Server: the membership | An account in no workspace can do nothing. They sign in, open the invite again and press "Join" |
 | `invite.join` | workspace: the use, the user, events. Server: the membership | They are in, and the switcher does not show it until they press "Join" again or the server starts |
 | `user.deactivate` | workspace: the user is out, with everything of section 4. Server: the membership goes | They are out. The switcher asks each workspace, so it does not show it |
@@ -611,7 +612,11 @@ enum Presence    { Active, Away }
 
 struct List<T> { items: Vec<T>, count: u32, limit: u32, truncated: bool, next_cursor: String? }
 
-struct ServerInfo { version: String, needs_setup: bool, demo: Vec<DemoPerson>? }  // demo: null, except for serve --demo
+struct ServerInfo {
+  version: String, needs_setup: bool,
+  open_at: String?,               // null where passkeys work; else the address to open instead (section 6)
+  demo: Vec<DemoPerson>?,         // null, except for serve --demo
+}
 struct DemoPerson { handle: String, name: String }
 
 struct Account { id: Id, handle: String, name: String, server_admin: bool, created_at: Time }
@@ -802,9 +807,11 @@ stored. [Passkeys](#passkeys) has the rules, and the errors that all of them hav
 - Errors: `unauthorized`, "moot does not know this passkey. It may have been removed, or made at another address.", for an unknown
   credential, a user id that is not that of its account, and a signature that is wrong.
 - Moves the passkey's `last_used_at`, and stores its counter when that changed.
-- With a session of the same account already: that session stays and is fresh again. Else a new session is made, and one of
-  somebody else stays as it is. Over 50 sessions of one account, the one used
-  longest ago ends.
+- With a session of the same account already: that session stays and is fresh again, with a **new secret**: in the same
+  transaction its `hash` changes, and the answer sets the new cookie. So a copy of the old cookie is worth nothing from then on,
+  and never becomes fresh together with its owner. Its id, its streams and its pushes stay.
+- Else a new session is made, and one of somebody else stays as it is. Over 50 sessions of one account, the one used longest ago
+  ends.
 
 **`auth.use_link`**
 - In: `token: string`. Out: `Account`, and the session cookie. Who: anyone with a sign-in link.
@@ -851,14 +858,17 @@ start, when the tab is shown again, when the switcher opens, and once a minute w
 **`account.set_admin`**
 - In: `<account_id>: Id`, `<server_admin>: bool`. Out: `Account`. Who: server admin; fresh.
 - Errors: `conflict` for the last one ("Make someone else a server admin first.").
+- With `false` every open sign-in link of the server goes, in the same transaction. Whoever is no server admin any more may have
+  made one for somebody else, and could come back with it.
 
 ### passkey
 
 **`passkey.start`** — In: nothing. Out: `Start`. Who: account; fresh. Errors: `conflict` at 20 passkeys.
 
 **`passkey.finish`**
-- In: `attempt`, `credential`, `name?: string` (default `Passkey`; the app sends such as `Safari on Mac`). Out: `Passkey`.
-- Who: the session that started it. The session is now one of this passkey.
+- In: `attempt`, `credential`, `name?: string` (default `Passkey`; the app sends such as `Safari on Mac`). Out: `Passkey`,
+  and the session cookie.
+- Who: the session that started it. The session is now one of this passkey, and has a new secret, as in `auth.finish`.
 
 **`passkey.list`** — In: nothing. Out: `List<Passkey>`, last used first. Who: account; own only, as for the next two.
 
@@ -869,7 +879,8 @@ start, when the tab is shown again, when the switcher opens, and once a minute w
 - Errors: `conflict`, "This is your last passkey here. Add another one first.", unless one that works at the host name of this
   request is left. So one of an old host name can go once there is one of the new name.
 - Ends every session that was opened with it, but not the current one, and removes an open sign-in link of the account, in the same
-  transaction. So this is what somebody does who lost a phone.
+  transaction. So this is what somebody does who lost a phone. Access tokens belong to no session and go on working: the app says
+  so, here and where it lists the sessions.
 
 ### workspace, on the server
 
@@ -969,6 +980,7 @@ deactivated users too. Who: member.
 **`user.deactivate`**
 - In: `<user>: UserRef`. Out: `User`. Who: admin; above (user).
 - Takes them out of this workspace. Their account, passkeys and other workspaces stay as they are, and so does their session.
+  A server admin stays one, and can still make sign-in links: that role is taken away first, in the server's settings.
 - Errors: `conflict` for yourself, and for the last active owner.
 - Events: `user.deactivated`.
 - In the same transaction: removes their tokens, every token they made for a bot (`tokens.created_by`) and their push
@@ -989,7 +1001,7 @@ itself, and people add it to private ones.
 **`token.create`**
 - In: `<name>: string`, `user?: UserRef` (a bot). Out: `{token: Token, secret: string}`; `secret` is
   shown this once.
-- Who: member, a person, for themselves; admin for a bot; with a session. Errors: `forbidden` for another
+- Who: member, a person, for themselves; admin for a bot; with a session; fresh. Errors: `forbidden` for another
   person; `conflict` for a deactivated bot, and at 50 tokens for one user; `invalid` for the bot of an incoming
   webhook ("A webhook’s bot has no tokens."). Events: none.
 
@@ -1159,7 +1171,8 @@ endpoint: nothing changes.
 - Who: admin; with a session; with a channel: in (channel), open, not a DM.
 - Incoming: `name` and `channel` are required; `url` is `invalid`. Makes a bot with this name and joins it to
   the channel. Its handle is the name in lower case with every other character turned into `-`,
-  made to fit the handle rule (`hook` when nothing is left), with `-2`, `-3` and so on when taken.
+  made to fit the handle rule (`hook` when nothing is left), with `-2`, `-3` and so on when somebody
+  here or an account has it: the same function as for a bot that [gives way](#accounts-and-users).
 - Outgoing: `url` is required, `http` or `https`; `channel` is `invalid`; `name` defaults to the URL's host.
   Section 8.
 - Errors: `conflict` at 50 webhooks.
@@ -1258,7 +1271,9 @@ than 4 KB in one frame closes the socket.
 
 What the server does, in this order:
 
-1. Accept the upgrade. A browser cannot read the status of a refused one, so problems are close codes.
+1. Accept the upgrade, at every address, also at one that nobody has. A browser cannot read the status of a refused one, so
+   problems are close codes. Without a session or token that works here: 4401 `signed out`. With a session, but no active user here
+   or no workspace here: 4401 `deactivated`, the same for both.
 2. Start listening to live events. Then look the session or token up again, so that a sign-out in between is
    not missed.
 3. `since` out of range: send `{"type":"reset","at":…,"data":{}}`, close with 1000. Out of range means
@@ -1269,8 +1284,9 @@ What the server does, in this order:
 6. Send live events, skipping those it already sent, and a `ping` every 15 seconds.
 
 **Signing out ends a stream at once.** Besides events, the server tells its open sockets to look their own session or token up
-again, after the commit of anything that ends one. A socket closes with 4401 when its session or token is gone, or its user is not
-active in this workspace any more. It does the same with every ping. A database that is busy is not a sign-out.
+again, after the commit of anything that ends one. A socket knows its session by the id: the secret in the cookie can change
+(`auth.finish`). It closes with 4401 when its session or token is gone, or its user is not active in this workspace any more. It
+does the same with every ping. A database that is busy is not a sign-out.
 
 | What | Which sockets look |
 |---|---|
@@ -1528,7 +1544,9 @@ HTTP.
 - Everything that signs somebody in (`setup.*`, `auth.start`, `auth.finish`, `auth.use_link`, `auth.demo`, `passkey.start`,
   `passkey.finish`, `invite.start`, `invite.finish`), and what needs a [fresh session](#a-fresh-session), is `invalid` at any other
   address: "Passkeys do not work at this address. Open moot at https://chat.example.com. Whoever runs it sets the address with
-  MOOT_URL." (without a `MOOT_URL` that counts it names the one on `localhost`). A link is not used up by that.
+  MOOT_URL." (without a `MOOT_URL` that counts it names the one on `localhost`). A link is not used up by that. `server.info` has
+  that address in `open_at`, so a page knows it before anybody has typed anything. That matters most where HTTPS is in front and
+  `MOOT_URL` was forgotten: the browser sees nothing wrong there.
 - **Every address that moot prints for this machine says `localhost`**, whatever loopback address it listens on.
 - **A page asked for at `http://127.0.0.1:<port>` or `http://[::1]:<port>`** is answered with 307 to the same path at
   `http://localhost:<port>`. The browser keeps what is behind `#`. The API there answers as ever, for programs.
@@ -1545,9 +1563,10 @@ HTTP.
 
 ### A fresh session
 
-What hands an account to somebody (`passkey.start`, `passkey.remove`, `account.sign_in_link`, `account.set_admin`) needs a session
-that showed a passkey, or came in with a link, in the last 10 minutes (`sessions.verified_at`). Otherwise somebody at an unlocked
-laptop could make the account theirs for good. The app then runs `auth.start` and `auth.finish` and calls the operation again.
+What hands an account to somebody (`passkey.start`, `passkey.remove`, `account.sign_in_link`, `account.set_admin`), and what goes
+on after the session has ended (`token.create`), needs a session that showed a passkey, or came in with a link, in the last 10
+minutes (`sessions.verified_at`). Otherwise somebody at an unlocked laptop could make the account theirs for good, or read along
+for good. The app then runs `auth.start` and `auth.finish` and calls the operation again.
 
 One session is let through without: one that came in with a link (`passkey_id` is null), of an account that has no passkey for the
 host name of the server (that of `MOOT_URL`, else `localhost`). It has nothing to show. The request's `Host` plays no part in this,
@@ -1560,11 +1579,11 @@ only the SHA-256 of it. The one exception is an outgoing webhook's signing key.
 
 | Secret | Form | Works until |
 |---|---|---|
-| Session | cookie `moot_session` (`__Host-moot_session` on HTTPS), one for all workspaces, `Path=/; HttpOnly; SameSite=Lax; Max-Age=7776000`, and `Secure` on HTTPS | 90 days after its last use. Use moves `last_used_at` and sends the cookie again, at most once an hour; when that write fails it is logged and the request goes on. The server reads only the name that fits the request |
+| Session | cookie `moot_session` (`__Host-moot_session` on HTTPS), one for all workspaces, `Path=/; HttpOnly; SameSite=Lax; Max-Age=7776000`, and `Secure` on HTTPS | 90 days after its last use. Use moves `last_used_at` and sends the cookie again, at most once an hour; when that write fails it is logged and the request goes on. Using a passkey in it, or making one, gives it a new secret. The server reads only the name that fits the request |
 | API token | `moot_` + 43 characters, `Authorization: Bearer` | removed. It has its user's rights, in its workspace; in another one it is unknown |
 | Setup link | `<url>/setup#<token>` | setup is done, or a new link is made. `moot serve` makes and prints one at each start while there is no account; `moot setup-link` makes another. Only the latest works |
 | Invite link | `<url>/<workspace>/invite#<token>` | 1 to 30 days (7), 1 to 100 uses (10), or withdrawn |
-| Sign-in link | `<url>/link#<token>` | 1 hour, one use, or a newer one for the same account. Or until a passkey of the account is removed or a session of it is ended by hand. The same from `moot sign-in-link <handle>` on the server |
+| Sign-in link | `<url>/link#<token>` | 1 hour, one use, or a newer one for the same account. Or until a passkey of the account is removed, a session of it is ended by hand, or somebody stops being server admin. The same from `moot sign-in-link <handle>` on the server |
 | Attempt at a passkey | 43 characters, in the answer of `start` | 5 minutes, one use. In memory only |
 | Incoming webhook | `<url>/<workspace>/hooks/<token>` | deleted |
 
@@ -1781,7 +1800,7 @@ Somebody with an account who is not in the workspace, a server admin too, and a 
 | `user.deactivate` | no | no | yes | no | above (user); not yourself; not the last owner |
 | `user.reactivate` | no | no | yes | no | above (user) |
 | `user.create_bot` | no | no | yes | no | |
-| `token.create` | no | yes | yes | no | a session; own; admin: also a bot's, but not a webhook's bot |
+| `token.create` | no | yes | yes | no | a session; fresh; own; admin: also a bot's, but not a webhook's bot |
 | `token.list` | no | yes | yes | yes | own; admin: also a bot's |
 | `token.revoke` | no | yes | yes | yes | own; admin: also a bot's |
 | `channel.create` | no | yes | yes | yes | |
@@ -1830,10 +1849,11 @@ The code is in [rust-stack.md](../references/rust-stack.md#the-operation-table).
   which of the two kinds of handler the row takes. `Who` has two values more: `Account` and `ServerAdmin`.
 - There is one `Server` in the process: `server.db`, the clock, the limits, the attempts, and the list of workspaces by address. A
   workspace is an `App`, as before, with its own store and streams. `/{workspace}/…` is one route that looks the address up, cuts
-  it off and hands the request to that workspace's router. The list changes while the server runs, so nothing may keep a router of
-  its own.
+  it off and hands the request to that workspace's router. For an address that nobody has it answers itself, the event stream too.
+  The list changes while the server runs, so nothing may keep a router of its own.
 - A handler of the server gets `(server, cx, input)` and one of a workspace `(app, cx, input)`. Only the few of
-  [two databases](#when-a-write-needs-both-databases) use both, and never one transaction inside the other.
+  [two databases](#when-a-write-needs-both-databases) use both, and never one transaction inside the other. Three more read
+  `accounts` for a bot's handle, and take their turn with those: `user.create_bot`, `user.update` and `webhook.create`.
 - One row per operation in `moot_api::operations!`. `moot-api` has no handler and no I/O. A row without a handler
   does not compile, and neither does a handler of the wrong shape.
 - `admit`, which HTTP and MCP share, has already checked the session, the rate limit and `who`.

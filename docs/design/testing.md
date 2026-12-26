@@ -359,7 +359,7 @@ pages of the kit.
 | E1-14 `@clock` a very old tab | Ben's page goes offline; Mia posts 3; the server stops and starts 31 days later; Ben's page comes back online | Mia's 3 messages show with no reload (the stream answered `reset`); Ben is still signed in |
 | E1-15 silent connection | the relay stops passing Ben's bytes; Mia sends; `page.clock.runFor` moves his browser's time; the relay goes on | nothing shows at 30 s; "Reconnecting" shows after 35 s of silence and the 3 s of ui.md 5.14; the message appears after |
 | E1-16 W phone | list, channel, send, back | one pane at a time; the message box stays in view; the browser's Back does the same as the app's |
-| E1-17 W keyboard only | sign in; Mod+K to `#random`; send; make a channel; Esc | no mouse; focus returns to the message box after each dialog |
+| E1-17 W keyboard only | open `/`, signed in; Mod+K to `#random`; send; make a channel; Esc | no mouse; focus returns to the message box after each dialog |
 | E1-18 too long, empty | paste one character over the limit; send spaces | says how many characters too long, keeps the text; nothing is sent |
 | E1-19 fast typing | 20 messages with Enter, as fast as Playwright types | all 20, in order, once each, on both pages |
 E1-20 was about plain HTTP on a network. M2.5 takes it away: E7-10 says what happens there now.
@@ -430,15 +430,16 @@ E1-20 was about plain HTTP on a network. M2.5 takes it away: E7-10 says what hap
 | Id | Steps | Asserts |
 |---|---|---|
 | E7-01 W two workspaces | Mia makes "Other" from the menu; writes in both; switches back and forth | each has its own channels, people and drafts; the address says where one is; one comes back to the conversation one had there; Back works |
-| E7-02 something new elsewhere | Ben is in both and reads "Test"; Mia writes to him in "Other" | the dot shows when his tab is shown again and in a minute at most; the menu has the pill at "Other"; it goes when he has read it |
-| E7-03 W join with an account | Ben, signed in, opens an invite of "Other" and presses Join; Cara has an account and is signed out: she opens the invite, signs in, joins | nobody types a name or makes a second account; the page came back to the invite after signing in; Mia sees them live |
-| E7-04 W signing out | Ben has a page of each workspace open and signs out in one | both go to sign in, at once |
+| E7-02 something new elsewhere | Mia is in both and reads "Test"; Ben, who is in "Other" only, writes to her there | the dot shows when her tab is shown again and in a minute at most; the menu has the pill at "Other"; it goes when she has read it |
+| E7-03 W join with an account | Ben, signed in, opens an invite of "Other" and presses Join | he types no name and makes no second account; Mia sees him live |
+| E7-04 W signing out | Mia has a page of each workspace open and signs out in one | both go to sign in, at once |
 | E7-05 the wrong workspace | Ben, who is only in "Test", opens `/other/c/1`, then `/nothing/` | word for word the same page, with a way to his workspaces |
 | E7-07 a second device | Ben makes a link in Account; opens it in another browser; makes a passkey there; signs out and in with it; removes the first passkey | the link works once; Account lists two, named after browser and system; the browser of the removed one is signed out |
 | E7-08 the last passkey, and a fresh one | Ben has one passkey; 11 minutes later (`@clock`) he presses Add a device | the last one has no Remove; "Use your passkey again" comes first, and Cancel makes no link |
-| E7-09 lost everything | Mia, a server admin, makes a link for Ben in the server's settings; Tom, an admin of "Test", looks for such a thing | Ben gets in and makes a passkey; Tom finds none, and the operation refuses him |
-| E7-10 where passkeys cannot work | open a link at `http://127.0.0.1:<port>`; then `/login`, `/setup#…` and an invite on `server.lanUrl`; then with `PublicKeyCredential` taken away | the first lands on `localhost` with its token; the others say what is needed and how to get it, and use no link up |
+| E7-09 lost everything | Mia, a server admin, makes Tom a server admin; he makes "Other", Ben joins it, and she takes the role away again; then she makes a link for Ben in the server's settings, and Tom, the owner of "Other", looks for such a thing | Ben gets in and makes a passkey; Tom finds none, and the operation refuses him |
+| E7-10 where passkeys cannot work | open a link at `http://127.0.0.1:<port>`; then `/login`, `/setup#…` and an invite on `server.lanUrl`; then the same at `http://moot.localhost:<port>`, which is secure and not moot's address; then with `PublicKeyCredential` taken away | the first lands on `localhost` with its token; the others say what is needed and how to get it, and use no link up |
 | E7-11 the demo | `/login` of the demo: go in as Priya; the same page on a server with a data folder | she is in; the other has no such list |
+| E7-12 an invite, signed out | Cara has an account: she opens an invite of "Other", signs in with her passkey, joins | the page came back to the invite after signing in; she makes no second account |
 
 E6-03 finds the last released binary by itself, in this order:
 
@@ -552,7 +553,7 @@ export const screens: Screen[] = [
 |---|---|
 | Server | each screen and size gets its own new `moot serve --demo` (or an empty one), because opening a channel changes what is unread |
 | Getting there | sign in over the API (on the demo team as Mia, unless the entry says `as`; `as: "nobody"` stays signed out), open `path`, wait until it is settled, then `reach` clicks and types as a person would. Never by setting state inside the app |
-| States that need a fault | `page.route` (slow, 500), `server.stop()`. Loading states hold the answer back until the picture is taken. A state that needs seconds to pass uses `page.clock.runFor` |
+| States that need a fault, or an answer that the demo cannot give | `page.route` (slow, 500, that answer), `server.stop()`. Loading states hold the answer back until the picture is taken. A state that needs seconds to pass uses `page.clock.runFor` |
 | Sizes | `desktop` 1440×900 at 1× (at `SHOT_SCALE` when it is set, which only `just site` does), `phone` 390×844 at 2× with touch |
 | Themes | the state is reached once per size; light is taken, then `page.emulateMedia` flips to dark in place |
 | Settled | fonts loaded, images complete, nothing `aria-busy` (unless it is a loading state), the mouse at 0,0 |
@@ -836,6 +837,8 @@ Refusals are 401 `unauthorized` for `nobody` and `foreign`, 404 `not_found` in a
 in a public channel and for someone who is not the author, and 404
 `not_found` for a private channel and everything in it. That 404 has the same body as for an id that
 does not exist, so it does not say that the channel exists. After every refusal the database is unchanged.
+The event stream is accepted everywhere and then closes with 4401: `signed out` where the others say 401, `deactivated` where they
+say 404 for the workspace (contract.md, section 5).
 
 The same matrix covers the ways around operations: `GET /files/{id}/{name}`, the event stream,
 `client.boot`, `event.list`, `search.messages` and MCP. For each, `outsider` finds no trace of a private
@@ -895,6 +898,7 @@ some browsers leave that header out. A bearer token needs neither.
 | a sign-in link used twice; by two browsers at the same moment; one made before a newer one; one after an hour | refused; one of the two gets in |
 | a sign-in link as an invite, an invite as a sign-in link, the setup token as either | refused |
 | a sign-in link made before a passkey of that account was removed, or before a session of it was ended by hand | refused |
+| a sign-in link, for anybody, that was open when somebody stopped being server admin | refused |
 | a cookie after sign out, after it was ended from another device, and after the passkey it was opened with is removed | 401 in every workspace; its open event streams close |
 | a cookie after deactivation | 404 in that workspace, its stream there closes; the others go on |
 | any invite of the workspace that was open when somebody was deactivated, opened signed out | `gone`; no account and no user is made |
@@ -913,8 +917,9 @@ looked up in the wrong place finds something.
 
 | Try | Must happen |
 |---|---|
-| A's member with a session, at every operation and route of B | 404, word for word that of an address that nobody has; nothing in B changed |
-| a token of A, or of A's bot, at every operation, `/mcp`, the stream and the files of B | 401 |
+| A's member with a session, at every operation and route of B | 404, word for word that of an address that nobody has; nothing in B changed. The stream: accepted, then 4401 `deactivated`, at both |
+| nobody, at the same of B and of an address that nobody has | 401 at both. The stream: accepted, then 4401 `signed out`, at both |
+| a token of A, or of A's bot, at every operation, `/mcp`, the stream and the files of B | 401; the stream closes with 4401 `signed out` |
 | A's invite at B; its hash is in A only | `not_found`; no use is counted |
 | ids of B's channels, messages, files, users and tokens, sent to A | A's own thing with that id, or 404: never something of B |
 | A's `since` at B's stream | B's events only |
@@ -928,9 +933,10 @@ looked up in the wrong place finds something.
 | a passkey of Ben with the user id of Mia | 401 |
 | `passkey.finish` in another session than its `start` | refused |
 | a credential that is registered already, for another account | `conflict` |
-| `passkey.start`, `passkey.remove`, `account.sign_in_link`, `account.set_admin` 11 minutes after the last passkey | 403 with the field `session` |
+| `passkey.start`, `passkey.remove`, `account.sign_in_link`, `account.set_admin`, `token.create` 11 minutes after the last passkey | 403 with the field `session` |
 | the same with a copied cookie and `Host: localhost:<port>`, on a server with an https `MOOT_URL`: a session that a passkey opened, and one that a link opened, of an account with a passkey for the real name | 403 with the field `session` |
-| `auth.start` and `auth.finish` with `Host: chat.example.com:9999`, another name or an IP address, with and without `X-Forwarded-Proto: https`; the same for each operation that contract.md names there | `invalid`; no attempt is kept and no link is used up |
+| a copy of the cookie from before "use your passkey again", and one from before a passkey was made in that session | 401 from then on; the browser's own cookie works, and its open stream stays |
+| `auth.start` and `auth.finish` with `Host: chat.example.com:9999`, another name or an IP address, with and without `X-Forwarded-Proto: https`; the same for each operation that contract.md names there | `invalid`; no attempt is kept and no link is used up; `open_at` in `server.info` names the right address, and is null at the two that count |
 | `passkey.remove` for the only one that works here; for one of an old name with none of this name left; for that same one after a new one was made here | `conflict`, `conflict`, removed |
 | `setup.finish` twice at once | one account and one workspace |
 

@@ -400,17 +400,18 @@ is open the button is loading and says "Look at your browser…".
 | Page | Calls | States |
 |---|---|---|
 | Setup | `server.info`, then `setup.start`, `setup.finish` → `#general` of the new workspace | no token in the link: says where to find it, no form. Token refused: the same, in place of the form. Already set up: says so, with "Sign in". Field errors. The passkey was not made |
-| Sign in | `auth.start`, `auth.finish` → where you were going, else `/` | the browser gave none: notice. moot does not know the passkey, or has another address: notice. Too many tries: notice with the wait, button disabled until then. "You were signed out" as an info notice. Not set up yet: says so, no button. The demo: one row for each of the made-up people instead of the button, `auth.demo` |
-| Sign-in link | `auth.use_link`; then `passkey.start`, `passkey.finish` → `/` | first a button "Sign in on this device", so that opening the page does not use the link up; then "Make a passkey" with "Not on this device" beside it. Ended or wrong: says so, no button. The passkey was not made: notice, and one is signed in all the same |
-| Invite, no account here | `invite.show`, then `invite.start`, `invite.finish` → `#general` | loading. No token in the link: says where the link is, no form. Ended: a title that says how (expired, used, cancelled) and a sentence, no form; the same for a link that never worked, and when it ends while somebody types. Handle taken: field error, which also says to sign in when it is yours. Below the form: "Already have an account? Sign in", which comes back to this page. Not loaded: says so, with "Try again" |
+| Sign in | `server.info`, then `auth.start`, `auth.finish` → where you were going, else `/` | the browser gave none: notice. moot does not know the passkey, or has another address: notice. Too many tries: notice with the wait, button disabled until then. "You were signed out" as an info notice. Not set up yet: says so, no button. The demo: one row for each of the made-up people instead of the button, `auth.demo` |
+| Sign-in link | `server.info`, then `auth.use_link`; then `passkey.start`, `passkey.finish` → `/` | first a button "Sign in on this device", so that opening the page does not use the link up; then "Make a passkey" with "Not on this device" beside it. Ended or wrong: says so, no button. The passkey was not made: notice, and one is signed in all the same |
+| Invite, no account here | `server.info` and `invite.show`, then `invite.start`, `invite.finish` → `#general` | loading. No token in the link: says where the link is, no form. Ended: a title that says how (expired, used, cancelled) and a sentence, no form; the same for a link that never worked, and when it ends while somebody types. Handle taken: field error, which also says to sign in when it is yours. Below the form: "Already have an account? Sign in", which comes back to this page. Not loaded: says so, with "Try again" |
 | Invite, signed in | `invite.show`, then `invite.join` → `#general` | "Join Harbour Bikes", as whom, and one button "Join". In it already, whatever the link: says so, and "Open moot". Taken out of it (`me` in `invite.show`): says so, no button |
 
-**When passkeys cannot work here.** These pages look before they draw a form (the demo's sign-in page only at the address). They show one of two notices in
-its place:
+**When passkeys cannot work here.** These pages look before they draw a form or a button (the demo's sign-in page only at the
+address). They show one of three notices in its place, the first that fits:
 
 | What is wrong | How the page knows |
 |---|---|
 | The address: plain HTTP that is not localhost, or an IP address | `isSecureContext` is false, or the host is an address of numbers. (`127.0.0.1` goes to `localhost` by itself; contract, section 6.) |
+| Another address than moot's own: HTTPS is in front, but `MOOT_URL` is not set or has another name | `open_at` in `server.info` is not null. The address in the notice is a link to the same page there, with what was behind `#` |
 | The browser is too old | there is no `PublicKeyCredential`, or it lacks `parseCreationOptionsFromJSON` |
 
 **Use your passkey again.** Any call can answer that a fresh passkey is needed (`forbidden`, field `session`). One place in the
@@ -691,7 +692,7 @@ Workspace
 |---|---|---|---|
 | Profile | Picture (72 px, "Change picture", "Remove"; the browser crops to a square of at most 512 px before upload), Name, Status (80 characters), "Save changes", and the line "For Harbour Bikes only." when one is in more than one workspace; below a line, "On this device": Theme (System, Light, Dark) | `POST /api/v1/files`, `user.update` | saved toast, leaving with changes asks |
 | Notifications | "On this device": a switch. "Notify me about": Mentions, direct messages and my threads / Every message / Nothing. "Set one channel apart with the bell at its top." | `push.key`, `push.subscribe`, `push.unsubscribe`, `user.update` | off, on, blocked in the browser, iPhone not installed. With more than one workspace: "For Harbour Bikes only." |
-| Account | "The same in all your workspaces." Handle, "Save". **Passkeys**: rows with the name, "This device" for the one of this session (`current`), "Last used today", for one of another host name "Made at chat.old.example. It does not work here."; ⋯ Rename, and Remove (asks) while another one that works here is left. "Make a passkey here" when none is that of this session, because it came in by a link, and "Add a device", which makes a sign-in link: shown once in a `copy-field`, with what to do with it. **Where you are signed in**: rows "Firefox on Linux", "Active now" or "Last used 2 March", the "This device" tag, "Sign out" | `account.update`, `passkey.*`, `account.sign_in_link`; `auth.sessions`, `auth.revoke_session` | handle taken, the last passkey (no Remove, and why), link made, only this session |
+| Account | "The same in all your workspaces." Handle, "Save". **Passkeys**: rows with the name, "This device" for the one of this session (`current`), "Last used today", for one of another host name "Made at chat.old.example. It does not work here."; ⋯ Rename, and Remove (asks) while another one that works here is left. "Make a passkey here" when none is that of this session, because it came in by a link, and "Add a device", which makes a sign-in link: shown once in a `copy-field`, with what to do with it. **Where you are signed in**: rows "Firefox on Linux", "Active now" or "Last used 2 March", the "This device" tag, "Sign out"; from M5-04 below them the line about access tokens (section 8) | `account.update`, `passkey.*`, `account.sign_in_link`; `auth.sessions`, `auth.revoke_session` | handle taken, the last passkey (no Remove, and why), link made, only this session |
 | Access tokens | what they are for; rows: name, "Last used today", "Revoke" (asks); "New token" → name → shown once in a `copy-field`, with "`moot login <address>`, then paste the token" and the MCP address `<address>/mcp` below; `<address>` has the workspace in it. "For Harbour Bikes only." | `token.list`, `token.create`, `token.revoke` | none yet, just made |
 | People | search; rows: avatar, name, handle, role tag, "Message" (`dm.open`); "Invite people". Admins also get ⋯: Make admin or Make member, Deactivate (asks), and a "Deactivated" group with Reactivate. An owner also gets Make owner, and ⋯ on other owners | `user.list`, `user.set_role`, `user.deactivate`, `user.reactivate` | as a member, as an admin, very many. Your own row has no ⋯; for an admin an owner's row has none |
 | Invites | for everyone; an admin sees all, others their own. "New invite" above the rows. A row: "Made by Tom Becker" or "Made by you", below it "3 of 10 used · Ends in 6 days" (on the last day in hours, in the last hour in minutes), and "Revoke" (asks). After it the first control of the page has the focus | `invite.list`, `invite.create`, `invite.revoke` | none open |
@@ -710,7 +711,7 @@ navigation, rows below it lead to Account (from M2.5), Invites and, for an admin
 | Page | Contents | Calls | States beyond loading and failed |
 |---|---|---|---|
 | Workspaces | "New workspace". Rows: name, address, "12 people"; "Open" when it is yours, and nothing in its place when not. Below the rows: "You see the workspaces, not what is in them. To get in, ask somebody there for an invite." | `workspace.list`, `workspace.create` | address taken |
-| People | search; rows: name, handle, the workspaces they are in (or "In no workspace"), tag "Server admin"; ⋯ Make a sign-in link (asks, then shown once), Make server admin, or No longer server admin | `account.list`, `account.sign_in_link`, `account.set_admin` | very many, link made, the last server admin (no such action) |
+| People | search; rows: name, handle, the workspaces they are in (or "In no workspace"), tag "Server admin"; ⋯ Make a sign-in link (asks, then shown once), Make server admin, or No longer server admin (both ask) | `account.list`, `account.sign_in_link`, `account.set_admin` | very many, link made, the last server admin (no such action) |
 
 ### 5.14 When something is wrong
 
@@ -723,7 +724,7 @@ navigation, rows below it lead to Account (from M2.5), Invites and, for an admin
 | Back again | the bar goes away, and a focus on its button goes to the page. What could not load meanwhile loads now. The stream sends what was missed, or `reset` and then `client.boot`; your place and drafts stay |
 | Server was updated (the `version` in a `ping` differs from the one in the first `client.boot` of this page load) | `page-bar` (info): "moot was updated." and "Reload". A part of the app that loads late and is gone after an upgrade reloads the page by itself: once, and only when the server answers. After that it is a screen that crashed |
 | Somebody else has signed in to this browser, in another tab | the page loads again, and is theirs. A tab that slept through it does the same before it connects |
-| Any call answers "not signed in" | `/login` with "You were signed out."; signing in returns to the same page; drafts stay (a new person's sign-in clears them). Who was not signed in in this browser before gets the plain sign-in page, without the notice |
+| Any call answers "not signed in", or the stream closes with `signed out` | the app tries once more, because a passkey that was used in another tab has just changed the cookie. The same again: `/login` with "You were signed out."; signing in returns to the same page; drafts stay (a new person's sign-in clears them). Who was not signed in in this browser before gets the plain sign-in page, without the notice |
 | The workspace is not there for you: a wrong address, or you were taken out of it | a page of the server, without a sidebar: "There’s no workspace here for you", why, and "Go to your workspaces", which is `/`. While you are in it and it happens: the same page, at once |
 | A settings page for admins, opened by someone else | the not-found page; when you stop being an admin the pages go away at once |
 | Unknown address | main area (or a plain page when signed out): "This page doesn't exist", why, "Go to your messages". On a phone the header has the back arrow and the workspace's name |
@@ -875,7 +876,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | Where | Text |
 |---|---|
 | **Buttons** | Sign in with a passkey · Make a passkey · Not on this device · Use passkey · Join · Create workspace · Send · Save · Save changes · Cancel · Delete · Try again · Try now · Reload · Copy / Copied · Done · Create channel · Join channel · Add people · Invite people · Create link · Message · Open · Add |
-| Setup title, line | Set up moot · Name your first workspace and make your account. You can change all of it later, but not the address. |
+| Setup title, line | Set up moot · Name your first workspace and make your account. The address can’t be changed later. |
 | Setup, no token | Open the setup link · The server printed it when it started. Run `moot setup-link` on the server for a new one. |
 | Setup, bad token | This setup link doesn’t work · Run `moot setup-link` on the server for a new one. |
 | Setup, already done | moot is already set up · Sign in |
@@ -887,6 +888,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | No passkey was used | No passkey was used. Try again, or see below. (making one: No passkey was made. Try again.) |
 | It has one already | This device already has a passkey for you. |
 | Passkey, refused (the server) | moot does not know this passkey. It may have been removed, or made at another address. · That took too long. Try again. · That passkey did not work. Try again. · Passkeys do not work at this address. Open moot at {https://chat.example.com}. Whoever runs it sets the address with MOOT_URL. |
+| Another address | Passkeys do not work at this address · Open moot at {https://chat.example.com}. Whoever runs it sets the address with MOOT_URL. |
 | No HTTPS | moot needs HTTPS here · You sign in with a passkey, and browsers allow that only on a secure address with a name. On the computer that runs moot, open http://localhost:{8484}. For everybody else, put HTTPS in front of it. · How to do that (a link to the README) |
 | Old browser | This browser can’t use passkeys · Update it, or open moot in a new Chrome, Edge, Firefox or Safari. |
 | Sign-in link | Sign in on this device · This link works once, for one hour. · Sign in on this device (the button) |
@@ -901,10 +903,11 @@ archive, access token, incoming webhook, outgoing webhook.
 | Address, field errors | Enter an address. · Use small letters, numbers and dashes. · Start with a letter, and end with a letter or a number. · Use {2} to {32} characters. · moot needs this address itself. Choose another. · There is already a workspace at this address. |
 | Add a device | Add a device · Open this link on the other device. It signs you in there once, within one hour. · Send it only to yourself: whoever opens it is you. |
 | Sign-in link for somebody | Make a sign-in link for {Noor de Vries}? · Whoever opens it is signed in as {Noor}, in every workspace {Noor} is in. Give it to {Noor} and nobody else. It works once, for one hour. |
-| Remove a passkey | Remove “{Safari on iPhone}”? · You can’t sign in with it any more, and where it was used you are signed out. A sign-in link that you made and nobody used stops too. |
+| Remove a passkey | Remove “{Safari on iPhone}”? · You can’t sign in with it any more, and where it was used you are signed out. A sign-in link that you made and nobody used stops too. (from M5-04 also: Access tokens go on working. Look at them in each workspace.) |
+| Where you are signed in, below the rows (from M5-04) | Access tokens go on working. Look at them in each workspace. |
 | The last passkey | This is your last passkey here. Add another one first. |
 | Handle, in Account | You are @{mia} in all your workspaces. |
-| Server admin | Make {Tom Becker} a server admin? · Server admins make workspaces and sign-in links. · Make someone else a server admin first. (the server) · Only a server admin can do this. (the server) |
+| Server admin | Make {Tom Becker} a server admin? · Server admins make workspaces and sign-in links. · Take server admin away from {Tom Becker}? · Every sign-in link that nobody has used yet stops working. Make new ones. · Make someone else a server admin first. (the server) · Only a server admin can do this. (the server) |
 | Invite, below the form | Already have an account? Sign in |
 | Too many tries | Too many tries. Wait {2 minutes} and try again. |
 | Signed out | You were signed out. Sign in to go on. |
@@ -1056,13 +1059,14 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `signin/unknown` | sign in with a passkey that the server does not have | M2.5 |
 | `signin/demo` | the demo, signed out, `/login` | M2.5 |
 | `signin/needs-https` | a server that was set up, at `http://moot.test:<port>/login` | M2.5 |
+| `signin/other-address` | a server that was set up, with `MOOT_URL=https://chat.example.com`, at `http://moot.localhost:<port>/login`: a secure page for the browser, and not an address of moot | M2.5 |
 | `signin/old-browser` | `/login` in a browser without `PublicKeyCredential` | M2.5 |
 | `link/ready` | a sign-in link for Mia | M2.5 |
 | `link/passkey` | then "Sign in on this device" | M2.5 |
 | `link/ended` | the same link again | M2.5 |
 | `start/choose` | signed in as Mia, `/`, nothing kept in this browser | M2.5 |
 | `start/none` | signed in as somebody who was taken out of their only workspace, `/` | M2.5 |
-| `start/none-admin` | the same, a server admin | M2.5 |
+| `start/none-admin` | `/` as Mia, `account.show` answers without workspaces | M2.5 |
 | `signin/signed-out` | signed in on a page, session ended elsewhere | M1 |
 | `invite/empty` | signed out, a new invite link | M1 |
 | `invite/handle-taken` | join as `tom` | M1 |
@@ -1310,6 +1314,7 @@ Each line is needed by a behaviour above. If the contract page differs, one of t
 | `invite.create`, `token.create`, `webhook.create` answer with the secret once; lists never do | "shown once" |
 | Limits: message length and upload size in `client.boot` | counter, hints |
 | `account.show`: my workspaces with address, name, whether something is unread, and how much is for me | switcher, the dot, `/` |
+| `server.info`: `open_at`, when passkeys do not work at the address of the page | the signed-out pages |
 | `forbidden` with the field `session` when a passkey is needed first | "Use your passkey again", in one place |
 | `Passkey.works_here` and `Passkey.current`; `invite.show`: whether I am in, out or neither; for a server admin the workspaces of each person | Account, the invite page, Server settings |
 | The version, in `client.boot` and in each `ping` | "moot was updated" |
