@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { box, message, send, texts } from "./chat";
 import { expect, test } from "./fixtures";
-import type { Person } from "./person";
+import { MIA, Person } from "./person";
 
 // Changing and deleting what was written, and what one can do with a message (ui.md, 5.4 and 5.5).
 
@@ -272,6 +272,37 @@ test("an edit that was left open is there again, until it is given up @webkit", 
   await page.reload();
   await expect(message(page, "number 45")).toBeInViewport();
   expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.includes("edit")))).toEqual([]);
+});
+
+test.describe("with the demo team", () => {
+  test.use({ serve: { kind: "team" } });
+
+  // Its messages have many heights, which the list only knows once it has drawn them.
+  for (const lines of [1, 10]) test(`the list opens at an edit that was left open, with its buttons, lines: ${lines}`, async ({ browser, server }) => {
+    const mia = new Person(browser, server, MIA), page = await mia.open("/c/general"), log = page.getByRole("log"), go = (name: string) => page.getByRole("navigation").getByRole("link", { name }).click();
+    const atEnd = () => log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+    const text = Array.from({ length: lines }, (_, n) => `my line ${n}`).join("\n");
+    await box(page).fill(text);
+    await box(page).press("Enter");
+    await expect(log.getByText("my line 0")).toBeVisible();
+    await expect(async () => {
+      await box(page).press("ArrowUp");
+      await expect(editor(page)).toHaveValue(text, { timeout: 200 }); // once the server has it
+    }).toPass();
+    await editor(page).press("End");
+    await page.keyboard.type("!");
+    const again = [async () => { await go("random"); await expect(page.getByRole("main", { name: "#random" })).toBeVisible(); await go("general"); }, async () => { await page.reload(); }];
+    for (const comes of again) {
+      await comes();
+      await expect(editor(page)).toBeFocused();
+      for (const name of ["Save", "Cancel"]) await expect(log.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
+      await expect.poll(atEnd).toBe(0);
+    }
+    await page.keyboard.press("Escape");
+    await expect(editor(page)).toHaveCount(0);
+    await expect.poll(atEnd).toBe(0);
+    await mia.close();
+  });
 });
 
 test("among old messages Up opens none of them", async ({ server }) => {

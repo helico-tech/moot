@@ -41,7 +41,8 @@ export function Editor({ message, channel, boot, keyed, reopened = false, onDone
     if (reopened && (onTouch() || !(now === document.body || now === page || (now instanceof HTMLTextAreaElement && now.value === "" && pageOf(now) === page)))) return;
     field.focus({ preventScroll: true });
     field.setSelectionRange(field.value.length, field.value.length);
-    field.closest("article")?.scrollIntoView({ block: "nearest" }); // the box is higher than the text was
+    // The box is higher than the text was. The list that opens at one is on its way there, and would stop short.
+    if (!reopened) field.closest("article")?.scrollIntoView({ block: "nearest" });
   }, []);
 
   const leave = () => {
