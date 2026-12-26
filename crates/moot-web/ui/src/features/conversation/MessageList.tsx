@@ -212,6 +212,12 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
     wanted.current = -1;
     if (!message.contains(document.activeElement)) message.focus({ preventScroll: true }); // else what is in it has taken it
   });
+  /** The messages that are all there, or when none is, those of which one sees a part. */
+  const onScreen = () => {
+    const { scrollTop: top, clientHeight } = scroller.current!, { startIndex: from, endIndex: to } = list.range ?? { startIndex: 0, endIndex: -1 };
+    const there = list.measurementsCache.slice(from, to + 1).filter(({ index }) => at(index)), whole = there.filter(({ start, end }) => start >= top && end <= top + clientHeight - FADE);
+    return whole.length ? whole : there;
+  };
   // A page further on the focus comes along, to the nearest message that is all there. Until it has, no key does anything to the one that is out of sight.
   const turned = useRef(false);
   const turn = (by: number) => {
@@ -223,10 +229,8 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
   useEffect(() => {
     if (!still || !turned.current) return;
     turned.current = false;
-    const { scrollTop: top, clientHeight } = scroller.current!, { startIndex: from, endIndex: to } = list.range ?? { startIndex: 0, endIndex: -1 };
     // Nothing scrolls for it: older ones can be on their way by now, and they move what a scroll aims at.
-    const there = list.measurementsCache.slice(from, to + 1).filter(({ index }) => at(index)), whole = there.filter(({ start, end }) => start >= top && end <= top + clientHeight - FADE);
-    const seen = whole.length ? whole : there, next = seen.at(kept < (seen[0]?.index ?? 0) ? 0 : -1);
+    const seen = onScreen(), next = seen.at(kept < (seen[0]?.index ?? 0) ? 0 : -1);
     if (kept < 0 || !next || seen.some(({ index }) => index === kept)) return;
     wanted.current = next.index;
     setFocused(keyOf(at(next.index)));
@@ -248,8 +252,9 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
   };
   useImperativeHandle(ref, () => ({ jumpTo, toEnd, toNewest, goTo: (id) => go(loaded((m) => m.id === id)) }));
 
-  // While the focus is in the list, Tab leaves it. From outside Tab comes to the lowest one on the screen.
-  const stop = kept >= 0 ? kept : list.range?.endIndex;
+  // While the focus is in the list, Tab leaves it. From outside Tab comes to one that is on the screen, or the list would move: to the one it opened at, such as the first new one, until one is at the end, and else to the lowest.
+  const seen = scroller.current ? onScreen() : [], opened = start === "end" || atEnd ? -1 : loaded((m) => m.id === start.id);
+  const stop = kept >= 0 ? kept : (seen.find(({ index }) => index === opened) ?? seen.at(-1))?.index;
   // Nor does it stop at what stands above the first one while that is out of sight: the list would scroll all the way up.
   const above = kept !== 0 && (list.range?.startIndex ?? 0) > 0;
 

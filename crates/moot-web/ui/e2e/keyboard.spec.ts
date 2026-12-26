@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { box, message, send } from "./chat";
+import { box, message, send, tabBack } from "./chat";
 import { expect, test } from "./fixtures";
 import { callerOf, MIA, OWNER, Person, signIn } from "./person";
 
@@ -309,6 +309,21 @@ test.describe("with the demo team", () => {
     await keys.press("ArrowUp");
     await expect.poll(id).toBeLessThan(newest);
     await expect(page.getByRole("button", { name: "Jump to latest" })).toHaveCount(0);
+  });
+
+  test("the way to the messages moves nothing, and starts at the first new one @webkit", async ({ page, browserName }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/c/deploys");
+    const keys = page.keyboard, log = page.getByRole("log"), first = page.locator("[data-index]").filter({ has: page.getByRole("separator", { name: /New$/ }) }).getByRole("article"), top = () => log.evaluate((el) => el.scrollTop);
+    await expect(first).toBeInViewport({ ratio: 1 });
+    await expect(box(page, "deploys")).toBeFocused();
+    const before = await top();
+    await keys.press("Shift+F6");
+    await expect(first).toBeFocused();
+    expect(await top()).toBe(before);
+    await box(page, "deploys").focus();
+    await tabBack(page, first, browserName === "webkit" ? "Alt+Tab" : "Tab");
+    expect(await top()).toBe(before);
   });
 
   test("from a toast the way back is to the message whose button said it @webkit", async ({ page }) => {
