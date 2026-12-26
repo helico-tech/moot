@@ -11,7 +11,7 @@ type Props = {
 };
 
 const Frame = ({ name, children }: { name: string; children: ReactNode }) => (
-  <main aria-label={name} tabIndex={-1} className="h-dvh overflow-y-auto bg-background px-6 pt-[20vh] pb-6 outline-none max-sm:scroll-pb-18 max-sm:pt-[max(24px,env(safe-area-inset-top))]">
+  <main aria-label={name} tabIndex={-1} className="h-dvh overflow-y-auto bg-background px-6 pt-[20vh] pb-6 outline-none tall-phone:scroll-pb-18 max-sm:pt-[max(24px,env(safe-area-inset-top))]">
     <div className="mx-auto max-w-100">
       <img src={logo} alt="" className="size-10" />
       {children}
@@ -51,9 +51,12 @@ export const CardSkeleton = () => (
   </Frame>
 );
 
-/** The button of the form on such a page. On a phone that is too small for all of it the fields go past below it, and it stays. */
+/**
+ * The button of the form on such a page. On a phone that is too small for all of it the fields go past behind it, and it stays
+ * at the very bottom. On a lower screen, as beside a keyboard, it would cover the field that one is at: there it goes along.
+ */
 export const Submit = (props: Pick<ButtonProps, "loading" | "disabled" | "children">) => (
-  <div className="bg-background pt-2 max-sm:sticky max-sm:bottom-0 max-sm:-mt-1 max-sm:-mb-3 max-sm:py-3">
+  <div className="bg-background pt-2 max-sm:-mt-1 max-sm:-mb-3 max-sm:py-3 tall-phone:sticky tall-phone:-bottom-6 tall-phone:before:pointer-events-none tall-phone:before:absolute tall-phone:before:inset-x-0 tall-phone:before:bottom-full tall-phone:before:h-2 tall-phone:before:bg-linear-to-t tall-phone:before:from-background">
     <Button type="submit" variant="primary" size="lg" className="w-full" {...props} />
   </div>
 );

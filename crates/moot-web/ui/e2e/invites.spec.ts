@@ -338,6 +338,33 @@ test("an invite page that does not load says so, and tries again", async ({ page
   await expect(field(page, "Your name")).toBeFocused();
 });
 
+test("on a low screen no button of a form lies over a field", async ({ browser, server, watch, expectErrors }) => {
+  expectErrors(/401/);
+  const context = await browser.newContext({ ...SIZES.phone, baseURL: server.url }), page = await context.newPage();
+  watch.listen(context);
+  const holds = async (name: string) => {
+    await expect(button(page, name)).toBeVisible();
+    for (const [width, height] of [[390, 330], [390, 360], [390, 440], [390, 480], [664, 390], [390, 600]] as const) {
+      await page.setViewportSize({ width, height });
+      const covers = await button(page, name).evaluate((el) => {
+        const { top, bottom } = el.getBoundingClientRect();
+        return [...el.closest("form")!.querySelectorAll("input")].filter((input) => input.getBoundingClientRect().top < bottom && input.getBoundingClientRect().bottom > top).length;
+      });
+      expect(covers, `${name}, ${width}×${height}`).toBe(0);
+    }
+  };
+  await page.goto(await server.setupLink);
+  await holds("Start moot");
+  // Where it stays in view nothing shows below it.
+  expect(await button(page, "Start moot").evaluate((el) => el.parentElement!.getBoundingClientRect().bottom)).toBe(600);
+  const mia = await server.setup();
+  await page.goto((await mia.api("invite.create", {})).url);
+  await holds("Join");
+  await page.goto("/login");
+  await holds("Sign in");
+  await context.close();
+});
+
 for (const [width, height] of [[390, 844], [320, 568]] as const) test.describe(`on a phone of ${width}×${height}`, () => {
   test.use({ ...SIZES.phone, viewport: { width, height } });
 

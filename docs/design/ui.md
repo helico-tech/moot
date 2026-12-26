@@ -385,8 +385,8 @@ The mark (40 px), a `hero` title, one line in `--text-dim`, fields 16 px apart, 
 | Invite | `invite.show`, then `invite.accept` → `#general` | loading. No token in the link: says where the link is, no form. Ended: a title that says how (expired, used, cancelled) and a sentence, no form; the same for a link that never worked, and when it ends while somebody types. Handle taken: field error, which also says to sign in when it is yours. Below the form: the way to Sign in. Already signed in, whatever the link: where, as whom, and "Open moot". Not loaded: says so, with "Try again" |
 | Reset password | `auth.reset_password` → `/login`, with the handle from the answer filled in | one field: new password. A link that has ended is noticed on submit: it is said in place of the form |
 
-On a phone the button of Setup, Invite and Sign in sticks to the bottom of the screen while the form is longer than that, so it
-is in view beside a keyboard too.
+On a phone the button of Setup, Invite and Sign in sticks to the very bottom of the screen while the form is longer than that. On a
+screen of less than 560 px, as beside a keyboard, it would cover a field: there it stands after the last one and scrolls with them.
 
 The handle is suggested from the name while the person has not typed one: lower case, spaces to `-`, only allowed
 characters. Tokens are read from the `#` part, then removed from the address bar. The tab keeps the token, and what was typed but for

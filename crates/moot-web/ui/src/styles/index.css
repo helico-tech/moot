@@ -13,6 +13,9 @@
   }
 }
 
+/* A phone with room for a form and a button that stays in view below it: not beside its keyboard, nor on its side. */
+@custom-variant tall-phone { @media (width < 43.75rem) and (height >= 35rem) { @slot; } }
+
 /* What the mouse does to a control; one that is off or busy takes no notice. Inside data-look="hover" a control looks
    like that by itself: this is how the kit shows it. */
 @custom-variant hover {
