@@ -26,6 +26,8 @@ import { TalkItem } from "./TalkItem";
 
 /** A skeleton here: its own grey can hardly be seen on that of the sidebar. */
 const ON_SIDE = "bg-pressed";
+/** The same for the ground of a button whose menu is open. */
+const OPEN = "data-popup-open:bg-pressed";
 
 /** The mark and the workspace's name. */
 function Workspace({ className, ...props }: ButtonProps) {
@@ -33,7 +35,7 @@ function Workspace({ className, ...props }: ButtonProps) {
   return (
     <Tooltip text={name} side="right" whenCut>
       {/* 4 px around the mark, one of them the border. The name then starts where the names of the rows below it do. */}
-      <Button variant="ghost" aria-label={isPending ? "Loading" : undefined} aria-busy={isPending} className={cn("max-w-full min-w-0 gap-2 pr-2 pl-[3px] font-semibold max-sm:pr-2 max-sm:pl-[3px]", className)} {...props}>
+      <Button variant="ghost" aria-label={isPending ? "Loading" : undefined} aria-busy={isPending} className={cn("max-w-full min-w-0 gap-2 pr-2 pl-[3px] font-semibold max-sm:pr-2 max-sm:pl-[3px]", className, OPEN)} {...props}>
         <img src={logo} alt="" className="size-6" />
         {isPending ? <Skeleton className={cn("w-24", ON_SIDE)} /> : <span className="truncate">{name}</span>}
         <Icon name="chevron-down" className="text-muted-foreground" />
@@ -52,7 +54,7 @@ function You({ user, faceOnly, className, ...props }: YouProps) {
       <Button
         variant="ghost" size="lg"
         // The face stands below the mark of the workspace.
-        className={cn(faceOnly ? "-mr-1 aspect-square px-0 max-sm:px-0" : "min-w-0 flex-1 justify-start gap-2 pr-2 pl-[3px]", className)}
+        className={cn(faceOnly ? "-mr-1 aspect-square px-0 max-sm:px-0" : "min-w-0 flex-1 justify-start gap-2 pr-2 pl-[3px]", className, OPEN)}
         {...props}
       >
         <Avatar user={user} size={faceOnly ? 28 : 36} />
