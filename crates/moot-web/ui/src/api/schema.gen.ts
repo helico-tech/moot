@@ -259,6 +259,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspace.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Every workspace: its name, its address and how many people are in it. */
+        post: operations["workspace.list"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspace.create": {
         parameters: {
             query?: never;
@@ -1662,6 +1679,40 @@ export interface components {
             /** @description Send it back as `cursor` for the next page. `null` on the last one. */
             next_cursor: string | null;
         };
+        ServerWorkspaceList: {
+            items: components["schemas"]["ServerWorkspace"][];
+            /**
+             * Format: uint32
+             * @description The length of `items`.
+             */
+            count: number;
+            /**
+             * Format: uint32
+             * @description The most there could be.
+             */
+            limit: number;
+            /** @description Whether more exist. */
+            truncated: boolean;
+            /** @description Send it back as `cursor` for the next page. `null` on the last one. */
+            next_cursor: string | null;
+        };
+        /** @description A workspace as whoever runs the server sees it: not what is in it. */
+        ServerWorkspace: {
+            /** Format: int64 */
+            id: number;
+            address: string;
+            name: string;
+            /**
+             * Format: uint32
+             * @description People, not bots.
+             */
+            member_count: number;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            created_at: number;
+        };
         /** @description All that a client starts with, as it was at one moment. */
         Boot: {
             me: components["schemas"]["Me"];
@@ -2329,6 +2380,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Nothing"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "workspace.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Nothing"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerWorkspaceList"];
                 };
             };
             /** @description Not done */

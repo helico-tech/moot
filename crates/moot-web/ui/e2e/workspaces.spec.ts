@@ -1,33 +1,135 @@
-import { box } from "./chat";
+import type { Page } from "@playwright/test";
+import { box, message, send } from "./chat";
 import { expect, passkeys, test } from "./fixtures";
+import { NOOR, signIn } from "./person";
 
-// Several workspaces on one server: docs/design/ui.md, section 3, "Routes". Going from one to another comes with M2.5-04.
+// Several workspaces on one server: docs/design/ui.md, sections 3 ("Routes"), 5.2, 5.13 and 5.15.
 
-test("`/` leads to the workspace that was open last, and each keeps what was typed there @webkit", async ({ server }) => {
+/** The menu behind the name of the workspace. The name says so when another one has something new. */
+const ELSEWHERE = ", something new in another workspace";
+const name = (page: Page, workspace: string, news = false) => page.getByRole("button", { name: workspace + (news ? ELSEWHERE : ""), exact: true });
+async function menuOf(page: Page, workspace: string) {
+  await page.getByRole("button", { name: new RegExp(`^${workspace}`) }).click();
+  const menu = page.getByRole("menu");
+  await expect(menu).toBeVisible();
+  return menu;
+}
+const switchTo = async (page: Page, from: string, to: string) => (await menuOf(page, from)).getByRole("menuitem", { name: to }).click();
+
+test("E7-01 two workspaces, each with its own channels, people and drafts @webkit", async ({ server }) => {
   const mia = await server.setup();
-  await mia.api("workspace.create", { name: "Yacht Club", address: "yacht-club" });
-  const page = await mia.open(`${server.url}/`), name = (name: string) => page.getByRole("button", { name, exact: true });
-  await expect(name("Test")).toBeVisible(); // the first by name: this browser has had none yet
-  await expect(page).toHaveURL(`${server.url}/test/c/1`);
+  await server.join("ben", "Ben Okafor");
+  const page = await mia.open(), dialog = page.getByRole("dialog", { name: "New workspace" });
+  await send(page, "Hello Test");
   await box(page).fill("only for Test");
 
-  await page.goto(`${server.url}/yacht-club/c/general`);
-  await expect(name("Yacht Club")).toBeVisible();
+  const menu = await menuOf(page, "Test");
+  await expect(menu.getByRole("group", { name: "Workspaces" }), "with one there is nothing to choose").toHaveCount(0);
+  await menu.getByRole("menuitem", { name: "New workspace" }).click();
+  await dialog.getByRole("button", { name: "Create workspace" }).click();
+  await expect(dialog).toContainText("Enter a name.");
+  await expect(dialog).toContainText("Enter an address.");
+  mia.expectErrors(/409/);
+  await dialog.getByRole("textbox", { name: "Name" }).fill("Test");
+  await expect(dialog.getByRole("textbox", { name: "Address" })).toHaveValue("test");
+  await dialog.getByRole("button", { name: "Create workspace" }).click();
+  await expect(dialog).toContainText("There is already a workspace at this address.");
+  await dialog.getByRole("textbox", { name: "Name" }).fill("Other");
+  await expect(dialog).not.toContainText("There is already a workspace at this address."); // it was said of the other address
+  await dialog.getByRole("button", { name: "Create workspace" }).click();
+
+  await expect(page).toHaveURL(`${server.url}/other/c/1`);
+  await expect(name(page, "Other")).toBeVisible();
   await expect(box(page)).toHaveValue("");
-  await box(page).fill("only for the club");
-  await page.goto(`${server.url}/`);
-  await expect(page).toHaveURL(`${server.url}/yacht-club/c/1`);
-  await expect(box(page)).toHaveValue("only for the club");
-  await page.goto("/");
+  await send(page, "Hello Other");
+  await expect(message(page, "Hello Other")).toBeVisible();
+  await expect(message(page, "Hello Test")).toHaveCount(0);
+  await mia.in("/other")("channel.create", { name: "sails" });
+  await page.getByRole("navigation").getByRole("link", { name: "sails" }).click();
+  await box(page, "sails").fill("only for Other");
+  const { items: people } = await mia.in("/other")("user.list", {});
+  expect(people.map(({ handle }) => handle)).toEqual(["mia"]);
+
+  await switchTo(page, "Other", "Test");
+  await expect(page).toHaveURL(server.at("/c/1"));
   await expect(box(page)).toHaveValue("only for Test");
+  await expect(message(page, "Hello Test")).toBeVisible();
+  await expect(message(page, "Hello Other")).toHaveCount(0);
+  await expect(page.getByRole("navigation").getByRole("link", { name: "sails" })).toHaveCount(0);
+
+  await switchTo(page, "Test", "Other");
+  await expect(page).toHaveURL(`${server.url}/other/c/2`); // where she was
+  await expect(box(page, "sails")).toHaveValue("only for Other");
+  const again = await menuOf(page, "Other");
+  await expect(again.getByRole("group", { name: "Workspaces" }).getByRole("menuitem")).toHaveText([/^Other/, /^Test/]);
+  await expect(again.getByRole("menuitem", { name: "Other" })).toHaveAttribute("aria-current", "true");
+  await page.keyboard.press("Escape");
+  await expect(again).toHaveCount(0);
+
+  await page.goBack();
+  await expect(name(page, "Test")).toBeVisible();
+  await expect(page).toHaveURL(server.at("/c/1"));
+  await expect(box(page)).toHaveValue("only for Test");
+  await page.goForward();
+  await expect(name(page, "Other")).toBeVisible();
+  await expect(box(page, "sails")).toHaveValue("only for Other");
 });
 
-test("a workspace that is not there for you says so, and leads to one that is", async ({ page, server, expectErrors }) => {
+test("E7-02 something new in another workspace @clock", async ({ server }) => {
+  const mia = await server.setup();
+  await mia.api("workspace.create", { name: "Other", address: "other" });
+  const ben = await server.join("ben", "Ben Okafor", "/other"), page = await mia.open("about:blank");
+  await page.clock.install();
+  await page.goto("/");
+  await expect(name(page, "Test")).toBeVisible();
+  await expect(box(page)).toBeFocused();
+
+  // In a minute at most, while she looks at it.
+  await ben.in("/other")("message.send", { channel: 1, text: "Anyone here?" });
+  await page.clock.runFor(61_000);
+  await expect(name(page, "Test", true)).toBeVisible();
+  await expect(page).toHaveTitle("#general · Test"); // the tab is about this one
+  let menu = await menuOf(page, "Test");
+  await expect(menu.getByRole("menuitem", { name: "Other, unread" })).toBeVisible();
+  await expect(menu.locator("[data-slot=count-pill]")).toHaveCount(0);
+
+  // The menu asks when it opens.
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await ben.in("/other")("message.send", { channel: 1, text: "@mia, are you?" });
+  menu = await menuOf(page, "Test");
+  await expect(menu.getByRole("menuitem", { name: "Other, 1 new for you" })).toBeVisible();
+  await menu.getByRole("menuitem", { name: "Other" }).click();
+
+  // And it goes when she has read it.
+  await expect(message(page, "Anyone here?")).toBeVisible();
+  await expect.poll(async () => (await mia.api("account.show", {})).workspaces.items.map(({ unread, mention_count }) => [unread, mention_count])).toEqual([[false, 0], [false, 0]]);
+  await switchTo(page, "Other", "Test");
+  await expect(name(page, "Test")).toBeVisible();
+
+  // And at once when the tab is shown again.
+  await ben.in("/other")("message.send", { channel: 1, text: "Good." });
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+  await expect(name(page, "Test", true)).toBeVisible();
+});
+
+test("E7-04 signing out in one workspace is signing out in all @webkit", async ({ server }) => {
+  const mia = await server.setup();
+  await mia.api("workspace.create", { name: "Other", address: "other" });
+  const here = await mia.open(), there = await mia.open(`${server.url}/other`);
+  for (const [page, workspace] of [[here, "Test"], [there, "Other"]] as const) await expect(name(page, workspace)).toBeVisible();
+  mia.expectErrors(/401/);
+  await here.getByRole("navigation").getByRole("button", { name: "Mia Larsen" }).click();
+  await here.getByRole("menuitem", { name: "Sign out" }).click();
+  for (const page of [here, there]) await expect(page).toHaveURL(`${server.url}/login`);
+});
+
+test("E7-05 a workspace that is not there for you says so, and leads to one that is", async ({ page, server, expectErrors }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  await mia.api("workspace.create", { name: "Yacht Club", address: "yacht-club" });
+  await mia.api("workspace.create", { name: "Other", address: "other" });
   const his = await ben.open(), said: string[] = [];
   ben.expectErrors(/404/);
-  for (const at of ["yacht-club", "nobody-has-this", "c/7"]) { // one he is not in, one that is not there, and an address from before there were workspaces
+  for (const at of ["other/c/1", "nothing/", "c/7"]) { // one he is not in, one that is not there, and an address from before there were workspaces
     await his.goto(`${server.url}/${at}`);
     await expect(his.getByRole("heading", { name: "There’s no workspace here for you" })).toBeVisible();
     await expect(his.getByRole("navigation")).toHaveCount(0);
@@ -40,9 +142,107 @@ test("a workspace that is not there for you says so, and leads to one that is", 
   // Who is not signed in goes to sign in first, and is then where they were going.
   expectErrors(/401/, /404/);
   await passkeys(page, mia);
-  await page.goto(`${server.url}/yacht-club/channels`);
+  await page.goto(`${server.url}/other/channels`);
   await expect(page).toHaveURL("/login");
   await page.getByRole("button", { name: "Sign in with a passkey" }).click();
-  await expect(page).toHaveURL(`${server.url}/yacht-club/channels`);
-  await expect(page.getByRole("button", { name: "Yacht Club" })).toBeVisible();
+  await expect(page).toHaveURL(`${server.url}/other/channels`);
+  await expect(name(page, "Other")).toBeVisible();
+});
+
+test("`/` leads to the only workspace, to the one that was open last, or to the list @webkit", async ({ server }) => {
+  const mia = await server.setup();
+  const page = await mia.open(`${server.url}/`);
+  await expect(page).toHaveURL(server.at("/c/1")); // there is one
+
+  await mia.api("workspace.create", { name: "Other", address: "other" });
+  await page.goto(`${server.url}/other`);
+  await expect(name(page, "Other")).toBeVisible();
+  await page.goto(`${server.url}/`);
+  await expect(page).toHaveURL(`${server.url}/other/c/1`);
+
+  const phone = await mia.open(`${server.url}/`, { size: "phone" }), listOf = (page: Page) => page.getByRole("list", { name: "Your workspaces" }), list = listOf(phone);
+  await expect(list.getByRole("link")).toHaveCount(2); // this browser has had none yet
+  await expect(phone.getByRole("main")).toContainText("Signed in as Mia Larsen.");
+  await list.getByRole("link", { name: "Other" }).tap();
+  await expect(name(phone, "Other")).toBeVisible();
+  await expect(phone).toHaveURL(`${server.url}/other`); // on a phone that is the list of conversations
+
+  // Who looks at the list stays there, also when another tab has opened a workspace since. And a new one can be made from it.
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(`${server.url}/`);
+  await expect(listOf(page).getByRole("link")).toHaveCount(2);
+  await page.getByRole("button", { name: "New workspace" }).click();
+  await page.getByRole("textbox", { name: "Name" }).fill("Third");
+  await expect(name(await mia.open(`${server.url}/other`), "Other")).toBeVisible();
+  const asked = page.waitForResponse("**/account.show");
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+  await asked;
+  await expect(page.getByRole("textbox", { name: "Name" })).toHaveValue("Third");
+  await page.getByRole("button", { name: "Create workspace" }).click();
+  await expect(page).toHaveURL(`${server.url}/third/c/1`);
+  await expect(name(page, "Third")).toBeVisible();
+});
+
+test("the settings of the server are there for its admins, and for nobody else", async ({ page: fresh, server, expectErrors }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await mia.api("workspace.create", { name: "Other", address: "other" });
+  const page = await mia.open(), his = await ben.open();
+
+  await switchTo(page, "Test", "Server settings");
+  await expect(page).toHaveURL(`${server.url}/server/workspaces`);
+  await expect(page).toHaveTitle("Workspaces · moot");
+  const rows = page.getByRole("list", { name: "Workspaces" }).getByRole("listitem");
+  await expect(rows).toHaveText([/^Other\/other · 1 personOpen$/, /^Test\/test · 2 peopleOpen$/]);
+  await page.getByRole("button", { name: "New workspace" }).click();
+  await page.getByRole("textbox", { name: "Name" }).fill("Third");
+  await page.getByRole("button", { name: "Create workspace" }).click();
+  await expect(page).toHaveURL(`${server.url}/third/c/1`);
+  await page.goBack();
+  await expect(rows).toHaveCount(3);
+  await page.getByRole("button", { name: "Open Other" }).click();
+  await expect(name(page, "Other")).toBeVisible();
+  await page.goto(`${server.url}/server`);
+  await page.getByRole("button", { name: "Back to Other" }).click();
+  await expect(name(page, "Other")).toBeVisible();
+
+  const phone = await mia.open(`${server.url}/server/workspaces`, { size: "phone" }); // there a row is the way in itself
+  await phone.getByRole("listitem").getByRole("link", { name: "Other" }).tap();
+  await expect(name(phone, "Other")).toBeVisible();
+
+  // The list does not come: say so, and try again.
+  mia.expectErrors(/503/);
+  await page.route("**/api/v1/workspace.list", (route) => route.fulfill({ status: 503 }));
+  await page.goto(`${server.url}/server/workspaces`);
+  await expect(page.getByRole("main")).toContainText("Can’t load the workspaces");
+  await page.unroute("**/api/v1/workspace.list");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(rows).toHaveCount(3);
+
+  const menu = await menuOf(his, "Test");
+  await expect(menu.getByRole("menuitem", { name: "Settings", exact: true })).toBeVisible();
+  for (const name of ["New workspace", "Server settings"]) await expect(menu.getByRole("menuitem", { name })).toHaveCount(0);
+  await his.goto(`${server.url}/server/workspaces`);
+  await expect(his.getByRole("heading", { name: "This page doesn’t exist" })).toBeVisible();
+
+  // Who is not signed in goes to sign in first, and is then where they were going.
+  expectErrors(/401/);
+  await passkeys(fresh, mia);
+  await fresh.goto(`${server.url}/server/workspaces`);
+  await expect(fresh).toHaveURL(`${server.url}/login`);
+  await fresh.getByRole("button", { name: "Sign in with a passkey" }).click();
+  await expect(fresh.getByRole("heading", { name: "Workspaces" })).toBeVisible();
+});
+
+test.describe("with the demo team", () => {
+  test.use({ serve: { kind: "team" } });
+
+  test("who is in no workspace is told so, and can sign out", async ({ page, context, server, expectErrors }) => {
+    await signIn(context, server, NOOR);
+    await page.goto(`${server.url}/`);
+    await expect(page.getByRole("heading", { name: "You’re in no workspace" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "New workspace" })).toHaveCount(0);
+    expectErrors(/401/);
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page).toHaveURL(`${server.url}/login`);
+  });
 });

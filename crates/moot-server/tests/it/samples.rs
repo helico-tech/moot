@@ -7,6 +7,7 @@ pub fn sample(id: &str) -> Value {
         "server.info"
         | "auth.logout"
         | "account.show"
+        | "workspace.list"
         | "client.boot"
         | "invite.list"
         | "auth.start"

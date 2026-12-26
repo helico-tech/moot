@@ -18,6 +18,8 @@ export const MIA: Who = { handle: "mia" };
 export const PRIYA: Who = { handle: "priya" };
 /** Another one. */
 export const TOM: Who = { handle: "tom" };
+/** She was in it once, and is in no workspace now. */
+export const NOOR: Who = { handle: "noor" };
 
 /** From here on `page.goto("/c/1")` is a page of the workspace, in every page of this browser. */
 export function atHome(context: BrowserContext, server: Server) {
@@ -44,10 +46,10 @@ export async function signIn(context: BrowserContext, server: Server, who = MIA)
 }
 
 /** Calls operations as this person, without a browser. `cookie`: the session that they have. */
-export function callerOf(server: Server, who: Who, cookie?: string) {
+export function callerOf(server: Server, who: Who, workspace = server.workspace, cookie?: string) {
   const { url } = server;
   const post = async (op: Op, input: unknown, cookie = "") => {
-    const answer = await fetch(url + pathOf(op, server.workspace), { method: "POST", headers: { "content-type": "application/json", origin: url, cookie }, body: JSON.stringify(input) });
+    const answer = await fetch(url + pathOf(op, workspace), { method: "POST", headers: { "content-type": "application/json", origin: url, cookie }, body: JSON.stringify(input) });
     if (!answer.ok) throw new Error(`${op} as ${who.handle}: ${await answer.text()}`);
     return answer;
   };
@@ -69,17 +71,22 @@ export class Person implements Who {
   /** What goes wrong in their browsers. */
   readonly watch = new Watch();
   #server: Server;
+  #cookie?: string;
   #browser: Browser;
   #devices = new Map<Size, Promise<BrowserContext>>();
   /** Calls an operation as this person, without a browser. */
   readonly api: ReturnType<typeof callerOf>;
 
+  /** The same in another workspace: `mia.in("/other")("message.send", …)`. */
+  in(workspace: string) { return callerOf(this.#server, this, workspace, this.#cookie); }
+
   constructor(browser: Browser, server: Server, who: Who, cookie?: string) {
+    this.#cookie = cookie;
     this.handle = who.handle;
     this.passkey = who.passkey;
     this.#server = server;
     this.#browser = browser;
-    this.api = callerOf(server, who, cookie);
+    this.api = callerOf(server, who, server.workspace, cookie);
   }
 
   /** A page of their own, signed in. A second one is another tab of the same browser; a phone is another device. */

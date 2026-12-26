@@ -22,8 +22,9 @@ use moot_api::{
     ErrorCode, Finish, FinishPasskey, Invite, InviteShown, List, ListChannels, ListMembers, ListMessages, ListUsers,
     MakeSignInLink, MarkRead, Member, Membership, Message, MessagePage, MyWorkspace, NewInvite, Nothing, OPS,
     OneChannel, OneMember, OneMessage, Op, OpenDm, Passkey, PickDemoPerson, ReactToMessage, RemovePasskey,
-    RenamePasskey, RevokeInvite, Role, Scope, SendMessage, ServerInfo, SetNotify, SetupDone, ShowInvite, ShowUser,
-    SignInLink, Start, StartInvite, StartSetup, UpdateChannel, UpdateWorkspace, UseSignInLink, User, Who, Workspace,
+    RenamePasskey, RevokeInvite, Role, Scope, SendMessage, ServerInfo, ServerWorkspace, SetNotify, SetupDone,
+    ShowInvite, ShowUser, SignInLink, Start, StartInvite, StartSetup, UpdateChannel, UpdateWorkspace, UseSignInLink,
+    User, Who, Workspace,
 };
 use serde_json::Value;
 

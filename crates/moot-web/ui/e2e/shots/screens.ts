@@ -3,7 +3,7 @@ import type { Output } from "../../src/api/client";
 import { box, message, send, toStart } from "../chat";
 import type { TestServer } from "../fixtures";
 import { type Passkey, passkeys, stranger } from "../passkey";
-import { callerOf, MIA, PRIYA, signIn, TOM, type Who } from "../person";
+import { callerOf, MIA, NOOR, PRIYA, signIn, TOM, type Who } from "../person";
 import type { Serve } from "../server";
 
 /**
@@ -16,6 +16,8 @@ export type Screen = {
   /** The row in the screen catalogue of docs/design/ui.md, section 10. */
   id: string;
   path: string | ((server: TestServer) => Promise<string>);
+  /** The path is one of the server, and not of the workspace. */
+  at?: "server";
   /** Which server: the demo team, signed in as Mia, unless this and `as` say otherwise. */
   server?: Serve["kind"];
   as?: "nobody" | Who;
@@ -61,11 +63,22 @@ const sameLink = (page: Page) => page.route("**/api/v1/invite.create", async (ro
 /** A sign-in link for Mia. */
 const signInLink = async (server: TestServer) => (await callerOf(server, MIA)("account.sign_in_link", {})).url;
 /** The same for the address of a workspace, which begins with that of the server. */
-const samePort = (page: Page) => page.getByText(/localhost:\d+/).evaluate((el) => { el.firstChild!.nodeValue = el.firstChild!.nodeValue!.replace(/localhost:\d+/, "localhost:8484"); });
+const samePort = (page: Page) => page.getByText(/localhost:\d+/).evaluateAll((all) => { for (const { firstChild: text } of all) text!.nodeValue = text!.nodeValue!.replace(/localhost:\d+/, "localhost:8484"); });
 /** A server that Mia has just set up, on which she is alone. */
 const ownServer = async (page: Page, server: TestServer) => { await signIn(page.context(), server, await server.setup()); };
 /** One that is set up, and nobody is signed in. */
 const setUp = (_: Page, server: TestServer) => server.setup();
+/** An item of the menu behind the name of the workspace. */
+const workspaceMenu = async (page: Page) => {
+  await page.getByRole("button", { name: /^Harbour Bikes/ }).click();
+  await page.getByRole("menuitem").first().waitFor();
+};
+const newWorkspace = async (page: Page) => {
+  await workspaceMenu(page);
+  await page.getByRole("menuitem", { name: "New workspace" }).click();
+  await page.getByRole("dialog", { name: "New workspace" }).waitFor();
+  await samePort(page);
+};
 const invitePeople = async (page: Page) => {
   await page.getByRole("button", { name: "Invite people" }).first().click();
   await page.getByRole("dialog", { name: "Invite people" }).waitFor();
@@ -263,6 +276,17 @@ export const screens: Screen[] = [
       await tab.close();
     },
   },
+  { id: "start/choose", path: "/", at: "server" },
+  { id: "start/none", path: "/", at: "server", as: NOOR },
+  {
+    id: "start/none-admin",
+    path: "/",
+    at: "server",
+    before: (page) => page.route("**/api/v1/account.show", async (route) => {
+      const response = await route.fetch(), mine = (await response.json()) as Output<"account.show">;
+      await route.fulfill({ response, json: { ...mine, workspaces: { ...mine.workspaces, items: [] } } });
+    }),
+  },
   { id: "invite/empty", path: inviteLink(), as: "nobody", allow: [/401/] },
   {
     id: "invite/handle-taken",
@@ -292,7 +316,21 @@ export const screens: Screen[] = [
     server: "empty",
     before: ownServer,
   },
-  { id: "home/workspace-menu", path: "/", reach: (page) => page.getByRole("button", { name: "Harbour Bikes" }).click() },
+  { id: "home/workspace-menu", path: "/", reach: workspaceMenu },
+  { id: "home/workspace-menu-member", path: "/", as: PRIYA, reach: workspaceMenu },
+  { id: "workspace-new/empty", path: "/", reach: newWorkspace },
+  {
+    id: "workspace-new/taken",
+    path: "/",
+    reach: async (page) => {
+      await newWorkspace(page);
+      await page.getByRole("textbox", { name: "Name" }).fill("Harbour Bikes");
+      await page.getByRole("button", { name: "Create workspace" }).click();
+      await page.getByText("There is already a workspace at this address.").waitFor();
+      await samePort(page);
+    },
+    allow: [/409/],
+  },
   { id: "home/user-menu", path: "/", reach: (page) => page.getByRole("navigation").getByRole("button", { name: "Mia Larsen" }).click() },
   { id: "home/member", path: "/", as: PRIYA },
   { id: "conversation/long", path: "/c/general" },
@@ -527,6 +565,18 @@ export const screens: Screen[] = [
   { id: "settings/invites-empty", path: "/settings/invites", server: "empty", before: ownServer },
   { id: "settings/workspace", path: "/settings/workspace" },
   { id: "not-found/conversation", path: "/c/99999" },
+  {
+    id: "server/workspaces",
+    path: "/server/workspaces",
+    at: "server",
+    // One that Mia is not in, so without a way in. In the demo she is in both.
+    before: (page) => page.route("**/api/v1/workspace.list", async (route) => {
+      const response = await route.fetch(), { items, ...rest } = (await response.json()) as Output<"workspace.list">;
+      const other = { ...items[0]!, id: 99, name: "Lock Keepers", address: "lock-keepers", member_count: 5 };
+      await route.fulfill({ response, json: { ...rest, items: [...items, other] } });
+    }),
+  },
+  { id: "not-found/workspace", path: "/nothing-here/", at: "server", allow: [/404/] },
   { id: "not-found/page", path: "/nothing/here" },
   { id: "no-ui/page", path: "/", server: "no-ui" },
   { id: "kit/foundations", path: "/kit/foundations" },

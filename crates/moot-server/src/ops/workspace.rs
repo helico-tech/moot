@@ -1,11 +1,18 @@
 use moot_api::{
-    ApiError, ChannelKind, CreateWorkspace, EventBody, MyWorkspace, Role, Time, UpdateWorkspace, Workspace,
+    ApiError, ChannelKind, CreateWorkspace, EventBody, List, MyWorkspace, Nothing, Role, ServerWorkspace, Time,
+    UpdateWorkspace, Workspace,
 };
 
 use super::{Cx, account, channel};
 use crate::folder::Owner;
 use crate::store::{self, NewUser, Out, Sent, Transaction};
 use crate::{App, Server, auth, log, text};
+
+/// From the server's own database: no workspace is opened for it.
+pub async fn list(server: &Server, _: &Cx, _: Nothing) -> Result<List<ServerWorkspace>, ApiError> {
+    let all = server.accounts.read(store::all_workspaces).await?;
+    Ok(account::by_name(all, |one| (&one.name, one.id)))
+}
 
 pub async fn create(server: &Server, cx: &Cx, input: CreateWorkspace) -> Result<MyWorkspace, ApiError> {
     let name = text::name(&input.name).map_err(|e| e.at("name"))?;

@@ -53,8 +53,8 @@ pub use people::{
 };
 pub use reactions::{add_reaction, remove_reaction};
 pub use workspaces::{
-    Place, add_membership, add_workspace, call_workspace, make_ready, remove_unready, set_memberships, workspaces,
-    workspaces_in, workspaces_of,
+    Place, add_membership, add_workspace, all_workspaces, call_workspace, make_ready, remove_unready, set_memberships,
+    workspaces, workspaces_in, workspaces_of,
 };
 
 /// Which of the two kinds of database: contract.md, section 2.
