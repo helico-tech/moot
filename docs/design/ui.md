@@ -543,7 +543,7 @@ A few replies stand at the top. There are no day lines: a time from another day 
 ### 5.8 People and profile
 
 **People pane** (`channel.members`): a filter field when there are more than 10, "Add people" row first, 56 px high like the others (in `#general`: "Invite people"), then two-line rows: avatar with
-presence, name, handle; active first, then by name. A row opens the profile. On hover ⋯, on a touch screen always: "Remove from channel"
+presence (from M4), name, handle; active first (from M4), then by name. A row opens the profile. On hover ⋯, on a touch screen always: "Remove from channel"
 (`channel.remove_member`, admin or creator; asks for private channels; not in `#general`, and not on your own row: that is "Leave channel"). Who only looks at a channel, or at an archived one, has no "Add people". The header says "People" and the channel's
 name; the people button of the conversation closes the pane too. The pane takes the focus as a whole: who opens it wants to
 read, and on a phone a keyboard would cover the list. The filter finds a part of a name or a handle, without capitals and accents.
@@ -555,13 +555,13 @@ States: loading and failed, both below the filter and the first row, which are t
  ‹ Profile                    ✕
  ◍ (72)
  Priya Nair
- @priya · ● Active
+ @priya · ● Active               presence: from M4
  At the workshop
  [ Message ]                     dm.open
 ```
 
 The ‹ is there for who came from the list of people, and goes back to it; otherwise the pane closes to the conversation. The address of nobody says "That person doesn't exist". What the pane shows comes from `client.boot`, so it never loads.
-Your own: "Edit profile" instead. A bot: the "Bot" tag and no presence. Deactivated: the tag, no button. A name or
+Your own: "Edit profile" instead (from M4, with the page it opens). A bot: the "Bot" tag and no presence. Deactivated: the tag, no button. A name or
 avatar anywhere (message, reaction list, mention) opens this pane. Long names wrap to two lines here.
 
 ### 5.9 Dialogs from the shell
