@@ -1461,7 +1461,7 @@ WebAuthn through `webauthn-rs`; how, is in [passkeys.md](../references/passkeys.
 - **An attempt** is what `start` keeps: in memory, for 5 minutes, for one `finish` of the same operation, successful or not. It holds the challenge, the origin, and
   what was checked: for a setup or an invite the names and the hash of the link's token, for a new passkey the session. At most 10 000; then the oldest goes. After a restart all are gone.
 - Every `finish` can answer `invalid`, "That took too long. Try again.", for an attempt that is not there (any more), and `invalid`, "That passkey did not work. Try again.", when the
-  answer of the browser does not fit. The reason is in the log.
+  answer of the browser does not fit. The reason is in the log. A credential that is registered already is `conflict`, with the text "That passkey is in use already."
 - `credential` is an object of at most 16 KB. The library reads it; nothing in it is shown or logged.
 
 ### Where passkeys work
