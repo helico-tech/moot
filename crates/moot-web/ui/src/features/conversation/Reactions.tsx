@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { Message } from "@/api/messages";
 import { Avatar, type Face } from "@/components/ui/avatar";
 import { ListRow } from "@/components/ui/list-row";
@@ -61,10 +61,19 @@ export function Reactions({ message, whose, adds, ...by }: Props) {
 }
 
 function Chip({ one, by, onPress, onHold }: { one: Of; by: Reacting; onPress: (on: boolean) => void; onHold: () => void }) {
-  const mine = one.user_ids.includes(by.me), hold = useHold(onHold);
+  const mine = one.user_ids.includes(by.me), hold = useHold(onHold), button = useRef<HTMLButtonElement>(null);
+  // It goes with the last one who takes theirs off, and would take the focus along: the next one has it then, or the message.
+  useLayoutEffect(() => {
+    const chip = button.current!;
+    return () => {
+      if (chip !== document.activeElement) return;
+      const next = chip.nextElementSibling, message = chip.closest("article");
+      queueMicrotask(() => { if (!chip.isConnected) (next?.matches("[aria-pressed]") && next.isConnected ? next as HTMLElement : message)?.focus({ preventScroll: true }); }); // React hears of no focus before it is done
+    };
+  }, []);
   return (
     <Tooltip text={`${who(one, by)} reacted with ${one.emoji}`}>
-      <Reaction emoji={one.emoji} count={one.user_ids.length} mine={mine} onClick={() => onPress(!mine)} {...hold} />
+      <Reaction ref={button} emoji={one.emoji} count={one.user_ids.length} mine={mine} onMouseDown={(event) => event.preventDefault() /* who writes goes on writing */} onClick={() => onPress(!mine)} {...hold} />
     </Tooltip>
   );
 }

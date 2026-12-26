@@ -114,8 +114,27 @@ test("E2-10 a reaction and an answer with the keyboard alone, and the message ha
   await keys.press("Enter");
   await expect(chips(page)).toHaveCount(2);
   await expect(chip(page, "Add a reaction to your message")).toBeFocused();
-  await chip(page, "👀 1, you reacted").press("Space");
+  // One that goes with the press gives the focus to the next one, and the last one to its message.
+  await chip(page, "❤️ 1, you reacted").press("Space");
   await expect(chips(page)).toHaveCount(1);
+  await expect(chip(page, "👀 1, you reacted")).toBeFocused();
+  await keys.press("Enter");
+  await expect(chips(page)).toHaveCount(0);
+  await expect(row(page, "one")).toBeFocused();
+  await expect(row(page, "one")).toHaveCSS("outline-style", "solid");
+  await keys.press("ArrowDown");
+  await expect(row(page, "two")).toBeFocused();
+});
+
+test("a press on a reaction leaves the cursor in the message box @webkit", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/c/1"), id = await said(mia, page, "one");
+  await mia.api("message.react", { message_id: id, emoji: "🎉" });
+  await expect(box(page)).toBeFocused();
+  await page.keyboard.type("half ");
+  await chips(page).click();
+  await expect(chips(page)).toHaveCount(0);
+  await page.keyboard.type("done");
+  await expect(box(page)).toHaveValue("half done");
 });
 
 test("the picker finds, shows and remembers, and is loaded when it is first needed @webkit", async ({ server }) => {
