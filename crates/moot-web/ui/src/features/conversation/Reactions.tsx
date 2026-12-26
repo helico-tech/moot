@@ -40,7 +40,7 @@ export function Reactions({ message, whose, adds, ...by }: Props) {
   const held = message.reactions.find(({ emoji }) => emoji === listed?.emoji);
   if (listed?.open && !held) setListed({ ...listed, open: false }); // or it would open by itself when somebody adds that one again
   return (
-    <div data-slot="message-reactions" role="group" aria-label="Reactions" className="mt-1 mb-1 flex flex-wrap gap-1 max-sm:mt-2 max-sm:mb-2 max-sm:gap-y-3">
+    <div data-slot="message-reactions" role="group" aria-label="Reactions" className="mt-1 flex flex-wrap gap-1 max-sm:mt-2 max-sm:mb-2 max-sm:gap-y-3">
       {message.reactions.map((one) => <Chip key={one.emoji} one={one} by={by} onPress={(on) => onReact(message, one.emoji, on)} onHold={() => setListed({ emoji: one.emoji, open: true })} />)}
       {adds && (
         <EmojiPicker open={picking} setOpen={setPicking} align="start" onPick={(emoji) => onReact(message, emoji, true)} trigger={<AddReaction label={`Add a reaction to ${whose} message`} />} />
