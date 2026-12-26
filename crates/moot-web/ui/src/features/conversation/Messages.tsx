@@ -468,7 +468,7 @@ export function NotSent({ message: { nonce }, again }: { message: Unsent; again:
   return (
     <div className="flex items-center gap-2 pt-1 pb-0.5 text-sm">
       <p className="mr-1 text-destructive">Not sent.</p>
-      <Button size="sm" onClick={press((nonce) => { sendAgain(qc, nonce); again?.(); })}>Try again</Button>
+      <Button size="sm" variant={again && "ghost" /* the one that loads the list leads */} onClick={press((nonce) => { sendAgain(qc, nonce); again?.(); })}>Try again</Button>
       <Button size="sm" variant="ghost" className="-ml-1 max-sm:-ml-2" onClick={press((nonce) => drop(qc, [nonce]))}>Delete</Button>
     </div>
   );
