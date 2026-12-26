@@ -17,7 +17,8 @@ the server. The owner decided: no passwords at all. moot was not in use yet, so 
 - What hands over an account (a new passkey, a sign-in link, making a server admin) needs a passkey used in the last 10 minutes, so an
   unlocked laptop is not enough.
 - **`moot-server` depends on `webauthn-rs` 0.6**, without its default features and with `conditional-ui`, and on `webauthn-rs-proto` for one type of its options.
-  Checked notes: [passkeys.md](../references/passkeys.md). moot's own use of `argon2` and `rpassword` goes. The browser needs no library.
+  Checked notes: [passkeys.md](../references/passkeys.md). moot's own use of `argon2` goes. `rpassword` stays: `moot login` asks for a token
+  with it, without showing it. The browser needs no library.
 
 Not chosen:
 

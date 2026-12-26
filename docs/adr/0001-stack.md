@@ -2,7 +2,7 @@
 
 Status: accepted, 24 December 2026
 
-Changed since: [ADR 0004](0004-passkeys.md) takes out argon2 and rpassword, and adds webauthn-rs.
+Changed since: [ADR 0004](0004-passkeys.md) takes out argon2 and adds webauthn-rs.
 
 ## Context
 

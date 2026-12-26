@@ -21,18 +21,19 @@ Every story also meets "Done means" in [AGENTS.md](../../AGENTS.md).
 
 ## M6-01 Backup and restore
 
-**Goal.** One command makes a whole copy while people chat. Put back, it is the same workspace.
+**Goal.** One command makes a whole copy of every workspace while people chat. Put back, it is the same server.
 
 **Depends on:** M5-09
 
 **Done when**
 
 - [ ] The story starts with `node scripts/progress.mjs milestone M6 doing`.
-- [ ] `moot backup <folder>` does the five steps of release 8 ("Backup"), beside a running server. It prints the folder, the number of messages and
+- [ ] `moot backup <folder>` does the five steps of release 8 ("Backup"), beside a running server: each workspace, then `server.db`. It prints the folder, a line per workspace with the number of messages and
       files, and the size.
 - [ ] It refuses a folder that exists. A folder without `.part` is always a whole backup.
 - [ ] The events of the copy are started over, as in contract 5. The code is that of the copy before a migration (M1-09).
-- [ ] Without a `moot.db` it does what release 5 says.
+- [ ] A workspace that is made, and a person who joins, while it runs are whole in the copy or not in it.
+- [ ] Without a `server.db` it does what release 5 says.
 - [ ] Restoring by the commands of release 8 works. Open tabs load everything again by themselves.
 
 **Test**
@@ -48,7 +49,7 @@ Every story also meets "Done means" in [AGENTS.md](../../AGENTS.md).
 
 **Done when**
 
-- [ ] A folder from every released version opens with this one, and nothing is missing.
+- [ ] A folder from every version since 0.4.0 opens with this one, and nothing is missing. One from before is put aside.
 - [ ] E6-03 finds the last released binary by itself, in this order:
 
       | | The binary |
@@ -66,7 +67,7 @@ Every story also meets "Done means" in [AGENTS.md](../../AGENTS.md).
 
 **Test**
 
-- `contract.rs`: `old_databases_open` over every file in `tests/data/`.
+- `contract.rs`: `old_databases_open` over every version in `tests/data/`.
 - `just speed`, whole, on the owner's Mac.
 - End to end: E6-01, E6-03, E6-04
 
@@ -81,12 +82,12 @@ Every story also meets "Done means" in [AGENTS.md](../../AGENTS.md).
 - [ ] `deploy/compose/docker-compose.yml` is that of release 7. `ci.yml` checks it: the last line of the job `docker`.
 - [ ] On a machine with a public name, the comment at the top of the file is all it takes to get a certificate, the setup link and a working chat.
       The owner lends the name.
-- [ ] The image is built from `main` on that machine, because the newest released one, 0.6.0, has no `moot backup`:
+- [ ] The image is built from `main` on that machine, because the newest released one, 0.7.0, has no `moot backup`:
       `docker build -f deploy/docker/Dockerfile -t ghcr.io/helico-tech/moot:next .`, and `.env` has `MOOT_VERSION=next`. On a Mac, where a
       command names the `moot` of Homebrew, `target/release/moot` from `main` takes its place.
 - [ ] Every other command of release 8 was run as written, or put right: the nightly backup with cron and with Docker, both restores, going
       back to an older version, `tailscale serve`, the Cloudflare Tunnel. Only `docker compose pull` waits for M6-06: `next` is in no registry.
-- [ ] Behind Caddy these work: sign in with the `__Host-` cookie, the stream for an hour, an upload of 50 MB, a push, and the rate limit per
+- [ ] Behind Caddy these work: sign in with a passkey, the `__Host-` cookie, the stream for an hour, an upload of 50 MB, a push, and the rate limit per
       visitor.
 - [ ] Each point of the "Checklist for a host" is true and can be checked by a host.
 
@@ -105,7 +106,7 @@ Every story also meets "Done means" in [AGENTS.md](../../AGENTS.md).
 
 - [ ] All rows of the catalogue were read in all four pictures by new designers, with the four overview sheets, against all 40 items of the quality
       bar (testing 8, ui 11). Not a sample: every row.
-- [ ] All 11 missions of testing 8.4 ran, and each is `done`.
+- [ ] All 12 missions of testing 8.4 ran, and each is `done`.
 - [ ] No blocker and no major is open. Each minor and polish finding from M0 to M5 that is still in `work/issues/` is fixed, or the owner said
       to leave it.
 - [ ] The texts on the screens are those of ui 8. Where the page was wrong, the page is changed.
@@ -132,7 +133,7 @@ Every story also meets "Done means" in [AGENTS.md](../../AGENTS.md).
 - [ ] README.md is that of release 10, at most two screens, with its pictures. Someone who follows it from an empty machine has a running
       moot.
 - [ ] Every sentence of both was checked against the product. No Homebrew command in either, as long as the tap is private.
-- [ ] The site is ready and not yet public: M6-06 deploys it. The newest release is still 0.6.0, and it has no `moot backup`.
+- [ ] The site is ready and not yet public: M6-06 deploys it. The newest release is still 0.7.0, and it has no `moot backup`.
 
 **Test**
 
