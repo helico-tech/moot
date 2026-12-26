@@ -1,8 +1,8 @@
 import { connect, createServer, type Socket } from "node:net";
 import type { Page } from "@playwright/test";
 import { box, message, send, tabBack, texts, toStart } from "./chat";
-import { expect, test } from "./fixtures";
-import { OWNER, signIn } from "./person";
+import { expect, passkeys, test } from "./fixtures";
+import { type Person, signIn } from "./person";
 
 // Writing and sending, and how it gets to the others (ui.md, 5.4 and section 6, "Sending").
 
@@ -250,14 +250,13 @@ test("each conversation keeps its draft, until it is sent @webkit", async ({ ser
 });
 
 test("somebody else who signs in sees no draft, and the same person has theirs", async ({ server }) => {
-  const mia = await server.setup();
-  await server.join("ben", "Ben Okafor");
-  const page = await mia.open("/");
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  const page = await mia.open("/"), device = await passkeys(page);
   mia.expectErrors(/401/, /500/);
-  const signInAs = async (handle: string) => {
-    await page.getByRole("textbox", { name: "Handle" }).fill(handle);
-    await page.getByRole("textbox", { name: "Password" }).fill(OWNER.password);
-    await button(page, "Sign in").click();
+  const signInAs = async (person: Person) => {
+    await device.forget();
+    await device.has(person);
+    await button(page, "Sign in with a passkey").click();
   };
   /** Her session ends, and she did not choose that. */
   const ends = async () => {
@@ -270,12 +269,12 @@ test("somebody else who signs in sees no draft, and the same person has theirs",
   await expect(page.getByText("Not sent.")).toBeVisible();
   await page.keyboard.type("Ben must not see this");
   await ends();
-  await signInAs("mia");
+  await signInAs(mia);
   await expect(box(page)).toHaveValue("Ben must not see this");
   await expect(message(page, "not for Ben")).toContainText("Not sent.");
 
   await ends();
-  await signInAs("ben");
+  await signInAs(ben);
   await expect(button(page, "Ben Okafor")).toBeVisible();
   await expect(box(page)).toHaveValue("");
   await expect(page.getByText("This is the start of #general.")).toBeVisible();
@@ -286,7 +285,7 @@ test("somebody else who signs in sees no draft, and the same person has theirs",
   await page.keyboard.type("Ben’s own");
   await button(page, "Ben Okafor").click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
-  await expect(button(page, "Sign in")).toBeVisible();
+  await expect(button(page, "Sign in with a passkey")).toBeVisible();
   expect(await page.evaluate(() => Object.keys(localStorage))).toEqual([]);
 });
 
@@ -857,8 +856,7 @@ test("the bar is there when moot was updated, and Reload brings the new app", as
 
 // Mia's tab is open while her session ends, and Ben signs in to the same browser. With `asleep` the tab is not told of it.
 for (const asleep of [false, true]) test(`a tab goes to whoever has signed in since, ${asleep ? "also when it slept through that" : "at once"}`, async ({ server }) => {
-  const mia = await server.setup();
-  await server.join("ben", "Ben Okafor");
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
   const channel = await mia.api("channel.create", { kind: "private", name: "hers-alone" });
   const page = await mia.open("/kit/lists"), context = page.context();
   mia.expectErrors(/401/);
@@ -876,7 +874,7 @@ for (const asleep of [false, true]) test(`a tab goes to whoever has signed in si
   gone = true;
   cut();
   await context.clearCookies();
-  await signIn(context, server, { handle: "ben", password: OWNER.password });
+  await signIn(context, server, ben);
   let asked = 0;
   page.on("request", (request) => { if (request.isNavigationRequest()) asked++; });
   // Playwright cannot look at a page that is on its way out, so it writes down itself whether there was still something to see.

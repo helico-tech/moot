@@ -1,7 +1,8 @@
 import { type ReactNode, useEffect } from "react";
 import logo from "@/components/logo.svg?inline";
-import { Button, type ButtonProps } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Loading, Skeleton } from "@/components/ui/skeleton";
+import type { Busy } from "./press";
 
 type Props = {
   title: string;
@@ -31,32 +32,43 @@ export function Card({ title, text, children }: Props) {
   );
 }
 
-/** Such a page before it is known what it says: a title, a line, and the fields of a new account with their hints. */
+/** Such a page before it is known what it says: a title, a line, the fields of a new account, and what stands above its button. */
 export const CardSkeleton = () => (
   <Frame name="moot">
     <Loading className="mt-4">
       <div className="flex h-7 items-center"><Skeleton shape="block" className="h-6 w-3/4" /></div>
       <div className="mt-1 flex h-5 items-center max-sm:h-[22px]"><Skeleton className="w-1/2" /></div>
       <div className="mt-6 flex flex-col gap-4">
-        {[["w-16"], ["w-12", "w-40"], ["w-14", "w-32"]].map(([label, hint]) => (
+        {[["w-16"], ["w-12", "w-40"]].map(([label, hint]) => (
           <div key={label} className="flex flex-col gap-1">
             <div className="flex h-4 items-center max-sm:h-[18px]"><Skeleton className={label} /></div>
             <Skeleton shape="block" className="h-10 max-sm:h-11" />
             {hint && <div className="flex h-4 items-center max-sm:h-[18px]"><Skeleton className={hint} /></div>}
           </div>
         ))}
+        <div className="flex h-10 items-center max-sm:h-11"><Skeleton className="w-full" /></div>
         <Skeleton shape="block" className="mt-2 h-10 max-sm:h-11" />
       </div>
     </Loading>
   </Frame>
 );
 
+type SubmitProps = {
+  busy?: Busy;
+  disabled?: boolean;
+  /** Another button. */
+  beside?: ReactNode;
+  children: ReactNode;
+};
+
 /**
  * The button of the form on such a page. On a phone that is too small for all of it the fields go past behind it, and it stays
  * at the very bottom. On a lower screen, as beside a keyboard, it would cover the field that one is at: there it goes along.
+ * As the first thing of the form it has no gap of its own: the card's is there.
  */
-export const Submit = (props: Pick<ButtonProps, "loading" | "disabled" | "children">) => (
-  <div className="bg-background pt-2 max-sm:-mt-1 max-sm:-mb-3 max-sm:py-3 tall-phone:sticky tall-phone:-bottom-6 tall-phone:before:pointer-events-none tall-phone:before:absolute tall-phone:before:inset-x-0 tall-phone:before:bottom-full tall-phone:before:h-2 tall-phone:before:bg-linear-to-t tall-phone:before:from-background">
-    <Button type="submit" variant="primary" size="lg" className="w-full" {...props} />
+export const Submit = ({ busy, disabled, beside, children }: SubmitProps) => (
+  <div className="flex gap-2 bg-background pt-2 first:pt-0 max-sm:-mt-1 max-sm:-mb-3 max-sm:flex-col max-sm:py-3 max-sm:first:mt-0 max-sm:first:pt-0 tall-phone:sticky tall-phone:-bottom-6 tall-phone:before:pointer-events-none tall-phone:before:absolute tall-phone:before:inset-x-0 tall-phone:before:bottom-full tall-phone:before:h-2 tall-phone:before:bg-linear-to-t tall-phone:before:from-background">
+    <Button type="submit" variant="primary" size="lg" className="sm:flex-1" loading={busy !== undefined} disabled={disabled}>{busy === "browser" ? "Look at your browser…" : children}</Button>
+    {beside}
   </div>
 );

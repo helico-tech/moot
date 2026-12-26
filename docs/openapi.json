@@ -60,48 +60,6 @@
         "security": []
       }
     },
-    "/api/v1/setup.complete": {
-      "post": {
-        "operationId": "setup.complete",
-        "summary": "Makes the first account and the first workspace, and signs this browser in.",
-        "tags": [
-          "setup"
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CompleteSetup"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Done",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SetupDone"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Not done",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "security": []
-      }
-    },
     "/api/v1/setup.start": {
       "post": {
         "operationId": "setup.start",
@@ -156,7 +114,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Finish"
+                "$ref": "#/components/schemas/FinishPasskey"
               }
             }
           }
@@ -325,48 +283,6 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/PickDemoPerson"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Done",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Account"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Not done",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "security": []
-      }
-    },
-    "/api/v1/auth.login": {
-      "post": {
-        "operationId": "auth.login",
-        "summary": "Signs a browser in.",
-        "tags": [
-          "auth"
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Login"
               }
             }
           }
@@ -2364,59 +2280,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Finish"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Done",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Account"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Not done",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "security": []
-      }
-    },
-    "/{workspace}/api/v1/invite.accept": {
-      "parameters": [
-        {
-          "name": "workspace",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "string"
-          }
-        }
-      ],
-      "post": {
-        "operationId": "invite.accept",
-        "summary": "Makes an account with an invite link, and signs this browser in to it.",
-        "tags": [
-          "invite"
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AcceptInvite"
+                "$ref": "#/components/schemas/FinishPasskey"
               }
             }
           }
@@ -2454,41 +2318,6 @@
         "additionalProperties": false,
         "description": "An input or an output without fields."
       },
-      "CompleteSetup": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "token": {
-            "type": "string",
-            "description": "What stands behind `#` in the setup link"
-          },
-          "workspace_name": {
-            "type": "string"
-          },
-          "workspace_address": {
-            "type": "string",
-            "description": "Where it is: 2 to 32 small letters, digits and dashes. It cannot be changed later"
-          },
-          "handle": {
-            "type": "string",
-            "description": "What people type after @ to mention you"
-          },
-          "name": {
-            "type": "string"
-          },
-          "password": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "token",
-          "workspace_name",
-          "workspace_address",
-          "handle",
-          "name",
-          "password"
-        ]
-      },
       "StartSetup": {
         "type": "object",
         "additionalProperties": false,
@@ -2518,6 +2347,30 @@
           "workspace_address",
           "name",
           "handle"
+        ]
+      },
+      "FinishPasskey": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "attempt": {
+            "type": "string",
+            "description": "What the start answered"
+          },
+          "credential": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "What the browser answered, in the JSON form of the standard"
+          },
+          "name": {
+            "type": "string",
+            "description": "What to call it, such as \"Safari on Mac\"",
+            "default": "Passkey"
+          }
+        },
+        "required": [
+          "attempt",
+          "credential"
         ]
       },
       "Finish": {
@@ -2565,22 +2418,6 @@
           "handle"
         ]
       },
-      "Login": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "handle": {
-            "type": "string"
-          },
-          "password": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "handle",
-          "password"
-        ]
-      },
       "MakeSignInLink": {
         "type": "object",
         "additionalProperties": false,
@@ -2594,30 +2431,6 @@
             "description": "Whom it signs in. Without it: you"
           }
         }
-      },
-      "FinishPasskey": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "attempt": {
-            "type": "string",
-            "description": "What `passkey.start` answered"
-          },
-          "credential": {
-            "type": "object",
-            "additionalProperties": true,
-            "description": "What the browser answered, in the JSON form of the standard"
-          },
-          "name": {
-            "type": "string",
-            "description": "What to call it, such as \"Safari on Mac\"",
-            "default": "Passkey"
-          }
-        },
-        "required": [
-          "attempt",
-          "credential"
-        ]
       },
       "RenamePasskey": {
         "type": "object",
@@ -3158,32 +2971,6 @@
           "token",
           "name",
           "handle"
-        ]
-      },
-      "AcceptInvite": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "token": {
-            "type": "string",
-            "description": "What stands behind `#` in the invite link"
-          },
-          "handle": {
-            "type": "string",
-            "description": "What people type after @ to mention you"
-          },
-          "name": {
-            "type": "string"
-          },
-          "password": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "token",
-          "handle",
-          "name",
-          "password"
         ]
       },
       "ErrorBody": {
@@ -4339,37 +4126,59 @@
               "$ref": "#/components/schemas/DemoPerson"
             },
             "description": "Whom one can sign in as. `null`, but for `moot serve --demo`."
-          },
-          "min_password": {
-            "type": "integer",
-            "format": "uint32",
-            "minimum": 0,
-            "description": "How many characters a new password must have."
           }
         },
         "required": [
           "version",
           "needs_setup",
           "open_at",
-          "demo",
-          "min_password"
+          "demo"
         ]
       },
       "DemoPerson": {
         "type": "object",
         "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of their `User` in the oldest of their workspaces, for the colour of the face."
+          },
           "handle": {
             "type": "string"
           },
           "name": {
             "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
           }
         },
         "required": [
+          "id",
           "handle",
-          "name"
+          "name",
+          "role"
         ],
         "description": "Somebody of the made-up team."
+      },
+      "Start": {
+        "type": "object",
+        "properties": {
+          "attempt": {
+            "type": "string",
+            "description": "To send back with what the browser answers: within 5 minutes, and once."
+          },
+          "options": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "What `navigator.credentials` takes, in the JSON form of the standard."
+          }
+        },
+        "required": [
+          "attempt",
+          "options"
+        ],
+        "description": "What the browser needs to make a passkey, or to use one."
       },
       "SetupDone": {
         "type": "object",
@@ -4455,25 +4264,6 @@
           "mention_count"
         ],
         "description": "A workspace that you are in, and whether something is new there."
-      },
-      "Start": {
-        "type": "object",
-        "properties": {
-          "attempt": {
-            "type": "string",
-            "description": "To send back with what the browser answers: within 5 minutes, and once."
-          },
-          "options": {
-            "type": "object",
-            "additionalProperties": true,
-            "description": "What `navigator.credentials` takes, in the JSON form of the standard."
-          }
-        },
-        "required": [
-          "attempt",
-          "options"
-        ],
-        "description": "What the browser needs to make a passkey, or to use one."
       },
       "AccountShown": {
         "type": "object",

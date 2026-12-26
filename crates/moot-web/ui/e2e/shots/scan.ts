@@ -45,7 +45,7 @@ const RADII = [0, 4, 6, 8, 12];
 const SIZES = [
   { of: "[data-slot=page-header]", side: "height", desktop: [52], phone: [52] },
   { of: "[data-slot=nav-item]", side: "height", desktop: [28], phone: [44] },
-  { of: "[data-slot=button], [data-slot=icon-button], [data-slot=input], [data-slot=password-input], [data-slot=select]", side: "height", desktop: [28, 32, 40], phone: [44] },
+  { of: "[data-slot=button], [data-slot=icon-button], [data-slot=input], [data-slot=select]", side: "height", desktop: [28, 32, 40], phone: [44] },
   { of: "[role=dialog]:not([data-slot=popover]), [role=alertdialog]", side: "width", desktop: [400, 480, 560], phone: null },
 ] as const;
 
@@ -367,6 +367,8 @@ function look({ part, theme, inter, unsure, TOKENS, TYPE, CODE, AVATARS, MARK, R
       if (worst > 1) found("offscreen", el, `${Math.round(worst)} px past the edge of the window`);
     }
     if (root.scrollWidth > root.clientWidth) found("sideways", "the page", `scrolls sideways: ${root.scrollWidth} px in a window of ${root.clientWidth} px`);
+    // A page that scrolls in its `main`, as those for signed out people do, is no box for something wide either.
+    for (const main of all("main")) if (scrolls(css(main).overflowX) && main.scrollWidth > main.clientWidth) found("sideways", main, `scrolls sideways: ${main.scrollWidth} px in ${main.clientWidth} px`);
 
     // ---- icon: on a grid of 16 px, so whatever its size is
     const drawing = (svg: Element) => [...svg.querySelectorAll("path, circle, ellipse, line, polyline, polygon, rect, text, use, image")];

@@ -3,7 +3,6 @@
 use std::net::{IpAddr, Ipv6Addr};
 use std::sync::OnceLock;
 
-use argon2::{Argon2, PasswordHasher, PasswordVerifier, password_hash::phc::PasswordHash};
 use axum::http::{HeaderMap, HeaderValue, header};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use moot_api::{Account, ApiError, ErrorCode, Role, Time};
@@ -14,13 +13,6 @@ use crate::passkeys::{self, New, Site};
 use crate::store::{NewAccount, Out, Transaction, Uid};
 use crate::{App, Shared, log, store};
 
-/// How many characters a new password must have.
-pub const MIN_PASSWORD: u32 = 10;
-/// How many passwords are hashed at a time: each takes 19 MiB and a whole core.
-pub const HASHERS: usize = 4;
-/// A hash that no password fits, with the numbers of the real ones: salt and hash are all zeros.
-const NOBODY: &str =
-    "$argon2id$v=19$m=19456,t=2,p=1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 /// How often `last_used_at` moves at most.
 const HOUR: i64 = 3_600_000;
 /// How long somebody who showed a passkey or a link can hand out their account.
@@ -236,34 +228,6 @@ pub async fn touch(server: &Shared, app: Option<&App>, cx: &Cx) {
     }
 }
 
-/// argon2id, 19 MiB, 2 passes, 1 lane: the crate's defaults. Never call it with a transaction open.
-pub async fn hash_password(server: &Shared, password: String) -> Result<String, ApiError> {
-    let hash = slowly(server, move || {
-        Argon2::default().hash_password(password.as_bytes()).map(|hash: PasswordHash| hash.to_string())
-    });
-    Ok(hash.await?.map_err(|e| store::Error::Other(format!("cannot hash a password: {e}")))?)
-}
-
-/// Whether this password fits the hash. Without one the answer is no, and takes as long. Never call it with a transaction
-/// open.
-pub async fn check_password(server: &Shared, password: String, hash: Option<String>) -> Result<bool, ApiError> {
-    slowly(server, move || {
-        let hash = hash.as_deref().unwrap_or(NOBODY);
-        Argon2::default().verify_password(password.as_bytes(), hash).is_ok()
-    })
-    .await
-}
-
-/// Waits for its turn. It keeps its place until it is done, also when the client has gone.
-async fn slowly<T: Send + 'static>(server: &Shared, f: impl FnOnce() -> T + Send + 'static) -> Result<T, ApiError> {
-    let turn = server.hashers.clone().acquire_owned().await;
-    let done = tokio::task::spawn_blocking(move || {
-        let _turn = turn;
-        f()
-    });
-    Ok(done.await.map_err(|e| store::Error::Other(e.to_string()))?)
-}
-
 /// A session that is about to be opened. Its secret is for the browser, once this is written.
 pub struct Opening {
     hash: [u8; 32],
@@ -297,32 +261,18 @@ impl Opening {
     }
 }
 
-/// What somebody new signs in with.
-pub enum First {
-    /// Its hash. Until M2.5-03.
-    Password(String),
-    Passkey(Box<New>),
-}
-
-/// Makes an account, and opens its first session.
+/// Makes an account with its passkey, and opens its first session.
 pub fn add_person(
     tx: &Transaction,
     out: &mut Out,
     (uid, handle, name): (Uid, &str, &str),
     server_admin: bool,
-    first: &First,
+    passkey: &New,
     session: &Opening,
 ) -> store::Result<Account> {
-    let password_hash = match first {
-        First::Password(hash) => Some(hash.as_str()),
-        First::Passkey(_) => None,
-    };
-    let id = store::add_account(tx, &NewAccount { uid, handle, name, password_hash, server_admin }, session.now)?;
-    let passkey = match first {
-        First::Password(_) => None,
-        First::Passkey(new) => Some(store::add_passkey(tx, id, new, session.now)?),
-    };
-    session.open(tx, out, id, passkey)?;
+    let id = store::add_account(tx, &NewAccount { uid, handle, name, server_admin }, session.now)?;
+    let passkey = store::add_passkey(tx, id, passkey, session.now)?;
+    session.open(tx, out, id, Some(passkey))?;
     store::account(tx, id)
 }
 
@@ -395,7 +345,7 @@ fn text<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers.get(name)?.to_str().ok()
 }
 
-/// Another scheme, such as the password of a proxy in front, is not for moot.
+/// Another scheme, such as the `Basic` of a proxy in front, is not for moot.
 fn bearer(headers: &HeaderMap) -> Option<&str> {
     let value = text(headers, "authorization")?;
     let (scheme, token) = value.split_once(' ').unwrap_or((value, ""));
@@ -483,16 +433,5 @@ mod tests {
             let got = address(&server, &headers, peer.parse().unwrap());
             assert_eq!(got, from.parse::<IpAddr>().unwrap(), "{url:?}, {peer}, {forwarded:?}");
         }
-    }
-
-    /// One that cannot be read would be refused at once, and tell which handles exist.
-    #[test]
-    fn the_hash_of_nobody_takes_as_long_as_a_real_one() {
-        let real: PasswordHash = Argon2::default().hash_password(b"ten or more").unwrap();
-        let nobody = PasswordHash::new(NOBODY).unwrap();
-        assert_eq!((nobody.algorithm, nobody.version, &nobody.params), (real.algorithm, real.version, &real.params));
-        assert_eq!(nobody.hash.unwrap().as_ref().len(), real.hash.unwrap().as_ref().len());
-        let no = Argon2::default().verify_password(b"ten or more", NOBODY).unwrap_err();
-        assert_eq!(no, argon2::password_hash::Error::PasswordInvalid);
     }
 }

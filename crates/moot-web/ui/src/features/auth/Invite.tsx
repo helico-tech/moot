@@ -1,10 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { type MouseEvent, useState } from "react";
 import { useNavigate } from "react-router";
 import { ApiError, call, words } from "@/api/client";
-import { useServer } from "@/app/server";
+import type { Way } from "@/app/boot";
 import { Button } from "@/components/ui/button";
-import { base } from "@/lib/address";
+import { base, goTo } from "@/lib/address";
 import { AccountForm } from "./AccountForm";
 import { Card, CardSkeleton } from "./Card";
 import { useToken } from "./token";
@@ -20,14 +20,14 @@ const isOver = (error: unknown) => error instanceof ApiError && (error.code === 
 
 /** `/invite#<token>`: whoever was sent the link makes an account, and is in. */
 export function Invite() {
-  const navigate = useNavigate(), token = useToken("/invite"), server = useServer();
+  const navigate = useNavigate(), token = useToken("/invite");
   const here = useQuery({ queryKey: ["who is here"], queryFn: ({ signal }) => whoIsHere(signal), gcTime: 0 });
   const { data: invite, error, isFetching, refetch } = useQuery({
     queryKey: ["invite.show", token], queryFn: ({ signal }) => call("invite.show", { token }, signal), enabled: token !== "", staleTime: Infinity, gcTime: 0,
   });
   const [over, setOver] = useState<{ token: string; why: string }>(); // while they typed
 
-  const waits = server.isPending || here.isPending;
+  const waits = here.isPending;
   if (!waits && here.data) return (
     <Card title={`You’re already in ${here.data.workspace}`} text={`You’re signed in as ${here.data.name}.`}>
       <Button variant="primary" size="lg" className="w-full" onClick={() => navigate("/")}>Open moot</Button>
@@ -47,12 +47,17 @@ export function Invite() {
     if (isOver(error)) setOver({ token, why: error.message });
     return isOver(error);
   };
+  /** And back to here: the tab keeps the token. */
+  const signIn = (event: MouseEvent) => {
+    event.preventDefault();
+    goTo("/login", { from: `${base()}/invite`, why: "nobody" } satisfies Way, true);
+  };
   return (
     <Card title={`Join ${invite.workspace_name}`} text={invite.invited_by && `${invite.invited_by} invited you to the team chat.`}>
-      <AccountForm key={token} page="/invite" button="Join" send={({ name, handle, password }) => call("invite.accept", { token, name, handle, password }).then(base)} stopped={stopped} />
+      <AccountForm key={token} page="/invite" start={({ name, handle }) => call("invite.start", { token, name, handle })} finish={(passkey) => call("invite.finish", passkey).then(base)} stopped={stopped} />
       <p className="mt-6 flex items-center gap-1 text-sm text-muted-foreground max-sm:mt-3">
         Already have an account?
-        <a href="/login" className="flex min-h-6 items-center rounded-sm text-link underline underline-offset-2 max-sm:min-h-11">Sign in</a>
+        <a href="/login" onClick={signIn} className="flex min-h-6 items-center rounded-sm text-link underline underline-offset-2 max-sm:min-h-11">Sign in</a>
       </p>
     </Card>
   );

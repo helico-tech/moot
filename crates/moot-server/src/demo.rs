@@ -12,10 +12,6 @@ use crate::ops::{self, Cx, Place};
 use crate::store::{self, Kind, NewAccount, NewUser, Result, Store, Uid};
 use crate::{App, Clock, Server, Settings, Shared};
 
-/// The hash of `demo-team`, for all of them. It is no secret, and making it at each start would take time.
-const PASSWORD: &str =
-    "$argon2id$v=19$m=19456,t=2,p=1$tnqkM8AytjJL64k4KeGIkw$7WmrJt4miDLpFdr6ElfjB95xw/MnDgpEEhigSzdS6H8";
-
 const MINUTE: i64 = 60_000;
 const HOUR: i64 = 60 * MINUTE;
 const DAY: i64 = 24 * HOUR;
@@ -119,7 +115,7 @@ pub async fn server(settings: Settings) -> Result<Server> {
         store::make_ready(tx, id)?;
         for (i, &(handle, name, role)) in PEOPLE.iter().enumerate() {
             let server_admin = role == Role::Owner;
-            let person = NewAccount { uid: uid(i), handle, name, password_hash: Some(PASSWORD), server_admin };
+            let person = NewAccount { uid: uid(i), handle, name, server_admin };
             let account = store::add_account(tx, &person, start)?;
             // She is in no workspace any more.
             if handle != "noor" {

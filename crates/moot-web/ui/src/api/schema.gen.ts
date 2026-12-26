@@ -21,23 +21,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/setup.complete": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Makes the first account and the first workspace, and signs this browser in. */
-        post: operations["setup.complete"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/setup.start": {
         parameters: {
             query?: never;
@@ -134,23 +117,6 @@ export interface paths {
         put?: never;
         /** Signs this browser in as somebody of the made-up team. Only `moot serve --demo` has it. */
         post: operations["auth.demo"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth.login": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Signs a browser in. */
-        post: operations["auth.login"];
         delete?: never;
         options?: never;
         head?: never;
@@ -899,42 +865,12 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/{workspace}/api/v1/invite.accept": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Makes an account with an invite link, and signs this browser in to it. */
-        post: operations["invite.accept"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /** @description An input or an output without fields. */
         Nothing: Record<string, never>;
-        CompleteSetup: {
-            /** @description What stands behind `#` in the setup link */
-            token: string;
-            workspace_name: string;
-            /** @description Where it is: 2 to 32 small letters, digits and dashes. It cannot be changed later */
-            workspace_address: string;
-            /** @description What people type after @ to mention you */
-            handle: string;
-            name: string;
-            password: string;
-        };
         StartSetup: {
             /** @description What stands behind `#` in the setup link */
             token: string;
@@ -944,6 +880,19 @@ export interface components {
             name: string;
             /** @description What people type after @ to mention you */
             handle: string;
+        };
+        FinishPasskey: {
+            /** @description What the start answered */
+            attempt: string;
+            /** @description What the browser answered, in the JSON form of the standard */
+            credential: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description What to call it, such as "Safari on Mac"
+             * @default Passkey
+             */
+            name?: string;
         };
         Finish: {
             /** @description What the start answered */
@@ -961,29 +910,12 @@ export interface components {
             /** @description Of somebody of the made-up team */
             handle: string;
         };
-        Login: {
-            handle: string;
-            password: string;
-        };
         MakeSignInLink: {
             /**
              * Format: int64
              * @description Whom it signs in. Without it: you
              */
             account_id?: number | null;
-        };
-        FinishPasskey: {
-            /** @description What `passkey.start` answered */
-            attempt: string;
-            /** @description What the browser answered, in the JSON form of the standard */
-            credential: {
-                [key: string]: unknown;
-            };
-            /**
-             * @description What to call it, such as "Safari on Mac"
-             * @default Passkey
-             */
-            name?: string;
         };
         RenamePasskey: {
             /**
@@ -1220,14 +1152,6 @@ export interface components {
             name: string;
             /** @description What people type after @ to mention you */
             handle: string;
-        };
-        AcceptInvite: {
-            /** @description What stands behind `#` in the invite link */
-            token: string;
-            /** @description What people type after @ to mention you */
-            handle: string;
-            name: string;
-            password: string;
         };
         /** @description The body of every answer that is not a 200. */
         ErrorBody: {
@@ -1617,16 +1541,26 @@ export interface components {
             open_at: string | null;
             /** @description Whom one can sign in as. `null`, but for `moot serve --demo`. */
             demo: components["schemas"]["DemoPerson"][] | null;
-            /**
-             * Format: uint32
-             * @description How many characters a new password must have.
-             */
-            min_password: number;
         };
         /** @description Somebody of the made-up team. */
         DemoPerson: {
+            /**
+             * Format: int64
+             * @description Of their `User` in the oldest of their workspaces, for the colour of the face.
+             */
+            id: number;
             handle: string;
             name: string;
+            role: components["schemas"]["Role"];
+        };
+        /** @description What the browser needs to make a passkey, or to use one. */
+        Start: {
+            /** @description To send back with what the browser answers: within 5 minutes, and once. */
+            attempt: string;
+            /** @description What `navigator.credentials` takes, in the JSON form of the standard. */
+            options: {
+                [key: string]: unknown;
+            };
         };
         SetupDone: {
             account: components["schemas"]["Account"];
@@ -1661,15 +1595,6 @@ export interface components {
              * @description The messages for you in the same channels. 100 means "100 or more".
              */
             mention_count: number;
-        };
-        /** @description What the browser needs to make a passkey, or to use one. */
-        Start: {
-            /** @description To send back with what the browser answers: within 5 minutes, and once. */
-            attempt: string;
-            /** @description What `navigator.credentials` takes, in the JSON form of the standard. */
-            options: {
-                [key: string]: unknown;
-            };
         };
         AccountShown: {
             account: components["schemas"]["Account"];
@@ -1960,39 +1885,6 @@ export interface operations {
             };
         };
     };
-    "setup.complete": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CompleteSetup"];
-            };
-        };
-        responses: {
-            /** @description Done */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SetupDone"];
-                };
-            };
-            /** @description Not done */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
     "setup.start": {
         parameters: {
             query?: never;
@@ -2035,7 +1927,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Finish"];
+                "application/json": components["schemas"]["FinishPasskey"];
             };
         };
         responses: {
@@ -2168,39 +2060,6 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["PickDemoPerson"];
-            };
-        };
-        responses: {
-            /** @description Done */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Account"];
-                };
-            };
-            /** @description Not done */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    "auth.login": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["Login"];
             };
         };
         responses: {
@@ -3582,42 +3441,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Finish"];
-            };
-        };
-        responses: {
-            /** @description Done */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Account"];
-                };
-            };
-            /** @description Not done */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    "invite.accept": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AcceptInvite"];
+                "application/json": components["schemas"]["FinishPasskey"];
             };
         };
         responses: {

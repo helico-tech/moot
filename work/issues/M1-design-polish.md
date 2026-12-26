@@ -2,12 +2,10 @@
 
 **Found in** the review of M1, [M1.md](../design-review/M1.md). **Pick up with** the next story that touches the file.
 
-129 problems are left. None is a blocker or major: the three majors of round 4 are fixed, see the record.
+122 problems are left. None is a blocker or major: the three majors of round 4 are fixed, see the record.
 An id names the round and the finding; several ids are one problem that was found more than once. Where a line says that
 ui.md changes, or the words are those of ui.md, section 8, change the page in the same commit. When a problem is fixed, take
 its line out, and delete this file with the last one.
-
-M2.5 takes the password out. The findings about it go with M2.5-03, and "signed-out: fill in the handle" too: nobody types one.
 
 ## Server
 
@@ -17,10 +15,6 @@ M2.5 takes the password out. The findings about it go with M2.5-03, and "signed-
 
 ## Tests and pictures
 
-- **`tests/it/ops/auth.rs`** (minor; R1-104). No test sees that a hash is really made for an unknown handle (testing 9.5).
-  **Do:** A test that fails without the hash.
-- **`tests/it/ops/auth.rs`** (minor; R1-105). No test sees which cookie wins when one signs in over an older session. **Do:**
-  Move the clock over an hour, sign in as somebody else, and look at the cookie.
 - **`e2e/live.spec.ts`** (minor; R1-113). Tests leave `/kit/lists` while its scripts load, which can fail in WebKit now and
   then. **Do:** Wait until that page is quiet, as `fixtures.spec.ts` does.
 - **`api/connect.test.ts`** (minor; R1-116). Three rules of contract.md, section 5, have no unit test: offline, online, and a
@@ -95,19 +89,9 @@ M2.5 takes the password out. The findings about it go with M2.5-03, and "signed-
 
 ## Signing in and the first minutes
 
-- **signin/wrong-password**, phone (minor; R3-52, R4-45). Nothing says what a handle looks like, or whom to ask when one
-  forgot it or the password. **Do:** A hint under Handle, and one line of help.
-- **invite/handle-taken**, every size and theme (polish; R2-02, R3-53, R4-10). "That handle is taken." does not say what to
-  do. **Do:** "Try another one.", or name a free one. Together with R4-44.
-- **invite/empty**, phone (polish; R2-79). "Tom B. Okafor" becomes `tom-b.-okafor`. **Do:** Leave out full stops in
-  `lib/handle.ts`.
-- **setup/empty**, every size and theme (polish; R4-43). "Ødegård" becomes `degard`. **Do:** ø, æ, ß, ł, đ and þ to o, ae,
-  ss, l, d and th.
-- **signin/signed-out**, every size and theme (polish; R2-50). One has to type the handle again. **Do:** Fill it in, and give
-  Password the focus.
 - **channel-new/taken, invite/handle-taken**, every size and theme (polish; R1-40, R2-26). A red border and a blue ring
   compete round one field. **Do:** The ring in `--danger` while there is an error, in ui.md, section 4, too.
-- **signin/wrong-password**, phone, both themes (polish; R1-03, R3-20). The icon of the notice is 16 px and those of the
+- **setup/passkey-failed**, phone, both themes (polish; R1-03, R3-20). The icon of the notice is 16 px and those of the
   fields 20 px, so the texts do not line up. **Do:** 20 px on a phone.
 - **setup/no-token**, every size and theme (polish; R2-03). It does not say where the server printed the link. **Do:** "in
   its terminal or log".
@@ -123,7 +107,7 @@ M2.5 takes the password out. The findings about it go with M2.5-03, and "signed-
   short notice.
 - **invite-people/empty**, desktop (polish; R1-96, R4-50). The dialog does not say that one makes a link and sends it
   oneself. **Do:** One line under the title.
-- **settings/list**, desktop (polish; R3-54). There is no place for one's own name and password. **Do:** Comes with the
+- **settings/list**, desktop (polish; R3-54). There is no place for one's own name. **Do:** Comes with the
   account page, M4; ui.md says so.
 
 ## Home, menus and the palette

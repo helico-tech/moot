@@ -137,7 +137,18 @@ same for a test that only needs somebody.
 
 | What | Why it matters |
 |---|---|
-| A real browser and a real authenticator (Touch ID, a phone by QR code, a security key) | no browser was opened. M2.5-03 is the first |
-| The virtual authenticator of Chromium, `context.credentials` in WebKit | read in the types only |
+| A real authenticator (Touch ID, a phone by QR code, a security key) | the tests have one in software only |
+| `context.credentials` in WebKit | read in the types only |
 | Linux, musl | all of it is Rust, so no surprise is expected |
 | Firefox with a passkey on every system | moot tests Chromium and WebKit |
+
+## Seen in Chromium
+
+With its virtual authenticator, from M2.5-03 (`e2e/passkey.ts`):
+
+- `setUserVerified(false)` refuses at once, with `NotAllowedError`, for making a passkey and for using one.
+- `addCredential` takes a passkey that `node:crypto` made. `backupEligibility` has to be what it was at the start, and
+  `signCount` may not be lower than what the server saw last; else webauthn-rs refuses it.
+- A user id of another length than 16 bytes is refused before moot can look the passkey up ("Invalid UserID").
+- `http://localhost` and `http://moot.localhost` are both secure to the browser. `127.0.0.1` is too, but no passkey works
+  there: an address is no name.

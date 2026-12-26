@@ -53,8 +53,6 @@ fn rule(id: &str) -> Rule {
         "account.sign_in_link" | "passkey.start" | "passkey.list" => Rule::Account,
         "passkey.finish" => Rule::AccountWith("That took too long. Try again."),
         "passkey.rename" | "passkey.remove" => Rule::AccountWith("You have no such passkey."),
-        "setup.complete" => Rule::AnyoneWith("moot is already set up."),
-        "auth.login" => Rule::AnyoneWith("That handle and password don’t match."),
         "auth.logout" | "account.show" => Rule::Account,
         "workspace.create" => Rule::ServerAdmin,
         "invite.create" => Rule::WithASession,
@@ -70,7 +68,7 @@ fn rule(id: &str) -> Rule {
         "message.delete" => Rule::AuthorOrAdmin,
         "channel.unarchive" => Rule::AdminWhoCanRead,
         "invite.list" | "invite.revoke" => Rule::Own,
-        "invite.show" | "invite.start" | "invite.accept" => Rule::AnyoneWith("This invite link doesn’t work."),
+        "invite.show" | "invite.start" => Rule::AnyoneWith("This invite link doesn’t work."),
         _ => panic!("access.rs has no rule for {id}: add its line, from contract.md, section 9"),
     }
 }

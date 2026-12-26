@@ -131,7 +131,7 @@ export default function Overlays() {
       <Section title="Notice">
         <div className="flex max-w-100 flex-col gap-4">
           <FormNotice>You were signed out. Sign in to go on.</FormNotice>
-          <FormNotice kind="error">That handle and password don’t match.</FormNotice>
+          <FormNotice kind="error">No passkey was used. Try again, or see below.</FormNotice>
           <OnlyHere />
         </div>
       </Section>

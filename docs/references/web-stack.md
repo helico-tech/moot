@@ -182,9 +182,9 @@ form-action 'self';
 frame-ancestors 'none'
 ```
 
-Some Base UI parts (scroll area, select, password toggle) add a `<style>`, which this policy refuses. `<CSPProvider disableStyleElements>`
-from `@base-ui/react/csp-provider`, around the app once, stops that. It ran in Chromium and WebKit with the select, the
-password toggle and the seven components below, not with the scroll area.
+Some Base UI parts (scroll area, select) add a `<style>`, which this policy refuses. `<CSPProvider disableStyleElements>`
+from `@base-ui/react/csp-provider`, around the app once, stops that. It ran in Chromium and WebKit with the select
+and the seven components below, not with the scroll area.
 
 ## shadcn/ui on Base UI
 
@@ -890,13 +890,11 @@ export async function loadOlder(qc: QueryClient, key: Key) {
   qc.setQueryData<Page>(key, (page) => page && (page.items[0]?.id === first.id ? { ...page, items: [...before, ...page.items], has_older: older.has_older } : page));
 }
 
-/** Not crypto.randomUUID: a browser has that only on https and localhost. */
-const makeNonce = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
 let sent = 0;
 
 /** Shows the message at once, then puts the server's answer in its place. The event does the same, in either order. */
 export async function send(qc: QueryClient, me: number, channel: number, thread: number | null, text: string) {
-  const key = listKey(channel, thread), nonce = makeNonce(), at = Date.now();
+  const key = listKey(channel, thread), nonce = crypto.randomUUID(), at = Date.now();
   const show = (m: Message) => qc.setQueryData<Page>(key, (page) => page && put(page, m));
   show({
     id: Number.MAX_SAFE_INTEGER - 1e6 + ++sent, // after every real message, in the order sent

@@ -17,9 +17,8 @@ use tokio::net::TcpStream;
 
 use crate::access::NO_WORKSPACE;
 use crate::ops::types;
-use crate::passkey::Passkey;
 use crate::server::{Client, Options, TestServer, Workspace, names, nothing};
-use crate::signing_in;
+use crate::signing_in::{self, come_in, new_person, with_link};
 
 /// Two workspaces with the same ids in both: person 2, channel 2, message 5. An id that is looked up in the wrong place finds
 /// something. Ada is in the first only, and Ben in the second.
@@ -60,13 +59,9 @@ async fn the_stream_says_no_more_than_the_rest() {
 async fn an_invite_works_in_its_own_workspace_only() {
     let (s, b, ada, _) = two().await;
     let token = ada.invite(json!({"max_uses": 2})).await;
-    let input = json!({"token": token, "handle": "cara", "name": "Cara", "password": "ten or more"});
+    let input = json!({"token": token, "handle": "cara", "name": "Cara"});
     for address in ["other", "nowhere"] {
-        for (op, input) in [
-            ("invite.show", json!({"token": token})),
-            ("invite.accept", input.clone()),
-            ("invite.start", json!({"token": token, "handle": "cara", "name": "Cara"})),
-        ] {
+        for (op, input) in [("invite.show", json!({"token": token})), ("invite.start", input.clone())] {
             let e = s.nobody().at(address).fails(op, input).await;
             let wrong = "This invite link doesn’t work.";
             assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (404, "not_found", wrong));
@@ -75,7 +70,7 @@ async fn an_invite_works_in_its_own_workspace_only() {
     assert_eq!(s.ask("SELECT json_group_array(uses) FROM invites").await, json!([0]));
     assert_eq!(b.ask("SELECT json(count(*)) FROM users").await, 2);
     assert_eq!(s.ask_server("SELECT json(count(*)) FROM accounts").await, 4);
-    s.nobody().sign_in("invite.accept", input).await;
+    come_in(&s.nobody(), "invite", input).await;
 }
 
 #[tokio::test]
@@ -136,8 +131,8 @@ async fn a_bot_gives_way_to_who_joins() {
     let (bot, second) = (s.bot("ben").await, s.bot("ben-2").await);
     let mut hers = s.owner().events().await;
     let token = s.owner().invite(nothing()).await;
-    let input = json!({"token": token, "handle": "ben", "name": "Ben", "password": "ten or more"});
-    let (_, _, ben) = s.nobody().sign_in("invite.accept", input).await;
+    let input = json!({"token": token, "handle": "ben", "name": "Ben"});
+    let (_, ben) = come_in(&s.nobody(), "invite", input).await;
     assert_eq!(ben.call("client.boot", nothing()).await["me"]["user"]["handle"], "ben");
     // It has another one, that nobody had, and the same token.
     let told = hers.up_to_now().await;
@@ -206,21 +201,8 @@ async fn workspaces_of(client: &Client) -> Vec<String> {
     all.map(|one| one["address"].as_str().unwrap().to_string()).collect()
 }
 
-const PASSWORD: &str = "ten or more";
-
-async fn sign_in(s: &TestServer, handle: &str) -> Client {
-    s.nobody().sign_in("auth.login", json!({"handle": handle, "password": PASSWORD})).await.2
-}
-
 mod between_two_databases {
     use super::*;
-
-    /// Starts to make somebody new: their passkey, and the input of the finish.
-    async fn answer(nobody: &Client, start: &str, input: &Value) -> (Passkey, Value) {
-        let start = nobody.call(start, input.clone()).await;
-        let (key, credential) = Passkey::make(&start, &signing_in::origin(nobody));
-        (key, json!({"attempt": start["attempt"], "credential": credential}))
-    }
 
     #[tokio::test]
     async fn setting_up() {
@@ -233,7 +215,7 @@ mod between_two_databases {
                 "handle": "olga", "name": "Olga",
             });
             let nobody = s.nobody();
-            let (key, made) = answer(&nobody, "setup.start", &input).await;
+            let (key, made) = new_person(&nobody, "setup", input.clone()).await;
             let s = stopped(s, &nobody, "setup.finish", &made, step).await;
             // The account is there, with the server, and the link is used up.
             assert_eq!(s.nobody().fails("setup.start", input).await.message, "moot is already set up.");
@@ -259,7 +241,6 @@ mod between_two_databases {
         for step in 1..=5 {
             println!("after step {step}");
             let s = TestServer::start().await;
-            s.set_password(&s.owner(), PASSWORD).await;
             // Somebody else's: a backup that was put back, or a server's list that is older than its folders.
             let kept = s.dir().join("workspaces/7");
             fs::create_dir(&kept).unwrap();
@@ -268,7 +249,7 @@ mod between_two_databases {
             let s = stopped(s, &olga, "workspace.create", &input, step).await;
 
             let ready = step >= 4;
-            let olga = sign_in(&s, "olga").await;
+            let olga = with_link(&s, &s.nobody(), &s.owner()).await;
             let there: &[&str] = if ready { &["dock", "test"] } else { &["test"] };
             assert_eq!(workspaces_of(&olga).await, there);
             assert_eq!(folders(&s), if ready { vec!["1", "7", "8"] } else { vec!["1", "7"] });
@@ -295,7 +276,7 @@ mod between_two_databases {
             let token = s.owner().invite(json!({"max_uses": 2})).await;
             let input = |handle: &str| json!({"token": token, "handle": handle, "name": "Ben"});
             let nobody = s.nobody();
-            let (key, made) = answer(&nobody, "invite.start", &input("ben")).await;
+            let (key, made) = new_person(&nobody, "invite", input("ben")).await;
             let s = stopped(s, &nobody, "invite.finish", &made, step).await;
 
             let ben = signing_in::sign_in(&s.nobody(), &key).await;
@@ -311,8 +292,7 @@ mod between_two_databases {
                 assert_eq!(ben.call("client.boot", nothing()).await["me"]["user"]["handle"], "ben");
                 assert_eq!((s.ask(people).await, uses), (json!(["olga", "ben-2", "ben"]), json!(1)));
             }
-            let (_, made) = answer(&s.nobody(), "invite.start", &input("cara")).await;
-            s.nobody().sign_in("invite.finish", made).await;
+            come_in(&s.nobody(), "invite", input("cara")).await;
         }
     }
 

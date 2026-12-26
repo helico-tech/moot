@@ -229,6 +229,16 @@ test("an address with nothing stays that while others make channels, until one h
   await expect(chat(page, "plans")).toBeVisible();
 });
 
+test("the link of a channel is its whole address", async ({ server }) => {
+  const mia = await server.setup(), { id } = await mia.api("channel.create", { name: "plans" }), page = await mia.open(`/c/${id}`);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await inMenu(page, "Copy link");
+  await expect(page.getByText("Link copied.")).toBeVisible();
+  await box(page, "plans").click();
+  await page.keyboard.press("ControlOrMeta+V");
+  await expect(box(page, "plans")).toHaveText(server.at(`/c/${id}`));
+});
+
 test("a private channel does not exist for who is not in it", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
   const page = await mia.open("/channels"), his = await ben.open("/");
@@ -596,39 +606,6 @@ test.describe("with the demo team", () => {
     await inMenu(page, "Bring it back");
     for (const where of [page, hers]) await expect(mine(where).filter({ hasText: "website" })).toHaveCount(1);
     await expect(chat(page, "website")).not.toContainText("is archived");
-  });
-
-  test("the link of a channel is copied, also where the browser has no clipboard for it", async ({ page: lan, context, server, watch }) => {
-    // shortcut: plain HTTP on a name of the network is only in Chromium here
-    watch.allow(/401/);
-    await lan.goto(`${server.lanUrl}/harbour-bikes`);
-    await lan.getByRole("textbox", { name: "Handle" }).fill(MIA.handle);
-    await lan.getByRole("textbox", { name: "Password" }).fill(MIA.password);
-    await button(lan, "Sign in").click();
-    await expect(chat(lan, "general")).toBeVisible();
-    expect(await lan.evaluate(() => navigator.clipboard)).toBeUndefined();
-    await lan.goto(`${server.lanUrl}/harbour-bikes/c/random`);
-    await inMenu(lan, "Copy link");
-    await expect(lan.getByText("Link copied.")).toBeVisible();
-    // What was copied, as a paste shows it.
-    const channel = lan.url();
-    expect(channel).toMatch(new RegExp(`^${server.lanUrl}/harbour-bikes/c/\\d+$`));
-    const paper = await context.newPage();
-    await paper.goto(`${server.lanUrl}/harbour-bikes/channels`);
-    const line = paper.getByRole("textbox", { name: "Find a channel" });
-    await line.press("ControlOrMeta+v");
-    await expect(line).toHaveValue(channel);
-
-    // From a dialog too, where the page behind it takes neither a press nor a selection.
-    await lan.bringToFront();
-    await lan.getByRole("navigation").getByRole("button", { name: "Invite people" }).click();
-    await button(lan, "Create link").click();
-    await button(lan, "Copy").click();
-    await expect(button(lan, "Copied")).toBeFocused();
-    await paper.bringToFront();
-    await line.fill("");
-    await line.press("ControlOrMeta+v");
-    await expect(line).toHaveValue(/\/invite#[\w-]{43}$/);
   });
 
   test("people are added by name or handle, and the dialog says who cannot be @webkit", async () => {

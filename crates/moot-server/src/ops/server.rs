@@ -1,16 +1,30 @@
-use moot_api::{ApiError, Nothing, ServerInfo};
+use moot_api::{ApiError, DemoPerson, Nothing, ServerInfo};
 
 use super::Cx;
 use crate::passkeys::Site;
-use crate::{Server, VERSION, auth, store};
+use crate::{Server, VERSION, store};
 
 pub async fn info(server: &Server, cx: &Cx, _: Nothing) -> Result<ServerInfo, ApiError> {
-    let (needs_setup, people) =
-        server.accounts.read(|tx| Ok((!store::has_accounts(tx)?, store::demo_people(tx)?))).await?;
+    let needs_setup = server.accounts.read(|tx| Ok(!store::has_accounts(tx)?)).await?;
     let open_at = match cx.browser.site {
         Some(_) => None,
         None => server.sites().first().map(Site::address),
     };
-    let demo = server.demo.then_some(people);
-    Ok(ServerInfo { version: VERSION.into(), needs_setup, open_at, demo, min_password: auth::MIN_PASSWORD })
+    let demo = if server.demo { Some(people(server).await?) } else { None };
+    Ok(ServerInfo { version: VERSION.into(), needs_setup, open_at, demo })
+}
+
+/// Each once, with their role in the oldest of their workspaces.
+async fn people(server: &Server) -> Result<Vec<DemoPerson>, ApiError> {
+    let mut apps = server.workspaces();
+    apps.sort_by_key(|app| app.id);
+    let mut all: Vec<DemoPerson> = Vec::new();
+    for app in apps {
+        for person in app.store.read(store::demo_people).await? {
+            if all.iter().all(|one| one.handle != person.handle) {
+                all.push(person);
+            }
+        }
+    }
+    Ok(all)
 }

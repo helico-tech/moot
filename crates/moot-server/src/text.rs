@@ -3,12 +3,10 @@
 
 use moot_api::ApiError;
 
-use crate::auth::MIN_PASSWORD;
 use crate::ops::invalid;
 
 const MAX_NAME: usize = 80;
 const MAX_HANDLE: usize = 32;
-const MAX_PASSWORD: usize = 200;
 const MAX_TOPIC: usize = 300;
 pub const MAX_MESSAGE: usize = 8_000;
 const MAX_NONCE: usize = 64;
@@ -177,19 +175,6 @@ pub fn address(text: &str) -> Result<String, ApiError> {
         return Err(invalid("moot needs this address itself. Choose another."));
     }
     Ok(address)
-}
-
-/// A password that somebody chooses. It is taken exactly as it is typed.
-pub fn new_password(text: &str) -> Result<(), ApiError> {
-    if text.chars().count() < MIN_PASSWORD as usize {
-        return Err(invalid(format!("Use at least {MIN_PASSWORD} characters.")));
-    }
-    typed_password(text)
-}
-
-/// A password that somebody signs in with. One that is too short is simply wrong.
-pub fn typed_password(text: &str) -> Result<(), ApiError> {
-    if text.chars().count() > MAX_PASSWORD { Err(too_long(MAX_PASSWORD)) } else { Ok(()) }
 }
 
 #[cfg(test)]

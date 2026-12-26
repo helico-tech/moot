@@ -6,68 +6,9 @@ use crate::mcp;
 use crate::samples::sample;
 use crate::server::{Client, Options, TestServer, nothing};
 
-const PASSWORD: &str = "ten or more";
-const TOO_MANY: &str = "Too many tries. Wait ";
-
-fn input(handle: &str, password: &str) -> Value {
-    json!({"handle": handle, "password": password})
-}
-
-/// A server that counts, with an `ada` who has a password.
+/// A server that counts.
 async fn counting(options: Options) -> TestServer {
-    let s = TestServer::with(Options { limits: true, ..options }).await;
-    s.set_password(&s.member("ada").await, PASSWORD).await;
-    s
-}
-
-/// Tries this handle with a wrong password: how many of the tries were looked at. After the first refusal all are refused.
-async fn guesses(client: impl Fn(u8) -> Client, handle: &str, tries: u8) -> u8 {
-    let mut heard = 0;
-    for i in 0..tries {
-        let e = client(i).fails("auth.login", input(handle, "a wrong one")).await;
-        if e.status == 401 {
-            assert_eq!(heard, i, "it was refused before, and then looked at");
-            heard += 1;
-        } else {
-            assert_eq!((e.status, e.code.as_str()), (429, "rate_limited"));
-            assert!(e.message.starts_with(TOO_MANY), "{}", e.message);
-            assert!((1..=60).contains(&e.retry_after.unwrap()), "{e:?}");
-        }
-    }
-    heard
-}
-
-#[tokio::test]
-async fn a_hundred_wrong_passwords() {
-    let s = counting(Options::default()).await;
-    // Through a proxy on the same machine, as Caddy is.
-    let at = |address: &str| s.nobody().keeping().with("x-forwarded-for", address);
-    let (attacker, ada) = (at("203.0.113.9"), at("198.51.100.1"));
-    assert_eq!(guesses(|_| attacker.clone(), " @Ada", 100).await, 10);
-    // The right one does not get in from there now, which would tell that it is the right one.
-    assert_eq!(attacker.fails("auth.login", input("ada", PASSWORD)).await.status, 429);
-    // She does, from where she is.
-    ada.sign_in("auth.login", input("ada", PASSWORD)).await;
-
-    // Other handles from the same address, also one that nobody can have, up to 30 in all.
-    assert_eq!(guesses(|_| attacker.clone(), "ben", 20).await, 10);
-    assert_eq!(guesses(|_| attacker.clone(), "no handle", 20).await, 10);
-    assert_eq!(guesses(|_| attacker.clone(), "cara", 1).await, 0);
-    ada.sign_in("auth.login", input("ada", PASSWORD)).await;
-}
-
-/// Without a proxy, `X-Forwarded-For` is what the client wrote there.
-#[tokio::test]
-async fn a_made_up_address_does_not_help() {
-    let from = Some("192.168.1.20".parse().unwrap());
-    let s = counting(Options { from, ..Default::default() }).await;
-    let another = |i: u8| s.nobody().with("x-forwarded-for", &format!("203.0.113.{i}"));
-    assert_eq!(guesses(another, "ada", 11).await, 10);
-
-    // With HTTPS in front there is a proxy, and it is the one that wrote it.
-    let s = counting(Options { from, url: Some("https://chat.example.com".into()), ..Default::default() }).await;
-    let another = |i: u8| s.nobody().with("x-forwarded-for", &format!("203.0.113.{i}"));
-    assert_eq!(guesses(another, "ada", 11).await, 11);
+    TestServer::with(Options { limits: true, ..options }).await
 }
 
 /// Calls until it is refused: how often it was not. A slow machine gets a few more, because 20 a second come back meanwhile.
@@ -115,7 +56,7 @@ async fn every_other_operation_counts_per_session_or_token() {
 
     // Nobody counts per address, and a wrong setup link apart from the rest.
     assert!((299..1000).contains(&calls(&s.nobody(), "server.info", nothing()).await));
-    assert!((120..200).contains(&calls(&s.nobody(), "setup.complete", sample("setup.complete")).await));
+    assert!((120..200).contains(&calls(&s.nobody(), "setup.start", sample("setup.start")).await));
 }
 
 /// What somebody writes, per person: from every browser, with a token and over MCP.
@@ -155,10 +96,8 @@ async fn the_links_have_one_bucket() {
         "invite.show",
         "invite.start",
         "invite.finish",
-        "invite.accept",
         "setup.start",
         "setup.finish",
-        "setup.complete",
         "auth.start",
         "auth.finish",
         "auth.use_link",

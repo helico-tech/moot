@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { box, message, send, toStart } from "./chat";
-import { expect, test } from "./fixtures";
-import { MIA, OWNER, Person, PRIYA, signIn, SIZES } from "./person";
+import { expect, passkeys, test } from "./fixtures";
+import { MIA, Person, PRIYA, signIn, SIZES } from "./person";
 
 // How people get in (ui.md, 5.1, 5.9 and 5.13; docs/design/testing.md, section 4.4).
 
@@ -14,12 +14,12 @@ const link = (page: Page) => dialog(page).getByRole("group", { name: "Invite lin
 const invites = (page: Page) => page.getByRole("list", { name: "Open invites" }).getByRole("listitem");
 /** The date there, as a browser in this suite sees it. */
 const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
+const MAKE = "Make a passkey";
 /** Fills in the form of the invite page, and sends it. */
 const join = async (page: Page, name: string, handle?: string) => {
   await field(page, "Your name").fill(name);
   if (handle) await field(page, "Handle").fill(handle);
-  await field(page, "Password").fill("ten or more");
-  await button(page, "Join").click();
+  await button(page, MAKE).click();
 };
 /** Holds back what this operation answers, until the function that it gives is called. */
 const holdBack = async (page: Page, op: string) => {
@@ -41,6 +41,7 @@ test.describe("a link that has ended", () => {
     const { url: old } = await mia.api("invite.create", { days: 1, max_uses: 1 });
     await page.clock.setFixedTime(NOW);
     expectErrors(/401/, /410/);
+    await passkeys(page);
     await page.goto(old);
     await expect(heading(page, "Join Test")).toBeVisible();
     await page.goto("about:blank");
@@ -83,6 +84,7 @@ test("E1-01 invite to first message", async ({ page: ben, server, expectErrors }
   await box(page).fill("");
 
   expectErrors(/401/);
+  await passkeys(ben);
   await ben.goto(url);
   await expect(heading(ben, "Join Test")).toBeVisible();
   await expect(ben.getByText("Mia Larsen invited you to the team chat.")).toBeVisible();
@@ -95,58 +97,10 @@ test("E1-01 invite to first message", async ({ page: ben, server, expectErrors }
   await expect(page.getByRole("complementary").getByRole("list", { name: "People" }).getByRole("listitem")).toHaveText([/Ben Okafor@ben/, /Mia Larsen/]);
 });
 
-test("E1-20 plain HTTP on a network", async ({ page: mia, browser, server, watch, expectErrors }) => {
-  // shortcut: plain HTTP on a name of the network is only in Chromium here
-  await server.setup();
-  expectErrors(/401/);
-  await mia.goto(`${server.lanUrl}/test`);
-  await field(mia, "Handle").fill(OWNER.handle);
-  await field(mia, "Password").fill(OWNER.password);
-  await button(mia, "Sign in").click();
-  await expect(box(mia)).toBeFocused();
-  expect(await mia.evaluate(() => [isSecureContext, "clipboard" in navigator, "randomUUID" in crypto])).toEqual([false, false, false]);
-
-  await mia.keyboard.press("ControlOrMeta+k");
-  await mia.keyboard.type("invite");
-  await mia.keyboard.press("Enter");
-  await button(mia, "Create link").click();
-  const url = (await link(mia).textContent())!;
-  expect(url).toMatch(new RegExp(`^${server.lanUrl}/test/invite#`));
-  await expect(dialog(mia)).not.toContainText("only on this computer");
-  await button(mia, "Copy").click();
-  await expect(button(mia, "Copied")).toBeVisible();
-  await button(mia, "Done").click();
-  await expect(box(mia)).toBeFocused();
-  await mia.keyboard.press("ControlOrMeta+v"); // what was copied, as a paste shows it
-  await expect(box(mia)).toHaveValue(url);
-  await box(mia).fill("");
-
-  // Where the browser does not even have the old way, the text is selected for the person's own keys.
-  await mia.evaluate(() => { document.execCommand = () => false; });
-  await button(mia, "Invite people").first().click();
-  await button(mia, "Create link").click();
-  await button(mia, "Copy").click();
-  await expect(dialog(mia).getByRole("button", { name: /^Press (⌘C|Ctrl C)$/ })).toBeVisible();
-  expect(await mia.evaluate(() => String(getSelection()))).toBe(await link(mia).textContent());
-  await button(mia, "Done").click();
-
-  const context = await browser.newContext(), ben = await context.newPage();
-  watch.listen(context);
-  await ben.goto(url);
-  await join(ben, "Ben Okafor", "ben");
-  await expect(box(ben)).toBeFocused();
-  await send(ben, "Hello from the workshop");
-  await expect(message(mia, "Hello from the workshop")).toHaveAccessibleName(/^Ben Okafor, /);
-  await send(mia, "Hello from the office");
-  await expect(message(ben, "Hello from the office")).toBeVisible();
-  await ben.reload();
-  await expect(message(ben, "Hello from the office")).toBeVisible(); // still signed in
-  await context.close();
-});
-
-test("E1-03 a handle that is taken @webkit", async ({ page, server, expectErrors }) => {
+test("E1-03 a handle that is taken", async ({ page, server, expectErrors }) => {
   const mia = await server.setup(), { url } = await mia.api("invite.create", { max_uses: 1 });
   expectErrors(/401/, /409/);
+  await passkeys(page);
   await page.goto(url);
   await expect(heading(page, "Join Test")).toBeVisible();
   await expect(page).toHaveTitle("Join Test");
@@ -158,7 +112,6 @@ test("E1-03 a handle that is taken @webkit", async ({ page, server, expectErrors
   await expect(field(page, "Handle")).toBeFocused();
   await expect(field(page, "Your name")).toHaveValue("Ben Okafor");
   await expect(field(page, "Handle")).toHaveValue("mia");
-  await expect(field(page, "Password")).toHaveValue("ten or more");
   expect((await mia.api("invite.list", {})).items[0]?.uses, "it cost no use").toBe(0);
 
   // Whoever has an account already finds the way to it.
@@ -166,7 +119,6 @@ test("E1-03 a handle that is taken @webkit", async ({ page, server, expectErrors
   await expect(page).toHaveURL("/login");
   await page.goBack();
   await expect(field(page, "Handle")).toHaveValue("mia");
-  await field(page, "Password").fill("ten or more");
 
   await field(page, "Handle").fill("ben");
   await page.keyboard.press("Enter");
@@ -179,18 +131,19 @@ test("what was wrong with a handle goes with it, also when the name brings anoth
   const mia = await server.setup(), { url } = await mia.api("invite.create", { max_uses: 1 }), wrong = page.getByRole("main").locator("[data-slot=field][data-invalid]");
   await server.join("tom-okafor", "Tom Okafor");
   expectErrors(/401/, /409/);
+  await passkeys(page);
   await page.goto(url);
   await join(page, "Tom Okafor");
   await expect(field(page, "Handle")).toHaveAccessibleDescription("That handle is taken. If it is yours, sign in.");
   await field(page, "Your name").fill("Tom Obi");
   await expect(field(page, "Handle")).toHaveValue("tom-obi");
-  await expect(field(page, "Handle")).toHaveAccessibleDescription("You sign in with it, and people use it to mention you: @tom-obi");
+  await expect(field(page, "Handle")).toHaveAccessibleDescription("People use it to mention you: @tom-obi");
   await expect(wrong).toHaveCount(0);
   await page.keyboard.press("Enter");
   await expect(box(page)).toBeFocused();
 });
 
-test("a link from the dialog lets somebody in, and everyone sees them at once @webkit", async ({ page: ben, server, expectErrors }) => {
+test("a link from the dialog lets somebody in, and everyone sees them at once", async ({ page: ben, server, expectErrors }) => {
   const mia = await server.setup(), page = await mia.open("/");
   await expect(general(page)).toBeVisible();
   await expect(button(page, "1 person")).toBeVisible();
@@ -204,7 +157,7 @@ test("a link from the dialog lets somebody in, and everyone sees them at once @w
   await page.keyboard.press("Enter"); // as in every form
 
   await expect(button(page, "Copy")).toBeFocused(); // what was pressed is gone
-  await expect(dialog(page)).toContainText(/^Invite peopleThis link works only on this computer\. Put moot on an address others can open, then make a new link\./);
+  await expect(dialog(page)).toContainText(/^Invite peopleThis link works only on this computer\. Give moot an address with HTTPS that others can open, then make a new link\./);
   const how = dialog(page).getByRole("link", { name: "Run it for your team" }); // a part of the README
   await expect(how).toHaveAttribute("href", "https://github.com/helico-tech/moot#run-it-for-your-team");
   await expect(how).toHaveAttribute("target", "_blank");
@@ -219,6 +172,7 @@ test("a link from the dialog lets somebody in, and everyone sees them at once @w
   await expect(page.getByRole("navigation").getByRole("button", { name: "Invite people" })).toBeFocused();
 
   expectErrors(/401/);
+  await passkeys(ben);
   await ben.goto(url);
   await join(ben, "Ben Okafor");
   await expect(general(ben)).toBeVisible();
@@ -291,21 +245,19 @@ test("who is signed in already is told so, whatever the link", async ({ page, se
   await page.close();
 });
 
-test("a reload of the invite page loses neither the invite nor what is typed, and nothing of it stays @webkit", async ({ page, server, expectErrors }) => {
+test("a reload of the invite page loses neither the invite nor what is typed, and nothing of it stays", async ({ page, server, expectErrors }) => {
   const mia = await server.setup(), { url } = await mia.api("invite.create", { max_uses: 1 });
   expectErrors(/401/);
+  await passkeys(page);
   await page.goto(url);
   await field(page, "Your name").fill("Ben Okafor");
   await field(page, "Handle").fill("ben");
-  await field(page, "Password").fill("ten or more");
   await expect(page).toHaveURL(server.at("/invite"));
   await page.reload();
   await expect(heading(page, "Join Test")).toBeVisible();
   await expect(field(page, "Your name")).toHaveValue("Ben Okafor");
   await expect(field(page, "Handle")).toHaveValue("ben");
-  await expect(field(page, "Password")).toHaveValue("");
-  await field(page, "Password").fill("ten or more");
-  await button(page, "Join").click();
+  await button(page, MAKE).click();
   await expect(general(page)).toBeVisible();
   expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
 });
@@ -354,14 +306,14 @@ test("on a low screen no button of a form lies over a field", async ({ browser, 
     }
   };
   await page.goto(await server.setupLink);
-  await holds("Start moot");
+  await holds(MAKE);
   // Where it stays in view nothing shows below it.
-  expect(await button(page, "Start moot").evaluate((el) => el.parentElement!.getBoundingClientRect().bottom)).toBe(600);
+  expect(await button(page, MAKE).evaluate((el) => el.parentElement!.getBoundingClientRect().bottom)).toBe(600);
   const mia = await server.setup();
   await page.goto((await mia.api("invite.create", {})).url);
-  await holds("Join");
+  await holds(MAKE);
   await page.goto("/login");
-  await holds("Sign in");
+  await holds("Sign in with a passkey");
   await context.close();
 });
 
@@ -371,14 +323,13 @@ for (const [width, height] of [[390, 844], [320, 568]] as const) test.describe(`
   test("the invite page fits, and its button stays in view", async ({ page, server, expectErrors }) => {
     const mia = await server.setup(), { url } = await mia.api("invite.create", {});
     expectErrors(/401/);
+    await passkeys(page);
     await page.goto(url);
     await field(page, "Your name").tap();
     await page.keyboard.type("Ben Okafor");
-    await field(page, "Password").tap();
-    await page.keyboard.type("ten or more");
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
-    await expect(button(page, "Join")).toBeInViewport({ ratio: 1 });
-    await button(page, "Join").tap();
+    await expect(button(page, MAKE)).toBeInViewport({ ratio: 1 });
+    await button(page, MAKE).tap();
     await expect(general(page)).toBeVisible();
   });
 });
@@ -497,7 +448,7 @@ test.describe("with the demo team", () => {
     };
     await check(page, "invite.list", "/settings/invites", "main", "button:text('New invite'), li [title]");
     await check(page, "channel.members", "/c/general/people", "aside", "ul[aria-label=People] :is([data-slot=avatar], [title])");
-    await check(nobody, "invite.show", url, "main", "h1, h1 + p, label, [data-slot=input], [data-slot=password-input], [data-slot=field] p, button[type=submit]");
+    await check(nobody, "invite.show", url, "main", "h1, h1 + p, label, [data-slot=input], [data-slot=field] p, form > p, button[type=submit]");
     expect(mia.watch.take()).toEqual([]);
     await mia.close();
   });

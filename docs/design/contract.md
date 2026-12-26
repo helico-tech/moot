@@ -617,7 +617,7 @@ struct ServerInfo {
   open_at: String?,               // null where passkeys work; else the address to open instead (section 6)
   demo: Vec<DemoPerson>?,         // null, except for serve --demo
 }
-struct DemoPerson { handle: String, name: String }
+struct DemoPerson { id: Id, handle: String, name: String, role: Role }  // id: of their User in the oldest of their workspaces
 
 struct Account { id: Id, handle: String, name: String, server_admin: bool, created_at: Time }
 
@@ -793,7 +793,7 @@ stored. [Passkeys](#passkeys) has the rules, and the errors that all of them hav
   for a wrong token ("This setup link doesn’t work.").
 
 **`setup.finish`**
-- In: `attempt`, `credential`. Out: `{account: Account, workspace: MyWorkspace}`, and the session cookie.
+- In: `attempt`, `credential`, `name?: string` (what to call the passkey, as in `passkey.finish`). Out: `{account: Account, workspace: MyWorkspace}`, and the session cookie.
 - Who: as `setup.start`; both checks are made again. Two at once: the second gets `conflict`.
 - Does: makes the account, a server admin, with its passkey and session; removes the setup row; then the workspace, as
   `workspace.create`.
@@ -916,10 +916,11 @@ member; the ones they made, an admin all.
 `none`). Who: anyone with the link. Errors: `not_found`, also at an address without a workspace; `gone`, unless `me` is `in`.
 
 **`invite.start`** — In: `token: string`, `name: string`, `handle: string`. Out: `Start`. Who: anyone with the link. Errors:
-`not_found`, `gone`; `conflict`, field `handle`, "That handle is taken.", when an account has it.
+`not_found`, `gone`; `conflict`, field `handle`, "That handle is taken. If it is yours, sign in.", when an account
+has it.
 
 **`invite.finish`**
-- In: `attempt`, `credential`. Out: `Account`, and the session cookie.
+- In: `attempt`, `credential`, `name?: string` (as in `passkey.finish`). Out: `Account`, and the session cookie.
 - Who: as `invite.start`; its checks are made again.
 - Events: `user.created`, then `member.joined` and `read.updated` for `general`; and `user.updated` for whoever
   [gave way](#accounts-and-users) with a handle.

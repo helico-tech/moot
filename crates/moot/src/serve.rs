@@ -118,7 +118,7 @@ async fn serve(data: Option<&Path>, addr: &str, url: Option<String>) -> Result<(
         say(format!("Set up moot: {}", links::setup_url(&home(server.url.as_deref(), &local.to_string()), &token)));
     }
     if data.is_none() {
-        say("Sign in as mia, password demo-team".into());
+        say(format!("Open {} and pick somebody.", home(None, &local.to_string())));
     }
 
     // A small frame goes out at once and does not wait for the answer to the one before.

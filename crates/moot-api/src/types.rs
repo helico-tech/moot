@@ -62,15 +62,16 @@ pub struct ServerInfo {
     pub open_at: Option<String>,
     /// Whom one can sign in as. `null`, but for `moot serve --demo`.
     pub demo: Option<Vec<DemoPerson>>,
-    /// How many characters a new password must have.
-    pub min_password: u32,
 }
 
 /// Somebody of the made-up team.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct DemoPerson {
+    /// Of their `User` in the oldest of their workspaces, for the colour of the face.
+    pub id: i64,
     pub handle: String,
     pub name: String,
+    pub role: Role,
 }
 
 /// A person on this server. In each workspace that they are in they are a `User`.
@@ -380,20 +381,6 @@ pub struct Boot {
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct CompleteSetup {
-    /// What stands behind `#` in the setup link
-    pub token: String,
-    pub workspace_name: String,
-    /// Where it is: 2 to 32 small letters, digits and dashes. It cannot be changed later
-    pub workspace_address: String,
-    /// What people type after @ to mention you
-    pub handle: String,
-    pub name: String,
-    pub password: String,
-}
-
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
 pub struct StartSetup {
     /// What stands behind `#` in the setup link
     pub token: String,
@@ -436,14 +423,14 @@ pub struct MakeSignInLink {
 }
 
 /// How a passkey is called when nobody says so.
-pub fn a_passkey() -> String {
+fn a_passkey() -> String {
     "Passkey".into()
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FinishPasskey {
-    /// What `passkey.start` answered
+    /// What the start answered
     pub attempt: String,
     /// What the browser answered, in the JSON form of the standard
     pub credential: Map<String, Value>,
@@ -466,13 +453,6 @@ pub struct RenamePasskey {
 pub struct RemovePasskey {
     /// Its id, from the list
     pub passkey_id: i64,
-}
-
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct Login {
-    pub handle: String,
-    pub password: String,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
@@ -721,15 +701,4 @@ pub struct StartInvite {
     pub name: String,
     /// What people type after @ to mention you
     pub handle: String,
-}
-
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct AcceptInvite {
-    /// What stands behind `#` in the invite link
-    pub token: String,
-    /// What people type after @ to mention you
-    pub handle: String,
-    pub name: String,
-    pub password: String,
 }

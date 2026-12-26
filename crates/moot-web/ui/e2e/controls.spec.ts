@@ -11,25 +11,26 @@ const sample = (page: Page, part: string, state: string) =>
 const LINK = /^https:\/\/chat\.harbourbikes\.example\/invite#[\w-]+$/;
 const selected = (page: Page) => page.evaluate(() => String(getSelection()));
 
-test("a copy field copies, and says so for two seconds", async ({ page, server }) => {
-  for (const address of [server.url, server.lanUrl]) { // with a clipboard, and on plain HTTP, where a browser has none
-    await page.goto(`${address}/kit/controls`);
-    const field = sample(page, "Copy field", "At rest"), status = page.getByRole("textbox", { name: "Status" });
-    await status.fill("Something else"); // so that what is pasted below was copied here
-    await status.press("ControlOrMeta+a");
-    await status.press("ControlOrMeta+c");
-    await field.getByRole("button", { name: "Copy" }).click();
-    await expect(field.getByRole("button", { name: "Copied" })).toBeVisible();
-    await status.fill("");
-    await status.press("ControlOrMeta+v");
-    await expect(status).toHaveValue(LINK);
-    await expect(field.getByRole("button", { name: "Copy", exact: true })).toBeVisible();
-  }
+/** This browser does not let a page write on the clipboard. */
+const mayNotCopy = (page: Page) => page.addInitScript(() => { navigator.clipboard.writeText = () => Promise.reject(new DOMException("No.", "NotAllowedError")); });
+
+test("a copy field copies, and says so for two seconds", async ({ page }) => {
+  await page.goto("/kit/controls");
+  const field = sample(page, "Copy field", "At rest"), status = page.getByRole("textbox", { name: "Status" });
+  await status.fill("Something else"); // so that what is pasted below was copied here
+  await status.press("ControlOrMeta+a");
+  await status.press("ControlOrMeta+c");
+  await field.getByRole("button", { name: "Copy" }).click();
+  await expect(field.getByRole("button", { name: "Copied" })).toBeVisible();
+  await status.fill("");
+  await status.press("ControlOrMeta+v");
+  await expect(status).toHaveValue(LINK);
+  await expect(field.getByRole("button", { name: "Copy", exact: true })).toBeVisible();
 });
 
-test("a copy field that may not copy selects the text and says which keys to press", async ({ page, server }) => {
-  await page.goto(`${server.lanUrl}/kit/controls`);
-  await page.evaluate(() => { document.execCommand = () => false; });
+test("a copy field that may not copy selects the text and says which keys to press", async ({ page }) => {
+  await mayNotCopy(page);
+  await page.goto("/kit/controls");
   const field = sample(page, "Copy field", "At rest"), button = field.getByRole("button");
   await button.click();
   await expect(button).toHaveText(/^Press (⌘C|Ctrl C)$/);
@@ -46,8 +47,8 @@ test("a copy field that may not copy selects the text and says which keys to pre
 test("on a touch screen there are no keys to press: it says to hold the text", async ({ browser, server, watch }) => {
   const context = await browser.newContext({ ...SIZES.phone, baseURL: server.url }), page = await context.newPage();
   watch.listen(context);
-  await page.goto(`${server.lanUrl}/kit/controls`);
-  await page.evaluate(() => { document.execCommand = () => false; });
+  await mayNotCopy(page);
+  await page.goto("/kit/controls");
   const button = sample(page, "Copy field", "At rest").getByRole("button");
   await button.tap();
   await expect(button).toHaveText("Hold to copy");
@@ -55,9 +56,10 @@ test("on a touch screen there are no keys to press: it says to hold the text", a
   await context.close();
 });
 
-test("each press on Copy starts the two seconds again", async ({ page, server }) => {
+test("each press on Copy starts the two seconds again", async ({ page }) => {
   await page.clock.install({ time: 0 });
-  await page.goto(`${server.lanUrl}/kit/controls`); // without a clipboard to wait for, the press is done when `click` is
+  await page.addInitScript(() => { navigator.clipboard.writeText = () => Promise.resolve(); }); // so that the press is done when `click` is
+  await page.goto("/kit/controls");
   await page.clock.pauseAt(60_000);
   const button = sample(page, "Copy field", "At rest").getByRole("button");
   for (let press = 0; press < 2; press++) {
@@ -74,7 +76,6 @@ test("an error belongs to its control", async ({ page }) => {
   await page.goto("/kit/controls");
   for (const [part, state, role, error] of [
     ["Input", "Prefix, error", "textbox", "There is already a channel called #website."],
-    ["Password input", "lg, error", "textbox", "Use at least 10 characters."],
     ["Text area", "Error", "textbox", "Use at most 300 characters."],
     ["Select", "Error", "combobox", "Pick a role."],
     ["Check box", "Error", "checkbox", "Pick at least one."],
@@ -85,7 +86,7 @@ test("an error belongs to its control", async ({ page }) => {
     await expect(control, part).toHaveAccessibleDescription(error);
     await expect(control, part).toHaveAttribute("aria-invalid", "true");
   }
-  await expect(sample(page, "Input", "Prefix, hint").getByRole("textbox")).toHaveAccessibleDescription("You sign in with it, and people use it to mention you: @mia");
+  await expect(sample(page, "Input", "Prefix, hint").getByRole("textbox")).toHaveAccessibleDescription("People use it to mention you: @mia");
 });
 
 test("with the system's own colours one still sees what is on, chosen and done", async ({ page }) => {
@@ -121,12 +122,6 @@ test("the button in a field that is disabled does nothing @webkit", async ({ pag
   await expect(search.getByRole("textbox")).toHaveValue("invoice");
   await clear.focus();
   await expect(clear).not.toBeFocused();
-
-  const password = sample(page, "Password input", "Disabled"), eye = password.locator("[data-slot=icon-button]");
-  await eye.click({ force: true });
-  await expect(password.locator("input")).toHaveAttribute("type", "password");
-  await eye.focus();
-  await expect(eye).not.toBeFocused();
 });
 
 test("every control works with the keyboard alone", async ({ page }) => {
@@ -191,16 +186,6 @@ test("a press on the label of a field gives its control the focus, and changes n
   await expect(dark).toBeChecked();
 });
 
-test("a password can be read and hidden again @webkit", async ({ page }) => {
-  await page.goto("/kit/controls");
-  const field = sample(page, "Password input", "md"), password = field.getByRole("textbox", { name: "Current password" });
-  await expect(password).toHaveAttribute("type", "password");
-  await field.getByRole("button", { name: "Show password" }).click();
-  await expect(password).toHaveAttribute("type", "text");
-  await field.getByRole("button", { name: "Hide password" }).click();
-  await expect(password).toHaveAttribute("type", "password");
-});
-
 test("a list is as wide as its select, and picks with the mouse @webkit", async ({ page }) => {
   await page.goto("/kit/controls");
   const role = sample(page, "Select", "At rest").getByRole("combobox", { name: "Role" });
@@ -226,6 +211,7 @@ test("a button that is disabled or busy can have the focus, so that a tooltip ca
 
 test("a tooltip waits 400 ms, and none between two controls", async ({ page }) => {
   await page.clock.install({ time: 0 });
+  await page.addInitScript(() => { navigator.clipboard.writeText = () => Promise.resolve(); }); // so that the press is done when `click` is
   await page.goto("/kit/controls");
   await page.clock.pauseAt(60_000);
   const send = sample(page, "Icon button", "At rest").getByRole("button"), next = sample(page, "Icon button", "Hover").getByRole("button");

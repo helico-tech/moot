@@ -72,8 +72,8 @@ const SAMPLES: Record<Exclude<Check, "console">, Sample> = {
     ],
   },
   sideways: {
-    bad: [`<p style="width:2000px">A wide line</p>`],
-    good: [`<div tabindex="0" style="overflow-x:auto"><p style="width:2000px">A wide line in its own box</p></div>`],
+    bad: [`<p style="width:2000px">A wide line</p>`, `<main style="overflow-y:auto"><p style="width:2000px">A wide line</p></main>`],
+    good: [`<main style="overflow-y:auto"><p>A line</p></main>`, `<div tabindex="0" style="overflow-x:auto"><p style="width:2000px">A wide line in its own box</p></div>`],
   },
   icon: {
     bad: [

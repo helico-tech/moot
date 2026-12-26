@@ -218,16 +218,6 @@ names them.
 | `webhook.list` | query | admin | | no |
 | `webhook.delete` | destructive | admin | | no |
 
-### Until M2.5 has replaced them
-
-A test holds this page against the code, so what is still in the code is listed. Each row goes with the code.
-
-| Operation | Kind | Who | Does | MCP |
-|---|---|---|---|---|
-| `setup.complete` | edit | anyone with the setup token | `setup.finish` replaces it | no |
-| `auth.login` | edit | anyone | handle and password; `auth.finish` replaces it | no |
-| `invite.accept` | edit | anyone with the link | `invite.finish` and `invite.join` replace it | no |
-
 ## Routes outside the table
 
 The whole list. A test compares the router to the table plus this list.

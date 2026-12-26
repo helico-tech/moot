@@ -18,6 +18,11 @@ use serde_json::{Value, json};
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
 
+/// The authenticator of the server's tests: nobody gets in without one.
+#[path = "../../moot-server/tests/it/passkey.rs"]
+#[allow(dead_code)] // what only those tests ask of it
+mod passkey;
+
 /// `moot` with a home folder of its own, and none of the settings of whoever runs the tests.
 fn moot(home: &Path) -> Command {
     let mut moot = Command::new(env!("CARGO_BIN_EXE_moot"));
@@ -347,15 +352,15 @@ async fn the_demo_is_in_memory() {
     let home = tempfile::tempdir().unwrap();
     let data = home.path().join("data");
     let mut server = Server::start_ready(home.path(), &["--demo"], &[("MOOT_DATA", data.to_str().unwrap())]);
-    assert_eq!(server.line(), "Sign in as mia, password demo-team\n");
     let url = server.url();
+    assert_eq!(server.line(), format!("Open {url} and pick somebody.\n"));
 
     let version = env!("CARGO_PKG_VERSION");
     let (code, line, stderr) = run(home.path(), &["server", "info", "--json", "--server", &url]);
     assert_eq!((code, stderr.as_str(), line.lines().count()), (Some(0), "", 1), "{line}");
-    let mia = "{\"handle\":\"mia\",\"name\":\"Mia Larsen\"}";
+    let mia = "{\"id\":1,\"handle\":\"mia\",\"name\":\"Mia Larsen\",\"role\":\"owner\"}";
     let start = format!("{{\"version\":\"{version}\",\"needs_setup\":false,\"open_at\":null,\"demo\":[{mia},");
-    assert!(line.starts_with(&start) && line.ends_with("],\"min_password\":10}\n"), "{line}");
+    assert!(line.starts_with(&start) && line.ends_with("\"}]}\n"), "{line}");
     // Without --json the same, laid out for people. The flag may also come first.
     let (code, stdout, stderr) = run(home.path(), &["--server", &url, "server", "info"]);
     assert_eq!((code, stderr.as_str()), (Some(0), ""));
@@ -395,13 +400,26 @@ async fn post(server: &Server, op: &str, cookie: &str, body: String) -> reqwest:
     request.header("sec-fetch-site", "same-origin").send().await.unwrap()
 }
 
+/// Both halves of `setup` or `invite`, as the page does them with the browser: the answer to the first that is refused, or to
+/// the second.
+async fn come_in(server: &Server, noun: &str, input: Value) -> reqwest::Response {
+    let start = post(server, &format!("{noun}.start"), "", input.to_string()).await;
+    if start.status() != 200 {
+        return start;
+    }
+    let start: Value = start.json().await.unwrap();
+    let (_, credential) = passkey::Passkey::make(&start, &server.url());
+    let made = json!({"attempt": start["attempt"], "credential": credential});
+    post(server, &format!("{noun}.finish"), "", made.to_string()).await
+}
+
 /// Opens a setup link as the page does.
 async fn open_setup_link(server: &Server, link: &str) -> reqwest::Response {
     let input = json!({
         "token": link.split_once("/setup#").unwrap().1, "workspace_name": "Harbour Bikes",
-        "workspace_address": "harbour-bikes", "handle": "mia", "name": "Mia Larsen", "password": "ten or more",
+        "workspace_address": "harbour-bikes", "handle": "mia", "name": "Mia Larsen",
     });
-    post(server, "setup.complete", "", input.to_string()).await
+    come_in(server, "setup", input).await
 }
 
 /// The status, and what is said.
@@ -476,26 +494,28 @@ async fn no_secret_is_written_down() {
         let cookie = res.headers()["set-cookie"].to_str().unwrap();
         cookie.split(';').next().unwrap().to_string()
     };
-    let sign_in = |password: &str| json!({"handle": "mia", "password": password}).to_string();
+    let use_link = |token: &str| json!({"token": token}).to_string();
 
     let first = cookie(&open_setup_link(&server, &link).await);
     assert_eq!(open_setup_link(&server, &link).await.status(), 409);
     let made: Value = post(&server, "invite.create", &first, "{}".into()).await.json().await.unwrap();
     let invite = made["url"].as_str().unwrap().split_once("/invite#").unwrap().1;
-    let join = json!({"token": invite, "handle": "ben", "name": "Ben Okafor", "password": "his own password"});
-    let ben = cookie(&post(&server, "invite.accept", "", join.to_string()).await);
+    let join = json!({"token": invite, "handle": "ben", "name": "Ben Okafor"});
+    let ben = cookie(&come_in(&server, "invite", join.clone()).await);
     assert_eq!(post(&server, "invite.show", &ben, json!({"token": invite}).to_string()).await.status(), 200);
-    assert_eq!(post(&server, "invite.accept", "", join.to_string()).await.status(), 409);
+    assert_eq!(come_in(&server, "invite", join).await.status(), 409);
     // Also where they do not belong, and in what cannot be read.
-    let (wrong, broken) = ("a wrong password", "{\"password\": \"a broken password\"");
+    let made: Value = post(&server, "account.sign_in_link", &first, "{}".into()).await.json().await.unwrap();
+    let link_used = made["url"].as_str().unwrap().split_once("/link#").unwrap().1;
+    let (wrong, broken) = ("a wrong token", "{\"token\": \"a broken token\"");
     let bearer = format!("Bearer {}", first.split_once('=').unwrap().1);
-    let res = post(&server, "auth.login", "", sign_in("ten or more")).await;
+    let res = post(&server, "auth.use_link", "", use_link(link_used)).await;
     assert_eq!(res.status(), 200);
     let second = cookie(&res);
     for (op, cookie, body, status) in [
-        ("auth.login", &first, sign_in(wrong), 401),
-        ("auth.login", &first, broken.into(), 400),
-        ("ten or more", &first, "{}".into(), 404),
+        ("auth.use_link", &first, use_link(wrong), 404),
+        ("auth.use_link", &first, broken.into(), 400),
+        (link_used, &first, "{}".into(), 404),
         (invite, &first, "{}".into(), 404),
         ("client.boot", &first, "{}".into(), 200),
         ("client.boot", &bearer, "{}".into(), 401),
@@ -514,13 +534,12 @@ async fn no_secret_is_written_down() {
     let sign_in_link = made["url"].as_str().unwrap().split_once("/link#").unwrap().1;
     // Something for the log: a database that lost a table.
     let store = Store::open(&data.join("server.db"), Kind::Server, Clock::default()).unwrap();
-    store.write(|tx, _| Ok(tx.execute_batch("ALTER TABLE accounts RENAME COLUMN password_hash TO x")?)).await.unwrap();
-    assert_eq!(post(&server, "auth.login", &second, sign_in("ten or more")).await.status(), 500);
+    store.write(|tx, _| Ok(tx.execute_batch("ALTER TABLE accounts RENAME COLUMN server_admin TO x")?)).await.unwrap();
+    assert_eq!(post(&server, "account.show", &second, "{}".into()).await.status(), 500);
 
     let setup = link.split_once('#').unwrap().1;
     let passkey = "what a passkey says";
-    let secrets =
-        [setup, invite, sign_in_link, attempt, passkey, "ten or more", "his own password", wrong, "a broken password"];
+    let secrets = [setup, invite, sign_in_link, link_used, attempt, passkey, wrong, "a broken token"];
     let cookies = [&first, &second, &ben].map(|cookie| cookie.split_once('=').unwrap().1);
     // While it runs, what is new is in the second file. The end moves it into the first.
     drop(store);
@@ -531,7 +550,7 @@ async fn no_secret_is_written_down() {
     all.extend(dbs.map(|db| (db.to_string(), fs::read(data.join(db)).unwrap())));
     // Each with something that must be in it.
     let all = all.into_iter().map(|(name, bytes)| (name, bytes, "Mia Larsen"));
-    for (name, bytes, known) in all.chain([("the log".to_string(), log.into(), "password_hash")]) {
+    for (name, bytes, known) in all.chain([("the log".to_string(), log.into(), "server_admin")]) {
         let has = |what: &str| bytes.windows(what.len()).any(|part| part == what.as_bytes());
         assert!(has(known), "{name} has no {known:?}");
         for secret in secrets.iter().chain(&cookies) {

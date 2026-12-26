@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 pub use moot_api::Account;
-use moot_api::{ApiError, DemoPerson, ErrorCode, Time};
+use moot_api::{ApiError, ErrorCode, Time};
 use rusqlite::{OptionalExtension, Row, Transaction, params};
 
 use super::Result;
@@ -25,17 +25,15 @@ pub struct NewAccount<'a> {
     pub uid: Uid,
     pub handle: &'a str,
     pub name: &'a str,
-    /// `None`: they have a passkey instead.
-    pub password_hash: Option<&'a str>,
     pub server_admin: bool,
 }
 
 pub fn add_account(tx: &Transaction, account: &NewAccount, now: Time) -> Result<i64> {
-    let NewAccount { uid, handle, name, password_hash, server_admin } = account;
+    let NewAccount { uid, handle, name, server_admin } = account;
     tx.execute(
-        "INSERT INTO accounts (uid, handle, name, password_hash, server_admin, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![uid, handle, name, password_hash, server_admin, now.0],
+        "INSERT INTO accounts (uid, handle, name, server_admin, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![uid, handle, name, server_admin, now.0],
     )?;
     Ok(tx.last_insert_rowid())
 }
@@ -61,14 +59,6 @@ pub fn account_with(tx: &Transaction, handle: &str) -> Result<Option<i64>> {
     Ok(tx.prepare_cached(sql)?.query_row([handle], |r| r.get(0)).optional()?)
 }
 
-/// Everybody who is in a workspace, for the page of the demo that asks who to be.
-pub fn demo_people(tx: &Transaction) -> Result<Vec<DemoPerson>> {
-    let sql = "SELECT handle, name FROM accounts WHERE id IN (SELECT account_id FROM memberships) ORDER BY id";
-    let mut all = tx.prepare_cached(sql)?;
-    let person = |r: &Row| Ok(DemoPerson { handle: r.get(0)?, name: r.get(1)? });
-    Ok(all.query_map([], person)?.collect::<rusqlite::Result<_>>()?)
-}
-
 /// Whether anyone has an account: then moot is set up.
 pub fn has_accounts(tx: &Transaction) -> Result<bool> {
     Ok(tx.query_row("SELECT EXISTS (SELECT 1 FROM accounts)", [], |r| r.get(0))?)
@@ -78,25 +68,6 @@ pub fn has_accounts(tx: &Transaction) -> Result<bool> {
 pub fn handles(tx: &Transaction) -> Result<Handles> {
     let mut all = tx.prepare_cached("SELECT uid, handle FROM accounts")?;
     Ok(all.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)
-}
-
-/// What signing in has to look at.
-pub struct Lock {
-    pub account_id: i64,
-    pub password_hash: String,
-}
-
-/// `None` when no account has this handle.
-pub fn lock_of(tx: &Transaction, handle: &str) -> Result<Option<Lock>> {
-    let sql = "SELECT id, password_hash FROM accounts WHERE handle = ?1 AND password_hash IS NOT NULL";
-    let lock = |r: &Row| Ok(Lock { account_id: r.get(0)?, password_hash: r.get(1)? });
-    Ok(tx.prepare_cached(sql)?.query_row([handle], lock).optional()?)
-}
-
-/// Whether the hash that was checked is still theirs.
-pub fn still_fits(tx: &Transaction, account_id: i64, password_hash: &str) -> Result<bool> {
-    let sql = "SELECT 1 FROM accounts WHERE id = ?1 AND password_hash = ?2";
-    Ok(tx.prepare_cached(sql)?.exists(params![account_id, password_hash])?)
 }
 
 /// `hash` is that of the cookie's value: see [`crate::auth::hash`]. `passkey`: the one that was shown.

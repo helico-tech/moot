@@ -131,11 +131,7 @@ async fn fill(data: &Path) -> Vec<String> {
         for i in 0..PEOPLE {
             let (handle, name) = (format!("person-{i}"), format!("Person {i}"));
             let (handle, name, server_admin) = (&handle, &name, i == 0);
-            store::add_account(
-                tx,
-                &NewAccount { uid: uid(i), handle, name, password_hash: Some("none"), server_admin },
-                now,
-            )?;
+            store::add_account(tx, &NewAccount { uid: uid(i), handle, name, server_admin }, now)?;
         }
         store::account(tx, 1)
     });
@@ -246,8 +242,8 @@ async fn the_budgets_hold() {
 
     {
         let demo = Server::start(&["--demo"]);
-        let sign_in = json!({"handle": "mia", "password": "demo-team"});
-        let request = reqwest::Client::new().post(format!("{}/api/v1/auth.login", demo.1)).json(&sign_in);
+        let sign_in = json!({"handle": "mia"});
+        let request = reqwest::Client::new().post(format!("{}/api/v1/auth.demo", demo.1)).json(&sign_in);
         let res = request.header("sec-fetch-site", "same-origin").send().await.unwrap();
         let cookie = res.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string();
         let mia = Client::new(&format!("{}/harbour-bikes", demo.1), ("cookie", cookie));

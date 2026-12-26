@@ -261,7 +261,7 @@ await mia.api("message.send", { channel: general, text: "hi" });   // as Mia, ov
 | `server.url` | `http://localhost:<port>`; `server.url + "/test"` is the workspace, and `page.goto("/c/1")` goes there |
 | `server.lanUrl` | `http://moot.test:<port>`: the same server as a machine on the office network sees it (below) |
 | `server.link(handle)` | a sign-in link, with `moot sign-in-link` |
-| `passkeys(page)` | Chromium only: gives this page an authenticator over the DevTools protocol, that can be told to refuse ([passkeys.md](../references/passkeys.md#tests)) |
+| `passkeys(page, person?)` | Chromium only: gives this page an authenticator over the DevTools protocol, with the passkey of this person or with none. It can be told to refuse ([passkeys.md](../references/passkeys.md#tests)) |
 | `server.stop()`, `server.start(env?)`, `server.restart(env?)` | same folder, same port |
 | `server.log()` | what the process printed |
 | `server.cli(args, person?)` | runs the same binary as a client |
@@ -270,8 +270,9 @@ await mia.api("message.send", { channel: general, text: "hi" });   // as Mia, ov
 | `people` in browser contexts | one context per person and device, so cookies never mix |
 
 **Signing in.** `setup` and `join` make a real passkey over the API, with an authenticator of about 40 lines on `node:crypto`; the
-person keeps the session that comes with it. Each further device of a person signs in with a sign-in link over the API. So a test
-that only needs somebody works in WebKit too, which has no authenticator for tests. The way through the browser's own window is
+person keeps the session that comes with it. Each browser of a person signs in with that passkey, over the API too. So a test
+that only needs somebody works in WebKit too, which has no authenticator for tests, and it works after the clock has moved: a
+sign-in link asks for a fresh session. The way through the browser's own window is
 tested in Chromium only, by the tests that use `passkeys(page)`. On the demo it is `auth.demo`.
 
 - The fixture starts `moot serve --data <dir> --addr 127.0.0.1:0` with `MOOT_TEST_LIMITS=off` (not for E0-04 and the
@@ -290,7 +291,7 @@ tested in Chromium only, by the tests that use `passkeys(page)`. On the demo it 
   the same time. They run only against a debug build.
 - **Plain HTTP on a network.** Away from localhost, a browser on plain HTTP has no passkeys, so nobody can sign in there: the app
   says so (E7-10), and that is all that is tested. Chromium starts with `--host-resolver-rules=MAP moot.test 127.0.0.1`, and tests
-  use `server.lanUrl` for this.
+  use `server.lanUrl` for this. `moot.localhost` is mapped in the same way: secure to the browser, and not an address of moot.
 - **A dead connection.** `context.setOffline(true)` makes requests fail and fires the browser's `offline`, but leaves
   an open WebSocket open. For a line that goes silent without telling anyone, put a small `node:net` relay
   between the page and the server and stop passing bytes on. To close the socket alone, use
@@ -594,7 +595,7 @@ me" — its label is cut off`.
 | `covered` | a control with a corner under something else | any of four points, in from the corners by 4 px, or by 0.3 × the corner radius and 1 px, whichever is more. A round button is one of the good pages |
 | `overlap` | two controls on top of each other | more than 2×2 px |
 | `offscreen` | a control, heading, dialog or menu past the window's edge, outside anything that scrolls. Not on the page behind an open dialog: that is held still, and moves again once the dialog is closed | more than 1 px |
-| `sideways` (new) | the page itself scrolls sideways | `scrollWidth` > `innerWidth` |
+| `sideways` (new) | the page itself scrolls sideways, or its `main` | `scrollWidth` > `innerWidth`, or the width of the `main` |
 | `icon` | an SVG with no drawing, or a speck | smaller than 3×3 px on a 16 px grid |
 | `cut` | a control's label cut off; text cut with no ellipsis; an ellipsis whose full text is not in `title` or the accessible name. The window cuts too, where the page does not scroll, but not behind an open dialog | more than 1 px |
 | `unnamed` | a control or image with no accessible name, and axe's other findings. The invisible stops that Base UI puts around an open list are excepted: they hand the focus on | any |

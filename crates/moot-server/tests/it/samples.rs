@@ -24,10 +24,6 @@ pub fn sample(id: &str) -> Value {
         "passkey.rename" => json!({"passkey_id": 1, "name": "The old laptop"}),
         "passkey.remove" => json!({"passkey_id": 1}),
         "invite.start" => json!({"token": "nothing", "handle": "ben", "name": "Ben Okafor"}),
-        "setup.complete" => json!({
-            "token": "nothing", "workspace_name": "Test", "workspace_address": "test", "handle": "olga", "name": "Olga", "password": "ten or more",
-        }),
-        "auth.login" => json!({"handle": "olga", "password": "ten or more"}),
         "workspace.create" => json!({"name": "Dock", "address": "dock"}),
         // The name it has: nothing changes.
         "workspace.update" => json!({"name": "Test"}),
@@ -53,9 +49,6 @@ pub fn sample(id: &str) -> Value {
         // The first one that is made.
         "invite.revoke" => json!({"invite_id": 1}),
         "invite.show" => json!({"token": "nothing"}),
-        "invite.accept" => json!({
-            "token": "nothing", "handle": "ben", "name": "Ben Okafor", "password": "ten or more",
-        }),
         _ => panic!("samples.rs has no input for {id}: add one"),
     }
 }

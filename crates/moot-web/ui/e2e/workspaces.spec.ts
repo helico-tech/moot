@@ -1,6 +1,5 @@
 import { box } from "./chat";
-import { expect, test } from "./fixtures";
-import { OWNER } from "./person";
+import { expect, passkeys, test } from "./fixtures";
 
 // Several workspaces on one server: docs/design/ui.md, section 3, "Routes". Going from one to another comes with M2.5-04.
 
@@ -40,11 +39,10 @@ test("a workspace that is not there for you says so, and leads to one that is", 
 
   // Who is not signed in goes to sign in first, and is then where they were going.
   expectErrors(/401/, /404/);
+  await passkeys(page, mia);
   await page.goto(`${server.url}/yacht-club/channels`);
   await expect(page).toHaveURL("/login");
-  await page.getByRole("textbox", { name: "Handle" }).fill("mia");
-  await page.getByRole("textbox", { name: "Password" }).fill(OWNER.password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Sign in with a passkey" }).click();
   await expect(page).toHaveURL(`${server.url}/yacht-club/channels`);
   await expect(page.getByRole("button", { name: "Yacht Club" })).toBeVisible();
 });
