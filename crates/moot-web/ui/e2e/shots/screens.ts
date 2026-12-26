@@ -536,7 +536,17 @@ export const screens: Screen[] = [
   { id: "settings/invites-empty", path: "/settings/invites", server: "empty", before: ownServer },
   { id: "settings/workspace", path: "/settings/workspace" },
   { id: "not-found/conversation", path: "/c/99999" },
-  { id: "server/workspaces", path: "/server/workspaces", at: "server" },
+  {
+    id: "server/workspaces",
+    path: "/server/workspaces",
+    at: "server",
+    // One that Mia is not in, so without a way in. In the demo she is in both.
+    before: (page) => page.route("**/api/v1/workspace.list", async (route) => {
+      const response = await route.fetch(), { items, ...rest } = (await response.json()) as Output<"workspace.list">;
+      const other = { ...items[0]!, id: 99, name: "Lock Keepers", address: "lock-keepers", member_count: 5 };
+      await route.fulfill({ response, json: { ...rest, items: [...items, other] } });
+    }),
+  },
   { id: "not-found/workspace", path: "/nothing-here/", at: "server", allow: [/404/] },
   { id: "not-found/page", path: "/nothing/here" },
   { id: "no-ui/page", path: "/", server: "no-ui" },

@@ -97,6 +97,10 @@ export class Server {
     this.#port = port;
   }
 
+  /** It answers nobody until `resume`: a slow server, for a step where `page.route` would change what the browser does. */
+  pause() { this.#child?.kill("SIGSTOP"); }
+  resume() { this.#child?.kill("SIGCONT"); }
+
   /** As a service manager stops it. Fails when the process did not end well, or had ended before. */
   async stop() {
     const child = this.#child;
@@ -104,6 +108,7 @@ export class Server {
     this.#child = undefined;
     const alone = child.exitCode !== null || child.signalCode !== null;
     child.kill("SIGTERM");
+    child.kill("SIGCONT"); // a test can fail while it is paused
     const late = setTimeout(() => child.kill("SIGKILL"), 12_000); // it promises 10 seconds
     const why = await this.#ended;
     clearTimeout(late);

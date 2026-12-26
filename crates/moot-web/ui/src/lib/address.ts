@@ -37,7 +37,7 @@ export function loadOnBack() {
   }, { capture: true });
   window.addEventListener("pageshow", ({ persisted }) => {
     if (!persisted) return;
-    document.documentElement.hidden = true; // what it shows is over: the new page can take a while to come
+    document.body.style.visibility = "hidden"; // what it shows is over, and the new page can take a while to come. The background stays
     location.reload();
   });
 }

@@ -6,6 +6,7 @@ import { expect, test } from "./fixtures";
 test.use({ launchOptions: { ignoreDefaultArgs: ["--disable-back-forward-cache"] } });
 
 const name = (page: Page, workspace: string) => page.getByRole("button", { name: workspace, exact: true });
+const noteKept = (page: Page) => page.addInitScript(() => window.addEventListener("pageshow", ({ persisted }) => { if (persisted) sessionStorage.setItem("restored", "yes"); }));
 /** Goes back, and sees to it that the browser really had kept the page. */
 async function back(page: Page) {
   await page.evaluate(() => { sessionStorage.removeItem("restored"); history.back(); });
@@ -16,7 +17,7 @@ test("Back to a page that the browser had kept loads it again", async ({ server 
   const mia = await server.setup(), page = await mia.open("about:blank");
   await mia.api("workspace.create", { name: "Other", address: "other" });
   mia.expectErrors(/WebSocket .* Page entered Back-Forward Cache/); // it ends the stream of a page that it keeps
-  await page.addInitScript(() => window.addEventListener("pageshow", ({ persisted }) => { if (persisted) sessionStorage.setItem("restored", "yes"); }));
+  await noteKept(page);
 
   // The dialog that made a workspace is over, and the new one is in the list.
   await page.goto(`${server.url}/server/workspaces`);
@@ -37,4 +38,29 @@ test("Back to a page that the browser had kept loads it again", async ({ server 
   await expect(name(page, "Test")).toBeVisible();
   await page.goto(`${server.url}/`);
   await expect(page).toHaveURL(server.at("/c/1"));
+});
+
+test("while it loads again, a page shows its background and nothing of the old one", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("about:blank"), list = page.getByRole("list", { name: "Workspaces" });
+  mia.expectErrors(/WebSocket .* Page entered Back-Forward Cache/);
+  await page.emulateMedia({ colorScheme: "dark" }); // white is what a browser paints by itself
+  await noteKept(page);
+  // Playwright's own screenshot waits for the page that is on its way.
+  const devtools = await page.context().newCDPSession(page), picture = async () => (await devtools.send("Page.captureScreenshot")).data;
+
+  await page.goto(`${server.url}/server/workspaces`);
+  await expect(list).toBeVisible();
+  await page.evaluate(() => document.getElementById("root")!.remove());
+  const empty = await picture();
+  await page.reload();
+  await expect(list).toBeVisible();
+  await page.goto(server.at("/c/1"));
+  await expect(name(page, "Test")).toBeVisible();
+
+  server.pause();
+  await page.evaluate(() => { history.back(); });
+  await expect.poll(async () => (await picture()) === empty, "only the background is there").toBe(true);
+  server.resume();
+  await expect(list).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.getItem("restored")), "the page was kept").toBe("yes");
 });

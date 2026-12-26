@@ -283,7 +283,7 @@ Of a workspace. All of them are behind its address, which this page leaves out: 
 
 **Another workspace is another page load.** The switcher is a list of links, and none of them stays inside the app: the cache, the
 stream and what was typed belong to one workspace, and so nothing of one can show in another. That holds for Back too: a page that
-the browser had kept as it was loads again.
+the browser had kept as it was loads again, and shows only its background until the new one is there.
 
 Kept in the browser (`localStorage`, prefix `moot.`): `theme`, `user` (the id of the account whose all the rest is; a page has it from `account.show`), `workspace`
 (the address of the last one). For each workspace, with its id in the name (`moot.3.last`):
@@ -1203,7 +1203,7 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `settings/passkey-rename` | Rename on one | M2.5 |
 | `settings/passkey-remove` | Remove on one | M2.5 |
 | `settings/passkey-again` | Add a device, `account.sign_in_link` answers that a passkey is needed first | M2.5 |
-| `server/workspaces` | `/server/workspaces` | M2.5 |
+| `server/workspaces` | `/server/workspaces`, with a third one that Mia is not in | M2.5 |
 | `server/people` | `/server/people` | M2.5 |
 | `server/people-menu` | ⋯ on Tom | M2.5 |
 | `server/sign-in-link` | then Make a sign-in link, and yes | M2.5 |
