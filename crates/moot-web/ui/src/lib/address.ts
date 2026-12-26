@@ -1,0 +1,38 @@
+/* Where a page is: ui.md, section 3, "Routes". A page belongs to one workspace, or to the server, from its load to its end. */
+
+/** The first part of the server's own pages. What else stands there is the address of a workspace. */
+const PAGES = ["", "setup", "login", "link", "server", "kit"];
+
+/** The workspace of this page: `/harbour-bikes`, or nothing on a page of the server. */
+export function base() {
+  const first = location.pathname.split("/")[1]!.toLowerCase();
+  return PAGES.includes(first) ? "" : `/${first}`;
+}
+
+/** The part of a path behind the workspace of this page: `/c/7` of `/harbour-bikes/c/7`. Nothing when it is not in there. */
+export function within(path: string) {
+  const here = base();
+  return here && `${path}/`.toLowerCase().startsWith(`${here}/`) ? path.slice(here.length) || "/" : undefined;
+}
+
+/**
+ * To a page of the server from one of a workspace, or the other way: the browser loads it, so nothing of the one stays for the
+ * other. It takes the place of this page, or comes `after` it for the browser's Back. It finds `state` in its `useLocation()`: the
+ * router keeps it under `usr`, and in `idx` the place in the history.
+ */
+export function goTo(path: string, state: unknown = null, after = false) {
+  const idx = history.state?.idx;
+  if (after) history.pushState({ usr: state, idx: idx + 1 }, "", path);
+  else history.replaceState({ usr: state, idx }, "", path);
+  location.reload();
+}
+
+/** The same for the browser's Back and Forward. To the browser the pages on both sides of `goTo` are one, so by itself it only changes the address. Before the router hears of it. */
+export function loadOnBack() {
+  const here = base();
+  window.addEventListener("popstate", (event) => {
+    if (base() === here) return;
+    event.stopImmediatePropagation();
+    location.reload();
+  }, { capture: true });
+}

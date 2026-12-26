@@ -6,7 +6,7 @@ import { CopyField } from "@/components/ui/copy-field";
 import { Dialog, DialogClose } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { FormNotice } from "@/components/ui/form-notice";
-import { OutLink } from "@/components/ui/out-link";
+import { OutLink, RUN_IT } from "@/components/ui/out-link";
 import { Segmented } from "@/components/ui/segmented";
 import { date } from "@/lib/format";
 
@@ -22,8 +22,8 @@ export const isLocal = (url: string) => ["localhost", "127.0.0.1", "[::1]"].incl
 /** What to do about a link that only this computer can open. */
 export const OnlyHere = () => (
   <FormNotice kind="warn">
-    This link works only on this computer. Put moot on an address others can open, then make a new link.
-    <OutLink href="https://github.com/helico-tech/moot#run-it-for-your-team">Run it for your team</OutLink>
+    This link works only on this computer. Give moot an address with HTTPS that others can open, then make a new link.
+    <OutLink href={RUN_IT}>Run it for your team</OutLink>
   </FormNotice>
 );
 

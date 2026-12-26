@@ -1,18 +1,15 @@
 //! The made-up team of `moot serve --demo`.
 
-use argon2::{Argon2, PasswordVerifier};
 use moot_api::{ChannelKind, ChannelRef, EventBody, Message, Time, Workspace};
-use moot_server::store::{self, Part, Sent, Store, newest_seq};
-use moot_server::{App, Clock, demo};
+use moot_server::store::{self, Part, Sent, newest_seq};
+use moot_server::{App, Clock, Settings, demo};
 
 /// 2026-03-12 14:30 UTC, as for the screenshots.
 const NOW: i64 = 1_773_325_800_000;
 
 async fn filled() -> App {
-    let clock = Clock::stopped_at(Time(NOW));
-    let app = App::new(Store::in_memory(clock.clone()).unwrap(), clock);
-    demo::fill(&app).await.unwrap();
-    app
+    let settings = Settings { clock: Clock::stopped_at(Time(NOW)), ..Default::default() };
+    demo::server(settings).await.unwrap().at("harbour-bikes")
 }
 
 #[tokio::test]
@@ -39,13 +36,18 @@ async fn the_team() {
     ];
     assert_eq!(people.await.unwrap(), team);
 
-    let hashes = app.store.read(|tx| {
-        let sql = "SELECT DISTINCT password_hash FROM users WHERE password_hash IS NOT NULL";
+    // Everyone has an account, the bot aside. Mia runs the server, and Noor is in no workspace any more.
+    let accounts = app.accounts.read(|tx| {
+        let sql = "SELECT concat_ws('|', handle, name, server_admin,
+                                    (SELECT count(*) FROM memberships WHERE account_id = accounts.id)) FROM accounts";
         Ok(tx.prepare(sql)?.query_map([], |r| r.get(0))?.collect::<Result<Vec<String>, _>>()?)
     });
-    let hashes = hashes.await.unwrap();
-    assert_eq!(hashes.len(), 1, "one for all of them");
-    Argon2::default().verify_password(b"demo-team", hashes[0].as_str()).unwrap();
+    let expected: Vec<_> = team[..11]
+        .iter()
+        .map(|line| line.split('|').collect::<Vec<_>>())
+        .map(|line| format!("{}|{}|{}|{}", line[0], line[1], i32::from(line[0] == "mia"), i32::from(line[0] != "noor")))
+        .collect();
+    assert_eq!(accounts.await.unwrap(), expected);
 
     let general = app.store.read(|tx| {
         let general = store::workspace(tx)?.general_id;
@@ -124,7 +126,7 @@ async fn the_team() {
     let hours = |n: i64| Time(NOW + n * 3_600_000);
     let invites = app.store.read(|tx| store::open_invites(tx, None, Time(NOW))).await.unwrap();
     let invites: Vec<_> = invites.iter().map(|i| (i.created_by, i.created_at, i.expires_at, i.max_uses)).collect();
-    assert_eq!(invites, [(Some(3), hours(-3), hours(21), 1), (Some(2), hours(-24), hours(6 * 24), 10)]);
+    assert_eq!(invites, [(3, hours(-3), hours(21), 1), (2, hours(-24), hours(6 * 24), 10)]);
 }
 
 /// testing.md, section 5: what the screens and later stories count on.

@@ -13,7 +13,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Name, version and whether setup is needed. */
+        /** Version, whether setup is needed, and where one can sign in. */
         post: operations["server.info"];
         delete?: never;
         options?: never;
@@ -21,7 +21,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/setup.complete": {
+    "/api/v1/setup.start": {
         parameters: {
             query?: never;
             header?: never;
@@ -30,15 +30,15 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Names the workspace and makes its first owner. */
-        post: operations["setup.complete"];
+        /** What the browser needs to make the first passkey. */
+        post: operations["setup.start"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/auth.login": {
+    "/api/v1/setup.finish": {
         parameters: {
             query?: never;
             header?: never;
@@ -47,8 +47,76 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Signs a browser in. */
-        post: operations["auth.login"];
+        /** Makes the first account with that passkey, and the first workspace, and signs this browser in. */
+        post: operations["setup.finish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth.start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What the browser needs to use a passkey. */
+        post: operations["auth.start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth.finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Signs this browser in with a passkey. */
+        post: operations["auth.finish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth.use_link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Signs this browser in with a sign-in link, which then no longer works. */
+        post: operations["auth.use_link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth.demo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Signs this browser in as somebody of the made-up team. Only `moot serve --demo` has it. */
+        post: operations["auth.demo"];
         delete?: never;
         options?: never;
         head?: never;
@@ -64,7 +132,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Signs this browser out. */
+        /** Signs this browser out of all workspaces. */
         post: operations["auth.logout"];
         delete?: never;
         options?: never;
@@ -72,11 +140,149 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/client.boot": {
+    "/api/v1/account.show": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Who you are, and your workspaces with what is new in each. */
+        post: operations["account.show"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account.sign_in_link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Makes a link that signs one browser in, once, within an hour. The one before stops working. */
+        post: operations["account.sign_in_link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/passkey.start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What the browser needs to make you one more passkey. */
+        post: operations["passkey.start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/passkey.finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Keeps the passkey that the browser made. */
+        post: operations["passkey.finish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/passkey.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Your passkeys. */
+        post: operations["passkey.list"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/passkey.rename": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Gives a passkey another name. */
+        post: operations["passkey.rename"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/passkey.remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Takes a passkey away, and signs out where it was used. One that works here is always left. */
+        post: operations["passkey.remove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspace.create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Makes a workspace, with you as its owner. */
+        post: operations["workspace.create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/client.boot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -89,11 +295,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/workspace.update": {
+    "/{workspace}/api/v1/workspace.update": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -106,11 +314,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/user.list": {
+    "/{workspace}/api/v1/user.list": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -123,11 +333,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/user.show": {
+    "/{workspace}/api/v1/user.show": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -140,11 +352,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/channel.create": {
+    "/{workspace}/api/v1/channel.create": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -157,11 +371,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/channel.list": {
+    "/{workspace}/api/v1/channel.list": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -174,11 +390,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/channel.show": {
+    "/{workspace}/api/v1/channel.show": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -191,11 +409,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/channel.update": {
+    "/{workspace}/api/v1/channel.update": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -208,11 +428,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/channel.archive": {
+    "/{workspace}/api/v1/channel.archive": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -225,11 +447,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/channel.unarchive": {
+    "/{workspace}/api/v1/channel.unarchive": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -242,11 +466,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/channel.join": {
+    "/{workspace}/api/v1/channel.join": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -259,11 +485,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/channel.leave": {
+    "/{workspace}/api/v1/channel.leave": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -276,11 +504,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/channel.members": {
+    "/{workspace}/api/v1/channel.members": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -293,11 +523,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/channel.add_member": {
+    "/{workspace}/api/v1/channel.add_member": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -310,11 +542,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/channel.remove_member": {
+    "/{workspace}/api/v1/channel.remove_member": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -327,11 +561,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/channel.mark_read": {
+    "/{workspace}/api/v1/channel.mark_read": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -344,11 +580,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/channel.set_notify": {
+    "/{workspace}/api/v1/channel.set_notify": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -361,11 +599,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/dm.open": {
+    "/{workspace}/api/v1/dm.open": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -378,11 +618,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/message.send": {
+    "/{workspace}/api/v1/message.send": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -395,11 +637,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/message.list": {
+    "/{workspace}/api/v1/message.list": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -412,11 +656,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/message.show": {
+    "/{workspace}/api/v1/message.show": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -429,11 +675,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/message.edit": {
+    "/{workspace}/api/v1/message.edit": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -446,11 +694,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/message.delete": {
+    "/{workspace}/api/v1/message.delete": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -463,11 +713,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/message.react": {
+    "/{workspace}/api/v1/message.react": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -480,11 +732,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/message.unreact": {
+    "/{workspace}/api/v1/message.unreact": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -497,11 +751,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/invite.create": {
+    "/{workspace}/api/v1/invite.create": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -514,11 +770,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/invite.list": {
+    "/{workspace}/api/v1/invite.list": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -531,11 +789,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/invite.revoke": {
+    "/{workspace}/api/v1/invite.revoke": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -548,11 +808,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/invite.show": {
+    "/{workspace}/api/v1/invite.show": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
@@ -565,17 +827,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/invite.accept": {
+    "/{workspace}/api/v1/invite.start": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         get?: never;
         put?: never;
-        /** Makes an account with an invite link, and signs this browser in to it. */
-        post: operations["invite.accept"];
+        /** What the browser needs to make a passkey for a new account. */
+        post: operations["invite.start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/invite.finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Makes the account with that passkey, puts it in the workspace, and signs this browser in to it. */
+        post: operations["invite.finish"];
         delete?: never;
         options?: never;
         head?: never;
@@ -588,18 +871,72 @@ export interface components {
     schemas: {
         /** @description An input or an output without fields. */
         Nothing: Record<string, never>;
-        CompleteSetup: {
+        StartSetup: {
             /** @description What stands behind `#` in the setup link */
             token: string;
             workspace_name: string;
+            /** @description Where it is: 2 to 32 small letters, digits and dashes. It cannot be changed later */
+            workspace_address: string;
+            name: string;
             /** @description What people type after @ to mention you */
             handle: string;
-            name: string;
-            password: string;
         };
-        Login: {
+        FinishPasskey: {
+            /** @description What the start answered */
+            attempt: string;
+            /** @description What the browser answered, in the JSON form of the standard */
+            credential: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description What to call it, such as "Safari on Mac"
+             * @default Passkey
+             */
+            name?: string;
+        };
+        Finish: {
+            /** @description What the start answered */
+            attempt: string;
+            /** @description What the browser answered, in the JSON form of the standard */
+            credential: {
+                [key: string]: unknown;
+            };
+        };
+        UseSignInLink: {
+            /** @description What stands behind `#` in the sign-in link */
+            token: string;
+        };
+        PickDemoPerson: {
+            /** @description Of somebody of the made-up team */
             handle: string;
-            password: string;
+        };
+        MakeSignInLink: {
+            /**
+             * Format: int64
+             * @description Whom it signs in. Without it: you
+             */
+            account_id?: number | null;
+        };
+        RenamePasskey: {
+            /**
+             * Format: int64
+             * @description Its id, from the list
+             */
+            passkey_id: number;
+            /** @description The new name */
+            name: string;
+        };
+        RemovePasskey: {
+            /**
+             * Format: int64
+             * @description Its id, from the list
+             */
+            passkey_id: number;
+        };
+        CreateWorkspace: {
+            name: string;
+            /** @description 2 to 32 small letters, digits and dashes. It cannot be changed later */
+            address: string;
         };
         UpdateWorkspace: {
             /** @description The new name */
@@ -809,13 +1146,12 @@ export interface components {
             /** @description What stands behind `#` in the invite link */
             token: string;
         };
-        AcceptInvite: {
+        StartInvite: {
             /** @description What stands behind `#` in the invite link */
             token: string;
+            name: string;
             /** @description What people type after @ to mention you */
             handle: string;
-            name: string;
-            password: string;
         };
         /** @description The body of every answer that is not a 200. */
         ErrorBody: {
@@ -859,6 +1195,12 @@ export interface components {
         } | {
             /** @constant */
             type: "user.created";
+            data: {
+                user: components["schemas"]["User"];
+            };
+        } | {
+            /** @constant */
+            type: "user.updated";
             data: {
                 user: components["schemas"]["User"];
             };
@@ -998,7 +1340,7 @@ export interface components {
             role: components["schemas"]["Role"];
             /** @description Empty when it is not set. */
             status: string;
-            /** @description From the server's root: `/files/12/anna.png`. */
+            /** @description From the workspace's address: `/files/12/anna.png`. */
             avatar_url: string | null;
             /**
              * Format: unix-ms
@@ -1094,7 +1436,7 @@ export interface components {
             width: number | null;
             /** Format: uint32 */
             height: number | null;
-            /** @description From the server's root: `/files/12/plan.pdf`. */
+            /** @description From the workspace's address: `/files/12/plan.pdf`. */
             url: string;
             /**
              * Format: unix-ms
@@ -1192,25 +1534,142 @@ export interface components {
             counted_to: number;
         };
         ServerInfo: {
-            /** @description The workspace's name. `null` until it is set up. */
-            name: string | null;
             version: string;
             /** @description Whether nobody has an account yet: the setup link makes the first one. */
             needs_setup: boolean;
+            /** @description The address to open instead, when nobody can sign in at the one that this was asked at: passkeys do not work there. */
+            open_at: string | null;
+            /** @description Whom one can sign in as. `null`, but for `moot serve --demo`. */
+            demo: components["schemas"]["DemoPerson"][] | null;
+        };
+        /** @description Somebody of the made-up team. */
+        DemoPerson: {
+            handle: string;
+            name: string;
+            role: components["schemas"]["Role"];
+        };
+        /** @description What the browser needs to make a passkey, or to use one. */
+        Start: {
+            /** @description To send back with what the browser answers: within 5 minutes, and once. */
+            attempt: string;
+            /** @description What `navigator.credentials` takes, in the JSON form of the standard. */
+            options: {
+                [key: string]: unknown;
+            };
+        };
+        SetupDone: {
+            account: components["schemas"]["Account"];
+            workspace: components["schemas"]["MyWorkspace"];
+        };
+        /** @description A person on this server. In each workspace that they are in they are a `User`. */
+        Account: {
+            /** Format: int64 */
+            id: number;
+            /** @description The same in every workspace. */
+            handle: string;
+            name: string;
+            server_admin: boolean;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            created_at: number;
+        };
+        /** @description A workspace that you are in, and whether something is new there. */
+        MyWorkspace: {
+            /** Format: int64 */
+            id: number;
+            /** @description What stands behind the server's address: `harbour-bikes`. */
+            address: string;
+            name: string;
+            role: components["schemas"]["Role"];
+            /** @description Whether one of your channels has something new, but for those of which you hear nothing. */
+            unread: boolean;
             /**
              * Format: uint32
-             * @description How many characters a new password must have.
+             * @description The messages for you in the same channels. 100 means "100 or more".
              */
-            min_password: number;
+            mention_count: number;
         };
-        Me: {
-            user: components["schemas"]["User"];
-            /** @description The level for channels without their own. */
-            notify: components["schemas"]["Notify"];
+        AccountShown: {
+            account: components["schemas"]["Account"];
+            /** @description Those that you are in, by name. */
+            workspaces: components["schemas"]["MyWorkspaceList"];
+        };
+        MyWorkspaceList: {
+            items: components["schemas"]["MyWorkspace"][];
+            /**
+             * Format: uint32
+             * @description The length of `items`.
+             */
+            count: number;
+            /**
+             * Format: uint32
+             * @description The most there could be.
+             */
+            limit: number;
+            /** @description Whether more exist. */
+            truncated: boolean;
+            /** @description Send it back as `cursor` for the next page. `null` on the last one. */
+            next_cursor: string | null;
+        };
+        /** @description A link that signs one browser in, once. */
+        SignInLink: {
+            /** @description The link itself. It is told only here. */
+            url: string;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            expires_at: number;
+        };
+        /** @description One of your passkeys. moot has only its public half. */
+        Passkey: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** @description Whether this session was last opened with it. */
+            current: boolean;
+            /** @description The host name it was made at. It works nowhere else. */
+            host: string;
+            /** @description Whether that is the one that this was asked at. */
+            works_here: boolean;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            created_at: number;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            last_used_at: number;
+        };
+        PasskeyList: {
+            items: components["schemas"]["Passkey"][];
+            /**
+             * Format: uint32
+             * @description The length of `items`.
+             */
+            count: number;
+            /**
+             * Format: uint32
+             * @description The most there could be.
+             */
+            limit: number;
+            /** @description Whether more exist. */
+            truncated: boolean;
+            /** @description Send it back as `cursor` for the next page. `null` on the last one. */
+            next_cursor: string | null;
         };
         /** @description All that a client starts with, as it was at one moment. */
         Boot: {
             me: components["schemas"]["Me"];
+            /**
+             * Format: int64
+             * @description On the server. What a browser keeps for this workspace is under it.
+             */
+            workspace_id: number;
             workspace: components["schemas"]["Workspace"];
             /** @description Everyone, the deactivated too. */
             users: components["schemas"]["User"][];
@@ -1235,6 +1694,11 @@ export interface components {
              * @description The most bytes in a file.
              */
             max_upload: number;
+        };
+        Me: {
+            user: components["schemas"]["User"];
+            /** @description The level for channels without their own. */
+            notify: components["schemas"]["Notify"];
         };
         UserList: {
             items: components["schemas"]["User"][];
@@ -1327,7 +1791,7 @@ export interface components {
             /** Format: int64 */
             id: number;
             /** Format: int64 */
-            created_by: number | null;
+            created_by: number;
             /**
              * Format: unix-ms
              * @description Unix milliseconds, UTC.
@@ -1367,7 +1831,7 @@ export interface components {
         InviteShown: {
             workspace_name: string;
             /** @description The name of the person who made it. */
-            invited_by: string | null;
+            invited_by: string;
             /**
              * Format: unix-ms
              * @description Unix milliseconds, UTC.
@@ -1416,7 +1880,7 @@ export interface operations {
             };
         };
     };
-    "setup.complete": {
+    "setup.start": {
         parameters: {
             query?: never;
             header?: never;
@@ -1425,7 +1889,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CompleteSetup"];
+                "application/json": components["schemas"]["StartSetup"];
             };
         };
         responses: {
@@ -1435,7 +1899,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Me"];
+                    "application/json": components["schemas"]["Start"];
                 };
             };
             /** @description Not done */
@@ -1449,7 +1913,7 @@ export interface operations {
             };
         };
     };
-    "auth.login": {
+    "setup.finish": {
         parameters: {
             query?: never;
             header?: never;
@@ -1458,7 +1922,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Login"];
+                "application/json": components["schemas"]["FinishPasskey"];
             };
         };
         responses: {
@@ -1468,7 +1932,139 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Me"];
+                    "application/json": components["schemas"]["SetupDone"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "auth.start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Nothing"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Start"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "auth.finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Finish"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "auth.use_link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UseSignInLink"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "auth.demo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PickDemoPerson"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
                 };
             };
             /** @description Not done */
@@ -1515,11 +2111,277 @@ export interface operations {
             };
         };
     };
-    "client.boot": {
+    "account.show": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Nothing"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountShown"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "account.sign_in_link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MakeSignInLink"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignInLink"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "passkey.start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Nothing"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Start"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "passkey.finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FinishPasskey"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Passkey"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "passkey.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Nothing"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyList"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "passkey.rename": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenamePasskey"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Passkey"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "passkey.remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemovePasskey"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Nothing"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "workspace.create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateWorkspace"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyWorkspace"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "client.boot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -1552,7 +2414,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -1585,7 +2449,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -1618,7 +2484,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -1651,7 +2519,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -1684,7 +2554,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -1717,7 +2589,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -1750,7 +2624,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -1783,7 +2659,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -1816,7 +2694,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -1849,7 +2729,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -1882,7 +2764,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -1915,7 +2799,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -1948,7 +2834,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -1981,7 +2869,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2014,7 +2904,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2047,7 +2939,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2080,7 +2974,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2113,7 +3009,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2146,7 +3044,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2179,7 +3079,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2212,7 +3114,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2245,7 +3149,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2278,7 +3184,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2311,7 +3219,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2344,7 +3254,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2377,7 +3289,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2410,7 +3324,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2443,7 +3359,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -2472,16 +3390,18 @@ export interface operations {
             };
         };
     };
-    "invite.accept": {
+    "invite.start": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                workspace: string;
+            };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AcceptInvite"];
+                "application/json": components["schemas"]["StartInvite"];
             };
         };
         responses: {
@@ -2491,7 +3411,42 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Me"];
+                    "application/json": components["schemas"]["Start"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "invite.finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FinishPasskey"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
                 };
             };
             /** @description Not done */

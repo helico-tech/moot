@@ -1,38 +1,37 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, test } from "./fixtures";
-import { OWNER, signIn } from "./person";
+import { signIn } from "./person";
 
 // What another site can do in the name of somebody who is signed in here: nothing (docs/design/testing.md, section 9.4).
 
 /** The page of an attacker, which knows the address of our server. `tries` tells how each try went. */
 const attack = (ours: string) => `<!doctype html><title>attacker</title>
-<iframe src="${ours}/"></iframe>
+<iframe src="${ours}/test"></iframe>
 <form method="post" enctype="text/plain" action="${ours}/api/v1/auth.logout" target="answer"><input name='{"nothing":"' value='"}'></form>
 <iframe name="answer"></iframe>
 <script>
-  const post = (op, init) => fetch("${ours}/api/v1/" + op, { method: "POST", credentials: "include", body: "{}", ...init })
+  const post = (op, init) => fetch("${ours}" + op, { method: "POST", credentials: "include", body: "{}", ...init })
     .then(async (answer) => answer.type + " " + await answer.text(), (error) => String(error));
   const stream = new Promise((done) => {
-    const socket = new WebSocket("${ours.replace("http", "ws")}/api/v1/events?since=0");
+    const socket = new WebSocket("${ours.replace("http", "ws")}/test/api/v1/events?since=0");
     socket.onmessage = ({ data }) => done("heard " + data);
     socket.onclose = ({ code }) => done("closed " + code);
   });
   const json = { headers: { "content-type": "application/json" } }, text = { headers: { "content-type": "text/plain" } };
   window.tries = async () => ({
-    text: await post("auth.logout", text),
-    blind: await post("auth.logout", { ...text, mode: "no-cors" }),
-    json: await post("auth.logout", json),
-    read: await post("client.boot", text),
+    text: await post("/api/v1/auth.logout", text),
+    blind: await post("/api/v1/auth.logout", { ...text, mode: "no-cors" }),
+    json: await post("/api/v1/auth.logout", json),
+    read: await post("/test/api/v1/client.boot", text),
     stream: await stream,
   });
   document.forms[0].submit();
 </script>`;
 
-for (const [host, cookie] of [["127.0.0.1", true], ["localhost", false]] as const) {
+for (const [host, cookie] of [["localhost", true], ["127.0.0.1", false]] as const) {
   test(`a page on another ${cookie ? "port of the same host" : "site"} gets nowhere`, async ({ page, context, server, expectErrors }) => {
-    await server.setup();
-    await signIn(context, server, OWNER);
+    await signIn(context, server, await server.setup());
     const answers: number[] = [];
     context.on("response", (answer) => { if (answer.url() === `${server.url}/api/v1/auth.logout`) answers.push(answer.status()); });
     // Blocked by CORS, refused by the server, or kept out of the frame.

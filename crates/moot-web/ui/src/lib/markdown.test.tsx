@@ -67,10 +67,12 @@ test("a message with a few hundred lines, or with some code blocks, keeps its ma
   expect(html(`**Failed:**\n\n\`\`\`\n${".".repeat(150)}F\n\`\`\``)).toContain("<pre>");
 });
 
-test("a link to this server opens in place, but not one to a file", () => {
-  vi.stubGlobal("location", { origin: "https://chat.example.com" });
-  expect(html("https://chat.example.com/c/1?m=2")).toBe(`<p><a href="/c/1?m=2" data-discover="true">https://chat.example.com/c/1?m=2</a></p>`);
-  for (const other of ["https://chat.example.com/files/1/a.pdf", "https://chat.example.com.evil.example/c/1", "http://chat.example.com/c/1", "https://chat.example.com//evil.example/c/1"]) expect(html(other)).toContain(`target="_blank"`);
+test("a link into this workspace opens in place, but not one to a file, to another workspace or to the server", () => {
+  expect(html("https://chat.example.com/test/c/1?m=2")).toBe(`<p><a href="/c/1?m=2" data-discover="true">https://chat.example.com/test/c/1?m=2</a></p>`);
+  for (const other of [
+    "https://chat.example.com/test/files/1/a.pdf", "https://chat.example.com.evil.example/test/c/1", "http://chat.example.com/test/c/1", "https://chat.example.com/test//evil.example/c/1",
+    "https://chat.example.com/other/c/1", "https://chat.example.com/tests/c/1", "https://chat.example.com/login",
+  ]) expect(html(other)).toContain(`target="_blank"`);
 });
 
 test("(edited) stands after the last word", () => {

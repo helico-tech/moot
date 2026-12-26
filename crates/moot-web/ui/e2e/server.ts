@@ -25,7 +25,9 @@ export class Server {
   #binary: string;
   #demo: boolean;
   #env: Env;
-  #address = "127.0.0.1:0";
+  #port = "0";
+  /** Where its workspace is, once there is one: `/test`, or `/harbour-bikes` of the demo team. */
+  readonly workspace: string;
   #child?: ChildProcess;
   #ended?: Promise<string>;
   #link = Promise.withResolvers<string>();
@@ -36,6 +38,7 @@ export class Server {
     this.dir = path.join(home, "data");
     this.#binary = kind === "no-ui" ? WITHOUT_UI : BINARY;
     this.#demo = kind === "team";
+    this.workspace = this.#demo ? "/harbour-bikes" : "/test";
     // Nothing of the person at this machine: not the settings of their server, not their sign-in.
     const own = Object.entries(process.env).filter(([name]) => !name.startsWith("MOOT_"));
     this.#env = { ...(Object.fromEntries(own) as Env), HOME: home, XDG_CONFIG_HOME: home, MOOT_TEST_LIMITS: "off", ...env };
@@ -48,13 +51,27 @@ export class Server {
     return server;
   }
 
-  get url() { return `http://${this.#address}`; }
+  get url() { return `http://localhost:${this.#port}`; }
+
+  /** The whole address of a page, in the workspace unless it is one of the server's own: `/c/1` is `http://localhost:<port>/test/c/1`. What is whole already stays. */
+  at(path: string) {
+    if (!path.startsWith("/")) return path;
+    const known = /^\/(login|setup|link|kit|healthz)\b/.test(path) || `${path}/`.startsWith(`${this.workspace}/`);
+    return this.url + (known ? path : this.workspace + path.replace(/^\/$/, ""));
+  }
 
   /** The same server as another machine on the network sees it. Only Chromium knows this name (playwright.config.ts). */
-  get lanUrl() { return this.url.replace("127.0.0.1", "moot.test"); }
+  get lanUrl() { return this.url.replace("localhost", "moot.test"); }
 
   /** The link that this start printed, on a server that is not set up. */
   get setupLink() { return this.#link.promise; }
+
+  /** A link that signs this person in once, as whoever runs the server makes it. */
+  async link(handle: string) {
+    const { code, stdout, stderr } = await this.#run(["sign-in-link", handle, "--data", this.dir, "--url", this.url]);
+    if (code !== 0) throw new Error(stderr);
+    return stdout.trim();
+  }
 
   /** Everything the process printed, over all its starts. */
   log() { return this.#log; }
@@ -63,7 +80,7 @@ export class Server {
   async start(env: Env = {}) {
     if (this.#child) throw new Error("the server is running");
     const where = this.#demo ? ["--demo"] : ["--data", this.dir];
-    const child = spawn(this.#binary, ["serve", "--addr", this.#address, ...where], {
+    const child = spawn(this.#binary, ["serve", "--addr", `127.0.0.1:${this.#port}`, ...where], {
       env: { ...this.#env, ...env },
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -78,13 +95,13 @@ export class Server {
         this.#log += `${line}\n`;
         const link = stream === child.stdout && /^Set up moot: (\S+)$/.exec(line)?.[1];
         if (link) this.#link.resolve(link);
-        const address = stream === child.stdout && /^Listening on http:\/\/(\S+)$/.exec(line)?.[1];
-        if (address) resolve(address);
+        const port = stream === child.stdout && /^Listening on http:\/\/localhost:(\d+)$/.exec(line)?.[1];
+        if (port) resolve(port);
       });
     });
-    const address = await Promise.race([listening, this.#ended.then((why) => { this.#child = undefined; return { why }; })]);
-    if (typeof address !== "string") throw new Error(`moot did not start: ${address.why}\n${this.#log}`);
-    this.#address = address;
+    const port = await Promise.race([listening, this.#ended.then((why) => { this.#child = undefined; return { why }; })]);
+    if (typeof port !== "string") throw new Error(`moot did not start: ${port.why}\n${this.#log}`);
+    this.#port = port;
   }
 
   /** As a service manager stops it. Fails when the process did not end well, or had ended before. */
@@ -106,9 +123,11 @@ export class Server {
   }
 
   /** Runs the same binary as a client of this server: `server.cli(["server", "info", "--json"])`. */
-  cli(args: string[]) {
+  cli(args: string[]) { return this.#run(["--server", this.url + this.workspace, ...args]); }
+
+  #run(args: string[]) {
     return new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
-      execFile(this.#binary, ["--server", this.url, ...args], { env: this.#env }, (error, stdout, stderr) => {
+      execFile(this.#binary, args, { env: this.#env }, (error, stdout, stderr) => {
         resolve({ code: error ? Number(error.code ?? -1) : 0, stdout, stderr });
       });
     });

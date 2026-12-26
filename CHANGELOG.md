@@ -2,6 +2,18 @@
 
 What changed for people who use or host moot. Newest first.
 
+## 0.4.0, not released yet
+
+- **moot starts empty after this upgrade.** What was there goes, whole, into the folder `before-0.4.0` in the data folder, and moot never touches it again. Open the setup link that it prints, and invite your team once more.
+- A server can hold several workspaces, each with an address of its own: `https://chat.example.com/harbour-bikes`. You choose the first one's when you set moot up. So links to channels and messages have the workspace in them, and older links lead nowhere.
+- You have one account for the whole server. It signs you in to every workspace you are in.
+- **There are no passwords any more.** You sign in with a passkey: one button, and then your finger, your face or a PIN. You make one when you set moot up, or when you open an invite. There is no handle to type.
+- Passkeys need HTTPS and a name, such as `https://chat.example.com`, or `http://localhost` on the computer that runs moot. Anywhere else the page says so, and what to do.
+- The sign-in page of `moot serve --demo` shows the team: pick who you want to be.
+- `moot sign-in-link <handle>`, beside the running server, prints a link that signs somebody in once, within an hour. It is for whoever has no other way in.
+- The CLI takes the workspace with the server: `--server https://chat.example.com/harbour-bikes`. For scripts, what belongs to a workspace is at `/harbour-bikes/api/v1/`.
+- On this computer moot calls itself `http://localhost:8484`, and a page at `127.0.0.1` goes there.
+
 ## Unreleased
 
 - See what is new: a channel with unread messages is bold in the sidebar. It opens at the line "New", above the first message you have not seen, and is read once its newest message has been on your screen, in all your tabs. Esc marks it read and goes to the bottom. Alt+Shift+Down and Alt+Shift+Up go to the next and the previous unread channel. ⌘K, or Ctrl K, lists the unread channels first.

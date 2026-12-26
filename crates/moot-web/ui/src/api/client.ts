@@ -1,9 +1,21 @@
-import type { components, operations } from "./schema.gen";
+import { base } from "@/lib/address";
+import type { components, operations, paths } from "./schema.gen";
 
 export type Op = keyof operations;
 export type Input<O extends Op> = operations[O]["requestBody"]["content"]["application/json"];
 export type Output<O extends Op> = operations[O]["responses"][200]["content"]["application/json"];
 export type Schema<K extends keyof components["schemas"]> = components["schemas"][K];
+
+/** Those that belong to the server. All others belong to a workspace, and are asked for there. */
+type ServerOp = { [P in keyof paths]: P extends `/api/v1/${infer O extends Op}` ? O : never }[keyof paths];
+const OF_SERVER: Record<ServerOp, true> = {
+  "server.info": true,
+  "setup.start": true, "setup.finish": true,
+  "auth.start": true, "auth.finish": true, "auth.use_link": true, "auth.demo": true, "auth.logout": true,
+  "account.show": true, "account.sign_in_link": true,
+  "passkey.start": true, "passkey.finish": true, "passkey.list": true, "passkey.rename": true, "passkey.remove": true,
+  "workspace.create": true,
+};
 
 export class ApiError extends Error {
   readonly status: number;
@@ -20,8 +32,11 @@ export class ApiError extends Error {
   }
 }
 
+/** The browser gave no passkey. Its message is for the person. */
+export class NoPasskey extends Error {}
+
 /** What to say about a failure that has no words of its own. */
-export const words = (error: unknown) => (error instanceof ApiError && error.code !== "network" ? error.message : "That didn’t work. Try again.");
+export const words = (error: unknown) => (error instanceof NoPasskey || (error instanceof ApiError && error.code !== "network") ? error.message : "That didn’t work. Try again.");
 
 /** How long to wait before the same call goes out again, in ms. Undefined when the server refused it: what it refuses it refuses again, but for "too often". */
 export const againIn = (error: unknown) => {
@@ -36,16 +51,19 @@ export function onSignedOut(heard: () => void) {
   return () => { signedOut.delete(heard); };
 }
 
+/** Where an operation is asked for, from a page of the workspace at `base`. */
+export const pathOf = (op: Op, base: string) => `${op in OF_SERVER ? "" : base}/api/v1/${op}`;
+
 export async function call<O extends Op>(op: O, input: Input<O>, signal?: AbortSignal): Promise<Output<O>> {
-  const res = await fetch(`/api/v1/${op}`, {
+  const res = await fetch(pathOf(op, base()), {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(input),
     signal: signal ?? null,
   }).catch((e: unknown) => { throw signal?.aborted ? e : new ApiError(0); });
   const body: unknown = await res.json().catch(() => null);
-  // To auth.login it is a wrong password.
-  if (res.status === 401 && op !== "auth.login") for (const heard of signedOut) heard();
+  // To auth.finish it is a passkey that moot does not know.
+  if (res.status === 401 && op !== "auth.finish") for (const heard of signedOut) heard();
   if (!res.ok || body === null) throw new ApiError(res.status, (body as Schema<"ErrorBody"> | null)?.error);
   return body as Output<O>;
 }

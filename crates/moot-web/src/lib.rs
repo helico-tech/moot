@@ -1,6 +1,6 @@
 //! The web app, compiled into the binary.
 
-use axum::http::{HeaderValue, Method, StatusCode, Uri, header};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 
 /// One file of the web app.
@@ -27,8 +27,28 @@ const NOT_BUILT: Asset =
 const NOT_BUILT_POLICY: &str = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'";
 
 /// Answers everything that the router has no route for: its fallback.
-pub async fn asset(method: Method, uri: Uri) -> Response {
-    answer(ASSETS, &method, uri.path())
+pub async fn asset(method: Method, uri: Uri, headers: HeaderMap) -> Response {
+    let res = answer(ASSETS, &method, uri.path());
+    let kind = res.headers().get(header::CONTENT_TYPE);
+    let is_page = kind.is_some_and(|kind| kind.as_bytes().starts_with(b"text/html"));
+    match by_name(&headers) {
+        // 307, so a browser never remembers it. It keeps what is behind the `#`.
+        Some(origin) if is_page => {
+            let to = format!("{origin}{}", uri.path_and_query().map_or("/", |path| path.as_str()));
+            (StatusCode::TEMPORARY_REDIRECT, [(header::LOCATION, to), (header::CACHE_CONTROL, "no-cache".into())])
+                .into_response()
+        }
+        _ => res,
+    }
+}
+
+/// `http://localhost:8484` for who asks this machine by its number: browsers have no passkeys there, and another cookie.
+fn by_name(headers: &HeaderMap) -> Option<String> {
+    let get = |name| headers.get(name).and_then(|value: &HeaderValue| value.to_str().ok());
+    let host = get("host")?;
+    let port = host.strip_prefix("127.0.0.1").or_else(|| host.strip_prefix("[::1]"))?;
+    let is_port = port.is_empty() || port.strip_prefix(':').is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()));
+    (is_port && get("x-forwarded-proto") != Some("https")).then(|| format!("http://localhost{port}"))
 }
 
 /// The file at this path out of `assets`, or the app itself, which has its own page for an unknown address.
@@ -101,6 +121,28 @@ mod tests {
     fn without_the_web_app_there_is_a_page_that_says_so() {
         let (status, size, [kind]) = get(&[], "/c/1", ["content-type"]);
         assert_eq!((status, size, kind.as_str()), (200, NOT_BUILT.bytes.len() as u64, NOT_BUILT.kind));
+    }
+
+    #[test]
+    fn a_page_at_a_number_goes_to_localhost() {
+        let of = |host: &'static str| by_name(&HeaderMap::from_iter([(header::HOST, HeaderValue::from_static(host))]));
+        let to = |port: &str| Some(format!("http://localhost{port}"));
+        for (host, expected) in [
+            ("127.0.0.1:8484", to(":8484")),
+            ("127.0.0.1", to("")),
+            ("[::1]:8484", to(":8484")),
+            ("localhost:8484", None),
+            ("192.168.1.20:8484", None),
+            ("127.0.0.1.example.com", None),
+            ("127.0.0.10:8484", None),
+            ("127.0.0.1:80@example.com", None),
+        ] {
+            assert_eq!(of(host), expected, "{host}");
+        }
+        // HTTPS ends at a proxy that asks this machine by its number: the browser is somewhere else.
+        let mut proxied = HeaderMap::from_iter([(header::HOST, HeaderValue::from_static("127.0.0.1:8484"))]);
+        proxied.insert("x-forwarded-proto", HeaderValue::from_static("https"));
+        assert_eq!(by_name(&proxied), None);
     }
 
     #[test]

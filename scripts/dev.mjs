@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 process.env.MOOT_ADDR ??= "127.0.0.1:8585"; // never the port of an installed moot; Vite reads it too
+process.env.MOOT_URL ??= "http://localhost:5173"; // where the browser is: Vite hands on what is for the server
 
 /** Starts a program whose every line gets a name in front. */
 function start(name, command, args, folder = root) {

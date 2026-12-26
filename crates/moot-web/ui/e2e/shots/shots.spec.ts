@@ -40,7 +40,7 @@ async function settled(page: Page, { busy, rest }: Pick<Screen, "busy" | "rest">
 
 /** What the page says, with what stands in its fields. */
 const says = (page: Page) => page.evaluate(() => {
-  const fields = [...document.querySelectorAll<HTMLInputElement>("input, textarea")].filter((el) => el.checkVisibility() && el.type !== "password");
+  const fields = [...document.querySelectorAll<HTMLInputElement>("input, textarea")].filter((el) => el.checkVisibility());
   return [document.body.innerText, ...fields.map((el) => el.value || el.placeholder)].filter(Boolean).join("\n");
 });
 

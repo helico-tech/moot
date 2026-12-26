@@ -1,0 +1,79 @@
+import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
+import type { Page } from "@playwright/test";
+import type { Output } from "../src/api/client";
+
+/* An authenticator in software, with what a browser adds: docs/references/passkeys.md, "Tests". The Rust one is passkey.rs. */
+
+type Start = Output<"auth.start">;
+type Options = { challenge: string; rp?: { id: string }; rpId?: string; user?: { id: string } };
+
+const sha256 = (data: string | Buffer) => createHash("sha256").update(data).digest();
+const base64 = (data: Buffer) => data.toString("base64url");
+/** How often a key was used has to go up, in Chromium's authenticator too, which goes on from here. */
+const uses = () => { const count = Buffer.alloc(4); count.writeUInt32BE(Math.ceil(performance.now())); return count; };
+
+export class Passkey {
+  readonly #id = randomBytes(16);
+  readonly #key = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  readonly #user: Buffer;
+  readonly #host: string;
+
+  private constructor({ rp, user }: Options) {
+    this.#host = rp!.id;
+    this.#user = Buffer.from(user!.id, "base64url");
+  }
+
+  /** Answers `….start` with a new one, in a browser that has `origin` open: what `….finish` takes. */
+  static make({ attempt, options }: Start, origin: string) {
+    const asked = options.publicKey as Options, key = new Passkey(asked), { x, y } = key.#key.publicKey.export({ format: "jwk" });
+    // CBOR: a P-256 key for ES256, and around it the answer without an attestation.
+    const point = Buffer.concat([Buffer.from("a5010203262001215820", "hex"), Buffer.from(x!, "base64url"), Buffer.from("225820", "hex"), Buffer.from(y!, "base64url")]);
+    const data = Buffer.concat([sha256(key.#host), Buffer.from([0x5d]), uses(), Buffer.alloc(16), Buffer.from([0, key.#id.length]), key.#id, point]);
+    const object = Buffer.concat([Buffer.from("a363666d74646e6f6e656761747453746d74a068617574684461746159", "hex"), Buffer.from([data.length >> 8, data.length & 255]), data]);
+    const response = { clientDataJSON: base64(key.#says("webauthn.create", asked, origin)), attestationObject: base64(object), transports: ["internal"] };
+    return { key, input: { attempt, credential: key.#answer(response) } };
+  }
+
+  /** Answers `auth.start`. */
+  show({ attempt, options }: Start, origin: string) {
+    const says = this.#says("webauthn.get", options.publicKey as Options, origin), data = Buffer.concat([sha256(this.#host), Buffer.from([0x1d]), uses()]);
+    const signature = sign("sha256", Buffer.concat([data, sha256(says)]), this.#key.privateKey);
+    return { attempt, credential: this.#answer({ clientDataJSON: base64(says), authenticatorData: base64(data), signature: base64(signature), userHandle: base64(this.#user) }) };
+  }
+
+  /** The same one for the authenticator of a browser. */
+  copy() {
+    return {
+      credentialId: this.#id.toString("base64"), isResidentCredential: true, rpId: this.#host, userHandle: this.#user.toString("base64"), signCount: uses().readUInt32BE(),
+      privateKey: this.#key.privateKey.export({ format: "der", type: "pkcs8" }).toString("base64"), backupEligibility: true, backupState: true,
+    };
+  }
+
+  #says(type: string, { challenge }: Options, origin: string) { return Buffer.from(JSON.stringify({ type, challenge, origin, crossOrigin: false })); }
+  #answer(response: object) { return { id: base64(this.#id), rawId: base64(this.#id), type: "public-key", response, clientExtensionResults: {} }; }
+}
+
+/** Has a passkey for this address, and moot does not know it: from an older data folder, say. */
+export const stranger = () => ({ passkey: Passkey.make({ attempt: "", options: { publicKey: { challenge: "", rp: { id: "localhost" }, user: { id: "c29tZWJvZHkgZWxzZSEhIQ" } } } }, "").key });
+
+/**
+ * Gives this page an authenticator, as a computer that knows the finger of its owner has one, with the passkey of `whose` or with none.
+ * Chromium only. Another tab needs its own.
+ */
+export async function passkeys(page: Page, whose?: { passkey?: Passkey }) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("WebAuthn.enable");
+  const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", { options: {
+    protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true,
+    defaultBackupEligibility: true, defaultBackupState: true,
+  } });
+  const has = (whose: { passkey?: Passkey }) => cdp.send("WebAuthn.addCredential", { authenticatorId, credential: whose.passkey!.copy() });
+  if (whose) await has(whose);
+  return {
+    has,
+    /** Takes the passkeys away. */
+    forget: () => cdp.send("WebAuthn.clearCredentials", { authenticatorId }),
+    /** It does not know the finger, or knows it again. */
+    refuse: (yes = true) => cdp.send("WebAuthn.setUserVerified", { authenticatorId, isUserVerified: !yes }),
+  };
+}

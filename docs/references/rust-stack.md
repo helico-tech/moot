@@ -26,7 +26,6 @@ rust-version = "1.100"
 moot-api = { path = "crates/moot-api" }
 moot-server = { path = "crates/moot-server" }
 moot-web = { path = "crates/moot-web" }
-argon2 = "0.6.0"
 axum = { version = "0.8.9", features = ["ws"] }
 base64 = "0.23.1"
 clap = { version = "4.6.10", features = ["env", "string"] }
@@ -46,6 +45,8 @@ tokio = { version = "1.55.0", features = ["macros", "net", "rt-multi-thread", "s
 tokio-tungstenite = { version = "0.29.0", features = ["rustls-tls-native-roots"] }   # not 0.30: the one axum 0.8.9 uses
 tower = "0.5.3"                        # tests: `ServiceExt::oneshot`
 web-push-native = "0.6.0"
+webauthn-rs = { version = "0.6.3", default-features = false, features = ["conditional-ui"] }   # passkeys (ADR 0004)
+webauthn-rs-proto = "0.6.3"            # for ResidentKeyRequirement, which webauthn-rs does not pass on
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -54,11 +55,6 @@ unsafe_code = "forbid"
 unwrap_used = "deny"
 expect_used = "deny"
 panic = "deny"
-
-# Password hashing in tests: 29 ms instead of 217 ms.
-[profile.dev.package]
-argon2.opt-level = 3
-blake2.opt-level = 3
 
 [profile.release]
 lto = "thin"
@@ -69,14 +65,14 @@ strip = "symbols"
 | Crate | Uses |
 |---|---|
 | `moot-api` | schemars, serde, serde_json |
-| `moot-server` | moot-api, argon2, axum, base64, getrandom, hmac, http, reqwest, rmcp, rusqlite, serde, serde_json, sha2, tokio, web-push-native |
+| `moot-server` | moot-api, axum, base64, getrandom, hmac, http, reqwest, rmcp, rusqlite, serde, serde_json, sha2, tokio, web-push-native, webauthn-rs, webauthn-rs-proto |
 | `moot-server`, tests | futures-util, tempfile, tokio-tungstenite, tower, and rmcp with the features `client` and `transport-streamable-http-client-reqwest` |
 | `moot-web` | axum |
 | `moot` | moot-api, moot-server, moot-web, axum, clap, futures-util, reqwest, rpassword, serde_json, tokio, tokio-tungstenite |
-| `moot`, tests | tempfile |
+| `moot`, tests | base64, getrandom, sha2, tempfile, web-push-native: a passkey in software |
 
-Not in the program, but in the list: `hmac = "0.13.0"` (signs outgoing webhooks), `rpassword = "7.5.5"` (asks for a
-password in `moot login`) and `tempfile = "3.27.0"` (tests). They are the newest releases; no code here used them. ADR 0001
+Not in the program, but in the list: `hmac = "0.13.0"` (signs outgoing webhooks), `rpassword = "7.5.5"` (asks for the
+token in `moot login`, and does not show it) and `tempfile = "3.27.0"` (tests). They are the newest releases; no code here used them. ADR 0001
 accepts this list; another crate needs an ADR of its own.
 
 - Each crate has `[lints] workspace = true` and takes every dependency with `workspace = true`.
@@ -256,7 +252,7 @@ async fn run(app: &App, cx: &Cx, i: usize, mut input: Value) -> Result<Value, Ap
 | A handler without a row | clippy, ``function `pin` is never used``. Only while `mod ops;` and the modules in it are private |
 | An id used twice, a positional that is not a field, an input that allows unknown fields | the test `rows_are_sound` in `moot-api` |
 
-- A handler is an `async fn` and opens the transaction itself, so `auth.login` can check the password before
+- A handler is an `async fn` and opens the transaction itself, so `auth.finish` can check the passkey before
   it takes the writer.
 - `Cx` has the user, the cookie's name for this request and a `OnceLock<String>` for a `Set-Cookie` value. The route
   copies it to the answer.
@@ -1151,27 +1147,11 @@ if let Some(token) = token {
   `a similar argument exists: '--thread'`. Text that starts with `-` goes after `--`.
 - Ids and names go to the server as text, so `7`, `general` and `#general` need no work here.
 
-## Passwords and secrets
+## Secrets
 
-```rust
-// moot-server/src/auth.rs
-/// argon2id, 19 MiB, 2 passes, 1 lane (the crate's defaults, OWASP's minimum). It makes the salt.
-fn slow_hash(password: &str) -> Result<String, ApiError> {
-    let hash: PasswordHash = Argon2::default().hash_password(password.as_bytes()).map_err(internal)?;
-    Ok(hash.to_string())
-}
+There are no passwords: [passkeys.md](passkeys.md).
 
-pub async fn check_password(password: String, hash: String) -> bool {
-    tokio::task::spawn_blocking(move || Argon2::default().verify_password(password.as_bytes(), hash.as_str()).is_ok())
-        .await
-        .unwrap_or(false)
-}
-```
-
-- The import that is hard to find: `use argon2::{Argon2, PasswordHasher, PasswordVerifier, password_hash::phc::PasswordHash};`
-- A hash is `$argon2id$v=19$m=19456,t=2,p=1$…`: the contract's 19 MiB, 2 passes, 1 lane.
 - A secret: `getrandom::fill(&mut [0u8; 32])?`, then `URL_SAFE_NO_PAD.encode(…)`. Stored: `Sha256::digest(secret)`.
-- For an unknown handle check against a made-up hash, so that both answers take as long.
 
 ## Web Push
 
@@ -1300,9 +1280,8 @@ The binary adds it: `moot_server::http::router(app).fallback(moot_web::asset)`.
 | Libraries it links on macOS | only the system's (`otool -L`) |
 | Packages compiled in | 235 |
 | Memory after a few calls | 13 MB |
-| One password hash | 21 ms release, 29 ms dev with `opt-level = 3`, 217 ms dev without |
 
-Measured on an earlier draft of about the same size: rows 2 to 4, and the hash in release and without `opt-level`.
+Measured on an earlier draft of about the same size: rows 2 to 4.
 
 ## More things that went wrong
 

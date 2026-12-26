@@ -12,6 +12,7 @@ use tokio::time::timeout;
 use crate::contract::doc;
 use crate::samples::sample;
 use crate::server::{Client, TestServer};
+use crate::signing_in::come_in;
 
 const JSON: &str = "application/json";
 
@@ -62,7 +63,7 @@ fn check(what: &str, status: u16, body: &[u8]) {
 }
 
 async fn send(client: &Client, id: &str, kind: &str, body: impl Into<reqwest::Body>, what: &str) -> u16 {
-    let request = client.request(Method::POST, &format!("/api/v1/{id}")).header("content-type", kind).body(body);
+    let request = client.request(Method::POST, &client.path(id)).header("content-type", kind).body(body);
     let res = request.send().await.unwrap_or_else(|e| panic!("{id} with {what}: the connection broke: {e:?}"));
     let status = res.status().as_u16();
     check(&format!("{id} with {what}"), status, &res.bytes().await.unwrap());
@@ -117,8 +118,9 @@ async fn wrong_length(client: &Client, id: &str, length: usize) {
     let mut tcp = TcpStream::connect(client.addr).await.unwrap();
     let cookie = client.header("cookie");
     let head = format!(
-        "POST /api/v1/{id} HTTP/1.1\r\nhost: {}\r\ncookie: {cookie}\r\nsec-fetch-site: same-origin\r\n\
+        "POST {} HTTP/1.1\r\nhost: {}\r\ncookie: {cookie}\r\nsec-fetch-site: same-origin\r\n\
          content-type: {JSON}\r\ncontent-length: {length}\r\n\r\n{{}}",
+        client.path(id),
         client.addr
     );
     tcp.write_all(head.as_bytes()).await.unwrap();
@@ -172,20 +174,21 @@ async fn text_that_tries_to_run_is_text() {
 
         // Neither a channel nor a handle can have such a name.
         refused("channel.create", json!({"name": text}), "name").await;
-        let person = |handle: &str, name: &str, token: String| json!({"token": token, "handle": handle, "name": name, "password": "ten or more"});
+        let person = |handle: &str, name: &str, token: String| json!({"token": token, "handle": handle, "name": name});
         let token = olga.invite(json!({})).await;
-        refused("invite.accept", person(&text, "Ben", token.clone()), "handle").await;
+        refused("invite.start", person(&text, "Ben", token.clone()), "handle").await;
 
         let topic = olga.call("channel.update", json!({"channel": "general", "topic": text})).await["topic"].clone();
         assert_eq!(topic, line);
 
         let input = person(&format!("ben-{}", s.ask("SELECT json_array(count(*)) FROM users").await[0]), &text, token);
         if line.is_empty() {
-            refused("invite.accept", input, "name").await;
+            refused("invite.start", input, "name").await;
             refused("workspace.update", json!({"name": text}), "name").await;
         } else {
-            let (me, ..) = s.nobody().sign_in("invite.accept", input).await;
-            assert_eq!(me["user"]["name"], line);
+            let (account, ben) = come_in(&s.nobody(), "invite", input).await;
+            assert_eq!(account["name"], line);
+            assert_eq!(ben.call("client.boot", json!({})).await["me"]["user"]["name"], line);
             assert_eq!(olga.call("workspace.update", json!({"name": text})).await["name"], line);
         }
     }

@@ -21,7 +21,8 @@ impl Sent {
 #[derive(Debug, Default)]
 pub struct Out {
     pub events: Vec<Sent>,
-    /// People who lost a session or a token: their streams look themselves up again.
+    /// Who lost a session or a token: their streams look themselves up again. Accounts in the server's database, users in that of
+    /// a workspace.
     pub check: Vec<i64>,
 }
 
@@ -29,7 +30,8 @@ pub struct Out {
 #[derive(Debug)]
 pub enum Live {
     Event(Frame),
-    Check { user_id: i64 },
+    /// This one looks itself up again: see [`Out::check`].
+    Check(i64),
 }
 
 /// A stored event, as every stream sends it.

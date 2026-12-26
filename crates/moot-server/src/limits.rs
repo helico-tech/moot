@@ -6,11 +6,11 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use moot_api::{ApiError, ErrorCode};
-use serde_json::Value;
 use tokio::time::Instant;
 
+use crate::auth;
+use crate::auth::{Asks, Caller};
 use crate::ops::Cx;
-use crate::{auth, text};
 
 /// A bucket holds `size`, and gets one back each `every`.
 #[derive(Debug, Clone, Copy)]
@@ -23,11 +23,7 @@ const fn rate(size: u32, every: Duration) -> Rate {
     Rate { size, every }
 }
 
-/// One person's password, from one address.
-const PASSWORD: Rate = rate(10, Duration::from_secs(60));
-/// Everyone's, from one address.
-const PASSWORDS: Rate = rate(30, Duration::from_secs(20));
-/// What asks for the secret of a link.
+/// What asks for a passkey, or for the secret of a link.
 const LINK: Rate = rate(120, Duration::from_secs(1));
 /// What one person writes, from all their browsers and tokens.
 const MESSAGES: Rate = rate(30, Duration::from_secs(1));
@@ -36,11 +32,12 @@ const OTHER: Rate = rate(300, Duration::from_millis(50));
 /// Whose bucket it is.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum Key {
-    Password(IpAddr, String),
-    Passwords(IpAddr),
     Link(IpAddr),
-    Writer(i64),
-    Caller(auth::Key),
+    /// The workspace, and the user in it.
+    Writer(i64, i64),
+    Session(i64),
+    /// The workspace, and the token in it.
+    Token(i64, i64),
     Nobody(IpAddr),
 }
 
@@ -48,21 +45,25 @@ enum Key {
 pub struct Limits(Mutex<Buckets>);
 
 impl Limits {
-    /// Takes one from each bucket that this call counts in, or says how long to wait.
-    pub fn check(&self, cx: &Cx, op: &str, input: &Value) -> Result<(), ApiError> {
+    /// Takes one from the bucket that this call counts in, or says how long to wait.
+    pub fn check(&self, cx: &Cx, op: &str) -> Result<(), ApiError> {
         let from = cx.address;
-        let all = match op {
-            "auth.login" => {
-                // Empty when nobody can have it.
-                let handle = input["handle"].as_str().and_then(|handle| text::handle(handle).ok()).unwrap_or_default();
-                vec![(Key::Password(from, handle), PASSWORD), (Key::Passwords(from), PASSWORDS)]
+        let Asks { account, caller } = &cx.asks;
+        let (key, rate) = match op {
+            "setup.start" | "setup.finish" | "auth.start" | "auth.finish" | "auth.use_link" | "invite.show"
+            | "invite.start" | "invite.finish" => (Key::Link(from), LINK),
+            "message.send" if let Some(caller) = caller => (Key::Writer(caller.workspace, caller.id), MESSAGES),
+            _ => {
+                let whose = match (account, caller) {
+                    (Some(account), _) => Key::Session(account.session),
+                    (None, Some(Caller { workspace, key: auth::Key::Token(id), .. })) => Key::Token(*workspace, *id),
+                    _ => Key::Nobody(from),
+                };
+                (whose, OTHER)
             }
-            "setup.complete" | "invite.show" | "invite.accept" => vec![(Key::Link(from), LINK)],
-            "message.send" if let Some(caller) = &cx.caller => vec![(Key::Writer(caller.id), MESSAGES)],
-            _ => vec![(cx.caller.as_ref().map_or(Key::Nobody(from), |caller| Key::Caller(caller.key)), OTHER)],
         };
         let mut buckets = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        buckets.take(all, Instant::now()).map_err(too_many)
+        buckets.take(key, rate, Instant::now()).map_err(too_many)
     }
 }
 
@@ -89,16 +90,15 @@ struct Buckets {
 }
 
 impl Buckets {
-    /// From all of them, or from none.
-    fn take(&mut self, all: Vec<(Key, Rate)>, now: Instant) -> Result<(), Duration> {
-        let full_at = |key: &Key, rate: Rate| self.full_at.get(key).map_or(now, |at| now.max(*at)) + rate.every;
-        let after: Vec<_> = all.into_iter().map(|(key, rate)| (full_at(&key, rate), key, rate)).collect();
+    /// Or says how long until there is one. A refused try takes nothing.
+    fn take(&mut self, key: Key, rate: Rate, now: Instant) -> Result<(), Duration> {
+        let full_at = self.full_at.get(&key).map_or(now, |at| now.max(*at)) + rate.every;
         // An empty bucket is full again after `size` times `every`. This one would need longer.
-        let over = after.iter().map(|(at, _, rate)| (*at - now).saturating_sub(rate.every * rate.size)).max();
-        if let Some(wait) = over.filter(|wait| !wait.is_zero()) {
+        let wait = (full_at - now).saturating_sub(rate.every * rate.size);
+        if !wait.is_zero() {
             return Err(wait);
         }
-        self.full_at.extend(after.into_iter().map(|(at, key, _)| (key, at)));
+        self.full_at.insert(key, full_at);
         if self.full_at.len() > self.many {
             self.full_at.retain(|_, at| *at > now);
             // Looking through all of them each time would take longer the more there are.
@@ -110,47 +110,32 @@ impl Buckets {
 
 #[cfg(test)]
 mod tests {
-    use std::net::Ipv4Addr;
-
     use super::*;
 
-    const HERE: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
     const SECOND: Duration = Duration::from_secs(1);
-
-    fn password(handle: &str) -> Vec<(Key, Rate)> {
-        vec![(Key::Password(HERE, handle.into()), PASSWORD), (Key::Passwords(HERE), PASSWORDS)]
-    }
 
     #[test]
     fn a_bucket_fills_up_again() {
         let (mut buckets, start) = (Buckets::default(), Instant::now());
-        for _ in 0..10 {
-            assert_eq!(buckets.take(password("ada"), start), Ok(()));
+        let mut take = |at| buckets.take(Key::Writer(1, 2), MESSAGES, at);
+        for _ in 0..30 {
+            assert_eq!(take(start), Ok(()));
         }
-        assert_eq!(buckets.take(password("ada"), start), Err(60 * SECOND));
-        assert_eq!(buckets.take(password("ada"), start + 59 * SECOND), Err(SECOND));
-        assert_eq!(buckets.take(password("ada"), start + 60 * SECOND), Ok(()), "one a minute");
-        assert_eq!(buckets.take(password("ada"), start + 60 * SECOND), Err(60 * SECOND));
-        // However long she waits, it is never more than 10.
-        let later = start + 3600 * SECOND;
-        for _ in 0..10 {
-            assert_eq!(buckets.take(password("ada"), later), Ok(()));
-        }
-        assert_eq!(buckets.take(password("ada"), later), Err(60 * SECOND));
-    }
-
-    #[test]
-    fn a_refused_try_takes_nothing() {
-        let (mut buckets, start) = (Buckets::default(), Instant::now());
+        // A refused try takes nothing: the wait does not grow.
         for _ in 0..100 {
-            let _ = buckets.take(password("ada"), start);
+            assert_eq!(take(start), Err(SECOND));
         }
-        // The address has 20 of its 30 left, for others.
-        for i in 0..20 {
-            assert_eq!(buckets.take(password(&format!("user-{i}")), start), Ok(()));
+        assert_eq!(take(start + SECOND / 4), Err(SECOND * 3 / 4));
+        assert_eq!(take(start + SECOND), Ok(()), "one a second");
+        assert_eq!(take(start + SECOND), Err(SECOND));
+        // However long she waits, it is never more than 30.
+        let later = start + 3600 * SECOND;
+        for _ in 0..30 {
+            assert_eq!(take(later), Ok(()));
         }
-        assert_eq!(buckets.take(password("ben"), start), Err(20 * SECOND), "three a minute");
-        assert!(!buckets.full_at.contains_key(&Key::Password(HERE, "ben".into())));
+        assert_eq!(take(later), Err(SECOND));
+        // Somebody else has another one.
+        assert_eq!(buckets.take(Key::Writer(2, 2), MESSAGES, later), Ok(()));
     }
 
     #[test]
@@ -158,7 +143,7 @@ mod tests {
         let (mut buckets, start) = (Buckets::default(), Instant::now());
         for i in 0..10_000_u32 {
             let from = IpAddr::from(i.to_be_bytes());
-            buckets.take(vec![(Key::Nobody(from), OTHER)], start + SECOND * i).unwrap();
+            buckets.take(Key::Nobody(from), OTHER, start + SECOND * i).unwrap();
             assert!(buckets.full_at.len() <= 1001);
         }
     }

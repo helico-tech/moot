@@ -21,7 +21,7 @@
     "/api/v1/server.info": {
       "post": {
         "operationId": "server.info",
-        "summary": "Name, version and whether setup is needed.",
+        "summary": "Version, whether setup is needed, and where one can sign in.",
         "tags": [
           "server"
         ],
@@ -60,10 +60,10 @@
         "security": []
       }
     },
-    "/api/v1/setup.complete": {
+    "/api/v1/setup.start": {
       "post": {
-        "operationId": "setup.complete",
-        "summary": "Names the workspace and makes its first owner.",
+        "operationId": "setup.start",
+        "summary": "What the browser needs to make the first passkey.",
         "tags": [
           "setup"
         ],
@@ -72,7 +72,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CompleteSetup"
+                "$ref": "#/components/schemas/StartSetup"
               }
             }
           }
@@ -83,7 +83,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Me"
+                  "$ref": "#/components/schemas/Start"
                 }
               }
             }
@@ -102,19 +102,19 @@
         "security": []
       }
     },
-    "/api/v1/auth.login": {
+    "/api/v1/setup.finish": {
       "post": {
-        "operationId": "auth.login",
-        "summary": "Signs a browser in.",
+        "operationId": "setup.finish",
+        "summary": "Makes the first account with that passkey, and the first workspace, and signs this browser in.",
         "tags": [
-          "auth"
+          "setup"
         ],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Login"
+                "$ref": "#/components/schemas/FinishPasskey"
               }
             }
           }
@@ -125,7 +125,175 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Me"
+                  "$ref": "#/components/schemas/SetupDone"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/auth.start": {
+      "post": {
+        "operationId": "auth.start",
+        "summary": "What the browser needs to use a passkey.",
+        "tags": [
+          "auth"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Nothing"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Start"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/auth.finish": {
+      "post": {
+        "operationId": "auth.finish",
+        "summary": "Signs this browser in with a passkey.",
+        "tags": [
+          "auth"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Finish"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Account"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/auth.use_link": {
+      "post": {
+        "operationId": "auth.use_link",
+        "summary": "Signs this browser in with a sign-in link, which then no longer works.",
+        "tags": [
+          "auth"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UseSignInLink"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Account"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/auth.demo": {
+      "post": {
+        "operationId": "auth.demo",
+        "summary": "Signs this browser in as somebody of the made-up team. Only `moot serve --demo` has it.",
+        "tags": [
+          "auth"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PickDemoPerson"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Account"
                 }
               }
             }
@@ -147,7 +315,7 @@
     "/api/v1/auth.logout": {
       "post": {
         "operationId": "auth.logout",
-        "summary": "Signs this browser out.",
+        "summary": "Signs this browser out of all workspaces.",
         "tags": [
           "auth"
         ],
@@ -182,10 +350,393 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
       }
     },
-    "/api/v1/client.boot": {
+    "/api/v1/account.show": {
+      "post": {
+        "operationId": "account.show",
+        "summary": "Who you are, and your workspaces with what is new in each.",
+        "tags": [
+          "account"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Nothing"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountShown"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/account.sign_in_link": {
+      "post": {
+        "operationId": "account.sign_in_link",
+        "summary": "Makes a link that signs one browser in, once, within an hour. The one before stops working.",
+        "tags": [
+          "account"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MakeSignInLink"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInLink"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/passkey.start": {
+      "post": {
+        "operationId": "passkey.start",
+        "summary": "What the browser needs to make you one more passkey.",
+        "tags": [
+          "passkey"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Nothing"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Start"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/passkey.finish": {
+      "post": {
+        "operationId": "passkey.finish",
+        "summary": "Keeps the passkey that the browser made.",
+        "tags": [
+          "passkey"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinishPasskey"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Passkey"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/passkey.list": {
+      "post": {
+        "operationId": "passkey.list",
+        "summary": "Your passkeys.",
+        "tags": [
+          "passkey"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Nothing"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/passkey.rename": {
+      "post": {
+        "operationId": "passkey.rename",
+        "summary": "Gives a passkey another name.",
+        "tags": [
+          "passkey"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenamePasskey"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Passkey"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/passkey.remove": {
+      "post": {
+        "operationId": "passkey.remove",
+        "summary": "Takes a passkey away, and signs out where it was used. One that works here is always left.",
+        "tags": [
+          "passkey"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemovePasskey"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Nothing"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/workspace.create": {
+      "post": {
+        "operationId": "workspace.create",
+        "summary": "Makes a workspace, with you as its owner.",
+        "tags": [
+          "workspace"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWorkspace"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyWorkspace"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/{workspace}/api/v1/client.boot": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
       "post": {
         "operationId": "client.boot",
         "summary": "Who you are, everyone, and your channels, as they are at one moment.",
@@ -226,7 +777,17 @@
         }
       }
     },
-    "/api/v1/workspace.update": {
+    "/{workspace}/api/v1/workspace.update": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
       "post": {
         "operationId": "workspace.update",
         "summary": "Gives the workspace another name.",
@@ -267,7 +828,17 @@
         }
       }
     },
-    "/api/v1/user.list": {
+    "/{workspace}/api/v1/user.list": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
       "post": {
         "operationId": "user.list",
         "summary": "Everyone who has or had an account, bots too.",
@@ -308,7 +879,17 @@
         }
       }
     },
-    "/api/v1/user.show": {
+    "/{workspace}/api/v1/user.show": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
       "post": {
         "operationId": "user.show",
         "summary": "One person or bot.",
@@ -349,7 +930,17 @@
         }
       }
     },
-    "/api/v1/channel.create": {
+    "/{workspace}/api/v1/channel.create": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
       "post": {
         "operationId": "channel.create",
         "summary": "Makes a channel, with you in it.",
@@ -390,7 +981,17 @@
         }
       }
     },
-    "/api/v1/channel.list": {
+    "/{workspace}/api/v1/channel.list": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
       "post": {
         "operationId": "channel.list",
         "summary": "Every public channel, and the private ones you are in.",
@@ -431,7 +1032,17 @@
         }
       }
     },
-    "/api/v1/channel.show": {
+    "/{workspace}/api/v1/channel.show": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
       "post": {
         "operationId": "channel.show",
         "summary": "One channel.",
@@ -472,7 +1083,17 @@
         }
       }
     },
-    "/api/v1/channel.update": {
+    "/{workspace}/api/v1/channel.update": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
       "post": {
         "operationId": "channel.update",
         "summary": "Changes the name of a channel, or its topic.",
@@ -513,7 +1134,17 @@
         }
       }
     },
-    "/api/v1/channel.archive": {
+    "/{workspace}/api/v1/channel.archive": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
       "post": {
         "operationId": "channel.archive",
         "summary": "Closes a channel: nobody can write in it, and everyone who could read it still can.",
@@ -554,7 +1185,17 @@
         }
       }
     },
-    "/api/v1/channel.unarchive": {
+    "/{workspace}/api/v1/channel.unarchive": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
       "post": {
         "operationId": "channel.unarchive",
         "summary": "Opens an archived channel again.",
@@ -595,7 +1236,17 @@
         }
       }
     },
-    "/api/v1/channel.join": {
+    "/{workspace}/api/v1/channel.join": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
       "post": {
         "operationId": "channel.join",
         "summary": "Puts you in a public channel.",
@@ -636,7 +1287,17 @@
         }
       }
     },
-    "/api/v1/channel.leave": {
+    "/{workspace}/api/v1/channel.leave": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
       "post": {
         "operationId": "channel.leave",
         "summary": "Takes you out of a channel.",
@@ -677,7 +1338,17 @@
         }
       }
     },
-    "/api/v1/channel.members": {
+    "/{workspace}/api/v1/channel.members": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
       "post": {
         "operationId": "channel.members",
         "summary": "Who is in a channel.",
@@ -718,7 +1389,17 @@
         }
       }
     },
-    "/api/v1/channel.add_member": {
+    "/{workspace}/api/v1/channel.add_member": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
       "post": {
         "operationId": "channel.add_member",
         "summary": "Puts somebody in a channel that you are in. They can read all of its past.",
@@ -759,7 +1440,17 @@
         }
       }
     },
-    "/api/v1/channel.remove_member": {
+    "/{workspace}/api/v1/channel.remove_member": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
       "post": {
         "operationId": "channel.remove_member",
         "summary": "Takes somebody out of a channel. You made it, or you are an admin.",
@@ -800,7 +1491,17 @@
         }
       }
     },
-    "/api/v1/channel.mark_read": {
+    "/{workspace}/api/v1/channel.mark_read": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
       "post": {
         "operationId": "channel.mark_read",
         "summary": "Marks what is in a channel as read, up to a message. It never goes back.",
@@ -841,7 +1542,17 @@
         }
       }
     },
-    "/api/v1/channel.set_notify": {
+    "/{workspace}/api/v1/channel.set_notify": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
       "post": {
         "operationId": "channel.set_notify",
         "summary": "Says which messages of a channel you hear of: all, mentions or none.",
@@ -882,7 +1593,17 @@
         }
       }
     },
-    "/api/v1/dm.open": {
+    "/{workspace}/api/v1/dm.open": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
       "post": {
         "operationId": "dm.open",
         "summary": "The direct message with these people, made if it is new.",
@@ -923,7 +1644,17 @@
         }
       }
     },
-    "/api/v1/message.send": {
+    "/{workspace}/api/v1/message.send": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
       "post": {
         "operationId": "message.send",
         "summary": "Writes a message in a channel that you are in.",
@@ -964,7 +1695,17 @@
         }
       }
     },
-    "/api/v1/message.list": {
+    "/{workspace}/api/v1/message.list": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
       "post": {
         "operationId": "message.list",
         "summary": "The newest messages of a channel, or those around, before or after one of them.",
@@ -1005,7 +1746,17 @@
         }
       }
     },
-    "/api/v1/message.show": {
+    "/{workspace}/api/v1/message.show": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
       "post": {
         "operationId": "message.show",
         "summary": "One message.",
@@ -1046,7 +1797,17 @@
         }
       }
     },
-    "/api/v1/message.edit": {
+    "/{workspace}/api/v1/message.edit": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
       "post": {
         "operationId": "message.edit",
         "summary": "Changes the text of a message that you wrote.",
@@ -1087,7 +1848,17 @@
         }
       }
     },
-    "/api/v1/message.delete": {
+    "/{workspace}/api/v1/message.delete": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
       "post": {
         "operationId": "message.delete",
         "summary": "Deletes a message for everyone. You wrote it, or you are an admin.",
@@ -1128,7 +1899,17 @@
         }
       }
     },
-    "/api/v1/message.react": {
+    "/{workspace}/api/v1/message.react": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
       "post": {
         "operationId": "message.react",
         "summary": "Adds an emoji to a message, as you. Once it is there nothing changes.",
@@ -1169,7 +1950,17 @@
         }
       }
     },
-    "/api/v1/message.unreact": {
+    "/{workspace}/api/v1/message.unreact": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
       "post": {
         "operationId": "message.unreact",
         "summary": "Takes your emoji off a message.",
@@ -1210,7 +2001,17 @@
         }
       }
     },
-    "/api/v1/invite.create": {
+    "/{workspace}/api/v1/invite.create": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
       "post": {
         "operationId": "invite.create",
         "summary": "Makes a link that lets people in.",
@@ -1251,7 +2052,17 @@
         }
       }
     },
-    "/api/v1/invite.list": {
+    "/{workspace}/api/v1/invite.list": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
       "post": {
         "operationId": "invite.list",
         "summary": "The invites that still work: yours, or everyone's when you are an admin.",
@@ -1292,7 +2103,17 @@
         }
       }
     },
-    "/api/v1/invite.revoke": {
+    "/{workspace}/api/v1/invite.revoke": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
       "post": {
         "operationId": "invite.revoke",
         "summary": "Cancels an invite: nobody can join with it any more.",
@@ -1333,7 +2154,17 @@
         }
       }
     },
-    "/api/v1/invite.show": {
+    "/{workspace}/api/v1/invite.show": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
       "post": {
         "operationId": "invite.show",
         "summary": "What an invite link is for.",
@@ -1375,10 +2206,20 @@
         "security": []
       }
     },
-    "/api/v1/invite.accept": {
+    "/{workspace}/api/v1/invite.start": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
       "post": {
-        "operationId": "invite.accept",
-        "summary": "Makes an account with an invite link, and signs this browser in to it.",
+        "operationId": "invite.start",
+        "summary": "What the browser needs to make a passkey for a new account.",
         "tags": [
           "invite"
         ],
@@ -1387,7 +2228,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AcceptInvite"
+                "$ref": "#/components/schemas/StartInvite"
               }
             }
           }
@@ -1398,7 +2239,59 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Me"
+                  "$ref": "#/components/schemas/Start"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/{workspace}/api/v1/invite.finish": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "invite.finish",
+        "summary": "Makes the account with that passkey, puts it in the workspace, and signs this browser in to it.",
+        "tags": [
+          "invite"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinishPasskey"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Account"
                 }
               }
             }
@@ -1425,7 +2318,7 @@
         "additionalProperties": false,
         "description": "An input or an output without fields."
       },
-      "CompleteSetup": {
+      "StartSetup": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
@@ -1436,39 +2329,157 @@
           "workspace_name": {
             "type": "string"
           },
-          "handle": {
+          "workspace_address": {
             "type": "string",
-            "description": "What people type after @ to mention you"
+            "description": "Where it is: 2 to 32 small letters, digits and dashes. It cannot be changed later"
           },
           "name": {
             "type": "string"
           },
-          "password": {
-            "type": "string"
+          "handle": {
+            "type": "string",
+            "description": "What people type after @ to mention you"
           }
         },
         "required": [
           "token",
           "workspace_name",
-          "handle",
+          "workspace_address",
           "name",
-          "password"
+          "handle"
         ]
       },
-      "Login": {
+      "FinishPasskey": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "attempt": {
+            "type": "string",
+            "description": "What the start answered"
+          },
+          "credential": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "What the browser answered, in the JSON form of the standard"
+          },
+          "name": {
+            "type": "string",
+            "description": "What to call it, such as \"Safari on Mac\"",
+            "default": "Passkey"
+          }
+        },
+        "required": [
+          "attempt",
+          "credential"
+        ]
+      },
+      "Finish": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "attempt": {
+            "type": "string",
+            "description": "What the start answered"
+          },
+          "credential": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "What the browser answered, in the JSON form of the standard"
+          }
+        },
+        "required": [
+          "attempt",
+          "credential"
+        ]
+      },
+      "UseSignInLink": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "What stands behind `#` in the sign-in link"
+          }
+        },
+        "required": [
+          "token"
+        ]
+      },
+      "PickDemoPerson": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
           "handle": {
-            "type": "string"
-          },
-          "password": {
-            "type": "string"
+            "type": "string",
+            "description": "Of somebody of the made-up team"
           }
         },
         "required": [
-          "handle",
-          "password"
+          "handle"
+        ]
+      },
+      "MakeSignInLink": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Whom it signs in. Without it: you"
+          }
+        }
+      },
+      "RenamePasskey": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "passkey_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its id, from the list"
+          },
+          "name": {
+            "type": "string",
+            "description": "The new name"
+          }
+        },
+        "required": [
+          "passkey_id",
+          "name"
+        ]
+      },
+      "RemovePasskey": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "passkey_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its id, from the list"
+          }
+        },
+        "required": [
+          "passkey_id"
+        ]
+      },
+      "CreateWorkspace": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string",
+            "description": "2 to 32 small letters, digits and dashes. It cannot be changed later"
+          }
+        },
+        "required": [
+          "name",
+          "address"
         ]
       },
       "UpdateWorkspace": {
@@ -1940,7 +2951,7 @@
           "token"
         ]
       },
-      "AcceptInvite": {
+      "StartInvite": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
@@ -1948,22 +2959,18 @@
             "type": "string",
             "description": "What stands behind `#` in the invite link"
           },
-          "handle": {
-            "type": "string",
-            "description": "What people type after @ to mention you"
-          },
           "name": {
             "type": "string"
           },
-          "password": {
-            "type": "string"
+          "handle": {
+            "type": "string",
+            "description": "What people type after @ to mention you"
           }
         },
         "required": [
           "token",
-          "handle",
           "name",
-          "password"
+          "handle"
         ]
       },
       "ErrorBody": {
@@ -2079,6 +3086,30 @@
               "type": {
                 "type": "string",
                 "const": "user.created"
+              },
+              "data": {
+                "type": "object",
+                "properties": {
+                  "user": {
+                    "$ref": "#/components/schemas/User"
+                  }
+                },
+                "required": [
+                  "user"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "data"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "user.updated"
               },
               "data": {
                 "type": "object",
@@ -2605,7 +3636,7 @@
               "string",
               "null"
             ],
-            "description": "From the server's root: `/files/12/anna.png`."
+            "description": "From the workspace's address: `/files/12/anna.png`."
           },
           "created_at": {
             "type": "integer",
@@ -2827,7 +3858,7 @@
           },
           "url": {
             "type": "string",
-            "description": "From the server's root: `/files/12/plan.pdf`."
+            "description": "From the workspace's address: `/files/12/plan.pdf`."
           },
           "created_at": {
             "type": "integer",
@@ -3072,13 +4103,6 @@
       "ServerInfo": {
         "type": "object",
         "properties": {
-          "name": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The workspace's name. `null` until it is set up."
-          },
           "version": {
             "type": "string"
           },
@@ -3086,34 +4110,314 @@
             "type": "boolean",
             "description": "Whether nobody has an account yet: the setup link makes the first one."
           },
-          "min_password": {
+          "open_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The address to open instead, when nobody can sign in at the one that this was asked at: passkeys do not work there."
+          },
+          "demo": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/DemoPerson"
+            },
+            "description": "Whom one can sign in as. `null`, but for `moot serve --demo`."
+          }
+        },
+        "required": [
+          "version",
+          "needs_setup",
+          "open_at",
+          "demo"
+        ]
+      },
+      "DemoPerson": {
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          }
+        },
+        "required": [
+          "handle",
+          "name",
+          "role"
+        ],
+        "description": "Somebody of the made-up team."
+      },
+      "Start": {
+        "type": "object",
+        "properties": {
+          "attempt": {
+            "type": "string",
+            "description": "To send back with what the browser answers: within 5 minutes, and once."
+          },
+          "options": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "What `navigator.credentials` takes, in the JSON form of the standard."
+          }
+        },
+        "required": [
+          "attempt",
+          "options"
+        ],
+        "description": "What the browser needs to make a passkey, or to use one."
+      },
+      "SetupDone": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/Account"
+          },
+          "workspace": {
+            "$ref": "#/components/schemas/MyWorkspace"
+          }
+        },
+        "required": [
+          "account",
+          "workspace"
+        ]
+      },
+      "Account": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "handle": {
+            "type": "string",
+            "description": "The same in every workspace."
+          },
+          "name": {
+            "type": "string"
+          },
+          "server_admin": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          }
+        },
+        "required": [
+          "id",
+          "handle",
+          "name",
+          "server_admin",
+          "created_at"
+        ],
+        "description": "A person on this server. In each workspace that they are in they are a `User`."
+      },
+      "MyWorkspace": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "address": {
+            "type": "string",
+            "description": "What stands behind the server's address: `harbour-bikes`."
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "unread": {
+            "type": "boolean",
+            "description": "Whether one of your channels has something new, but for those of which you hear nothing."
+          },
+          "mention_count": {
             "type": "integer",
             "format": "uint32",
             "minimum": 0,
-            "description": "How many characters a new password must have."
+            "description": "The messages for you in the same channels. 100 means \"100 or more\"."
           }
         },
         "required": [
+          "id",
+          "address",
           "name",
-          "version",
-          "needs_setup",
-          "min_password"
-        ]
+          "role",
+          "unread",
+          "mention_count"
+        ],
+        "description": "A workspace that you are in, and whether something is new there."
       },
-      "Me": {
+      "AccountShown": {
         "type": "object",
         "properties": {
-          "user": {
-            "$ref": "#/components/schemas/User"
+          "account": {
+            "$ref": "#/components/schemas/Account"
           },
-          "notify": {
-            "$ref": "#/components/schemas/Notify",
-            "description": "The level for channels without their own."
+          "workspaces": {
+            "$ref": "#/components/schemas/MyWorkspaceList",
+            "description": "Those that you are in, by name."
           }
         },
         "required": [
-          "user",
-          "notify"
+          "account",
+          "workspaces"
+        ]
+      },
+      "MyWorkspaceList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MyWorkspace"
+            }
+          },
+          "count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The length of `items`."
+          },
+          "limit": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The most there could be."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "Whether more exist."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Send it back as `cursor` for the next page. `null` on the last one."
+          }
+        },
+        "required": [
+          "items",
+          "count",
+          "limit",
+          "truncated",
+          "next_cursor"
+        ]
+      },
+      "SignInLink": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The link itself. It is told only here."
+          },
+          "expires_at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          }
+        },
+        "required": [
+          "url",
+          "expires_at"
+        ],
+        "description": "A link that signs one browser in, once."
+      },
+      "Passkey": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "current": {
+            "type": "boolean",
+            "description": "Whether this session was last opened with it."
+          },
+          "host": {
+            "type": "string",
+            "description": "The host name it was made at. It works nowhere else."
+          },
+          "works_here": {
+            "type": "boolean",
+            "description": "Whether that is the one that this was asked at."
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          },
+          "last_used_at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "current",
+          "host",
+          "works_here",
+          "created_at",
+          "last_used_at"
+        ],
+        "description": "One of your passkeys. moot has only its public half."
+      },
+      "PasskeyList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Passkey"
+            }
+          },
+          "count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The length of `items`."
+          },
+          "limit": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The most there could be."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "Whether more exist."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Send it back as `cursor` for the next page. `null` on the last one."
+          }
+        },
+        "required": [
+          "items",
+          "count",
+          "limit",
+          "truncated",
+          "next_cursor"
         ]
       },
       "Boot": {
@@ -3121,6 +4425,11 @@
         "properties": {
           "me": {
             "$ref": "#/components/schemas/Me"
+          },
+          "workspace_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "On the server. What a browser keeps for this workspace is under it."
           },
           "workspace": {
             "$ref": "#/components/schemas/Workspace"
@@ -3171,6 +4480,7 @@
         },
         "required": [
           "me",
+          "workspace_id",
           "workspace",
           "users",
           "channels",
@@ -3181,6 +4491,22 @@
           "max_upload"
         ],
         "description": "All that a client starts with, as it was at one moment."
+      },
+      "Me": {
+        "type": "object",
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/User"
+          },
+          "notify": {
+            "$ref": "#/components/schemas/Notify",
+            "description": "The level for channels without their own."
+          }
+        },
+        "required": [
+          "user",
+          "notify"
+        ]
       },
       "UserList": {
         "type": "object",
@@ -3402,10 +4728,7 @@
             "format": "int64"
           },
           "created_by": {
-            "type": [
-              "integer",
-              "null"
-            ],
+            "type": "integer",
             "format": "int64"
           },
           "created_at": {
@@ -3488,10 +4811,7 @@
             "type": "string"
           },
           "invited_by": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": "string",
             "description": "The name of the person who made it."
           },
           "expires_at": {
