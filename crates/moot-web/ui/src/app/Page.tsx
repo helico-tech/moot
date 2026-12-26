@@ -26,7 +26,7 @@ type Props = {
   /** What it shows, for the browser's tab and for screen readers. Without one: the workspace's name. */
   title?: string;
   /** A header with the title, and on a phone the way back to `to`. Without one only a phone has a header: the workspace's name and the way home. */
-  back?: { label: string; to: string; /** Messages for you there. */ count?: number };
+  back?: { label: string; to: string; /** Messages for you there. */ count?: number; /** Goes there, when that is not a page of this part of moot. */ leave?: () => void };
   /** One button in the header, beside the title. */
   action?: ReactNode;
   /** In place of the title in the header, for a page of the conversations. It has the first-level heading, once there is one. */
@@ -43,7 +43,7 @@ type Props = {
 export function Page({ title, back, action, header, loading, fill = false, className, children }: Props) {
   const { pathname } = useLocation();
   const name = use(WorkspaceName);
-  const { label, to, count: there } = { count: 0, ...(back ?? HOME) }, leave = useLeave(to);
+  const { label, to, count: there } = { count: 0, ...(back ?? HOME) }, within = useLeave(to), leave = back?.leave ?? within;
   const count = use(ForYou), under = hasBar(useConnection()) && fill;
   useEffect(() => { document.title = titled(title ? `${title} · ${name}` : name, count); }, [title, name, count]);
   return (

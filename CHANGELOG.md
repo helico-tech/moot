@@ -7,6 +7,8 @@ What changed for people who use or host moot. Newest first.
 - **moot starts empty after this upgrade.** What was there goes, whole, into the folder `before-0.4.0` in the data folder, and moot never touches it again. Open the setup link that it prints, and invite your team once more.
 - A server can hold several workspaces, each with an address of its own: `https://chat.example.com/harbour-bikes`. You choose the first one's when you set moot up. So links to channels and messages have the workspace in them, and older links lead nowhere.
 - You have one account for the whole server. It signs you in to every workspace you are in.
+- Go from one workspace to another in the menu behind its name. It shows what is new in each, and a dot stands behind the name while something is new in another one. Each keeps its own drafts, and opens at the conversation you had there last.
+- Whoever runs the server makes further workspaces: "New workspace" in that menu. "Server settings" there lists all of them, by name and number of people, and not what is in them. Over HTTP: `workspace.list`.
 - The CLI takes the workspace with the server: `--server https://chat.example.com/harbour-bikes`. For scripts, what belongs to a workspace is at `/harbour-bikes/api/v1/`.
 - On this computer moot calls itself `http://localhost:8484`, and a page at `127.0.0.1` goes there.
 

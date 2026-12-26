@@ -315,6 +315,7 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `checkbox`, `radio-group`, `switch` | one size | unchecked in `--control`; the whole label is the target |
 | `segmented` | 2 to 3 options | theme. On a phone as wide as a field |
 | `out-link` | | to a page that is not ours: `--link`, underlined, with the external icon; opens in a new tab |
+| `text-button` | | does something from inside a line of text: `--link`, underlined. While it works presses are ignored |
 | `code` | | a command inside a line of text, with the look of section 6. It never breaks |
 | `form-notice` | `info`, `error`, `warn` | one line with an icon on the soft colour; top of a form or page |
 | `avatar` | 20, 28, 36, 48, 72; person (round), bot and webhook (22% radius) | picture or initials: two letters, at 20 px one; presence dot: active is filled `--ok`, away (also: no page open) a ring in `--control`; dot 8 px, 2 px gap. Initials are 11, 11, 13, 16, 24 px |
@@ -335,7 +336,7 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `page-bar` | `warn`, `info` | 36 px. In a conversation it lies over the top of the list, under the header, and moves nothing; on other pages it pushes content down. Its button is in `--link` on `info`, and in `--text` on `warn`. On a phone its text and button are `small`, so that the longest line fits |
 | `nav-item` | channel, person, action; `selected`, `unread`, `quiet` | 28 px high, icon 16 or avatar 20 in a 20 px column, 8 px gap |
 | `section-label` | with an action button | 28 px high, 8 px above |
-| `list-row` | one line 44 (phone, with actions: 56), two lines 56; actions right | hairline between rows, which takes no height and is as wide as what is in the row, while the hover reaches 8 px further; optional press; hover when there is something to press. A row that leads a step further into the settings ends in a chevron |
+| `list-row` | one line 44 (phone, with actions: 56), two lines 56; actions right | hairline between rows, which takes no height and is as wide as what is in the row, while the hover reaches 8 px further; optional press; hover when there is something to press. What is new behind it shows as in the sidebar: bold, and a `count-pill`. A row that leads a step further into the settings ends in a chevron |
 | `copy-field` | one line, block | read-only value on `--code` with a `--border-strong` line, Copy button; becomes "Copied" with a tick for 2 s. Where the browser does not let moot copy, the text is selected and the button says "Press ⌘C" or "Press Ctrl C", and on a touch screen "Hold to copy" |
 | `progress` | 2 px line | uploads |
 | `spinner` | 14, 20 | |
@@ -421,6 +422,7 @@ When another account's passkey was used, the page loads again and is theirs.
 
 On a phone the button of these pages sticks to the very bottom of the screen while the form is longer than that. On a
 screen of less than 560 px, as beside a keyboard, it would cover a field: there it stands after the last one and scrolls with them.
+So it does on Setup on every phone: with its five fields it would cover one on a small one.
 
 The handle is suggested from the name while the person has not typed one: lower case, spaces to `-`, only allowed
 characters; the address from the workspace's name in the same way. Tokens are read from the `#` part, then removed from the

@@ -113,6 +113,7 @@ export default function Lists() {
             <ListRow start={<Icon name="lock" />} title="money" tags={<Tag>Private</Tag>} onClick={nothing} />
             <ListRow start={<Icon name="hash" />} title="photography" actions={<Button size="sm">Join</Button>} />
             <ListRow title="Workspace" text="Harbour Bikes" onClick={nothing} onward />
+            <ListRow title="Canal Rowing Club" text="/canal-rowing" href="#canal-rowing" news={{ unread: true, count: 2 }} />
             <ListRow title="Firefox on Linux" text="Last used 2 March" actions={<Button size="sm">Sign out</Button>} />
             <ListRow title="Safari on iPhone" tags={<Tag>This device</Tag>} text="Active now" />
           </ul>

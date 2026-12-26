@@ -11,6 +11,7 @@ import { Shortcuts } from "@/features/palette/Shortcuts";
 import { NewMessage } from "@/features/people/NewMessage";
 import { SettingsNav } from "@/features/settings/SettingsNav";
 import { Sidebar } from "@/features/sidebar/Sidebar";
+import { useNewWorkspace } from "@/features/workspaces/NewWorkspace";
 import { focusPage } from "@/lib/focus";
 import { pressed } from "@/lib/keys";
 import { useNarrow, usePhone } from "@/lib/phone";
@@ -37,7 +38,7 @@ function lost() {
 type Over = "palette" | "shortcuts" | "message";
 export type Open = (over: Over, event: MouseEvent) => void;
 /** Opens a dialog that makes something. What was pressed has the focus again when it closes. */
-export type Make = Record<"invite" | "newChannel", (event: { currentTarget: Element | null }) => void>;
+export type Make = Record<"invite" | "newChannel" | "newWorkspace", (event: { currentTarget: Element | null }) => void>;
 
 /** The frame of every page: the sidebar and the main area. A phone shows one of them at a time, and its home page is the sidebar. The window itself never scrolls. */
 export function Shell() {
@@ -89,7 +90,7 @@ export function Shell() {
   const layer = (name: Over) => ({ open: over === name, onOpenChange: (opens: boolean) => setOver(opens ? name : undefined), opener });
   useEffect(() => setOver(undefined), [pathname]);
 
-  const makes = useRef<Make>(null), make: Make = { invite: (event) => makes.current?.invite(event), newChannel: (event) => makes.current?.newChannel(event) };
+  const makes = useRef<Make>(null), make: Make = { invite: (event) => makes.current?.invite(event), newChannel: (event) => makes.current?.newChannel(event), newWorkspace: (event) => makes.current?.newWorkspace(event) };
 
   /** To the conversation above or below this one in the sidebar, or to the next one there with something new. From elsewhere: the first or the last. */
   const goBy = (step: 1 | -1, unread: boolean) => {
@@ -143,9 +144,9 @@ export function Shell() {
 
 /** Beside the frame, and not in the sidebar: that is another one after the window has crossed to another layout, and a dialog would go with it. */
 function Makes({ ref }: { ref: Ref<Make> }) {
-  const { invite, dialog: inviting } = useInvite(), { ask: newChannel, dialog: making } = useChannelForm();
-  useImperativeHandle(ref, () => ({ invite, newChannel }));
-  return <>{inviting}{making}</>;
+  const { invite, dialog: inviting } = useInvite(), { ask: newChannel, dialog: making } = useChannelForm(), { newWorkspace, dialog: founding } = useNewWorkspace();
+  useImperativeHandle(ref, () => ({ invite, newChannel, newWorkspace }));
+  return <>{inviting}{making}{founding}</>;
 }
 
 function ToLogin({ why }: { why: End }) {

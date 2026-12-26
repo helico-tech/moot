@@ -355,11 +355,13 @@ test("on a low screen no button of a form lies over a field", async ({ browser, 
   };
   await page.goto(await server.setupLink);
   await holds("Start moot");
-  // Where it stays in view nothing shows below it.
-  expect(await button(page, "Start moot").evaluate((el) => el.parentElement!.getBoundingClientRect().bottom)).toBe(600);
   const mia = await server.setup();
+  await mia.api("workspace.update", { name: "Harbour Bikes and the Canal Rowing Club of the Old Town" });
   await page.goto((await mia.api("invite.create", {})).url);
   await holds("Join");
+  // Where it stays in view nothing shows below it. With so long a name in its title this form is longer than the screen.
+  await page.setViewportSize({ width: 320, height: 568 });
+  expect(await button(page, "Join").evaluate((el) => el.parentElement!.getBoundingClientRect().bottom)).toBe(568);
   await page.goto("/login");
   await holds("Sign in");
   await context.close();
@@ -389,7 +391,7 @@ test.describe("with the demo team", () => {
   test("Invite people stands in four places, and each has the focus again", async ({ page, context, server }) => {
     await signIn(context, server);
     await page.goto("/c/general");
-    const main = page.getByRole("main"), workspace = button(page, "Harbour Bikes");
+    const main = page.getByRole("main"), workspace = page.getByRole("button", { name: "Harbour Bikes" });
     const closes = async (opener: ReturnType<typeof button>, where: string) => {
       await expect(dialog(page), where).toBeVisible();
       await expect(dialog(page).getByRole("radio", { name: "7 days" }), where).toBeFocused();

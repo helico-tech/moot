@@ -1,4 +1,4 @@
-import { BrowserRouter, Route, Routes } from "react-router";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import { Invite } from "@/features/auth/Invite";
 import { Login } from "@/features/auth/Login";
 import { Setup } from "@/features/auth/Setup";
@@ -16,6 +16,7 @@ import { Home } from "./Home";
 import { NoPage, NotFound } from "./NotFound";
 import { HOME, Page } from "./Page";
 import { late, Pane } from "./Pane";
+import { ServerShell, WORKSPACES } from "./ServerShell";
 import { Admins, Booted, Shell } from "./Shell";
 
 const Controls = late(() => import("@/features/kit/Controls"));
@@ -24,6 +25,8 @@ const Foundations = late(() => import("@/features/kit/Foundations"));
 const Lists = late(() => import("@/features/kit/Lists"));
 const KitMessages = late(() => import("@/features/kit/Messages"));
 const Overlays = late(() => import("@/features/kit/Overlays"));
+
+const Workspaces = late(() => import("@/features/server/Workspaces"));
 
 /** The pages of the server. */
 const OfServer = () => (
@@ -37,6 +40,11 @@ const OfServer = () => (
     <Route path="/setup" element={<Setup />} />
     <Route path="/login" element={<Login />} />
     <Route path="/" element={<Entrance />} />
+    <Route path="/server" element={<ServerShell />}>
+      <Route index element={<Navigate to={WORKSPACES.to} replace />} />
+      <Route path={WORKSPACES.to} element={<Workspaces />} />
+      <Route path="*" element={<NoPage />} />
+    </Route>
     <Route path="*" element={<NoPage />} />
   </Routes>
 );

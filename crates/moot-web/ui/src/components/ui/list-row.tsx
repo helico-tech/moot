@@ -1,6 +1,7 @@
 import type { MouseEvent, ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 import { cn } from "@/lib/utils";
+import { CountPill, said } from "./count-pill";
 import { Icon } from "./icon";
 import { Loading, Skeleton } from "./skeleton";
 
@@ -16,6 +17,10 @@ type Props = {
   actions?: ReactNode;
   /** Where a press on the row goes; or what it does. */
   to?: string;
+  /** The same for a page that the browser loads, such as another workspace. */
+  href?: string;
+  /** What is new behind it, as the sidebar says it: bold, and a pill with what is for you. */
+  news?: { unread: boolean; count: number };
   /** It leads one step further into the settings: a chevron says so. */
   onward?: boolean;
   onClick?: (event: MouseEvent) => void;
@@ -25,7 +30,7 @@ type Props = {
 };
 
 /** A row of a list, in a `<ul>`. All of it but its buttons can be pressed when it goes somewhere. */
-export function ListRow({ title, start, tags, text, actions, to, onward = false, onClick, lined = false, className }: Props) {
+export function ListRow({ title, start, tags, text, actions, to, href, news, onward = false, onClick, lined = false, className }: Props) {
   const from = useLocation().pathname; // so that the arrow on a phone goes back, and not on
   const body = {
     className: cn("flex h-full min-w-0 flex-1 items-center gap-3 pl-2 text-left outline-none max-sm:[&>svg]:size-5", !actions && "pr-2"),
@@ -34,11 +39,13 @@ export function ListRow({ title, start, tags, text, actions, to, onward = false,
         {start}
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2">
-            <span title={title} className="self-baseline truncate font-medium">{title}</span>
+            {news && <span className="sr-only">{said(title, news.unread, news.count)}</span>}
+            <span aria-hidden={news && true} title={title} className={cn("self-baseline truncate", !news ? "font-medium" : news.unread && "font-semibold")}>{title}</span>
             {tags}
           </span>
           {text !== undefined && <span title={text} className="block truncate text-xs text-muted-foreground">{text}</span>}
         </span>
+        {news && <span aria-hidden="true" className="contents"><CountPill count={news.count} /></span>}
         {onward && <Icon name="chevron-right" className="text-muted-foreground" />}
       </>
     ),
@@ -53,10 +60,10 @@ export function ListRow({ title, start, tags, text, actions, to, onward = false,
         // The row wears the ring of the part that is pressed.
         className={cn(
           "flex h-full items-center gap-3 rounded-md text-sm transition-colors has-[>[data-press]:active]:bg-pressed has-[>[data-press]:focus-visible]:focus-ring has-[>[data-press]:focus-visible]:outline-offset-0",
-          (to !== undefined || onClick || actions) && "hover:bg-accent", // else there is nothing to press
+          (to !== undefined || href !== undefined || onClick || actions) && "hover:bg-accent", // else there is nothing to press
         )}
       >
-        {to !== undefined ? <Link to={to} state={{ from }} {...press} /> : onClick ? <button type="button" {...press} /> : <div {...body} />}
+        {to !== undefined ? <Link to={to} state={{ from }} {...press} /> : href !== undefined ? <a href={href} {...press} /> : onClick ? <button type="button" {...press} /> : <div {...body} />}
         {actions && <div className="flex shrink-0 items-center gap-1 pr-2">{actions}</div>}
       </div>
     </li>

@@ -206,7 +206,7 @@ async fn routes_are_the_table_plus_the_list() {
 /// The pages of the web app that are not a workspace's: ui.md, section 3.
 const PAGES: [&str; 5] = ["setup", "login", "link", "server", "kit"];
 /// Of these the web app has none yet. One that exists goes out of this list.
-const PAGES_TO_COME: [&str; 2] = ["link", "server"];
+const PAGES_TO_COME: [&str; 1] = ["link"];
 
 /// contract.md, section 1: else a workspace would stand in the way of the server, or the other way round.
 #[tokio::test]

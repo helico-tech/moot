@@ -5,7 +5,7 @@ import { type Command, CommandInput, CommandList } from "@/components/ui/command
 import { CompletionList } from "@/components/ui/completions";
 import { Field } from "@/components/ui/field";
 import { FormNotice } from "@/components/ui/form-notice";
-import { Menu, MenuItem, MenuLine, MenuNote } from "@/components/ui/menu";
+import { Menu, MenuGroup, MenuItem, MenuLine, MenuLink, MenuNote } from "@/components/ui/menu";
 import { PageBar } from "@/components/ui/page-bar";
 import { Sheet } from "@/components/ui/sheet";
 import { newToaster, ToastProvider, Toasts } from "@/components/ui/toast";
@@ -79,9 +79,19 @@ export default function Overlays() {
           <Shown state="Actions"><Stage className="h-46 max-sm:h-88"><MessageMenu shown /></Stage></Shown>
           <Shown state="A choice"><Stage className="h-42 max-sm:h-80"><NotifyMenu shown /></Stage></Shown>
           <Shown state="Popover"><Stage className="h-30 max-sm:h-52"><Reactions shown /></Stage></Shown>
-          <Shown state="With a note">
-            <Stage className="h-28 max-sm:h-60">
-              <Menu open modal={false} trigger={<Button>Harbour Bikes</Button>}><MenuItem icon="settings">Settings</MenuItem><MenuLine /><MenuNote>moot 1.4.2</MenuNote></Menu>
+          <Shown state="Links with what is new, and a note">
+            <Stage className="h-54 max-sm:h-96">
+              <Menu open modal={false} trigger={<Button>Harbour Bikes</Button>}>
+                <MenuGroup label="Workspaces">
+                  <MenuLink href="#one" current>Harbour Bikes</MenuLink>
+                  <MenuLink href="#two" unread count={2}>Canal Rowing Club</MenuLink>
+                  <MenuLink href="#three" unread>Yacht Club</MenuLink>
+                </MenuGroup>
+                <MenuLine />
+                <MenuItem icon="settings">Settings</MenuItem>
+                <MenuLine />
+                <MenuNote>moot 1.4.2</MenuNote>
+              </Menu>
             </Stage>
           </Shown>
         </ul>

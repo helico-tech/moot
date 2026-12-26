@@ -2,6 +2,7 @@ import { type ReactNode, useEffect } from "react";
 import logo from "@/components/logo.svg?inline";
 import { Button, type ButtonProps } from "@/components/ui/button";
 import { Loading, Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
 
 type Props = {
   title: string;
@@ -54,9 +55,10 @@ export const CardSkeleton = () => (
 /**
  * The button of the form on such a page. On a phone that is too small for all of it the fields go past behind it, and it stays
  * at the very bottom. On a lower screen, as beside a keyboard, it would cover the field that one is at: there it goes along.
+ * `loose`: always, because so long a form has a field in that place on the screens of small phones too.
  */
-export const Submit = (props: Pick<ButtonProps, "loading" | "disabled" | "children">) => (
-  <div className="bg-background pt-2 max-sm:-mt-1 max-sm:-mb-3 max-sm:py-3 tall-phone:sticky tall-phone:-bottom-6 tall-phone:before:pointer-events-none tall-phone:before:absolute tall-phone:before:inset-x-0 tall-phone:before:bottom-full tall-phone:before:h-2 tall-phone:before:bg-linear-to-t tall-phone:before:from-background">
+export const Submit = ({ loose = false, ...props }: Pick<ButtonProps, "loading" | "disabled" | "children"> & { loose?: boolean }) => (
+  <div className={cn("bg-background pt-2 max-sm:-mt-1 max-sm:-mb-3 max-sm:py-3", !loose && "tall-phone:sticky tall-phone:-bottom-6 tall-phone:before:pointer-events-none tall-phone:before:absolute tall-phone:before:inset-x-0 tall-phone:before:bottom-full tall-phone:before:h-2 tall-phone:before:bg-linear-to-t tall-phone:before:from-background")}>
     <Button type="submit" variant="primary" size="lg" className="w-full" {...props} />
   </div>
 );

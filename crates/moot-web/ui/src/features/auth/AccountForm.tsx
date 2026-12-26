@@ -93,7 +93,7 @@ export function AccountForm({ page, workspace: first = false, button, send, stop
       <Field label="Password" hint={minPassword && `At least ${minPassword} characters.`} error={wrong.password}>
         <PasswordInput size="lg" autoComplete="new-password" value={password} onValueChange={setPassword} />
       </Field>
-      <Submit loading={sending}>{button}</Submit>
+      <Submit loading={sending} loose={first}>{button}</Submit>
     </Form>
   );
 }

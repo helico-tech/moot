@@ -175,7 +175,7 @@ test("E0-06 keyboard only", async ({ page, server }) => {
 
   await tabBack(page, page.getByRole("button", { name: "Mia Larsen" }));
   await press("Enter");
-  await expect(page.getByRole("menuitem", { name: "Settings" })).toBeFocused();
+  await expect(page.getByRole("menuitem", { name: "Settings", exact: true })).toBeFocused();
   await press("ArrowDown", "Enter");
   await expect(heading(page, "Sign in to moot")).toBeVisible();
 

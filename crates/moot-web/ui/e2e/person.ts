@@ -16,6 +16,8 @@ export const MIA: Who = { handle: "mia", password: "demo-team" };
 export const PRIYA: Who = { handle: "priya", password: "demo-team" };
 /** Another one. */
 export const TOM: Who = { handle: "tom", password: "demo-team" };
+/** She was in it once, and is in no workspace now. */
+export const NOOR: Who = { handle: "noor", password: "demo-team" };
 /** The one of a server that `server.setup()` has set up. */
 export const OWNER: Who = { handle: "mia", password: "a password for tests" };
 
@@ -35,10 +37,10 @@ export async function signIn(context: BrowserContext, server: Server, who = MIA)
 }
 
 /** Calls operations as this person, without a browser. */
-export function callerOf(server: Server, who: Who) {
+export function callerOf(server: Server, who: Who, workspace = server.workspace) {
   const { url } = server;
   const post = async (op: Op, input: unknown, cookie = "") => {
-    const answer = await fetch(url + pathOf(op, server.workspace), { method: "POST", headers: { "content-type": "application/json", origin: url, cookie }, body: JSON.stringify(input) });
+    const answer = await fetch(url + pathOf(op, workspace), { method: "POST", headers: { "content-type": "application/json", origin: url, cookie }, body: JSON.stringify(input) });
     if (!answer.ok) throw new Error(`${op} as ${who.handle}: ${await answer.text()}`);
     return answer;
   };
@@ -61,6 +63,9 @@ export class Person {
   #devices = new Map<Size, Promise<BrowserContext>>();
   /** Calls an operation as this person, without a browser. */
   readonly api: ReturnType<typeof callerOf>;
+
+  /** The same in another workspace: `mia.in("/other")("message.send", …)`. */
+  in(workspace: string) { return callerOf(this.#server, this.#who, workspace); }
 
   constructor(browser: Browser, server: Server, who: Who) {
     this.handle = who.handle;

@@ -7,8 +7,8 @@ import { Watch } from "./watch";
 export type TestServer = Server & {
   /** Makes the workspace "Test", at `/test`, and gives its owner, Mia, in `#general`. */
   setup: () => Promise<Person>;
-  /** Somebody new in `#general`, whom Mia has invited: `join("ben", "Ben Okafor")`. After `setup`. */
-  join: (handle: string, name: string) => Promise<Person>;
+  /** Somebody new in `#general`, whom Mia has invited: `join("ben", "Ben Okafor")`. After `setup`. Or in the `#general` of another workspace of hers alone: `/other`. */
+  join: (handle: string, name: string, workspace?: string) => Promise<Person>;
 };
 
 type Fixtures = {
@@ -27,8 +27,8 @@ export const test = base.extend<Fixtures>({
   server: async ({ serve, browser }, use, info) => {
     const server = await Server.start(serve), people: Person[] = [];
     /** Makes an account with the token of this link. */
-    const enter = async (op: "setup.complete" | "invite.accept", link: string, who: Who, more: object) => {
-      const answer = await fetch(server.url + pathOf(op, server.workspace), {
+    const enter = async (op: "setup.complete" | "invite.accept", link: string, who: Who, more: object, workspace = server.workspace) => {
+      const answer = await fetch(server.url + pathOf(op, workspace), {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ token: new URL(link).hash.slice(1), ...who, ...more }),
@@ -39,11 +39,11 @@ export const test = base.extend<Fixtures>({
       return person;
     };
     const setup = async () => enter("setup.complete", await server.setupLink, OWNER, { workspace_name: "Test", workspace_address: "test", name: "Mia Larsen" });
-    const join = async (handle: string, name: string) => {
+    const join = async (handle: string, name: string, workspace = server.workspace) => {
       const [mia] = people;
       if (!mia) throw new Error("join: nobody has set it up");
-      const { url } = await mia.api("invite.create", { max_uses: 1 });
-      return enter("invite.accept", url, { handle, password: OWNER.password }, { name });
+      const { url } = await mia.in(workspace)("invite.create", { max_uses: 1 });
+      return enter("invite.accept", url, { handle, password: OWNER.password }, { name }, workspace);
     };
     let well = false;
     try {
