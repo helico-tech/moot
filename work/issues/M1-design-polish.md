@@ -7,6 +7,8 @@ An id names the round and the finding; several ids are one problem that was foun
 ui.md changes, or the words are those of ui.md, section 8, change the page in the same commit. When a problem is fixed, take
 its line out, and delete this file with the last one.
 
+M2.5 takes the password out. The findings about it go with M2.5-03, and "signed-out: fill in the handle" too: nobody types one.
+
 ## Server
 
 - **`moot-server/src/mcp.rs`, admit** (minor; R1-103). The limit of 30 seconds for a body does not cover `/mcp`: with a valid

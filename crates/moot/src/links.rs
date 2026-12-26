@@ -7,7 +7,7 @@ use std::sync::Arc;
 use clap::{ArgMatches, Command};
 use moot_api::{ErrorCode, Time};
 use moot_server::store::{self, Store};
-use moot_server::{Clock, auth};
+use moot_server::{Settings, auth, folder};
 
 use crate::cli::Failure;
 use crate::serve::{folder, home, where_it_is};
@@ -35,25 +35,24 @@ pub fn run(args: &ArgMatches) -> ExitCode {
 fn make(args: &ArgMatches) -> Result<String, Failure> {
     let failed = |e: String| Failure::here(ErrorCode::Internal, e);
     let data = folder(args).map_err(failed)?;
-    let file = data.join("moot.db");
-    if !file.exists() {
+    let settings = Settings::default();
+    let now = settings.clock.now();
+    let Some(accounts) = folder::beside(&data, &settings).map_err(|e| failed(e.to_string()))? else {
         let text = format!("There is no moot in {}. Is the server using another one? Pass --data.", data.display());
         return Err(Failure::here(ErrorCode::NotFound, text));
-    }
-    let clock = Clock::default();
-    let now = clock.now();
+    };
     let runtime = tokio::runtime::Builder::new_current_thread().build().map_err(|e| failed(e.to_string()))?;
-    let made = runtime.block_on(async { new_setup_token(&Store::beside(&file, clock)?, now).await });
+    let made = runtime.block_on(new_setup_token(&accounts, now));
     made.map_err(|e| failed(e.to_string()))?
         .ok_or_else(|| Failure::here(ErrorCode::Conflict, "moot is already set up."))
 }
 
 /// Makes the one setup link that works. `None` when somebody has an account: then there is nothing to set up.
-pub async fn new_setup_token(store: &Arc<Store>, now: Time) -> store::Result<Option<String>> {
+pub async fn new_setup_token(accounts: &Arc<Store>, now: Time) -> store::Result<Option<String>> {
     let token = auth::secret()?;
     let hash = auth::hash(&token);
-    let made = store.write(move |tx, _| {
-        let needed = !store::has_users(tx)?;
+    let made = accounts.write(move |tx, _| {
+        let needed = !store::has_accounts(tx)?;
         if needed {
             store::add_setup_link(tx, &hash, now)?;
         }

@@ -4,6 +4,7 @@ pub mod auth;
 mod clock;
 pub mod demo;
 pub mod events;
+pub mod folder;
 pub mod http;
 mod limits;
 mod mcp;
@@ -12,46 +13,75 @@ mod ops;
 pub mod store;
 mod text;
 
+use std::collections::BTreeMap;
 use std::fmt::Display;
 use std::io::Write;
-use std::sync::Arc;
+use std::ops::Deref;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, PoisonError, RwLock};
 
-use tokio::sync::{Semaphore, watch};
+use tokio::sync::{Mutex, Semaphore, watch};
 
 pub use clock::Clock;
+use store::{Kind, Store};
+pub use text::OURS;
 
 /// Of the server, and so of every surface.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// What every request needs.
+/// How a server is started.
 #[derive(Clone)]
-pub struct App {
-    pub store: Arc<store::Store>,
+pub struct Settings {
     pub clock: Clock,
     /// `MOOT_URL`: the address people open, without a slash at the end.
     pub url: Option<String>,
     /// Whether rate limits count. Only a test switches them off.
     pub limits: bool,
-    pub buckets: Arc<limits::Limits>,
     pub times: events::Times,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { clock: Clock::default(), url: None, limits: true, times: Default::default() }
+    }
+}
+
+/// What the server and all its workspaces have together. `Server` and `App` both have it inside.
+#[derive(Clone)]
+pub struct Shared {
+    /// `server.db`: accounts, sessions, links, and which workspaces there are.
+    pub accounts: Arc<Store>,
+    pub settings: Settings,
+    pub buckets: Arc<limits::Limits>,
     /// One permit for each password that may be hashed at the same time.
     pub hashers: Arc<Semaphore>,
-    pub streams: Arc<events::Streams>,
+    /// Held by whatever writes somebody's handle into a workspace, and by whatever makes one: the handles of the accounts and
+    /// the numbers of the folders stand still meanwhile.
+    turn: Arc<Mutex<()>>,
+    /// After how many steps a test stops: see [`Shared::step`]. 0: never.
+    pub stop_after: Arc<AtomicUsize>,
     /// True once the server stops: every stream then closes.
     pub stopping: watch::Sender<bool>,
 }
 
-impl App {
-    pub fn new(store: Arc<store::Store>, clock: Clock) -> Self {
+impl Deref for Shared {
+    type Target = Settings;
+
+    fn deref(&self) -> &Settings {
+        &self.settings
+    }
+}
+
+impl Shared {
+    pub fn new(accounts: Arc<Store>, settings: Settings) -> Self {
         Self {
-            store,
-            clock,
-            url: None,
-            limits: true,
+            accounts,
+            settings,
             buckets: Default::default(),
-            times: Default::default(),
             hashers: Arc::new(Semaphore::new(auth::HASHERS)),
-            streams: Default::default(),
+            turn: Default::default(),
+            stop_after: Default::default(),
             stopping: watch::Sender::new(false),
         }
     }
@@ -59,6 +89,91 @@ impl App {
     /// Waits until the server stops.
     async fn stopped(&self) {
         let _ = self.stopping.subscribe().wait_for(|stopping| *stopping).await;
+    }
+
+    /// Stands between two steps of a write that needs both databases, or a folder too. A test can let it wait here for ever:
+    /// what is on disk then is what a process that died here leaves behind.
+    async fn step(&self) {
+        let last = |left: usize| left.checked_sub(1);
+        if cfg!(debug_assertions) && self.stop_after.try_update(Ordering::SeqCst, Ordering::SeqCst, last) == Ok(1) {
+            std::future::pending().await
+        }
+    }
+}
+
+/// The server: what is about accounts, and the way to its workspaces.
+#[derive(Clone)]
+pub struct Server {
+    shared: Shared,
+    /// By address. More can come while it runs.
+    // shortcut: every workspace is open from the start, upgrade when a server has hundreds
+    workspaces: Arc<RwLock<BTreeMap<String, App>>>,
+    /// Stands at every address that nobody has. Nobody is in it and it has no invite, so all that it answers is what a workspace
+    /// answers to somebody who is not in it.
+    nowhere: Arc<App>,
+    /// `<data>/workspaces`. `None`: everything is in memory.
+    folder: Option<PathBuf>,
+}
+
+impl Deref for Server {
+    type Target = Shared;
+
+    fn deref(&self) -> &Shared {
+        &self.shared
+    }
+}
+
+impl Server {
+    fn new(shared: Shared, folder: Option<PathBuf>) -> store::Result<Self> {
+        let store = Store::in_memory(Kind::Workspace, shared.clock.clone())?;
+        let nowhere = App { id: 0, address: "".into(), store, streams: Default::default(), shared: shared.clone() };
+        Ok(Self { shared, workspaces: Default::default(), nowhere: Arc::new(nowhere), folder })
+    }
+
+    /// A server that is gone when it stops.
+    pub fn in_memory(settings: Settings) -> store::Result<Self> {
+        let accounts = Store::in_memory(Kind::Server, settings.clock.clone())?;
+        Self::new(Shared::new(accounts, settings), None)
+    }
+
+    /// The workspace at this address, or [`Server::nowhere`].
+    pub fn at(&self, address: &str) -> App {
+        let all = self.workspaces.read().unwrap_or_else(PoisonError::into_inner);
+        all.get(&address.to_ascii_lowercase()).unwrap_or(&self.nowhere).clone()
+    }
+
+    pub fn workspaces(&self) -> Vec<App> {
+        let all = self.workspaces.read().unwrap_or_else(PoisonError::into_inner);
+        all.values().cloned().collect()
+    }
+
+    /// From now on it is at its address.
+    fn add(&self, app: App) {
+        let mut all = self.workspaces.write().unwrap_or_else(PoisonError::into_inner);
+        all.insert(app.address.to_string(), app);
+    }
+
+    fn app(&self, id: i64, address: &str, store: Arc<Store>) -> App {
+        App { id, address: address.into(), store, streams: Default::default(), shared: self.shared.clone() }
+    }
+}
+
+/// One workspace: what every request to it needs.
+#[derive(Clone)]
+pub struct App {
+    /// Of the workspace, on the server.
+    pub id: i64,
+    pub address: Arc<str>,
+    pub store: Arc<Store>,
+    pub streams: Arc<events::Streams>,
+    pub shared: Shared,
+}
+
+impl Deref for App {
+    type Target = Shared;
+
+    fn deref(&self) -> &Shared {
+        &self.shared
     }
 }
 

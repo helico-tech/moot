@@ -26,6 +26,7 @@ mod boot {
 
         let boot = ada.call("client.boot", nothing()).await;
         assert_eq!((&boot["me"]["notify"], &boot["me"]["user"]["status"]), (&json!("all"), &json!("At sea")));
+        assert_eq!(boot["workspace_id"], s.app.id);
         assert_eq!((&boot["workspace"]["name"], &boot["workspace"]["general_id"]), (&json!("Test"), &json!(s.general)));
         let users = boot["users"].as_array().unwrap();
         let handles: Vec<_> = users.iter().map(|user| user["handle"].as_str().unwrap()).collect();
@@ -64,10 +65,6 @@ mod boot {
 
     #[tokio::test]
     async fn refused() {
-        let s = TestServer::start().await;
-        for client in [s.nobody(), s.gone("gus").await] {
-            let e = client.fails("client.boot", nothing()).await;
-            assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (401, "unauthorized", "Sign in to go on."));
-        }
+        crate::ops::refused_without_a_session("client.boot", nothing()).await;
     }
 }

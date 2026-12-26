@@ -13,7 +13,8 @@ mod complete {
 
     fn input(token: &str) -> Value {
         json!({
-            "token": token, "workspace_name": " Harbour  Bikes ", "handle": "@Mia", "name": "Mia Larsen",
+            "token": token, "workspace_name": " Harbour  Bikes ",
+            "workspace_address": " Harbour-Bikes ", "handle": "@Mia", "name": "Mia Larsen",
             "password": "harbour1234",
         })
     }
@@ -30,13 +31,28 @@ mod complete {
         );
 
         let browser = s.nobody().with("user-agent", &"é".repeat(301));
-        let (me, _, mia) = browser.sign_in("setup.complete", input(&token)).await;
+        let (done, _, mia) = browser.sign_in("setup.complete", input(&token)).await;
         let now = s.clock().now();
+        assert_eq!(
+            done,
+            json!({
+                "account": {"id": 1, "handle": "mia", "name": "Mia Larsen", "server_admin": true, "created_at": now},
+                "workspace": {
+                    "id": 1, "address": "harbour-bikes", "name": "Harbour Bikes", "role": "owner", "unread": false,
+                    "mention_count": 0,
+                },
+            })
+        );
         let user = json!({
             "id": 1, "kind": "human", "handle": "mia", "name": "Mia Larsen", "role": "owner", "status": "",
             "avatar_url": null, "created_at": now, "deactivated_at": null,
         });
-        assert_eq!(me, json!({"user": user, "notify": "mentions"}));
+        let me = json!({"user": user, "notify": "mentions"});
+        let there = s.server.at("harbour-bikes");
+        let ask = async |sql: &'static str| {
+            let text = there.store.read(move |tx| Ok(tx.query_row(sql, [], |r| r.get::<_, String>(0))?)).await;
+            serde_json::from_str::<Value>(&text.unwrap()).unwrap()
+        };
 
         let boot = mia.call("client.boot", nothing()).await;
         let place = json!({
@@ -69,16 +85,14 @@ mod complete {
         ];
         assert_eq!(told, expected.iter().map(|(kind, data)| (*kind, data)).collect::<Vec<_>>());
         let to = "SELECT json_group_array(json_array(channel_id, user_id)) FROM events";
-        assert_eq!(s.ask(to).await, json!([[null, null], [null, null], [null, null], [1, 1], [null, 1]]));
+        assert_eq!(ask(to).await, json!([[null, null], [null, null], [null, null], [1, 1], [null, 1]]));
         general["me"] = place;
         assert_eq!(boot["channels"], json!([general]));
 
         // Nothing in clear text, and no link is left.
-        let kept = s.ask(
-            "SELECT json_array(u.password_hash, length(s.hash), length(s.user_agent), (SELECT count(*) FROM invites))
-             FROM users u, sessions s",
-        );
-        let kept = kept.await;
+        let kept = "SELECT json_array(a.password_hash, length(s.hash), length(s.user_agent),
+                                      (SELECT count(*) FROM links)) FROM accounts a, sessions s";
+        let kept = s.ask_server(kept).await;
         assert!(kept[0].as_str().unwrap().starts_with("$argon2id$v=19$m=19456,t=2,p=1$"), "{kept}");
         assert_eq!((&kept[1], &kept[2], &kept[3]), (&json!(32), &json!(300), &json!(0)));
 
@@ -105,6 +119,7 @@ mod complete {
             ("workspace_name", &long),
             ("name", &long),
             ("handle", &"a".repeat(32)),
+            ("workspace_address", &"a".repeat(32)),
             ("password", &"é".repeat(10)),
             ("password", &" ".repeat(200)),
         ] {
@@ -113,6 +128,9 @@ mod complete {
         for (field, value, message) in [
             ("workspace_name", "\u{200b} ", "Enter a name."),
             ("workspace_name", &longer, "Use at most 80 characters."),
+            ("workspace_address", "", "Enter an address."),
+            ("workspace_address", "harbour bikes", "Use small letters, numbers and dashes."),
+            ("workspace_address", "api", "moot needs this address itself. Choose another."),
             ("name", "", "Enter a name."),
             ("name", &longer, "Use at most 80 characters."),
             ("handle", "@", "Enter a handle."),
@@ -129,7 +147,8 @@ mod complete {
             assert_eq!(nobody.fails("setup.complete", wrong).await.code, "invalid");
         }
         let info = nobody.call("server.info", nothing()).await;
-        assert_eq!((&info["needs_setup"], &info["name"]), (&json!(true), &json!(null)));
+        assert_eq!(info["needs_setup"], true);
+        assert!(!s.dir().join("workspaces").exists());
     }
 
     /// contract.md, section 10: who does not have the link cannot keep the server busy with hashing.
@@ -143,7 +162,7 @@ mod complete {
     }
 
     #[tokio::test]
-    async fn two_at_once_make_one_owner() {
+    async fn two_at_once_make_one_account_and_one_workspace() {
         let s = empty().await;
         let token = s.setup_token().await;
         // Neither is hashed yet, so both have been let through the first look at the link.
@@ -152,6 +171,7 @@ mod complete {
         let call = |handle: &str| {
             let mut input = input(&token);
             input["handle"] = json!(handle);
+            input["workspace_address"] = json!(handle);
             nobody.raw(nobody.request(axum::http::Method::POST, "/api/v1/setup.complete").json(&input))
         };
         let free = async {
@@ -162,8 +182,9 @@ mod complete {
         let mut got = [one.status().as_u16(), two.status().as_u16()];
         got.sort_unstable();
         assert_eq!(got, [200, 409]);
-        let made =
-            "SELECT json_array((SELECT count(*) FROM users), (SELECT count(*) FROM channels), count(*)) FROM sessions";
-        assert_eq!(s.ask(made).await, json!([1, 1, 1]));
+        let made = "SELECT json_array((SELECT count(*) FROM accounts), (SELECT count(*) FROM workspaces),
+                                      (SELECT count(*) FROM memberships), count(*)) FROM sessions";
+        assert_eq!(s.ask_server(made).await, json!([1, 1, 1, 1]));
+        assert_eq!(std::fs::read_dir(s.dir().join("workspaces")).unwrap().count(), 1);
     }
 }

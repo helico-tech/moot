@@ -111,6 +111,7 @@ export default function Controls() {
           <Shown state="Button at the end"><Field label="Status"><Input defaultValue="At the workshop" suffix={<IconButton icon="smile" label="Add an emoji" size="sm" />} /></Field></Shown>
           <Shown state="lg"><Field label="Workspace name"><Input size="lg" defaultValue="Harbour Bikes" /></Field></Shown>
           <Shown state="lg, prefix"><Field label="Handle"><Input size="lg" prefix="@" defaultValue="mia" /></Field></Shown>
+          <Shown state="lg, before"><Field label="Address"><Input size="lg" before="localhost:8484/" defaultValue="harbour-bikes" /></Field></Shown>
         </Grid>
       </Section>
 

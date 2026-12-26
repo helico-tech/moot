@@ -74,7 +74,7 @@ async fn a_made_up_address_does_not_help() {
 async fn calls(client: &Client, op: &str, input: Value) -> usize {
     let client = client.clone().keeping();
     for i in 0..2000 {
-        let res = client.raw(client.request(axum::http::Method::POST, &format!("/api/v1/{op}")).json(&input)).await;
+        let res = client.raw(client.request(axum::http::Method::POST, &client.path(op)).json(&input)).await;
         if res.status() == 429 {
             let body: Value = res.json().await.unwrap();
             assert_eq!(body["error"]["message"], "Too many tries. Wait 1 second and try again.");
@@ -94,12 +94,15 @@ async fn every_other_operation_counts_per_session_or_token() {
     // One bucket for all operations: a second one would have 300 more.
     assert!(calls(&bea, "server.info", nothing()).await < 200);
 
+    // Nor for another workspace: it is the session that counts.
+    assert!(calls(&bea.at("nowhere"), "client.boot", nothing()).await < 200);
+
     // The same person's other browser and token, somebody else, and nobody are not held up.
     other.call("client.boot", nothing()).await;
     s.nobody().call("server.info", nothing()).await;
     // A token has one bucket for HTTP and MCP, too.
     let mcp = mcp::connect(&token).await;
-    assert!((300..1000).contains(&calls(&token, "server.info", nothing()).await));
+    assert!((300..1000).contains(&calls(&token, "client.boot", nothing()).await));
     let mut heard = 0;
     loop {
         let answer = mcp.call_tool(rmcp::model::CallToolRequestParams::new("server_info")).await.unwrap();

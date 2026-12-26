@@ -9,6 +9,7 @@ import type { VFile } from "vfile";
 import { CodeBlock } from "@/components/ui/code";
 import { Icon } from "@/components/ui/icon";
 import { Sideways } from "@/components/ui/sideways";
+import { within } from "./address";
 import { Reach } from "./focus";
 import { moment } from "./format";
 import { NamedContext, NamesContext, split } from "./mentions";
@@ -122,12 +123,12 @@ function remarkChat(this: Processor, edited: number | null) {
   };
 }
 
-/** The part of an address on this server that the app itself shows. */
+/** The part of an address that this page itself shows: it is in the same workspace. */
 function here(href: string) {
-  if (typeof location === "undefined" || !URL.canParse(href)) return;
-  const { origin, pathname, search, hash } = new URL(href);
+  if (!URL.canParse(href)) return;
+  const { origin, pathname, search, hash } = new URL(href), path = within(pathname);
   // A path that starts with two slashes is, without what stands before it, the address of another server.
-  return origin === location.origin && !/^\/([\/\\]|(api|files|hooks|mcp|healthz)(\/|$))/.test(pathname) ? pathname + search + hash : undefined;
+  return path && origin === location.origin && !/^\/([\/\\]|(api|files|hooks|mcp)(\/|$))/.test(path) ? path + search + hash : undefined;
 }
 
 /** Tab stops at a link only where `Reach` says so. */

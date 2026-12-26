@@ -9,6 +9,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { Menu, MenuItem, MenuLine, MenuTitle } from "@/components/ui/menu";
 import { toast } from "@/components/ui/toast";
 import { bringBack, join, people } from "@/features/conversation/channels";
+import { base } from "@/lib/address";
 import { copy } from "@/lib/copy";
 import { usePhone } from "@/lib/phone";
 import { Ask } from "./Ask";
@@ -20,7 +21,7 @@ type Props = { channel: Channel; boot: Boot; onEdit: Press; onInvite: Press; onA
 const sorry = (error: unknown) => toast(words(error), { kind: "error" });
 
 export async function copyLink(channel: number) {
-  if (await copy(`${location.origin}/c/${channel}`)) toast("Link copied.");
+  if (await copy(`${location.origin}${base()}/c/${channel}`)) toast("Link copied.");
   else sorry(undefined);
 }
 

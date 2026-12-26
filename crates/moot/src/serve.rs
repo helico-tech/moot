@@ -5,14 +5,12 @@ use std::io::Write;
 use std::net::SocketAddr;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Duration;
 
 use axum::http::Uri;
 use axum::serve::ListenerExt;
 use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
-use moot_server::store::{Error, Store};
-use moot_server::{App, Clock, VERSION, demo, http, log};
+use moot_server::{Clock, Server, Settings, VERSION, demo, http, log};
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
 
@@ -59,12 +57,15 @@ pub fn folder(args: &ArgMatches) -> Result<PathBuf, String> {
     }
 }
 
-/// Where a person on this machine opens it, without a slash at the end.
+/// Where a person on this machine opens it, without a slash at the end. It says `localhost` where it can: browsers have no
+/// passkeys at an address of numbers.
 pub fn home(url: Option<&str>, addr: &str) -> String {
     match (url, addr.parse::<SocketAddr>()) {
         (Some(url), _) => url.into(),
-        // It listens everywhere, which is no address to go to.
-        (None, Ok(addr)) if addr.ip().is_unspecified() => format!("http://localhost:{}", addr.port()),
+        // To listen everywhere is no address to go to.
+        (None, Ok(addr)) if addr.ip().is_unspecified() || addr.ip().is_loopback() => {
+            format!("http://localhost:{}", addr.port())
+        }
         (None, _) => format!("http://{addr}"),
     }
 }
@@ -87,14 +88,12 @@ pub fn run(args: &ArgMatches) -> Result<(), String> {
 /// Without a data folder: the demo.
 async fn serve(data: Option<&Path>, addr: &str, url: Option<String>) -> Result<(), String> {
     let (clock, limits) = clock_and_limits()?;
-    let store = match data {
-        Some(data) => open(&data.join("moot.db"), clock.clone())?,
-        None => Store::in_memory(clock.clone()).map_err(|e| e.to_string())?,
+    let settings = Settings { clock, url, limits, ..Default::default() };
+    let server = match data {
+        Some(data) => Server::open(data, settings).await,
+        None => demo::server(settings).await,
     };
-    let app = App { url, limits, ..App::new(store, clock) };
-    if data.is_none() {
-        demo::fill(&app).await.map_err(|e| e.to_string())?;
-    }
+    let server = server.map_err(|e| e.to_string())?;
 
     // Before the first line on stdout: whoever reads that may send the signal at once.
     let mut term = signal(SignalKind::terminate()).map_err(|e| e.to_string())?;
@@ -106,7 +105,7 @@ async fn serve(data: Option<&Path>, addr: &str, url: Option<String>) -> Result<(
 
     let listener = TcpListener::bind(addr).await.map_err(|e| format!("Cannot listen on {addr}: {e}"))?;
     let local = listener.local_addr().map_err(|e| e.to_string())?;
-    let setup = links::new_setup_token(&app.store, app.clock.now()).await.map_err(|e| e.to_string())?;
+    let setup = links::new_setup_token(&server.accounts, server.clock.now()).await.map_err(|e| e.to_string())?;
     match data {
         Some(data) => log(format_args!("moot {VERSION}, data in {}", data.display())),
         None => log(format_args!("moot {VERSION}, a demo in memory")),
@@ -114,9 +113,9 @@ async fn serve(data: Option<&Path>, addr: &str, url: Option<String>) -> Result<(
     let mut out = std::io::stdout();
     // stdout may be a file, or closed; neither stops the server.
     let mut say = |line: String| drop(writeln!(out, "{line}").and_then(|()| out.flush()));
-    say(format!("Listening on http://{local}"));
+    say(format!("Listening on {}", home(None, &local.to_string())));
     if let Some(token) = setup {
-        say(format!("Set up moot: {}", links::setup_url(&home(app.url.as_deref(), &local.to_string()), &token)));
+        say(format!("Set up moot: {}", links::setup_url(&home(server.url.as_deref(), &local.to_string()), &token)));
     }
     if data.is_none() {
         say("Sign in as mia, password demo-team".into());
@@ -124,16 +123,9 @@ async fn serve(data: Option<&Path>, addr: &str, url: Option<String>) -> Result<(
 
     // A small frame goes out at once and does not wait for the answer to the one before.
     let listener = listener.tap_io(|tcp| drop(tcp.set_nodelay(true)));
-    let router = http::router(app.clone()).fallback(moot_web::asset);
-    http::serve(listener, app, router, stop).await;
+    let router = http::router(server.clone()).fallback(moot_web::asset);
+    http::serve(listener, server, router, stop).await;
     Ok(())
-}
-
-fn open(file: &Path, clock: Clock) -> Result<Arc<Store>, String> {
-    Store::open(file, clock).map_err(|e| match e {
-        Error::Sql(e) => format!("Cannot open {}: {e}", file.display()),
-        e => e.to_string(),
-    })
 }
 
 /// The data folder of the OS, from the home folder.
@@ -161,6 +153,23 @@ pub fn public_url(s: &str) -> Result<String, String> {
         }
         _ => Err(wrong()),
     }
+}
+
+/// The server that a command asks, and the workspace there: `https://chat.example.com/harbour-bikes`. Without a workspace it is
+/// the server alone.
+pub fn workspace_url(s: &str) -> Result<(String, Option<String>), String> {
+    let wrong = |_| "write it like https://chat.example.com/harbour-bikes".to_string();
+    let whole = s.strip_suffix('/').unwrap_or(s);
+    let host = whole.find("://").map_or(0, |i| i + 3);
+    let (url, workspace) = match whole[host..].split_once('/') {
+        Some((name, workspace)) => (&whole[..host + name.len()], Some(workspace)),
+        None => (whole, None),
+    };
+    let is_one = |name: &str| !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+    if workspace.is_some_and(|name| !is_one(name)) {
+        return Err(wrong(String::new()));
+    }
+    Ok((public_url(url).map_err(wrong)?, workspace.map(str::to_string)))
 }
 
 /// Only a debug build lets a test choose the time and switch the rate limits off.

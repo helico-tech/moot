@@ -24,12 +24,12 @@ wait_healthy() {
 docker run --detach --name "$name" --read-only --tmpfs /tmp --volume "$name:/data" \
   --publish 127.0.0.1::8484 "$image"
 wait_healthy
-url="http://$(docker port "$name" 8484/tcp | head -1)"
+url="http://localhost:$(docker port "$name" 8484/tcp | head -1 | sed 's/.*://')"   # a page at 127.0.0.1 goes to localhost
 page="$(curl --fail --silent --show-error "$url/")"
 grep --quiet '<div id="root">' <<< "$page"   # the web app is inside
 curl --fail --silent --show-error -H 'content-type: application/json' -d '{}' "$url/api/v1/server.info"
 docker exec "$name" moot --version
-docker exec "$name" test -f /data/moot.db
+docker exec "$name" test -f /data/server.db
 
 docker restart --time 30 "$name" > /dev/null   # and it starts on its own data
 wait_healthy

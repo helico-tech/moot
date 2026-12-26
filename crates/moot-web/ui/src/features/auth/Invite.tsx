@@ -1,16 +1,17 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { useNavigate } from "react-router";
 import { ApiError, call, words } from "@/api/client";
 import { useServer } from "@/app/server";
 import { Button } from "@/components/ui/button";
+import { base } from "@/lib/address";
 import { AccountForm } from "./AccountForm";
 import { Card, CardSkeleton } from "./Card";
 import { useToken } from "./token";
 
-/** Who is signed in here, or `null`: the browser alone cannot tell. */
-const whoIsHere = (signal: AbortSignal) => call("client.boot", {}, signal).then(({ me }) => me.user.name, (error: unknown) => {
-  if (error instanceof ApiError && error.status === 401) return null;
+/** Who is signed in and in this workspace, and what it is called, or `null`: the browser alone cannot tell. */
+const whoIsHere = (signal: AbortSignal) => call("client.boot", {}, signal).then(({ me, workspace }) => ({ name: me.user.name, workspace: workspace.name }), (error: unknown) => {
+  if (error instanceof ApiError && (error.status === 401 || error.status === 404)) return null;
   throw error;
 });
 
@@ -28,13 +29,13 @@ export function Invite() {
 
   const waits = server.isPending || here.isPending;
   if (!waits && here.data) return (
-    <Card title={`You’re already in ${server.name}`} text={`You’re signed in as ${here.data}.`}>
+    <Card title={`You’re already in ${here.data.workspace}`} text={`You’re signed in as ${here.data.name}.`}>
       <Button variant="primary" size="lg" className="w-full" onClick={() => navigate("/")}>Open moot</Button>
     </Card>
   );
   if (!token) return waits ? <CardSkeleton /> : <Card title="Open the invite link" text="It is in the message that somebody sent you. Ask them for a new one if it is gone." />;
   const why = over?.token === token ? over.why : isOver(error) && words(error);
-  if (why && !waits) return <Card title={why.replace(/\.$/, "")} text={`Ask the person who sent it for a new one to join ${server.name}.`} />;
+  if (why && !waits) return <Card title={why.replace(/\.$/, "")} text="Ask the person who sent it for a new one." />;
   if (error && !waits) return (
     <Card title="Can’t open this invite" text={words(error)}>
       <Button size="lg" className="w-full" loading={isFetching} onClick={() => void refetch()}>Try again</Button>
@@ -48,10 +49,10 @@ export function Invite() {
   };
   return (
     <Card title={`Join ${invite.workspace_name}`} text={invite.invited_by && `${invite.invited_by} invited you to the team chat.`}>
-      <AccountForm key={token} page="/invite" button="Join" send={({ name, handle, password }) => call("invite.accept", { token, name, handle, password })} stopped={stopped} />
+      <AccountForm key={token} page="/invite" button="Join" send={({ name, handle, password }) => call("invite.accept", { token, name, handle, password }).then(base)} stopped={stopped} />
       <p className="mt-6 flex items-center gap-1 text-sm text-muted-foreground max-sm:mt-3">
         Already have an account?
-        <Link to="/login" className="flex min-h-6 items-center rounded-sm text-link underline underline-offset-2 max-sm:min-h-11">Sign in</Link>
+        <a href="/login" className="flex min-h-6 items-center rounded-sm text-link underline underline-offset-2 max-sm:min-h-11">Sign in</a>
       </p>
     </Card>
   );

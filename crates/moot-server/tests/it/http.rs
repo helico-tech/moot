@@ -38,7 +38,7 @@ async fn an_operation_takes_a_json_object() {
         (json, &longest),
     ] {
         let (status, headers, answer) = post(&nobody, INFO, kind, body.into()).await;
-        assert_eq!((status, &answer["name"]), (200, &json!("Test")), "{kind}, {} bytes", body.len());
+        assert_eq!((status, &answer["needs_setup"]), (200, &json!(false)), "{kind}, {} bytes", body.len());
         assert_eq!(headers["content-type"], json);
         assert_eq!(headers["cache-control"], "no-store");
         assert_eq!(headers["x-content-type-options"], "nosniff");
@@ -74,7 +74,7 @@ async fn a_call_with_a_cookie_must_come_from_our_own_pages() {
         if ours {
             client.call("server.info", nothing()).await;
         } else {
-            for op in ["server.info", "auth.logout"] {
+            for op in ["server.info", "auth.logout", "client.boot"] {
                 let e = client.fails(op, nothing()).await;
                 let other = "This request came from another site.";
                 assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (403, "forbidden", other));
@@ -122,6 +122,16 @@ async fn a_wrong_address_under_api_is_a_404_as_json() {
         (Method::POST, "/api/v1/server.info/"),
         (Method::POST, "/api/v1/server%2Einfo%ff"),
         (Method::POST, "/api/v1/openapi.json"),
+        (Method::GET, "/api/v1/events"),
+        // A workspace has the same, whether it is there or not.
+        (Method::POST, "/test/api/v1/events"),
+        (Method::GET, "/test/api"),
+        (Method::GET, "/test/api/"),
+        (Method::GET, "/test/api/nothing"),
+        (Method::GET, "/test/api/v1/client.boot"),
+        (Method::GET, "/test/api/v1/openapi.json"),
+        (Method::GET, "/nowhere/api/nothing"),
+        (Method::POST, "/nowhere/api/v1/no.such"),
     ];
     for (method, path) in wrong {
         let res = ada.raw(ada.request(method, path)).await;
@@ -135,7 +145,7 @@ async fn a_wrong_address_under_api_is_a_404_as_json() {
 async fn the_stream_without_a_websocket_is_invalid() {
     let s = TestServer::start().await;
     let ada = s.member("ada").await;
-    let res = ada.raw(ada.request(Method::GET, "/api/v1/events")).await;
+    let res = ada.raw(ada.request(Method::GET, "/test/api/v1/events")).await;
     assert_eq!(res.status(), 400);
     assert!(res.text().await.unwrap().contains(r#""code":"invalid""#));
 }
