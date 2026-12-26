@@ -187,7 +187,7 @@ test("who has gone somewhere else is told that a message was not sent @webkit", 
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await mia.api("channel.create", { name: "plans" }), page = await mia.open("/");
   const at = await ben.api("message.send", { channel: 1, text: "Shall we?" }), toasts = page.locator("[data-slot=toast]");
   const row = (name: string) => page.getByRole("navigation").getByRole("link", { name, exact: true });
-  mia.expectErrors(/message\.send.*(ERR_FAILED|access control)/i, /Failed to load resource/);
+  mia.expectErrors(/message\.send.*(ERR_FAILED|Blocked by Web Inspector|access control)/i, /Failed to load resource/); // Chrome's words for a request that the test stops, and WebKit's
   let held = Promise.withResolvers<void>();
   await page.route(SEND, async (route) => { await held.promise; await route.abort(); });
   await expect(message(page, "Shall we?")).toBeVisible();
