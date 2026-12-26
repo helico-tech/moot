@@ -158,6 +158,9 @@ export function Messages(props: Props) {
   // An address can name a reply, or a message that is gone. And one that is here can go: a deleted one without replies.
   const root = page?.root, hangsOn = (error instanceof ApiError && error.code === "not_found") || (root && root.deleted_at !== null && root.reply_count === 0) ? undefined : root ? root.id : thread;
   useEffect(() => { if (hangsOn !== thread) onRoot?.(hangsOn); }, [thread, hangsOn]);
+  // A message that is not there any more goes out of the address, or each reload and each way back would say so again.
+  const navigate = useNavigate(), { pathname, state } = useLocation(), off = !!page && wanted !== undefined && !quiet && !has(page, wanted) && isGone(page, wanted);
+  useEffect(() => { if (off) navigate(pathname, { replace: true, state }); }, [off]);
   const again = () => void refetch();
   useEffect(() => { if (isError) again(); }, [written]);
   // Messages are missing in it, and nobody else asks for them.

@@ -210,6 +210,7 @@ test("from an old message one jumps to the newest, and back again", async ({ ser
   await page.goto("/c/1?m=999999");
   await expect(page.getByText("That message is gone.")).toBeVisible();
   await expect(message(page, "number 200")).toBeInViewport({ ratio: 1 });
+  await expect(page).toHaveURL("/c/1"); // a reload does not say it again
 });
 
 test("the arrows go from message to message, and the one with the focus stays @webkit", async ({ server }) => {
