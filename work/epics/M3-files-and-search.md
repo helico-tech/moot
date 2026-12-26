@@ -1,4 +1,4 @@
-# M3 Files and search (0.4.0)
+# M3 Files and search (0.5.0)
 
 **Goal.** Share a picture or a document as easily as a sentence, and find again what was said. Neither ever shows anything to someone
 who may not read it.
@@ -16,23 +16,26 @@ Every story also meets "Done means" in [AGENTS.md](../../AGENTS.md).
 | M3-02 | Add files to a message | yes |
 | M3-03 | Files in a conversation | yes |
 | M3-04 | Search | yes |
-| M3-05 | Release 0.4.0 | |
+| M3-05 | Release 0.5.0 | |
 
 ## M3-01 Files on the server
 
 **Goal.** Bytes go in and come out safely: never as a page of moot, never to someone who may not read the message, never half.
 
-**Depends on:** M2-08
+**Depends on:** M2.5-08
 
 **Done when**
 
 - [ ] The story starts with `node scripts/progress.mjs milestone M3 doing`.
-- [ ] `0004_files.sql` is that of contract 2, whole: `files`, `users.avatar_file_id`, and `messages_fts` with its triggers and the rebuild. Only
+- [ ] `workspace/0002_files.sql` is that of contract 2, whole: `files`, `users.avatar_file_id`, and `messages_fts` with its
+      triggers and the rebuild. Only
       M3-04 uses the last.
-- [ ] `POST /api/v1/files` follows contract 7 ("Upload"): streamed to `files/tmp`, hashed on the way, synced, moved, then the row. The limit is
+- [ ] `POST /<workspace>/api/v1/files` follows contract 7 ("Upload"): streamed to `files/tmp` in the workspace's folder, hashed on
+      the way, synced, moved, then the row. The limit is
       `MOOT_MAX_UPLOAD`. The size of a picture is what the browser sent; the server decodes none.
 - [ ] The server decides the type from the first bytes. Names are cleaned and are never a path.
-- [ ] `GET /files/{id}/{name}` has every header of contract 7, answers a `Range` and `If-None-Match`, and is checked like `file.show`. It asks for no
+- [ ] `GET /<workspace>/files/{id}/{name}` has every header of contract 7, answers a `Range` and `If-None-Match`, and is checked
+      like `file.show`. It asks for no
       `Origin`.
 - [ ] `message.send` takes `files`: up to 10 loose uploads of the sender, then the text may be empty. `Message.files` is filled.
 - [ ] `message.delete` removes the rows of its files, and after the commit the bytes that no row names.
@@ -45,7 +48,7 @@ Every story also meets "Done means" in [AGENTS.md](../../AGENTS.md).
 - `files.rs`: every row of testing 9.3 that needs no `file.delete`; every string of testing 9.2 as a file name; the clean-up, with the clock
   moved.
 - `events.rs`: the upload half of `disk_full`.
-- `access.rs`: the file route, as testing 9.1 says.
+- `access.rs`: the file route, as testing 9.1 says. `workspaces.rs`: a file's address with the other workspace in it.
 
 ## M3-02 Add files to a message
 
@@ -63,7 +66,7 @@ Every story also meets "Done means" in [AGENTS.md](../../AGENTS.md).
 
 **Test**
 
-- End to end: E3-01, E3-02, E3-03. E1-20 gets its upload step.
+- End to end: E3-01, E3-02, E3-03
 - Screens: `composer/files`, `composer/drop`
 
 ## M3-03 Files in a conversation
@@ -85,7 +88,7 @@ Every story also meets "Done means" in [AGENTS.md](../../AGENTS.md).
 
 - Operations: `file.delete`
 - `files.rs`: the same bytes from two people, and one deletes theirs.
-- `e2e/crosssite.spec.ts` gets the picture of a private file. On `server.lanUrl` the pictures in a message load, and a file's address opens.
+- `e2e/crosssite.spec.ts` gets the picture of a private file.
 - End to end: E3-04, E3-05, E3-08
 - Screens: `conversation/pictures`, `conversation/viewer`, `conversation/files-failed`, `direct/files`
 
@@ -115,9 +118,9 @@ Every story also meets "Done means" in [AGENTS.md](../../AGENTS.md).
 - End to end: E3-06, E3-07, E3-09
 - Screens: `search/empty`, `search/results`, `search/filtered`, `search/filter-open`, `search/none`, `search/loading`, `search/failed`
 
-## M3-05 Release 0.4.0
+## M3-05 Release 0.5.0
 
-**Goal.** Version 0.4.0 is out and runs on the owner's Mac.
+**Goal.** Version 0.5.0 is out and runs on the owner's Mac.
 
 **Depends on:** M3-01 to M3-04
 
@@ -125,10 +128,10 @@ Every story also meets "Done means" in [AGENTS.md](../../AGENTS.md).
 
 - [ ] The gates `ci`, `e2e`, `design` and `security` of M3 are `pass`, and `work/design-review/M3.md` is written.
 - [ ] README and CHANGELOG say what works now.
-- [ ] `just release 0.4.0` ends without an error (release 6): tag, GitHub release, image, formula.
-- [ ] On the owner's Mac: upgraded with Homebrew, `moot --version` prints `moot 0.4.0`, the service runs, and search finds a message written
-      with 0.3.0.
-- [ ] `work/progress.json` has M3 as `released`, `v0.4.0`, in Homebrew.
+- [ ] `just release 0.5.0` ends without an error (release 6): tag, GitHub release, image, formula.
+- [ ] On the owner's Mac: upgraded with Homebrew, `moot --version` prints `moot 0.5.0`, the service runs, and search finds a
+      message written with 0.4.0.
+- [ ] `work/progress.json` has M3 as `released`, `v0.5.0`, in Homebrew.
 
 **Test**
 

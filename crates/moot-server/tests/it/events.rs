@@ -1,13 +1,13 @@
 //! The event stream. Most events here go in through the store: which ones there are, and for whom, is up to the test.
 
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use axum::http::Method;
 use futures_util::future::join_all;
 use moot_api::{EventBody, Time, Workspace};
 use moot_server::events::Times;
-use moot_server::store::{self, Sent};
+use moot_server::store::{self, Sent, Store};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -15,6 +15,7 @@ use tokio::sync::oneshot;
 use tokio::time::timeout;
 
 use crate::server::{Client, Events, Options, TestServer, names, nothing};
+use crate::signing_in::{self, another, with_link};
 
 const PING: Duration = Duration::from_millis(50);
 
@@ -42,20 +43,29 @@ pub async fn tell(s: &TestServer, name: &str) {
     send(s, vec![event(None, None, name)]).await;
 }
 
-/// Changes what no operation can change yet, and has the streams of `check` look themselves up again.
+/// Changes what no operation can change yet, and has the streams of these users look themselves up again.
 async fn sql(s: &TestServer, sql: String, check: Vec<i64>) {
-    let change = s.app.store.write(move |tx, out| {
+    write(&s.app.store, sql, check).await;
+}
+
+/// The same in the server's database, for the streams of these accounts.
+async fn server_sql(s: &TestServer, sql: String, check: Vec<i64>) {
+    write(&s.server.accounts, sql, check).await;
+}
+
+async fn write(store: &Arc<Store>, sql: String, check: Vec<i64>) {
+    let change = store.write(move |tx, out| {
         out.check = check;
         Ok(tx.execute_batch(&sql)?)
     });
     change.await.unwrap();
 }
 
-/// Keeps one of the store's four readers until the sender is dropped.
-async fn hold_a_reader(s: &TestServer) -> mpsc::Sender<()> {
+/// Keeps one of the four readers of a store until the sender is dropped.
+async fn hold_a_reader(store: &Arc<Store>) -> mpsc::Sender<()> {
     let (free, freed) = mpsc::channel();
     let (held, holds) = oneshot::channel();
-    let store = s.app.store.clone();
+    let store = store.clone();
     tokio::spawn(async move {
         let hold = store.read(move |_| {
             let _ = held.send(());
@@ -339,17 +349,23 @@ async fn cleans_up_while_it_runs() {
     /// What is left, as soon as there is something else than before.
     const LEFT: &str = "SELECT json_object(
         'events', json((SELECT json_group_array(seq) FROM events)),
+        'invites', json((SELECT json_group_array(id) FROM (SELECT id FROM invites ORDER BY id))))";
+    const LEFT_THERE: &str = "SELECT json_object(
         'sessions', (SELECT count(*) FROM sessions),
-        'invites', json((SELECT json_group_array(id) FROM invites WHERE kind = 'invite')),
-        'setup', (SELECT count(*) FROM invites WHERE kind = 'setup'))";
+        'setup', (SELECT count(*) FROM links WHERE kind = 'setup'))";
+    let left = async || {
+        let (mut left, there) = (s.ask(LEFT).await, s.ask_server(LEFT_THERE).await);
+        left.as_object_mut().unwrap().extend(there.as_object().cloned().unwrap());
+        left
+    };
     let becomes = async |what: Value| {
         let there = async {
-            while s.ask(LEFT).await != what {
+            while left().await != what {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
         };
         let done = timeout(Duration::from_secs(5), there).await.is_ok();
-        assert!(done, "{} is left, and not {what}", s.ask(LEFT).await);
+        assert!(done, "{} is left, and not {what}", left().await);
     };
 
     s.clock().advance(29 * DAY);
@@ -383,7 +399,7 @@ async fn disk_full() {
     let mut full = 0;
     for _ in 0..3 {
         // The first ones can still find room in a page that is there.
-        let send = ada.request(Method::POST, "/api/v1/message.send").json(&long);
+        let send = ada.request(Method::POST, "/test/api/v1/message.send").json(&long);
         let res = ada.raw(send).await;
         if res.status() == 200 {
             assert_eq!(full, 0, "there was room again");
@@ -450,7 +466,7 @@ async fn closes_with_1001_when_the_database_fails() {
     sql(&s, "ALTER TABLE events RENAME TO away".into(), vec![]).await;
     assert_eq!(ada.events_since(0).await.closed().await, close(1001, "restarting"));
     assert_eq!(ada.stream("").await.closed().await, close(1001, "restarting"));
-    sql(&s, "ALTER TABLE sessions RENAME TO gone".into(), vec![ada.id]).await;
+    server_sql(&s, "ALTER TABLE sessions RENAME TO gone".into(), vec![ada.account]).await;
     assert_eq!(ada.stream("").await.closed().await, close(1001, "restarting"));
 
     // Not being able to look is no sign-out.
@@ -513,7 +529,7 @@ async fn closes_with_4401_at_once_when_the_session_or_token_ends() {
     let (mut session, mut token) = (ada.events().await, ada.with_token().await.events().await);
     let mut other = ben.events().await;
 
-    sql(&s, format!("DELETE FROM sessions WHERE user_id = {}", ada.id), vec![ada.id]).await;
+    server_sql(&s, format!("DELETE FROM sessions WHERE account_id = {}", ada.account), vec![ada.account]).await;
     assert_eq!(session.closed().await, close(4401, "signed out"));
     tell(&s, "after the session").await;
     assert_eq!(names(&[token.frame().await.unwrap()]), ["after the session"]);
@@ -521,11 +537,8 @@ async fn closes_with_4401_at_once_when_the_session_or_token_ends() {
     sql(&s, format!("DELETE FROM tokens WHERE user_id = {}", ada.id), vec![ada.id]).await;
     assert_eq!(token.closed().await, close(4401, "signed out"));
 
-    // As `user.deactivate` does it: the session is gone too.
-    let gone = "UPDATE users SET deactivated_at = 1 WHERE id = {}; DELETE FROM sessions WHERE user_id = {}";
-    sql(&s, gone.replace("{}", &ben.id.to_string()), vec![ben.id]).await;
+    // Somebody else's stays.
     assert_eq!(names(&[other.frame().await.unwrap()]), ["after the session"]);
-    assert_eq!(other.closed().await, close(4401, "deactivated"));
 }
 
 /// The operations that end a session or a token, one case for each: contract.md, section 5.
@@ -555,10 +568,17 @@ async fn ends_with_its_session() {
     }
 
     // `auth.logout`: all streams of this browser, and no other.
+    let other = s.workspace("other").await;
+    other.member("ben").await;
+    let ada_there = other.member("ada").await;
     let browser = ada.with_session().await;
     let (mut tab, mut other_tab) = (browser.events().await, browser.events().await);
+    // The one of another workspace too, where she is somebody else by number.
+    let mut there = browser.at("other").events().await;
+    let mut there_too = ada_there.events().await;
+    assert_ne!(ada_there.account, ada_there.id);
     browser.call("auth.logout", nothing()).await;
-    for stream in [&mut tab, &mut other_tab] {
+    for stream in [&mut tab, &mut other_tab, &mut there] {
         assert_eq!(stream.closed().await, close(4401, "signed out"));
     }
     assert_eq!(browser.stream("").await.closed().await, close(4401, "signed out"));
@@ -566,16 +586,60 @@ async fn ends_with_its_session() {
     for stream in [&mut next, &mut token] {
         assert_eq!(names(&[stream.next("workspace.updated").await]), ["nor does this"]);
     }
+    ada_there.call("message.send", json!({"channel": "general", "text": "nor this"})).await;
+    there_too.next("message.created").await;
+
+    // `auth.finish` and `auth.use_link` for one more: the same.
+    let (key, _, cleo) = another(&s.member("cleo").await, "Phone").await;
+    let mut streams = vec![cleo.events().await];
+    for i in 0..49 {
+        s.clock().advance(Duration::from_secs(1));
+        let browser = with_link(&s, &s.nobody(), &cleo).await;
+        if i < 2 {
+            streams.push(browser.events().await);
+        }
+    }
+    s.clock().advance(Duration::from_secs(1));
+    signing_in::sign_in(&s.nobody(), &key).await;
+    assert_eq!(streams.remove(0).closed().await, close(4401, "signed out"));
+    s.clock().advance(Duration::from_secs(1));
+    with_link(&s, &s.nobody(), &cleo).await;
+    assert_eq!(streams.remove(0).closed().await, close(4401, "signed out"));
+    assert!(streams[0].up_to_now().await.is_empty());
+
+    // `passkey.remove`: whatever was opened with it, in both workspaces, but not the browser that asks.
+    let dora = s.member("dora").await;
+    other.member("dora").await;
+    let (phone, lost, dora) = another(&dora, "Phone").await;
+    let thief = signing_in::sign_in(&s.nobody(), &phone).await;
+    let own = signing_in::sign_in(&dora, &phone).await;
+    let linked = with_link(&s, &s.nobody(), &dora).await;
+    let (mut here, mut there) = (thief.events().await, thief.at("other").events().await);
+    let mut stay = [own.events().await, linked.events().await];
+    another(&linked, "Laptop").await;
+    own.call("passkey.remove", json!({"passkey_id": lost["id"]})).await;
+    for stream in [&mut here, &mut there] {
+        assert_eq!(stream.closed().await, close(4401, "signed out"));
+    }
+    for stream in &mut stay {
+        assert!(stream.up_to_now().await.is_empty());
+    }
 }
 
 #[tokio::test]
-async fn closes_with_4401_when_only_the_account_is_deactivated() {
+async fn closes_with_4401_when_somebody_is_deactivated() {
     let s = TestServer::start().await;
     let ada = s.member("ada").await;
+    let there = s.workspace("other").await.member("ada").await;
+    let mut stays = there.events().await;
     let (mut session, mut token) = (ada.events().await, ada.with_token().await.events().await);
     sql(&s, format!("UPDATE users SET deactivated_at = 1 WHERE id = {}", ada.id), vec![ada.id]).await;
     assert_eq!(session.closed().await, close(4401, "deactivated"));
     assert_eq!(token.closed().await, close(4401, "deactivated"));
+    // Again: not that it is the session, which still works, and in the other workspace nothing happened.
+    assert_eq!(ada.stream("").await.closed().await, close(4401, "deactivated"));
+    there.call("message.send", json!({"channel": "general", "text": "still here"})).await;
+    stays.next("message.created").await;
 }
 
 #[tokio::test]
@@ -584,13 +648,13 @@ async fn closes_with_4401_when_the_session_ends_while_the_stream_opens() {
     let ada = s.member("ada").await;
     let mut held = Vec::new();
     for _ in 0..4 {
-        held.push(hold_a_reader(&s).await);
+        held.push(hold_a_reader(&s.server.accounts).await);
     }
     // They take turns: the look-up before the upgrade gets the first one, and whatever comes next waits for the second.
     held.remove(0);
     let mut events = ada.stream("").await;
     // Nobody says so: a `Check` would also close it.
-    sql(&s, "DELETE FROM sessions".into(), vec![]).await;
+    server_sql(&s, "DELETE FROM sessions".into(), vec![]).await;
     drop(held);
     assert_eq!(events.closed().await, close(4401, "signed out"));
 }
@@ -603,7 +667,7 @@ async fn closes_with_4401_while_it_still_sends_old_events() {
     let long = "x".repeat(8000);
     send(&s, (0..3000).map(|_| event(None, None, &long)).collect()).await;
     let mut events = ada.events_since(0).await;
-    sql(&s, "DELETE FROM sessions".into(), vec![ada.id]).await;
+    server_sql(&s, "DELETE FROM sessions".into(), vec![ada.account]).await;
     let (last, why) = read_out(&mut events).await;
     assert_eq!(why, close(4401, "signed out"));
     assert!(last < 3000 && last % 500 == 0, "it ended after {last}");
@@ -614,7 +678,7 @@ async fn closes_with_4401_at_the_next_ping_when_nobody_said_so() {
     let s = quick_pings().await;
     let ada = s.member("ada").await;
     let mut events = ada.events().await;
-    sql(&s, "DELETE FROM sessions".into(), vec![]).await;
+    server_sql(&s, "DELETE FROM sessions".into(), vec![]).await;
     assert_eq!(events.closed().await, close(4401, "signed out"));
 }
 
@@ -675,7 +739,7 @@ async fn the_close_of_a_client_is_answered() {
 async fn mute(s: &TestServer, client: &Client) -> TcpStream {
     let mut tcp = TcpStream::connect(s.addr).await.unwrap();
     let request = format!(
-        "GET /api/v1/events HTTP/1.1\r\nhost: {}\r\nauthorization: {}\r\nconnection: upgrade\r\nupgrade: websocket\r\n\
+        "GET /test/api/v1/events HTTP/1.1\r\nhost: {}\r\nauthorization: {}\r\nconnection: upgrade\r\nupgrade: websocket\r\n\
          sec-websocket-version: 13\r\nsec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
         s.addr,
         client.header("authorization")
@@ -746,7 +810,7 @@ async fn what_a_client_says_is_ignored_up_to_4_kb() {
 /// Requests of one person, as a browser sends them from here and from other sites, and whether they are let in.
 pub async fn from_sites(person: &Client) -> Vec<(Client, bool)> {
     let (ada, token) = (person.clone().without("sec-fetch-site"), person.with_token().await);
-    let (host, other) = (format!("http://{}", person.addr), "http://attacker.example");
+    let (host, other) = (format!("http://{}", person.header("host")), "http://attacker.example");
     let site = "sec-fetch-site";
     vec![
         (ada.clone(), false),
@@ -775,7 +839,7 @@ async fn an_upgrade_from_another_site_is_a_403() {
     for (i, (client, ours)) in from_sites(&ada).await.into_iter().enumerate() {
         let status = if ours { 101 } else { 403 };
         let request = client
-            .request(Method::GET, "/api/v1/events")
+            .request(Method::GET, "/test/api/v1/events")
             .header("connection", "upgrade")
             .header("upgrade", "websocket")
             .header("sec-websocket-version", "13")

@@ -74,7 +74,7 @@ async fn a_made_up_address_does_not_help() {
 async fn calls(client: &Client, op: &str, input: Value) -> usize {
     let client = client.clone().keeping();
     for i in 0..2000 {
-        let res = client.raw(client.request(axum::http::Method::POST, &format!("/api/v1/{op}")).json(&input)).await;
+        let res = client.raw(client.request(axum::http::Method::POST, &client.path(op)).json(&input)).await;
         if res.status() == 429 {
             let body: Value = res.json().await.unwrap();
             assert_eq!(body["error"]["message"], "Too many tries. Wait 1 second and try again.");
@@ -94,12 +94,15 @@ async fn every_other_operation_counts_per_session_or_token() {
     // One bucket for all operations: a second one would have 300 more.
     assert!(calls(&bea, "server.info", nothing()).await < 200);
 
+    // Nor for another workspace: it is the session that counts.
+    assert!(calls(&bea.at("nowhere"), "client.boot", nothing()).await < 200);
+
     // The same person's other browser and token, somebody else, and nobody are not held up.
     other.call("client.boot", nothing()).await;
     s.nobody().call("server.info", nothing()).await;
     // A token has one bucket for HTTP and MCP, too.
     let mcp = mcp::connect(&token).await;
-    assert!((300..1000).contains(&calls(&token, "server.info", nothing()).await));
+    assert!((300..1000).contains(&calls(&token, "client.boot", nothing()).await));
     let mut heard = 0;
     loop {
         let answer = mcp.call_tool(rmcp::model::CallToolRequestParams::new("server_info")).await.unwrap();
@@ -148,14 +151,50 @@ async fn the_links_have_one_bucket() {
     let at = |address: &str| s.nobody().with("x-forwarded-for", address);
     let guesser = at("203.0.113.9");
     assert!((120..200).contains(&calls(&guesser, "invite.show", sample("invite.show")).await));
-    for (op, client) in [("invite.accept", &guesser), ("setup.complete", &guesser), ("invite.show", &guesser)] {
-        assert!(calls(client, op, sample(op)).await < 20, "{op} has a bucket of its own");
+    for op in [
+        "invite.show",
+        "invite.start",
+        "invite.finish",
+        "invite.accept",
+        "setup.start",
+        "setup.finish",
+        "setup.complete",
+        "auth.start",
+        "auth.finish",
+        "auth.use_link",
+    ] {
+        assert!(calls(&guesser, op, sample(op)).await < 20, "{op} has a bucket of its own");
     }
     let same = bea.with("x-forwarded-for", "203.0.113.9");
     assert!(calls(&same, "invite.show", sample("invite.show")).await < 20, "signing in helps");
     // Nothing else is held up, and nobody elsewhere.
     same.call("client.boot", nothing()).await;
     at("198.51.100.1").call("invite.show", json!({"token": token})).await;
+}
+
+/// testing.md, section 9.5: two hundred links that nobody made.
+#[tokio::test]
+async fn whoever_guesses_links_waits_and_nobody_else() {
+    let from = Some("192.168.1.20".parse().unwrap());
+    let s = counting(Options { from, ..Default::default() }).await;
+    // Without a `MOOT_URL` there is no proxy, so another `X-Forwarded-For` on each try does not help.
+    let mut looked_at = 0;
+    for i in 0..200 {
+        let guesser = s.nobody().with("x-forwarded-for", &format!("203.0.113.{i}"));
+        let e = guesser.fails("auth.use_link", sample("auth.use_link")).await;
+        assert!([404, 429].contains(&e.status), "{e:?}");
+        looked_at += u32::from(e.status == 404);
+    }
+    assert!((120..180).contains(&looked_at), "{looked_at}");
+
+    // With a proxy it is each address on its own, and the right person gets in.
+    let url = Some("https://chat.example.com".to_string());
+    let s = counting(Options { from, url, ..Default::default() }).await;
+    let at = |address: &str| s.nobody().with("host", "chat.example.com").with("x-forwarded-for", address);
+    let bea = json!({"token": s.sign_in_token(&s.member("bea").await).await});
+    assert!((120..200).contains(&calls(&at("203.0.113.9"), "auth.use_link", sample("auth.use_link")).await));
+    assert_eq!(at("203.0.113.9").fails("auth.use_link", bea.clone()).await.status, 429);
+    at("198.51.100.1").sign_in("auth.use_link", bea).await;
 }
 
 /// The order of contract.md, section 1: who is not signed in hears that, however often they ask.

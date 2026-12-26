@@ -1,4 +1,4 @@
-//! `/mcp`, as rmcp's own client sees it.
+//! `/<workspace>/mcp`, as rmcp's own client sees it.
 
 use axum::http::Method;
 use moot_api::ErrorBody;
@@ -19,7 +19,8 @@ pub async fn connect(client: &Client) -> RunningService<RoleClient, ()> {
 async fn connect_as(client: &Client, start: ClientLifecycleMode) -> RunningService<RoleClient, ()> {
     let token = client.header("authorization").strip_prefix("Bearer ").unwrap();
     let config =
-        StreamableHttpClientTransportConfig::with_uri(format!("http://{}/mcp", client.addr)).auth_header(token);
+        StreamableHttpClientTransportConfig::with_uri(format!("http://{}/{}/mcp", client.addr, client.address))
+            .auth_header(token);
     serve_client_with_lifecycle((), StreamableHttpClientTransport::from_config(config), start).await.unwrap()
 }
 
@@ -38,7 +39,7 @@ async fn no_token_or_a_wrong_one_is_a_401() {
     ];
     for client in wrong {
         for method in [Method::POST, Method::GET] {
-            let res = client.raw(client.request(method, "/mcp").json(&nothing())).await;
+            let res = client.raw(client.request(method, "/test/mcp").json(&nothing())).await;
             assert_eq!((res.status().as_u16(), &res.headers()["www-authenticate"]), (401, &"Bearer".parse().unwrap()));
             assert_eq!(res.json::<ErrorBody>().await.unwrap().error.code.status(), 401);
         }
@@ -49,7 +50,8 @@ async fn no_token_or_a_wrong_one_is_a_401() {
 async fn server_info_answers() {
     let s = TestServer::start().await;
     let bot = s.bot("bot").await;
-    let over_http = bot.call("server.info", nothing()).await;
+    // At the address that `connect` asks, which is one of numbers: the answer says where people can sign in instead.
+    let over_http = bot.clone().with("host", &s.addr.to_string()).call("server.info", nothing()).await;
     let discover = ClientLifecycleMode::Discover { preferred_versions: vec![ProtocolVersion::LATEST] };
     for start in [ClientLifecycleMode::Initialize, discover] {
         let mcp = connect_as(&bot, start).await;

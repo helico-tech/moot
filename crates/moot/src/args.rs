@@ -15,6 +15,8 @@ enum Shape {
     Bool,
     Choice(Vec<String>),
     List(Box<Shape>),
+    /// An object, as JSON.
+    Json,
 }
 
 /// `None`: it cannot be typed on a command line, so an operation cannot have such a field.
@@ -33,6 +35,7 @@ fn shape(schema: &Value) -> Option<Shape> {
             one @ (Shape::Text | Shape::Int | Shape::Choice(_)) => Shape::List(Box::new(one)),
             _ => return None,
         },
+        ["object"] => Shape::Json,
         _ => return None,
     })
 }
@@ -78,6 +81,9 @@ pub fn from_schema(input: &Map<String, Value>, positional: &[&str]) -> Vec<Arg> 
             Shape::Bool => arg.action(ArgAction::SetTrue),
             Shape::Int => arg.value_parser(|s: &str| s.parse::<i64>().map(Value::from)),
             Shape::Choice(values) => arg.value_parser(PossibleValuesParser::new(values).map(Value::from)),
+            Shape::Json => arg.value_parser(|s: &str| {
+                serde_json::from_str::<Map<_, _>>(s).map(Value::from).map_err(|_| "write it as a JSON object")
+            }),
             Shape::Text | Shape::List(_) => arg.value_parser(|s: &str| Ok::<_, Infallible>(Value::from(s))),
         };
         if many {
@@ -123,6 +129,7 @@ mod tests {
                 "thread": {"type": ["integer", "null"], "format": "int64"},
                 "notify_level": {"anyOf": [{"type": "string", "enum": ["all", "none"]}, {"type": "null"}]},
                 "private": {"type": "boolean", "default": false},
+                "credential": {"type": "object", "additionalProperties": true},
                 "files": {"type": "array", "items": {"type": "integer", "format": "int64"}, "default": []},
             },
             "required": ["channel", "text"],
@@ -141,10 +148,11 @@ mod tests {
         let few = parse(&["--channel", "#general", "hi there"]).unwrap();
         assert_eq!(few, json!({"channel": "#general", "text": "hi there"}));
 
-        let typed = "--channel 7 --limit 5 --thread 9 --notify-level all --private --files 1 --files 2 hi";
+        let typed = "--channel 7 --limit 5 --thread 9 --notify-level all --private --credential {\"id\":\"x\"} --files 1 --files 2 hi";
         let all = parse(&typed.split(' ').collect::<Vec<_>>()).unwrap();
         let input = json!({
             "channel": "7", "text": "hi", "limit": 5, "thread": 9, "notify_level": "all", "private": true, "files": [1, 2],
+            "credential": {"id": "x"},
         });
         assert_eq!(all, input);
 
@@ -154,6 +162,8 @@ mod tests {
             "--channel 7 --limit x hi",
             "--channel 7 --notify-level loud hi",
             "--channel 7 --thred 1 hi",
+            "--channel 7 --credential [1] hi",
+            "--channel 7 --credential {id} hi",
         ] {
             assert!(parse(&wrong.split(' ').collect::<Vec<_>>()).is_err(), "{wrong}");
         }
@@ -162,7 +172,6 @@ mod tests {
     #[test]
     fn what_cannot_be_typed_has_no_shape() {
         for schema in [
-            json!({"type": "object"}),
             json!({"type": "array", "items": {"type": "object"}}),
             json!({"type": ["integer", "null"], "format": "unix-ms"}),
         ] {

@@ -1,5 +1,7 @@
 //! The router: every address of the server but the web app's files, which the binary adds.
 
+use std::collections::HashMap;
+use std::convert::Infallible;
 use std::future::poll_fn;
 use std::net::SocketAddr;
 use std::pin::pin;
@@ -8,7 +10,8 @@ use std::time::Duration;
 
 use axum::body::{Body, HttpBody};
 use axum::extract::rejection::PathRejection;
-use axum::extract::{ConnectInfo, Path, State};
+use axum::extract::{ConnectInfo, FromRequestParts, Path, State};
+use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, any_service, get, post};
@@ -24,8 +27,8 @@ use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
 
 use crate::auth::Browser;
-use crate::ops::{self, Cx, invalid};
-use crate::{App, auth, events, log, mcp, store};
+use crate::ops::{self, Cx, Place, invalid};
+use crate::{App, Server, auth, events, log, mcp, passkeys, store};
 
 /// The most bytes of JSON in one request.
 pub const MAX_BODY: usize = 256 * 1024;
@@ -51,26 +54,59 @@ impl IntoResponse for Fail {
 }
 
 async fn nothing() -> Fail {
-    Fail(ApiError::new(ErrorCode::NotFound, "There is nothing here."))
+    Fail(auth::nothing_here())
 }
 
-/// `POST /api/v1/<noun>.<verb>`: every operation of the table.
-async fn operation(
-    State(app): State<App>,
+/// The workspace that a path starts with. For an address that nobody has it is one that nobody is in, so whatever is asked
+/// there gets the answer of a workspace that one is not in.
+pub struct At(pub App);
+
+impl FromRequestParts<Server> for At {
+    type Rejection = Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, server: &Server) -> Result<Self, Infallible> {
+        // As it stands there: an address has no letter that a browser would write in another way.
+        Ok(Self(server.at(parts.uri.path().split('/').nth(1).unwrap_or_default())))
+    }
+}
+
+/// `POST /api/v1/<noun>.<verb>`: the operations of the server.
+async fn of_the_server(
+    State(server): State<Server>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
-    id: Result<Path<String>, PathRejection>,
+    id: Id,
     headers: HeaderMap,
     body: Body,
 ) -> Result<Response, Fail> {
+    operation(Place::Server(server), peer, id, headers, body).await
+}
+
+/// `POST /<workspace>/api/v1/<noun>.<verb>`: those of a workspace.
+async fn of_a_workspace(
+    At(app): At,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    id: Id,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Response, Fail> {
+    operation(Place::Workspace(app), peer, id, headers, body).await
+}
+
+/// What stands in the path, by its name in the route.
+type Id = Result<Path<HashMap<String, String>>, PathRejection>;
+
+async fn operation(place: Place, peer: SocketAddr, id: Id, headers: HeaderMap, body: Body) -> Result<Response, Fail> {
+    let (shared, app) = place.parts();
     // Before any refusal: a client that is still sending when the connection closes does not see the answer.
-    let body = timeout(app.times.body, read(body)).await.unwrap_or_else(|_| Err(broke_off()));
-    let Some(row) = id.ok().and_then(|Path(id)| ops::find(&id)) else { return Err(nothing().await) };
+    let body = timeout(shared.times.body, read(body)).await.unwrap_or_else(|_| Err(broke_off()));
+    let row = id.ok().and_then(|Path(path)| ops::find(path.get("op")?));
+    let Some(row) = row else { return Err(nothing().await) };
     let cx = Cx {
-        caller: auth::identify(&app, &headers).await?,
-        address: auth::address(&app, &headers, peer.ip()),
-        browser: Browser::of(&app, &headers),
+        asks: auth::identify(shared, app, &headers).await?,
+        address: auth::address(shared, &headers, peer.ip()),
+        browser: Browser::of(shared, &headers),
     };
-    let mut res = match ops::call(&app, &cx, row, input(&headers, body)).await {
+    let mut res = match ops::call(&place, &cx, row, input(&headers, body)).await {
         Ok(output) => ([(header::CACHE_CONTROL, "no-store")], Json(output)).into_response(),
         Err(e) => Fail(e).into_response(),
     };
@@ -121,20 +157,26 @@ async fn openapi() -> impl IntoResponse {
     ([(header::CONTENT_TYPE, "application/json"), (header::CACHE_CONTROL, "no-store")], DOCUMENT.as_str())
 }
 
-pub fn router(app: App) -> Router {
-    let mcp = any_service(mcp::service(app.clone())).layer(middleware::from_fn_with_state(app.clone(), mcp::admit));
+/// Every route of the server, and those of a workspace under its address. The names in [`crate::OURS`] keep the two apart.
+pub fn router(server: Server) -> Router {
+    let mcp =
+        any_service(mcp::service(server.clone())).layer(middleware::from_fn_with_state(server.clone(), mcp::admit));
     Router::new()
         .route("/healthz", get(async || "ok"))
-        .route("/mcp", mcp)
-        .route("/api/v1/{op}", post(operation))
-        .route("/api/v1/events", get(events::stream))
+        .route("/api/v1/{op}", post(of_the_server))
         .route("/api/v1/openapi.json", get(openapi))
+        .route("/{workspace}/api/v1/{op}", post(of_a_workspace))
+        .route("/{workspace}/api/v1/events", get(events::stream))
+        .route("/{workspace}/mcp", mcp)
         // `{*rest}` is at least one character.
         .route("/api", any(nothing))
         .route("/api/", any(nothing))
         .route("/api/{*rest}", any(nothing))
+        .route("/{workspace}/api", any(nothing))
+        .route("/{workspace}/api/", any(nothing))
+        .route("/{workspace}/api/{*rest}", any(nothing))
         .method_not_allowed_fallback(nothing)
-        .with_state(app)
+        .with_state(server)
 }
 
 /// Every answer has these, also a file and a page.
@@ -144,18 +186,23 @@ async fn headers(mut res: Response) -> Response {
     res
 }
 
-async fn keep_clean(app: &App) {
+async fn keep_clean(server: &Server) {
     loop {
-        sleep(app.times.clean_up).await;
-        clean_up(app).await;
+        sleep(server.times.clean_up).await;
+        clean_up(server).await;
     }
 }
 
 /// What could not be removed now is still there the next time.
-async fn clean_up(app: &App) {
-    let now = app.clock.now();
-    if let Err(e) = app.store.write(move |tx, _| store::clean_up(tx, now)).await {
+async fn clean_up(server: &Server) {
+    let now = server.clock.now();
+    if let Err(e) = server.accounts.write(move |tx, _| store::clean_up_accounts(tx, now)).await {
         log(format_args!("The clean-up failed: {e}"));
+    }
+    for app in server.workspaces() {
+        if let Err(e) = app.store.write(move |tx, _| store::clean_up(tx, now)).await {
+            log(format_args!("The clean-up of /{} failed: {e}", app.address));
+        }
     }
 }
 
@@ -163,22 +210,24 @@ async fn clean_up(app: &App) {
 /// Not `axum::serve`, which waits for ever for the headers of a request.
 pub async fn serve<L: Listener<Addr = SocketAddr>>(
     mut listener: L,
-    app: App,
+    server: Server,
     router: Router,
     stop: impl Future<Output = ()> + Send + 'static,
 ) {
     let service = TowerToHyperService::new(router.layer(middleware::map_response(headers)));
     let mut http = http1::Builder::new();
-    http.timer(TokioTimer::new()).header_read_timeout(app.times.head);
+    http.timer(TokioTimer::new()).header_read_timeout(server.times.head);
     let mut open = JoinSet::new();
     // A test of old data only has to move its clock and start again.
-    if app.clock.is_stopped() {
-        clean_up(&app).await;
+    if server.clock.is_stopped() {
+        clean_up(&server).await;
     }
-    let cleaner = app.clone();
+    let cleaner = server.clone();
     open.spawn(async move {
         tokio::select! { () = cleaner.stopped() => {}, () = keep_clean(&cleaner) => {} }
     });
+    let port = listener.local_addr().ok().map(|at| at.port());
+    let _ = server.sites.set(passkeys::sites(server.url.as_deref(), port));
     let mut stop = pin!(stop);
     loop {
         let (io, peer) = tokio::select! {
@@ -192,13 +241,13 @@ pub async fn serve<L: Listener<Addr = SocketAddr>>(
             service.call(req)
         });
         let connection = http.serve_connection(TokioIo::new(io), service).with_upgrades();
-        let app = app.clone();
+        let server = server.clone();
         open.spawn(async move {
             let mut connection = pin!(connection);
             // It fails when the client breaks off or takes too long, which nobody has to know.
             tokio::select! {
                 _ = connection.as_mut() => {}
-                () = app.stopped() => {
+                () = server.stopped() => {
                     connection.as_mut().graceful_shutdown();
                     let _ = connection.await;
                 }
@@ -206,14 +255,14 @@ pub async fn serve<L: Listener<Addr = SocketAddr>>(
         });
     }
     drop(listener);
-    app.stopping.send_replace(true);
+    server.stopping.send_replace(true);
     let finished = async {
         while open.join_next().await.is_some() {}
         // A connection that became a stream is no longer one of them.
-        while !app.streams.is_empty() {
+        while server.workspaces().iter().any(|app| !app.streams.is_empty()) {
             sleep(Duration::from_millis(10)).await;
         }
     };
     // Somebody who never finishes a request, or never answers the close of a stream, does not hold up the stop.
-    let _ = timeout(app.times.stop, finished).await;
+    let _ = timeout(server.times.stop, finished).await;
 }

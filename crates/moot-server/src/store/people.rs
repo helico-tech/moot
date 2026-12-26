@@ -1,37 +1,30 @@
+use std::collections::HashSet;
+
 use moot_api::{ApiError, ErrorCode, Me, Notify, Role, Time, User, UserKind, UserRef};
 use rusqlite::{OptionalExtension, Row, Transaction, params};
 
-use super::{Result, id_in};
+use super::{Handles, Result, Uid, id_in};
 use crate::auth::{Caller, Key};
 use crate::text;
 
-/// A session that is not used for this long has ended.
-const SESSION: i64 = 90 * 86_400_000;
-/// How many sessions one person has.
-const SESSIONS: u32 = 50;
-
 pub struct NewUser<'a> {
-    pub kind: UserKind,
+    /// Whose user it is. A bot has none.
+    pub account: Option<Uid>,
     pub handle: &'a str,
     pub name: &'a str,
     pub role: Role,
-    /// A person has one, a bot has none.
-    pub password_hash: Option<&'a str>,
 }
 
 pub fn add_user(tx: &Transaction, user: &NewUser, now: Time) -> Result<i64> {
-    let kind = match user.kind {
-        UserKind::Human => "human",
-        UserKind::Bot => "bot",
-    };
+    let kind = if user.account.is_some() { "human" } else { "bot" };
     let role = match user.role {
         Role::Owner => "owner",
         Role::Admin => "admin",
         Role::Member => "member",
     };
     tx.execute(
-        "INSERT INTO users (kind, handle, name, role, password_hash, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![kind, user.handle, user.name, role, user.password_hash, now.0],
+        "INSERT INTO users (account, kind, handle, name, role, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![user.account, kind, user.handle, user.name, role, now.0],
     )?;
     Ok(tx.last_insert_rowid())
 }
@@ -94,14 +87,57 @@ pub(super) fn notify_text(notify: Notify) -> &'static str {
     }
 }
 
-/// Whether anyone has an account: a person or a bot, deactivated or not.
-pub fn has_users(tx: &Transaction) -> Result<bool> {
-    Ok(tx.query_row("SELECT EXISTS (SELECT 1 FROM users)", [], |r| r.get(0))?)
+/// The people of the workspace, bots left out: which account each belongs to, their handle, and whether they are active.
+pub fn people(tx: &Transaction) -> Result<Vec<(Uid, String, bool)>> {
+    let sql = "SELECT account, handle, deactivated_at IS NULL FROM users WHERE account IS NOT NULL ORDER BY id";
+    let mut all = tx.prepare_cached(sql)?;
+    Ok(all.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Whether somebody has this handle: a person or a bot, deactivated or not.
-pub fn is_taken(tx: &Transaction, handle: &str) -> Result<bool> {
-    Ok(tx.prepare_cached("SELECT 1 FROM users WHERE handle = ?1")?.exists([handle])?)
+/// Who has to get another handle, so that each person has that of their account, and nobody has the one of somebody who is
+/// `coming`: contract.md, section 2, "Accounts and users". A bot, and somebody whose account is not there, gives way.
+pub fn handle_changes(tx: &Transaction, accounts: &Handles, coming: Option<&str>) -> Result<Vec<(i64, String)>> {
+    let mut all = tx.prepare_cached("SELECT id, account, handle FROM users ORDER BY id")?;
+    let all = all.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+    let all = all.collect::<rusqlite::Result<Vec<(i64, Option<Uid>, String)>>>()?;
+    let theirs = |account: &Option<Uid>| account.and_then(|uid| accounts.get(&uid));
+
+    let people = all.iter().filter_map(|(_, account, _)| theirs(account));
+    let people: HashSet<&str> = people.map(String::as_str).chain(coming).collect();
+    // Every handle that is not free: those of before too, so that nobody gets the old one of somebody else.
+    let mut taken: HashSet<String> =
+        accounts.values().chain(all.iter().map(|(_, _, handle)| handle)).cloned().collect();
+    let mut changes = Vec::new();
+    for (id, account, handle) in &all {
+        let next = match theirs(account) {
+            Some(own) => own.clone(),
+            None if people.contains(handle.as_str()) => {
+                // As many as there are handles, and one more: one of them is free.
+                let mut other = (2..).map(|n| text::numbered(handle, n));
+                other.find(|next| !taken.contains(next)).unwrap_or_default()
+            }
+            None => continue,
+        };
+        if next != *handle {
+            taken.insert(next.clone());
+            changes.push((*id, next));
+        }
+    }
+    Ok(changes)
+}
+
+/// Gives these users these handles, also when they have each other's.
+pub fn set_handles(tx: &Transaction, changes: &[(i64, String)]) -> Result<()> {
+    // No handle has a question mark in it.
+    let mut out_of_the_way = tx.prepare_cached("UPDATE users SET handle = '?' || id WHERE id = ?1")?;
+    for (id, _) in changes {
+        out_of_the_way.execute([id])?;
+    }
+    let mut set = tx.prepare_cached("UPDATE users SET handle = ?2 WHERE id = ?1")?;
+    for (id, handle) in changes {
+        set.execute(params![id, handle])?;
+    }
+    Ok(())
 }
 
 pub fn set_status(tx: &Transaction, user_id: i64, status: &str) -> Result<()> {
@@ -109,7 +145,7 @@ pub fn set_status(tx: &Transaction, user_id: i64, status: &str) -> Result<()> {
     Ok(())
 }
 
-/// From here on they cannot sign in, and nothing they signed in with works.
+/// From here on this workspace does not exist for them.
 pub fn deactivate(tx: &Transaction, user_id: i64, now: Time) -> Result<()> {
     tx.execute("UPDATE users SET deactivated_at = ?2 WHERE id = ?1", params![user_id, now.0])?;
     Ok(())
@@ -118,57 +154,6 @@ pub fn deactivate(tx: &Transaction, user_id: i64, now: Time) -> Result<()> {
 pub fn is_deactivated(tx: &Transaction, user_id: i64) -> Result<bool> {
     let sql = "SELECT 1 FROM users WHERE id = ?1 AND deactivated_at IS NOT NULL";
     Ok(tx.prepare_cached(sql)?.exists([user_id])?)
-}
-
-/// What signing in has to look at.
-pub struct Lock {
-    pub user_id: i64,
-    pub password_hash: String,
-    pub deactivated: bool,
-}
-
-/// `None` when nobody has this handle, and for a bot, which has no password.
-pub fn lock_of(tx: &Transaction, handle: &str) -> Result<Option<Lock>> {
-    let sql = "SELECT id, password_hash, deactivated_at IS NOT NULL FROM users
-               WHERE handle = ?1 AND password_hash IS NOT NULL";
-    let lock = |r: &Row| Ok(Lock { user_id: r.get(0)?, password_hash: r.get(1)?, deactivated: r.get(2)? });
-    Ok(tx.prepare_cached(sql)?.query_row([handle], lock).optional()?)
-}
-
-/// Whether the hash that was checked is still theirs, and they may still sign in.
-pub fn still_fits(tx: &Transaction, user_id: i64, password_hash: &str) -> Result<bool> {
-    let sql = "SELECT 1 FROM users WHERE id = ?1 AND password_hash = ?2 AND deactivated_at IS NULL";
-    Ok(tx.prepare_cached(sql)?.exists(params![user_id, password_hash])?)
-}
-
-/// Those that nobody can use any more: see [`session_caller`].
-pub(super) fn remove_old_sessions(tx: &Transaction, now: Time) -> Result<()> {
-    tx.execute("DELETE FROM sessions WHERE last_used_at <= ?1", [now.0 - SESSION])?;
-    Ok(())
-}
-
-pub fn end_session(tx: &Transaction, id: i64) -> Result<()> {
-    tx.execute("DELETE FROM sessions WHERE id = ?1", [id])?;
-    Ok(())
-}
-
-/// Ends the sessions that one person has too many, those that were used longest ago. Says whether there were any.
-pub fn end_old_sessions(tx: &Transaction, user_id: i64) -> Result<bool> {
-    let ended = tx.execute(
-        "DELETE FROM sessions WHERE user_id = ?1 AND id NOT IN (
-           SELECT id FROM sessions WHERE user_id = ?1 ORDER BY last_used_at DESC, id DESC LIMIT ?2)",
-        params![user_id, SESSIONS],
-    )?;
-    Ok(ended > 0)
-}
-
-/// `hash` is that of the cookie's value: see [`crate::auth::hash`].
-pub fn add_session(tx: &Transaction, user_id: i64, hash: &[u8; 32], user_agent: &str, now: Time) -> Result<i64> {
-    tx.execute(
-        "INSERT INTO sessions (user_id, hash, user_agent, created_at, last_used_at) VALUES (?1, ?2, ?3, ?4, ?4)",
-        params![user_id, hash, user_agent, now.0],
-    )?;
-    Ok(tx.last_insert_rowid())
 }
 
 /// `hash` is that of the whole token, `moot_` included.
@@ -187,41 +172,41 @@ pub fn add_token(
     Ok(tx.last_insert_rowid())
 }
 
-/// Notes that this is used now, unless it was after `before`. Says whether it did.
-pub fn use_key(tx: &Transaction, key: Key, now: Time, before: Time) -> Result<bool> {
-    let (sql, id) = match key {
-        Key::Session(id) => ("UPDATE sessions SET last_used_at = ?2 WHERE id = ?1 AND last_used_at <= ?3", id),
-        Key::Token(id) => ("UPDATE tokens SET last_used_at = ?2 WHERE id = ?1 AND ifnull(last_used_at, 0) <= ?3", id),
-    };
-    Ok(tx.execute(sql, params![id, now.0, before.0])? > 0)
+/// Notes that this token is used now, unless it was after `before`.
+pub fn use_token(tx: &Transaction, id: i64, now: Time, before: Time) -> Result<()> {
+    let sql = "UPDATE tokens SET last_used_at = ?2 WHERE id = ?1 AND ifnull(last_used_at, 0) <= ?3";
+    tx.execute(sql, [id, now.0, before.0])?;
+    Ok(())
 }
 
-/// Whose session this is, while it works.
-pub fn session_caller(tx: &Transaction, hash: &[u8; 32], now: Time) -> Result<Option<Caller>> {
-    Ok(tx
-        .prepare_cached(
-            "SELECT u.id, u.role, s.id, s.last_used_at FROM sessions s JOIN users u ON u.id = s.user_id
-             WHERE s.hash = ?1 AND s.last_used_at > ?2 AND u.deactivated_at IS NULL",
-        )?
-        .query_row(params![hash, now.0 - SESSION], |r| caller(r, Key::Session))
-        .optional()?)
+/// The id and the role that an account has here. `None`: it is not in this workspace, or not any more.
+pub fn user_of_account(tx: &Transaction, uid: &Uid) -> Result<Option<(i64, Role)>> {
+    let sql = "SELECT id, role FROM users WHERE account = ?1 AND deactivated_at IS NULL";
+    let user = |r: &Row| Ok((r.get(0)?, role_of(r.get_ref(1)?.as_str()?)));
+    Ok(tx.prepare_cached(sql)?.query_row([uid], user).optional()?)
 }
 
 /// Whom this token acts as, while it works.
-pub fn token_caller(tx: &Transaction, hash: &[u8; 32]) -> Result<Option<Caller>> {
-    Ok(tx
-        .prepare_cached(
-            "SELECT u.id, u.role, t.id, t.last_used_at FROM tokens t JOIN users u ON u.id = t.user_id
-             WHERE t.hash = ?1 AND u.deactivated_at IS NULL",
-        )?
-        .query_row([hash], |r| caller(r, Key::Token))
-        .optional()?)
+/// `workspace` is the id of the one that this is the database of.
+pub fn token_caller(tx: &Transaction, workspace: i64, hash: &[u8; 32]) -> Result<Option<Caller>> {
+    let sql = "SELECT u.id, u.role, t.id, t.last_used_at FROM tokens t JOIN users u ON u.id = t.user_id
+               WHERE t.hash = ?1 AND u.deactivated_at IS NULL";
+    let caller = |r: &Row| {
+        let used_at = r.get::<_, Option<i64>>(3)?.map(Time);
+        Ok(Caller {
+            id: r.get(0)?,
+            workspace,
+            role: role_of(r.get_ref(1)?.as_str()?),
+            key: Key::Token(r.get(2)?),
+            used_at,
+        })
+    };
+    Ok(tx.prepare_cached(sql)?.query_row([hash], caller).optional()?)
 }
 
-/// From the person's id and role, and the id and last use of what they came with.
-fn caller(r: &Row, key: fn(i64) -> Key) -> rusqlite::Result<Caller> {
-    let role = role_of(r.get_ref(1)?.as_str()?);
-    Ok(Caller { id: r.get(0)?, role, key: key(r.get(2)?), used_at: r.get::<_, Option<i64>>(3)?.map(Time) })
+/// Whether this token is still there.
+pub fn still_has_token(tx: &Transaction, id: i64) -> Result<bool> {
+    Ok(tx.prepare_cached("SELECT 1 FROM tokens WHERE id = ?1")?.exists([id])?)
 }
 
 fn role_of(text: &str) -> Role {

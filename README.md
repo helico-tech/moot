@@ -29,7 +29,7 @@ Caddy, `tailscale serve` or a Cloudflare Tunnel on the same machine gives you th
 [Running it for real](docs/design/release.md#8-running-it-for-real) has the few lines for each, backups, and a checklist.
 
 To look around first, `docker run --rm -p 127.0.0.1:8484:8484 ghcr.io/helico-tech/moot serve --demo` shows a made-up team. Open
-http://127.0.0.1:8484 and sign in as `mia`, with the password `demo-team`.
+http://localhost:8484 and sign in as `mia`, with the password `demo-team`.
 
 ## What it will be
 

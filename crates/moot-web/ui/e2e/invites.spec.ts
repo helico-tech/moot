@@ -61,7 +61,7 @@ test.describe("a link that has ended", () => {
       await page.goto(url);
       await expect(heading(page, `This invite ${how}`)).toBeVisible();
       await expect(page).toHaveTitle(`This invite ${how}`);
-      await expect(page.getByText("Ask the person who sent it for a new one to join Test.")).toBeVisible();
+      await expect(page.getByText("Ask the person who sent it for a new one.")).toBeVisible();
       await expect(page.getByRole("textbox")).toHaveCount(0);
       await expect(page.getByRole("button")).toHaveCount(0);
     }
@@ -99,7 +99,7 @@ test("E1-20 plain HTTP on a network", async ({ page: mia, browser, server, watch
   // shortcut: plain HTTP on a name of the network is only in Chromium here
   await server.setup();
   expectErrors(/401/);
-  await mia.goto(server.lanUrl);
+  await mia.goto(`${server.lanUrl}/test`);
   await field(mia, "Handle").fill(OWNER.handle);
   await field(mia, "Password").fill(OWNER.password);
   await button(mia, "Sign in").click();
@@ -111,7 +111,7 @@ test("E1-20 plain HTTP on a network", async ({ page: mia, browser, server, watch
   await mia.keyboard.press("Enter");
   await button(mia, "Create link").click();
   const url = (await link(mia).textContent())!;
-  expect(url).toMatch(new RegExp(`^${server.lanUrl}/invite#`));
+  expect(url).toMatch(new RegExp(`^${server.lanUrl}/test/invite#`));
   await expect(dialog(mia)).not.toContainText("only on this computer");
   await button(mia, "Copy").click();
   await expect(button(mia, "Copied")).toBeVisible();
@@ -151,7 +151,7 @@ test("E1-03 a handle that is taken @webkit", async ({ page, server, expectErrors
   await expect(heading(page, "Join Test")).toBeVisible();
   await expect(page).toHaveTitle("Join Test");
   await expect(page.getByText("Mia Larsen invited you to the team chat.")).toBeVisible();
-  await expect(page).toHaveURL(`${server.url}/invite`); // without the token
+  await expect(page).toHaveURL(server.at("/invite")); // without the token
   await expect(field(page, "Your name")).toBeFocused();
   await join(page, "Ben Okafor", "mia");
   await expect(field(page, "Handle")).toHaveAccessibleDescription("That handle is taken. If it is yours, sign in.");
@@ -211,7 +211,7 @@ test("a link from the dialog lets somebody in, and everyone sees them at once @w
   await expect(dialog(page)).toContainText(`Anyone with this link can join until ${inDays(30)}`);
   await expect(dialog(page)).toContainText(", 1 person at most. It is shown only once.");
   const url = (await link(page).textContent())!;
-  expect(url).toMatch(new RegExp(`^${server.url}/invite#[\\w-]{43}$`));
+  expect(url).toMatch(new RegExp(`^${server.at("/invite")}#[\\w-]{43}$`));
   await page.mouse.click(5, 5); // a press beside it would lose the link
   await expect(dialog(page)).toBeVisible();
   await button(page, "Done").click();
@@ -240,7 +240,7 @@ test("a link shows the address that people open, and says when it is only here",
   const page = await mia.open("/");
   await page.getByRole("main").getByRole("button", { name: "Invite people" }).click();
   await button(page, "Create link").click();
-  await expect(link(page)).toHaveText(/^https:\/\/chat\.example\.com\/invite#/);
+  await expect(link(page)).toHaveText(/^https:\/\/chat\.example\.com\/test\/invite#/);
   await expect(dialog(page)).toContainText(", 10 people at most.");
   await expect(dialog(page)).not.toContainText("only on this computer");
 });
@@ -270,7 +270,7 @@ test("a link that leads nowhere, and a page without one", async ({ page, server,
   await expect(page.getByRole("textbox")).toHaveCount(0);
   await page.goto("/invite#wrong");
   await expect(heading(page, "This invite link doesn’t work")).toBeVisible();
-  await expect(page.getByText("Ask the person who sent it for a new one to join Test.")).toBeVisible();
+  await expect(page.getByText("Ask the person who sent it for a new one.")).toBeVisible();
   // The right one, in the same tab: the browser does not load the page again for it.
   await page.evaluate((url) => { location.href = url; }, url);
   await expect(field(page, "Your name")).toBeFocused();
@@ -298,7 +298,7 @@ test("a reload of the invite page loses neither the invite nor what is typed, an
   await field(page, "Your name").fill("Ben Okafor");
   await field(page, "Handle").fill("ben");
   await field(page, "Password").fill("ten or more");
-  await expect(page).toHaveURL("/invite");
+  await expect(page).toHaveURL(server.at("/invite"));
   await page.reload();
   await expect(heading(page, "Join Test")).toBeVisible();
   await expect(field(page, "Your name")).toHaveValue("Ben Okafor");

@@ -4,7 +4,6 @@ import type { Start } from "@/app/boot";
 import { CantBoot } from "@/app/CantBoot";
 import { ConnectionBar } from "@/app/ConnectionBar";
 import type { Make, Open } from "@/app/Shell";
-import { useServer } from "@/app/server";
 import { Avatar } from "@/components/ui/avatar";
 import { Button, type ButtonProps } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
@@ -26,15 +25,14 @@ import { DirectMessages } from "./DirectMessages";
 /** A skeleton here: its own grey can hardly be seen on that of the sidebar. */
 const ON_SIDE = "bg-pressed";
 
-/** The mark and the workspace's name. */
-function Workspace({ className, ...props }: ButtonProps) {
-  const { name, isPending } = useServer();
+/** The mark and the workspace's name. Without a name: the server has not said it yet. */
+function Workspace({ name, className, ...props }: ButtonProps & { name: string | undefined }) {
   return (
-    <Tooltip text={name} side="right" whenCut>
+    <Tooltip text={name ?? ""} side="right" whenCut>
       {/* 4 px around the mark, one of them the border. The name then starts where the names of the rows below it do. */}
-      <Button variant="ghost" aria-label={isPending ? "Loading" : undefined} aria-busy={isPending} className={cn("max-w-full min-w-0 gap-2 pr-2 pl-[3px] font-semibold max-sm:pr-2 max-sm:pl-[3px]", className)} {...props}>
+      <Button variant="ghost" aria-label={name === undefined ? "Loading" : undefined} aria-busy={name === undefined} className={cn("max-w-full min-w-0 gap-2 pr-2 pl-[3px] font-semibold max-sm:pr-2 max-sm:pl-[3px]", className)} {...props}>
         <img src={logo} alt="" className="size-6" />
-        {isPending ? <Skeleton className={cn("w-24", ON_SIDE)} /> : <span className="truncate">{name}</span>}
+        {name === undefined ? <Skeleton className={cn("w-24", ON_SIDE)} /> : <span className="truncate">{name}</span>}
         <Icon name="chevron-down" className="text-muted-foreground" />
       </Button>
     </Tooltip>
@@ -68,7 +66,7 @@ function You({ user, faceOnly, className, ...props }: YouProps) {
 
 /** The left column; on a phone the home page. */
 export function Sidebar({ start: { boot, failed, again, signOut }, open: show, invite, newChannel }: { start: Start; open: Open } & Make) {
-  const navigate = useNavigate(), { pathname } = useLocation(), { version } = useServer(), phone = usePhone();
+  const navigate = useNavigate(), { pathname } = useLocation(), phone = usePhone();
   const toChannels = () => navigate("/channels", { state: { from: pathname } });
   const toSettings = () => navigate("/settings", { state: { from: pathname } });
   const ahead = (open: boolean) => { if (open) Settings.fetch(); }; // it is there before the press on it
@@ -82,12 +80,12 @@ export function Sidebar({ start: { boot, failed, again, signOut }, open: show, i
   return (
     <nav aria-label="Channels and direct messages" className="flex h-full flex-col">
       <div className="flex h-13 shrink-0 items-center justify-between gap-2 px-2">
-        <Menu onOpenChange={ahead} trigger={<Workspace />}>
+        <Menu onOpenChange={ahead} trigger={<Workspace name={boot?.workspace.name ?? (failed ? "moot" : undefined)} />}>
           {boot && <MenuItem icon="plus" onClick={invite}>Invite people</MenuItem>}
           {boot && <MenuItem icon="search" onClick={toChannels}>Browse channels</MenuItem>}
           <MenuItem icon="settings" onClick={toSettings}>Settings</MenuItem>
           <MenuItem icon="info" onClick={(event) => show("shortcuts", event)}>Keyboard shortcuts</MenuItem>
-          {version && <><MenuLine /><MenuNote>{`moot ${version}`}</MenuNote></>}
+          {boot && <><MenuLine /><MenuNote>{`moot ${boot.version}`}</MenuNote></>}
         </Menu>
         {phone && (yours || (!failed && <Skeleton shape="circle" className={cn("mr-1 size-7", ON_SIDE)} />))}
       </div>

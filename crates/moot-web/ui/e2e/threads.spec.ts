@@ -28,7 +28,7 @@ test("E2-01 thread @webkit", async ({ server }) => {
   await expect(line(his, "Where is the van?")).toHaveAccessibleName(/^1 reply/);
   await expect(his.getByRole("main").getByText("At the back door.")).toHaveCount(0);
   await line(his, "Where is the van?").click();
-  await expect(his).toHaveURL("/c/1/t/1");
+  await expect(his).toHaveURL(server.at("/c/1/t/1"));
   await expect(inPane(his)).toHaveText(["Where is the van?", "At the back door."]);
 
   await field(hers).pressSequentially("The keys are inside.");
@@ -41,7 +41,7 @@ test("E2-01 thread @webkit", async ({ server }) => {
   await expect(inPane(his)).toHaveText(["Where is the van?", "At the back door.", "The keys are inside."]);
   await expect(field(his)).toBeFocused();
   await pane(his).getByRole("button", { name: "Close" }).click();
-  await expect(his).toHaveURL("/c/1");
+  await expect(his).toHaveURL(server.at("/c/1"));
 });
 
 test("E2-08 deleted root", async ({ server }) => {
@@ -75,7 +75,7 @@ test("E2-08 deleted root", async ({ server }) => {
   }
   await his.goto("/c/1/t/1");
   await expect(his.getByText("That message is gone.")).toBeVisible();
-  await expect(his).toHaveURL("/c/1");
+  await expect(his).toHaveURL(server.at("/c/1"));
 });
 
 test("a thread that closes with its message leaves what was written in it in the channel’s box", async ({ server }) => {
@@ -98,7 +98,7 @@ test("a thread that closes with its message leaves what was written in it in the
   await page.keyboard.type("m");
   await page.reload();
   await expect(box(page)).toHaveValue("a draft\n\nI think so.\n\nBut ask Tom");
-  expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => /draft|unsent/.test(key)))).toEqual(["moot.draft.1"]);
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => /draft|unsent/.test(key)))).toEqual(["moot.1.draft.1"]);
 
   // An edit of the message itself goes the same way, through the box of the thread.
   await page.unroute("**/message.send");
@@ -261,7 +261,7 @@ test("new replies: who is in the thread is told, and led to them", async ({ serv
   await expect.poll(async () => (await mia.api("channel.show", { channel: 1 })).me!.mention_count).toBe(0);
   // One step back is the channel, however many threads were opened.
   await hers.goBack();
-  await expect(hers).toHaveURL("/c/1");
+  await expect(hers).toHaveURL(server.at("/c/1"));
 });
 
 test("a reply that is read in its thread is read, also where the thread lies over the channel", async ({ server }) => {
@@ -302,13 +302,13 @@ test("a long thread opens at its newest reply, and an address at the one it name
 
   // The id of a reply leads to its thread. The channel shows the message that the thread hangs on.
   await hers.goto("/c/1/t/40?m=40");
-  await expect(hers).toHaveURL("/c/1/t/1?m=40");
+  await expect(hers).toHaveURL(server.at("/c/1/t/1?m=40"));
   await expect(pane(hers).getByText("reply 39", { exact: true })).toBeInViewport();
   await expect(hers.getByRole("main").getByText("The question")).toBeInViewport();
   await expect(hers.getByText("That message is gone.")).toHaveCount(0);
   await pane(hers).getByRole("link", { name: "#general" }).click();
   await expect(pane(hers)).toHaveCount(0);
-  await expect(hers).toHaveURL("/c/1?m=1");
+  await expect(hers).toHaveURL(server.at("/c/1?m=1"));
 });
 
 test("a reply that does not get through waits in its thread", async ({ server }) => {
@@ -381,7 +381,7 @@ test("a thread in a direct message, with reactions and the profile of who answer
   const profile = hers.getByRole("complementary", { name: "Profile" });
   await expect(profile.getByText("@ben")).toBeVisible();
   await profile.getByRole("button", { name: "Close" }).click();
-  await expect(hers).toHaveURL(`/c/${channel}`);
+  await expect(hers).toHaveURL(server.at(`/c/${channel}`));
 });
 
 test("an edit in the channel and one in its thread: Esc closes the one with the focus, and what is typed in the other stays", async ({ server }) => {

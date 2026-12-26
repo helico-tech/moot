@@ -3,26 +3,10 @@ use rusqlite::{OptionalExtension, Row, Transaction, params};
 
 use super::Result;
 
-/// Makes the setup link with this token the one that works. `hash` is that of the token: see [`crate::auth::hash`].
-pub fn add_setup_link(tx: &Transaction, hash: &[u8; 32], now: Time) -> Result<()> {
-    remove_setup_link(tx)?;
-    tx.execute("INSERT INTO invites (kind, hash, created_at) VALUES ('setup', ?1, ?2)", params![hash, now.0])?;
-    Ok(())
-}
-
-pub fn is_setup_link(tx: &Transaction, hash: &[u8; 32]) -> Result<bool> {
-    Ok(tx.prepare_cached("SELECT 1 FROM invites WHERE kind = 'setup' AND hash = ?1")?.exists([hash])?)
-}
-
-pub fn remove_setup_link(tx: &Transaction) -> Result<()> {
-    tx.execute("DELETE FROM invites WHERE kind = 'setup'", [])?;
-    Ok(())
-}
-
 /// What an `Invite` is made from, in the order `invite_of` reads it.
 const INVITE: &str = "id, created_by, created_at, expires_at, max_uses, uses";
 /// Whether an invite still lets people in, when `?1` is the time.
-const OPEN: &str = "kind = 'invite' AND revoked_at IS NULL AND uses < max_uses AND expires_at > ?1";
+const OPEN: &str = "revoked_at IS NULL AND uses < max_uses AND expires_at > ?1";
 
 fn invite_of(r: &Row) -> rusqlite::Result<Invite> {
     Ok(Invite {
@@ -45,8 +29,8 @@ pub fn add_invite(
     max_uses: u32,
 ) -> Result<Invite> {
     let sql = format!(
-        "INSERT INTO invites (kind, hash, created_by, created_at, expires_at, max_uses)
-         VALUES ('invite', ?1, ?2, ?3, ?4, ?5) RETURNING {INVITE}"
+        "INSERT INTO invites (hash, created_by, created_at, expires_at, max_uses)
+         VALUES (?1, ?2, ?3, ?4, ?5) RETURNING {INVITE}"
     );
     Ok(tx.query_row(&sql, params![hash, created_by, now.0, expires_at.0, max_uses], invite_of)?)
 }
@@ -60,7 +44,7 @@ pub fn open_invites(tx: &Transaction, of: Option<i64>, now: Time) -> Result<Vec<
 /// From here on nobody can join with it. One that has ended already stays as it is. With `of`, only one that this person
 /// made: any other does not exist for them.
 pub fn revoke_invite(tx: &Transaction, id: i64, of: Option<i64>, now: Time) -> Result<()> {
-    let sql = "SELECT 1 FROM invites WHERE id = ?1 AND kind = 'invite' AND (?2 IS NULL OR created_by = ?2)";
+    let sql = "SELECT 1 FROM invites WHERE id = ?1 AND (?2 IS NULL OR created_by = ?2)";
     if !tx.prepare_cached(sql)?.exists(params![id, of])? {
         return Err(ApiError::new(ErrorCode::NotFound, "That invite doesn’t exist.").into());
     }
@@ -70,7 +54,7 @@ pub fn revoke_invite(tx: &Transaction, id: i64, of: Option<i64>, now: Time) -> R
 
 /// The invite behind the token with this hash, or why it lets nobody in.
 pub fn invite_behind(tx: &Transaction, hash: &[u8; 32], now: Time) -> Result<Invite> {
-    let sql = format!("SELECT {INVITE}, revoked_at IS NOT NULL FROM invites WHERE kind = 'invite' AND hash = ?1");
+    let sql = format!("SELECT {INVITE}, revoked_at IS NOT NULL FROM invites WHERE hash = ?1");
     let found = tx.prepare_cached(&sql)?.query_row([hash], |r| Ok((invite_of(r)?, r.get(6)?))).optional()?;
     let Some((invite, revoked)) = found else {
         return Err(ApiError::new(ErrorCode::NotFound, "This invite link doesn’t work.").into());
@@ -97,8 +81,7 @@ pub fn count_use(tx: &Transaction, id: i64) -> Result<()> {
 /// How long an invite is still there after its end, to say what became of it: 30 days.
 const ENDED: i64 = 30 * 86_400_000;
 
-/// One that was used up counts from the day on which it would have expired: when the last one joined is not written down. The
-/// setup link never expires.
+/// One that was used up counts from the day on which it would have expired: when the last one joined is not written down.
 pub(super) fn remove_old_invites(tx: &Transaction, now: Time) -> Result<()> {
     tx.execute("DELETE FROM invites WHERE ifnull(revoked_at, expires_at) <= ?1", [now.0 - ENDED])?;
     Ok(())

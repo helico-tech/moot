@@ -1,5 +1,5 @@
 import type { Browser, BrowserContext, Page } from "@playwright/test";
-import type { Input, Op, Output } from "../src/api/client";
+import { type Input, type Op, type Output, pathOf } from "../src/api/client";
 import type { Server } from "./server";
 import { Watch } from "./watch";
 
@@ -19,6 +19,15 @@ export const TOM: Who = { handle: "tom", password: "demo-team" };
 /** The one of a server that `server.setup()` has set up. */
 export const OWNER: Who = { handle: "mia", password: "a password for tests" };
 
+/** From here on `page.goto("/c/1")` is a page of the workspace, in every page of this browser. */
+export function atHome(context: BrowserContext, server: Server) {
+  context.on("page", (page) => {
+    const goto = page.goto.bind(page);
+    page.goto = (path, options) => goto(server.at(path), options);
+  });
+  return context;
+}
+
 /** Signs this browser in, over the API. */
 export async function signIn(context: BrowserContext, server: Server, who = MIA) {
   const answer = await context.request.post(`${server.url}/api/v1/auth.login`, { data: who, headers: { origin: server.url } });
@@ -29,7 +38,7 @@ export async function signIn(context: BrowserContext, server: Server, who = MIA)
 export function callerOf(server: Server, who: Who) {
   const { url } = server;
   const post = async (op: Op, input: unknown, cookie = "") => {
-    const answer = await fetch(`${url}/api/v1/${op}`, { method: "POST", headers: { "content-type": "application/json", origin: url, cookie }, body: JSON.stringify(input) });
+    const answer = await fetch(url + pathOf(op, server.workspace), { method: "POST", headers: { "content-type": "application/json", origin: url, cookie }, body: JSON.stringify(input) });
     if (!answer.ok) throw new Error(`${op} as ${who.handle}: ${await answer.text()}`);
     return answer;
   };
@@ -70,7 +79,7 @@ export class Person {
   }
 
   async #device(size: Size) {
-    const context = await this.#browser.newContext({ ...SIZES[size], baseURL: this.#server.url });
+    const context = atHome(await this.#browser.newContext({ ...SIZES[size], baseURL: this.#server.url }), this.#server);
     this.watch.listen(context);
     await signIn(context, this.#server, this.#who);
     return context;

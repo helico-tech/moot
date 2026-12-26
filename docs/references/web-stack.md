@@ -122,7 +122,8 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
-    proxy: { "/api": { ...toBackend, ws: true }, "/files/": toBackend, "/hooks/": toBackend, "/mcp": toBackend, "/healthz": toBackend },
+    // Those of the server and of each workspace. Not `/src/api/`, which is ours.
+    proxy: { "^/([a-z][a-z0-9-]*/)?api/v1/": { ...toBackend, ws: true }, "^/[a-z][a-z0-9-]*/(files/|hooks/|mcp$)": toBackend, "/healthz": toBackend },
   },
   test: { environment: "node", include: ["src/**/*.test.{ts,tsx}"] },
 });
@@ -684,7 +685,7 @@ export class ApiError extends Error {
 }
 
 export async function call<O extends Op>(op: O, input: Input<O>, signal?: AbortSignal): Promise<Output<O>> {
-  const res = await fetch(`/api/v1/${op}`, {
+  const res = await fetch(pathOf(op, base()), { // behind `/<workspace>`, but for what belongs to the server
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(input),
@@ -774,7 +775,7 @@ export function connect(since: number, on: Handlers) {
     if (over) return;
     if (isOthers()) { stop(); return on.others(); } // the server would take this connection, as one of theirs
     drop();
-    const ws = (socket = new WebSocket(`/api/v1/events?since=${seq}`));
+    const ws = (socket = new WebSocket(`${base()}/api/v1/events?since=${seq}`));
     heard(); // a connection that never opens is lost after the same time
     ws.onopen = () => { if (ws === socket) openedAt = Date.now(); };
     ws.onmessage = (message) => {
@@ -1126,6 +1127,11 @@ An effect must not return what `scrollIntoView` does: in newer browsers that is 
 ## Installable app and push
 
 `public/manifest.webmanifest`. No Vite plugin.
+
+Since this was tried, a server has several workspaces (M2.5). The manifest stays as it is: the app is the server. The worker is
+registered once per workspace, with `register("/sw.js", { scope: "/harbour-bikes/" })`: a scope below the script's own folder is
+allowed, and each registration has its own subscription. Not tried yet. Then `navigator.serviceWorker.ready` gives the one of the
+page's own workspace, and `openApp` looks for a window whose address starts with the scope.
 
 ```json
 {

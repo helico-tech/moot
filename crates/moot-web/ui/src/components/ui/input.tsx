@@ -25,25 +25,33 @@ export type InputProps = Omit<Base.Props, "className" | "size" | "prefix" | "ren
   /** Stands before what is typed and is no part of it. */
   prefix?: "#" | "@";
   icon?: IconName;
+  /** What stands before what is typed when it is more than a sign, such as the server of an address. */
+  before?: string;
   /** An `IconButton` of size `sm`, at the end. */
   suffix?: ReactNode;
   className?: string;
 };
 
 /** One line of text. Its name comes from the `Field` around it, or else from `aria-label`: a placeholder is no name. */
-export function Input({ size = "md", prefix, icon, suffix, className, ...props }: InputProps) {
-  const drawn = prefix ? PREFIX[prefix] : icon, before = drawn && <Icon name={drawn} className="max-sm:size-5" />;
+export function Input({ size = "md", prefix, icon, before, suffix, className, ...props }: InputProps) {
+  const drawn = prefix ? PREFIX[prefix] : icon, sign = drawn && <Icon name={drawn} className="max-sm:size-5" />;
   return (
     <Base
       {...props}
       render={(input, { disabled }) => (
         <div data-slot="input" className={cn(frame.base, frame[size], className)}>
-          {before && (
+          {sign && (
             <span aria-hidden="true" className={cn("pointer-events-none absolute inset-y-0 left-0 grid w-8 place-items-center text-muted-foreground max-sm:w-10", size === "lg" && "sm:w-9 sm:justify-items-start sm:pl-3")}>
+              {sign}
+            </span>
+          )}
+          {before && (
+            // It looks like part of the box, so a press on it is one on the box.
+            <span title={before} onPointerDown={(event) => { event.preventDefault(); event.currentTarget.parentElement?.querySelector("input")?.focus(); }} className={cn("max-w-3/5 shrink-0 cursor-text self-center truncate text-muted-foreground", size === "lg" ? "pl-3" : "pl-2 max-sm:pl-3")}>
               {before}
             </span>
           )}
-          <input {...input} className={cn(line.base, line[size], before && (size === "lg" ? "pl-9 max-sm:pl-10" : "pl-8 max-sm:pl-10"))} />
+          <input {...input} className={cn(line.base, line[size], before && "pl-0 max-sm:pl-0", sign && (size === "lg" ? "pl-9 max-sm:pl-10" : "pl-8 max-sm:pl-10"))} />
           {suffix && <Suffix size={size} inert={disabled}>{suffix}</Suffix>}
         </div>
       )}

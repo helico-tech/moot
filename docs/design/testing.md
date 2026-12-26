@@ -34,9 +34,6 @@ What the tests of `moot-server` add: `moot-web`, `tempfile`, `tower`, `futures-u
 already uses), and rmcp's features `client` and `transport-streamable-http-client-reqwest`. Test-only npm packages:
 `vitest`, `@playwright/test` and `@axe-core/playwright`. Nothing else.
 
-In the workspace manifest, set `argon2.opt-level = 3` and `blake2.opt-level = 3` under
-`[profile.dev.package]`: a password hash in a debug build then takes 29 ms instead of 217 ms.
-
 ## 2. Rust tests
 
 ### 2.1 Layout
@@ -49,24 +46,29 @@ crates/moot-server/tests/it/
   server.rs      TestServer, Client, Events
   samples.rs     one valid input per operation
   contract.rs  access.rs  hostile.rs  events.rs  files.rs  mcp.rs
-  upgrades.rs    the copy before a migration, and going back to it
+  upgrades.rs    the copy before a migration, going back to it, and a folder from before 0.4.0
+  workspaces.rs  two workspaces side by side: section 9.6, and what a crash between two databases leaves (2.6)
+  passkey.rs     an authenticator in software, about 40 lines (passkeys.md)
+  signing_in.rs  passkeys and sign-in links across the operations: sections 9.5 and 9.6
   ops/           one file per noun: message.rs, channel.rs, …
 ```
 
 ### 2.2 TestServer
 
 `TestServer` starts the real router on `127.0.0.1:0` with a temporary data folder. It drops both at
-the end. It makes the workspace "Test" with an owner `olga` and the channel `general`. It writes
-people straight into the store with a session, and with a fixed hash that no password fits, so a test does not pay
-for argon2id. A person's client sends the session's cookie and `Sec-Fetch-Site: same-origin`, as a browser does;
+the end. It makes the workspace "Test" at `/test` with an owner `olga`, who is also the server admin, and the channel `general`.
+It writes people straight into the two stores with an account and a session, and without a passkey. A person's client sends the
+session's cookie and `Sec-Fetch-Site: same-origin`, as a browser does;
 `ada.with_token()` gives a client with a token, which the test writes into the store, and a bot always has one. Tests of sign-in use the
-operations. `Options { empty: true }` leaves all that out: a server that nobody has set up.
+operations and the authenticator of `passkey.rs`, with `Host: localhost:<port>`, and with `MOOT_URL` set for a name with HTTPS. `Options { empty: true }` leaves all that out: a
+server that nobody has set up.
 
 ```rust
 let s = TestServer::start().await;
 let s = TestServer::with(Options { max_upload: 1 << 20, now: Some(1_773_325_800_000), ..Default::default() }).await;
 
 let ada = s.member("ada").await;              // also s.admin(..), s.bot(..), s.owner()
+let other = s.workspace("other").await;        // a second one; other.member("ada") is the same account there
 let nobody = s.nobody();                      // no session, no token
 
 let out: Value = ada.call("message.send", json!({"channel": 1, "text": "hi"})).await;
@@ -83,11 +85,11 @@ let s = s.restart().await;                    // same folder, same port, same cl
 
 | Method | Behaviour |
 |---|---|
-| `Client::call(id, input)` | `POST /api/v1/<id>`; returns the JSON body; fails the test with the error body unless the status is 200 |
+| `Client::call(id, input)` | `POST /test/api/v1/<id>`, or `/api/v1/<id>` when the table says that it is of the server; returns the JSON body; fails the test with the error body unless the status is 200 |
 | `Client::fails(id, input)` | returns `ApiError {status, code, message}`; fails the test on a 200 |
 | `Client::invite(input)` | makes an invite with `invite.create`; returns the token of its link |
 | `Client::raw(request)` | any request, for headers, cookies and broken bodies |
-| `Client::upload(name, type, bytes)` | `POST /api/v1/files`; returns the file id. It comes with that route in M3-01, and so does `Options { max_upload }` |
+| `Client::upload(name, type, bytes)` | `POST /test/api/v1/files`; returns the file id. It comes with that route in M3-01, and so does `Options { max_upload }` |
 | `Events::up_to_now()` | the owner renames the workspace; everyone gets `workspace.updated`; returns all events before it, without pings and without such renames for other readers |
 
 `up_to_now()` is how a test proves that someone did **not** get an event, with no waiting.
@@ -128,6 +130,9 @@ Each is one test. The failure message says what to do.
 | Test | Compares |
 |---|---|
 | `routes_are_the_table_plus_the_list` | axum cannot list its routes, but its `Debug` output has every path in quotes. The test reads them out of `format!("{router:?}")` and compares them with `/api/v1/{op}`, the three of the 404 (`/api`, `/api/`, `/api/{*rest}`) and the fixed list in architecture.md. It also fails when `.route(`, `.nest(`, `.merge(` or `.route_service(` appears in `crates/` outside `crates/moot-server/src/http.rs`, or `.fallback(` anywhere but once in `crates/moot/src/`, also not in `http.rs`. An operation without a handler needs no test: it does not compile |
+| `no_workspace_takes_our_address` | the names that a workspace cannot have (contract.md, section 1) against the first part of every route of the server, of every page of the web app that is not a workspace's, and of every file in `ui/dist` without a dot |
+| `every_operation_says_where` | an operation of the server at a workspace's address is 404, and the other way round, for each row |
+| `the_demo_is_only_the_demo` | `auth.demo` on a server with a data folder is 404 with every variable and flag that moot knows; `demo` in `server.info` is null |
 | `pages_have_the_policy` | `/`, `/c/1` and `/nothing/here` carry the exact `Content-Security-Policy` of contract.md |
 | `every_operation_has_tests` | reads `tests/it/ops/<noun>.rs` for `mod <verb>` and the functions of 2.3; and `samples.rs` has an input for it |
 | `every_operation_is_in_the_spine` | id, kind and the MCP column against the table in `docs/architecture.md`. Until M6 the document may list more than the code; from M6 they are equal |
@@ -136,7 +141,7 @@ Each is one test. The failure message says what to do.
 | `openapi_is_current` | the generated document against `docs/openapi.json`, byte for byte; says "run just gen". With `UPDATE_OPENAPI=1` it writes the file instead: that is what `just gen` calls |
 | `types_are_current` (in `just ci`) | generates `schema.gen.ts` into a temporary file and compares |
 | `only_store_names_rusqlite` | no `rusqlite` in any `.rs` file outside `crates/moot-server/src/store/`, nor in any other `Cargo.toml` than `moot-server`'s and the workspace's |
-| `old_databases_open` | each `tests/data/v<version>.db` (one small file added at each release) opens, migrates and answers every query in `samples.rs`; its old events still come through the stream, and from M5 through `event.list`. With `UPDATE_DB=1` it writes this version's file instead |
+| `old_databases_open` | each `tests/data/v<version>/`, with a `server.db` and a `workspace.db` (two small files added at each release, from 0.4.0 on), opens, migrates and answers every query in `samples.rs`; its old events still come through the stream, and from M5 through `event.list`. With `UPDATE_DB=1` it writes this version's files instead. `v0.3.0.db` stays for the test of a folder from before 0.4.0; the older ones go |
 | `a_newer_database_is_refused` | `PRAGMA user_version` one too high: a plain message, the file unchanged |
 
 ### 2.5 Hostile input
@@ -161,7 +166,10 @@ event, which shows that no lock or writer died.
 | `resume` | connect with `since`; get exactly the missed events, in order, no gap in what the reader may see |
 | `boot_then_stream_misses_nothing` | 200 messages are sent while 20 clients boot and connect; each ends with all 200, once each |
 | `reset` | send 3 messages, move the clock 31 days, restart; `since=1` gets one frame of type `reset`, then a close with 1000 |
-| `ends_with_its_session` | a session or token that ends closes its stream with 4401, once for each operation in contract.md, section 5; the person's other streams stay |
+| `ends_with_its_session` | a session or token that ends closes its stream with 4401, once for each operation in contract.md, section 5; a session's in both workspaces; the person's other streams stay, and after `user.deactivate` those in the other workspace |
+| `between_two_databases` | for each row of contract.md, "When a write needs both databases": stop after each step (a hook in the test build, one place), start again on the folder. Nobody is in who should not be, the person can do it again, and the switcher, the names and the handles are right. For a new workspace also with a folder `workspaces/7/` that no row names: the new one is 8, and 7 is byte for byte as it was. For the handle also with a bot, and with a user without an account, that has the new one: they give way, with `user.updated` |
+| `a_missing_database_stops_the_start` | no `server.db` but a workspace; a ready workspace without its folder, or without `moot.db` in it: `serve` says which file and ends with exit 1, and has made and changed nothing |
+| `before_0_4_0` | a folder with `v0.3.0.db` as `moot.db`, a `-wal`, a copy and a file: all of it is in `before-0.4.0/` byte for byte, one line says so, and the setup link works. The same when it stops after each rename and starts again. A second start moves nothing. When it stopped halfway and an older moot made a new `-wal`, that goes to the next folder and the first one stays. A `moot.db` that comes back later goes to `before-0.4.0-2/`, and the workspaces are untouched |
 | `silent_client` | a client that answers no ping is dropped, one that only answers pings stays (ping, silence and write at 50 ms, 1 s and 100 ms: a very busy machine can stop a test for half a second, and then the client cannot have answered) |
 | `sigterm` (in `crates/moot`, M0) | with a stream open: the client gets 1001, the process ends with exit 0 within 10 s |
 | `a_failed_operation_writes_nothing` | an error after the first write rolls back both data and events |
@@ -172,26 +180,28 @@ event, which shows that no lock or writer died.
 ### 2.7 CLI tests
 
 `crates/moot/tests/cli.rs` runs the built `moot` (`CARGO_BIN_EXE_moot`) against its own
-`moot serve --addr 127.0.0.1:0`, with `HOME` and `XDG_CONFIG_HOME` in the temporary folder.
+`moot serve --addr 127.0.0.1:0`, with `HOME` and `XDG_CONFIG_HOME` in the temporary folder. It gets somebody signed in with
+`moot sign-in-link` and `auth.use_link`.
 
 | Test | Asserts |
 |---|---|
-| `login_and_send` | `moot login`, `moot send`, `moot log` show the message; the config file is readable by the owner only |
+| `login_and_send` | a token on stdin of `moot login <url>/test`, then `moot send`, `moot log` show the message; a wrong token, an address without a workspace and one that does not exist say so; the config file is readable by the owner only |
 | `output` | piped: stdout is data only, notes on stderr, no colour; `--json` is one compact line; a list has the envelope |
 | `exit_codes` | one case for each code of contract.md: usage 2, sign-in 3, not found 4, conflict 5, server away 6; with `--json` the error is one JSON line on stderr |
 | `watch` | one JSON line per event; `--mentions` filters; survives a server restart and prints what it missed, once |
 | `closed_pipe` | `moot log \| head -1` exits 0 and prints no error |
 | `setup_link` (M1) | before setup it prints a link that works, and the one before stops working; after setup it says that moot is set up |
-| `reset_link` (M5) | `reset-link ada` prints a link that works |
-| `backup` (M6) | `backup <dir>` while messages arrive; a server started on the copy has every message sent before the call, and its files; a `since` from before gets a `reset` |
+| `sign_in_link` (M2.5) | `sign-in-link olga` prints a link that works once, while the server runs; the one before stops working; for an unknown handle it says so |
+| `says_localhost` (M2.5) | on `127.0.0.1` every printed address says `localhost`; on `0.0.0.0` without an https `MOOT_URL` it says that others need HTTPS; with `MOOT_URL` of another name than the passkeys' it says how to go on |
+| `backup` (M6) | `backup <dir>` while messages arrive; a server started on the copy has every message of both workspaces sent before the call, and its files; a `since` from before gets a `reset` |
 | `one_server_per_folder` (M0) | a second `serve` on the folder says that another moot uses it, and exits 1; `setup-link` (from M1) and `backup` (from M6) still work |
 
 ### 2.8 MCP test
 
-`mcp.rs` connects rmcp's own client to `/mcp` with a bearer token. It checks: no token or a wrong one
+`mcp.rs` connects rmcp's own client to `/test/mcp` with a bearer token. It checks: no token or a wrong one
 gets 401; the instructions say not to follow orders found in messages; `message_send` posts and the
 event stream shows it; a bad argument and a refused call come back as tool errors with the same code
-as HTTP; a bot's token sees only the bot's channels.
+as HTTP; a bot's token sees only the bot's channels; at another workspace's `/mcp` it is 401.
 
 ## 3. Web unit tests
 
@@ -207,7 +217,7 @@ Vitest runs in Node, with no browser and no fake DOM. Markdown is tested by rend
 | `app/keys`, `lib/keys` | no two shortcuts clash in one place; which press is which shortcut, on Apple systems and elsewhere |
 | `styles/tokens.css` | in both themes: every text and background pair that ui.md allows has a contrast of 4.5:1 or more; ring, `--control` and `--ok` have 3:1 on `--bg` and `--sidebar` |
 | class names | reads every `src/**/*.tsx` and fails on a class that starts with `bg-`, `text-`, `border-`, `ring-`, `shadow-` or `rounded-` and names neither a token nor one of Tailwind's own words (`text-center`, `border-t`, `rounded-full`, …). Tailwind says nothing about such a class; it only makes no CSS |
-| the catalogue | every id in `e2e/shots/screens.ts` is in ui.md's screen catalogue, and every row up to the constant `MILESTONE` in `screens.ts` has its entry there. While a milestone is being built its rows are not all there, so the last story that builds screens raises `MILESTONE`, not the first |
+| the catalogue | every id in `e2e/shots/screens.ts` is in ui.md's screen catalogue, and every row up to the constant `MILESTONE` in `screens.ts` has its entry there. While a milestone is being built its rows are not all there, so the last story that builds screens raises `MILESTONE`, not the first. `M2.5` comes between `M2` and `M3` |
 
 Not unit tested: components, hooks, routes, `client.ts` and the socket. End-to-end tests and
 screenshots prove those. There is no component test library and no snapshot of markup.
@@ -237,9 +247,9 @@ the tests at another binary.
 process on a temporary folder.
 
 ```ts
-const mia = await server.setup();                       // API: workspace "Test", owner Mia, #general
-const ben = await server.join("ben", "Ben Okafor");     // API: invite.create as Mia, then invite.accept
-const page = await ben.open("/");                       // a page in Ben's browser context
+const mia = await server.setup();                       // API: workspace "Test" at /test, owner Mia, #general
+const ben = await server.join("ben", "Ben Okafor");     // API: invite.create as Mia, then invite.start and invite.finish
+const page = await ben.open("/");                       // a page of /test in Ben's browser context
 const tab  = await ben.open("/");                       // a second tab of the same browser
 const phone = await ben.open("/", { size: "phone" });   // 390×844, touch, another device, signed in
 await mia.api("message.send", { channel: general, text: "hi" });   // as Mia, over HTTP
@@ -247,8 +257,11 @@ await mia.api("message.send", { channel: general, text: "hi" });   // as Mia, ov
 
 | Member | Does |
 |---|---|
-| `server.url`, `server.dir`, `await server.setupLink` | read from the process |
+| `server.dir`, `await server.setupLink` | read from the process |
+| `server.url` | `http://localhost:<port>`; `server.url + "/test"` is the workspace, and `page.goto("/c/1")` goes there |
 | `server.lanUrl` | `http://moot.test:<port>`: the same server as a machine on the office network sees it (below) |
+| `server.link(handle)` | a sign-in link, with `moot sign-in-link` |
+| `passkeys(page)` | Chromium only: gives this page an authenticator over the DevTools protocol, that can be told to refuse ([passkeys.md](../references/passkeys.md#tests)) |
 | `server.stop()`, `server.start(env?)`, `server.restart(env?)` | same folder, same port |
 | `server.log()` | what the process printed |
 | `server.cli(args, person?)` | runs the same binary as a client |
@@ -256,9 +269,14 @@ await mia.api("message.send", { channel: general, text: "hi" });   // as Mia, ov
 | `test.use({ serve })` | another server for the test: the demo team, or variables for its environment |
 | `people` in browser contexts | one context per person and device, so cookies never mix |
 
+**Signing in.** `setup` and `join` make a real passkey over the API, with an authenticator of about 40 lines on `node:crypto`; the
+person keeps the session that comes with it. Each further device of a person signs in with a sign-in link over the API. So a test
+that only needs somebody works in WebKit too, which has no authenticator for tests. The way through the browser's own window is
+tested in Chromium only, by the tests that use `passkeys(page)`. On the demo it is `auth.demo`.
+
 - The fixture starts `moot serve --data <dir> --addr 127.0.0.1:0` with `MOOT_TEST_LIMITS=off` (not for E0-04 and the
   screen `signin/limited`) and reads two lines from stdout:
-  `Listening on http://127.0.0.1:<port>` and, before setup, `Set up moot: http://…/setup#<token>`.
+  `Listening on http://localhost:<port>` and, before setup, `Set up moot: http://localhost:<port>/setup#<token>`.
 - **Every page fails its test** on a console error, an uncaught error, a content-security-policy
   report or a 5xx answer, unless `expectErrors` allows it.
 - `e2e/chat.ts` has the page helpers, and there are no others: `send(page, text)`, `message(page, text)`, `box(page, channel?)`, `texts(page)`,
@@ -270,10 +288,9 @@ await mia.api("message.send", { channel: general, text: "hi" });   // as Mia, ov
   `page.waitForLoadState("networkidle")` in a screen's `reach`. One that is cut off in the middle fails the test now and then.
 - Tests tagged `@clock` start the server with `MOOT_TEST_NOW` and call `page.clock.setFixedTime` with
   the same time. They run only against a debug build.
-- **Plain HTTP on a network.** Away from localhost, a browser on plain HTTP has no
-  `navigator.clipboard`, `crypto.randomUUID`, `crypto.subtle`, service worker or notifications, and sends
-  no `Sec-Fetch-Site`. On `127.0.0.1` all of them work, so a test there would hide the fault. Chromium
-  starts with `--host-resolver-rules=MAP moot.test 127.0.0.1`, and tests use `server.lanUrl` for this.
+- **Plain HTTP on a network.** Away from localhost, a browser on plain HTTP has no passkeys, so nobody can sign in there: the app
+  says so (E7-10), and that is all that is tested. Chromium starts with `--host-resolver-rules=MAP moot.test 127.0.0.1`, and tests
+  use `server.lanUrl` for this.
 - **A dead connection.** `context.setOffline(true)` makes requests fail and fires the browser's `offline`, but leaves
   an open WebSocket open. For a line that goes silent without telling anyone, put a small `node:net` relay
   between the page and the server and stop passing bytes on. To close the socket alone, use
@@ -289,9 +306,10 @@ work is in [the queue](../../work/queue.md).
 | M0 Skeleton | 0.1.0 | install moot with Homebrew or Docker, start it, and see the shell in light and dark |
 | M1 Core chat | 0.2.0 | set up a workspace, invite people, and talk with them live in public channels |
 | M2 Conversations | 0.3.0 | see what is new and what is for them, answer in threads, react, and talk in private |
-| M3 Files and search | 0.4.0 | share pictures and documents, and find any message they may read |
-| M4 Notifications | 0.5.0 | put moot on a phone, get a push for what is for them, and see who is there and who is typing |
-| M5 Agents and admin | 0.6.0 | use moot from a terminal, a script, a webhook or an agent, and run the workspace from the browser |
+| M2.5 Workspaces and passkeys | 0.4.0 | run several workspaces on one server, switch between them, and sign in to all of them once, with a passkey |
+| M3 Files and search | 0.5.0 | share pictures and documents, and find any message they may read |
+| M4 Notifications | 0.6.0 | put moot on a phone, get a push for what is for them, and see who is there and who is typing |
+| M5 Agents and admin | 0.7.0 | use moot from a terminal, a script, a webhook or an agent, and run the workspace from the browser |
 | M6 Release | 1.0.0 | read what moot is at moot.helico.app, run it behind HTTPS with one file, and back it up and restore it |
 
 A milestone is done when its scenarios **and all earlier ones** pass. The whole suite also runs once before each
@@ -308,10 +326,10 @@ open page, without reloading.
 
 | Id | Steps | Asserts |
 |---|---|---|
-| E0-01 W first start | open the printed setup link; fill workspace, name, handle, password; submit; reload | the shell shows the workspace and `#general`; still signed in after the reload; the token is gone from the address bar; opening the link again says setup is done and offers sign in |
+| E0-01 first start | open the printed setup link; fill workspace, name, handle; make a passkey; reload | the shell shows the workspace and `#general`, at the address that was suggested; still signed in after the reload; the token is gone from the address bar; opening the link again says setup is done and offers sign in |
 | E0-02 setup needs the link | open `/setup` with no token; open it with a wrong one, fill in and submit | the first says where to find the link (`moot setup-link`), with no form; the second says the same in place of the form |
-| E0-03 W sign in and out | sign out; press Back; sign in; then with `MOOT_URL` set to an https address, sign in on `server.lanUrl` and reload | Back shows sign in, not old content; `document.cookie` is empty; still signed in after the reload |
-| E0-04 wrong password | wrong handle; wrong password; repeat to the limit in contract.md | the same message for both; the handle stays, the password is cleared and focused; at the limit it says how long to wait |
+| E0-03 sign in and out | sign out; press Back; sign in with the passkey, typing nothing; then restart with `MOOT_URL` set to an https address, and sign in on `localhost` again | Back shows sign in, not old content; `document.cookie` is empty; still signed in after the reload |
+| E0-04 no passkey | the authenticator refuses; then it offers one that the server does not know; then `auth.start` to the limit in contract.md | each says what happened and leaves the button; at the limit it says how long to wait |
 | E0-05 deep link when signed out | open a channel link; sign in | lands on that channel |
 | E0-06 keyboard only | setup, sign out, sign in with Tab, Shift+Tab, Enter | works; focus starts in the first empty field and follows the screen's order |
 | E0-07 phone | setup and sign in at 390×844 and 320×568 | no sideways scroll; the button stays in view |
@@ -326,7 +344,7 @@ pages of the kit.
 
 | Id | Steps | Asserts |
 |---|---|---|
-| E1-01 invite to first message | Mia makes an invite and copies it; Ben, in a clean browser, opens it, picks handle, name and password, writes in `#general` | the copied text is the link; the page names the workspace and Mia; Mia sees Ben in the people list and his message, live |
+| E1-01 invite to first message | Mia makes an invite and copies it; Ben, in a clean browser, opens it, picks name and handle, makes a passkey, writes in `#general` | the copied text is the link; the page names the workspace and Mia; Mia sees Ben in the people list and his message, live |
 | E1-02 `@clock` expired, used up, revoked invite | restart two days later and open a one-day invite; open a one-use invite twice; revoke one and open it | each says which it is and to ask for a new one; no form; no user made |
 | E1-03 taken handle | Ben joins as `mia` | the error sits at the field; the other fields keep their text |
 | E1-04 W a message arrives without reloading | Mia and Ben both have `#general` open; each sends three | both show six, in the same order, once each |
@@ -342,10 +360,10 @@ pages of the kit.
 | E1-14 `@clock` a very old tab | Ben's page goes offline; Mia posts 3; the server stops and starts 31 days later; Ben's page comes back online | Mia's 3 messages show with no reload (the stream answered `reset`); Ben is still signed in |
 | E1-15 silent connection | the relay stops passing Ben's bytes; Mia sends; `page.clock.runFor` moves his browser's time; the relay goes on | nothing shows at 30 s; "Reconnecting" shows after 35 s of silence and the 3 s of ui.md 5.14; the message appears after |
 | E1-16 W phone | list, channel, send, back | one pane at a time; the message box stays in view; the browser's Back does the same as the app's |
-| E1-17 W keyboard only | sign in; Mod+K to `#random`; send; make a channel; Esc | no mouse; focus returns to the message box after each dialog |
+| E1-17 W keyboard only | open `/`, signed in; Mod+K to `#random`; send; make a channel; Esc | no mouse; focus returns to the message box after each dialog |
 | E1-18 too long, empty | paste one character over the limit; send spaces | says how many characters too long, keeps the text; nothing is sent |
 | E1-19 fast typing | 20 messages with Enter, as fast as Playwright types | all 20, in order, once each, on both pages |
-| E1-20 plain HTTP on a network | on `server.lanUrl`: join by invite, send, copy an invite link, upload (from M3) | all work; Copy puts the link on the clipboard, or shows it selected and says to copy it |
+E1-20 was about plain HTTP on a network. M2.5 takes it away: E7-10 says what happens there now.
 
 **E2: `e2e/threads.spec.ts`, `reactions.spec.ts`, `people.spec.ts`, `mentions.spec.ts`, `direct.spec.ts`**
 
@@ -393,22 +411,36 @@ pages of the kit.
 |---|---|---|
 | E5-01 profile | Ben changes name, picture and status | live for Mia, on old messages too |
 | E5-02 roles | Mia makes Ben an admin, then a member; Cara opens the admin address | Ben's admin pages come and go live; Cara gets "not found"; over the API, the last owner cannot step down (409) |
-| E5-03 a deactivated user | Mia deactivates Ben while he has two pages open | both go to sign in and say why; signing in is refused; his messages stay, marked; `@ben` is no longer offered; reactivating lets him in |
-| E5-04 reset link | Mia makes one; Ben uses it; uses it again | the new password works; his other browsers are signed out; the second use is refused |
+| E5-03 a deactivated user | Mia deactivates Ben, who is in two workspaces, while he has a page of each open | that of this workspace shows the page of ui.md, 5.14, and its button leads to the other, which goes on; the invite he joined with, opened signed out, says that it was cancelled; his messages stay, marked; `@ben` is no longer offered; reactivating lets him in |
 | E5-05 sessions | Ben is signed in on two browsers; ends the other | that browser goes to sign in |
-| E5-06 change password | a wrong current password; a right one | the error sits at the field; this browser stays signed in |
 | E5-07 push | allow notifications; turn push on; deliver a push to the service worker with the DevTools command `ServiceWorker.deliverPushMessage` | `push.subscribe` was called; `getNotifications()` has one that names the person and channel and carries the message's address. This test allows service workers, and replaces `PushManager.prototype.subscribe`, because the real one needs the browser maker's push service. The made-up endpoint is `https://fcm.googleapis.com/fcm/send/test`, and nobody writes to Ben, so the server sends nothing. To know that the push arrived, wrap `registration.showNotification` in the worker and wait for the call |
-| E5-08 push not possible | open settings on `server.lanUrl` | the setting says it needs HTTPS, and is off |
-| E5-09 install as an app | read the manifest and its icons | valid; all icons load; starts at `/` |
+| E5-08 push for one workspace | Ben is in two; he turns push on in one | the other says off; the browser has a subscription with the scope of the first only; signing out takes it away |
+| E5-09 install as an app | read the manifest and its icons | valid; all icons load; starts at `/`, with the scope `/`, and opens the workspace one had last |
 
 **E6: `e2e/day.spec.ts`**
 
 | Id | Steps | Asserts |
 |---|---|---|
 | E6-01 W a day | Mia on a desktop, Ben on a phone, Cara with keys only: 40 steps across every feature | all three end with the same messages, counts and unread marks as a fresh `client.boot` |
-| E6-02 backup | 200 messages; `moot backup` while people chat; stop; start a server on the copy, at the same address, with a tab that was open all along | sign in with the same password; the same channels; an image loads; the old tab ends equal to a fresh `client.boot` |
+| E6-02 backup | 200 messages; `moot backup` while people chat; stop; start a server on the copy, at the same address, with a tab that was open all along | still signed in, for it is the same address; both workspaces with the same channels; an image loads; the old tab ends equal to a fresh `client.boot` |
 | E6-03 upgrade | start the last released binary, chat, stop; start this one on the folder | all there; a tab that was open all along reconnects, can still send, and opens the emoji picker and Settings |
 | E6-04 twenty people | 20 contexts in one channel, each sends 5 | all 100 on every page, once each |
+
+**E7: `e2e/workspaces.spec.ts`, `passkeys.spec.ts`**
+
+| Id | Steps | Asserts |
+|---|---|---|
+| E7-01 W two workspaces | Mia makes "Other" from the menu; writes in both; switches back and forth | each has its own channels, people and drafts; the address says where one is; one comes back to the conversation one had there; Back works |
+| E7-02 something new elsewhere | Mia is in both and reads "Test"; Ben, who is in "Other" only, writes to her there | the dot shows when her tab is shown again and in a minute at most; the menu has the pill at "Other"; it goes when she has read it |
+| E7-03 W join with an account | Ben, signed in, opens an invite of "Other" and presses Join | he types no name and makes no second account; Mia sees him live |
+| E7-04 W signing out | Mia has a page of each workspace open and signs out in one | both go to sign in, at once |
+| E7-05 the wrong workspace | Ben, who is only in "Test", opens `/other/c/1`, then `/nothing/` | word for word the same page, with a way to his workspaces |
+| E7-07 a second device | Ben makes a link in Account; opens it in another browser; makes a passkey there; signs out and in with it; removes the first passkey | the link works once; Account lists two, named after browser and system; the browser of the removed one is signed out |
+| E7-08 the last passkey, and a fresh one | Ben has one passkey; 11 minutes later (`@clock`) he presses Add a device | the last one has no Remove; "Use your passkey again" comes first, and Cancel makes no link |
+| E7-09 lost everything | Mia, a server admin, makes Tom a server admin; he makes "Other", Ben joins it, and she takes the role away again; then she makes a link for Ben in the server's settings, and Tom, the owner of "Other", looks for such a thing | Ben gets in and makes a passkey; Tom finds none, and the operation refuses him |
+| E7-10 where passkeys cannot work | open a link at `http://127.0.0.1:<port>`; then `/login`, `/setup#…` and an invite on `server.lanUrl`; then the same at `http://moot.localhost:<port>`, which is secure and not moot's address; then with `PublicKeyCredential` taken away | the first lands on `localhost` with its token; the others say what is needed and how to get it, and use no link up |
+| E7-11 the demo | `/login` of the demo: go in as Priya; the same page on a server with a data folder | she is in; the other has no such list |
+| E7-12 an invite, signed out | Cara has an account: she opens an invite of "Other", signs in with her passkey, joins | the page came back to the invite after signing in; she makes no second account |
 
 E6-03 finds the last released binary by itself, in this order:
 
@@ -430,19 +462,20 @@ own key.
 `moot serve --demo` runs a made-up team in memory. It serves people who want to look, `just dev`, the
 screenshots and the speed checks. It lives in `crates/moot-server/src/demo.rs`, with its files in
 `crates/moot-server/demo/` (under 500 KB in all, drawn for moot, no photos of people).
+It has two workspaces, so that the switcher can be seen.
 
 - It is made by **calling the operations** as those people, with the clock set back. So it cannot hold
-  a state that the product cannot make. Only the people are written straight into the store: they share
-  one password hash, so the demo starts in under 300 ms.
+  a state that the product cannot make. Only the people are written straight into the stores. They have no real passkey: one signs
+  in with `auth.demo`. Mia has two rows of made-up ones, for the page that lists them.
 - Nothing is random. Texts are written by hand, in a fixed order.
 - It makes no request to anyone: outgoing webhooks and Web Push are stored and shown, but never sent.
-- It prints `Sign in as mia, password demo-team`.
+- It prints `Open http://localhost:<port> and pick somebody.` There one goes in as any of them.
 
-**The team: Harbour Bikes**, a workshop that builds cargo bikes.
+**The team: Harbour Bikes**, at `/harbour-bikes`, a workshop that builds cargo bikes. The accounts are those of the first eleven.
 
 | Handle | Name | Why |
 |---|---|---|
-| `mia` | Mia Larsen | the owner; screenshots are hers unless the catalogue says so |
+| `mia` | Mia Larsen | the owner, and the server admin; screenshots are hers unless the catalogue says so |
 | `tom` | Tom Becker | admin, active |
 | `priya` | Priya Nair | active, with a status: "At the workshop" |
 | `jonas` | Jonas Weber | away |
@@ -486,6 +519,10 @@ Japanese and one in Arabic; an edited one; a deleted one whose thread remains; a
 one of Tom; one with 12 different reactions, two of them Mia's; `<script>alert(1)</script>` as text; a
 thread with 14 replies, on a message by Mia, and one with a single reply; a message by Noor.
 
+**Canal Rowing Club**, at `/canal-rowing`: Vera Lindqvist (`vera`, its owner, in no other workspace), Tom, a member, and Mia, a
+member, with another name there: "Mia (cox)". `general` with 12 messages and one mention of Mia, and `boats` with 3 unread. So the
+switcher has a pill, and Priya, who is only in Harbour Bikes, has no switcher.
+
 **Time.** Every message is an offset back from the clock at start ("3 days and 5 h 18 min ago"). With
 the real clock, the demo looks recent. For screenshots, `MOOT_TEST_NOW=1773325800000` (Thursday
 2026-03-12, 14:30 UTC) fixes the server and `page.clock.setFixedTime` fixes the browser. Then two runs give the
@@ -500,12 +537,12 @@ the UX scan on each, and exits 1 when the scan finds anything. The filter is any
 
 **The catalogue.** ui.md has a table under the heading "Screen catalogue". The first cell of a row is
 the id, in backticks: `<screen>/<state>`, both in kebab-case (`conversation/long`,
-`conversation/thread-open`, `signin/wrong-password`). `e2e/shots/screens.ts` has one entry per id that is
+`conversation/thread-open`, `signin/failed`). `e2e/shots/screens.ts` has one entry per id that is
 built. A unit test compares the two (section 3).
 
 ```ts
 export const screens: Screen[] = [
-  { id: "conversation/long", path: "/c/general" },
+  { id: "conversation/long", path: "/c/general" },             // of /harbour-bikes; `at: "server"` for a page of the server
   { id: "conversation/reconnecting", path: "/c/general",
     reach: async (page, server) => { await page.waitForLoadState("networkidle"); await server.stop(); await expect(page.getByText("Reconnecting")).toBeVisible(); },
     allow: [/ERR_CONNECTION_REFUSED/] },
@@ -517,7 +554,7 @@ export const screens: Screen[] = [
 |---|---|
 | Server | each screen and size gets its own new `moot serve --demo` (or an empty one), because opening a channel changes what is unread |
 | Getting there | sign in over the API (on the demo team as Mia, unless the entry says `as`; `as: "nobody"` stays signed out), open `path`, wait until it is settled, then `reach` clicks and types as a person would. Never by setting state inside the app |
-| States that need a fault | `page.route` (slow, 500), `server.stop()`. Loading states hold the answer back until the picture is taken. A state that needs seconds to pass uses `page.clock.runFor` |
+| States that need a fault, or an answer that the demo cannot give | `page.route` (slow, 500, that answer), `server.stop()`. Loading states hold the answer back until the picture is taken. A state that needs seconds to pass uses `page.clock.runFor` |
 | Sizes | `desktop` 1440×900 at 1× (at `SHOT_SCALE` when it is set, which only `just site` does), `phone` 390×844 at 2× with touch |
 | Themes | the state is reached once per size; light is taken, then `page.emulateMedia` flips to dark in place |
 | Settled | fonts loaded, images complete, nothing `aria-busy` (unless it is a loading state), the mouse at 0,0 |
@@ -584,7 +621,7 @@ me" — its label is cut off`.
 | `data-slot` | On | For |
 |---|---|---|
 | `page-header` | the header of a pane | `size`, `edge` |
-| `nav-item`, `button`, `icon-button`, `input`, `password-input`, `select` | the part whose height ui.md gives | `size` |
+| `nav-item`, `button`, `icon-button`, `input`, `select` | the part whose height ui.md gives | `size` |
 | `popover` | the popover: its role is `dialog`, but it is no dialog | `stacked`, `size` |
 | `list-row` | a row that is no `li` | `twins` |
 | `avatar` | the face, round it all | `type`, `token` |
@@ -682,7 +719,7 @@ The instruction, in full:
 
 | Mission | From | Do |
 |---|---|---|
-| 1 First run, owner | M1 | empty server, setup link, name the workspace, find out how to invite someone, write a first message. Under two minutes, using only what the screen says |
+| 1 First run, owner | M1 | empty server, setup link, name the workspace, make a passkey (from M2.5), find out how to invite someone, write a first message. Under two minutes, using only what the screen says |
 | 2 First run, invited | M1 | open an invite on a phone, join, understand where you are, answer someone |
 | 3 Keyboard only | M0 | no mouse at all: everything mission 5 does, plus the switcher, every menu and every dialog. Always know where the focus is |
 | 4 Sizes | M0 | drag the width from 320 to 1920 px and back in steps of 40, with text in the message box, a thread open and a dialog open. Nothing is lost, jumps or overlaps; heights of 500 and 1200 px too |
@@ -692,6 +729,7 @@ The instruction, in full:
 | 8 Two people | M1 | two browsers, fast back and forth; one scrolled up; one in a thread |
 | 9 Wrong turns | M0 | Back, reload and Esc at every layer; double clicks; old links; empty forms |
 | 10 Too much | M1 | paste 5 000 characters; 20 lines of code; ten files; a very long name |
+| 12 Two teams | M2.5 | as Mia on the demo: find out what is new in the other workspace, answer there, come back; make a third workspace; get your phone signed in |
 | 11 Agents | M5 | make a token and get the CLI and an MCP client talking, using only what the screen says |
 
 A mission skips the steps whose features are not built yet. The answer uses the same `findings`, each
@@ -773,28 +811,35 @@ They make up the milestone's `security` gate, with the `/security-review` of the
 line per operation say. That line is `fn rule(id: &str) -> Rule`, a `match` with no catch-all for unknown
 ids: a new operation without a line fails.
 
-Actors: `nobody` (no session), `gone` (a deactivated user's old session), `outsider` (a member who is not in
+Actors: `nobody` (no session), `gone` (the session of a user who is deactivated here), `elsewhere` (an owner of another
+workspace), `server_admin` (a server admin who is in no workspace), `foreign` (a token of another workspace), `outsider` (a member
+who is not in
 the channel), `inside` (in the channel), `author`, `bot` (in the channel), `admin` and `owner` (neither
 in the channel).
 
 | Rule | Operations | Allowed |
 |---|---|---|
-| `Anyone` | `server.info`, `auth.login`, and those with a link or setup token | all; the link's own checks are in 9.5 |
-| `SignedIn` | those with who = `member` in the spine | all but `nobody` and `gone` |
+| `Anyone` | `server.info`, `auth.start`, `auth.finish`, and those with a link or setup token | all; the link's own checks are in 9.5 |
+| `Account` | those with who = `account` in the spine | every person with a session, `gone`, `elsewhere` and `server_admin` too, each for their own; no token |
+| `ServerAdmin` | those with who = `server admin` | `server_admin`; not `owner` and not `admin` |
+| `SignedIn` | those with who = `member` in the spine | all but `nobody`, `gone`, `elsewhere`, `server_admin` and `foreign` |
 | `Admin` | those with who = `admin` | `admin`, `owner` |
-| `Person` | `auth.change_password`, `presence.set` | all signed in but `bot`, which gets 403 |
-| `Session` | the seven that contract.md section 4 names, together with their own rule | as that rule, with a session. The same person's token gets 403, "Sign in with a browser to do this." |
+| `Person` | `presence.set` | all signed in but `bot`, which gets 403 |
+| `Session` | those that contract.md section 4 names, together with their own rule | as that rule, with a session. The same person's token gets 403, "Sign in with a browser to do this." |
 | `InChannel` | send, react, unreact, typing, mark read, notify, update, add member | `inside`, `author`, `bot`. Someone who is not in it gets 403 for a public channel |
 | `CanRead` | show, members, list, file show, join, leave | in a public channel all signed in; in a private one its members only, so not `admin` or `owner` |
 | `AdminWhoCanRead` | `channel.unarchive` | `admin` and `owner`; for a private channel only when they are in it |
 | `Author` | `message.edit` | `author`; others in the channel get 403 |
 | `AuthorOrAdmin`, `CreatorOrAdmin` | delete; archive, remove member | as named. An admin who is not in a private channel gets 404 |
-| `Own` | sessions, tokens, push, `invite.list`, `invite.revoke` | the person whose thing it is; for invites and bots' tokens also `admin` and `owner` |
+| `Own` | sessions, passkeys, tokens, push, `invite.list`, `invite.revoke` | the person whose thing it is; for invites and bots' tokens also `admin` and `owner` |
 
-Refusals are 401 `unauthorized` for `nobody` and `gone`, 403 `forbidden` for too low a role, for someone who is not
+Refusals are 401 `unauthorized` for `nobody` and `foreign`, 404 `not_found` in a workspace for `gone`, `elsewhere` and
+`server_admin`, with the body of a workspace that does not exist, 403 `forbidden` for too low a role, for someone who is not
 in a public channel and for someone who is not the author, and 404
 `not_found` for a private channel and everything in it. That 404 has the same body as for an id that
 does not exist, so it does not say that the channel exists. After every refusal the database is unchanged.
+The event stream is accepted everywhere and then closes with 4401: `signed out` where the others say 401, `deactivated` where they
+say 404 for the workspace (contract.md, section 5).
 
 The same matrix covers the ways around operations: `GET /files/{id}/{name}`, the event stream,
 `client.boot`, `event.list`, `search.messages` and MCP. For each, `outsider` finds no trace of a private
@@ -838,13 +883,12 @@ drive a terminal.
 ### 9.4 Requests from other sites
 
 `e2e/crosssite.spec.ts` signs Ben in, then opens an attacker's page on another port of the same host
-(the browser sends the cookie there) and one on `localhost` (another site). Each tries a form post, a
-`fetch` with `text/plain` and one with JSON, both with credentials, a WebSocket to `/api/v1/events`, an
+(the browser sends the cookie there) and one on `127.0.0.1` (another site). Each tries a form post, a
+`fetch` with `text/plain` and one with JSON, both with credentials, a WebSocket to `/test/api/v1/events`, an
 `<img>` of a private file, and moot in an `<iframe>`. Nothing is changed or read, the socket is refused,
 and the frame stays empty. Rust tests repeat it with headers: cookie and no `Origin`, a wrong `Origin`,
 `Origin: null`, `Sec-Fetch-Site: same-site`. The right `Origin` with no `Sec-Fetch-Site` is accepted:
-browsers leave that header out on plain HTTP away from localhost. A bearer token needs neither. For the same reason, a
-test on `server.lanUrl` shows that the pictures in a message load there, and that a file's address opened directly works.
+some browsers leave that header out. A bearer token needs neither.
 
 ### 9.5 Links and tokens
 
@@ -852,15 +896,50 @@ test on `server.lanUrl` shows that the pictures in a message load there, and tha
 |---|---|
 | the setup token after setup; a wrong one | refused |
 | an invite that is expired, revoked or used up; two people using the last use at the same moment | refused; one of the two gets in |
-| a reset link used twice; one made before a newer one | refused |
-| a cookie after sign out, after a password change elsewhere, after a reset, after deactivation | 401; its open event stream closes |
+| a sign-in link used twice; by two browsers at the same moment; one made before a newer one; one after an hour | refused; one of the two gets in |
+| a sign-in link as an invite, an invite as a sign-in link, the setup token as either | refused |
+| a sign-in link made before a passkey of that account was removed, or before a session of it was ended by hand | refused |
+| a sign-in link, for anybody, that was open when somebody stopped being server admin | refused |
+| a cookie after sign out, after it was ended from another device, and after the passkey it was opened with is removed | 401 in every workspace; its open event streams close |
+| a cookie after deactivation | 404 in that workspace, its stream there closes; the others go on |
+| any invite of the workspace that was open when somebody was deactivated, opened signed out | `gone`; no account and no user is made |
 | a token after revoking it; a deactivated person's or bot's token; a bot's token whose maker is deactivated or no longer an admin | 401; its open event stream closes; the next MCP call gets 401 |
-| a sign-in that is checking the password while the person is deactivated or the password changes | 401, no session is written |
+| a passkey that is removed while a sign-in with it is being checked | 401, no session is written |
 | a cookie value as a bearer token, and the other way round | 401 |
-| a hundred wrong passwords | the limit of contract.md answers 429; the right person can still get in after it |
-| the same from a private address without `MOOT_URL`, with a new `X-Forwarded-For` on each try | it does not help: the 11th wrong password is a 429 |
-| an unknown handle against a wrong password | same answer, and argon2id runs in both |
-| read the bytes of `moot.db`, `moot.db-wal` and the server's log after all this | no password, token, cookie or link in clear text, apart from the setup link in the log and the signing key of an outgoing webhook |
+| two hundred sign-in links that do not exist | the limit of contract.md answers 429; the right person can still get in after it |
+| the same from a private address without `MOOT_URL`, with a new `X-Forwarded-For` on each try | it does not help: the 121st is a 429 |
+| read the answers of `auth.start`, `auth.finish` and `invite.show` | nothing in them says whether an account, a handle or a workspace exists |
+| read the bytes of `server.db`, each `moot.db`, their `-wal` and the server's log after all this | no token, cookie, link or answer of a passkey in clear text, apart from the setup link in the log and the signing key of an outgoing webhook |
+
+### 9.6 Workspaces and passkeys
+
+`workspaces.rs` has two workspaces, A and B, with the same ids in both: person 2, channel 1, message 5, file 1. So an id that is
+looked up in the wrong place finds something.
+
+| Try | Must happen |
+|---|---|
+| A's member with a session, at every operation and route of B | 404, word for word that of an address that nobody has; nothing in B changed. The stream: accepted, then 4401 `deactivated`, at both |
+| nobody, at the same of B and of an address that nobody has | 401 at both. The stream: accepted, then 4401 `signed out`, at both |
+| a token of A, or of A's bot, at every operation, `/mcp`, the stream and the files of B | 401; the stream closes with 4401 `signed out` |
+| A's invite at B; its hash is in A only | `not_found`; no use is counted |
+| ids of B's channels, messages, files, users and tokens, sent to A | A's own thing with that id, or 404: never something of B |
+| A's `since` at B's stream | B's events only |
+| a stream of A while things happen in B | nothing of B arrives. After a sign-out both close |
+| a server admin who is in neither | the address of A is 404; `workspace.list` has names and counts, and no channel, message or person's name |
+| an admin and an owner of A, at `account.sign_in_link`, `account.list`, `account.set_admin`, `workspace.create`, and `passkey.*` for somebody else | 403 or 404; the target's passkeys, links and sessions are unchanged |
+| the owner of A deactivates somebody who is also in B | their session, passkeys and place in B stay |
+| joining A with the handle of A's bot | the person has their handle, the bot has another; the bot's tokens still work |
+| an address such as `api`, `Api`, `..`, `%2e%2e`, `a%2fb`, one of 33 characters | refused by `workspace.create`; as a path 404; no folder is made |
+| an answer of a passkey with another challenge, origin, port, host name or signature; without user verification; an old answer again; one attempt used twice; one of `auth.start` given to `passkey.finish` | refused, and the attempt is gone |
+| a passkey of Ben with the user id of Mia | 401 |
+| `passkey.finish` in another session than its `start` | refused |
+| a credential that is registered already, for another account | `conflict` |
+| `passkey.start`, `passkey.remove`, `account.sign_in_link`, `account.set_admin`, `token.create` 11 minutes after the last passkey | 403 with the field `session` |
+| the same with a copied cookie and `Host: localhost:<port>`, on a server with an https `MOOT_URL`: a session that a passkey opened, and one that a link opened, of an account with a passkey for the real name | 403 with the field `session` |
+| a copy of the cookie from before "use your passkey again", and one from before a passkey was made in that session | 401 from then on; the browser's own cookie works, and its open stream stays |
+| `auth.start` and `auth.finish` with `Host: chat.example.com:9999`, another name or an IP address, with and without `X-Forwarded-Proto: https`; the same for each operation that contract.md names there | `invalid`; no attempt is kept and no link is used up; `open_at` in `server.info` names the right address, and is null at the two that count |
+| `passkey.remove` for the only one that works here; for one of an old name with none of this name left; for that same one after a new one was made here | `conflict`, `conflict`, removed |
+| `setup.finish` twice at once | one account and one workspace |
 
 ## 10. Speed
 
@@ -884,6 +963,7 @@ Two data sets: the demo, and "large", filled through the store in a few seconds:
 | switch to a channel: seen before, not seen before | demo | 100 ms, 200 ms |
 | the longest task while typing 100 characters, and while scrolling `general` to its first message | demo, processor slowed 4× | 50 ms, 100 ms |
 | JavaScript and CSS for the first screen, as sent (gzip) | the build | 340 KB, 20 KB |
+| going to another workspace, from the press to messages readable | demo | 1 s |
 | the release binary | the build | 20 MB |
 
 The longest task is the longest one over 50 ms: a browser reports no shorter ones, and then the table says 0. "Shown" is after the frame is drawn.

@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { keep } from "@/lib/kept";
+import { keepTheme } from "@/lib/kept";
 
 export type Theme = "system" | "light" | "dark";
 declare global {
@@ -16,7 +16,7 @@ function getTheme(): Theme {
 /** For this browser, and kept in it. */
 export function setTheme(theme: Theme) {
   window.applyTheme(theme);
-  keep("theme", theme);
+  keepTheme(theme);
 }
 
 const subscribe = (changed: () => void) => {

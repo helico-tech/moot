@@ -1,4 +1,4 @@
-//! `GET /api/v1/events`: a WebSocket that sends one person the events they may see.
+//! `GET /<workspace>/api/v1/events`: a WebSocket that sends one person the events they may see.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use axum::body::Bytes;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade, rejection::WebSocketUpgradeRejection};
-use axum::extract::{Query, State, rejection::QueryRejection};
+use axum::extract::{Query, rejection::QueryRejection};
 use axum::http::HeaderMap;
 use axum::response::Response;
 use moot_api::{ApiError, ErrorCode, Event, EventBody};
@@ -14,8 +14,9 @@ use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::time::{Instant, MissedTickBehavior, interval_at, sleep_until, timeout};
 
-use crate::http::Fail;
-use crate::store::{Live, events_after, is_deactivated, newest_seq};
+use crate::auth::{Asks, Caller, Still};
+use crate::http::{At, Fail};
+use crate::store::{Live, events_after, newest_seq};
 use crate::{App, VERSION, auth};
 
 const PAGE: u32 = 500;
@@ -55,7 +56,7 @@ impl Default for Times {
     }
 }
 
-/// The open streams: how many each user has.
+/// The open streams of a workspace: how many each user has.
 #[derive(Debug, Default)]
 pub struct Streams(Mutex<HashMap<i64, usize>>);
 
@@ -117,13 +118,13 @@ pub struct Since {
 
 /// CORS does not cover WebSockets: the origin check in `identify` keeps other sites out.
 pub async fn stream(
-    State(app): State<App>,
+    At(app): At,
     query: Result<Query<Since>, QueryRejection>,
     headers: HeaderMap,
     ws: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> Result<Response, Fail> {
     let ws = ws.map_err(|_| ApiError::new(ErrorCode::Invalid, "Open this address as a WebSocket."))?;
-    let me = match auth::identify(&app, &headers).await {
+    let me = match auth::identify(&app, Some(&app), &headers).await {
         Err(e) if e.code == ErrorCode::Forbidden => return Err(e.into()),
         me => me,
     };
@@ -136,18 +137,22 @@ pub async fn stream(
         let why = match (me, since) {
             // The database is busy: not a reason to sign anyone out.
             (Err(_), _) => RESTARTING,
-            (Ok(None), _) => SIGNED_OUT,
+            // The same for a workspace that they are not in and for an address that nobody has.
+            (Ok(Asks { account: Some(_), caller: None }), _) => DEACTIVATED,
+            (Ok(Asks { caller: None, .. }), _) => SIGNED_OUT,
             (_, Err(why)) => why,
-            (Ok(Some(me)), Ok(since)) => return follow(app, headers, me.id, since, socket).await,
+            (Ok(Asks { account, caller: Some(who) }), Ok(since)) => {
+                return follow(app, account.map(|account| account.id), who, since, socket).await;
+            }
         };
         close(&app, &mut socket, why).await;
     }))
 }
 
-async fn follow(app: App, headers: HeaderMap, me: i64, since: Option<i64>, mut socket: WebSocket) {
+async fn follow(app: App, account: Option<i64>, who: Caller, since: Option<i64>, mut socket: WebSocket) {
     // Held until the client has the close: a stop waits for that.
-    let Some(_open) = app.streams.open(me) else { return close(&app, &mut socket, TOO_MANY).await };
-    let mut stream = Stream { app: &app, headers: &headers, me, socket: &mut socket };
+    let Some(_open) = app.streams.open(who.id) else { return close(&app, &mut socket, TOO_MANY).await };
+    let mut stream = Stream { app: &app, account, who: &who, socket: &mut socket };
     let why = tokio::select! {
         why = stream.run(since) => why,
         () = app.stopped() => Ok(RESTARTING),
@@ -174,18 +179,21 @@ async fn close(app: &App, socket: &mut WebSocket, (code, reason): Close) {
 /// One signed-in client.
 struct Stream<'a> {
     app: &'a App,
-    headers: &'a HeaderMap,
-    me: i64,
+    /// Whose session it is. `None`: they came with a token.
+    account: Option<i64>,
+    who: &'a Caller,
     socket: &'a mut WebSocket,
 }
 
 impl Stream<'_> {
     /// Ends with the reason to close the stream.
     async fn run(&mut self, since: Option<i64>) -> Result<Close, Gone> {
-        let (app, me) = (self.app, self.me);
+        let (app, me) = (self.app, self.who.id);
         // Listen first, then read: an event in between comes twice, and is skipped by its seq.
         let mut live = app.store.subscribe();
-        // After the line above, so that a sign-out in between is not missed.
+        // A sign-out is told by the server's database, for the streams of every workspace.
+        let mut ended = app.accounts.subscribe();
+        // After the lines above, so that a sign-out in between is not missed.
         if let Some(why) = self.signed_out().await {
             return Ok(why);
         }
@@ -228,6 +236,18 @@ impl Stream<'_> {
             tokio::select! {
                 // In this order: what a client says must not hold up the rest, and it is silent only when nothing waits.
                 biased;
+                got = ended.recv() => {
+                    let mine = match got.as_deref() {
+                        Ok(Live::Check(account)) => Some(*account) == self.account,
+                        Ok(Live::Event(_)) => false,
+                        // Theirs can have been among those that it missed.
+                        Err(RecvError::Lagged(_)) => true,
+                        Err(RecvError::Closed) => return Ok(RESTARTING),
+                    };
+                    if mine && let Some(why) = self.signed_out().await {
+                        return Ok(why);
+                    }
+                }
                 got = live.recv() => match got.as_deref() {
                     Ok(Live::Event(frame)) if frame.seq > last => {
                         last = frame.seq;
@@ -236,8 +256,8 @@ impl Stream<'_> {
                         }
                     }
                     Ok(Live::Event(_)) => {}
-                    Ok(Live::Check { user_id }) => {
-                        if *user_id == me && let Some(why) = self.signed_out().await {
+                    Ok(Live::Check(user)) => {
+                        if *user == me && let Some(why) = self.signed_out().await {
                             return Ok(why);
                         }
                     }
@@ -270,13 +290,10 @@ impl Stream<'_> {
 
     /// Looks the session or token up again: the reason to close when it is gone. A database that is busy is no sign-out.
     async fn signed_out(&mut self) -> Option<Close> {
-        let me = self.me;
-        match auth::identify(self.app, self.headers).await {
-            Ok(None) => match self.app.store.read(move |tx| is_deactivated(tx, me)).await {
-                Ok(true) => Some(DEACTIVATED),
-                _ => Some(SIGNED_OUT),
-            },
-            _ => None,
+        match auth::still(self.app, self.who).await {
+            Ok(Still::SignedOut) => Some(SIGNED_OUT),
+            Ok(Still::Out) => Some(DEACTIVATED),
+            Ok(Still::Here) | Err(_) => None,
         }
     }
 
