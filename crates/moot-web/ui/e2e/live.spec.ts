@@ -36,7 +36,7 @@ test("E1-16 on a phone @webkit", async ({ server }) => {
     await expect(box(page)).not.toBeFocused(); // or the keyboard would lie over half of the page
     await back();
     await expect(general).toBeVisible();
-    await expect(page).toHaveURL("/");
+    await expect(page).toHaveURL(server.at("/"));
     await expect(page.getByRole("log")).toHaveCount(0);
   }
 
@@ -395,7 +395,7 @@ test("sending goes to the newest message, also while more of the old ones are on
 
   // And on the way to them, from the newest: as a link in the app goes there, without loading the page.
   const there = await hold("around");
-  await page.evaluate((to) => { history.pushState({ key: "link" }, "", to); dispatchEvent(new PopStateEvent("popstate", { state: history.state })); }, `/c/1?m=${ids[19]}`);
+  await page.evaluate((to) => { history.pushState({ key: "link" }, "", to); dispatchEvent(new PopStateEvent("popstate", { state: history.state })); }, server.at(`/c/1?m=${ids[19]}`));
   await there.asked;
   await send(page, "three");
   const came = page.waitForResponse(LIST);
@@ -667,10 +667,10 @@ test.describe(() => {
 
 test("E1-15 silent connection", async ({ server }) => {
   // Between Ben and the server. While it is `deaf` it holds on to every byte, and closes nothing.
-  const ends = new Set<Socket>(), { hostname, port } = new URL(server.url);
+  const ends = new Set<Socket>(), { port } = new URL(server.url);
   let deaf = false;
   const relay = createServer((near) => {
-    const far = connect(Number(port), hostname);
+    const far = connect(Number(port), "127.0.0.1");
     for (const [from, to] of [[near, far], [far, near]] as const) {
       ends.add(from);
       from.pipe(to);
@@ -680,12 +680,12 @@ test("E1-15 silent connection", async ({ server }) => {
       from.on("again", () => from.pipe(to));
     }
   });
-  await new Promise<void>((done) => relay.listen(0, hostname, done));
+  await new Promise<void>((done) => relay.listen(0, "127.0.0.1", done));
   try {
     const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/kit/lists");
     const address = relay.address() as { port: number };
     await page.clock.install();
-    await page.goto(`http://${hostname}:${address.port}/`);
+    await page.goto(`http://localhost:${address.port}/test`);
     await mia.api("message.send", { channel: 1, text: "before" });
     await expect(message(page, "before")).toBeVisible();
     await page.waitForLoadState("networkidle");

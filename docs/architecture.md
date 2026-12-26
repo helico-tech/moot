@@ -341,7 +341,7 @@ ui/src/
   app/         shell, routes, keys, theme, boot
   features/    auth, sidebar, conversation, thread, search, files, people, settings, admin
   components/ui/   the design system; the only place that styles a primitive
-  lib/         format, markdown, mentions, emoji
+  lib/         address (which workspace this page is of), kept, format, markdown, mentions, emoji
   styles/      index.css, shadcn.css, tokens.css
 ```
 

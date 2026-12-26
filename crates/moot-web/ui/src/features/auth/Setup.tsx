@@ -2,8 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { type ApiError, call } from "@/api/client";
-import { INFO } from "@/api/events";
-import { useServer } from "@/app/server";
+import { INFO, useServer } from "@/app/server";
 import { Button } from "@/components/ui/button";
 import { Code } from "@/components/ui/code";
 import { AccountForm } from "./AccountForm";
@@ -29,8 +28,8 @@ export function Setup() {
   if (!token) return <Card title="Open the setup link" text={<>The server printed it when it started. {NEW_LINK}</>} />;
   if (refused === token) return <Card title="This setup link doesn’t work" text={NEW_LINK} />;
   return (
-    <Card title="Set up moot" text="Name your workspace and make your account. You can change the workspace’s name later.">
-      <AccountForm page="/setup" workspace button="Start moot" send={({ workspace, ...you }) => call("setup.complete", { token, workspace_name: workspace, ...you })} stopped={stopped} />
+    <Card title="Set up moot" text="Name your first workspace and make your account. The address can’t be changed later.">
+      <AccountForm page="/setup" workspace button="Start moot" send={({ workspace, address, ...you }) => call("setup.complete", { token, workspace_name: workspace, workspace_address: address, ...you }).then((made) => `/${made.workspace.address}`)} stopped={stopped} />
     </Card>
   );
 }

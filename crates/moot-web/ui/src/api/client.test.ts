@@ -19,3 +19,12 @@ test("any call that nobody is signed in for is heard, but not a wrong password",
   await expect(call("auth.logout", {})).rejects.toMatchObject({ status: 401 });
   expect(heard).toHaveBeenCalledTimes(1);
 });
+
+test("what belongs to a workspace is asked for at the one of the page, and what belongs to the server is not", async () => {
+  const asked: string[] = [];
+  vi.stubGlobal("fetch", (path: string) => { asked.push(path); return Promise.resolve(Response.json({})); });
+  await call("client.boot", {});
+  await call("account.show", {});
+  await call("auth.logout", {});
+  expect(asked).toEqual(["/test/api/v1/client.boot", "/api/v1/account.show", "/api/v1/auth.logout"]);
+});

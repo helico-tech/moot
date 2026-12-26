@@ -48,9 +48,11 @@ const inviteLink = (ended = false) => async (server: TestServer) => {
 };
 /** Two runs give the same picture: the link has a token that is not random, and for this computer a port that is not either. */
 const sameLink = (page: Page) => page.route("**/api/v1/invite.create", async (route) => {
-  const response = await route.fetch(), made = (await response.json()) as Output<"invite.create">, { protocol, origin } = new URL(made.url);
-  await route.fulfill({ response, json: { ...made, url: `${protocol === "https:" ? origin : "http://localhost:8484"}/invite#demo-link-not-real` } });
+  const response = await route.fetch(), made = (await response.json()) as Output<"invite.create">, { protocol, origin, pathname } = new URL(made.url);
+  await route.fulfill({ response, json: { ...made, url: `${protocol === "https:" ? origin : "http://localhost:8484"}${pathname}#demo-link-not-real` } });
 });
+/** The same for the address of a workspace, which begins with that of the server. */
+const samePort = (page: Page) => page.getByText(/^localhost:\d+\/$/).evaluate((el) => { el.firstChild!.nodeValue = "localhost:8484/"; });
 /** A server that Mia has just set up, on which she is alone. */
 const ownServer = async (page: Page, server: TestServer) => { await server.setup(); await signIn(page.context(), server, OWNER); };
 const invitePeople = async (page: Page) => {
@@ -178,8 +180,8 @@ const scrolledUp = async (page: Page, server: TestServer) => {
 };
 
 export const screens: Screen[] = [
-  { id: "setup/empty", path: (server) => server.setupLink, server: "empty" },
-  { id: "setup/errors", path: (server) => server.setupLink, server: "empty", reach: start },
+  { id: "setup/empty", path: (server) => server.setupLink, server: "empty", reach: samePort },
+  { id: "setup/errors", path: (server) => server.setupLink, server: "empty", reach: async (page) => { await start(page); await samePort(page); } },
   { id: "setup/no-token", path: "/setup", server: "empty" },
   {
     id: "setup/bad-token",

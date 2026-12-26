@@ -29,7 +29,7 @@ test("a server stops and comes back on the same folder and port", async ({ page,
   await server.start();
   await server.restart();
   expect(server.url).toBe(url);
-  expect(existsSync(`${server.dir}/moot.db`)).toBe(true);
+  expect(existsSync(`${server.dir}/server.db`)).toBe(true);
   await page.goto("/kit/lists");
   await expect(page.getByRole("heading", { name: "Lists" })).toBeVisible();
   expect(server.log().match(/Listening on/g)).toHaveLength(3);

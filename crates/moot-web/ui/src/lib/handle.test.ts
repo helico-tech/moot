@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { handleFrom } from "./handle";
+import { addressFrom, handleFrom } from "./handle";
 
 test.each([
   ["Mia Larsen", "mia-larsen"],
@@ -14,3 +14,5 @@ test.each([
 ])("%s is @%s", (name, handle) => {
   expect(handleFrom(name)).toBe(handle);
 });
+
+test.each([["Harbour Bikes", "harbour-bikes"], ["St. Mary's & Co", "st-marys-co"], ["田中", ""]])("the workspace %s is at /%s", (name, address) => expect(addressFrom(name)).toBe(address));

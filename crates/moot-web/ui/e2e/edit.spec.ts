@@ -303,7 +303,7 @@ test("a message is copied, and so is its address", async ({ server, browserName 
   await more(row).click();
   await items(page).filter({ hasText: "Copy link" }).click();
   await expect(page.getByText("Link copied.")).toBeVisible();
-  expect(await clipboard()).toBe(`${server.url}/c/1?m=1`);
+  expect(await clipboard()).toBe(server.at("/c/1?m=1"));
   await row.getByRole("group", { name: "Code" }).hover();
   await row.getByRole("button", { name: "Copy code" }).click();
   await expect.poll(clipboard).toBe("a  b");

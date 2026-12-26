@@ -7,6 +7,7 @@ import { Icon } from "@/components/ui/icon";
 import { Menu, MenuFace, MenuFaces, MenuItem, MenuLine, MenuTitle } from "@/components/ui/menu";
 import { Tag } from "@/components/ui/tag";
 import { toast } from "@/components/ui/toast";
+import { base } from "@/lib/address";
 import { copy } from "@/lib/copy";
 import { front, pageOf, Reach } from "@/lib/focus";
 import { moment, sameDay, shortMoment, shortTime, time } from "@/lib/format";
@@ -171,7 +172,7 @@ function Actions({ message, author, whose, open, setOpen, reacts, onThread, onEd
       )}
       {phone && onThread && <MenuItem icon="comment" onClick={() => { taken.current = true; onThread(message, false); }}>Reply in thread</MenuItem>}
       <MenuItem icon="copy" onClick={() => void take(message.text, "Copied.")}>Copy text</MenuItem>
-      <MenuItem icon="link" onClick={() => void take(`${location.origin}${address}`, "Link copied.")}>Copy link</MenuItem>
+      <MenuItem icon="link" onClick={() => void take(`${location.origin}${base()}${address}`, "Link copied.")}>Copy link</MenuItem>
       {onEdit && <MenuItem icon="edit" onClick={() => { taken.current = true; onEdit(message, false); }}>Edit</MenuItem>}
       {onDelete && <MenuLine />}
       {onDelete && <MenuItem icon="trash" danger onClick={() => { taken.current = true; onDelete(message, false); }}>Delete</MenuItem>}

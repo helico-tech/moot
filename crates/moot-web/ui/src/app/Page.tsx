@@ -5,8 +5,7 @@ import { cn } from "@/lib/utils";
 import { ConnectionBar } from "./ConnectionBar";
 import { hasBar, useConnection } from "./connection";
 import { Pane } from "./Pane";
-import { useServer } from "./server";
-import { ForYou, titled } from "./title";
+import { ForYou, titled, WorkspaceName } from "./title";
 
 /** The way to the messages, from a page that has none. */
 export const HOME = { label: "Back to chat", to: "/" };
@@ -43,7 +42,7 @@ type Props = {
 /** The main area. What is in it scrolls, and its header stays. */
 export function Page({ title, back, action, header, loading, fill = false, className, children }: Props) {
   const { pathname } = useLocation();
-  const { name, isPending } = useServer();
+  const name = use(WorkspaceName);
   const { label, to, count: there } = { count: 0, ...(back ?? HOME) }, leave = useLeave(to);
   const count = use(ForYou), under = hasBar(useConnection()) && fill;
   useEffect(() => { document.title = titled(title ? `${title} · ${name}` : name, count); }, [title, name, count]);
@@ -54,7 +53,7 @@ export function Page({ title, back, action, header, loading, fill = false, class
           {/* The arrow stands on the gutter; the 44 px that take the press begin at the edge of the screen. The title starts where the workspace's name does at home. */}
           <IconButton icon="chevron-left" label={label} count={there} onClick={leave} className={cn("-mr-1 -ml-3 justify-start max-sm:pl-[5px] sm:hidden", there > 0 && "mr-0")} />
           {/* A group: a button with the same name can be in the sidebar and on the page. */}
-          {header ?? (back && action ? <div role="group" aria-label={title} className="flex min-w-0 flex-1 items-center justify-between gap-4"><h1 className="truncate text-title">{title}</h1>{action}</div> : back ? <h1 className="truncate text-title">{title}</h1> : <p title={name} className="truncate text-title">{!isPending && name}</p>)}
+          {header ?? (back && action ? <div role="group" aria-label={title} className="flex min-w-0 flex-1 items-center justify-between gap-4"><h1 className="truncate text-title">{title}</h1>{action}</div> : back ? <h1 className="truncate text-title">{title}</h1> : <p title={name} className="truncate text-title">{name}</p>)}
         </header>
       )}
       <ConnectionBar over={fill} />
