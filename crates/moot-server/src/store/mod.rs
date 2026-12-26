@@ -46,7 +46,8 @@ pub use messages::{
     messages, newest_message, root_of, set_mentions, thread_of,
 };
 pub use passkeys::{
-    Known, add_passkey, credential_ids, known_passkey, passkeys, remove_passkey, rename_passkey, use_passkey,
+    Known, add_passkey, credential_ids, known_passkey, passkey_hosts, passkeys, remove_passkey, rename_passkey,
+    use_passkey,
 };
 pub use people::{
     NewUser, add_token, add_user, deactivate, demo_people, handle_changes, is_deactivated, known_here, me, people,

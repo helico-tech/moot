@@ -74,6 +74,12 @@ pub fn passkeys(tx: &Transaction, me: &SignedIn, here: Option<&str>) -> Result<V
     Ok(tx.prepare_cached(sql)?.query_map([me.id], one)?.collect::<rusqlite::Result<_>>()?)
 }
 
+/// The host names that there are passkeys for.
+pub fn passkey_hosts(tx: &Transaction) -> Result<Vec<String>> {
+    let mut all = tx.prepare_cached("SELECT DISTINCT host FROM passkeys ORDER BY host")?;
+    Ok(all.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+}
+
 pub fn rename_passkey(tx: &Transaction, id: i64, name: &str) -> Result<()> {
     tx.execute("UPDATE passkeys SET name = ?2 WHERE id = ?1", params![id, name])?;
     Ok(())

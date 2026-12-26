@@ -192,7 +192,8 @@ event, which shows that no lock or writer died.
 | `closed_pipe` | `moot log \| head -1` exits 0 and prints no error |
 | `setup_link` (M1) | before setup it prints a link that works, and the one before stops working; after setup it says that moot is set up |
 | `sign_in_link` (M2.5) | `sign-in-link olga` prints a link that works once, while the server runs; the one before stops working; for an unknown handle it says so |
-| `says_localhost` (M2.5) | on `127.0.0.1` every printed address says `localhost`; on `0.0.0.0` without an https `MOOT_URL` it says that others need HTTPS; with `MOOT_URL` of another name than the passkeys' it says how to go on |
+| `says_localhost` (M2.5) | on `127.0.0.1` every printed address says `localhost`, and a page at the number goes there |
+| `says_who_cannot_sign_in` (M2.5) | on `0.0.0.0` without an https `MOOT_URL`, and with a `MOOT_URL` where no passkey can work, it says that others need HTTPS; with `MOOT_URL` of another name than the passkeys' it says how to go on; at no other time it says either |
 | `backup` (M6) | `backup <dir>` while messages arrive; a server started on the copy has every message of both workspaces sent before the call, and its files; a `since` from before gets a `reset` |
 | `one_server_per_folder` (M0) | a second `serve` on the folder says that another moot uses it, and exits 1; `setup-link` (from M1) and `backup` (from M6) still work |
 

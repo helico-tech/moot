@@ -85,7 +85,8 @@ gate() { # its name, then the recipes that decide it
 undo() {
   git reset --quiet
   git restore -- Cargo.toml Cargo.lock CHANGELOG.md docs/openapi.json crates/moot-web/ui/src/api/schema.gen.ts
-  rm -f Cargo.toml.bak CHANGELOG.md.bak "crates/moot-server/tests/data/$tag.db"
+  rm -f Cargo.toml.bak CHANGELOG.md.bak
+  rm -rf "crates/moot-server/tests/data/$tag" # the two databases of this version
 }
 
 if ! grep -qxF "$tag" <<< "$tags"; then

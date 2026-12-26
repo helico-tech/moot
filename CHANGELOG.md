@@ -19,6 +19,7 @@ What changed for people who use or host moot. Newest first.
 - Over HTTP: `account.update`, `auth.sessions` and `auth.revoke_session`, and for server admins `account.list` and `account.set_admin`.
 - Go from one workspace to another in the menu behind its name. It shows what is new in each, and a dot stands behind the name while something is new in another one. Each keeps its own drafts, and opens at the conversation you had there last.
 - Whoever runs the server makes further workspaces: "New workspace" in that menu. "Server settings" there lists all of them, by name and number of people, and not what is in them. Over HTTP: `workspace.list`.
+- People sign in with a passkey, and browsers allow one only at an address with HTTPS and a name, or at `localhost`. `moot serve` says so when it starts and others could not sign in, and also when `MOOT_URL` has another name than the passkeys that people have. The README has the steps, in their order.
 - The CLI takes the workspace with the server: `--server https://chat.example.com/harbour-bikes`. For scripts, what belongs to a workspace is at `/harbour-bikes/api/v1/`.
 - On this computer moot calls itself `http://localhost:8484`, and a page at `127.0.0.1` goes there.
 
