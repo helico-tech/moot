@@ -367,8 +367,10 @@ async fn says_who_cannot_sign_in() {
         assert_eq!(start(addr, url, &[]).await, lines, "{addr} {url}");
     }
     assert_eq!(start(everywhere, "", &["--demo"]).await, [HTTPS]);
+    let real = "https://chat.example.com";
+    assert_eq!(start(everywhere, real, &["--demo"]).await, [""; 0], "its passkeys are made up");
 
-    // Somebody has a passkey for `localhost`, and nobody for another name.
+    // Whoever set it up has a passkey for `localhost`, and nobody has one for another name.
     let server = Server::start(home.path(), &["--data", home.path().join("data").to_str().unwrap()], &[]);
     assert_eq!(set_up(&server, &server.setup_link.clone().unwrap()).await.0, 200);
     said(server).await;
@@ -382,9 +384,6 @@ async fn says_who_cannot_sign_in() {
         store.write(move |tx, _| Ok(tx.execute_batch(&sql)?)).await.unwrap();
     };
     let folder = ["--data", data.to_str().unwrap()];
-    let real = "https://chat.example.com";
-    assert_eq!(start(here, real, &folder).await, [""; 0], "nobody has a passkey yet");
-    add("localhost").await;
     let go_on = "The passkeys on this server are for localhost and do not work at chat.example.com. Run moot sign-in-link \
                  --url https://chat.example.com <your handle>, open the link and make a new passkey. Then make a link for \
                  everybody else in the server settings, under People.";
