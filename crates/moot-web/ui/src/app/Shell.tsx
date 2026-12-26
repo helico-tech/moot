@@ -4,7 +4,7 @@ import { SkipLink } from "@/components/ui/skip-link";
 import { Toasts } from "@/components/ui/toast";
 import { useChannelForm } from "@/features/channels/ChannelForm";
 import { ConversationFrame } from "@/features/conversation/ConversationSkeleton";
-import { listed, nextUnread } from "@/features/conversation/channels";
+import { forYou, listed, nextUnread } from "@/features/conversation/channels";
 import { useInvite } from "@/features/invites/InvitePeople";
 import { Palette } from "@/features/palette/Palette";
 import { Shortcuts } from "@/features/palette/Shortcuts";
@@ -23,6 +23,7 @@ import { NotFound } from "./NotFound";
 import { Page } from "./Page";
 import { Pane } from "./Pane";
 import { useServer } from "./server";
+import { ForYou, titled, useDot } from "./title";
 import { Voice } from "./Voice";
 
 /** Whether what had the focus is gone. */
@@ -74,7 +75,9 @@ export function Shell() {
     if (lost()) front()?.focus();
   }, [layout]);
 
-  useEffect(() => { if (list) document.title = name; }, [list, name]);
+  const count = boot ? forYou(boot) : 0;
+  useEffect(() => { if (list) document.title = titled(name, count); }, [list, name, count]);
+  useDot(count > 0);
 
   const navigate = useNavigate(), [over, setOver] = useState<Over>(), opener = useRef<Element>(null);
   const show = (next: Over, from = document.activeElement) => {
@@ -99,8 +102,8 @@ export function Shell() {
     const is = (keys: string) => pressed(event, keys), opens = is("Mod+K") ? "palette" : is("Mod+/") ? "shortcuts" : undefined;
     const unread = is("Alt+Shift+Up") || is("Alt+Shift+Down"), by = is("Alt+Up") || is("Alt+Shift+Up") ? -1 : is("Alt+Down") || is("Alt+Shift+Down") ? 1 : undefined, area = is("F6") ? 1 : is("Shift+F6") ? -1 : undefined;
     if (opens || by) event.preventDefault(); // also when there is nothing to do: the browser has something else on them
-    // What asks something, or is a choice, comes first.
-    if (!over && document.querySelector("[role=dialog], [role=alertdialog], [role=menu], [role=listbox]")) return;
+    // What asks something, or is a choice, comes first. The names that the box offers are neither: they go when it loses the focus.
+    if (!over && document.querySelector("[role=dialog], [role=alertdialog], [role=menu], [role=listbox]:not([data-slot=completions])")) return;
     if (opens) return over === opens ? setOver(undefined) : show(opens);
     if (over) return;
     if (by) goBy(by, unread);
@@ -115,7 +118,7 @@ export function Shell() {
   // Whoever was signed in goes, wherever they are. A page that needs no sign-in stays for who is not.
   if (end && boot) return <ToLogin why={end} />;
   return (
-    <ConnectionContext value={connection}>
+    <ConnectionContext value={connection}><ForYou value={count}>
       <div ref={frame} className="flex h-dvh overflow-hidden bg-sidebar pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
         {!phone && talk && <SkipLink onSkip={() => front()?.focus()}>Skip to the conversation</SkipLink>}
         {!phone && !end && <div className="w-64 shrink-0 border-r"><Pane as="h2">{inSettings ? <SettingsNav boot={boot} /> : <Sidebar start={start} open={open} {...make} />}</Pane></div>}
@@ -129,7 +132,7 @@ export function Shell() {
         <Shortcuts {...layer("shortcuts")} />
         <Makes ref={makes} />
       </div>
-    </ConnectionContext>
+    </ForYou></ConnectionContext>
   );
 }
 

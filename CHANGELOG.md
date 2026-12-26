@@ -7,6 +7,8 @@ What changed for people who use or host moot. Newest first.
 - See what is new: a channel with unread messages is bold in the sidebar. It opens at the line "New", above the first message you have not seen, and is read once its newest message has been on your screen, in all your tabs. Esc marks it read and goes to the bottom. Alt+Shift+Down and Alt+Shift+Up go to the next and the previous unread channel. ⌘K, or Ctrl K, lists the unread channels first.
 - Keep a channel to a few people: switch on "Private" when you make it. It has a lock before its name, and nobody else learns that it is there, not even an admin. Whoever is in it adds others, who can then read all of its past.
 - Add people to any channel, from the "⋯" at its top or from the list of its people. Whoever made the channel, or an admin, can take people out of it again, from the "⋯" beside their name.
+- Mention somebody with `@` and their handle, or everyone in the channel with `@channel`. For them the channel has a pill with the number of messages that are for them, the message stands out, and the browser's tab has the number and a dot. Everybody else sees only that there is something new. In code nobody is mentioned.
+- Type `@` or `#` in the box for a message and moot offers people and channels. `#website` in a message is a link to that channel.
 - The logo stays when the server is away.
 - Over HTTP, for a session that is signed in: `channel.mark_read`, for how far you have read.
 

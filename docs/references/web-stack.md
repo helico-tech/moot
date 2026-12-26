@@ -1114,7 +1114,12 @@ The app's own differs in this. Text that Markdown would drop is shown as it was 
 but http, https and mailto. The parser for these is switched off, so a hostile string stays one text. A heading is a bold line, and an address on
 this server opens in place. Some hundred marks that stand close together and never end can hold the page for half a second, so such a text is not
 parsed at all (`TOO_DEEP`). The same goes for a hundred marks in a row that could end an address, and for many "www." after a "_": for each the parser
-reads on to the end. Mentions and channels join in M2.
+reads on to the end. `lib/mentions.ts` splits only what the walk of `lib/markdown.tsx` has left as text, and two contexts say who and what a name leads to: one
+for the conversation, one for the message.
+
+The completions of the composer are no `Autocomplete` of Base UI: its input makes the field a `combobox`, which a box of several lines cannot be, and takes
+its Enter and its arrows also when nothing is offered. `components/ui/completions.tsx` is a `listbox` that the textarea names with `aria-activedescendant`.
+An effect must not return what `scrollIntoView` does: in newer browsers that is a promise, and React calls it as the clean-up.
 
 ## Installable app and push
 

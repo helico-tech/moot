@@ -7,6 +7,8 @@ An id names the round and the finding; several ids are one problem that was foun
 ui.md changes, or the words are those of ui.md, section 8, change the page in the same commit. When a problem is fixed, take
 its line out, and delete this file with the last one.
 
+M2.5 takes the password out. The findings about it go with M2.5-03, and "signed-out: fill in the handle" too: nobody types one.
+
 ## Server
 
 - **`moot-server/src/mcp.rs`, admit** (minor; R1-103). The limit of 30 seconds for a body does not cover `/mcp`: with a valid
@@ -123,8 +125,7 @@ its line out, and delete this file with the last one.
   oneself. **Do:** One line under the title.
 - **settings/list**, desktop (polish; R3-54). There is no place for one's own name and password. **Do:** Comes with the
   account page, M4; ui.md says so.
-- **composer**, phone (minor; R3-50, R4-48). Typing @ suggests nobody, and one cannot answer a message. **Do:** Comes with
-  mentions and threads, M2.
+- **composer**, phone (minor; R3-50, R4-48). One cannot answer a message. **Do:** Comes with threads, M2.
 
 ## Home, menus and the palette
 

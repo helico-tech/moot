@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-26T06:45:41.063Z",
+  "updated": "2026-12-26T07:00:43.692Z",
   "phase": "build",
-  "now": "M2-02: merged to main",
+  "now": "M2-03: on main",
   "milestones": [
     {
       "id": "M0",
@@ -219,7 +219,7 @@
         {
           "id": "M2-03",
           "title": "Mentions",
-          "status": "review",
+          "status": "done",
           "note": "",
           "ui": true
         },
@@ -510,6 +510,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-26T07:00:43.691Z",
+      "text": "M2-03 done"
+    },
+    {
       "at": "2026-12-26T06:45:41.062Z",
       "text": "M2-02 done"
     },
@@ -624,10 +628,6 @@
     {
       "at": "2026-12-25T17:17:04.047Z",
       "text": "M2-06 doing"
-    },
-    {
-      "at": "2026-12-25T17:17:03.979Z",
-      "text": "M2-04 doing"
     }
   ]
 }

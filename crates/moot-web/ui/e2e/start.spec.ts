@@ -35,7 +35,7 @@ test("E0-01 first start @webkit", async ({ page, server, expectErrors }) => {
   await field(page, "Handle").fill("lucia");
   await field(page, "Your name").fill("Lucía"); // a handle that was typed stays
   await expect(field(page, "Handle")).toHaveValue("lucia");
-  await expect(field(page, "Handle")).toHaveAccessibleDescription("You sign in with it: @lucia");
+  await expect(field(page, "Handle")).toHaveAccessibleDescription("You sign in with it, and people use it to mention you: @lucia");
   await page.reload(); // as a phone does by itself, when one comes back from another app
   await expect(field(page, "Workspace name")).toHaveValue("Harbour Bikes");
   await expect(field(page, "Your name")).toHaveValue("Lucía");

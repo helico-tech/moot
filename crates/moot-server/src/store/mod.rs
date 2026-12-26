@@ -34,7 +34,7 @@ pub use invites::{
 };
 pub use messages::{
     Part, add_message, channel_of_message, delete_message, edit_message, message, message_for, message_with_nonce,
-    messages, newest_message, thread_of,
+    messages, newest_message, set_mentions, thread_of,
 };
 pub use people::{
     NewUser, add_session, add_token, add_user, deactivate, end_old_sessions, end_session, has_users, is_deactivated,
@@ -42,8 +42,11 @@ pub use people::{
 };
 
 /// File number N brings `PRAGMA user_version` to N.
-const MIGRATIONS: &[&str] =
-    &[include_str!("../../migrations/0001_start.sql"), include_str!("../../migrations/0002_messages.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../../migrations/0001_start.sql"),
+    include_str!("../../migrations/0002_messages.sql"),
+    include_str!("../../migrations/0003_threads.sql"),
+];
 const READERS: usize = 4;
 /// How far a stream may fall behind before it is cut off.
 const BEHIND: usize = 1024;

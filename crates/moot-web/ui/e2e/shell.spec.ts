@@ -253,7 +253,7 @@ test.describe("with the demo team", () => {
     await page.goto("/");
     const workspace = page.getByRole("button", { name: "Harbour Bikes" }), menu = page.getByRole("menu"), main = page.getByRole("main");
     await expect(home(page)).toBeVisible();
-    await expect(page).toHaveTitle("#general · Harbour Bikes");
+    await expect(page).toHaveTitle("(1) #general · Harbour Bikes");
     await expect(box(page)).toBeFocused();
     await tabBack(page, workspace, tab);
     await page.keyboard.press("Enter");
@@ -270,7 +270,7 @@ test.describe("with the demo team", () => {
     await expect(menu.getByRole("menuitem", { name: "Settings" })).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL("/settings");
-    await expect(page).toHaveTitle("Settings · Harbour Bikes");
+    await expect(page).toHaveTitle("(1) Settings · Harbour Bikes");
     await expect(menu).toHaveCount(0);
     await expect(main).toBeFocused(); // what was pressed is gone
     const system = page.getByRole("radio", { name: "System" });
@@ -294,7 +294,7 @@ test.describe("with the demo team", () => {
     await page.goto("/");
     await expect(general).toBeVisible();
     await expect(page).toHaveURL("/");
-    await expect(page).toHaveTitle("Harbour Bikes");
+    await expect(page).toHaveTitle("(1) Harbour Bikes");
     await general.click();
     await expect(box(page)).toBeFocused();
     await expect(page.getByRole("navigation")).toHaveCount(0);
@@ -351,7 +351,7 @@ test.describe("with the demo team", () => {
   test("Back closes what is open over the page first, and the page stays @webkit", async ({ page }) => {
     const website = page.getByRole("main", { name: "#website" }), ideas = page.getByRole("main", { name: "#ideas" }), row = (name: string) => page.getByRole("navigation").getByRole("link", { name, exact: true });
     await page.goto("/c/general");
-    await row("website, unread").click();
+    await row("website, 1 new for you").click();
     await expect(website).toBeVisible();
     await row("ideas").click();
     await expect(ideas).toBeVisible();
@@ -378,7 +378,7 @@ test.describe("with the demo team", () => {
 
   test("on a phone Back closes a sheet first, and the next one leaves the page @webkit", async ({ browser, server }) => {
     const mia = new Person(browser, server, MIA), page = await mia.open("/", { size: "phone" }), menu = page.getByRole("menu");
-    await page.getByRole("link", { name: "website, unread", exact: true }).tap();
+    await page.getByRole("link", { name: "website, 1 new for you", exact: true }).tap();
     await expect(page.getByRole("main", { name: "#website" })).toBeVisible();
     await page.getByRole("button", { name: "More", exact: true }).tap();
     await expect(menu).toBeVisible();

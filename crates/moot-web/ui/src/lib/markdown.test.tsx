@@ -97,7 +97,7 @@ test.each(HOSTILE)("%j is only text", (text) => {
   expect(read(text)).toBe(text.startsWith("![") ? "x" : text.replace("\0", "\ufffd"));
 });
 
-const RUNS = ["*", "[", "[a](", "> ", "+ ", "1. ", "**", "_", "~", "`", "![", "|", "- [ ] ", "<", "&", "# ", "\\", ":a", "www.", "a@", "[a", "(", "*a_", "a*_", "[a]*b_", "***a_ ", "> - ", "*_\n", "`` \\", "``\\", "`\\`", "``a\\", "``\n`", "_www.1.", "www.a_", "_www.www."];
+const RUNS = ["*", "[", "[a](", "> ", "+ ", "1. ", "**", "_", "~", "`", "![", "|", "- [ ] ", "<", "&", "# ", "\\", ":a", "www.", "a@", "[a", "(", "*a_", "a*_", "[a]*b_", "***a_ ", "> - ", "*_\n", "`` \\", "``\\", "`\\`", "``a\\", "``\n`", "_www.1.", "www.a_", "_www.www.", "@a ", "@.", "#a", "#a#", "@a@"];
 /** Lines without a mark, which belong to what stands before the first one. */
 const LINES = ["> ", "- "].map((before) => [before, "a\n", ""]);
 /** Marks after an address, of which each could be its end. */

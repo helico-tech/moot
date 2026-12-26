@@ -81,7 +81,7 @@ test("what is wide scrolls in itself, and text keeps its measure", async ({ serv
 
 test("the messages are one stop for Tab, and what is in one comes after it @webkit", async ({ server, browserName }) => {
   const mia = await server.setup(), tab = browserName === "webkit" ? "Alt+Tab" : "Tab"; // Safari's way to the links
-  for (const text of ["old https://example.com/old", "```\nold code\n```", ...Array.from({ length: 12 }, (_, i) => `line ${i}\n\nmore\n\nand more`), `new https://example.com/new ${server.url}/c/1?m=1`, "last"]) await mia.api("message.send", { channel: 1, text });
+  for (const text of ["old https://example.com/old", "```\nold code\n```", ...Array.from({ length: 12 }, (_, i) => `line ${i}\n\nmore\n\nand more`), `new https://example.com/new ${server.url}/c/1?m=1 #general`, "last"]) await mia.api("message.send", { channel: 1, text });
   const page = await mia.open("/c/1"), log = page.getByRole("log"), link = (name: string) => log.getByRole("link", { name });
   const below = () => log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
   await expect(message(page, "last")).toBeInViewport();
@@ -108,6 +108,8 @@ test("the messages are one stop for Tab, and what is in one comes after it @webk
   await page.keyboard.press(`Shift+${tab}`);
   await expect(link("example.com/new")).toBeFocused();
   await page.keyboard.press(tab);
+  await page.keyboard.press(tab);
+  await expect(link("#general")).toBeFocused();
   await page.keyboard.press(tab);
   await expect(box(page)).toBeFocused();
 

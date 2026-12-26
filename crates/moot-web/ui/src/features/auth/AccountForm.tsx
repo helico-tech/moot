@@ -83,7 +83,7 @@ export function AccountForm({ page, workspace: first = false, button, send, stop
       <Field label="Your name" error={wrong.name}>
         <Input size="lg" autoFocus={!first} autoComplete="name" value={name} onValueChange={setName} />
       </Field>
-      <Field label="Handle" hint={shown ? `You sign in with it: @${shown}` : "You sign in with it."} error={judged === handle ? wrong.handle : undefined}>
+      <Field label="Handle" hint={shown ? `You sign in with it, and people use it to mention you: @${shown}` : "You sign in with it."} error={judged === handle ? wrong.handle : undefined}>
         <Input size="lg" prefix="@" autoComplete="username" autoCapitalize="none" spellCheck={false} value={handle} onValueChange={setHandle} />
       </Field>
       <Field label="Password" hint={minPassword && `At least ${minPassword} characters.`} error={wrong.password}>

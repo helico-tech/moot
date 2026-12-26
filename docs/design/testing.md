@@ -363,7 +363,7 @@ pages of the kit.
 | E1-19 fast typing | 20 messages with Enter, as fast as Playwright types | all 20, in order, once each, on both pages |
 E1-20 was about plain HTTP on a network. M2.5 takes it away: E7-10 says what happens there now.
 
-**E2: `e2e/threads.spec.ts`, `people.spec.ts`**
+**E2: `e2e/threads.spec.ts`, `people.spec.ts`, `mentions.spec.ts`**
 
 | Id | Steps | Asserts |
 |---|---|---|
