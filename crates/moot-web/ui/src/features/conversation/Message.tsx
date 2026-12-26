@@ -158,6 +158,7 @@ function Actions({ message, author, whose, open, setOpen, reacts, onThread, onEd
   const menu = (
     <Menu
       align="end"
+      inset={-1} // the border of the toolbar
       open={open}
       onOpenChange={(opens) => setOpen(opens)}
       onOpenChangeComplete={(opens) => { if (!opens) setOpen("closed"); }}
