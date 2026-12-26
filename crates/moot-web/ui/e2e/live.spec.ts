@@ -275,6 +275,40 @@ test("a dialog makes way for the page that a toast above it opens", async ({ ser
   await there(reply);
 });
 
+test("a menu and the picker of a message leave the cursor in the thread that a toast opens", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await mia.open("/c/1"), keys = page.keyboard;
+  const at = await ben.api("message.send", { channel: 1, text: "Shall we?" }), row = message(page, "Shall we?").first(), open = page.locator("[data-slot=toast]").getByRole("button", { name: "Open" });
+  const thread = page.getByRole("complementary"), reply = page.getByRole("textbox", { name: "Reply in thread" }), layers = page.locator("[data-slot=menu], [data-slot=popover]");
+  await page.emulateMedia({ reducedMotion: "no-preference" }); // they fade away, and give the focus back only when they are gone
+  mia.expectErrors(/403/);
+  let refuse: () => void = () => {};
+  await page.route(SEND, async (route) => { await new Promise<void>((go) => { refuse = go; }); await route.fulfill({ status: 403 }); });
+
+  const menu = async () => { await row.hover(); await button(page, "More about Ben Okafor’s message").click(); };
+  const picker = async () => { await row.hover(); await button(page, "React to Ben Okafor’s message").click(); };
+  const byR = async () => { await row.focus(); await keys.press("r"); };
+  const press = () => open.click(), key = async () => { await keys.press("F6"); await expect(open).toBeFocused(); await keys.press("Enter"); };
+  for (const [name, opens] of Object.entries({ menu, picker, byR })) for (const go of [press, key]) await test.step(`${name}, ${go === key ? "with the keyboard" : "with the mouse"}`, async () => {
+    await page.goto(`/c/1/t/${at.id}`);
+    await reply.pressSequentially("lost");
+    await reply.press("Enter");
+    await thread.getByRole("button", { name: "Close" }).click();
+    await expect(thread).toHaveCount(0);
+    await opens();
+    await expect(layers).toBeVisible();
+    refuse();
+    await expect(open).toBeVisible();
+    await go();
+    await expect(page).toHaveURL(/\/t\/\d+$/);
+    await expect(layers).toHaveCount(0);
+    await expect(reply).toBeFocused();
+    await keys.type("reply");
+    await expect(reply).toHaveValue("reply");
+    await reply.fill("");
+    await thread.getByRole("button", { name: "Delete" }).click();
+  });
+});
+
 test("each conversation keeps its draft, until it is sent @webkit", async ({ server }) => {
   const mia = await server.setup(), { id } = await mia.api("channel.create", { name: "plans" }), page = await mia.open("/");
   const to = (name: string) => page.getByRole("navigation").getByRole("link", { name }).click();

@@ -1,8 +1,7 @@
 import { Popover as Base } from "@base-ui/react/popover";
-import { type ReactElement, type ReactNode, use } from "react";
-import { giveBack } from "@/lib/focus";
+import { type ReactElement, type ReactNode, use, useRef } from "react";
 import { cn } from "@/lib/utils";
-import { card, Grab, Layer, scrim, Step } from "./layer";
+import { card, Grab, Layer, scrim, Step, useLeaves } from "./layer";
 
 type Props = Omit<Base.Root.Props, "children"> & {
   /** The button that opens it. */
@@ -18,15 +17,16 @@ type Props = Omit<Base.Root.Props, "children"> & {
   children: ReactNode;
 };
 
-/** Anything small beside the button that opened it. On a phone a sheet. */
+/** Anything small beside the button that opened it. On a phone a sheet. Going to another page closes it. */
 export function Popover({ trigger, label, align = "center", first, back, className, children, ...props }: Props) {
+  const popup = useRef<HTMLDivElement>(null), actions = useRef<Base.Root.Actions>(null), left = useLeaves(popup, () => actions.current?.close());
   return (
-    <Base.Root {...props}>
+    <Base.Root actionsRef={actions} {...props}>
       <Base.Trigger render={trigger} />
       <Base.Portal container={use(Layer)}>
         <Base.Backdrop className={cn(scrim, "z-60 sm:hidden")} />
         <Base.Positioner align={align} sideOffset={8} className="z-60 max-sm:sheet-place!">
-          <Base.Popup initialFocus={first} finalFocus={back && (() => giveBack(back()))} data-slot="popover" aria-label={label} className={cn(card, "p-4 max-sm:sheet max-sm:pt-0 max-sm:pb-[max(16px,env(safe-area-inset-bottom))]", className)}>
+          <Base.Popup ref={popup} initialFocus={first} finalFocus={back && (() => left(back()))} data-slot="popover" aria-label={label} className={cn(card, "p-4 max-sm:sheet max-sm:pt-0 max-sm:pb-[max(16px,env(safe-area-inset-bottom))]", className)}>
             <Step />
             <Grab className="mb-3" />
             {children}

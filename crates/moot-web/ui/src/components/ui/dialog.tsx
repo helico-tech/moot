@@ -32,7 +32,7 @@ type Props = {
 /** On top of the page, which waits. On a phone a sheet. A press beside it closes it, unless it asks something, was typed in, or shows what is shown once. Going to another page closes it. */
 export function Dialog({ title, kind = "form", text, trigger, open, onOpenChange, once = false, back, onSubmit, buttons, children }: Props) {
   const body = useRef<HTMLDivElement>(null), popup = useRef<HTMLDivElement>(null);
-  const left = useLeaves(open, () => onOpenChange?.(false));
+  const left = useLeaves(popup, () => onOpenChange?.(false));
   const Root = kind === "confirm" ? AlertDialog.Root : Base.Root;
   const [here, setHere] = useState(false), [scrolls, setScrolls] = useState(false);
   // Where nothing in it takes the focus, Tab stops at what scrolls as a whole, so that the arrow keys can scroll it.

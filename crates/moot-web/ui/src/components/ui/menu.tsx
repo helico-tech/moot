@@ -1,9 +1,8 @@
 import { Menu as Base } from "@base-ui/react/menu";
 import { type ReactElement, type ReactNode, use, useEffect, useId, useRef } from "react";
-import { giveBack } from "@/lib/focus";
 import { cn } from "@/lib/utils";
 import { Icon, type IconName } from "./icon";
-import { card, Grab, item, Layer, scrim, Step } from "./layer";
+import { card, Grab, item, Layer, scrim, Step, useLeaves } from "./layer";
 import type { Option } from "./select";
 
 type Props = Omit<Base.Root.Props, "children"> & {
@@ -18,16 +17,17 @@ type Props = Omit<Base.Root.Props, "children"> & {
   children: ReactNode;
 };
 
-/** Actions behind a button, or a choice. On a phone a sheet. */
+/** Actions behind a button, or a choice. On a phone a sheet. Going to another page closes it. */
 export function Menu({ trigger, align = "start", inset, back, children, ...props }: Props) {
+  const popup = useRef<HTMLDivElement>(null), actions = useRef<Base.Root.Actions>(null), left = useLeaves(popup, () => actions.current?.close());
   return (
-    <Base.Root {...props}>
+    <Base.Root actionsRef={actions} {...props}>
       {/* Drawn as under the mouse while it is open. */}
       <Base.Trigger render={trigger} className="data-popup-open:bg-accent" />
       <Base.Portal container={use(Layer)}>
         <Base.Backdrop className={cn(scrim, "z-60 sm:hidden")} />
         <Base.Positioner align={align} alignOffset={inset} sideOffset={4} className="z-60 max-sm:sheet-place!">
-          <Base.Popup finalFocus={back && ((how) => giveBack(back(how)))} data-slot="menu" className={cn(card, "max-w-80 min-w-50 p-1 max-sm:sheet max-sm:pt-0")}>
+          <Base.Popup ref={popup} finalFocus={back && ((how) => left(back(how)))} data-slot="menu" className={cn(card, "max-w-80 min-w-50 p-1 max-sm:sheet max-sm:pt-0")}>
             <Step />
             <Grab />
             {children}
