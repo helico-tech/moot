@@ -87,7 +87,8 @@ export function EditorBox({ onCancel, ...props }: BoxProps) {
   return (
     <div className="max-w-170 py-1 max-sm:[&_textarea]:pr-4">
       <WriteBox label="Edit message" {...props}>
-        <div className="flex justify-end gap-2 px-2 pb-1.5">
+        <div className="flex items-center justify-end gap-2 px-2 pb-1.5">
+          {!onTouch() && <p className="mr-auto pl-1 text-xs text-faint">Enter to save, Esc to cancel</p>}
           <Button size="sm" onClick={onCancel}>Cancel</Button>
           <Button size="sm" variant="primary" disabled={measure(props.text, props.boot).left < 0} loading={props.busy} onClick={props.onSubmit}>Save</Button>
         </div>

@@ -506,7 +506,7 @@ lines break where they will once the message is sent.
 | Too long | from 500 characters before the limit a counter appears on the line below; past it the counter is `--danger` and send is disabled. It counts as the server does: a face is one character, and spaces at the end do not count |
 | Draft | kept per conversation and thread with every letter, restored with its text (not its files) and the caret after it |
 | Not sent | see "Sending" in section 6 |
-| Edit | the message's text becomes this box in place, with "Cancel" and "Save" (`sm`); Enter saves (`message.edit`), Esc cancels. No files. Emptying the text and saving asks to delete. What is typed is kept like a draft until it is saved or given up: who comes back to the channel finds the edit open, with the list at it (not when the address is about another message). When the message is deleted meanwhile a toast says "That message is gone.", and what was typed goes to the message box, after what is there |
+| Edit | the message's text becomes this box in place, with "Cancel" and "Save" (`sm`), and at their left in `--text-faint`, not on a touch screen, "Enter to save, Esc to cancel"; Enter saves (`message.edit`), Esc cancels. No files. Emptying the text and saving asks to delete. What is typed is kept like a draft until it is saved or given up: who comes back to the channel finds the edit open, with the list at it (not when the address is about another message). When the message is deleted meanwhile a toast says "That message is gone.", and what was typed goes to the message box, after what is there |
 | Phone | one row, 44 px high, a 22 px radius: attach, text, emoji, send (a circle of 36 px in its 44). No `@` button, and no line below but the one with the counter |
 
 ### 5.5 Message actions
