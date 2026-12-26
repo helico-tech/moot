@@ -75,7 +75,8 @@ export const watchLayout = (context: BrowserContext) => context.addInitScript(()
 /** Everything that is wrong with the page as it stands. It changes nothing; `focusScan` does. */
 export async function uxScan(page: Page, { inter = true }: Options = {}): Promise<Finding[]> {
   const axe = await new AxeBuilder({ page })
-    .options({ preload: false })
+    // Without a description of each element that passed: for the 1900 emoji of the picker that took most of the time.
+    .options({ preload: false, resultTypes: ["violations", "incomplete"] })
     // Around an open menu or list Base UI has invisible stops. They hand the focus on, so nobody ever stands on one.
     .exclude("[data-base-ui-focus-guard]")
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])

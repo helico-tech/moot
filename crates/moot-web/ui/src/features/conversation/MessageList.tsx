@@ -109,6 +109,13 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
   // phone's keyboard). So remember "at the end" from the last scroll and go back there.
   const pinned = useRef(true), height = useRef(0);
   const toEnd = useCallback(() => { pinned.current = true; scroll((options) => list.scrollToEnd(options)); }, [scroll, list]);
+  // TanStack follows a new last row. Mine that is on its way stays the last one, and what comes in goes above it: who is at the end stays there too.
+  const first = keyOf(messages[0]), last = keyOf(messages.at(-1)), rows = useRef({ first, last, count, follows: false });
+  useLayoutEffect(() => {
+    const old = rows.current;
+    rows.current = { first, last, count, follows: !hasNewer };
+    if (old.follows && !hasNewer && count > old.count && first === old.first && last === old.last && pinned.current) toEnd();
+  }, [first, last, count, hasNewer, toEnd]);
   const jumpTo = (id: number) => {
     const index = loaded((m) => m.id === id);
     if (index < 0) return false;

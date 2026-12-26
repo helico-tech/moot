@@ -309,10 +309,28 @@ test("who joins a channel and writes before the messages that came in are there 
   await asked.promise;
   await send(page, "hello");
   await expect(message(page, "hello")).toBeInViewport({ ratio: 1 });
+  for (let n = 0; n < 5; n++) await drawn(page); // the list has come to rest at its end, and nothing takes it there any more
   late.resolve();
   await expect.poll(() => texts(page).allTextContents().then((all) => all.slice(-2))).toEqual(["number 160", "hello"]);
   await expect(message(page, "hello")).toBeInViewport({ ratio: 1 });
   await expect(button(page, /new message|Jump to latest/)).toHaveCount(0);
+});
+
+test("what others write while my message is on its way comes above it, and the end stays in view", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await fill([mia, ben], 40);
+  const page = await ben.open("/c/1"), late = Promise.withResolvers<void>();
+  await expect(message(page, "number 40")).toBeInViewport({ ratio: 1 });
+  await page.route("**/api/v1/message.send", async (route) => { await late.promise; await route.continue(); });
+  await send(page, "hello");
+  await expect(message(page, "hello")).toBeInViewport({ ratio: 1 });
+  for (let n = 0; n < 5; n++) await drawn(page); // as above
+  for (let n = 41; n <= 45; n++) await mia.api("message.send", { channel: 1, text: `number ${n}` });
+  await expect(message(page, "number 45")).toBeInViewport({ ratio: 1 });
+  await expect(message(page, "hello")).toBeInViewport({ ratio: 1 });
+  await expect(button(page, /new message|Jump to latest/)).toHaveCount(0);
+  late.resolve();
+  await expect(message(page, "hello")).toBeInViewport({ ratio: 1 });
 });
 
 /** Holds back the next answer with the newest messages. `read` is when the server has made it; `answer` lets it go. */
