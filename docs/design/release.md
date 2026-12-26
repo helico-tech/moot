@@ -17,7 +17,8 @@ How moot is built, released, installed and shown to the world. It expands
 
 - Every milestone ends with a release. A fix in between raises the last number: 0.2.1. After 1.0.0 a
   release with something new raises the middle number.
-- The milestone follows from the version, by this table: the release script finds it in `work/progress.json` by the first two numbers.
+- The milestone follows from the version, by this table: the release script finds it in `work/progress.json` by the first two
+  numbers.
 - A release is always cut from `main`. There are no release branches and no pre-releases, so what is
   on `main` must always be fit to release.
 
@@ -575,8 +576,9 @@ How it works:
 - `brew services start` starts moot now and at each sign-in to the Mac, and starts it again if it stops. It listens
   on `127.0.0.1:8484`. It keeps its data where `moot serve` by hand does, `~/Library/Application Support/moot`, so
   `moot setup-link` and `moot backup` find it without `--data`.
-- The last two lines of the test fit 0.3.0 and 0.4.0: a page at `127.0.0.1` goes to `localhost` from 0.4.0 on, and `moot.db` is then no longer at the top. So the tap gets them before
-  the release of 0.4.0 (M2.5-08), as a commit of its own, and the release script goes on changing two lines only.
+- The last two lines of the test fit 0.3.0 and 0.4.0: a page at `127.0.0.1` goes to `localhost` from 0.4.0 on, and `moot.db` is
+  then no longer at the top. So the tap gets them before the release of 0.4.0 (M2.5-08), as a commit of its own, and the release
+  script goes on changing two lines only.
 - For 0.1.0, put the real commit in `revision`: `git rev-parse 'v0.1.0^{commit}'`. From then on
   the release script changes `tag` and `revision` and nothing else.
 
@@ -627,8 +629,8 @@ brew services restart moot
 
 Settings for the service go in `~/.homebrew/services/moot.env` (in
 `$XDG_CONFIG_HOME/homebrew/services/moot.env` when that variable is set), one `NAME=value` a line. The
-file must not be writable by others. Then `brew services restart moot`. The first time after that, everybody needs a passkey for the new
-name: `moot sign-in-link <your handle>` first ([below](#when-the-address-changes)).
+file must not be writable by others. Then `brew services restart moot`. The first time after that, everybody needs a passkey for
+the new name: `moot sign-in-link <your handle>` first ([below](#when-the-address-changes)).
 
 ```sh
 MOOT_URL=https://chat.example.com
@@ -954,9 +956,11 @@ The end-to-end scenario E6-03 needs the last released binary. On Linux and in CI
 | Docker | the volume `moot-data`, at `/data` | `docker compose logs moot` |
 | By hand | the same on a Mac; `~/.local/share/moot` on Linux | the terminal |
 
-It holds `server.db`, `moot.lock`, and for each workspace `workspaces/<id>/` with `moot.db` and `files/`; beside each database a `-wal` and a `-shm`, and after an upgrade a copy such as `moot.db.v<number>`.
-Everything is in it: accounts, the public halves of passkeys, messages, the push keys. Never copy a database alone from a running server: the newest messages are in its `-wal`.
-Which folder is which workspace, the server's settings and `moot backup` say; `sqlite3 server.db 'SELECT id, address FROM workspaces'` does too.
+It holds `server.db`, `moot.lock`, and for each workspace `workspaces/<id>/` with `moot.db` and `files/`; beside each database a
+`-wal` and a `-shm`, and after an upgrade a copy such as `moot.db.v<number>`. Everything is in it: accounts, the public halves of
+passkeys, messages, the push keys. Never copy a database alone from a running server: the newest messages are in its `-wal`. Which
+folder is which workspace, the server's settings and `moot backup` say; `sqlite3 server.db 'SELECT id, address FROM workspaces'`
+does too.
 The folder must be on a local disk, not on a network share or in a synced folder.
 
 ### Backup
@@ -964,13 +968,17 @@ The folder must be on a local disk, not on a network share or in a synced folder
 `moot backup <folder>` runs beside the server, any time. It:
 
 1. refuses when `<folder>` exists, and writes into `<folder>.part` with mode 0700;
-2. for each workspace runs `VACUUM INTO` for its `moot.db`: one consistent moment, no `-wal` file, `user_version` kept. Then the same for `server.db`, **last**, so that every account that a workspace names is in it; then for any workspace that is in that
-   copy and was made meanwhile. Two databases of slightly different moments are no trouble: the next start puts right what differs ([contract.md](contract.md#when-a-write-needs-both-databases));
-3. starts the events of each copied workspace over, in one transaction (the SQL is in [contract.md, section 5](contract.md#stored-events)): one
+2. for each workspace runs `VACUUM INTO` for its `moot.db`: one consistent moment, no `-wal` file, `user_version` kept. Then the
+   same for `server.db`, **last**, so that every account that a workspace names is in it; then for any workspace that is in that
+   copy and was made meanwhile. Two databases of slightly different moments are no trouble: the next start puts right what differs
+   ([contract.md](contract.md#when-a-write-needs-both-databases));
+3. starts the events of each copied workspace over, in one transaction (the SQL is in
+   [contract.md, section 5](contract.md#stored-events)): one
    event with a `seq` far above the newest, all others gone. So a tab that was open during a restore can never take an old
    place for a new one: it gets a `reset`;
 4. copies every upload that these copies name. One that was deleted meanwhile is skipped and counted on stderr;
-5. renames `<folder>.part` to `<folder>` and prints the folder, a line for each workspace with the number of messages and files, and the size.
+5. renames `<folder>.part` to `<folder>` and prints the folder, a line for each workspace with the number of messages and files,
+   and the size.
 
 So a folder without `.part` is a whole backup. It has the same shape as a data folder. moot deletes no old
 backups and has no schedule of its own. Every night at three, with cron:
@@ -992,7 +1000,8 @@ The same every night. It needs free room for one more copy of your data:
 0 3 * * * cd /srv/moot && d=backup-$(date +\%F) && docker compose exec -T moot moot backup /data/$d && docker compose cp moot:/data/$d . ; docker compose exec -T moot rm -rf /data/$d
 ```
 
-A backup has everyone's private messages, of every workspace, and the webhook signing keys. There is nothing in it to sign in with. Keep it as safe as the
+A backup has everyone's private messages, of every workspace, and the webhook signing keys. There is nothing in it to sign in
+with. Keep it as safe as the
 server, on another machine.
 
 ### Restore
@@ -1014,32 +1023,37 @@ docker compose run --rm --no-deps -v "$PWD/backup-2026-12-30:/backup:ro" --user 
 docker compose start moot
 ```
 
-People sign in as before, at the same address; at another one everybody needs a sign-in link ([below](#when-the-address-changes)). What came after the backup is gone. Not one workspace alone: its people are in `server.db`. Open tabs get a `reset`
+People sign in as before, at the same address; at another one everybody needs a sign-in link ([below](#when-the-address-changes)).
+What came after the backup is gone. Not one workspace alone: its people are in `server.db`. Open tabs get a `reset`
 ([contract.md](contract.md#the-stream)) and load everything again.
 
 ### Upgrades
 
-- `moot serve` applies all new migrations at start, before it listens, in one transaction for each database. If one fails, that database is as it
-  was and the server stops with the error; the next start goes on with the ones that are left.
-- Before that it copies each database that already has tables and needs a change: `VACUUM INTO 'moot.db.v<old number>'` beside it (`server.db.v<old number>` for the server's), in
+- `moot serve` applies all new migrations at start, before it listens, in one transaction for each database. If one fails, that
+  database is as it was and the server stops with the error; the next start goes on with the ones that are left.
+- Before that it copies each database that already has tables and needs a change: `VACUUM INTO 'moot.db.v<old number>'` beside it
+  (`server.db.v<old number>` for the server's), in
   place of an earlier copy of that number, with its events started over as in a backup. If the copy fails, the server
   stops and changes nothing. The number is the database's version (`PRAGMA user_version`), not moot's.
-- **Going back:** stop the server; for each database that has such a copy move the copy to its place and remove its `-wal` and `-shm`; start the old
+- **Going back:** stop the server; for each database that has such a copy move the copy to its place and remove its `-wal` and
+  `-shm`; start the old
   version. What was written after the upgrade is gone. Uploads stay.
 - A database from a newer moot is refused and not changed: `This data is from
   a newer moot (database version 7, this moot knows 6). Install the newer version, or restore a backup.` Exit
   code 1.
 - Any version from 0.4.0 on can be skipped: 0.4.0 to 1.0.0 in one step works.
-- **From 0.3.0 or older to 0.4.0 or newer nothing is carried over**: moot starts new. What was there is moved, untouched, to `before-0.4.0/` in the data folder
-  ([contract.md](contract.md#a-folder-from-before-040)). To look at it: `moot serve --data <folder>/before-0.4.0` with a moot from before 0.4.0. To be rid of it, delete that folder.
+- **From 0.3.0 or older to 0.4.0 or newer nothing is carried over**: moot starts new. What was there is moved, untouched, to
+  `before-0.4.0/` in the data folder ([contract.md](contract.md#a-folder-from-before-040)). To look at it:
+  `moot serve --data <folder>/before-0.4.0` with a moot from before 0.4.0. To be rid of it, delete that folder.
 - Open tabs reconnect and offer to reload ([ui.md](ui.md)).
 - Docker: `docker compose pull && docker compose up --detach`. Homebrew: section 5.
 
 ### HTTPS in front
 
-moot speaks plain HTTP. At `http://localhost:8484`, on the machine itself, that is fine. Everybody else needs HTTPS and a name, because browsers allow passkeys only there: not on plain
-HTTP in an office, and not on an IP address, also not with a certificate. Put one of these in front, on the same
-machine, and set `MOOT_URL` to the address they open: links, passkeys, the secure cookie and Web Push follow from it.
+moot speaks plain HTTP. At `http://localhost:8484`, on the machine itself, that is fine. Everybody else needs HTTPS and a name,
+because browsers allow passkeys only there: not on plain HTTP in an office, and not on an IP address, also not with a certificate.
+Put one of these in front, on the same machine, and set `MOOT_URL` to the address they open: links, passkeys, the secure cookie
+and Web Push follow from it.
 
 | | For | Do |
 |---|---|---|
@@ -1060,12 +1074,14 @@ upgrades on `/<workspace>/api/v1/events` and keep a socket open for 30 quiet sec
 large as `MOOT_MAX_UPLOAD`, set `X-Forwarded-Proto`, and add the visitor's address as the last entry of
 `X-Forwarded-For`. The limits on sign-in count per address, so without that one person's mistakes block everyone.
 
-`MOOT_ADDR=0.0.0.0:8484` without HTTPS lets nobody in: moot says so when it starts, and so does the page. Use it only for a proxy on another machine, over a network where you trust every
+`MOOT_ADDR=0.0.0.0:8484` without HTTPS lets nobody in: moot says so when it starts, and so does the page. Use it only for a proxy
+on another machine, over a network where you trust every
 machine.
 
 ### When the address changes
 
-A passkey belongs to the host name it was made at. Nobody can move it, moot neither. So choose the name before you invite people. When it changes all the same, also from `localhost` to a real one:
+A passkey belongs to the host name it was made at. Nobody can move it, moot neither. So choose the name before you invite people.
+When it changes all the same, also from `localhost` to a real one:
 
 1. Set the new `MOOT_URL` and restart moot. Everything is still there; nobody is signed in.
 2. `moot sign-in-link <your handle>` on the server prints a link. Open it and make a passkey.
@@ -1081,12 +1097,14 @@ At the old name the old passkeys go on working, for as long as moot can be reach
 4. A nightly backup lands on another machine. You restored one once, on another port:
    `moot serve --data <copy> --addr 127.0.0.1:8585`.
 5. Something watches `https://chat.example.com/healthz`.
-6. There are two server admins, and two owners in each workspace. Everybody has a passkey on two devices, or one that their devices share. When nobody can get in:
-   `moot sign-in-link <handle>` on the server, with Docker `docker compose exec moot moot sign-in-link <handle>`.
+6. There are two server admins, and two owners in each workspace. Everybody has a passkey on two devices, or one that their
+   devices share. When nobody can get in: `moot sign-in-link <handle>` on the server, with Docker
+   `docker compose exec moot moot sign-in-link <handle>`.
 7. You watch the repository's releases on GitHub, and back up before you upgrade.
 8. Nothing you do not trust runs on the same host name, on any port. Browsers send moot's sign-in cookie to every port of
    a name, and a page there could ask for moot's passkeys. Give moot a name of its own when you can.
-9. You know who the server admins are. They see the names of all workspaces and people, and can make a link that signs in as anybody.
+9. You know who the server admins are. They see the names of all workspaces and people, and can make a link that signs in as
+   anybody.
 
 ## 9. The product site
 

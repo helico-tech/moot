@@ -3,7 +3,8 @@
 **Found in** the review of M0 (R1-57), and left open by M1-01. **Pick up with** M6-03, the pages for a host.
 
 macOS gives a service 256 open files. Every browser tab that is open holds one for its event stream, and so does every `moot watch`.
-From 0.4.0 on each workspace holds about a dozen more (its database, the `-wal`, five connections), and the server's own database as many: ten workspaces are 130.
+From 0.4.0 on each workspace holds about a dozen more (its database, the `-wal`, five connections), and the server's own database
+as many: ten workspaces are 130.
 Past about 240 of them moot takes no new connection, and nobody new gets in. A team of twenty with three tabs and a phone each is at 80.
 What is new since M1-01: a request that is never finished holds its file for 10 seconds (headers) or 30 (body), and not for ever.
 

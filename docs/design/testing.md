@@ -55,10 +55,12 @@ crates/moot-server/tests/it/
 ### 2.2 TestServer
 
 `TestServer` starts the real router on `127.0.0.1:0` with a temporary data folder. It drops both at
-the end. It makes the workspace "Test" at `/test` with an owner `olga`, who is also the server admin, and the channel `general`. It writes
-people straight into the two stores with an account and a session, and without a passkey. A person's client sends the session's cookie and `Sec-Fetch-Site: same-origin`, as a browser does;
+the end. It makes the workspace "Test" at `/test` with an owner `olga`, who is also the server admin, and the channel `general`.
+It writes people straight into the two stores with an account and a session, and without a passkey. A person's client sends the
+session's cookie and `Sec-Fetch-Site: same-origin`, as a browser does;
 `ada.with_token()` gives a client with a token, which the test writes into the store, and a bot always has one. Tests of sign-in use the
-operations and the authenticator of `passkey.rs`, with the host `localhost`. `Options { empty: true }` leaves all that out: a server that nobody has set up.
+operations and the authenticator of `passkey.rs`, with the host `localhost`. `Options { empty: true }` leaves all that out: a
+server that nobody has set up.
 
 ```rust
 let s = TestServer::start().await;
@@ -265,9 +267,10 @@ await mia.api("message.send", { channel: general, text: "hi" });   // as Mia, ov
 | `test.use({ serve })` | another server for the test: the demo team, or variables for its environment |
 | `people` in browser contexts | one context per person and device, so cookies never mix |
 
-**Signing in.** `setup` and `join` make a real passkey over the API, with an authenticator of about 40 lines on `node:crypto`; the person keeps the session that comes with it.
-Each further device of a person signs in with a sign-in link over the API. So a test that only needs somebody works in WebKit too, which has no authenticator for tests. The way through the browser's own window is tested in Chromium
-only, by the tests that use `passkeys(page)`. On the demo it is `auth.demo`.
+**Signing in.** `setup` and `join` make a real passkey over the API, with an authenticator of about 40 lines on `node:crypto`; the
+person keeps the session that comes with it. Each further device of a person signs in with a sign-in link over the API. So a test
+that only needs somebody works in WebKit too, which has no authenticator for tests. The way through the browser's own window is
+tested in Chromium only, by the tests that use `passkeys(page)`. On the demo it is `auth.demo`.
 
 - The fixture starts `moot serve --data <dir> --addr 127.0.0.1:0` with `MOOT_TEST_LIMITS=off` (not for E0-04 and the
   screen `signin/limited`) and reads two lines from stdout:
@@ -283,8 +286,9 @@ only, by the tests that use `passkeys(page)`. On the demo it is `auth.demo`.
   `page.waitForLoadState("networkidle")` in a screen's `reach`. One that is cut off in the middle fails the test now and then.
 - Tests tagged `@clock` start the server with `MOOT_TEST_NOW` and call `page.clock.setFixedTime` with
   the same time. They run only against a debug build.
-- **Plain HTTP on a network.** Away from localhost, a browser on plain HTTP has no passkeys, so nobody can sign in there: the app says so (E7-10), and that is
-  all that is tested. Chromium starts with `--host-resolver-rules=MAP moot.test 127.0.0.1`, and tests use `server.lanUrl` for this.
+- **Plain HTTP on a network.** Away from localhost, a browser on plain HTTP has no passkeys, so nobody can sign in there: the app
+  says so (E7-10), and that is all that is tested. Chromium starts with `--host-resolver-rules=MAP moot.test 127.0.0.1`, and tests
+  use `server.lanUrl` for this.
 - **A dead connection.** `context.setOffline(true)` makes requests fail and fires the browser's `offline`, but leaves
   an open WebSocket open. For a line that goes silent without telling anyone, put a small `node:net` relay
   between the page and the server and stop passing bytes on. To close the socket alone, use
@@ -459,8 +463,8 @@ screenshots and the speed checks. It lives in `crates/moot-server/src/demo.rs`, 
 It has two workspaces, so that the switcher can be seen.
 
 - It is made by **calling the operations** as those people, with the clock set back. So it cannot hold
-  a state that the product cannot make. Only the people are written straight into the stores. They have no real passkey: one signs in with `auth.demo`. Mia has two
-  rows of made-up ones, for the page that lists them.
+  a state that the product cannot make. Only the people are written straight into the stores. They have no real passkey: one signs
+  in with `auth.demo`. Mia has two rows of made-up ones, for the page that lists them.
 - Nothing is random. Texts are written by hand, in a fixed order.
 - It makes no request to anyone: outgoing webhooks and Web Push are stored and shown, but never sent.
 - It prints `Open http://localhost:<port> and pick somebody.` There, on plain HTTP in a network too, one goes in as any of them.
@@ -513,8 +517,9 @@ Japanese and one in Arabic; an edited one; a deleted one whose thread remains; a
 one of Tom; one with 12 different reactions, two of them Mia's; `<script>alert(1)</script>` as text; a
 thread with 14 replies, on a message by Mia, and one with a single reply; a message by Noor.
 
-**Canal Rowing Club**, at `/canal-rowing`: Vera Lindqvist (`vera`, its owner, in no other workspace), Tom, a member, and Mia, a member, with another name there: "Mia (cox)".
-`general` with 12 messages and one mention of Mia, and `boats` with 3 unread. So the switcher has a pill, and Priya, who is only in Harbour Bikes, has no switcher.
+**Canal Rowing Club**, at `/canal-rowing`: Vera Lindqvist (`vera`, its owner, in no other workspace), Tom, a member, and Mia, a
+member, with another name there: "Mia (cox)". `general` with 12 messages and one mention of Mia, and `boats` with 3 unread. So the
+switcher has a pill, and Priya, who is only in Harbour Bikes, has no switcher.
 
 **Time.** Every message is an offset back from the clock at start ("3 days and 5 h 18 min ago"). With
 the real clock, the demo looks recent. For screenshots, `MOOT_TEST_NOW=1773325800000` (Thursday
@@ -804,8 +809,9 @@ They make up the milestone's `security` gate, with the `/security-review` of the
 line per operation say. That line is `fn rule(id: &str) -> Rule`, a `match` with no catch-all for unknown
 ids: a new operation without a line fails.
 
-Actors: `nobody` (no session), `gone` (the session of a user who is deactivated here), `elsewhere` (an owner of another workspace), `server_admin` (a server admin who is in
-no workspace), `foreign` (a token of another workspace), `outsider` (a member who is not in
+Actors: `nobody` (no session), `gone` (the session of a user who is deactivated here), `elsewhere` (an owner of another
+workspace), `server_admin` (a server admin who is in no workspace), `foreign` (a token of another workspace), `outsider` (a member
+who is not in
 the channel), `inside` (in the channel), `author`, `bot` (in the channel), `admin` and `owner` (neither
 in the channel).
 
@@ -825,7 +831,8 @@ in the channel).
 | `AuthorOrAdmin`, `CreatorOrAdmin` | delete; archive, remove member | as named. An admin who is not in a private channel gets 404 |
 | `Own` | sessions, passkeys, tokens, push, `invite.list`, `invite.revoke` | the person whose thing it is; for invites and bots' tokens also `admin` and `owner` |
 
-Refusals are 401 `unauthorized` for `nobody` and `foreign`, 404 `not_found` in a workspace for `gone`, `elsewhere` and `server_admin`, with the body of a workspace that does not exist, 403 `forbidden` for too low a role, for someone who is not
+Refusals are 401 `unauthorized` for `nobody` and `foreign`, 404 `not_found` in a workspace for `gone`, `elsewhere` and
+`server_admin`, with the body of a workspace that does not exist, 403 `forbidden` for too low a role, for someone who is not
 in a public channel and for someone who is not the author, and 404
 `not_found` for a private channel and everything in it. That 404 has the same body as for an id that
 does not exist, so it does not say that the channel exists. After every refusal the database is unchanged.
@@ -899,7 +906,8 @@ some browsers leave that header out. A bearer token needs neither.
 
 ### 9.6 Workspaces and passkeys
 
-`workspaces.rs` has two workspaces, A and B, with the same ids in both: person 2, channel 1, message 5, file 1. So an id that is looked up in the wrong place finds something.
+`workspaces.rs` has two workspaces, A and B, with the same ids in both: person 2, channel 1, message 5, file 1. So an id that is
+looked up in the wrong place finds something.
 
 | Try | Must happen |
 |---|---|

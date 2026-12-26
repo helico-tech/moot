@@ -81,8 +81,9 @@ What each fault gave:
 name work, with any port and over http or https: that plain HTTP on a name is no good is the browser's rule, so we check it.
 
 The [standard](https://www.w3.org/TR/webauthn-3/) has the same: the host must be a domain name, "only the domain format of host is
-allowed here", and `http://localhost:8000` is its own example of an origin that is fine. The scope of a passkey (its "RP ID") is the
-host name, without scheme and port. So a passkey for `localhost` works at every port, and none works after the host name changes.
+allowed here", and `http://localhost:8000` is its own example of an origin that is fine. The scope of a passkey (its "RP ID") is
+the host name, without scheme and port. So a passkey for `localhost` works at every port, and none works after the host name
+changes.
 
 A user id is 1 to 64 bytes and must not say who it is: moot uses 16 random bytes.
 
@@ -94,8 +95,9 @@ const made = await navigator.credentials.create({ publicKey: options });
 await call("passkey.finish", { attempt: start.attempt, credential: (made as PublicKeyCredential).toJSON() });
 ```
 
-`parseRequestOptionsFromJSON` and `navigator.credentials.get` do the same for signing in. No library is needed: these are in Chrome
-129, Safari 18.4 and Firefox 119, and in TypeScript's own types (MDN's data, 26 December 2026). An older browser cannot sign in.
+`parseRequestOptionsFromJSON` and `navigator.credentials.get` do the same for signing in. No library is needed: these are in
+Chrome 129, Safari 18.4 and Firefox 119, and in TypeScript's own types (MDN's data, 26 December 2026). An older browser cannot
+sign in.
 
 | The promise fails with | When |
 |---|---|
@@ -103,13 +105,14 @@ await call("passkey.finish", { attempt: start.attempt, credential: (made as Publ
 | `InvalidStateError` | making one: this device has a passkey of `excludeCredentials` already |
 | `SecurityError` | the host is an IP address, or not the one in the options |
 
-`window.PublicKeyCredential` is not there on plain HTTP, except on localhost. `window.isSecureContext` says which of the two it is.
+`window.PublicKeyCredential` is not there on plain HTTP, except on localhost. `window.isSecureContext` says which of the two it
+is.
 
 ## Tests
 
 **Rust.** An authenticator in software is about 40 lines with `p256`, which `moot-server` has: 37 bytes of authenticator data (the
-SHA-256 of the host, the flags, a counter), for a new key its id and its public point as CBOR, and an ES256 signature over that and
-the SHA-256 of the client data. Flags `0x5d` for a new passkey, `0x1d` for a use, `0x19` without user verification.
+SHA-256 of the host, the flags, a counter), for a new key its id and its public point as CBOR, and an ES256 signature over that
+and the SHA-256 of the client data. Flags `0x5d` for a new passkey, `0x1d` for a use, `0x19` without user verification.
 
 **Chromium** has one in its debugging protocol. The names are from the types of Playwright 1.66:
 
@@ -122,10 +125,12 @@ await cdp.send("WebAuthn.addVirtualAuthenticator", { options: {
 } });
 ```
 
-`WebAuthn.setUserVerified` turns the finger or the PIN off, for the test of a refusal. It belongs to one page: a second tab needs its own.
+`WebAuthn.setUserVerified` turns the finger or the PIN off, for the test of a refusal. It belongs to one page: a second tab needs
+its own.
 
-Playwright 1.66 also has `context.credentials`, for every browser. It puts functions of its own in the place of `navigator.credentials`, so it does not
-test the browser's rules about addresses. moot does not use it: a sign-in link does the same for a test that only needs somebody.
+Playwright 1.66 also has `context.credentials`, for every browser. It puts functions of its own in the place of
+`navigator.credentials`, so it does not test the browser's rules about addresses. moot does not use it: a sign-in link does the
+same for a test that only needs somebody.
 
 ## Not checked
 

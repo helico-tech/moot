@@ -27,12 +27,15 @@ Every story also meets "Done means" in [AGENTS.md](../../AGENTS.md).
 **Done when**
 
 - [ ] The story starts with `node scripts/progress.mjs milestone M3 doing`.
-- [ ] `workspace/0002_files.sql` is that of contract 2, whole: `files`, `users.avatar_file_id`, and `messages_fts` with its triggers and the rebuild. Only
+- [ ] `workspace/0002_files.sql` is that of contract 2, whole: `files`, `users.avatar_file_id`, and `messages_fts` with its
+      triggers and the rebuild. Only
       M3-04 uses the last.
-- [ ] `POST /<workspace>/api/v1/files` follows contract 7 ("Upload"): streamed to `files/tmp` in the workspace's folder, hashed on the way, synced, moved, then the row. The limit is
+- [ ] `POST /<workspace>/api/v1/files` follows contract 7 ("Upload"): streamed to `files/tmp` in the workspace's folder, hashed on
+      the way, synced, moved, then the row. The limit is
       `MOOT_MAX_UPLOAD`. The size of a picture is what the browser sent; the server decodes none.
 - [ ] The server decides the type from the first bytes. Names are cleaned and are never a path.
-- [ ] `GET /<workspace>/files/{id}/{name}` has every header of contract 7, answers a `Range` and `If-None-Match`, and is checked like `file.show`. It asks for no
+- [ ] `GET /<workspace>/files/{id}/{name}` has every header of contract 7, answers a `Range` and `If-None-Match`, and is checked
+      like `file.show`. It asks for no
       `Origin`.
 - [ ] `message.send` takes `files`: up to 10 loose uploads of the sender, then the text may be empty. `Message.files` is filled.
 - [ ] `message.delete` removes the rows of its files, and after the commit the bytes that no row names.
@@ -126,8 +129,8 @@ Every story also meets "Done means" in [AGENTS.md](../../AGENTS.md).
 - [ ] The gates `ci`, `e2e`, `design` and `security` of M3 are `pass`, and `work/design-review/M3.md` is written.
 - [ ] README and CHANGELOG say what works now.
 - [ ] `just release 0.5.0` ends without an error (release 6): tag, GitHub release, image, formula.
-- [ ] On the owner's Mac: upgraded with Homebrew, `moot --version` prints `moot 0.5.0`, the service runs, and search finds a message written
-      with 0.4.0.
+- [ ] On the owner's Mac: upgraded with Homebrew, `moot --version` prints `moot 0.5.0`, the service runs, and search finds a
+      message written with 0.4.0.
 - [ ] `work/progress.json` has M3 as `released`, `v0.5.0`, in Homebrew.
 
 **Test**

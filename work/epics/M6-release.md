@@ -28,7 +28,8 @@ Every story also meets "Done means" in [AGENTS.md](../../AGENTS.md).
 **Done when**
 
 - [ ] The story starts with `node scripts/progress.mjs milestone M6 doing`.
-- [ ] `moot backup <folder>` does the five steps of release 8 ("Backup"), beside a running server: each workspace, then `server.db`. It prints the folder, a line per workspace with the number of messages and
+- [ ] `moot backup <folder>` does the five steps of release 8 ("Backup"), beside a running server: each workspace, then
+      `server.db`. It prints the folder, a line per workspace with the number of messages and
       files, and the size.
 - [ ] It refuses a folder that exists. A folder without `.part` is always a whole backup.
 - [ ] The events of the copy are started over, as in contract 5. The code is that of the copy before a migration (M1-09).
@@ -87,7 +88,8 @@ Every story also meets "Done means" in [AGENTS.md](../../AGENTS.md).
       command names the `moot` of Homebrew, `target/release/moot` from `main` takes its place.
 - [ ] Every other command of release 8 was run as written, or put right: the nightly backup with cron and with Docker, both restores, going
       back to an older version, `tailscale serve`, the Cloudflare Tunnel. Only `docker compose pull` waits for M6-06: `next` is in no registry.
-- [ ] Behind Caddy these work: sign in with a passkey, the `__Host-` cookie, the stream for an hour, an upload of 50 MB, a push, and the rate limit per
+- [ ] Behind Caddy these work: sign in with a passkey, the `__Host-` cookie, the stream for an hour, an upload of 50 MB, a push,
+      and the rate limit per
       visitor.
 - [ ] Each point of the "Checklist for a host" is true and can be checked by a host.
 

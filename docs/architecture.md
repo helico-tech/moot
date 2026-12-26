@@ -5,8 +5,8 @@ contradict it. Decisions behind it are in [adr/](adr/). Details:
 [contract](design/contract.md) (tables, operations, events),
 [UI](design/ui.md), [testing](design/testing.md), [release](design/release.md).
 
-The design pages describe moot from 0.4.0 on ([M2.5](../work/epics/M2.5-workspaces.md)): several workspaces, and passkeys. Up to 0.3.0 one server
-is one workspace at `/`, people have a password, and everything is in one `moot.db`.
+The design pages describe moot from 0.4.0 on ([M2.5](../work/epics/M2.5-workspaces.md)): several workspaces, and passkeys. Up to
+0.3.0 one server is one workspace at `/`, people have a password, and everything is in one `moot.db`.
 
 ## What it is
 
@@ -54,7 +54,8 @@ exceptions.
 **An event** is one fact that happened (`message.created`). Every operation that changes data other
 people see, or one's other tabs show, writes its events to the `events` table in the same SQLite
 transaction, each with the next `seq`. The contract lists the few that write none.
-Every reader gets the same stream: the web app, `moot watch`, bots, outgoing webhooks. Each workspace has its own; the server has none.
+Every reader gets the same stream: the web app, `moot watch`, bots, outgoing webhooks. Each workspace has its own; the server has
+none.
 
 So a developer extends moot by adding an operation, and integrates with it by reading events.
 There is no third way in. Routes outside the table are a short fixed list (below) and a test
@@ -127,11 +128,11 @@ Uploaded bytes live on disk at `workspaces/<id>/files/<first two of sha256>/<sha
 
 ## Operations (v1)
 
-Who: `anyone` (no sign-in), `account` (signed in on this server), `server admin`, `member` (a user of this workspace),
-`admin` (its owner or an admin of it). Handlers add the per-thing checks: channel membership, authorship. `mcp: no` marks
-operations that hand over identity, and the few that only a browser needs; they are never MCP tools. An operation of the
-server knows only the browser's session: a token belongs to a user of one workspace. Six operations of a workspace need a session too;
-the contract names them.
+Who: `anyone` (no sign-in), `account` (signed in on this server), `server admin`, `member` (a user of this workspace), `admin`
+(its owner or an admin of it). Handlers add the per-thing checks: channel membership, authorship. `mcp: no` marks operations that
+hand over identity, and the few that only a browser needs; they are never MCP tools. An operation of the server knows only the
+browser's session: a token belongs to a user of one workspace. Six operations of a workspace need a session too; the contract
+names them.
 
 ### Of the server, at `/api/v1/`
 
@@ -230,8 +231,9 @@ A test holds this page against the code, so what is still in the code is listed.
 
 ## Routes outside the table
 
-The whole list. A test compares the router to the table plus this list. From M2.5 all but the last three rows are under `/{workspace}`: `/{workspace}/api/v1/events`,
-`/{workspace}/files/{id}/{name}`, `/{workspace}/hooks/{token}`, `/{workspace}/mcp`. M2.5-01 writes them so in the table.
+The whole list. A test compares the router to the table plus this list. From M2.5 all but the last three rows are under
+`/{workspace}`: `/{workspace}/api/v1/events`, `/{workspace}/files/{id}/{name}`, `/{workspace}/hooks/{token}`, `/{workspace}/mcp`.
+M2.5-01 writes them so in the table.
 
 | Route | Why it is not an operation |
 |---|---|
@@ -278,15 +280,15 @@ stream with that `seq`. Nothing can fall between the two, as long as every list 
 
 ## Signing in
 
-- **First start.** With no account the server prints a setup link (`/setup#<token>`);
-  `moot setup-link` makes a new one, and the earlier one stops working. The page names the first workspace and its address, and makes its
-  owner, who is also the first server admin.
+- **First start.** With no account the server prints a setup link (`/setup#<token>`); `moot setup-link` makes a new one, and the
+  earlier one stops working. The page names the first workspace and its address, and makes its owner, who is also the first server
+  admin.
 - **No passwords.** People sign in with a passkey: one button, no handle to type, and their finger, face or PIN. The server
   keeps only the public half ([ADR 0004](adr/0004-passkeys.md)).
-- **People** join a workspace with an invite link. Someone new picks a name and a handle and makes a passkey. Someone with an account presses
-  "Join".
-- **A second device, and the way back.** A sign-in link signs one browser in, once, and asks to make a passkey there. One makes it in
-  settings; a server admin makes it for somebody who lost everything; on the server it is `moot sign-in-link <handle>`. An
+- **People** join a workspace with an invite link. Someone new picks a name and a handle and makes a passkey. Someone with an
+  account presses "Join".
+- **A second device, and the way back.** A sign-in link signs one browser in, once, and asks to make a passkey there. One makes it
+  in settings; a server admin makes it for somebody who lost everything; on the server it is `moot sign-in-link <handle>`. An
   admin of a workspace cannot: the account may be in other workspaces too.
 - **The address.** Browsers allow passkeys on HTTPS and on `http://localhost`, never on an IP address, and each passkey belongs to
   one host name. The [contract](design/contract.md#where-passkeys-work) says what moot does elsewhere, and after the name changes.
@@ -316,8 +318,8 @@ stream with that `seq`. Nothing can fall between the two, as long as every list 
 
 Worked out when a message is written: mentioned people, the other people of a DM, and people in
 the thread, each cut down by their channel and personal notify level. The web app shows unread
-counts and plays no sound. Another workspace with something new has a mark in the switcher. Web Push reaches people who have not used moot in the last 2 minutes; it
-needs HTTPS or localhost, as signing in does, and is switched on per workspace.
+counts and plays no sound. Another workspace with something new has a mark in the switcher. Web Push reaches people who have not
+used moot in the last 2 minutes; it needs HTTPS or localhost, as signing in does, and is switched on per workspace.
 
 ## MCP
 
@@ -351,8 +353,8 @@ from events in one module (`applyEvent`), and changes things only by calling ope
 text is Markdown rendered to React elements with HTML switched off, so nothing a person types can
 run. It is an installable PWA; it does not work offline.
 
-A page belongs to one workspace, the first part of its address. Switching loads the page anew, so nothing of one workspace stays in the
-memory of another. `/login`, `/setup`, `/link` and `/server` belong to the server.
+A page belongs to one workspace, the first part of its address. Switching loads the page anew, so nothing of one workspace stays
+in the memory of another. `/login`, `/setup`, `/link` and `/server` belong to the server.
 
 ## Running it
 
@@ -371,8 +373,8 @@ The data folder is made with mode 0700, and the files in it with 0600, for a fol
 is open to others. `SIGTERM` closes the streams with 1001, which tells clients to
 come back, and the process ends with exit 0 within 10 seconds.
 
-A data folder from before 0.4.0 is never changed or removed. `serve` moves what is in it to `before-0.4.0/` in the same folder, says so, and starts as
-a new server ([contract](design/contract.md#a-folder-from-before-040)).
+A data folder from before 0.4.0 is never changed or removed. `serve` moves what is in it to `before-0.4.0/` in the same folder,
+says so, and starts as a new server ([contract](design/contract.md#a-folder-from-before-040)).
 
 One process, held to that by a lock on `<data>/moot.lock`. `shortcut: one process holds the broadcast and the rate limits, upgrade when someone
 needs two nodes.`

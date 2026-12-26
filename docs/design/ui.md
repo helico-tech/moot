@@ -266,7 +266,8 @@ Of the server:
 | `/server`, `/server/<page>` with `workspaces`, `people` | the server's settings, for a server admin |
 | `/kit/<part>` | every component, in six parts; not linked, loaded on its own, needs no sign-in |
 
-Of a workspace. All of them are behind its address, which this page leaves out: `/c/7` is `/harbour-bikes/c/7`. The router has `/<workspace>` as its base.
+Of a workspace. All of them are behind its address, which this page leaves out: `/c/7` is `/harbour-bikes/c/7`. The router has
+`/<workspace>` as its base.
 
 | Path | Shows |
 |---|---|
@@ -280,12 +281,14 @@ Of a workspace. All of them are behind its address, which this page leaves out: 
 | `/settings`, `/settings/<page>` with `profile`, `account`, `notifications`, `tokens`, `people`, `invites`, `bots`, `webhooks`, `workspace` | settings; `/settings` is the list on a phone and Profile when wider |
 | anything else | not found |
 
-**Another workspace is another page load.** The switcher is a list of links, and none of them stays inside the app: the cache, the stream and what was typed belong to one
-workspace, and so nothing of one can show in another.
+**Another workspace is another page load.** The switcher is a list of links, and none of them stays inside the app: the cache, the
+stream and what was typed belong to one workspace, and so nothing of one can show in another.
 
-Kept in the browser (`localStorage`, prefix `moot.`): `theme`, `user` (the id of the account whose all the rest is), `workspace` (the address of the last one). For each workspace, with its id in the name (`moot.3.last`), so that a new
-address loses nothing: `last` (conversation), `draft.<channel>` and `draft.<channel>.<root>`, `edit.<channel>.<message>` (a change that is not saved), `unsent` (messages the server has not taken), `emoji` (recent). Signing out clears all but
-`theme`, for every workspace. In the tab alone (`sessionStorage`): the link of `/setup`, `/link` and `/invite`, and what was typed there, until there is an account.
+Kept in the browser (`localStorage`, prefix `moot.`): `theme`, `user` (the id of the account whose all the rest is), `workspace`
+(the address of the last one). For each workspace, with its id in the name (`moot.3.last`), so that a new address loses nothing:
+`last` (conversation), `draft.<channel>` and `draft.<channel>.<root>`, `edit.<channel>.<message>` (a change that is not saved),
+`unsent` (messages the server has not taken), `emoji` (recent). Signing out clears all but `theme`, for every workspace. In the
+tab alone (`sessionStorage`): the link of `/setup`, `/link` and `/invite`, and what was typed there, until there is an account.
 
 ## 4. Components
 
@@ -391,7 +394,8 @@ The mark (40 px), a `hero` title, one line in `--text-dim`, fields 16 px apart, 
         [      Make a passkey       ]     Sign in
 ```
 
-"Make a passkey" checks the fields with `….start`, then opens the browser's own window, then calls `….finish`. While that window is open the button is loading and says "Look at your browser…".
+"Make a passkey" checks the fields with `….start`, then opens the browser's own window, then calls `….finish`. While that window
+is open the button is loading and says "Look at your browser…".
 
 | Page | Calls | States |
 |---|---|---|
@@ -401,22 +405,25 @@ The mark (40 px), a `hero` title, one line in `--text-dim`, fields 16 px apart, 
 | Invite, no account here | `invite.show`, then `invite.start`, `invite.finish` → `#general` | loading. No token in the link: says where the link is, no form. Ended: a title that says how (expired, used, cancelled) and a sentence, no form; the same for a link that never worked, and when it ends while somebody types. Handle taken: field error, which also says to sign in when it is yours. Below the form: "Already have an account? Sign in", which comes back to this page. Not loaded: says so, with "Try again" |
 | Invite, signed in | `invite.show`, then `invite.join` → `#general` | "Join Harbour Bikes", as whom, and one button "Join". In it already, whatever the link: says so, and "Open moot". Taken out of it: says so, no button |
 
-**When passkeys cannot work here.** These pages, all but the demo's, look before they draw a form. They show one of two notices in its place:
+**When passkeys cannot work here.** These pages, all but the demo's, look before they draw a form. They show one of two notices in
+its place:
 
 | What is wrong | How the page knows |
 |---|---|
 | The address: plain HTTP that is not localhost, or an IP address | `isSecureContext` is false, or the host is an address of numbers. (`127.0.0.1` goes to `localhost` by itself; contract, section 6.) |
 | The browser is too old | there is no `PublicKeyCredential`, or it lacks `parseCreationOptionsFromJSON` |
 
-**Use your passkey again.** Any call can answer that a fresh passkey is needed (`forbidden`, field `session`). One place in the app deals with it: a `confirm` dialog with one button "Use passkey", then the same call again. Cancel leaves everything as it was. When another account's passkey was
-used, the page loads again and is theirs.
+**Use your passkey again.** Any call can answer that a fresh passkey is needed (`forbidden`, field `session`). One place in the
+app deals with it: a `confirm` dialog with one button "Use passkey", then the same call again. Cancel leaves everything as it was.
+When another account's passkey was used, the page loads again and is theirs.
 
 On a phone the button of these pages sticks to the bottom of the screen while the form is longer than that, so it
 is in view beside a keyboard too.
 
 The handle is suggested from the name while the person has not typed one: lower case, spaces to `-`, only allowed
-characters; the address from the workspace's name in the same way. Tokens are read from the `#` part, then removed from the address bar. The tab keeps the token, and what was typed,
-until there is an account: a phone reloads a page by itself when one comes back from another app. A new passkey is named after the browser and the system: "Safari on iPhone".
+characters; the address from the workspace's name in the same way. Tokens are read from the `#` part, then removed from the
+address bar. The tab keeps the token, and what was typed, until there is an account: a phone reloads a page by itself when one
+comes back from another app. A new passkey is named after the browser and the system: "Safari on iPhone".
 
 ### 5.2 Shell and sidebar
 
@@ -453,9 +460,12 @@ Direct messages        +  new message
 - **Selected** follows the route; in settings, search and the channel browser nothing is selected, except "Browse channels" on its page.
 - "Browse channels" stands 8 px below the last channel: from there on the rows do something.
 - The rows are a list, and the start of a conversation is a group with the conversation's name: "Invite people" is in both, and in the people pane, and one who hears the page must know which it is. For the same reason the rows with their "+" are the group "Channels": "New channel" is also in the header of `/channels`.
-- **Switching.** With more than one workspace the menu starts with them, by name: a tick at the one you are in, **bold** with something unread, a pill with what is for you, as in the sidebar. A press opens the
-  workspace, at the conversation you had there last. What it shows comes from `account.show`, asked at the start, when the tab is shown, when the menu opens, and once a minute while the tab is shown.
-- **The dot** (8 px, `--accent`) stands behind the name while another workspace has something for you or unread. It is not on a phone's back arrow, and not in the tab's title: those are about this workspace.
+- **Switching.** With more than one workspace the menu starts with them, by name: a tick at the one you are in, **bold** with
+  something unread, a pill with what is for you, as in the sidebar. A press opens the workspace, at the conversation you had there
+  last. What it shows comes from `account.show`, asked at the start, when the tab is shown, when the menu opens, and once a minute
+  while the tab is shown.
+- **The dot** (8 px, `--accent`) stands behind the name while another workspace has something for you or unread. It is not on a
+  phone's back arrow, and not in the tab's title: those are about this workspace.
 
   ```
   ✓ Harbour Bikes
@@ -469,8 +479,11 @@ Direct messages        +  new message
     Server settings            a server admin only
     moot 1.4.2
   ```
-- **Workspace menu:** the workspaces, then Invite people, People, Browse channels, Settings, Keyboard shortcuts; for a server admin New workspace and Server settings; then "moot 1.4.2" as plain text. **Your menu:** Set a status (profile settings with that field focused), Settings, Sign out (`auth.logout`; it ends the sign-in for all your workspaces in this browser).
-- **Browser tab:** `(3) #general · Harbour Bikes`, the number being all pills together; on other pages their title, `Settings · Harbour Bikes`. The favicon gets a red dot (`--danger-fill`, 10 of 32 units, top right) while it is above 0.
+- **Workspace menu:** the workspaces, then Invite people, People, Browse channels, Settings, Keyboard shortcuts; for a server
+  admin New workspace and Server settings; then "moot 1.4.2" as plain text. **Your menu:** Set a status (profile settings with
+  that field focused), Settings, Sign out (`auth.logout`; it ends the sign-in for all your workspaces in this browser).
+- **Browser tab:** `(3) #general · Harbour Bikes`, the number being all pills together; on other pages their title,
+  `Settings · Harbour Bikes`. The favicon gets a red dot (`--danger-fill`, 10 of 32 units, top right) while it is above 0.
 
 | State | Look |
 |---|---|
@@ -691,7 +704,8 @@ On a phone a table row keeps its first two facts and puts actions behind ⋯.
 Until Profile is there (M4), `/settings` itself is the page "On this device", under "You" in the navigation. On a phone, which has no
 navigation, rows below it lead to Account (from M2.5), Invites and, for an admin, to Workspace.
 
-**Server settings**, `/server`. The same page with its own navigation, "Workspaces" and "People", and "‹ Back to Harbour Bikes" (or "‹ Back" when one is in none).
+**Server settings**, `/server`. The same page with its own navigation, "Workspaces" and "People", and "‹ Back to Harbour Bikes"
+(or "‹ Back" when one is in none).
 
 | Page | Contents | Calls | States beyond loading and failed |
 |---|---|---|---|
@@ -718,10 +732,12 @@ navigation, rows below it lead to Account (from M2.5), Invites and, for an admin
 
 ### 5.15 Your workspaces, `/`
 
-A card as in 5.1: the mark, "Your workspaces", and a row for each of `account.show`: its name, below it its address, bold and a pill as in the switcher. A press opens it. Below them "New workspace" for a server admin, and "Signed in as Mia Larsen. Sign out".
+A card as in 5.1: the mark, "Your workspaces", and a row for each of `account.show`: its name, below it its address, bold and a
+pill as in the switcher. A press opens it. Below them "New workspace" for a server admin, and "Signed in as Mia Larsen. Sign out".
 
-It shows only when there is something to choose: more than one, and none that this browser had before. So one sees it right after signing in. **In no workspace:** "You’re in no workspace", "Ask somebody for an invite." and "Sign out"; for a server admin
-"Make a workspace, or ask somebody for an invite." and "New workspace".
+It shows only when there is something to choose: more than one, and none that this browser had before. So one sees it right after
+signing in. **In no workspace:** "You’re in no workspace", "Ask somebody for an invite." and "Sign out"; for a server admin "Make
+a workspace, or ask somebody for an invite." and "New workspace".
 
 ## 6. Conversation behaviour
 
@@ -849,7 +865,9 @@ F6 goes to the selected row of the sidebar, to a message, to the text of the com
 Sentence case, no exclamation marks, no "please", no "oops". "you", never "the user". Curly quotes and "…" in one character.
 Buttons say what they do; a confirmation's button repeats its verb (Delete, Leave, Revoke), next to Cancel. An error says what happened, then what to do. `{x}` is filled in. A message that comes from the server is shown as it is; the server uses the texts of this table.
 
-**Words.** channel, direct message (sidebar title), message, thread, reply, handle, workspace, people (not users, members), admin, server admin, passkey, sign-in link, account (what is the same everywhere; not for a person in one workspace), sign in, sign out, archive, access token, incoming webhook, outgoing webhook.
+**Words.** channel, direct message (sidebar title), message, thread, reply, handle, workspace, people (not users, members), admin,
+server admin, passkey, sign-in link, account (what is the same everywhere; not for a person in one workspace), sign in, sign out,
+archive, access token, incoming webhook, outgoing webhook.
 
 | Where | Text |
 |---|---|
@@ -1000,10 +1018,15 @@ Buttons say what they do; a confirmation's button repeats its verb (Delete, Leav
 | `badge-96.png` | the two bubbles in white on nothing, for Android notifications |
 
 - The mark is the picture of every workspace too (24 px in the sidebar, 40 px on sign-in pages); the name tells them apart.
-- **The app on a home screen is the server, not a workspace** (from M4): one app, with `id`, `start_url` and `scope` `/`, so switching stays inside it, and it opens the workspace one had last. Pushes are per workspace: the page registers the one `/sw.js` with
-  the scope `/<workspace>/`, so the browser keeps a subscription for each, and a press on a notification opens a window of that workspace.
+- **The app on a home screen is the server, not a workspace** (from M4): one app, with `id`, `start_url` and `scope` `/`, so
+  switching stays inside it, and it opens the workspace one had last. Pushes are per workspace: the page registers the one
+  `/sw.js` with the scope `/<workspace>/`, so the browser keeps a subscription for each, and a press on a notification opens a
+  window of that workspace.
 - The manifest has name `moot`, `display: standalone`, `background_color` and `theme_color` #F6F6F8.
-- **moot.helico.app** uses the same `tokens.css`, Inter, mark, buttons, radii and both themes. One page, at most 1040 px wide: wordmark and a GitHub link; a 40/44 px 600 headline; one sentence; the install command in a `copy-field`; one large screenshot from the screenshot suite, light or dark to match the visitor; seven short facts from the vision; how to run it; a footer. No illustrations, no gradients, no tracking, no claims we cannot show. Its text follows section 8.
+- **moot.helico.app** uses the same `tokens.css`, Inter, mark, buttons, radii and both themes. One page, at most 1040 px wide:
+  wordmark and a GitHub link; a 40/44 px 600 headline; one sentence; the install command in a `copy-field`; one large screenshot
+  from the screenshot suite, light or dark to match the visitor; seven short facts from the vision; how to run it; a footer. No
+  illustrations, no gradients, no tracking, no claims we cannot show. Its text follows section 8.
 
 ## 10. Screen catalogue
 
@@ -1011,7 +1034,8 @@ The list the screenshot suite photographs, and the unit of design review: every 
 phone 390×844} × {light, dark}. A row is a screen in one state. Its id is `<screen>/<state>` and stable: file names, issues and
 reviews use it. A new screen or state gets a row here first. "From" is the milestone that builds it.
 
-The server is `moot serve --demo` signed in as Mia, unless the row says otherwise. From M2.5 a path is one of `/harbour-bikes`, unless it is one of the server. People, channels and
+The server is `moot serve --demo` signed in as Mia, unless the row says otherwise. From M2.5 a path is one of `/harbour-bikes`,
+unless it is one of the server. People, channels and
 messages are the demo team in [testing](testing.md), section 5; how a state is reached and held is its section 6. `kit` rows are photographed at full length, the one exception to
 "the window only"; each shows what is built so far.
 
@@ -1290,7 +1314,8 @@ Each line is needed by a behaviour above. If the contract page differs, one of t
 
 ## 13. Not in v1
 
-A picture for a workspace · going to a workspace with a key · leaving or deleting a workspace · a push for all workspaces with one switch · signing in through autofill ·
+A picture for a workspace · going to a workspace with a key · leaving or deleting a workspace · a push for all workspaces with one
+switch · signing in through autofill ·
 Sound and a setting for it · `@here` · mark as unread · "also send to the channel" · emoji skin tones · syntax colours ·
 collapsing long messages · hiding the sidebar · panes one can resize · a pop-up for a new message · swipe gestures · a QR code for invites · "joined" and "left" lines in a conversation ·
 setting yourself away · a sheet of all files in a channel · a formatting toolbar · an app badge count.

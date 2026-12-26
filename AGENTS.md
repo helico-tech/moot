@@ -2,7 +2,8 @@
 
 Team chat a small team hosts for itself. One Rust binary, `moot`: `moot serve` runs the server
 with the web app inside, the rest is the CLI. One server holds several workspaces, each with its own SQLite file and folder of
-uploads, and one small database for accounts and passkeys (from M2.5; until then one server is one workspace). Read [docs/architecture.md](docs/architecture.md) first, then the design
+uploads, and one small database for accounts and passkeys (from M2.5; until then one server is one workspace). Read
+[docs/architecture.md](docs/architecture.md) first, then the design
 page for what you touch. Start work from [work/queue.md](work/queue.md).
 
 ## Build, run, test
@@ -71,7 +72,8 @@ no service to start.
 `moot-server/src/ops/<noun>.rs`, with its events. 3. A test through the router: the good path, who
 may not call it, bad input. 4. `just gen`. 5. Use it from the web app if a screen needs it.
 
-**Add a table or a column.** A new numbered file in `crates/moot-server/migrations/` (from M2.5 in its `server/` or `workspace/`); never edit
+**Add a table or a column.** A new numbered file in `crates/moot-server/migrations/` (from M2.5 in its `server/` or `workspace/`);
+never edit
 an old one. The queries go in `store`.
 
 **Add a screen or a state.** 1. Build it from `components/ui/`. 2. Add it to the screen catalogue

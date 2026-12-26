@@ -20,7 +20,8 @@ Every story also meets "Done means" in [AGENTS.md](../../AGENTS.md).
 
 ## M4-01 Your profile
 
-**Goal.** People look like themselves: a name, a picture and a line about what they are doing, in each workspace. The handle is in the account since M2.5-06. The profile is here and not in M5,
+**Goal.** People look like themselves: a name, a picture and a line about what they are doing, in each workspace. The handle is in
+the account since M2.5-06. The profile is here and not in M5,
 because the notifications page of M4-04 needs `user.update` too.
 
 **Depends on:** M3-05
@@ -33,7 +34,8 @@ because the notifications page of M4-04 needs `user.update` too.
 - [ ] A picture is a loose upload of the caller, of the four types and at most 2 MB. Every member can read it, it is not swept, and the
       old one is removed.
 - [ ] `/settings/profile` is that of ui 5.13. The browser crops to a square of at most 512 px before it uploads. Leaving with changes asks.
-- [ ] A change shows at once for others, on old messages too, and in this workspace only. The page says so to who is in more than one.
+- [ ] A change shows at once for others, on old messages too, and in this workspace only. The page says so to who is in more than
+      one.
 - [ ] `/settings` is the list on a phone and Profile when wider. The theme moves to the Profile page. Your menu has "Set a status", and your
       own profile has "Edit profile".
 - [ ] In the demo Mia, Tom, Priya and Jonas have a drawn picture.
@@ -80,7 +82,8 @@ because the notifications page of M4-04 needs `user.update` too.
 
 **Done when**
 
-- [ ] `workspace/0003_push.sql` has `push_subscriptions` and `workspace.push_key` of contract 2. The key is made at the next start.
+- [ ] `workspace/0003_push.sql` has `push_subscriptions` and `workspace.push_key` of contract 2. The key is made at the next
+      start.
 - [ ] `push.key`, `push.subscribe` and `push.unsubscribe` do what contract 4 says. `push.subscribe` takes only the four push services,
       and needs a session.
 - [ ] After the commit of `message.send`, a push goes to everyone whom the rule of M2-07 names, unless one of their clients said `active` in the
@@ -88,8 +91,8 @@ because the notifications page of M4-04 needs `user.update` too.
 - [ ] Title, body, tag, address, lifetime and urgency are those of contract 6 ("Who is notified"). 404 or 410 removes the
       subscription; any other failure is one line in the log.
 - [ ] Sending never slows `message.send` down.
-- [ ] Signing out ends the pushes of that session in every workspace. Before it sends, the server looks whether the session still exists.
-      Two workspaces of one person have a subscription each; the title names the workspace. The demo never sends one.
+- [ ] Signing out ends the pushes of that session in every workspace. Before it sends, the server looks whether the session still
+      exists. Two workspaces of one person have a subscription each; the title names the workspace. The demo never sends one.
 
 **Test**
 
@@ -106,8 +109,8 @@ because the notifications page of M4-04 needs `user.update` too.
 
 **Done when**
 
-- [ ] `public/sw.js` and `app/push.ts` are those of web-stack ("Installable app and push"): push only, no cache. The page registers the worker with the scope of its
-      workspace, so each has a switch of its own. The worker shows every push it
+- [ ] `public/sw.js` and `app/push.ts` are those of web-stack ("Installable app and push"): push only, no cache. The page
+      registers the worker with the scope of its workspace, so each has a switch of its own. The worker shows every push it
       gets.
 - [ ] Pressing a notification brings moot to the front at that message, or opens it.
 - [ ] `/settings/notifications` is that of ui 5.13, with each state: off, on, blocked by the browser, not yet
@@ -129,7 +132,8 @@ shows on a real phone.
 **Done when**
 
 - [ ] `manifest.webmanifest` and the icons of ui 9 are served (`icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `badge-96.png`). Chrome
-      says that the page can be installed. The app is the server and not one workspace: it starts at `/`, its scope is `/`, and switching stays inside it (ui 9).
+      says that the page can be installed. The app is the server and not one workspace: it starts at `/`, its scope is `/`, and
+      switching stays inside it (ui 9).
 - [ ] Every line of ui 3 ("Phone, below 700 px") holds on every screen of the catalogue up to M4.
 - [ ] With the keyboard open the composer sits on it and the newest message is in view, on iOS too (`visualViewport`).
 - [ ] Nothing is under the notch or the home bar, also when moot runs from the Home Screen.
@@ -153,7 +157,8 @@ shows on a real phone.
 
 - [ ] The gates `ci`, `e2e`, `design` and `security` of M4 are `pass`, and `work/design-review/M4.md` is written.
 - [ ] The owner tried it before the release, on an address with HTTPS: an iPhone and an Android phone with moot on the Home Screen, the
-      keyboard, a real push for each of two workspaces, pressing it, and signing in with a passkey in the app on the Home Screen. No machine can check this (testing, "Not in v1").
+      keyboard, a real push for each of two workspaces, pressing it, and signing in with a passkey in the app on the Home Screen.
+      No machine can check this (testing, "Not in v1").
 - [ ] README and CHANGELOG say what works now.
 - [ ] `just release 0.6.0` ends without an error (release 6): tag, GitHub release, image, formula.
 - [ ] On the owner's Mac: upgraded with Homebrew, `moot --version` prints `moot 0.6.0`, the service runs.
