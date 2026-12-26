@@ -12,7 +12,7 @@ import { Shortcuts } from "@/features/palette/Shortcuts";
 import { NewMessage } from "@/features/people/NewMessage";
 import { SettingsNav } from "@/features/settings/SettingsNav";
 import { Sidebar } from "@/features/sidebar/Sidebar";
-import { focusPage } from "@/lib/focus";
+import { focusPage, inFront } from "@/lib/focus";
 import { pressed } from "@/lib/keys";
 import { useNarrow, usePhone } from "@/lib/phone";
 import { cn } from "@/lib/utils";
@@ -48,9 +48,6 @@ export function Shell() {
   const list = phone && pathname === "/" && !end;
   const frame = useRef<HTMLDivElement>(null);
 
-  /** What is in front: a right pane, or the page. */
-  const front = () => frame.current?.querySelector("aside") ?? frame.current?.querySelector("main");
-
   useBackCloses();
 
   // A new page takes the focus with it, or it would be lost with what was pressed. Unless the page has put it somewhere itself.
@@ -61,13 +58,17 @@ export function Shell() {
     if (first && pathname === "/" && !phone) return; // it goes on to a conversation, and nobody has pressed anything
     at.current = pathname;
     if (!first && how !== "REPLACE") moved.current = true;
-    const page = front();
+    const page = inFront();
     if (first || !page) return;
     // When an address gives way to another one, as a channel's name does to its id, nobody has gone anywhere.
     const takes = moved.current || lost();
     moved.current = false;
+    if (!takes) return;
     // What led here can be in a sheet that closes with it, and until that has closed the page takes no focus.
-    if (takes) queueMicrotask(() => { if (!page.contains(document.activeElement)) focusPage(page); });
+    queueMicrotask(() => {
+      // Never behind an open dialog: what one types would go there unseen. One that closes gives the focus to the page itself.
+      if (!page.contains(document.activeElement) && !document.querySelector("[data-slot=dialog][data-open]")) focusPage(page);
+    });
   }, [pathname, how, phone]);
 
   // What had the focus can be gone when the window crosses to another layout, such as the way back. The other way back is the first thing in front.
@@ -75,7 +76,7 @@ export function Shell() {
   useEffect(() => {
     if (was.current === layout) return;
     was.current = layout;
-    if (lost()) front()?.focus();
+    if (lost()) inFront()?.focus();
   }, [layout]);
 
   const count = boot ? forYou(boot) : 0;
@@ -126,7 +127,7 @@ export function Shell() {
   return (
     <ConnectionContext value={connection}><ForYou value={count}>
       <div ref={frame} className="flex h-dvh overflow-hidden bg-sidebar pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
-        {!phone && talk && <SkipLink onSkip={() => front()?.focus()}>Skip to the conversation</SkipLink>}
+        {!phone && talk && <SkipLink onSkip={() => inFront()?.focus()}>Skip to the conversation</SkipLink>}
         {!phone && !end && <div className="w-64 shrink-0 border-r"><Pane as="h2">{inSettings ? <SettingsNav boot={boot} /> : <Sidebar start={start} open={open} {...make} />}</Pane></div>}
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           {list ? <main aria-label={name} tabIndex={-1} className="min-h-0 flex-1 outline-none"><Pane><Sidebar start={start} open={open} {...make} /></Pane></main> : <Pane whole><Outlet context={start} /></Pane>}
