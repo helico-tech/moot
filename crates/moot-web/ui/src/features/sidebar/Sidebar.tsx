@@ -1,5 +1,6 @@
 import { useLocation, useMatch, useNavigate } from "react-router";
 import type { Schema } from "@/api/client";
+import { hasNews } from "@/app/account";
 import type { Start } from "@/app/boot";
 import { CantBoot } from "@/app/CantBoot";
 import { ConnectionBar } from "@/app/ConnectionBar";
@@ -9,13 +10,13 @@ import { Button, type ButtonProps } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
 import { SearchButton } from "@/components/ui/input";
-import { Menu, MenuItem, MenuLine, MenuNote } from "@/components/ui/menu";
+import { Menu, MenuGroup, MenuItem, MenuLine, MenuLink, MenuNote } from "@/components/ui/menu";
 import { NavItem, NavList } from "@/components/ui/nav-item";
 import { SectionLabel } from "@/components/ui/section-label";
 import { Loading, Skeleton } from "@/components/ui/skeleton";
 import { Tooltip } from "@/components/ui/tooltip";
 import logo from "@/components/logo.svg?inline";
-import { listed } from "@/features/conversation/channels";
+import { conversations, forYou, listed, stateOf } from "@/features/conversation/channels";
 import { JUMP } from "@/features/palette/Palette";
 import { Settings } from "@/features/settings/pages";
 import { cn } from "@/lib/utils";
@@ -28,15 +29,17 @@ const ON_SIDE = "bg-pressed";
 /** The same for the ground of a button whose menu is open. */
 const OPEN = "data-popup-open:bg-pressed";
 
-/** The mark and the workspace's name. Without a name: the server has not said it yet. */
-function Workspace({ name, className, ...props }: ButtonProps & { name: string | undefined }) {
+/** The mark and the workspace's name. Without a name: the server has not said it yet. `news`: another workspace has something new. */
+function Workspace({ name, news, className, ...props }: ButtonProps & { name: string | undefined; news: boolean }) {
+  const label = name === undefined ? "Loading" : news ? `${name}, something new in another workspace` : undefined;
   return (
     <Tooltip text={name ?? ""} side="right" whenCut>
       {/* 4 px around the mark, one of them the border. The name then starts where the names of the rows below it do. */}
-      <Button variant="ghost" aria-label={name === undefined ? "Loading" : undefined} aria-busy={name === undefined} className={cn("max-w-full min-w-0 gap-2 pr-2 pl-[3px] font-semibold max-sm:pr-2 max-sm:pl-[3px]", className, OPEN)} {...props}>
+      <Button variant="ghost" aria-label={label} aria-busy={name === undefined} className={cn("max-w-full min-w-0 gap-2 pr-2 pl-[3px] font-semibold max-sm:pr-2 max-sm:pl-[3px]", className, OPEN)} {...props}>
         <img src={logo} alt="" className="size-6" />
         {name === undefined ? <Skeleton className={cn("w-24", ON_SIDE)} /> : <span className="truncate">{name}</span>}
         <Icon name="chevron-down" className="text-muted-foreground" />
+        {news && <span className="ml-1 size-2 shrink-0 rounded-full border-4 border-brand" />}
       </Button>
     </Tooltip>
   );
@@ -68,7 +71,7 @@ function You({ user, faceOnly, className, ...props }: YouProps) {
 }
 
 /** The left column; on a phone the home page. */
-export function Sidebar({ start: { boot, failed, again, signOut }, open: show, invite, newChannel }: { start: Start; open: Open } & Make) {
+export function Sidebar({ start: { boot, failed, mine, askMine, again, signOut }, open: show, invite, newChannel, newWorkspace }: { start: Start; open: Open } & Make) {
   const navigate = useNavigate(), { pathname } = useLocation(), phone = usePhone();
   const toChannels = () => navigate("/channels", { state: { from: pathname } });
   const toSettings = () => navigate("/settings", { state: { from: pathname } });
@@ -79,15 +82,26 @@ export function Sidebar({ start: { boot, failed, again, signOut }, open: show, i
       <MenuItem icon="leave" onClick={signOut}>Sign out</MenuItem>
     </Menu>
   );
+  // Of this one the page itself knows more, and at once.
+  const all = boot && mine ? mine.workspaces.items.map((one) => one.id === boot.workspace_id ? { ...one, name: boot.workspace.name, unread: conversations(boot).some((channel) => stateOf(channel, boot) === "unread"), mention_count: forYou(boot) } : one) : [];
   const open = useMatch("/c/:channel/*")?.params.channel;
   return (
     <nav aria-label="Channels and direct messages" className="flex h-full flex-col">
       <div className="flex h-13 shrink-0 items-center justify-between gap-2 px-2">
-        <Menu onOpenChange={ahead} trigger={<Workspace name={boot?.workspace.name ?? (failed ? "moot" : undefined)} />}>
+        <Menu onOpenChange={(opens) => { ahead(opens); if (opens && boot) askMine(); }} trigger={<Workspace name={boot?.workspace.name ?? (failed ? "moot" : undefined)} news={all.some((one) => one.id !== boot?.workspace_id && hasNews(one))} />}>
+          {all.length > 1 && (
+            <>
+              <MenuGroup label="Workspaces">
+                {all.map((one) => <MenuLink key={one.id} href={`/${one.address}`} current={one.id === boot?.workspace_id} unread={hasNews(one)} count={one.mention_count}>{one.name}</MenuLink>)}
+              </MenuGroup>
+              <MenuLine />
+            </>
+          )}
           {boot && <MenuItem icon="plus" onClick={invite}>Invite people</MenuItem>}
           {boot && <MenuItem icon="search" onClick={toChannels}>Browse channels</MenuItem>}
           <MenuItem icon="settings" onClick={toSettings}>Settings</MenuItem>
           {!onTouch() && <MenuItem icon="keyboard" onClick={(event) => show("shortcuts", event)}>Keyboard shortcuts</MenuItem>}
+          {mine?.account.server_admin && <><MenuLine /><MenuItem icon="plus" onClick={newWorkspace}>New workspace</MenuItem><MenuLink icon="settings" href="/server">Server settings</MenuLink></>}
           {boot && <><MenuLine /><MenuNote>{`moot ${boot.version}`}</MenuNote></>}
         </Menu>
         {phone && (yours || (!failed && <Skeleton shape="circle" className={cn("mr-1 size-7", ON_SIDE)} />))}

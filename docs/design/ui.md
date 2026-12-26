@@ -283,7 +283,8 @@ Of a workspace. All of them are behind its address, which this page leaves out: 
 | anything else | not found |
 
 **Another workspace is another page load.** The switcher is a list of links, and none of them stays inside the app: the cache, the
-stream and what was typed belong to one workspace, and so nothing of one can show in another.
+stream and what was typed belong to one workspace, and so nothing of one can show in another. That holds for Back too: a page that
+the browser had kept as it was loads again, and shows only its background until the new one is there.
 
 Kept in the browser (`localStorage`, prefix `moot.`): `theme`, `user` (the id of the account whose all the rest is; a page has it from `account.show`), `workspace`
 (the address of the last one). For each workspace, with its id in the name (`moot.3.last`):
@@ -316,6 +317,7 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `checkbox`, `radio-group`, `switch` | one size | unchecked in `--control`; the whole label is the target |
 | `segmented` | 2 to 3 options | theme. On a phone as wide as a field |
 | `out-link` | | to a page that is not ours: `--link`, underlined, with the external icon; opens in a new tab |
+| `text-button` | | does something from inside a line of text: `--link`, underlined. While it works presses are ignored |
 | `code` | | a command inside a line of text, with the look of section 6. It breaks only when it is longer than a line |
 | `form-notice` | `info`, `error`, `warn` | one line with an icon on the soft colour; top of a form or page |
 | `avatar` | 20, 28, 36, 48, 72; person (round), bot and webhook (22% radius) | picture or initials: two letters, at 20 px one; presence dot: active is filled `--ok`, away (also: no page open) a ring in `--control`; dot 8 px, 2 px gap. Initials are 11, 11, 13, 16, 24 px |
@@ -336,7 +338,7 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `page-bar` | `warn`, `info` | 36 px. In a conversation it lies over the top of the list, under the header, and moves nothing; on other pages it pushes content down. Its button is in `--link` on `info`, and in `--text` on `warn`. On a phone its text and button are `small`, so that the longest line fits |
 | `nav-item` | channel, person, action; `selected`, `unread`, `quiet`, `unsent` | 28 px high, icon 16 or avatar 20 in a 20 px column, 8 px gap |
 | `section-label` | with an action button | 28 px high, 8 px above |
-| `list-row` | one line 44 (phone, with actions: 56), two lines 56; actions right | hairline between rows, which takes no height and is as wide as what is in the row, while the hover reaches 8 px further; optional press; hover when there is something to press. A row that leads a step further into the settings ends in a chevron |
+| `list-row` | one line 44 (phone, with actions: 56), two lines 56; actions right | hairline between rows, which takes no height and is as wide as what is in the row, while the hover reaches 8 px further; optional press; hover when there is something to press. What is new behind it shows as in the sidebar: weight 600 and a `count-pill`, and 400 when there is nothing new, so that the two are told apart. A row that leads a step further into the settings, or to another workspace, ends in a chevron |
 | `copy-field` | one line, block | read-only value on `--code` with a `--border-strong` line, Copy button; becomes "Copied" with a tick for 2 s. Where the browser does not let moot copy, the text is selected and the button says "Press ⌘C" or "Press Ctrl C", and on a touch screen "Hold to copy" |
 | `progress` | 2 px line | uploads |
 | `spinner` | 14, 20 | |
@@ -718,7 +720,7 @@ navigation, rows below it lead to Account (from M2.5), Invites and, for an admin
 
 | Page | Contents | Calls | States beyond loading and failed |
 |---|---|---|---|
-| Workspaces | "New workspace". Rows: name, address, "12 people"; "Open" when it is yours, and nothing in its place when not. Below the rows: "You see the workspaces, not what is in them. To get in, ask somebody there for an invite." | `workspace.list`, `workspace.create` | address taken |
+| Workspaces | "New workspace". Rows: name, address, "12 people"; "Open" when it is yours, and nothing in its place when not. On a phone the row itself opens it, and ends in a chevron. Below the rows: "You see the workspaces, not what is in them. To get in, ask somebody there for an invite." | `workspace.list`, `workspace.create` | address taken |
 | People | search; rows: name, handle, the workspaces they are in (or "In no workspace"), tag "Server admin"; ⋯ Make a sign-in link (asks, then shown once), Make server admin, or No longer server admin (both ask) | `account.list`, `account.sign_in_link`, `account.set_admin` | very many, link made, the last server admin (no such action) |
 
 ### 5.14 When something is wrong
@@ -742,7 +744,8 @@ navigation, rows below it lead to Account (from M2.5), Invites and, for an admin
 ### 5.15 Your workspaces, `/`
 
 A card as in 5.1: the mark, "Your workspaces", and a row for each of `account.show`: its name, below it its address, bold and a
-pill as in the switcher. A press opens it. Below them "New workspace" for a server admin, and "Signed in as Mia Larsen. Sign out".
+pill as in the switcher, and a chevron. A press opens it. Where to go is decided once, when the page opens: later answers only
+change what the list says. Below them "New workspace" for a server admin, and "Signed in as Mia Larsen. Sign out".
 
 It shows only when there is something to choose: more than one, and none that this browser had before. So one sees it right after
 signing in. **In no workspace:** "You’re in no workspace", "Ask somebody for an invite." and "Sign out"; for a server admin "Make
@@ -908,7 +911,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | In no workspace | You’re in no workspace · Ask somebody for an invite. (a server admin: Make a workspace, or ask somebody for an invite.) |
 | Workspace not found | There’s no workspace here for you · The address may be wrong, or you were taken out of it. · Go to your workspaces |
 | Something new elsewhere, for screen readers | {Harbour Bikes}, something new in another workspace |
-| New workspace | New workspace · Its address: {chat.example.com/}{canal-rowing} · You’ll be its owner. Invite people from there. The address can’t be changed later. |
+| New workspace | New workspace · Name · Address · You’ll be its owner. Invite people from there. The address can’t be changed later. |
 | Address, field errors | Enter an address. · Use small letters, numbers and dashes. · Start with a letter, and end with a letter or a number. · Use {2} to {32} characters. · moot needs this address itself. Choose another. · There is already a workspace at this address. |
 | Add a device | Add a device · Open this link on the other device. It signs you in there once, within one hour. · Send it only to yourself: whoever opens it is you. |
 | Sign-in link for somebody | Make a sign-in link for {Noor de Vries}? · Whoever opens it is signed in as {Noor}, in every workspace {Noor} is in. Give it to {Noor} and nobody else. It works once, for one hour. |
@@ -1206,7 +1209,7 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `settings/passkey-rename` | Rename on one | M2.5 |
 | `settings/passkey-remove` | Remove on one | M2.5 |
 | `settings/passkey-again` | Add a device, `account.sign_in_link` answers that a passkey is needed first | M2.5 |
-| `server/workspaces` | `/server/workspaces` | M2.5 |
+| `server/workspaces` | `/server/workspaces`, with a third one that Mia is not in | M2.5 |
 | `server/people` | `/server/people` | M2.5 |
 | `server/people-menu` | ⋯ on Tom | M2.5 |
 | `server/sign-in-link` | then Make a sign-in link, and yes | M2.5 |

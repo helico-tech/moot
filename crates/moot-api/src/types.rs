@@ -99,6 +99,17 @@ pub struct MyWorkspace {
     pub mention_count: u32,
 }
 
+/// A workspace as whoever runs the server sees it: not what is in it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ServerWorkspace {
+    pub id: i64,
+    pub address: String,
+    pub name: String,
+    /// People, not bots.
+    pub member_count: u32,
+    pub created_at: Time,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct AccountShown {
     pub account: Account,

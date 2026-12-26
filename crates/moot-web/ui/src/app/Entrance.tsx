@@ -1,28 +1,54 @@
-import { useQuery } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Navigate } from "react-router";
-import { ApiError, call } from "@/api/client";
+import { ApiError } from "@/api/client";
 import { Button } from "@/components/ui/button";
+import { ListRow } from "@/components/ui/list-row";
 import { Card } from "@/features/auth/Card";
+import { SignedInAs, SignOut } from "@/features/auth/SignOut";
+import { useNewWorkspace } from "@/features/workspaces/NewWorkspace";
 import { goTo } from "@/lib/address";
-import { lastWorkspace } from "@/lib/kept";
+import { inUse } from "@/lib/kept";
+import { hasNews, lastOf, useAccount } from "./account";
+import { useBackCloses } from "./back";
+import type { Way } from "./boot";
 
-/** `/`: on to the workspace that this browser had last, or else to the first one. */
+/** `/`: on to the workspace that this browser had last, or to the only one. Else the list of yours, or that there is none. */
 export function Entrance() {
-  const { data, error, isFetching, refetch } = useQuery({ queryKey: ["account.show"], queryFn: ({ signal }) => call("account.show", {}, signal), gcTime: 0 });
-  const workspaces = data?.workspaces.items, last = data && lastWorkspace(data.account.id);
-  const to = (workspaces?.find(({ address }) => address === last) ?? workspaces?.[0])?.address;
+  const { data, error, isFetching, refetch } = useAccount(), { newWorkspace, dialog } = useNewWorkspace();
+  const all = data?.workspaces.items ?? [];
+  // The first answer says where to go. After that somebody is looking at the list: what comes later is only news in it.
+  const [to, setTo] = useState<string | null>();
+  if (data && to === undefined) setTo((all.length === 1 ? all[0] : lastOf(data))?.address ?? null);
   useEffect(() => { if (to) goTo(`/${to}`); }, [to]);
+  useBackCloses();
 
-  if (error instanceof ApiError && error.status === 401) return <Navigate to="/login" replace />;
-  if (error) return <Card title="Can’t load your messages" text="moot didn’t answer. Check your connection and try again."><Button size="lg" className="w-full" loading={isFetching} onClick={() => void refetch()}>Try again</Button></Card>;
-  if (!workspaces || to) return null;
+  // Who was signed in here is told that it is over.
+  if (error instanceof ApiError && error.status === 401) return <Navigate to="/login" replace state={data || inUse() ? { from: "/", why: "signed out" } satisfies Way : null} />;
+  if (!data) return error && <CantAsk again={() => void refetch()} loading={isFetching} />;
+  if (to !== null) return null;
+
+  const { account } = data, none = all.length === 0, make = account.server_admin && (
+    <Button variant={none ? "primary" : "secondary"} size="lg" icon="plus" className="w-full" onClick={newWorkspace}>New workspace</Button>
+  );
+  if (none && !make) return <Card title="You’re in no workspace" text="Ask somebody for an invite."><SignOut /></Card>;
   return (
-    <Card title="You’re in no workspace" text="Ask somebody for an invite.">
-      <Button size="lg" className="w-full" onClick={() => void call("auth.logout", {}).then(() => goTo("/login"), () => void refetch())}>Sign out</Button>
+    <Card title={none ? "You’re in no workspace" : "Your workspaces"} text={none && "Make a workspace, or ask somebody for an invite."}>
+      {!none && (
+        <ul aria-label="Your workspaces" className="-mx-2 -mt-2 mb-6">
+          {all.map((one) => <ListRow key={one.id} title={one.name} text={`/${one.address}`} href={`/${one.address}`} news={{ unread: hasNews(one), count: one.mention_count }} onward />)}
+        </ul>
+      )}
+      {make}
+      <SignedInAs name={account.name} />
+      {dialog}
     </Card>
   );
 }
+
+/** In place of a page of the server, when that did not say who is signed in. */
+export const CantAsk = ({ again, loading }: { again: () => void; loading: boolean }) => (
+  <Card title="Can’t load your messages" text="moot didn’t answer. Check your connection and try again."><Button size="lg" className="w-full" loading={loading} onClick={again}>Try again</Button></Card>
+);
 
 /** In place of a workspace that is not there for you. The server does not say which of the two it is. */
 export const NoWorkspace = () => (

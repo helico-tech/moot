@@ -2,6 +2,7 @@ import { Menu as Base } from "@base-ui/react/menu";
 import { type ReactElement, type ReactNode, use, useEffect, useId, useRef } from "react";
 import { giveBack } from "@/lib/focus";
 import { cn } from "@/lib/utils";
+import { News } from "./count-pill";
 import { Icon, type IconName } from "./icon";
 import { card, Grab, item, Layer, scrim, Step } from "./layer";
 import type { Option } from "./select";
@@ -53,6 +54,31 @@ export function MenuItem({ icon, danger = false, children, ...props }: ItemProps
     </Base.Item>
   );
 }
+
+type LinkProps = {
+  href: string;
+  /** Without one it stands where the others have it: a tick for the one that one is at, or nothing. */
+  icon?: IconName;
+  current?: boolean;
+  unread?: boolean;
+  /** Messages for you there. */
+  count?: number;
+  children: string;
+};
+
+/** A row that leads to a page which the browser loads, such as another workspace. */
+export function MenuLink({ href, icon, current = false, unread = false, count = 0, children }: LinkProps) {
+  const shown = icon ?? (current ? "check" : undefined);
+  return (
+    <Base.LinkItem href={href} label={children} closeOnClick aria-current={current || undefined} className={cn(item, unread && "font-semibold")}>
+      <span className="grid size-4 shrink-0 place-items-center max-sm:size-5">{shown && <Icon name={shown} className={cn("max-sm:size-5", icon && "text-muted-foreground")} />}</span>
+      <News name={children} unread={unread} count={count} />
+    </Base.LinkItem>
+  );
+}
+
+/** Some rows that belong together, with a name for who hears them. */
+export const MenuGroup = ({ label, children }: { label: string; children: ReactNode }) => <Base.Group aria-label={label}>{children}</Base.Group>;
 
 export const MenuLine = () => <Base.Separator className="-mx-1 my-1 h-px bg-border forced-colors:bg-[CanvasText]" />;
 

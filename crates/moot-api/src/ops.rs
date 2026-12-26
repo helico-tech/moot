@@ -9,8 +9,8 @@ use crate::{
     FinishPasskey, Invite, InviteShown, List, ListChannels, ListMembers, ListMessages, ListUsers, MakeSignInLink,
     MarkRead, Member, Membership, Message, MessagePage, MyWorkspace, NewInvite, Nothing, OneChannel, OneMember,
     OneMessage, OpenDm, Passkey, PickDemoPerson, ReactToMessage, RemovePasskey, RenamePasskey, RevokeInvite,
-    SendMessage, ServerInfo, SetNotify, SetupDone, ShowInvite, ShowUser, SignInLink, Start, StartInvite, StartSetup,
-    UpdateChannel, UpdateWorkspace, UseSignInLink, User, Workspace,
+    SendMessage, ServerInfo, ServerWorkspace, SetNotify, SetupDone, ShowInvite, ShowUser, SignInLink, Start,
+    StartInvite, StartSetup, UpdateChannel, UpdateWorkspace, UseSignInLink, User, Workspace,
 };
 
 /// The table. Give it the name of a macro; that macro gets every row, those of the server and those of a workspace apart.
@@ -68,6 +68,9 @@ macro_rules! operations {
                 /// Takes a passkey away, and signs out where it was used. One that works here is always left.
                 /// passkey.remove {"passkey_id": 3}
                 passkey.remove(passkey_id): Destructive, Account, mcp: false, RemovePasskey => Nothing;
+                /// Every workspace: its name, its address and how many people are in it.
+                /// workspace.list {}
+                workspace.list(): Query, ServerAdmin, mcp: false, Nothing => List<ServerWorkspace>;
                 /// Makes a workspace, with you as its owner.
                 /// workspace.create {"name": "Harbour Bikes", "address": "harbour-bikes"}
                 workspace.create(name, address): Edit, ServerAdmin, mcp: false, CreateWorkspace => MyWorkspace;

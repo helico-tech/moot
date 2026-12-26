@@ -173,7 +173,7 @@ test("E0-06 keyboard only", async ({ page, server }) => {
 
   await tabBack(page, page.getByRole("button", { name: "Mia Larsen" }));
   await press("Enter");
-  await expect(page.getByRole("menuitem", { name: "Settings" })).toBeFocused();
+  await expect(page.getByRole("menuitem", { name: "Settings", exact: true })).toBeFocused();
   await press("ArrowDown", "Enter");
   await expect(heading(page, "Sign in to moot")).toBeVisible();
 
@@ -276,7 +276,7 @@ test("who is signed out elsewhere hears it, and comes back to the same page", as
   await expect(heading(page, "Sign in to moot")).toBeVisible();
   await expect(notice(page)).toHaveText("You were signed out. Sign in to go on.");
   await enter(page).click();
-  await expect(page.getByRole("radio", { name: "System" })).toBeVisible();
+  await expect(page.getByRole("radio", { name: "System" })).toBeVisible(); // the address is there before the page is loaded
   await expect(page).toHaveURL(server.at("/settings"));
 
   // The same when moot is opened again after the session has ended.
@@ -288,7 +288,7 @@ test("who is signed out elsewhere hears it, and comes back to the same page", as
   await page.goto("/settings");
   await expect(notice(page)).toHaveText("You were signed out. Sign in to go on.");
   await enter(page).click();
-  await expect(page.getByRole("radio", { name: "System" })).toBeVisible();
+  await expect(page.getByRole("radio", { name: "System" })).toBeVisible(); // the address is there before the page is loaded
   await expect(page).toHaveURL(server.at("/settings"));
 
   // Nobody can be deactivated in this version, so the stream is ours here. M5-02 has the real thing.

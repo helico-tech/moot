@@ -210,13 +210,14 @@ mod demo {
     async fn works() {
         let s = TestServer::with(Options { demo: true, ..Default::default() }).await;
         let nobody = s.nobody().at("harbour-bikes");
-        // Whoever can be picked is somebody, and in a workspace. Noor has left.
+        // Whoever can be picked is somebody, and in a workspace. Noor has left, and Vera is only at the other one.
         let people = nobody.call("server.info", nothing()).await["demo"].clone();
         assert_eq!(people[0], json!({"id": 1, "handle": "mia", "name": "Mia Larsen", "role": "owner"}));
-        assert_eq!(people.as_array().unwrap().len(), 10);
+        assert_eq!(people.as_array().unwrap().len(), 11);
         for person in people.as_array().unwrap() {
             let (account, _, client) = nobody.sign_in("auth.demo", json!({"handle": person["handle"]})).await;
             assert_eq!(account["name"], person["name"]);
+            let client = client.at(if account["handle"] == "vera" { "canal-rowing" } else { "harbour-bikes" });
             let user = client.call("client.boot", nothing()).await["me"]["user"].clone();
             assert_eq!((&user["id"], &user["handle"]), (&person["id"], &person["handle"]));
         }

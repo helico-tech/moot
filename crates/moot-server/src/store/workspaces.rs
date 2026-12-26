@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use moot_api::{ApiError, ErrorCode, Time};
+use moot_api::{ApiError, ErrorCode, ServerWorkspace, Time};
 use rusqlite::{Row, Transaction, params};
 
 use super::{Result, Uid, look_into, version};
@@ -38,6 +38,22 @@ pub fn workspaces_in(file: &Path) -> Result<Option<Vec<Place>>> {
     }
     let mut all = conn.prepare(PLACES)?;
     Ok(Some(all.query_map([], place)?.collect::<rusqlite::Result<_>>()?))
+}
+
+/// Those that are whole, with how many people are in each.
+pub fn all_workspaces(tx: &Transaction) -> Result<Vec<ServerWorkspace>> {
+    let sql = "SELECT id, address, name, created_at, (SELECT count(*) FROM memberships WHERE workspace_id = id)
+               FROM workspaces WHERE ready = 1";
+    let one = |r: &Row| {
+        Ok(ServerWorkspace {
+            id: r.get(0)?,
+            address: r.get(1)?,
+            name: r.get(2)?,
+            created_at: Time(r.get(3)?),
+            member_count: r.get(4)?,
+        })
+    };
+    Ok(tx.prepare_cached(sql)?.query_map([], one)?.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Holds an address for a workspace that is being made. Its id is above every one that ever was, and above `above`.
