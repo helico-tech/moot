@@ -337,7 +337,7 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `page-bar` | `warn`, `info` | 36 px. In a conversation it lies over the top of the list, under the header, and moves nothing; on other pages it pushes content down. Its button is in `--link` on `info`, and in `--text` on `warn`. On a phone its text and button are `small`, so that the longest line fits |
 | `nav-item` | channel, person, action; `selected`, `unread`, `quiet`, `unsent` | 28 px high, icon 16 or avatar 20 in a 20 px column, 8 px gap |
 | `section-label` | with an action button | 28 px high, 8 px above |
-| `list-row` | one line 44 (phone, with actions: 56), two lines 56; actions right | hairline between rows, which takes no height and is as wide as what is in the row, while the hover reaches 8 px further; optional press; hover when there is something to press. What is new behind it shows as in the sidebar: weight 600 and a `count-pill`, and 400 when there is nothing new, so that the two are told apart. A row that leads a step further into the settings, or to another workspace, ends in a chevron |
+| `list-row` | one line 44 (phone, with actions: 56), two lines 56; actions right | hairline between rows, which takes no height and is as wide as what is in the row, while the hover reaches 8 px further; optional press; hover when there is something to press. What is new behind it shows as in the sidebar: weight 600 and a `count-pill`, and 400 when there is nothing new, so that the two are told apart. A row that leads a step further into the settings, or to another workspace, ends in a chevron. What is wrong with it takes the place of the second line, in `--danger` and never cut off: the row grows with it |
 | `card` | | somebody or something with rows of its own: `--surface`, a `--border` line, radius 8. On top a face, the name in weight 600 with its tag, and a line about it; what belongs to it below a hairline. Cards stand 16 apart |
 | `copy-field` | one line, block | read-only value on `--code` with a `--border-strong` line, Copy button; becomes "Copied" with a tick for 2 s. Where the browser does not let moot copy, the text is selected and the button says "Press ⌘C" or "Press Ctrl C", and on a touch screen "Hold to copy" |
 | `progress` | 2 px line | uploads |
@@ -713,13 +713,13 @@ Workspace
 | People | search; rows: avatar, name, handle, role tag, "Message" (`dm.open`); "Invite people". Admins also get ⋯: Make admin or Make member, Deactivate (asks), and a "Deactivated" group with Reactivate. An owner also gets Make owner, and ⋯ on other owners | `user.list`, `user.set_role`, `user.deactivate`, `user.reactivate` | as a member, as an admin, very many. Your own row has no ⋯; for an admin an owner's row has none |
 | Invites | for everyone; an admin sees all, others their own. "New invite" above the rows. A row: "Made by Tom Becker" or "Made by you", below it "3 of 10 used · Ends in 6 days" (on the last day in hours, in the last hour in minutes), and "Revoke" (asks). After it the first control of the page has the focus | `invite.list`, `invite.create`, `invite.revoke` | none open |
 | Bots | one card per bot: avatar, name, handle, its tokens (name, last used, Revoke), "New token", ⋯ Edit (Name, Handle, Picture), Deactivate; "New bot" (Name, Handle) then its first token, shown once | `user.list`, `user.create_bot`, `user.update`, `token.*`, `user.deactivate` | none yet, just made |
-| Webhooks | two groups. "Incoming": name, channel. "Outgoing": address, "Made by Tom"; when its maker is no longer an active admin, in `--danger`: "Stopped, because Tom is no longer an admin. Make a new one." Delete (asks). "New incoming webhook": Name, Channel → its address, shown once, with a `curl` line. "New outgoing webhook": Address, with the hint "It gets everything that happens in public channels." → its signing secret, shown once | `webhook.list`, `webhook.create`, `webhook.delete` | none yet, just made, stopped |
+| Webhooks | "New webhook" opens a menu: Incoming webhook, Outgoing webhook. Two groups, each only when it has a row. "Incoming": name, channel. "Outgoing": address, "Made by Tom"; when its maker is no longer an active admin, in `--danger`: "Stopped, because Tom is no longer an admin. Make a new one." Delete (asks). "New incoming webhook": Name, Channel → its address, shown once, with a `curl` line. "New outgoing webhook": Address, with the hint "It gets everything that happens in public channels." → its signing secret, shown once | `webhook.list`, `webhook.create`, `webhook.delete` | none yet, just made, stopped |
 | Workspace | Name, "Save changes"; its address as text; version and a link to the docs | `workspace.update` | saved |
 
 On a phone a table row keeps its first two facts and puts actions behind ⋯.
 
 Until Profile is there (M4), `/settings` itself is the page "On this device", under "You" in the navigation. On a phone, which has no
-navigation, rows below it lead to Account (from M2.5), Access tokens, Invites and, for an admin, to Bots and Workspace.
+navigation, rows below it lead to Account (from M2.5), Access tokens, Invites and, for an admin, to Bots, Webhooks and Workspace.
 
 **Server settings**, `/server`. The same page with its own navigation, "Workspaces" and "People", and "‹ Back to Harbour Bikes"
 (or "‹ Back" when one is in none).
@@ -940,7 +940,10 @@ archive, access token, incoming webhook, outgoing webhook.
 | Invite, not loaded | Can’t open this invite · That didn’t work. Try again. (the button: Try again) |
 | Already signed in | You’re already in {Harbour Bikes} · You’re signed in as {Mia Larsen}. · Open moot |
 | Field errors | Enter a name. · Enter a name for the workspace. (Setup) · Enter a handle. · That handle is taken. (on Invite also: If it is yours, sign in.) · Use letters, numbers, dots, dashes and underscores. · Start with a letter, and end with a letter or a number. · Use at most {300} characters. · There is already a channel called #{website}. · Use letters, numbers, dashes and underscores. · Start with a letter or a number. · Use at least one letter. · Pick at least one person. · Pick a channel. |
-| Channel of a webhook | Channel name (the placeholder) · Where its messages go. (the hint) |
+| Channel of a webhook | Channel name (the placeholder) · Where its messages go. (the hint) · No channel called “{zzz}” |
+| Webhooks | New webhook · Incoming webhook · Outgoing webhook · In a private channel (one that you are not in) · Can’t load the webhooks |
+| New incoming webhook | New incoming webhook · Name · Channel · Create · To try it, run this: `curl …` |
+| New outgoing webhook | New outgoing webhook · Address · It gets everything that happens in public channels. · Create · Signing secret · With it, the program at that address can check that an event is from moot: the header `X-Moot-Signature`. · Enter an address. · Enter an address that starts with https:// or http://. (the server) |
 | Handle hint | People use it to mention you: @{mia} (while the field is empty: People use it to mention you.) |
 | Topic | Topic (optional) · What is this channel for? (the hint) |
 | Private hint | Only people you add can find and read it. |

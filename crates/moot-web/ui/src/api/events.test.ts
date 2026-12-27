@@ -46,6 +46,7 @@ const EVENTS: Record<string, { event: Event; boot: Partial<Boot> }> = {
   "a workspace with a new name": { event: { seq: 6, at: 1, type: "workspace.updated", data: { workspace } }, boot: { workspace } },
   "a new person": { event: { seq: 6, at: 1, type: "user.created", data: { user: ben } }, boot: { users: [mia, ben] } },
   "somebody with another handle": { event: { seq: 6, at: 1, type: "user.updated", data: { user: { ...ben, handle: "benno" } } }, boot: { users: [mia, { ...ben, handle: "benno" }] } },
+  "somebody who is deactivated": { event: { seq: 6, at: 1, type: "user.deactivated", data: { user: { ...ben, deactivated_at: 9 } } }, boot: { users: [mia, { ...ben, deactivated_at: 9 }] } },
   "me, with another handle": { event: { seq: 6, at: 1, type: "user.updated", data: { user: { ...mia, handle: "maria" } } }, boot: { users: [{ ...mia, handle: "maria" }], me: { ...start.me, user: { ...mia, handle: "maria" } } } },
   "a channel that somebody made": { event: { seq: 6, at: 1, type: "channel.created", data: { channel: channel(2, "random") } }, boot: {} },
   "somebody who joins my channel": { event: joined(channel(1, "general", 2), 2), boot: { channels: [{ ...channel(1, "general", 2), me: place(1, 5) }] } },

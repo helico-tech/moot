@@ -616,14 +616,42 @@ async fn no_secret_is_written_down() {
     for (op, cookie) in [(token.as_str(), &second), ("client.boot", &format!("moot_session={token}"))] {
         assert!(post(&server, op, cookie, "{}".into()).await.status().is_client_error());
     }
-    // Something for the log: a database that lost a table.
+    // The address of an incoming webhook: used, and sent as what it is not.
+    let hook = |input: Value| {
+        let (server, second) = (&server, &second);
+        async move {
+            let made: Value = post(server, "webhook.create", second, input.to_string()).await.json().await.unwrap();
+            made["url"].as_str().map(str::to_string)
+        }
+    };
+    let hook_url = hook(json!({"kind": "incoming", "name": "Build bot", "channel": "general"})).await.unwrap();
+    let into = hook_url.rsplit_once('/').unwrap().1;
+    let built = |to: String| reqwest::Client::new().post(to).body("{\"text\": \"built\"}").send();
+    let hooks = format!("http://{}/harbour-bikes/hooks", server.addr);
+    assert_eq!(built(format!("{hooks}/{into}")).await.unwrap().status(), 200);
+    assert_eq!(built(format!("{hooks}/{into}/more")).await.unwrap().status(), 405);
+    assert_eq!(post(&server, into, &second, "{}".into()).await.status(), 404);
+    // That of an outgoing one can have a key in it. The database has it, the log says only that nobody answered there.
+    let key = "a-key-of-the-receiver";
+    assert_eq!(hook(json!({"kind": "outgoing", "url": format!("http://127.0.0.1:1/?key={key}")})).await, None);
+    assert_eq!(built(format!("{hooks}/{into}")).await.unwrap().status(), 200);
+    // Something for the log: databases that lost a column.
+    let workspace = Store::open(&data.join("workspaces/1/moot.db"), Kind::Workspace, Clock::default()).unwrap();
+    let start = Instant::now();
+    while !fs::read_to_string(&server.log).unwrap().contains("did not arrive") {
+        assert!(start.elapsed() < Duration::from_secs(10), "the log says nothing of the outgoing webhook");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    workspace.write(|tx, _| Ok(tx.execute_batch("ALTER TABLE webhooks RENAME COLUMN hash TO x")?)).await.unwrap();
+    assert_eq!(built(format!("{hooks}/{into}")).await.unwrap().status(), 500);
+    drop(workspace);
     let store = Store::open(&data.join("server.db"), Kind::Server, Clock::default()).unwrap();
     store.write(|tx, _| Ok(tx.execute_batch("ALTER TABLE accounts RENAME COLUMN server_admin TO x")?)).await.unwrap();
     assert_eq!(post(&server, "account.show", &second, "{}".into()).await.status(), 500);
 
     let setup = link.split_once('#').unwrap().1;
     let passkey = "what a passkey says";
-    let secrets = [setup, invite, sign_in_link, link_used, attempt, passkey, &token, wrong, "a broken token"];
+    let secrets = [setup, invite, sign_in_link, link_used, attempt, passkey, &token, into, wrong, "a broken token"];
     let cookies = [&first, &second, &ben].map(|cookie| cookie.split_once('=').unwrap().1);
     // While it runs, what is new is in the second file. The end moves it into the first.
     drop(store);
@@ -631,6 +659,7 @@ async fn no_secret_is_written_down() {
     let mut all = dbs.map(|db| (format!("{db}-wal"), fs::read(data.join(format!("{db}-wal"))).unwrap())).to_vec();
     let (_, stdout, log) = server.end("-TERM").await;
     assert_eq!(stdout, "");
+    assert!(!log.contains(key), "{log}");
     all.extend(dbs.map(|db| (db.to_string(), fs::read(data.join(db)).unwrap())));
     // Each with something that must be in it.
     let all = all.into_iter().map(|(name, bytes)| (name, bytes, "Mia Larsen"));

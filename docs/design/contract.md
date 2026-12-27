@@ -1792,6 +1792,7 @@ its /64. Tests can switch the buckets off ([testing.md](testing.md#22-testserver
 | tokens of one user | 50 |
 | push subscriptions of one user | 20, then the oldest goes |
 | webhooks of a workspace | 50 |
+| characters in the address of an outgoing webhook | 2 000 |
 | streams of one user, per workspace | 20 |
 
 ## 7. Files

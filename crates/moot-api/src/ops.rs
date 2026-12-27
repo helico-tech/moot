@@ -5,14 +5,14 @@ use schemars::{Schema, SchemaGenerator};
 use serde_json::{Map, Value};
 
 use crate::{
-    Account, AccountShown, Boot, Channel, CreateBot, CreateChannel, CreateInvite, CreateToken, CreateWorkspace,
-    EditMessage, EventPage, Finish, FinishPasskey, Invite, InviteShown, JoinInvite, List, ListAccounts, ListChannels,
-    ListEvents, ListMembers, ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead, Member, Membership,
-    Message, MessagePage, MyWorkspace, NewInvite, NewToken, Nothing, OneChannel, OneMember, OneMessage, OpenDm,
-    Passkey, PickDemoPerson, ReactToMessage, RemovePasskey, RenamePasskey, RevokeInvite, RevokeSession, RevokeToken,
-    SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetServerAdmin, SetupDone, ShowInvite,
-    ShowUser, SignInLink, Start, StartInvite, StartSetup, Token, UpdateAccount, UpdateChannel, UpdateWorkspace,
-    UseSignInLink, User, Workspace,
+    Account, AccountShown, Boot, Channel, CreateBot, CreateChannel, CreateInvite, CreateToken, CreateWebhook,
+    CreateWorkspace, DeleteWebhook, EditMessage, EventPage, Finish, FinishPasskey, Invite, InviteShown, JoinInvite,
+    List, ListAccounts, ListChannels, ListEvents, ListMembers, ListMessages, ListTokens, ListUsers, MakeSignInLink,
+    MarkRead, Member, Membership, Message, MessagePage, MyWorkspace, NewInvite, NewToken, NewWebhook, Nothing,
+    OneChannel, OneMember, OneMessage, OpenDm, Passkey, PickDemoPerson, ReactToMessage, RemovePasskey, RenamePasskey,
+    RevokeInvite, RevokeSession, RevokeToken, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session,
+    SetNotify, SetServerAdmin, SetupDone, ShowInvite, ShowUser, SignInLink, Start, StartInvite, StartSetup, Token,
+    UpdateAccount, UpdateChannel, UpdateWorkspace, UseSignInLink, User, Webhook, Workspace,
 };
 
 /// The table. Give it the name of a macro; that macro gets every row, those of the server and those of a workspace apart.
@@ -204,6 +204,15 @@ macro_rules! operations {
                 /// Puts you in the workspace with the account that you have.
                 /// moot invite join --token 6Yx…
                 invite.join(): Edit, Account, mcp: false, JoinInvite => User;
+                /// Makes an address where another tool posts into a channel, or sends the events of the workspace to one. Its secret is told only once.
+                /// moot webhook create incoming --name Deploys --channel deploys
+                webhook.create(kind): Edit, Admin, mcp: false, CreateWebhook => NewWebhook;
+                /// The webhooks, without their secrets.
+                /// moot webhook list
+                webhook.list(): Query, Admin, mcp: false, Nothing => List<Webhook>;
+                /// Deletes a webhook. It stops at once, and what an incoming one wrote stays.
+                /// moot webhook delete 3
+                webhook.delete(webhook_id): Destructive, Admin, mcp: false, DeleteWebhook => Nothing;
             }
         }
     };

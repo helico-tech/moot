@@ -144,6 +144,7 @@ export function patchBoot(boot: Boot, event: Event): Boot {
       return { ...boot, workspace: event.data.workspace };
     case "user.created":
       return { ...boot, users: put(boot.users, event.data.user) };
+    case "user.deactivated":
     case "user.updated": {
       const { user } = event.data, { me } = boot;
       return { ...boot, users: put(boot.users, user), me: user.id === me.user.id ? { ...me, user } : me };

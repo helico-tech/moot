@@ -371,6 +371,41 @@ pub struct NewToken {
     pub secret: String,
 }
 
+/// Which way the messages go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum WebhookKind {
+    Incoming,
+    Outgoing,
+}
+
+/// Incoming: an address where another tool posts into a channel. Outgoing: an address that moot sends its events to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Webhook {
+    pub id: i64,
+    pub kind: WebhookKind,
+    pub name: String,
+    /// Incoming: where it posts.
+    pub channel_id: Option<i64>,
+    /// Incoming: the bot that its messages are from.
+    pub user_id: Option<i64>,
+    /// Outgoing: where the events go.
+    pub url: Option<String>,
+    /// An outgoing one works for as long as this person is an admin.
+    pub created_by: i64,
+    pub created_at: Time,
+}
+
+/// What it is used with is told only here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct NewWebhook {
+    pub webhook: Webhook,
+    /// Incoming: where the other tool posts `{"text": "…"}`.
+    pub url: Option<String>,
+    /// Outgoing: the key that moot signs with. The receiver checks `X-Moot-Signature` with it.
+    pub secret: Option<String>,
+}
+
 /// What an invite link is for, as whoever has the link sees it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct InviteShown {
@@ -853,4 +888,24 @@ pub struct ListTokens {
 pub struct RevokeToken {
     /// Its id, from the list
     pub token_id: i64,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreateWebhook {
+    /// Whether it posts into a channel, or gets the events of the workspace
+    pub kind: WebhookKind,
+    /// What stands above its messages. An outgoing one is called as its host without it
+    pub name: Option<String>,
+    /// Incoming: the channel it posts in, by name or id
+    pub channel: Option<ChannelRef>,
+    /// Outgoing: where the events go, with https:// or http://
+    pub url: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DeleteWebhook {
+    /// Its id, from the list
+    pub webhook_id: i64,
 }

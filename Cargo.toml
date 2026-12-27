@@ -39,10 +39,6 @@ web-push-native = "0.6.0"
 webauthn-rs = { version = "0.6.3", default-features = false, features = ["conditional-ui"] }   # passkeys
 webauthn-rs-proto = "0.6.3"            # for ResidentKeyRequirement, which webauthn-rs does not pass on
 
-# shortcut: each crate lists its libraries before the code that uses them; delete this with M5-04, which uses the last one
-[workspace.lints.cargo]
-unused_dependencies = "allow"
-
 [workspace.lints.rust]
 unsafe_code = "forbid"
 

@@ -40,6 +40,10 @@ pub struct Times {
     pub clean_up: Duration,
     /// How long a stop waits for open requests and streams. With what `moot serve` adds it is under 10 seconds.
     pub stop: Duration,
+    /// For the answer of whoever gets the events of an outgoing webhook.
+    pub hook: Duration,
+    /// Between two tries of an outgoing webhook to send an event. The last one holds from there on.
+    pub hook_tries: [Duration; 5],
 }
 
 impl Default for Times {
@@ -52,6 +56,8 @@ impl Default for Times {
             write: Duration::from_secs(10),
             clean_up: Duration::from_secs(60 * 60),
             stop: Duration::from_secs(8),
+            hook: Duration::from_secs(10),
+            hook_tries: [5, 30, 2 * 60, 10 * 60, 30 * 60].map(Duration::from_secs),
         }
     }
 }

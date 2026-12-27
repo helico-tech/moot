@@ -176,8 +176,7 @@ async fn old_databases_open() {
 }
 
 /// The fixed list of the spine has these, and a later story builds them. A route that exists goes out of this list.
-const ROUTES_TO_COME: [&str; 3] =
-    ["/{workspace}/api/v1/files", "/{workspace}/files/{id}/{name}", "/{workspace}/hooks/{token}"];
+const ROUTES_TO_COME: [&str; 2] = ["/{workspace}/api/v1/files", "/{workspace}/files/{id}/{name}"];
 
 /// Every route of the router. axum has no list of them, but its `Debug` output has every path in quotes.
 fn routes(router: &str) -> BTreeSet<&str> {
