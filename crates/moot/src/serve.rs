@@ -101,11 +101,11 @@ async fn serve(data: Option<&Path>, addr: &str, url: Option<String>) -> Result<(
     let stop = async move {
         tokio::select! { _ = term.recv() => {}, _ = int.recv() => {} }
         log("Stopping");
-        // When the disk is slow, closing the databases can take longer than anybody waits: Docker kills after 10 seconds.
+        // Such as when the disk is slow: closing the databases can take longer than anybody waits. Docker kills after 10 seconds.
         // What was written is safe without that. It is in the `-wal` files, and the next start puts it into the databases.
         let late = || {
             std::thread::sleep(STOP);
-            log("The disk is slow, so the databases were not closed. Nothing is lost.");
+            log("Stopping took too long, so the databases were not closed. Nothing that was saved is lost.");
             std::process::exit(0);
         };
         // Without a thread to spare it takes as long as it takes.

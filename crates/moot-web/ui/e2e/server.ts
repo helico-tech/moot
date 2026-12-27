@@ -120,11 +120,15 @@ export class Server {
     if (!child) return;
     this.#child = undefined;
     const alone = child.exitCode !== null || child.signalCode !== null;
+    const before = this.#log.length;
     child.kill("SIGTERM");
     child.kill("SIGCONT"); // a test can fail while it is paused
     const late = setTimeout(() => child.kill("SIGKILL"), 12_000); // it promises 10 seconds
     const why = await this.#ended;
     clearTimeout(late);
+    // It gives up in time and ends well, whatever held it up. In a test nothing may.
+    const hung = this.#log.slice(before).includes("the databases were not closed");
+    if (hung) throw new Error(`moot could not stop in time\n${this.#log}`);
     if (alone || why) throw new Error(`moot ended ${alone ? "by itself" : "badly"}: ${why || "exit 0"}\n${this.#log}`);
   }
 
