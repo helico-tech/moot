@@ -62,7 +62,7 @@ function Said() {
   useEffect(() => {
     toaster.add({ id: "disk", type: "error", title: "The server’s disk is full. Ask the person who runs it to make room.", timeout: 0 });
     toaster.add({ id: "left", title: "You left #random.", timeout: 0, data: { action: { label: "Undo", run: nothing } } });
-    toaster.add({ id: "saved", title: "Saved.", timeout: 0 });
+    toaster.add({ id: "unsent", type: "error", title: "Message not sent in #general.", timeout: 0, data: { action: { label: "Open", run: nothing } } });
   }, [toaster]);
   return <ToastProvider toaster={toaster}><Toasts className="with-dialog:static" /></ToastProvider>; // the sheet beside it is drawn open too
 }

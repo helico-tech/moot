@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { type Schema, upload } from "./client";
+import { call, type Schema, upload } from "./client";
 
 /* The files of messages that are being written: ui.md, section 5.4, "Files". They are here and not in the message box, so that an upload goes on while one looks at another conversation. A page that is loaded again has none of them. */
 
@@ -51,7 +51,7 @@ export function addFiles(at: string, files: File[]) {
   work(at);
 }
 
-/** One at a time, in the order in which they stand: the server has them on the message in the order in which they came in. */
+/** One at a time, in the order in which they stand: the first one is there first. */
 function work(at: string) {
   const { uploads, go } = boxAt(at), next = uploads.find(({ file, failed }) => !file && !failed);
   if (uploads.some(({ key }) => running.has(key))) return;
@@ -67,6 +67,7 @@ function work(at: string) {
   upload(source, (part) => { const at = here(); if (at) patch(at, key, { part }); }, stop.signal).then((file) => {
     const at = here();
     if (at) patch(at, key, { file });
+    else discard(file);
   }, (why: unknown) => {
     const at = here();
     if (!at) return; // nobody wants it any more
@@ -99,11 +100,14 @@ const forget = ({ key, preview }: Upload) => {
   if (preview) URL.revokeObjectURL(preview);
 };
 
-/** Takes a file off the message. That is another message then, so it does not go by itself. What the server has of it goes there after a day. */
+/** Nobody sends it any more. When this does not get through, the server throws it away after a day. */
+const discard = (file: Schema<"File">) => void call("file.delete", { file_id: file.id }).catch(() => {});
+
+/** Takes a file off the message. That is another message then, so it does not go by itself. */
 export function removeFile(at: string, key: number) {
   const { uploads } = boxAt(at), gone = uploads.filter((one) => one.key === key);
   put(at, { uploads: uploads.filter((one) => !gone.includes(one)), go: undefined });
-  gone.forEach(forget);
+  gone.forEach((one) => { forget(one); if (one.file) discard(one.file); });
   work(at); // the one on its way can have come from another box, and then its end does not find this one
 }
 
@@ -120,6 +124,6 @@ export function moveFiles(from: string, to: string, more: Schema<"File">[] = [])
 export function dropUploads(channel: number) {
   for (const [at, { uploads }] of boxes) if (`${at}.`.startsWith(`draft.${channel}.`)) {
     put(at, { uploads: [], go: undefined });
-    uploads.forEach(forget);
+    uploads.forEach((one) => { forget(one); if (one.file) discard(one.file); });
   }
 }

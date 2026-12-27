@@ -55,8 +55,8 @@ type Props<T extends Row> = {
   takes?: boolean;
   hasOlder: boolean;
   loadOlder: () => void;
-  /** One that stays in the page wherever the reader is: it is being changed. */
-  held?: number;
+  /** Those that stay in the page wherever the reader is: one that is being changed, and one with a film or a sound that plays. */
+  held?: number[];
   /** After a jump: it then ends before the newest message. */
   hasNewer: boolean;
   loadNewer: () => void;
@@ -72,7 +72,7 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
   const newest = takes ? at(count - 1) : undefined, [focused, setFocused] = useState<string | number | undefined>(newest && keyOf(newest));
   const loaded = (found: (message: T) => boolean) => { const index = messages.findIndex(found); return index < 0 ? -1 : index - lead; };
   const kept = focused === undefined ? -1 : focused === "start" && !hasOlder ? 0 : loaded((m) => keyOf(m) === focused);
-  const stays = [kept, held === undefined ? -1 : loaded((m) => m.id === held)];
+  const stays = [kept, ...(held ?? []).map((id) => loaded((m) => m.id === id))];
   // The page that brings the newest message comes to somebody who reads on, and who is not taken past it.
   const open = useRef(hasNewer);
   useLayoutEffect(() => { open.current = hasNewer; }, [hasNewer]);

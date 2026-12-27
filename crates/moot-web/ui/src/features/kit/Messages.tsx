@@ -65,7 +65,7 @@ const hills = (w: number, h: number) => `data:image/svg+xml,${encodeURIComponent
 const file = (name: string, type: string, size: number, width: number | null = null, height: number | null = null, url = width && height ? hills(width, height) : ""): Sent => ({ id: ++ids, user_id: 1, message_id: 1, name, type, size, width, height, url, created_at: NINE });
 const image = (name: string, width: number, height: number, url?: string) => file(name, "image/png", 48_000, width, height, url);
 const NONE = "data:image/png;base64,AAAA";
-const FILING: Filing = { me: pictured.id, admin: false, onOpen: () => {}, onDelete: () => {} };
+const FILING: Filing = { me: pictured.id, admin: false, onOpen: () => {}, onDelete: () => {}, onPlays: () => {} };
 const FILES: Row[] = [
   { message: of("One picture has its own shape.", 0, { files: [image("harbour.png", 1600, 900)] }), author: tom },
   { message: of("", 1, { files: [image("tower.png", 600, 1800)] }), author: tom, joined: true },
@@ -73,7 +73,7 @@ const FILES: Row[] = [
   { message: of("", 1, { files: [image("panorama.png", 4000, 300)] }), author: priya, joined: true },
   { message: of("", 2, { files: [file("scan.png", "image/png", 48_000, null, null, hills(300, 500))] }), author: priya, joined: true },
   { message: of("Several are squares. One of these is gone.", 0, { reactions: [by("👍", tom.id)], files: [image("one.png", 1600, 900), image("two.png", 900, 1600), image("three-with-a-name-that-is-long.png", 800, 800, NONE), image("four.png", 800, 600), image("five.png", 1200, 1200)] }), author: jonas },
-  { message: of("One that is gone, and a film and a sound that are too.", 0, { files: [image("harbour-at-night.png", 1600, 900, NONE), file("ride.mp4", "video/mp4", 18_400_000), file("bell.mp3", "audio/mpeg", 240_000)] }), author: maximiliane },
+  { message: of("One that is gone, and a film and a sound that are too.", 0, { files: [image("harbour-at-night.png", 1600, 900, NONE), file("ride.mp4", "video/mp4", 18_400_000, null, null, NONE), file("bell.mp3", "audio/mpeg", 240_000, null, null, NONE)] }), author: maximiliane },
   { message: of("All else is a card.", 0, { files: [file("frame-plan.pdf", "application/pdf", 1_240_000), file("the-workshop-as-it-was-in-spring-before-we-painted-it.svg", "image/svg+xml", 3_800), file("old-film.avi", "video/x-msvideo", 94_000_000), file("parts.zip", "application/zip", 12)] }), author: pictured },
 ];
 

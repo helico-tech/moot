@@ -83,7 +83,7 @@ export function CommandList({ label, groups, value, onValueChange, match = value
         className={cn("overflow-y-auto overscroll-contain text-sm", className)}
       >
         {groups.map(({ label, items }, i) => (
-          <Base.Group key={label ?? i} items={items}>
+          <Base.Group key={label ?? i} items={items} className={cn(!label && i > 0 && "mt-2") /* a label makes that room by itself */}>
             {label && <Base.GroupLabel className="px-2 pt-3 pb-1 text-xs font-medium text-faint">{label}</Base.GroupLabel>}
             {items.map((command) => (
               <Base.Item
@@ -105,7 +105,7 @@ export function CommandList({ label, groups, value, onValueChange, match = value
 }
 
 /** Its icon and its text stand right above those of the rows. */
-const IN_LINE = "sm:[&>input]:pl-[35px] sm:[&>span]:left-px";
+const IN_LINE = "[&>input]:pl-[35px] sm:[&>span]:left-px max-sm:[&>span]:-left-[3px]";
 
 type InputProps = {
   label: string;

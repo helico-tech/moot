@@ -22,7 +22,16 @@ type Fixtures = {
   expectErrors: (...patterns: RegExp[]) => void;
 };
 
-export const test = base.extend<Fixtures>({
+export const test = base.extend<Fixtures, object>({
+  // A Mac whose screen is locked draws the first picture of a new browser after 5 seconds, and until then nothing scrolls, loads
+  // late or gets the focus. That wait is not of the first test.
+  browser: [async ({ browser }, use) => {
+    const page = await browser.newPage();
+    await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(drawn)));
+    await page.close();
+    await use(browser);
+  }, { scope: "worker" }],
+
   serve: [{}, { option: true }],
 
   server: async ({ serve, browser }, use, info) => {

@@ -109,6 +109,39 @@ test("who closes New channel before the answer comes stays where they are", asyn
   await expect(button(page, "Create channel")).toBeEnabled();
 });
 
+test("who closes Add people before the answer comes finds nothing of it in the next one", async ({ server }) => {
+  const mia = await server.setup(), { id } = await mia.api("channel.create", { name: "random" });
+  await server.join("ben", "Ben Okafor");
+  await server.join("cara", "Cara Lind");
+  const page = await mia.open(`/c/${id}`), who = dialog(page).getByRole("combobox", { name: "People" });
+  const answers: (() => void)[] = [];
+  await page.route("**/api/v1/channel.add_member", async (route) => { const works = await new Promise<boolean>((go) => { answers.push(() => go(answers.length === 1)); }); await (works ? route.continue() : route.fulfill({ status: 500 })); });
+  const leaves = async (name: string, asked: number) => {
+    await inMenu(page, "Add people");
+    await who.fill(name);
+    await who.press("Enter");
+    await button(page, "Add").click();
+    await expect.poll(() => answers.length).toBe(asked);
+    await page.keyboard.press("Escape");
+    await expect(dialog(page)).toHaveCount(0);
+    await inMenu(page, "Add people");
+    await expect(button(page, "Add")).toBeEnabled();
+  };
+  await leaves("ben", 1);
+  answers[0]!();
+  await expect(page.getByRole("button", { name: "2 people", includeHidden: true })).toBeAttached();
+  await expect(dialog(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
+
+  mia.expectErrors(/500/);
+  await leaves("cara", 2);
+  answers[1]!();
+  await expect(page.locator("[data-slot=toast]")).toContainText("That didn’t work. Try again.");
+  await expect(dialog(page).getByRole("alert")).toHaveCount(0);
+  await expect(button(page, "Remove Cara Lind")).toHaveCount(0);
+});
+
 test("a channel that one joins from the page of all channels has every message, and so have its threads", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), { id } = await mia.api("channel.create", { name: "plans" });
   const say = (text: string, thread?: number) => mia.api("message.send", { channel: id, text, thread });

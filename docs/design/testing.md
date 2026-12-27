@@ -522,7 +522,7 @@ Mia, Tom, Priya and Jonas have a picture (drawn); the others have initials.
 | Noor | from before she was deactivated |
 
 Also: one outgoing webhook; 2 tokens and 3 sessions of Mia; 2 open invites, one made by Priya; and at least 5 messages
-with the word "frame" in 3 channels, one of them by Tom in the last 30 days.
+with the word "frame" in 3 channels, a thread and a direct message; two of them by Tom in the last 30 days.
 
 `general` contains, in its newest 60 messages: several in a row by one person; a day line; every
 supported mark; a link of 300 characters; a message of only emoji; one of 3 000 characters; one in

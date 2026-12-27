@@ -33,7 +33,7 @@
   --mark: light-dark(#ffe9a8, #5c4a12);
   --shadow-color: light-dark(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.43));
   --scrim: light-dark(rgba(0, 0, 0, 0.28), rgba(0, 0, 0, 0.5));
-  --scrim-image: light-dark(rgba(0, 0, 0, 0.9), rgba(0, 0, 0, 0.9));
+  --scrim-image: light-dark(rgba(0, 0, 0, 0.96), rgba(0, 0, 0, 0.96));
 
   --gutter: 20px;
   --fast: 100ms; /* colour, opacity, and everything that leaves */

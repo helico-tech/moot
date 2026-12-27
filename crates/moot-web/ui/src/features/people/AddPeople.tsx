@@ -7,7 +7,9 @@ import { Combobox } from "@/components/ui/combobox";
 import { Dialog, DialogClose } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { FormNotice } from "@/components/ui/form-notice";
+import { toast } from "@/components/ui/toast";
 import { useFinder } from "@/lib/find";
+import { useStill } from "@/lib/still";
 import { useMembers } from "./members";
 
 type Props = { channel: Schema<"Channel">; /** Opens the dialog for a link, when everyone is in the channel already. */ invite: Ask };
@@ -15,7 +17,7 @@ type Props = { channel: Schema<"Channel">; /** Opens the dialog for a link, when
 /** The dialog that puts people in a channel. `ref` opens it. */
 export function AddPeople({ channel, invite, ref }: Props & { ref: Ref<Ask> }) {
   const { id, name, kind, member_count } = channel, { users } = useBoot(), { contains } = useFinder();
-  const [open, setOpen] = useState(false), [picked, setPicked] = useState<number[]>([]), [wrong, setWrong] = useState<string>(), [failure, setFailure] = useState<string>(), [sending, setSending] = useState(false), [everyone, setEveryone] = useState(false);
+  const [open, setOpen] = useState(false), [picked, setPicked] = useState<number[]>([]), [wrong, setWrong] = useState<string>(), [failure, setFailure] = useState<string>(), [sending, setSending] = useState(false), [everyone, setEveryone] = useState(false), waits = useStill(open);
   // What was pressed to open it: an item of a menu is gone by then. The dialog for a link takes the focus itself.
   const opener = useRef<Element>(null), goesOn = useRef(false);
   const back = () => goesOn.current ? false : opener.current?.isConnected ? opener.current : null;
@@ -32,6 +34,7 @@ export function AddPeople({ channel, invite, ref }: Props & { ref: Ref<Ask> }) {
     setPicked([]);
     setWrong(undefined);
     setFailure(undefined);
+    setSending(false);
     setEveryone(member_count >= active.length); // as it was then: the last one who is added does not change the dialog
     setOpen(true);
   };
@@ -41,18 +44,22 @@ export function AddPeople({ channel, invite, ref }: Props & { ref: Ref<Ask> }) {
     setFailure(undefined);
     if (chosen.length === 0) { setWrong("Pick at least one person."); return false; }
     setSending(true);
+    const still = waits(); // else somebody has closed it, and what is open by now is not about these people
     let left = chosen.map((user) => user.id);
     try {
       for (const user of left) {
         await call("channel.add_member", { channel: id, user });
         left = left.filter((one) => one !== user);
       }
-      setOpen(false);
+      if (still()) setOpen(false);
     } catch (error) {
-      setPicked(left); // the others are in it by now
-      setFailure(words(error));
+      if (!still()) toast(words(error), { kind: "error" });
+      else {
+        setPicked(left); // the others are in it by now
+        setFailure(words(error));
+      }
     }
-    setSending(false);
+    if (still()) setSending(false);
     return left.length === 0;
   };
   const nobody = (typed: string) => {

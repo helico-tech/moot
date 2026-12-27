@@ -863,6 +863,7 @@ test("E1-15 silent connection", async ({ server }) => {
     }).toPass();
     await expect(bar(page)).toHaveCount(0);
     await expect(texts(page)).toHaveText(["before", "into the silence"]);
+    await page.close(); // before the relay, or what it asks just then is refused
   } finally {
     for (const end of ends) end.destroy();
     relay.close();

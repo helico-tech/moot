@@ -79,13 +79,16 @@ export function Search() {
     return () => { left = { key: entry.current, top: scroller.scrollTop, id: on.current }; };
   }, []);
 
-  const [typed, setTyped] = useState(q), [was, setWas] = useState(q);
-  // The address has another text than the field: the palette has opened this page once more.
-  if (was !== q) { setWas(q); if (typed.trim() !== q) setTyped(q); }
-  const next = typed.trim();
+  const [typed, setTyped] = useState(q), [was, setWas] = useState(q), [mine, setMine] = useState(q);
+  // The palette has opened this page once more, with another text. What went from the field to the address is behind it when a letter has come since.
+  if (was !== q) {
+    setWas(q);
+    if (q !== mine) { setMine(q); setTyped(q); }
+  }
+  const next = typed.trim(), look = () => { setMine(next); ask({ q: next }); };
   useEffect(() => {
     if (next === q) return;
-    const timer = setTimeout(() => ask({ q: next }), WAIT);
+    const timer = setTimeout(look, WAIT);
     return () => clearTimeout(timer);
   }); // with each change: a filter that is picked meanwhile is in the address too
 
@@ -97,7 +100,7 @@ export function Search() {
     if (is("Down")) all[at + 1]?.focus();
     else if (is("Up") && !inField) (all[at - 1] ?? field.current!).focus();
     else if (is("Enter") && inField) {
-      if (next !== q) ask({ q: next });
+      if (next !== q) look();
       else if (onTouch()) field.current!.blur(); // the keyboard goes, and what was found shows
       else if (!old) all[0]?.click();
     } else return;

@@ -6,11 +6,16 @@ import { addFiles, dropUploads, type Fallen, moveFiles, onFallen, removeFile, se
 vi.mock("react", async (real) => ({ ...(await real<object>()), useSyncExternalStore: (_: unknown, now: () => unknown) => now() }));
 
 type Asked = { name: string; stopped: boolean; part: (loaded: number) => void; answer: () => void; refuse: (status: number) => void; lose: () => void };
-let asked: Asked[] = [], ids = 0;
+let asked: Asked[] = [], ids = 0, deleted: number[] = [];
 
 beforeEach(() => {
   asked = [];
   ids = 0;
+  deleted = [];
+  vi.stubGlobal("fetch", (url: string, { body }: { body: string }) => {
+    if (url.endsWith("/file.delete")) deleted.push((JSON.parse(body) as { file_id: number }).file_id);
+    return Promise.resolve(Response.json({}));
+  });
   vi.stubGlobal("XMLHttpRequest", class {
     upload: { onprogress?: (event: { loaded: number; total: number }) => void } = {};
     status = 0; responseText = ""; url = "";
@@ -80,6 +85,17 @@ test("the message does not go when it is taken back, when a file goes from it, a
   await did(() => asked[4]!.answer());
   expect([go.mock.calls.length, asked.length]).toEqual([1, 5]);
   stop();
+});
+
+test("what is taken off after it was there goes from the server too, and what is sent does not", async () => {
+  await add("draft.1", "a", "b");
+  await did(() => asked[0]!.answer());
+  await did(() => asked[1]!.answer());
+  await did(() => removeFile("draft.1", useUploads("draft.1").uploads[0]!.key));
+  expect([shows("draft.1"), deleted]).toEqual([["b is 2"], [1]]);
+  sendWith("draft.1", () => {});
+  dropUploads(1);
+  expect(deleted).toEqual([1]);
 });
 
 test("the files of a thread that is gone go on in the channel, also the one on its way", async () => {

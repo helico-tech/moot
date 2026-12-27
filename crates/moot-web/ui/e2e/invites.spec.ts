@@ -143,6 +143,25 @@ test("what was wrong with a handle goes with it, also when the name brings anoth
   await expect(box(page)).toBeFocused();
 });
 
+test("a link that comes after its dialog was closed is not in the next one", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/"), opens = page.getByRole("navigation").getByRole("button", { name: "Invite people" });
+  const go = Promise.withResolvers<void>();
+  await page.route("**/api/v1/invite.create", async (route) => { await go.promise; await route.continue(); });
+  await opens.click();
+  const asked = page.waitForRequest("**/api/v1/invite.create"), answer = page.waitForResponse("**/api/v1/invite.create");
+  await button(page, "Create link").click();
+  await asked;
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
+  await opens.click();
+  await expect(button(page, "Create link")).toBeEnabled();
+  go.resolve();
+  await answer;
+  await button(page, "Create link").click(); // the second one has a link of its own
+  await expect(link(page)).toBeVisible();
+  expect((await mia.api("invite.list", {})).items).toHaveLength(2);
+});
+
 test("a link from the dialog lets somebody in, and everyone sees them at once", async ({ page: ben, server, expectErrors }) => {
   const mia = await server.setup(), page = await mia.open("/");
   await expect(general(page)).toBeVisible();

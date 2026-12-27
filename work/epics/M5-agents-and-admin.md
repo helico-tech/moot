@@ -76,7 +76,7 @@ before M5-09, which keeps its number.
       Commands use the login that is stored for that address and never another one; without one they say which `moot login` to type.
       README no longer says that these commands come later.
 - [ ] `moot send`, `moot log`, `moot channels` and `moot find` run the operations of the table in contract 1. `moot send @ben "hi"` opens the
-      direct message.
+      direct message. The help of `moot logs` names `moot log <channel>`, and no longer `moot message list`.
 - [ ] Output follows contract 1: data only on stdout, notes on stderr, tables for people, one compact line with `--json`, lists in their
       envelope, times as `2026-03-12 14:30Z`. Control characters in text from others show as escapes: `\u{1b}` (testing 9.2).
 - [ ] An operation whose text can be long reads it from stdin when it is `-` (contract 1): `message.send`, `message.edit` and `moot send`.

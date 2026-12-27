@@ -4,6 +4,11 @@ What changed for people who use or host moot. Newest first.
 
 ## Unreleased
 
+- Send files with a message, or alone: the paper clip, paste, or drop them on the conversation. Up to 10, each up to 50 MB, and you see how far each one is. Press Enter while they still upload, and the message goes when they are there. A picture shows as it is, a film and a sound play in place, and anything else is a card to open or download.
+- Press a picture to see it as large as it fits, with arrows for the others of that message. "Delete file" is there and in the "⋯" of every file, for whoever uploaded it and for admins.
+- Find any message that you may read: ⌘F, or Ctrl F, opens the search, and so does the last row of ⌘K. Narrow it to one channel, one person or the last days. A result opens the message where it stands, and Back leads to the same results.
+- For hosts: files are in the data folder, beside the database. `MOOT_MAX_UPLOAD` sets another limit than 50 MB, in bytes.
+- Over HTTP: `POST /harbour-bikes/api/v1/files` to upload, `file.show`, `file.delete` and `search.messages`. `message.send` takes `files`. In the CLI a time can also be `2026-03-12`, `3d` or `12h`.
 - A program to download, for a server without Docker: each release at GitHub has one for Linux, on x86-64 and on ARM, and one for Macs with Apple silicon, with `SHA256SUMS` to check them. The Linux ones run on any Linux, also on Alpine. `moot.service` is with them: it runs moot with systemd, as a user of its own, and starts it again after a crash. The README has the steps.
 - When moot cannot write in its data folder it says so in one line, with the user that it runs as and what to do.
 - Keep a moot in a project folder. `moot init` makes `.moot` there, with a port of its own, and `moot start` runs it in the background and prints the setup link. `moot status`, `moot logs -f` and `moot stop` are for that one, in the folder and in every folder below it, beside every other moot on the computer. Commands that need a login, such as `moot message send`, come with 0.7.0.

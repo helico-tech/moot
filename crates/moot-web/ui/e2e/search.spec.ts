@@ -41,7 +41,7 @@ test.describe("in the demo team", () => {
     for (const result of await results(page).all()) await expect(result).toContainText("Tom Becker");
     await page.getByRole("button", { name: "When: any time" }).click();
     await page.getByRole("menuitemradio", { name: "Last 30 days" }).click();
-    await expect(results(page)).toHaveCount(1);
+    await expect(results(page)).toHaveCount(2);
     await pick(page, "In: any channel", "works", "workshop");
     await expect(page).toHaveURL(/\/search\?q=frame&from=\d+&since=30&in=\d+$/);
     await expect(results(page)).toHaveCount(1);
@@ -157,8 +157,30 @@ test("E3-09 a search with the keys alone, and on a phone @webkit", async ({ serv
   await phone.getByRole("button", { name: "Back to the search" }).tap();
   await expect(one).toBeInViewport();
   await expect(field(phone)).toHaveValue("crate 3");
+  // A reply opens in its thread. Its arrow leads to the conversation, and the one there to the search.
+  await field(phone).fill("thread");
+  await expect(results(phone)).toHaveCount(1);
+  await results(phone).tap();
+  await phone.getByRole("button", { name: "Back to #general" }).tap();
+  await phone.getByRole("button", { name: "Back to the search" }).tap();
+  await expect(field(phone)).toHaveValue("thread");
   await phone.getByRole("button", { name: "Back to chat" }).tap();
   await expect(phone.getByRole("button", { name: "Jump to or search" })).toBeVisible();
+});
+
+test("a letter that is typed in the moment that the address changes stays", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/search");
+  await page.evaluate(() => {
+    const change = history.replaceState.bind(history);
+    history.replaceState = (...of) => {
+      change(...of);
+      const field = document.querySelector("input")!;
+      if (field.value === "fra") { field.focus(); document.execCommand("insertText", false, "m"); }
+    };
+  });
+  await field(page).pressSequentially("fra");
+  await expect(page).toHaveURL(/q=fram$/);
+  await expect(field(page)).toHaveValue("fram");
 });
 
 test("results that do not come, and what changes while they are open", async ({ server }) => {

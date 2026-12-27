@@ -13,7 +13,7 @@ type Props = { upload: Upload; onAgain: () => void; onRemove: () => void };
 export function FileTile({ upload: { source, file, preview, part, failed }, onAgain, onRemove }: Props) {
   const { name, size: bytes, type } = file ?? source, [broken, setBroken] = useState(false); // a picture that this browser cannot show
   return (
-    <li data-slot="file-tile" className="relative flex h-14 w-70 max-w-full items-center gap-2 overflow-hidden rounded-md border bg-code pl-2 text-sm max-sm:w-full">
+    <li data-slot="file-tile" className="relative flex h-14 w-70 max-w-full items-center gap-2 overflow-hidden rounded-md border border-input bg-code pl-2 text-sm max-sm:w-full">
       <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-sm bg-accent text-muted-foreground">
         {preview && !broken ? <img src={preview} alt="" draggable={false} onError={() => setBroken(true)} className="size-full object-cover" /> : <Icon name={iconOf(type)} size={20} />}
       </span>

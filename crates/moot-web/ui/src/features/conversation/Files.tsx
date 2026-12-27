@@ -1,5 +1,6 @@
 import { type MouseEvent, type ReactNode, use, useRef, useState } from "react";
 import type { Message } from "@/api/messages";
+import { useBack } from "@/app/connection";
 import { FileName, iconOf } from "@/components/ui/file-name";
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
@@ -18,6 +19,8 @@ export type Filing = {
   onOpen: (message: Message, file: File, from: Element, keyed: boolean) => void;
   /** Asks, and deletes it. `keyed`: with a key, and the message has the focus again. */
   onDelete: (message: Message, file: File, keyed: boolean) => void;
+  /** A film or a sound plays, or does not any more. */
+  onPlays: (message: Message, plays: boolean) => void;
 };
 
 /** `live`: the server has the message. Until then its files are not deleted from here: they are taken off it, or go with it. */
@@ -48,16 +51,23 @@ const HOVER = "opacity-0 group-hover/file:opacity-100 has-focus-visible:opacity-
 /** Over a picture or a film. */
 const CORNER = cn("absolute top-1 right-1 rounded-md", HOVER);
 
+/** Whether it did not load. With the connection back it is asked for once more. */
+function useLost() {
+  const [lost, setLost] = useState(false);
+  useBack(() => setLost(false));
+  return [lost, () => setLost(true)] as const;
+}
+
 /** Its room is there before it is. Alone it has its own shape, and among others it is a square. */
 function Picture({ file, alone, ...of }: OneProps & { alone: boolean }) {
-  const { width, height, cover } = roomFor(file), [here, setHere] = useState(false), [lost, setLost] = useState(false), stop = use(Reach) ? undefined : -1;
+  const { width, height, cover } = roomFor(file), [here, setHere] = useState(false), [lost, onError] = useLost(), stop = use(Reach) ? undefined : -1;
   const open = ({ currentTarget, detail }: MouseEvent) => of.onOpen(of.message, file, currentTarget, detail === 0);
   return (
     // In a narrow column two of them stand side by side all the same.
     <li className={cn("group/file relative max-w-full", alone ? "min-h-20 min-w-20" : "aspect-square w-[min(10rem,calc(50%-2px))]")} style={alone ? { width, aspectRatio: `${width} / ${height}` } : undefined}>
       {lost ? <Lost file={file} /> : (
         <button type="button" data-slot="picture" tabIndex={stop} aria-label={`Open ${file.name}`} title={file.name} onClick={open} className={cn("block size-full overflow-hidden rounded-lg border", (!here || !cover) && "bg-accent")}>
-          <img src={addressOf(file)} alt="" loading="lazy" decoding="async" draggable={false} onLoad={() => setHere(true)} onError={() => setLost(true)} className={cn("size-full", cover || !alone ? "object-cover" : "object-scale-down")} />
+          <img src={addressOf(file)} alt="" loading="lazy" decoding="async" draggable={false} onLoad={() => setHere(true)} onError={onError} className={cn("size-full", cover || !alone ? "object-cover" : "object-scale-down")} />
         </button>
       )}
       {/* With a finger it is in the viewer: here it would lie on the picture. */}
@@ -70,8 +80,8 @@ function Picture({ file, alone, ...of }: OneProps & { alone: boolean }) {
 const Lost = ({ file, wide = false }: { file: File; wide?: boolean }) => (
   <div className={cn("flex size-full items-center justify-center overflow-hidden rounded-lg border bg-code px-3 text-sm", wide ? "gap-3" : "flex-col text-center")}>
     <Icon name={iconOf(file.type)} size={20} className="text-muted-foreground" />
-    <div className={cn("flex min-w-0 flex-col", wide ? "flex-1 items-start" : "max-w-full items-center")}>
-      <FileName name={file.name} />
+    <div className={cn("flex min-w-0 flex-col", wide ? "flex-1 items-start" : "w-full items-center")}>
+      <FileName name={file.name} centered={!wide} />
       <span className="text-xs text-muted-foreground">Can’t show this file</span>
     </div>
   </div>
@@ -79,8 +89,8 @@ const Lost = ({ file, wide = false }: { file: File; wide?: boolean }) => (
 
 /** All that is no picture. */
 function Alone({ file, ...of }: OneProps) {
-  const [lost, setLost] = useState(false), stop = use(Reach) ? undefined : -1, kind = kindOf(file);
-  const player = { src: addressOf(file), title: file.name, "aria-label": file.name, tabIndex: stop, controls: true, preload: "metadata", onError: () => setLost(true) } as const;
+  const [lost, onError] = useLost(), stop = use(Reach) ? undefined : -1, kind = kindOf(file), quiet = () => of.onPlays(of.message, false);
+  const player = { src: addressOf(file), title: file.name, "aria-label": file.name, tabIndex: stop, controls: true, preload: "metadata", onError, onPlay: () => of.onPlays(of.message, true), onPause: quiet } as const;
   if (kind === "video") {
     return (
       <div className="group/file relative aspect-video w-100 max-w-full">
@@ -91,7 +101,7 @@ function Alone({ file, ...of }: OneProps) {
   }
   if (kind === "sound") {
     return (
-      <Row file={file} {...of} className="w-107 max-w-full">
+      <Row file={file} {...of} className="w-107 max-w-full pr-px" /* its ⋯ stands under those of the cards, which have a border */>
         {lost ? <Lost file={file} wide /> : <audio {...player} className="h-14 w-full min-w-0" />}
       </Row>
     );

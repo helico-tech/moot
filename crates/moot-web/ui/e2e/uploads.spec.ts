@@ -176,6 +176,7 @@ test("what is sent during an upload waits for it, also in another conversation, 
   await box(page).fill("Without it.");
   await page.keyboard.press("Enter");
   await expect(spins).toHaveAttribute("aria-busy", "true");
+  await expect.poll(() => held.length).toBe(2);
   await button(page, "Remove b.zip").click();
   await expect(tiles(page)).toHaveCount(0);
   await expect(spins).not.toHaveAttribute("aria-busy");
@@ -251,7 +252,10 @@ test("on a phone files are picked, sent and taken off with a finger", async ({ s
   await button(page, "Add files").tap();
   await (await chooser).setFiles([picture("one.png", 30, 30), bytes("two.zip", 100)]);
   await expect(tiles(page)).toHaveCount(2);
+  await expect(progress(page)).toHaveCount(0);
+  const gone = page.waitForResponse("**/api/v1/file.delete"); // the server had it already
   await button(page, "Remove two.zip").tap();
+  await expect(mia.api("file.show", (await gone).request().postDataJSON())).rejects.toThrow("not_found");
   await expect(tiles(page)).toHaveCount(1);
   await send(page, "One");
   await names(page).toEqual(["one.png"]);

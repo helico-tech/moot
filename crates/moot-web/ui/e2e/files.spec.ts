@@ -14,6 +14,14 @@ const put = async (who: Person, ...names: (keyof typeof PICTURES)[]) => {
   for (const name of names) files.push((await who.upload(name, "image/webp", from(name), `width=${PICTURES[name][0]}&height=${PICTURES[name][1]}`)).id);
   return files;
 };
+/** So many seconds of nothing. */
+const silence = (seconds: number) => {
+  const head = Buffer.alloc(44), rate = 8000;
+  head.write("RIFF"); head.writeUInt32LE(36 + rate * seconds, 4); head.write("WAVEfmt ", 8); head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22); head.writeUInt32LE(rate, 24); head.writeUInt32LE(rate, 28); head.writeUInt16LE(1, 32); head.writeUInt16LE(8, 34);
+  head.write("data", 36); head.writeUInt32LE(rate * seconds, 40);
+  return Buffer.concat([head, Buffer.alloc(rate * seconds, 128)]);
+};
 const picture = (on: Page | Locator, name: string) => on.getByRole("button", { name: `Open ${name}` });
 const shown = (on: Locator) => expect.poll(() => on.locator("img").evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
 const more = (on: Page | Locator, name: string) => on.getByRole("button", { name: `More about ${name}` });
@@ -88,6 +96,12 @@ test("E3-08 a file that its owner deletes goes for everybody, live", async ({ se
   await item(his, "Download").click();
   expect((await saved).suggestedFilename()).toBe("chain.webp");
 
+  await picture(his, "chain.webp").click();
+  await expect(viewer(his, "chain.webp").getByRole("button", { name: "Download" })).toBeVisible();
+  await expect(his.getByRole("button", { name: "Delete file" })).toHaveCount(0);
+  await his.keyboard.press("Escape");
+  await expect(his.getByRole("dialog")).toHaveCount(0);
+
   // She is asked, and can think better of it.
   const ask = async (name: string, answer: "Cancel" | "Delete") => {
     await picture(hers, name).hover();
@@ -126,6 +140,7 @@ test("the pictures of a message, one after the other, with the keys and with the
   await expect(viewer(page, "chain.webp")).toBeVisible();
   await expect(viewer(page, "chain.webp")).toContainText("Mia Larsen · ");
   await expect(page.getByRole("button", { name: "Picture before" })).toBeDisabled();
+  await expect(viewer(page, "chain.webp")).toBeFocused(); // a moment after it shows
   await keys.press("ArrowLeft");
   await keys.press("ArrowRight");
   await expect(viewer(page, "wheel.webp")).toBeVisible();
@@ -164,6 +179,7 @@ test("the pictures of a message, one after the other, with the keys and with the
   await expect(viewer(page, "wheel.webp")).toBeVisible();
   await page.getByRole("button", { name: "Delete file" }).click();
   await page.getByRole("alertdialog", { name: "Delete wheel.webp?" }).getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0); // while it is there nothing behind it counts
   await expect(picture(page, "wheel.webp")).toHaveCount(0);
   await expect(mia.api("file.show", { file_id: second!.id })).rejects.toThrow("not_found");
   await expect(picture(page, "bench.webp")).toBeVisible();
@@ -217,6 +233,41 @@ test("a file that is gone from the server says so in its place, and a film and a
   await expect(gone.getByText("chain")).toBeVisible();
   await expect(picture(gone, "chain.webp")).toHaveCount(0);
   await expect(message(page, "Moving").getByText("Can’t show this file")).toHaveCount(0);
+});
+
+test("a picture that did not come is asked for once more when the connection is back", async ({ server }) => {
+  const mia = await server.setup();
+  mia.expectErrors(/ERR_/, /WebSocket/);
+  await mia.api("message.send", { channel: 1, text: "Look", files: await put(mia, "chain.webp") });
+  const page = await mia.open("/settings");
+  await page.route("**/chain.webp", (route) => route.abort());
+  await page.goto("/c/1");
+  await expect(page.getByText("Can’t show this file")).toBeVisible();
+  await page.unroute("**/chain.webp");
+  await page.context().setOffline(true);
+  await page.context().setOffline(false);
+  await shown(picture(page, "chain.webp"));
+  await expect(page.getByText("Can’t show this file")).toHaveCount(0);
+});
+
+test("a sound that plays goes on while one scrolls away from it", async ({ server }) => {
+  const mia = await server.setup();
+  const { id } = await mia.upload("bell.wav", "audio/wav", silence(60));
+  await mia.api("message.send", { channel: 1, text: "Listen", files: [id] });
+  for (let i = 1; i <= 25; i++) await mia.api("message.send", { channel: 1, text: `number ${i}` });
+  const page = await mia.open("/c/1"), sound = page.locator("audio"), log = page.getByRole("log");
+  const top = () => log.evaluate((el) => { el.scrollTop = 0; });
+  await expect(message(page, "number 25")).toBeInViewport();
+  await top();
+  await sound.evaluate((el: HTMLAudioElement) => { el.muted = true; return el.play(); });
+  for (let i = 26; i <= 45; i++) await mia.api("message.send", { channel: 1, text: `number ${i}` });
+  await page.getByRole("button", { name: /new messages|Jump to latest/ }).click();
+  await expect(message(page, "number 45")).toBeInViewport();
+  await expect(message(page, "number 1")).toHaveCount(0);
+  expect(await sound.evaluate((el: HTMLAudioElement) => el.paused)).toBe(false);
+  // Once it is quiet the list lets go of it.
+  await sound.evaluate((el: HTMLAudioElement) => el.pause());
+  await expect(sound).toHaveCount(0);
 });
 
 test("on a phone a finger opens a picture, and one that stays on it opens the message", async ({ server }) => {

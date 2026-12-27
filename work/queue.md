@@ -44,10 +44,8 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | M2.5 | [Once, a finger that stayed on a reaction did not open the list of who](issues/held-reaction-test.md) |
 | M3 | [What the design review of M2 left: minor and polish](issues/M2-design-polish.md). Each goes with the story that touches the file |
 | M3 | [What the design review of M2.5 left: minor and polish](issues/M2.5-design-polish.md). Each goes with the story that touches the file |
-| M3 | [In a toast on a phone, "Open" lies on "Close"](issues/toast-buttons-on-a-phone.md) |
 | M3 | [In the channel nothing leads to a reply that was not sent](issues/unsent-reply.md) |
-| M3 | [A late answer reaches a dialog that was closed and opened again](issues/late-answers.md) |
-| M3 | [The test of a silent connection often fails at its end](issues/silent-connection-test.md) |
+| M4 | [The UX scan does not see a loading line that runs off the screen](issues/scan-skeletons.md) |
 | M6-03 | [As a Homebrew service moot can have 256 open files](issues/open-files.md) |
 | when somebody has an account there | [Railway and Render](issues/railway-and-render.md) |
 | M5-07 | [Let Cargo warn about unused libraries again](issues/unused-dependencies.md) |

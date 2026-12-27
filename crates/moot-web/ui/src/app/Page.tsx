@@ -12,13 +12,14 @@ export const HOME = { label: "Back to chat", to: "/" };
 
 /** The way back to `to`. In the browser's history when this page was opened from there, or the browser's own Back would open it again. */
 export function useLeave(to: string) {
-  const navigate = useNavigate(), { state, key } = useLocation(), left = useRef(false);
+  const navigate = useNavigate(), { state, key, pathname } = useLocation(), left = useRef(false);
   useEffect(() => { left.current = false; }, [key]);
   return () => {
     if (left.current) return; // the browser takes a moment to go back, and two quick presses would go twice
     left.current = true;
     if (state?.from === to) navigate(-1);
-    else navigate(to, { replace: true });
+    // A thread that was opened from the search closes to its conversation, and that still knows the way back to the search.
+    else navigate(to, { replace: true, state: pathname.startsWith(`${to}/`) ? state : undefined });
   };
 }
 

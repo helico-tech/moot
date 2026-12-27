@@ -97,7 +97,7 @@ class ([testing](testing.md#3-web-unit-tests)).
 | `--mark` | #FFE9A8 | #5C4A12 | found words in search results |
 | `--shadow-color` | rgba(0,0,0,.14) | rgba(0,0,0,.43) | shadows |
 | `--scrim` | rgba(0,0,0,.28) | rgba(0,0,0,.5) | behind dialogs and sheets |
-| `--scrim-image` | rgba(0,0,0,.9) | rgba(0,0,0,.9) | behind the image viewer; its text and icons are white |
+| `--scrim-image` | rgba(0,0,0,.96) | rgba(0,0,0,.96) | behind the image viewer; its text and icons are white |
 
 Contrast (light / dark), the worst place each pair is used:
 
@@ -563,12 +563,12 @@ lines break where they will once the message is sent.
 | `#` | at the start or after a space: channels you are in and public ones, not the archived; inserts `#name ` |
 | `:` | after two letters: emoji by short name; inserts the character. `:tada:` typed in full becomes the character. The first of them is a letter, "+" or "-", so ":30" opens nothing, and in code nothing changes |
 | Completion list | above the box, up to 8 rows, box width up to 400 px. Up, Down, Enter or Tab, Esc, which closes it for this name. Closes when nothing matches. Opens only for who types, and not in a block of code. What starts with the text comes first. It is there in the box of an edit too. Phone: the full width of the screen |
-| Files | button, paste, or drop anywhere on the conversation (a `--accent` dashed frame, "Drop files to add them to #general"; "to your message" in a direct message, "to your reply" in a thread). Up to 10. Each uploads at once (`POST /api/v1/files`), one after the other so that they keep their order, and shows as a 56 px tile: small picture or type icon, name, size, ✕, a progress line. Failed: `--danger` text and "Try again". Too big, or one too many: never uploaded, an error toast says the limit. Pasting text that has a picture beside it, as Office does, pastes the text. The files stay while one looks at another conversation, until the page is loaded again |
+| Files | button, paste, or drop anywhere on the conversation (a `--accent` dashed frame, "Drop files to add them to #general"; "to your message" in a direct message, "to your reply" in a thread). Up to 10. Each uploads at once (`POST /api/v1/files`), one after the other, and shows as a 56 px tile: small picture or type icon, name, size, ✕, a progress line. Failed: `--danger` text and "Try again". Too big, or one too many: never uploaded, an error toast says the limit. Pasting text that has a picture beside it, as Office does, pastes the text. The files stay while one looks at another conversation, until the page is loaded again. ✕ on one that is there deletes it on the server too (`file.delete`) |
 | Send during an upload | remembered: the button spins, the box is read-only, and the message goes when the last file is in. Esc takes it back, and so does taking a file off. It goes also when one is in another conversation by then. When a file fails it does not go, and who is elsewhere gets the toast "Message not sent in #general." Send tries what failed once more |
 | Too long | from 500 characters before the limit a counter appears on the line below; past it the counter is `--danger` and send is disabled. It counts as the server does: a face is one character, and spaces at the end do not count |
 | Draft | kept per conversation and thread with every letter, restored with its text (not its files) and the caret after it |
 | Not sent | see "Sending" in section 6 |
-| Edit | the message's text becomes this box in place, with "Cancel" and "Save" (`sm`), and at their left in `--text-faint`, not on a touch screen, "Enter to save, Esc to cancel"; Enter saves (`message.edit`), Esc cancels. No files. Emptying the text and saving asks to delete. What is typed is kept like a draft until it is saved or given up: who comes back to the channel finds the edit open, with the list at it (not when the address is about another message). When the message is deleted meanwhile a toast says "That message is gone.", and what was typed goes to the message box, after what is there |
+| Edit | the message's text becomes this box in place, with "Cancel" and "Save" (`sm`), and at their left in `--text-faint`, not on a touch screen, "Enter to save, Esc to cancel"; Enter saves (`message.edit`), Esc cancels. No files. Emptying the text and saving asks to delete; of a message with files only the text goes. What is typed is kept like a draft until it is saved or given up: who comes back to the channel finds the edit open, with the list at it (not when the address is about another message). When the message is deleted meanwhile a toast says "That message is gone.", and what was typed goes to the message box, after what is there |
 | Phone | one row, 44 px high, a 22 px radius: attach, text, emoji, send (a circle of 36 px in its 44). No `@` button, and no line below but the one with the counter |
 
 ### 5.5 Message actions
@@ -641,7 +641,7 @@ The last press counts. A press elsewhere, a key, another page or another layer t
 | Invite people | Expires after (1, 7 or 30 days; default 7), People who can use it (1, 10, 100; default 10), "Create link". Then: the link in a `copy-field`, "Anyone with this link can join until 31 December, 10 people at most. It is shown only once.", "Done". When the link's host is `localhost`: a `warn` notice above it, because the link works only on this computer | `invite.create` |
 | New workspace | Name, Address (with the server's address as its prefix; suggested from the name), "Create workspace". For a server admin | `workspace.create`, opens it. Address taken or refused: field error. Closed before the answer comes: one stays where one is and the workspace is in the lists; what went wrong is a toast |
 | Keyboard shortcuts | the table of section 7 in two columns: what a key does, and the key | none |
-| Image viewer | all of the window: the picture on `--scrim-image`, at most its own size; name, author, time; for the uploader or an admin a bin (it asks), Download, ✕; arrows between the message's pictures, also with ← and →. On a phone the arrows are below the picture, with "1 of 4" between them. Esc, Back and a press beside the picture close it. When the picture that shows is deleted, the next one takes its place | `file.delete` |
+| Image viewer | all of the window: the picture on `--scrim-image`, at most its own size; name, author (cut when it is long), time (on a phone the short one); for the uploader or an admin a bin (it asks), Download, ✕; arrows between the message's pictures, also with ← and →. On a phone the arrows are below the picture, with "1 of 4" between them. Esc, Back and a press beside the picture close it. When the picture that shows is deleted, the next one takes its place | `file.delete` |
 
 ### 5.10 Channel browser, `/channels`
 
@@ -664,7 +664,7 @@ Opened with Mod+F (pressed again inside the field, the browser's own search open
 newest first, 250 ms after typing, from 2 letters. Found words on `--mark`; at most 3 lines of text. In: one channel. From: one
 person. When: any time, last 7 days, last 30 days, last year. A result opens its message in the conversation (`?m=`), or its
 thread. Up, Down and Enter work from the field: Down goes to the first result and from one to the next, Up back to the field, and Enter in the field
-opens the first one (on a phone it closes the keyboard). Back returns to the same results and place, and on a phone so does the arrow of the conversation.
+opens the first one (on a phone it closes the keyboard). Back returns to the same results and place, and on a phone so does the arrow of the conversation, also after a thread that a result opened.
 The text of a result is without its marks and on one line; when the word is a long way in, it starts shortly before it. The results of
 the last word stay, at half strength, until the new ones are there. States: start (what can be found), loading, results, more on scroll, none (offers "Search everywhere" when a filter is set), failed.
 
@@ -803,16 +803,16 @@ two become one: `Today · New`.
 
 **Links.** http, https and mailto only; anything else is plain text. Always underlined, 1 px, 2 px below the text, because colour never stands alone; chips are not. They open in a new tab (`noopener noreferrer`); links to this server open in place. When the text differs from the address, the tooltip shows the address.
 
-**Files.** After the text, in the order they were added. The browser sends the width and height of a picture with the upload. On a phone nothing is wider than the text column.
+**Files.** After the text, in the order they were added, also one that had to be tried again. The browser sends the width and height of a picture with the upload. On a phone nothing is wider than the text column.
 
 | Kind | Look |
 |---|---|
 | One picture | its shape, at most 400 × 320, 8 px radius, 1 px border; the space is reserved from its width and height, `--hover` until it loads; opens the viewer. Never under 80 px on a side (then cropped). Size not known: a box of 400 × 320, fitted inside |
 | Several pictures | squares of 160 px, cropped, 4 px apart, wrapping; in a narrow column two side by side |
-| Video | the browser's player in a box of 400 × 225, black behind; nothing preloaded but its length |
+| Video | the browser's player in a box of 400 × 225, black behind; nothing preloaded but its length. One that plays goes on while one scrolls away, and so does a sound |
 | Sound | the browser's player, 400 px wide |
-| PDF, others | a card up to 360 × 56: type icon (image for pictures, play for video and sound, doc for all else), name (cut in the middle, the ending stays), size, Download on hover. A press downloads it; a PDF opens in a new tab |
-| Could not load | in the room of the picture or the player, so that no line moves: type icon, name, "Can’t show this file" |
+| PDF, others | a card up to 360 × 56: type icon (image for pictures, play for video and sound, doc for all else), name (cut in the middle: the ending stays, and stands right behind the dots), size, Download on hover. A press downloads it; a PDF opens in a new tab |
+| Could not load | in the room of the picture or the player, so that no line moves: type icon, name, "Can’t show this file". When the connection is back it is asked for once more |
 
 ⋯ on a file, on hover, at the corner of a picture or a video and at the end of the rest: Download, Delete file (`file.delete`; uploader or admin; asks).
 On a touch screen it is always there, but not on a picture: there the viewer has both.

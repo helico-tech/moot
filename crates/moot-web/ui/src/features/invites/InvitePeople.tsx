@@ -11,6 +11,7 @@ import { OutLink, RUN_IT } from "@/components/ui/out-link";
 import { Segmented } from "@/components/ui/segmented";
 import { openedFrom } from "@/lib/focus";
 import { date } from "@/lib/format";
+import { useStill } from "@/lib/still";
 
 /** Where the cache keeps the invites that still work. No event tells of them: the list is read again when it is opened. */
 export const INVITES = ["invite.list"] as const;
@@ -33,7 +34,7 @@ export const OnlyHere = () => (
 export function InvitePeople({ ref }: { ref: Ref<Ask> }) {
   const qc = useQueryClient(), [open, setOpen] = useState(false);
   const [days, setDays] = useState("7"), [uses, setUses] = useState("10");
-  const [made, setMade] = useState<Output<"invite.create">>(), [failure, setFailure] = useState<string>(), [sending, setSending] = useState(false);
+  const [made, setMade] = useState<Output<"invite.create">>(), [failure, setFailure] = useState<string>(), [sending, setSending] = useState(false), waits = useStill(open);
 
   // What was pressed to open it: an item of a menu is gone by then.
   const opener = useRef<Element>(null), back = () => openedFrom(opener.current);
@@ -47,19 +48,22 @@ export function InvitePeople({ ref }: { ref: Ref<Ask> }) {
     setUses("10");
     setMade(undefined);
     setFailure(undefined);
+    setSending(false);
     setOpen(true);
   };
   useImperativeHandle(ref, () => ask);
   const create = async () => {
     setFailure(undefined);
     setSending(true);
+    const still = waits(); // else somebody has closed it, and what is open by now has asked for another link, or for none
     try {
-      setMade(await call("invite.create", { days: Number(days), max_uses: Number(uses) }));
+      const link = await call("invite.create", { days: Number(days), max_uses: Number(uses) });
       void qc.invalidateQueries({ queryKey: INVITES });
+      if (still()) setMade(link);
     } catch (error) {
-      setFailure(words(error));
+      if (still()) setFailure(words(error));
     }
-    setSending(false);
+    if (still()) setSending(false);
     return false; // it can be sent again
   };
 

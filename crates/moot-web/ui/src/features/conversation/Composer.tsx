@@ -163,8 +163,8 @@ export function ComposerBox({ to, inThread = false, text, uploads = [], busy = f
         className="max-sm:grid max-sm:grid-cols-[auto_minmax(0,1fr)_auto_auto] max-sm:items-end max-sm:[&_:is(textarea,textarea+span)]:pl-0 max-sm:rounded-[22px] max-sm:border-0 max-sm:before:pointer-events-none max-sm:before:absolute max-sm:before:inset-0 max-sm:before:rounded-[inherit] max-sm:before:border max-sm:before:border-inherit"
         below={!onTouch() && (busy ? <p>Waiting for the upload. Esc to cancel</p> : text && <p>Shift+Enter for a new line</p>)}
         above={uploads.length > 0 && (
-          // The third row shows in part: there is more.
-          <ul aria-label="Files" className="flex max-h-[min(--spacing(43),30dvh)] flex-wrap gap-2 overflow-y-auto p-2 pb-0 max-sm:-order-2 max-sm:col-span-full max-sm:pb-1">
+          // The third row shows to below its name: there is more.
+          <ul aria-label="Files" className="flex max-h-[min(--spacing(41),30dvh)] flex-wrap gap-2 overflow-y-auto p-2 pb-0 max-sm:-order-2 max-sm:col-span-full max-sm:pb-1">
             {uploads.map((upload) => <FileTile key={upload.key} upload={upload} onAgain={() => onAgain(upload.key)} onRemove={() => onRemove(upload.key)} />)}
           </ul>
         )}

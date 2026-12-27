@@ -1,4 +1,4 @@
-import { createContext, use, useEffect, useState } from "react";
+import { createContext, use, useEffect, useEffectEvent, useRef, useState } from "react";
 
 const SHORT = 3_000, LONG = 30_000; // ms
 
@@ -18,6 +18,21 @@ export const ConnectionContext = createContext<Connection | undefined>(undefined
 /** Whether there is a bar. */
 export const hasBar = (connection: Connection | undefined) => !!connection && (connection.trouble !== undefined || connection.outdated);
 export const useConnection = () => use(ConnectionContext);
+
+/** Calls this when the connection is back: what did not load then can be asked for once more. */
+export function useBack(again: () => void) {
+  const trouble = useConnection()?.trouble !== undefined, was = useRef(trouble), run = useEffectEvent(again);
+  useEffect(() => {
+    if (was.current && !trouble) run();
+    was.current = trouble;
+  }, [trouble]);
+  // A short break makes no trouble.
+  useEffect(() => {
+    const online = () => run();
+    window.addEventListener("online", online);
+    return () => window.removeEventListener("online", online);
+  }, []);
+}
 
 export function useTrouble(lost: boolean) {
   const [trouble, setTrouble] = useState<Connection["trouble"]>();

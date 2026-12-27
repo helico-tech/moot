@@ -68,7 +68,7 @@ function Body({ label, list, find, none, onPick }: BodyProps) {
     if (!(await done)) setBusy(undefined);
   };
   return (
-    <CommandList label={list} groups={groups} value={text} match={match} onValueChange={setText} onPick={pick} busy={busy} none={none(text.trim())} className="px-2 pb-2 max-sm:flex-1 max-sm:pb-[max(8px,env(safe-area-inset-bottom))]">
+    <CommandList label={list} groups={groups} value={text} match={match} onValueChange={setText} onPick={pick} busy={busy} none={none(text.trim())} className={cn("px-2 pb-2 max-sm:flex-1 max-sm:pb-[max(8px,env(safe-area-inset-bottom))]", !groups[0]?.label && "max-sm:pt-2")}>
       <div ref={top} className="flex shrink-0 items-center p-2 max-sm:h-15 max-sm:border-b max-sm:pr-(--gutter) max-sm:pl-0">
         {/* The arrow stands where that of every page does. */}
         <Base.Close render={<IconButton icon="chevron-left" label="Close" className="justify-start max-sm:pl-[5px] sm:hidden" />} />

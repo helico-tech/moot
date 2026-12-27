@@ -1,12 +1,14 @@
 import { Dialog as Base } from "@base-ui/react/dialog";
 import { type KeyboardEvent, type MouseEvent, type Ref, use, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { Message } from "@/api/messages";
+import { useBack } from "@/app/connection";
 import type { Ask } from "@/app/later";
 import { IconButton } from "@/components/ui/icon-button";
 import { alone, Layer, Step, useLeaves } from "@/components/ui/layer";
 import { addressOf, download, type File, kindOf } from "@/lib/files";
 import { openedFrom } from "@/lib/focus";
-import { moment } from "@/lib/format";
+import { moment, shortMoment } from "@/lib/format";
+import { usePhone } from "@/lib/phone";
 import { say } from "@/lib/say";
 import { cn } from "@/lib/utils";
 
@@ -26,8 +28,9 @@ const LOOK = "text-primary-foreground";
 
 /** The pictures of a message, one at a time and as large as they fit: ui.md, section 5.9. `ref` opens it. */
 export function ImageViewer({ ref, message, file, author, onFile, onDelete }: Props & { ref: Ref<Ask> }) {
-  const [open, setOpen] = useState(false), [lost, setLost] = useState<number>(), popup = useRef<HTMLDivElement>(null), opener = useRef<Element>(null), last = useRef(0), asks = useRef(false);
+  const [open, setOpen] = useState(false), [lost, setLost] = useState<number>(), popup = useRef<HTMLDivElement>(null), opener = useRef<Element>(null), last = useRef(0), asks = useRef(false), phone = usePhone();
   const left = useLeaves(popup, () => setOpen(false));
+  useBack(() => setLost(undefined));
   useImperativeHandle(ref, (): Ask => ({ currentTarget }) => { opener.current = currentTarget; asks.current = false; setLost(undefined); setOpen(true); });
 
   const pictures = message && !message.deleted_at ? message.files.filter((one) => kindOf(one) === "picture") : [], at = pictures.findIndex(({ id }) => id === file), count = pictures.length;
@@ -73,7 +76,8 @@ export function ImageViewer({ ref, message, file, author, onFile, onDelete }: Pr
               <header className="flex h-15 shrink-0 items-center gap-1 pr-3 pl-5 max-sm:pr-1 max-sm:pl-4">
                 <div className="min-w-0 flex-1">
                   <Base.Title title={shown.name} dir="auto" className="truncate text-sm font-medium">{shown.name}</Base.Title>
-                  <Base.Description className="truncate text-xs" title={`${author} · ${moment(message.created_at)}`}>{author} · {moment(message.created_at)}</Base.Description>
+                  {/* Of the two a long name is cut, and never the time. */}
+                  <Base.Description className="flex text-xs whitespace-pre" title={`${author} · ${moment(message.created_at)}`}><span className="truncate">{author}</span> · {(phone ? shortMoment : moment)(message.created_at)}</Base.Description>
                 </div>
                 {onDelete && <IconButton icon="trash" label="Delete file" onClick={remove} className={LOOK} />}
                 <IconButton icon="download" label="Download" onClick={() => download(shown)} className={LOOK} />
