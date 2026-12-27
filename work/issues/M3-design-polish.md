@@ -25,7 +25,7 @@ When a problem is fixed, take its line out, and delete this file with the last o
   [unsent-reply.md](unsent-reply.md).
 - **open files, uploads** (minor; R1-189). A Homebrew service can have 256 open files, and one person can fill the
   disk with uploads. **Do:** [open-files.md](open-files.md) and [upload-quota.md](upload-quota.md), both with M6-03.
-- **first screen's JavaScript** (minor; R1-190). 337.4 of the 340 KB are used, with M5. **Do:** The same as
+- **first screen's JavaScript** (minor; R1-190). 337.5 of the 340 KB are used, with M5. **Do:** The same as
   R1-183 in [M2](M2-design-polish.md).
 - **settings/list, server/workspaces**, phone, both themes (minor; R1-120, R1-134). Two second lines are not in ui.md,
   section 8: "Your handle, passkeys and devices" and "Everyone with an account on this server". **Do:** Add both.
