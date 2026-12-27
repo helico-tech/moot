@@ -1,4 +1,5 @@
-//! A moment, as one types it on a command line: contract.md, section 1, `Time`. In UTC, so no library for dates is needed.
+//! A moment, as one types it on a command line and as people read it there: contract.md, section 1, `Time`. In UTC, so no library
+//! for dates is needed.
 
 const DAY: i64 = 86_400_000;
 
@@ -34,6 +35,12 @@ pub fn parse(typed: &str, now: i64) -> Result<i64, &'static str> {
     found.ok_or("write a date (2026-03-12), or how long ago (3d, 12h)")
 }
 
+/// `2026-03-12 14:30Z`
+pub fn show(ms: i64) -> String {
+    let ((y, m, d), min) = (civil(ms.div_euclid(DAY)), ms.rem_euclid(DAY) / 60_000);
+    format!("{y:04}-{m:02}-{d:02} {:02}:{:02}Z", min / 60, min % 60)
+}
+
 #[cfg(test)]
 mod tests {
     use super::parse;
@@ -56,6 +63,19 @@ mod tests {
             ["", "d", "yesterday", "2026-02-30", "2026-3-12", "2026-13-01", "12-03-2026", "3 d", "-3d", "99999999999d"]
         {
             assert!(parse(typed, now).is_err(), "{typed}");
+        }
+    }
+
+    #[test]
+    fn show() {
+        for (ms, text) in [
+            (1_773_325_800_000, "2026-03-12 14:30Z"),
+            (0, "1970-01-01 00:00Z"),
+            (951_782_399_999, "2000-02-28 23:59Z"),
+            (951_782_400_000, "2000-02-29 00:00Z"),
+            (-1, "1969-12-31 23:59Z"),
+        ] {
+            assert_eq!(super::show(ms), text);
         }
     }
 }

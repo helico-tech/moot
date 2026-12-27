@@ -17,10 +17,11 @@ use moot_api::ErrorCode;
 use moot_server::{VERSION, auth, log};
 use serde_json::{Value, json};
 
-use crate::cli::{self, Failure, plain};
+use crate::cli::{self, Address, Client, Failure};
 use crate::links;
 use crate::project::{Held, Project, Where, cannot_use, first_line, is_taken};
 use crate::serve::{LISTENING, home};
+use crate::show::plain;
 
 /// How long `stop` waits.
 const PATIENCE: Duration = Duration::from_secs(15);
@@ -36,7 +37,7 @@ pub fn commands() -> [Command; 5] {
         Command::new("stop").about("Stops the moot of this project"),
         Command::new("status").about("Says whether the moot of this project runs, and where"),
         Command::new("logs")
-            .about("Prints what the server of this project says. For the messages of a channel: moot message list")
+            .about("Prints what the server of this project says. For the messages of a channel: moot log")
             .arg(follow.help("Goes on until Ctrl+C. The server does not notice")),
     ]
 }
@@ -252,8 +253,8 @@ fn status() -> Result<(), Failure> {
 
 /// What the server that listens here says of itself.
 fn ask(addr: SocketAddr) -> Result<Value, Failure> {
-    let home = home(None, &addr.to_string());
-    cli::ask(&format!("http://{addr}"), Some(&home), "server.info", &json!({}))
+    let client = Client::new(Address::here(addr), None)?;
+    cli::wait_for(client.call("server.info", &json!({})))
 }
 
 fn other_version(info: &Value) {

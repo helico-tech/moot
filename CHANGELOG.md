@@ -4,6 +4,10 @@ What changed for people who use or host moot. Newest first.
 
 ## Unreleased
 
+- Settings, Access tokens is new. A token lets the command line, a script or an agent act as you, in one workspace. It is shown once; revoke it there, and whatever uses it stops at once.
+- `moot login https://chat.example.com/harbour-bikes` signs the command line in with such a token. After that `moot send general "hi"`, `moot send @ben "hi"`, `moot log general` and `moot channels` work without `--server`, and so does every other command. With `-` as the text, a message comes from stdin.
+- The command line shows tables, with names and times. `--json` still gives one line for programs. What others wrote cannot do anything to your terminal.
+- Over HTTP: `token.create`, `token.list` and `token.revoke`.
 - Get a notification for what is for you, also when moot is closed: switch it on in Settings, Notifications, for each device and each workspace. Choose there what for: mentions, direct messages and your threads, every message, or nothing. The bell at the top of a channel sets that one apart. Pressing a notification opens moot at the message. Whoever is looking at moot gets none.
 - For that moot needs HTTPS, and the server must be able to reach the push service of the browser, such as Google's, Mozilla's or Apple's. They pass on what they cannot read. There is nothing to set up.
 - Put moot on your phone: "Add to Home Screen" makes an app of it, with its own icon, for all your workspaces. On an iPhone that is also what notifications need. In Chrome and Edge on a computer it is "Install".

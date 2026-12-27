@@ -5,6 +5,7 @@ import { late } from "@/app/Pane";
 export const PROFILE = { name: "Profile", to: "/settings/profile" };
 export const ACCOUNT = { name: "Account", to: "/settings/account" };
 export const NOTIFICATIONS = { name: "Notifications", to: "/settings/notifications" };
+export const TOKENS = { name: "Access tokens", to: "/settings/tokens" };
 export const PEOPLE = { name: "People", to: "/settings/people" };
 export const INVITES = { name: "Invites", to: "/settings/invites" };
 export const WORKSPACE = { name: "Workspace", to: "/settings/workspace" };
@@ -17,8 +18,9 @@ export const Settings = late(async () => ({ default: (await load()).Settings }))
 export const Profile = late(async () => ({ default: (await load()).Profile }));
 export const Account = late(async () => ({ default: (await load()).Account }));
 export const Notifications = late(async () => ({ default: (await load()).Notifications }));
+export const Tokens = late(async () => ({ default: (await load()).Tokens }));
 export const People = late(async () => ({ default: (await load()).People }));
 export const Invites = late(async () => ({ default: (await load()).Invites }));
 export const Workspace = late(async () => ({ default: (await load()).Workspace }));
 /** All of them, or the first look at each of the others would say that it is loading. */
-export const fetchSettings = () => { for (const page of [Settings, Profile, Account, Notifications, People, Invites, Workspace]) page.fetch(); };
+export const fetchSettings = () => { for (const page of [Settings, Profile, Account, Notifications, Tokens, People, Invites, Workspace]) page.fetch(); };

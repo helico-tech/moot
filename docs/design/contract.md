@@ -186,8 +186,8 @@ In section 4 an input in angle brackets is positional in the CLI; every other on
 
 `--server <url>` says which workspace a command asks: `https://chat.example.com/harbour-bikes`, before or after the command. It is
 the one global flag. Without a workspace in it (its default is `http://localhost:8484`) only `moot server info` works; everything
-else is a usage error, "Say which workspace: --server http://localhost:8484/<workspace>". From M5-04 the login that `moot login`
-stored comes before the default, and from 0.5.0 a [project folder](#in-a-project-folder) before both.
+else is a usage error, "Say which workspace: --server http://localhost:8484/<workspace>". The login that `moot login` stored comes
+before the default, and a [project folder](#in-a-project-folder) before both.
 
 The CLI has every operation of a workspace, and of the server only `server.info`: the rest needs the browser's session. What the
 person at the server needs is made by hand: `setup-link`, `sign-in-link`, and what starts and stops a server
@@ -198,7 +198,12 @@ the whole tree, hand-made commands included.
 
 `moot login <url>/<workspace>` prints where a token is made (`<url>/<workspace>/settings/tokens`), reads one from the terminal
 without showing it, or from stdin, asks `client.boot` whose it is, and stores the two. The token is made in the browser, because a
-command line has no passkey.
+command line has no passkey. They are kept in `$XDG_CONFIG_HOME/moot/logins.json` (`~/.config/moot/logins.json`, on macOS too): one token for
+each address, and which login was the last. That one is where a command without `--server` goes. A token goes to its own address only, and to
+no operation of the server. Without one, or when it no longer works, the message says what to type: "Sign in first: moot login <url>/<workspace>".
+
+For people an answer is a table, or one field per line; ids of people and channels are shown as their names (one more call of
+`client.boot`), a time as `2026-03-12 14:30Z`. A list that goes on says on stderr which flag gives the rest.
 
 ### In a project folder
 
@@ -243,7 +248,7 @@ and nobody who can reach a server over the network should be able to stop it. So
 |---|---|---|
 | 1 | `--data`, then `MOOT_DATA` | `--server` |
 | 2 | `.moot` | `.moot` |
-| 3 | the data folder of the OS | from M5-04 the stored login, then the default |
+| 3 | the data folder of the OS | the stored login, then the default |
 
 - A data folder and its address belong together. With `--data` or `MOOT_DATA` nothing of `.moot` counts. With `.moot` its address
   counts, and `MOOT_ADDR` and `MOOT_URL` do not: whoever has them in a shell means another server. A typed `--addr` or `--url`
@@ -259,11 +264,13 @@ and nobody who can reach a server over the network should be able to stop it. So
 - A command never asks the server of the project through a proxy, whatever `HTTP_PROXY` says.
 - `setup-link` and `sign-in-link` take that address too, and that of `settings` when no server runs. When the data is older than the
   program they say "This data is from an older moot. moot stop, then moot start.", exit 1.
-- **The workspace** is not in the settings. Until M5-04 a command that needs one asks for it as everywhere, "Say which workspace:
-  --server http://localhost:20417/<workspace>": without a login it could do nothing there. From M5-04 it takes the only one there is.
-  When the server has more it says that line with the address of each. When it has none: "Nobody has set up this moot yet. moot
-  setup-link makes the link." The command reads that from `server.db`, also when a server of another version runs
-  (`store::workspaces_in`); no server tells it to somebody who is not signed in.
+- **The workspace** is not in the settings. A command that needs one, and `moot login` without an address, take the only one there is.
+  When the server has more they say the address of each: "Say which workspace: --server http://localhost:20417/shop, or --server
+  http://localhost:20417/studio", exit 2. When it has none: "Nobody has set up this moot yet. moot setup-link makes the link.", exit 4.
+  The command reads that from `server.db`, also when a server of another version runs (`store::workspaces_in`); no server tells it to
+  somebody who is not signed in.
+- **`moot login` without an address** signs in to that workspace, and its token is kept under `http://localhost:20417/<workspace>` with
+  the others. It does not become the last login, so commands in other folders go where they went. With an address it does.
 
 **The settings** are lines `NAME=value`; empty lines and lines with `#` are skipped. There is one name, `MOOT_ADDR`, and it must
 be a loopback address with a port. Anything else is a usage error (exit 2) that names the file and the line. So is a file without
@@ -319,7 +326,7 @@ With an older one it is refused, and `start` says why. A server that runs goes o
 
 - That is no proof: an archive can carry 0700, and so can a checkout with a strict umask. So no setting in it can send a command or a
   token away from this machine. The address is loopback or refused, there is no setting for a public one, and it never holds a
-  token: those are in the config folder of the person, each for one address (M5-04).
+  token: those are in the config folder of the person, each for one address.
 - The names in its database lead nowhere else: a file of moot is called by its sha256, 64 characters of `0-9a-f`. In any other name moot
   neither reads nor removes anything, whatever path it is, and says so in the log ([section 7](#7-files)).
 - What it cannot tell: that the data in such a folder was made by somebody else, who may have put webhooks in it (from M5-07). Then

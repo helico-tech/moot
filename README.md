@@ -69,6 +69,22 @@ at the name where it was made.
 To look around first, `docker run --rm -p 127.0.0.1:8484:8484 ghcr.io/helico-tech/moot serve --demo` shows a made-up team. Open
 http://localhost:8484 and pick who you want to be.
 
+## From the command line
+
+The same program is the command line. Make an access token in the browser, under Settings, Access tokens, and sign in with it once:
+
+```sh
+moot login https://chat.example.com/harbour-bikes   # asks for the token, and shows nothing of it
+moot channels
+moot send general "The new rack is in."
+git log -1 | moot send @ben -                       # to one person, with the text from another program
+moot log general --limit 20
+```
+
+Every command has `--help`, and `--json` for programs: then the answer is one line. `moot help` lists the rest: everything a workspace can do.
+`--server <url>` asks another workspace than the last one you signed in to. The token stays in `~/.config/moot`, in a file that only you can
+read, and it goes to no other address than its own.
+
 ## In a project folder
 
 A moot for one project, for the people at this computer. It has data and a port of its own, beside every other moot there.
@@ -79,8 +95,9 @@ moot start    # runs it in the background, and prints the address and the setup 
 moot stop     # stops it. The messages stay
 ```
 
-`moot status` says whether it runs, and `moot logs -f` shows what the server says; all of them also work in the folders below. It does
-not start again by itself after a restart of the computer. Commands that need a login, such as `moot message send`, come with 0.7.0.
+`moot status` says whether it runs, and `moot logs -f` shows what the server says; all of them also work in the folders below. So does
+the [command line](#from-the-command-line): `moot login`, without an address, signs you in there, and after that `moot send` and the others
+go to the moot of the project. It does not start again by itself after a restart of the computer.
 
 - `git clean -dfx` removes `.moot`, and with it every message.
 - Do not use it in a synced folder (iCloud, also its Desktop and Documents, or Dropbox) or on a network share: that can damage the data.

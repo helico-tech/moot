@@ -1,0 +1,137 @@
+import type { Page } from "@playwright/test";
+import { expect, passkeys, test } from "./fixtures";
+import { MIA, Person, PRIYA } from "./person";
+
+// Access tokens (ui.md, 5.13). What a program does with one: crates/moot/tests/cli.rs.
+
+const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const field = (page: Page) => page.getByRole("textbox", { name: "Name" });
+const dialog = (page: Page) => page.getByRole("dialog", { name: "New access token" });
+const secret = (page: Page) => dialog(page).getByRole("group", { name: "Access token" }).locator("code");
+const tokens = (page: Page) => page.getByRole("list", { name: "Access tokens" }).getByRole("listitem");
+/** What the server says to a program that has this token. */
+const withToken = (url: string, token: string) =>
+  fetch(`${url}/test/api/v1/client.boot`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: "{}" });
+
+test("a new token is shown once, works, and stops when it is revoked", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/settings");
+  await page.getByRole("link", { name: "Access tokens" }).click();
+  await expect(page).toHaveTitle("Access tokens · Test");
+  await expect(page.getByRole("heading", { name: "No tokens yet" })).toBeVisible();
+
+  await button(page, "New token").click();
+  await expect(field(page)).toBeFocused();
+  await expect(dialog(page)).toHaveAccessibleDescription("For Test only.");
+  await button(page, "Create").click();
+  await expect(field(page)).toHaveAccessibleDescription(/Enter a name\./);
+  await field(page).fill("laptop");
+  await page.keyboard.press("Enter");
+  await expect(secret(page)).toHaveText(/^moot_.{43}$/);
+  await expect(button(page, "Copy")).toBeFocused();
+  await expect(dialog(page)).toContainText("Copy it now. You won’t see it again.");
+  await expect(dialog(page)).toContainText(`run this and paste the token: moot login ${server.url}/test`);
+  await expect(dialog(page)).toContainText(`${server.url}/test/mcp`);
+  const token = (await secret(page).textContent())!;
+  // A press beside it does not cost what nobody has copied yet.
+  await page.mouse.click(5, 5);
+  await expect(secret(page)).toHaveText(token);
+  await button(page, "Done").click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(button(page, "New token")).toBeFocused();
+  await expect(tokens(page)).toHaveText([/^laptopNot used yet/]);
+  expect((await withToken(server.url, token)).status).toBe(200);
+  await page.reload();
+  await expect(tokens(page)).toHaveText([/^laptopLast used today/]);
+  expect(await page.content(), "it was shown only once").not.toContain(token);
+
+  // The next one starts anew.
+  await button(page, "New token").click();
+  await expect(field(page)).toHaveValue("");
+  await button(page, "Cancel").click();
+
+  const asks = page.getByRole("alertdialog", { name: "Revoke “laptop”?" }), revoke = button(page, "Revoke laptop, Last used today");
+  await revoke.click();
+  await expect(asks).toHaveAccessibleDescription("Anything using it stops working at once.");
+  await asks.getByRole("button", { name: "Cancel" }).click();
+  await expect(revoke).toBeFocused();
+  await revoke.click();
+  await asks.getByRole("button", { name: "Revoke" }).click();
+  await expect(page.getByRole("heading", { name: "No tokens yet" })).toBeVisible();
+  await expect(button(page, "New token")).toBeFocused();
+  expect((await withToken(server.url, token)).status).toBe(401);
+});
+
+test.describe("a session that is not fresh @clock", () => {
+  const NOW = 1_773_325_800_000, LATER = NOW + 11 * 60_000;
+  test.use({ serve: { env: { MOOT_TEST_NOW: String(NOW) } } });
+
+  test("asks for the passkey, and then the token is there", async ({ server }) => {
+    const mia = await server.setup(), page = await mia.open("about:blank");
+    await passkeys(page, mia);
+    await server.stop();
+    await server.start({ MOOT_TEST_NOW: String(LATER) });
+    await page.clock.setFixedTime(LATER);
+    await page.goto("/settings/tokens");
+    mia.expectErrors(/403/);
+    const again = page.getByRole("alertdialog", { name: "Use your passkey again" });
+    const create = async () => {
+      await button(page, "New token").click();
+      await field(page).fill("laptop");
+      await button(page, "Create").click();
+      await expect(again).toBeVisible();
+      await expect(dialog(page)).toHaveCount(0);
+    };
+    await create();
+    await button(page, "Cancel").click();
+    await expect(again).toHaveCount(0);
+    await expect(button(page, "New token")).toBeFocused();
+    await expect(tokens(page)).toHaveCount(0);
+
+    await create();
+    await button(page, "Use passkey").click();
+    await expect(secret(page)).toHaveText(/^moot_/);
+    await expect(again).toHaveCount(0);
+    await expect(button(page, "Copy")).toBeFocused();
+    await button(page, "Done").click();
+    await expect(tokens(page)).toHaveText([/^laptop/]);
+    await expect(button(page, "New token")).toBeFocused();
+  });
+});
+
+test.describe("in the demo", () => {
+  test.use({ serve: { kind: "team" } });
+
+  test("everybody has their own, and on a phone Revoke is behind ⋯", async ({ browser, server }) => {
+    const mia = new Person(browser, server, MIA), priya = new Person(browser, server, PRIYA);
+    const page = await mia.open("/settings", { size: "phone" }), hers = await priya.open("/settings/tokens");
+    await expect(hers.getByRole("heading", { name: "No tokens yet" })).toBeVisible();
+    await page.getByRole("link", { name: "Access tokens" }).tap();
+    await expect(tokens(page)).toHaveText([/^laptopLast used (today|yesterday)/, /^stock-count scriptNot used yet/]);
+    mia.expectErrors(/500/);
+    await page.route("**/api/v1/token.revoke", (route) => route.fulfill({ status: 500 }), { times: 1 });
+    await tokens(page).getByRole("button", { name: "More about stock-count script, Not used yet" }).tap();
+    await page.getByRole("menuitem", { name: "Revoke" }).tap();
+    const revoke = page.getByRole("alertdialog", { name: "Revoke “stock-count script”?" }).getByRole("button", { name: "Revoke" });
+    await revoke.tap();
+    await expect(page.getByRole("alert")).toHaveText("That didn’t work. Try again.");
+    await revoke.tap();
+    await expect(tokens(page)).toHaveText([/^laptop/]);
+    for (const person of [mia, priya]) {
+      expect(person.watch.take()).toEqual([]);
+      await person.close();
+    }
+  });
+
+  test("tokens that do not come: say so, and try again", async ({ browser, server }) => {
+    const mia = new Person(browser, server, MIA), page = await mia.open("about:blank");
+    mia.expectErrors(/500/);
+    await page.route("**/api/v1/token.list", (route) => route.fulfill({ status: 500 }));
+    await page.goto("/settings/tokens");
+    await expect(page.getByRole("heading", { name: "Can’t load the access tokens" })).toBeVisible();
+    await page.unroute("**/api/v1/token.list");
+    await button(page, "Try again").click();
+    await expect(tokens(page)).toHaveCount(2);
+    await expect(page.getByRole("main")).toBeFocused();
+    await mia.close();
+  });
+});

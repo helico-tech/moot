@@ -11,7 +11,7 @@ use std::time::Duration;
 use clap::ArgMatches;
 use clap::parser::ValueSource;
 use moot_api::ErrorCode;
-use moot_server::auth;
+use moot_server::{auth, store};
 
 use crate::cli::Failure;
 use crate::serve::{ADDR, folder, home};
@@ -125,6 +125,14 @@ impl Project {
             }
             Some(Held { addr: Some(addr), .. }) => Ok(addr),
         }
+    }
+
+    /// The addresses of the workspaces in it. From its database: no server tells that to somebody who is not signed in.
+    pub fn workspaces(&self) -> Result<Vec<String>, Failure> {
+        let file = self.data().join("server.db");
+        let all = store::workspaces_in(&file)
+            .map_err(|e| Failure::here(ErrorCode::Internal, format!("Cannot use {}: {e}", file.display())))?;
+        Ok(all.unwrap_or_default().into_iter().filter(|one| one.ready).map(|one| one.address).collect())
     }
 }
 

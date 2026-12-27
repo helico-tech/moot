@@ -10,13 +10,14 @@ import { OutLink } from "@/components/ui/out-link";
 import { toast } from "@/components/ui/toast";
 import { base } from "@/lib/address";
 import { Content } from "./Content";
-import { ACCOUNT, INVITES, NOTIFICATIONS, PEOPLE, PROFILE, WORKSPACE } from "./pages";
+import { ACCOUNT, INVITES, NOTIFICATIONS, PEOPLE, PROFILE, TOKENS, WORKSPACE } from "./pages";
 
 export { Account } from "./Account";
 export { Invites } from "./Invites";
 export { Notifications } from "./Notifications";
 export { People } from "./People";
 export { Profile } from "./Profile";
+export { Tokens } from "./Tokens";
 
 const DOCS = "https://github.com/helico-tech/moot#readme";
 
@@ -29,6 +30,7 @@ export function Settings() {
         <ListRow title={PROFILE.name} text="Your name, picture and status" to={PROFILE.to} onward />
         <ListRow title={ACCOUNT.name} text="Your handle, passkeys and devices" to={ACCOUNT.to} onward />
         <ListRow title={NOTIFICATIONS.name} text="What you hear about, and on which device" to={NOTIFICATIONS.to} onward />
+        <ListRow title={TOKENS.name} text="For the CLI, a script or an agent" to={TOKENS.to} onward />
         <ListRow title={PEOPLE.name} text={`Who is in ${boot.workspace.name}`} to={PEOPLE.to} onward />
         <ListRow title={INVITES.name} text="Links that let people in" to={INVITES.to} onward />
         {isAdmin(boot) && <ListRow title={WORKSPACE.name} text={boot.workspace.name} to={WORKSPACE.to} onward />}

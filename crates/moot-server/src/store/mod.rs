@@ -11,6 +11,7 @@ mod passkeys;
 mod people;
 mod push;
 mod reactions;
+mod tokens;
 mod workspaces;
 
 use std::fmt;
@@ -67,6 +68,7 @@ pub use push::{
     subscribed_sessions, subscriptions_of,
 };
 pub use reactions::{add_reaction, remove_reaction};
+pub use tokens::{no_token, remove_token, token, tokens_of};
 pub use workspaces::{
     Place, add_membership, add_workspace, all_workspaces, call_workspace, make_ready, remove_unready, set_membership,
     set_memberships, workspaces, workspaces_in, workspaces_of, workspaces_of_session,

@@ -664,6 +664,20 @@ async fn ends_with_its_session() {
         assert!(stream.up_to_now().await.is_empty());
     }
 
+    // `token.revoke`: the streams of that token, and no other of the same person.
+    let made = eli.call("token.create", json!({"name": "laptop"})).await;
+    let bearer = format!("Bearer {}", made["secret"].as_str().unwrap());
+    let program = eli.clone().without("cookie").with("authorization", &bearer);
+    let mut end = [program.events().await, program.events().await];
+    stay[1] = eli.with_token().await.events().await;
+    eli.call("token.revoke", json!({"token_id": made["token"]["id"]})).await;
+    for stream in &mut end {
+        assert_eq!(stream.closed().await, close(4401, "signed out"));
+    }
+    assert_eq!(program.stream("").await.closed().await, close(4401, "signed out"));
+    for stream in &mut stay {
+        assert!(stream.up_to_now().await.is_empty());
+    }
     // `user.deactivate`, of somebody without any token.
     let hal = s.member("hal").await;
     let mut end = hal.events().await;

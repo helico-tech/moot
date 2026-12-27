@@ -5,14 +5,15 @@ use schemars::{Schema, SchemaGenerator};
 use serde_json::{Map, Value};
 
 use crate::{
-    Account, AccountShown, Boot, Channel, CreateChannel, CreateInvite, CreateWorkspace, DeleteFile, EditMessage, File,
-    Finish, FinishPasskey, Invite, InviteShown, JoinInvite, List, ListAccounts, ListChannels, ListMembers,
-    ListMessages, ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership, Message, MessagePage, MyWorkspace,
-    NewInvite, Nothing, OneChannel, OneFile, OneMember, OneMessage, OneUser, OpenDm, Passkey, PickDemoPerson, PushKey,
-    ReactToMessage, RemovePasskey, RenamePasskey, RevokeInvite, RevokeSession, SearchMessages, SendMessage,
-    ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetPresence, SetRole, SetServerAdmin, SetupDone,
-    ShowInvite, SignInLink, Start, StartInvite, StartSetup, SubscribePush, UnsubscribePush, UpdateAccount,
-    UpdateChannel, UpdateUser, UpdateWorkspace, UseSignInLink, User, Workspace,
+    Account, AccountShown, Boot, Channel, CreateChannel, CreateInvite, CreateToken, CreateWorkspace, DeleteFile,
+    EditMessage, File, Finish, FinishPasskey, Invite, InviteShown, JoinInvite, List, ListAccounts, ListChannels,
+    ListMembers, ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership, Message,
+    MessagePage, MyWorkspace, NewInvite, NewToken, Nothing, OneChannel, OneFile, OneMember, OneMessage, OneUser,
+    OpenDm, Passkey, PickDemoPerson, PushKey, ReactToMessage, RemovePasskey, RenamePasskey, RevokeInvite,
+    RevokeSession, RevokeToken, SearchMessages, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session,
+    SetNotify, SetPresence, SetRole, SetServerAdmin, SetupDone, ShowInvite, SignInLink, Start, StartInvite, StartSetup,
+    SubscribePush, Token, UnsubscribePush, UpdateAccount, UpdateChannel, UpdateUser, UpdateWorkspace, UseSignInLink,
+    User, Workspace,
 };
 
 /// The table. Give it the name of a macro; that macro gets every row, those of the server and those of a workspace apart.
@@ -117,6 +118,15 @@ macro_rules! operations {
                 /// Lets somebody who was taken out back in.
                 /// moot user reactivate ben
                 user.reactivate(user): Edit, Admin, mcp: false, OneUser => User;
+                /// Makes an access token: a program that has it acts as you, in this workspace. It is told only once.
+                /// moot token create laptop
+                token.create(name): Edit, Member, mcp: false, CreateToken => NewToken;
+                /// Your access tokens, and when each was last used.
+                /// moot token list
+                token.list(): Query, Member, mcp: false, ListTokens => List<Token>;
+                /// Takes an access token away. Whatever uses it stops working at once.
+                /// moot token revoke 3
+                token.revoke(token_id): Destructive, Member, mcp: false, RevokeToken => Nothing;
                 /// Makes a channel, with you in it.
                 /// moot channel create plans --topic "What we build next"
                 channel.create(name): Edit, Member, mcp: true, CreateChannel => Channel;

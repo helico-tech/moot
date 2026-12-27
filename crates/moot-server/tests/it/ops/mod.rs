@@ -14,6 +14,7 @@ pub mod push;
 mod search;
 mod server;
 mod setup;
+mod token;
 mod typing;
 mod user;
 mod workspace;

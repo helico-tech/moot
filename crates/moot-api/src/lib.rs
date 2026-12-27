@@ -11,13 +11,14 @@ pub use event::{Event, EventBody};
 pub use openapi::openapi;
 pub use ops::{Kind, OPS, Op, Scope, Who};
 pub use types::{
-    Account, AccountShown, Boot, Channel, ChannelKind, ChannelRef, CreateChannel, CreateInvite, CreateWorkspace,
-    DeleteFile, DemoPerson, EditMessage, File, Finish, FinishPasskey, Invite, InviteShown, JoinInvite, List,
-    ListAccounts, ListChannels, ListMembers, ListMessages, ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership,
-    Message, MessagePage, MyWorkspace, NewChannelKind, NewInvite, Nothing, Notify, OneChannel, OneFile, OneMember,
-    OneMessage, OneUser, OpenDm, Passkey, PickDemoPerson, Presence, PushKey, ReactToMessage, Reaction, RemovePasskey,
-    RenamePasskey, RevokeInvite, RevokeSession, Role, SearchMessages, SendMessage, ServerAccount, ServerInfo,
-    ServerWorkspace, Session, SetNotify, SetPresence, SetRole, SetServerAdmin, SetupDone, ShowInvite, SignInLink,
-    Standing, Start, StartInvite, StartSetup, SubscribePush, ThreadState, Time, UnsubscribePush, UpdateAccount,
-    UpdateChannel, UpdateUser, UpdateWorkspace, UseSignInLink, User, UserKind, UserRef, Workspace,
+    Account, AccountShown, Boot, Channel, ChannelKind, ChannelRef, CreateChannel, CreateInvite, CreateToken,
+    CreateWorkspace, DeleteFile, DemoPerson, EditMessage, File, Finish, FinishPasskey, Invite, InviteShown, JoinInvite,
+    List, ListAccounts, ListChannels, ListMembers, ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead, Me,
+    Member, Membership, Message, MessagePage, MyWorkspace, NewChannelKind, NewInvite, NewToken, Nothing, Notify,
+    OneChannel, OneFile, OneMember, OneMessage, OneUser, OpenDm, Passkey, PickDemoPerson, Presence, PushKey,
+    ReactToMessage, Reaction, RemovePasskey, RenamePasskey, RevokeInvite, RevokeSession, RevokeToken, Role,
+    SearchMessages, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetPresence, SetRole,
+    SetServerAdmin, SetupDone, ShowInvite, SignInLink, Standing, Start, StartInvite, StartSetup, SubscribePush,
+    ThreadState, Time, Token, UnsubscribePush, UpdateAccount, UpdateChannel, UpdateUser, UpdateWorkspace,
+    UseSignInLink, User, UserKind, UserRef, Workspace,
 };
