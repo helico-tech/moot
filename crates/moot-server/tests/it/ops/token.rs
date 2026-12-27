@@ -3,8 +3,10 @@ mod create {
     use std::time::Duration;
 
     use moot_server::auth;
+    use rmcp::model::CallToolRequestParams;
     use serde_json::json;
 
+    use crate::mcp;
     use crate::ops::{is, refused_without_a_session};
     use crate::server::{Client, TestServer, nothing};
 
@@ -59,6 +61,39 @@ mod create {
         assert_eq!((&made["token"]["user_id"], &made["token"]["created_by"]), (&json!(bot.id), &json!(ben.id)));
         let program = program(&ben, made["secret"].as_str().unwrap());
         assert_eq!(program.call("client.boot", nothing()).await["me"]["user"]["handle"], "bot");
+    }
+
+    /// Whoever made it has seen the secret, and would go on reading what the bot reads.
+    #[tokio::test]
+    async fn for_a_bot_works_as_long_as_its_maker_is_an_admin() {
+        for ends in ["role = 'member'", "deactivated_at = 1"] {
+            let s = TestServer::start().await;
+            let (bot, ben) = (s.bot("bot").await, s.admin("ben").await);
+            let own = ben.with_token().await;
+            let made = ben.call("token.create", json!({"name": "deploys", "user": "bot"})).await;
+            let program = program(&ben, made["secret"].as_str().unwrap());
+            // The one that the owner made.
+            let (mut hers, mut stream) = (bot.events().await, program.events().await);
+            let tools = mcp::connect(&program).await;
+            tools.call_tool(CallToolRequestParams::new("client_boot")).await.unwrap();
+
+            let (sql, id) = (format!("UPDATE users SET {ends} WHERE id = {}", ben.id), bot.id);
+            let end = s.app.store.write(move |tx, out| {
+                out.check.push(id);
+                Ok(tx.execute(&sql, [])?)
+            });
+            end.await.unwrap();
+            assert_eq!(stream.closed().await, (4401, "signed out".into()), "{ends}");
+            assert_eq!(program.stream("").await.closed().await, (4401, "signed out".into()), "{ends}");
+            is(program.fails("client.boot", nothing()).await, 401, "Sign in to go on.");
+            assert!(tools.call_tool(CallToolRequestParams::new("client_boot")).await.is_err(), "MCP still lets it in");
+            bot.call("client.boot", nothing()).await;
+            assert!(hers.up_to_now().await.is_empty());
+            // It is about bots only: a member has tokens of their own.
+            if ends.starts_with("role") {
+                own.call("client.boot", nothing()).await;
+            }
+        }
     }
 
     #[tokio::test]

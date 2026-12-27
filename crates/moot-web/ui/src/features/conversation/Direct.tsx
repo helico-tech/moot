@@ -5,6 +5,7 @@ import { Avatar } from "@/components/ui/avatar";
 import { Button, type ButtonProps } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { Menu, MenuItem, MenuTitle } from "@/components/ui/menu";
+import { Tag } from "@/components/ui/tag";
 import { Tooltip } from "@/components/ui/tooltip";
 import { copyLink } from "@/features/channels/ChannelMenu";
 import { NotifyMenu } from "@/features/channels/NotifyMenu";
@@ -20,7 +21,7 @@ export function DirectHeader({ channel, boot, opens }: Props & { /** What a butt
   const phone = usePhone(), navigate = useNavigate(), them = others(channel, boot), [one] = them, name = nameOf(channel, boot), several = them.length > 1;
   const all = usePaneLink(`/c/${channel.id}`, "people");
   if (!one) return null;
-  const face = <Avatar user={one} size={28} />, inName = <span className="truncate">{name}</span>;
+  const face = <Avatar user={one} size={28} />, inName = <span className="truncate">{name}</span>, tag = !several && one.kind === "bot" && <Tag>Bot</Tag>;
   const bell = <NotifyMenu channel={channel} boot={boot} />, menu = (
     <Menu align="end" trigger={<IconButton icon="more" label="More" />}>
       {phone && <MenuTitle title={name} text={several ? undefined : one.status} />}
@@ -34,6 +35,7 @@ export function DirectHeader({ channel, boot, opens }: Props & { /** What a butt
       <h1 className="flex min-w-0">
         <Button variant="ghost" className="min-w-0 shrink justify-start gap-2 text-title font-semibold max-sm:pr-2 max-sm:pl-0" {...opens(several ? "people" : `u/${one.id}`)}>{face}{several ? <><span className="sr-only">{`${name}, ${people(channel)}`}</span><span aria-hidden="true" className="flex min-w-0">{inName}</span></> : inName}</Button>
       </h1>
+      {tag}
       <div className="flex shrink-0">{bell}{menu}</div>
     </div>
   );
@@ -47,6 +49,7 @@ export function DirectHeader({ channel, boot, opens }: Props & { /** What a butt
           </Tooltip>
         </h1>
       )}
+      {tag}
       {!several && one.status && <p title={one.status} className="min-w-12 flex-1 truncate text-xs text-muted-foreground">{one.status}</p>}
       <div className="ml-auto flex items-center gap-2">
         {several && (

@@ -19,14 +19,14 @@ use std::net::IpAddr;
 use std::pin::Pin;
 
 use moot_api::{
-    Account, AccountShown, ApiError, Boot, Channel, CreateChannel, CreateInvite, CreateToken, CreateWorkspace,
-    EditMessage, ErrorCode, Finish, FinishPasskey, Invite, InviteShown, JoinInvite, List, ListAccounts, ListChannels,
-    ListMembers, ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead, Member, Membership, Message,
-    MessagePage, MyWorkspace, NewInvite, NewToken, Nothing, OPS, OneChannel, OneMember, OneMessage, Op, OpenDm,
-    Passkey, PickDemoPerson, ReactToMessage, RemovePasskey, RenamePasskey, RevokeInvite, RevokeSession, RevokeToken,
-    Role, Scope, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetServerAdmin,
-    SetupDone, ShowInvite, ShowUser, SignInLink, Start, StartInvite, StartSetup, Token, UpdateAccount, UpdateChannel,
-    UpdateWorkspace, UseSignInLink, User, Who, Workspace,
+    Account, AccountShown, ApiError, Boot, Channel, CreateBot, CreateChannel, CreateInvite, CreateToken,
+    CreateWorkspace, EditMessage, ErrorCode, Finish, FinishPasskey, Invite, InviteShown, JoinInvite, List,
+    ListAccounts, ListChannels, ListMembers, ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead, Member,
+    Membership, Message, MessagePage, MyWorkspace, NewInvite, NewToken, Nothing, OPS, OneChannel, OneMember,
+    OneMessage, Op, OpenDm, Passkey, PickDemoPerson, ReactToMessage, RemovePasskey, RenamePasskey, RevokeInvite,
+    RevokeSession, RevokeToken, Role, Scope, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session,
+    SetNotify, SetServerAdmin, SetupDone, ShowInvite, ShowUser, SignInLink, Start, StartInvite, StartSetup, Token,
+    UpdateAccount, UpdateChannel, UpdateWorkspace, UseSignInLink, User, Who, Workspace,
 };
 use serde_json::Value;
 

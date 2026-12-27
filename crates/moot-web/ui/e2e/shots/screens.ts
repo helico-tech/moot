@@ -669,6 +669,24 @@ export const screens: Screen[] = [
       await page.getByRole("alertdialog").waitFor();
     },
   },
+  {
+    id: "settings/bots",
+    path: "/settings/bots",
+    // The workshop bot has none in the demo. The time is that of the pictures.
+    before: (page) => page.route("**/api/v1/token.list", (route) => route.fulfill({ json: {
+      items: [["deploy script", 1_773_325_800_000], ["stock count", null]].map(([name, last_used_at], i) => ({ id: 900 + i, name, last_used_at, user_id: 12, created_at: 1_773_325_800_000, created_by: 1 })),
+      next_cursor: null, count: 2,
+    } })),
+  },
+  { id: "settings/bots-empty", path: "/settings/bots", server: "empty", before: ownServer },
+  {
+    id: "settings/bot-new",
+    path: "/settings/bots",
+    reach: async (page) => {
+      await press(page, "New bot");
+      await fill(page, { Name: "Stock bot" });
+    },
+  },
   { id: "not-found/conversation", path: "/c/99999" },
   {
     id: "server/workspaces",

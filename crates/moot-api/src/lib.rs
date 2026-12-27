@@ -11,7 +11,7 @@ pub use event::{Event, EventBody};
 pub use openapi::openapi;
 pub use ops::{Kind, OPS, Op, Scope, Who};
 pub use types::{
-    Account, AccountShown, Boot, Channel, ChannelKind, ChannelRef, CreateChannel, CreateInvite, CreateToken,
+    Account, AccountShown, Boot, Channel, ChannelKind, ChannelRef, CreateBot, CreateChannel, CreateInvite, CreateToken,
     CreateWorkspace, DemoPerson, EditMessage, File, Finish, FinishPasskey, Invite, InviteShown, JoinInvite, List,
     ListAccounts, ListChannels, ListMembers, ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead, Me, Member,
     Membership, Message, MessagePage, MyWorkspace, NewChannelKind, NewInvite, NewToken, Nothing, Notify, OneChannel,

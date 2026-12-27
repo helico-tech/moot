@@ -1206,6 +1206,57 @@
         }
       }
     },
+    "/{workspace}/api/v1/user.create_bot": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "user.create_bot",
+        "summary": "Makes a bot: a user for a program, without an account. It is in no channel yet.",
+        "tags": [
+          "user"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateBot"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/{workspace}/api/v1/token.create": {
       "parameters": [
         {
@@ -3084,6 +3135,24 @@
           }
         ],
         "description": "A person's or a bot's id, or their handle."
+      },
+      "CreateBot": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "handle": {
+            "type": "string",
+            "description": "What people type after @ to mention it"
+          },
+          "name": {
+            "type": "string",
+            "description": "What stands above its messages"
+          }
+        },
+        "required": [
+          "handle",
+          "name"
+        ]
       },
       "CreateToken": {
         "type": "object",
