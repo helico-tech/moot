@@ -226,19 +226,28 @@ pub fn remove_setup_link(tx: &Transaction) -> Result<()> {
     Ok(())
 }
 
-/// Makes this the one sign-in link of an account, and says until when it works. `hash` is that of its token.
-pub fn add_sign_in_link(tx: &Transaction, account_id: i64, hash: &[u8; 32], now: Time) -> Result<Time> {
+/// Makes this the one sign-in link of an account, and says until when it works. `hash` is that of its token. `made_by`: nobody
+/// when it was made on the server itself.
+pub fn add_sign_in_link(
+    tx: &Transaction,
+    account_id: i64,
+    made_by: Option<i64>,
+    hash: &[u8; 32],
+    now: Time,
+) -> Result<Time> {
     let expires_at = Time(now.0 + LINK);
-    remove_sign_in_link(tx, account_id)?;
+    tx.execute("DELETE FROM links WHERE kind = 'sign_in' AND account_id = ?1", [account_id])?;
     tx.execute(
-        "INSERT INTO links (kind, hash, account_id, created_at, expires_at) VALUES ('sign_in', ?1, ?2, ?3, ?4)",
-        params![hash, account_id, now.0, expires_at.0],
+        "INSERT INTO links (kind, hash, account_id, made_by, created_at, expires_at)
+         VALUES ('sign_in', ?1, ?2, ?3, ?4, ?5)",
+        params![hash, account_id, made_by, now.0, expires_at.0],
     )?;
     Ok(expires_at)
 }
 
-pub fn remove_sign_in_link(tx: &Transaction, account_id: i64) -> Result<()> {
-    tx.execute("DELETE FROM links WHERE kind = 'sign_in' AND account_id = ?1", [account_id])?;
+/// The one that signs this account in, and those that it made for others: a session that has ended leaves no way back in.
+pub fn remove_sign_in_links_of(tx: &Transaction, account_id: i64) -> Result<()> {
+    tx.execute("DELETE FROM links WHERE kind = 'sign_in' AND (account_id = ?1 OR made_by = ?1)", [account_id])?;
     Ok(())
 }
 

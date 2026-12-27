@@ -135,7 +135,7 @@ pub async fn sign_in_link(server: &Server, cx: &Cx, input: MakeSignInLink) -> Re
             return Err(admins_only().into());
         }
         let of = store::account(tx, whose)?;
-        Ok((store::add_sign_in_link(tx, whose, &hash, now)?, by.handle, of.handle))
+        Ok((store::add_sign_in_link(tx, whose, Some(me.id), &hash, now)?, by.handle, of.handle))
     });
     let (expires_at, by, of) = made.await?;
     log(format_args!("@{by} made a sign-in link for @{of}"));

@@ -75,10 +75,10 @@ pub async fn remove(server: &Server, cx: &Cx, input: RemovePasskey) -> Result<No
             return Err(ApiError::new(ErrorCode::Conflict, text).into());
         }
         store::remove_passkey(tx, id)?;
-        // Whoever had it can have used a link in the same browser, or have made one: what a session was opened with first is not
+        // Whoever had it can have used a link in the same browser, or have made some, for others too when this is a server admin: what a session was opened with first is not
         // kept, so all others end.
         store::end_other_sessions(tx, me.id, me.session)?;
-        store::remove_sign_in_link(tx, me.id)?;
+        store::remove_sign_in_links_of(tx, me.id)?;
         out.check.push(me.id);
         Ok(Nothing {})
     });

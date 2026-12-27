@@ -618,6 +618,37 @@ mod links {
         s.nobody().sign_in("auth.use_link", of_ben).await;
     }
 
+    /// A server admin can make one for anybody, and so can whoever has their phone.
+    #[tokio::test]
+    async fn those_for_others_go_with_the_session_of_a_server_admin() {
+        let s = TestServer::start().await;
+        let (olga, ben, cleo) = (s.owner(), s.member("ben").await, s.member("cleo").await);
+        let (phone, lost, _) = another(&s.outside("ada", true).await, "Phone").await;
+        let (_, _, ada) = another(&sign_in(&s.nobody(), &phone).await, "Laptop").await;
+        let made = async |by: &Client, of: &Client| {
+            let made = by.call("account.sign_in_link", json!({"account_id": of.account})).await;
+            token(made["url"].as_str().unwrap().split_once('#').unwrap().1)
+        };
+        for how in ["auth.logout", "auth.revoke_session", "passkey.remove"] {
+            println!("{how}");
+            let thief = sign_in(&s.nobody(), &phone).await;
+            let (of_ben, of_cleo) = (made(&thief, &ben).await, made(&olga, &cleo).await);
+            match how {
+                "auth.logout" => thief.call(how, nothing()).await,
+                "passkey.remove" => ada.call(how, json!({"passkey_id": lost["id"]})).await,
+                _ => {
+                    let all = thief.call("auth.sessions", nothing()).await;
+                    let theirs = all["items"].as_array().unwrap().iter().find(|one| one["current"] == true).unwrap();
+                    ada.call(how, json!({"session_id": theirs["id"]})).await
+                }
+            };
+            assert!(!works(&thief).await);
+            is(s.nobody().fails("auth.use_link", of_ben).await, 404, WRONG);
+            // What somebody else made stays.
+            s.nobody().sign_in("auth.use_link", of_cleo).await;
+        }
+    }
+
     /// Whoever is no server admin any more may have one for anybody.
     #[tokio::test]
     async fn all_go_when_somebody_stops_being_a_server_admin() {

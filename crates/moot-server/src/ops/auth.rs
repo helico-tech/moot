@@ -91,8 +91,8 @@ pub async fn revoke_session(server: &Server, cx: &Cx, input: RevokeSession) -> R
             return Err(ApiError::new(ErrorCode::NotFound, "You are not signed in there.").into());
         }
         store::end_session(tx, id)?;
-        // Whoever was in it may have made one.
-        store::remove_sign_in_link(tx, me.id)?;
+        // Whoever was in it may have made some, for others too when this is a server admin.
+        store::remove_sign_in_links_of(tx, me.id)?;
         out.check.push(me.id);
         Ok(())
     });
@@ -107,8 +107,8 @@ pub async fn logout(server: &Server, cx: &Cx, _: Nothing) -> Result<Nothing, Api
     let (session, id) = (cx.account()?.session, cx.account()?.id);
     let end = server.accounts.write(move |tx, out| {
         store::end_session(tx, session)?;
-        // It may have been made in it, on a computer that others use too.
-        store::remove_sign_in_link(tx, id)?;
+        // They may have been made in it, on a computer that others use too.
+        store::remove_sign_in_links_of(tx, id)?;
         out.check.push(id);
         Ok(())
     });

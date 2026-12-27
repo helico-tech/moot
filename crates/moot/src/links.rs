@@ -44,7 +44,7 @@ pub fn sign_in(args: &ArgMatches) -> ExitCode {
         let token = auth::secret().map_err(|e| failed(e.into()))?;
         let hash = auth::hash(&token);
         let made = accounts.write(move |tx, _| match store::account_with(tx, &handle)? {
-            Some(id) => store::add_sign_in_link(tx, id, &hash, now).map(Some),
+            Some(id) => store::add_sign_in_link(tx, id, None, &hash, now).map(Some),
             None => Ok(None),
         });
         made.await.map_err(failed)?.ok_or(nobody)?;

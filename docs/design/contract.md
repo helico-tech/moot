@@ -299,9 +299,11 @@ CREATE TABLE links (                                 -- removed when used
   kind       TEXT    NOT NULL CHECK (kind IN ('setup', 'sign_in')),
   hash       BLOB    NOT NULL UNIQUE,                -- sha256 of the token in the link
   account_id INTEGER UNIQUE REFERENCES accounts (id),  -- sign_in: whom it signs in. One at a time
+  made_by    INTEGER REFERENCES accounts (id),       -- sign_in: who made it. Null: `moot sign-in-link`
   created_at INTEGER NOT NULL,
   expires_at INTEGER,                                -- null for setup only
   CHECK ((kind = 'sign_in') = (account_id IS NOT NULL)),
+  CHECK (kind = 'sign_in' OR made_by IS NULL),
   CHECK ((kind = 'setup') = (expires_at IS NULL))
 ) STRICT;
 
@@ -831,8 +833,9 @@ stored. [Passkeys](#passkeys) has the rules, and the errors that all of them hav
 **`auth.logout`**
 - In: nothing. Out: `{}`, and the cookie is cleared. Who: account.
 - Ends the session for all workspaces: its streams close with 4401 in each, and its push subscriptions go in each.
-- An open sign-in link of the account goes in the same transaction: it may have been made in that session, on a computer that others
-  use too.
+- The open sign-in link of the account goes in the same transaction, and so do those that the account made for others, as a server
+  admin can: they may have been made in that session, on a computer that others use too. What `moot sign-in-link` made for somebody
+  else stays.
 
 **`auth.sessions`** — In: nothing. Out: `List<Session>`, last used first. Who: account; own sessions only.
 
@@ -855,6 +858,7 @@ start, when the tab is shown again, when the switcher opens, and once a minute w
 - In: `<account_id>?: Id` (left out: me). Out: `{url: string, expires_at: Time}`, shown this once.
 - Who: account, for themselves; a server admin for anybody; fresh. Errors: `forbidden` for somebody else.
 - Replaces the earlier link of that account.
+- moot keeps who made it: when they sign out, end one of their sessions or remove a passkey, it stops working.
 
 **`account.list`** — In: `limit: u32 = 200` (at most 1000), `cursor?: string`. Out:
 `List<{account: Account, workspace_ids: [Id], last_used_at: Time?}>`; the time is that of their last session. Who: server admin.
@@ -882,8 +886,8 @@ start, when the tab is shown again, when the switcher opens, and once a minute w
 - In: `<passkey_id>: Id`. Out: `{}`. Who: account; fresh.
 - Errors: `conflict`, "This is your last passkey here. Add another one first.", unless one that works at the host name of this
   request is left. So one of an old host name can go once there is one of the new name.
-- Ends **every other session** of the account, and removes an open sign-in link of it, in the same transaction. So this is what
-  somebody does who lost a phone. Not only the sessions that this passkey opened: whoever has the phone can have used a link in
+- Ends **every other session** of the account, and removes its open sign-in link and those that it made for others, in the same
+  transaction. So this is what somebody does who lost a phone. Not only the sessions that this passkey opened: whoever has the phone can have used a link in
   one, and then nothing says any more what it was opened with. Access tokens belong to no session and go on working: the app says
   so, here and where it lists the sessions.
 
@@ -1537,9 +1541,11 @@ WebAuthn through `webauthn-rs`; how, is in [passkeys.md](../references/passkeys.
 - **An attempt** is what `start` keeps: in memory, for 5 minutes, for one `finish` of the same operation, successful or not. It
   holds the challenge, the origin, and what was checked: for a setup or an invite the names and the hash of the link's token, for
   a new passkey the session. After a restart all are gone.
-- **Nobody can push out the attempts of others.** At most 20 are of one account, or of one [address](#rate-and-size-limits) when
+- **Who starts too many pushes out their own.** At most 20 are of one account, or of one [address](#rate-and-size-limits) when
   nobody is signed in, and at most 200 of the addresses in one IPv6 /48; then the oldest of those goes. Of all together there are at
-  most 10 000.
+  most 10 000; then the oldest goes of the account, the address or the /48 that has the most. So a flood from a few hundred addresses
+  pushes out itself. The limit of this: with 10 000 addresses and one attempt from each nobody has the most, and the oldest of all
+  goes. Who is at the browser's window then reads "That took too long. Try again.", and nobody gets in by it.
 - Every `finish` can answer `invalid`, "That took too long. Try again.", for an attempt that is not there (any more), and
   `invalid`, "That passkey did not work. Try again.", when the answer of the browser does not fit. The reason is in the log. A
   credential that is registered already is `conflict`, with the text "That passkey is in use already."
@@ -1598,7 +1604,7 @@ only the SHA-256 of it. The one exception is an outgoing webhook's signing key.
 | API token | `moot_` + 43 characters, `Authorization: Bearer` | removed. It has its user's rights, in its workspace; in another one it is unknown |
 | Setup link | `<url>/setup#<token>` | setup is done, or a new link is made. `moot serve` makes and prints one at each start while there is no account; `moot setup-link` makes another. Only the latest works |
 | Invite link | `<url>/<workspace>/invite#<token>` | 1 to 30 days (7), 1 to 100 uses (10), or withdrawn |
-| Sign-in link | `<url>/link#<token>` | 1 hour, one use, or a newer one for the same account. Or until a passkey of the account is removed, somebody signs out or ends a session of it, or somebody stops being server admin. The same from `moot sign-in-link <handle>` on the server |
+| Sign-in link | `<url>/link#<token>` | 1 hour, one use, or a newer one for the same account. Or until the account that it is for, or the one that made it, removes a passkey, signs out or ends a session, or somebody stops being server admin. The same from `moot sign-in-link <handle>` on the server |
 | Attempt at a passkey | 43 characters, in the answer of `start` | 5 minutes, one use. In memory only |
 | Incoming webhook | `<url>/<workspace>/hooks/<token>` | deleted |
 

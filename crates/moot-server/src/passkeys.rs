@@ -1,7 +1,7 @@
 //! Passkeys: where they work, and what goes on between the start and the finish of one. The rules are in contract.md, section 6;
 //! the library is in docs/references/passkeys.md.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Mutex, PoisonError};
 
@@ -135,7 +135,7 @@ pub struct Person {
 }
 
 /// Whose attempt it is. Somebody who makes too many loses only their own.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Whose {
     Account(i64),
     /// See [`crate::auth::address`].
@@ -147,11 +147,11 @@ impl Whose {
         cx.asks.account.as_ref().map_or(Self::Address(cx.address), |account| Self::Account(account.id))
     }
 
-    /// The /48 that they are in.
-    fn network(self) -> Option<u128> {
+    /// The same, with all of one IPv6 /48 as one.
+    fn line(self) -> Self {
         match self {
-            Self::Address(IpAddr::V6(ip)) => Some(ip.to_bits() >> 80),
-            _ => None,
+            Self::Address(IpAddr::V6(ip)) => Self::Address(IpAddr::V6((ip.to_bits() >> 80 << 80).into())),
+            _ => self,
         }
     }
 }
@@ -177,8 +177,13 @@ impl Attempts {
             all.pop_front();
         }
         make_room(&mut all, SHARE, |one| one == whose);
-        make_room(&mut all, NETWORK, |one| one.network().is_some() && one.network() == whose.network());
-        make_room(&mut all, ATTEMPTS, |_| true);
+        make_room(&mut all, NETWORK, |one| one.line() == whose.line());
+        // All places are taken: who came with a few hundred addresses pays for it, and not who has one attempt.
+        if all.len() >= ATTEMPTS
+            && let Some(most) = who_has_most(&all)
+        {
+            make_room(&mut all, 1, |one| one.line() == most);
+        }
         all.push_back(Attempt { key: key.clone(), whose, since: now, site: site.clone(), what });
         Ok(key)
     }
@@ -200,6 +205,15 @@ fn make_room(all: &mut VecDeque<Attempt>, most: usize, theirs: impl Fn(Whose) ->
     {
         all.remove(oldest);
     }
+}
+
+/// Of several with as many, whoever has the oldest.
+fn who_has_most(all: &VecDeque<Attempt>) -> Option<Whose> {
+    let mut counts = HashMap::new();
+    for one in all {
+        *counts.entry(one.whose.line()).or_insert(0) += 1;
+    }
+    all.iter().rev().map(|one| one.whose.line()).max_by_key(|one| counts.get(one).copied())
 }
 
 fn is_over(attempt: &Attempt, now: Time) -> bool {
@@ -397,7 +411,25 @@ mod tests {
             assert!(all.take(other, site, Time(1)).is_ok(), "{i}");
         }
 
-        // Of ever more people the oldest one goes.
+        // From five hundred addresses, and from fifty /48s, as many from each as it can have: all places are taken.
+        let v4 = |i: u32| IpAddr::V4((0xc612_0000 + i % 500).into());
+        let v6 = |i: u32| {
+            IpAddr::V6(((0x2001_0db8_0100_0000 | (u128::from(i % 50) << 16) | u128::from(i / 50)) << 64).into())
+        };
+        for flood in [&v4 as &dyn Fn(u32) -> IpAddr, &v6] {
+            all.0.lock().unwrap().clear();
+            let others = [add(at("203.0.113.9"), 1), add(at("2001:db8:1:7::"), 1), add(Whose::Account(1), 1)];
+            for i in 0..ATTEMPTS as u32 + 100 {
+                add(Whose::Address(flood(i)), 1);
+            }
+            assert_eq!(count(), ATTEMPTS);
+            for (i, other) in others.iter().enumerate() {
+                assert!(all.take(other, site, Time(1)).is_ok(), "{i} in a flood from {}", flood(0));
+            }
+        }
+
+        // Of ever more people with one each the oldest goes.
+        all.0.lock().unwrap().clear();
         let first = add(Whose::Account(3), 1);
         for i in 0..ATTEMPTS as i64 {
             add(Whose::Account(10 + i), 1);

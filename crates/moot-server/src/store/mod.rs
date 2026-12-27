@@ -31,8 +31,9 @@ use crate::{Clock, log};
 pub use accounts::{
     Account, Handles, NewAccount, SESSIONS, Uid, account, account_with, add_account, add_session, add_setup_link,
     add_sign_in_link, all_accounts, end_old_sessions, end_other_sessions, end_session, handles, has_accounts,
-    is_last_server_admin, is_setup_link, remove_setup_link, remove_sign_in_link, remove_sign_in_links, renew_session,
-    session, session_hash, sessions, set_handle, set_server_admin, still_signed_in, use_session, use_sign_in_link,
+    is_last_server_admin, is_setup_link, remove_setup_link, remove_sign_in_links, remove_sign_in_links_of,
+    renew_session, session, session_hash, sessions, set_handle, set_server_admin, still_signed_in, use_session,
+    use_sign_in_link,
 };
 pub use channels::{
     Door, add_channel, add_dm, add_member, archive, can_read, channel, channel_for, channels, channels_of, dm, door,

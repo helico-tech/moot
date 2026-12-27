@@ -904,6 +904,7 @@ some browsers leave that header out. A bearer token needs neither.
 | a sign-in link used twice; by two browsers at the same moment; one made before a newer one; one after an hour | refused; one of the two gets in |
 | a sign-in link as an invite, an invite as a sign-in link, the setup token as either | refused |
 | a sign-in link made before a passkey of that account was removed, before a session of it was ended by hand, or before somebody signed out of it | refused |
+| the same three, and a link that a server admin made in that session for somebody else; one that another server admin made | refused; that one works |
 | a sign-in link, for anybody, that was open when somebody stopped being server admin | refused |
 | a cookie after sign out, after it was ended from another device, and after a passkey of the account is removed in another session, also when a link was used in that browser since | 401 in every workspace; its open event streams close |
 | a cookie after deactivation | 404 in that workspace, its stream there closes; the others go on |

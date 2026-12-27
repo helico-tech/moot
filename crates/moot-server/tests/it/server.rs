@@ -115,7 +115,7 @@ impl TestServer {
     pub async fn sign_in_token(&self, client: &Client) -> String {
         let token = auth::secret().unwrap();
         let (id, hash, now) = (client.account, auth::hash(&token), self.clock().now());
-        self.server.accounts.write(move |tx, _| store::add_sign_in_link(tx, id, &hash, now)).await.unwrap();
+        self.server.accounts.write(move |tx, _| store::add_sign_in_link(tx, id, None, &hash, now)).await.unwrap();
         token
     }
 

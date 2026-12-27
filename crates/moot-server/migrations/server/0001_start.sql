@@ -41,9 +41,11 @@ CREATE TABLE links (                                 -- removed when used
   kind       TEXT    NOT NULL CHECK (kind IN ('setup', 'sign_in')),
   hash       BLOB    NOT NULL UNIQUE,                -- sha256 of the token in the link
   account_id INTEGER UNIQUE REFERENCES accounts (id),  -- sign_in: whom it signs in. One at a time
+  made_by    INTEGER REFERENCES accounts (id),       -- sign_in: who made it. Null: `moot sign-in-link`
   created_at INTEGER NOT NULL,
   expires_at INTEGER,                                -- null for setup only
   CHECK ((kind = 'sign_in') = (account_id IS NOT NULL)),
+  CHECK (kind = 'sign_in' OR made_by IS NULL),
   CHECK ((kind = 'setup') = (expires_at IS NULL))
 ) STRICT;
 
