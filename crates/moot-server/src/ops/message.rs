@@ -5,17 +5,24 @@ use moot_api::{
 
 use super::channel::can_write;
 use super::{Cx, invalid};
-use crate::store::{self, Part, Sent, Transaction};
-use crate::{App, mentions, text};
+use crate::store::{self, Out, Part, Sent, Transaction};
+use crate::{App, auth, mentions, text};
 
 /// The longest page of messages. Whoever asks for more gets this.
 const LONGEST: u32 = 200;
 /// How many different ones a message can have.
 const MOST_EMOJI: usize = 20;
+const MOST_FILES: usize = 10;
 
 pub async fn send(app: &App, cx: &Cx, input: SendMessage) -> Result<Message, ApiError> {
     let me = cx.caller()?.id;
-    let text = text::message(&input.text, "Write something first.").map_err(|e| e.at("text"))?;
+    let text = text::message(&input.text).map_err(|e| e.at("text"))?;
+    if text.is_empty() && input.files.is_empty() {
+        return Err(invalid("Write something first.").at("text"));
+    }
+    if input.files.len() > MOST_FILES {
+        return Err(invalid(format!("You can add {MOST_FILES} files at a time.")).at("files"));
+    }
     input.nonce.as_deref().map_or(Ok(()), text::nonce).map_err(|e| e.at("nonce"))?;
     let now = app.clock.now();
     let message = app.store.write(move |tx, out| {
@@ -30,6 +37,9 @@ pub async fn send(app: &App, cx: &Cx, input: SendMessage) -> Result<Message, Api
         can_write(tx, channel, me)?;
         let thread = input.thread.map(|id| root(tx, channel, id)).transpose()?;
         let id = store::add_message(tx, channel, me, &text, thread, input.nonce.as_deref(), now)?;
+        if !store::attach(tx, id, me, &input.files)? {
+            return Err(super::file::gone().at("files").into());
+        }
         store::set_mentions(tx, id, thread, &mentions::named(&text))?;
         let message = store::message(tx, id)?;
         out.events.push(Sent {
@@ -70,7 +80,7 @@ pub async fn show(app: &App, cx: &Cx, input: OneMessage) -> Result<Message, ApiE
 
 pub async fn edit(app: &App, cx: &Cx, input: EditMessage) -> Result<Message, ApiError> {
     let me = cx.caller()?.id;
-    let text = text::message(&input.text, "Delete the message instead.").map_err(|e| e.at("text"))?;
+    let text = text::message(&input.text).map_err(|e| e.at("text"))?;
     let now = app.clock.now();
     let message = app.store.write(move |tx, out| {
         let old = there(tx, input.message_id, me)?;
@@ -78,6 +88,9 @@ pub async fn edit(app: &App, cx: &Cx, input: EditMessage) -> Result<Message, Api
             return Err(ApiError::new(ErrorCode::Forbidden, "Only the person who wrote it can do this.").into());
         }
         can_write(tx, old.channel_id, me)?;
+        if text.is_empty() && old.files.is_empty() {
+            return Err(invalid("Delete the message instead.").at("text").into());
+        }
         if old.text == text {
             return Ok(old);
         }
@@ -97,23 +110,29 @@ pub async fn edit(app: &App, cx: &Cx, input: EditMessage) -> Result<Message, Api
 pub async fn delete(app: &App, cx: &Cx, input: OneMessage) -> Result<Nothing, ApiError> {
     let (caller, now) = (cx.caller()?, app.clock.now());
     let (me, admin) = (caller.id, caller.role != Role::Member);
-    let deleted = app.store.write(move |tx, out| {
+    let app = app.clone();
+    let delete = move |tx: &Transaction, out: &mut Out| {
         let old = there(tx, input.message_id, me)?;
         if old.user_id != me && !admin {
             let text = "Only an admin can do this, or the person who wrote it.";
             return Err(ApiError::new(ErrorCode::Forbidden, text).into());
         }
-        store::delete_message(tx, old.id, now)?;
+        let files = store::delete_message(tx, old.id, now)?;
         let message = store::message(tx, old.id)?;
         out.events.push(Sent {
             channel_id: Some(message.channel_id),
             user_id: None,
             body: EventBody::MessageDeleted { thread: store::thread_of(tx, &message)?, message },
         });
-        Ok(())
+        Ok(files)
+    };
+    // Also when whoever asks is gone in between: the bytes do not stay behind.
+    let to_the_end = auth::to_the_end(async move {
+        let files = app.store.write(delete).await?;
+        app.files.remove(&app.store, files).await;
+        Ok(Nothing {})
     });
-    deleted.await?;
-    Ok(Nothing {})
+    to_the_end.await
 }
 
 pub async fn react(app: &App, cx: &Cx, input: ReactToMessage) -> Result<Message, ApiError> {

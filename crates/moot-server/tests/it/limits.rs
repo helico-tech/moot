@@ -84,6 +84,31 @@ async fn messages_have_a_bucket_per_person() {
     cem.call("message.send", hello).await;
 }
 
+/// And what somebody uploads, per person too.
+#[tokio::test]
+async fn uploads_have_a_bucket_per_person() {
+    let s = counting(Options::default()).await;
+    let (bea, cem) = (s.member("bea").await, s.member("cem").await);
+    let uploads = async |client: &Client| {
+        let client = client.clone().keeping();
+        let request = || client.request(axum::http::Method::POST, "/test/api/v1/files?name=a").body("hi");
+        for i in 0..200 {
+            let res = client.raw(request()).await;
+            if res.status() == 429 {
+                assert_eq!(res.headers()["retry-after"], "1");
+                return i;
+            }
+        }
+        panic!("never refused");
+    };
+    assert!((60..120).contains(&uploads(&bea).await), "one comes back each second");
+    assert!(uploads(&bea.with_token().await).await < 5, "a bucket of its own");
+    cem.upload("a", "text/plain", b"hi").await;
+    // She can still write, and look at what is there.
+    bea.call("message.send", json!({"channel": "general", "text": "Hello", "files": [1]})).await;
+    bea.call("file.show", json!({"file_id": 1})).await;
+}
+
 /// All that ask for the secret of a link, per address: whoever guesses gets nowhere, signed in or not.
 #[tokio::test]
 async fn the_links_have_one_bucket() {

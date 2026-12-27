@@ -166,6 +166,10 @@ async fn old_databases_open() {
             if op.id == "message.show" {
                 input["message_id"] = owner.call("message.send", sample("message.send")).await["id"].clone();
             }
+            // Nor a file.
+            if op.id == "file.show" {
+                input["file_id"] = json!(owner.upload("plan.pdf", "application/pdf", b"%PDF-1.7").await);
+            }
             owner.call(op.id, input).await;
         }
         let heard = token.events_since(0).await.until(|e| e["type"] == "ping").await;
@@ -174,8 +178,7 @@ async fn old_databases_open() {
 }
 
 /// The fixed list of the spine has these, and a later story builds them. A route that exists goes out of this list.
-const ROUTES_TO_COME: [&str; 3] =
-    ["/{workspace}/api/v1/files", "/{workspace}/files/{id}/{name}", "/{workspace}/hooks/{token}"];
+const ROUTES_TO_COME: [&str; 1] = ["/{workspace}/hooks/{token}"];
 
 /// Every route of the router. axum has no list of them, but its `Debug` output has every path in quotes.
 fn routes(router: &str) -> BTreeSet<&str> {
@@ -260,12 +263,13 @@ async fn every_operation_says_where() {
 #[tokio::test]
 async fn the_demo_is_only_the_demo() {
     // Everything that a flag or a variable can set. One more does not compile here before it is in the list below.
-    let Settings { clock: _, url: _, limits: _, times: _ } = Settings::default();
+    let Settings { clock: _, url: _, limits: _, times: _, max_upload: _ } = Settings::default();
     let url = |url: &str| Some(url.to_string());
     for options in [
         Options::default(),
         Options { empty: true, ..Default::default() },
         Options { now: Some(THEN), limits: true, ..Default::default() },
+        Options { max_upload: 1, ..Default::default() },
         Options { url: url("https://chat.example.com"), ..Default::default() },
         Options { url: url("http://localhost:5173"), ..Default::default() },
     ] {
