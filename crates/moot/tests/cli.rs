@@ -1421,7 +1421,12 @@ impl Project {
 
     /// Runs `moot start` where nothing runs: the server, and the setup link while nobody has set it up.
     fn start(&self) -> (Background, Option<String>) {
-        let (code, stdout, stderr) = self.run(&["start"]);
+        self.start_with(&[])
+    }
+
+    fn start_with(&self, env: &[(&str, &str)]) -> (Background, Option<String>) {
+        let out = self.moot(&["start"]).envs(env.iter().copied()).output().unwrap();
+        let (code, stdout, stderr) = (out.status.code(), text(out.stdout), text(out.stderr));
         assert_eq!((code, stderr.as_str()), (Some(0), ""), "{stdout}");
         let server = Background(format!("127.0.0.1:{}", self.port()));
         let mut lines = stdout.lines();
@@ -1515,7 +1520,14 @@ async fn project_folder() {
         shop.fails(command, 4, "The moot of this project was never started. Run moot start.");
     }
 
-    let (server, link) = shop.start();
+    // What a shell has for another server counts for none of it. The login provider alone would stop it here: it needs all four.
+    let env = [
+        ("MOOT_DATA", "elsewhere"),
+        ("MOOT_ADDR", "127.0.0.1:9"),
+        ("MOOT_URL", "https://chat.example.com"),
+        ("MOOT_OIDC_NAME", "Harbour ID"),
+    ];
+    let (server, link) = shop.start_with(&env);
     assert_eq!((mode("data"), mode("moot.log"), mode("data/moot.lock")), (0o700, 0o600, 0o600));
     shop.says(&["start"], &format!("moot already runs at {url}"));
     let runs =

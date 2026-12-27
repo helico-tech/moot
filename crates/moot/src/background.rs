@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use crate::cli::{self, Address, Client, Failure};
 use crate::links;
 use crate::project::{Held, Project, Where, cannot_use, first_line, is_taken};
-use crate::serve::{LISTENING, home};
+use crate::serve::{LISTENING, OIDC, home};
 use crate::show::plain;
 
 /// How long `stop` waits.
@@ -166,7 +166,10 @@ fn launch(project: &Project) -> Result<Option<String>, Failure> {
     let program = std::env::current_exe().map_err(|e| cannot_use(Path::new("moot"), e))?;
     let mut serve = std::process::Command::new(&program);
     serve.arg("serve").current_dir(project.folder.parent().unwrap_or(&project.folder));
-    serve.env_remove("MOOT_DATA").env_remove("MOOT_ADDR").env_remove("MOOT_URL");
+    // Whoever has these in a shell means another server.
+    for name in ["MOOT_DATA", "MOOT_ADDR", "MOOT_URL"].into_iter().chain(OIDC) {
+        serve.env_remove(name);
+    }
     serve.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(log.try_clone().map_err(failed)?);
     // Out of reach of Ctrl+C, and of a terminal that closes.
     serve.process_group(0);

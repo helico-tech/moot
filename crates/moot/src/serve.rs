@@ -40,7 +40,7 @@ pub fn command() -> Command {
 }
 
 /// What a login provider needs. Not flags: everybody on the machine can read those, and one is a secret.
-const OIDC: [&str; 4] = ["MOOT_OIDC_ISSUER", "MOOT_OIDC_CLIENT_ID", "MOOT_OIDC_CLIENT_SECRET", "MOOT_OIDC_NAME"];
+pub const OIDC: [&str; 4] = ["MOOT_OIDC_ISSUER", "MOOT_OIDC_CLIENT_ID", "MOOT_OIDC_CLIENT_SECRET", "MOOT_OIDC_NAME"];
 
 /// `a, b and c`.
 fn list(names: &[&str]) -> String {
