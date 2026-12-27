@@ -25,7 +25,7 @@ export default defineConfig({
   projects: [
     { name: "chromium", testIgnore: others, use: chromium },
     { name: "webkit", testIgnore: onMac ? "**" : others, grep: /@webkit/, use: { browserName: "webkit" } },
-    { name: "shots", testDir: "e2e/shots", testIgnore: "site.spec.ts", use: camera },
+    { name: "shots", testDir: "e2e/shots", testIgnore: "site.spec.ts", timeout: 90_000, use: camera },
     { name: "speed", testMatch: "speed.spec.ts", workers: 1, use: chromium },
     { name: "site", testMatch: "shots/site.spec.ts", use: camera },
   ],

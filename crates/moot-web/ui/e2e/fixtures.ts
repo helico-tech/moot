@@ -1,7 +1,7 @@
 import { test as base, expect } from "@playwright/test";
 import { type Op, type Output, pathOf } from "../src/api/client";
 import { Passkey } from "./passkey";
-import { atHome, cookieOf, Person } from "./person";
+import { atHome, cookieOf, likeSafari, Person } from "./person";
 import { Server, type Serve } from "./server";
 import { Watch } from "./watch";
 
@@ -71,6 +71,7 @@ export const test = base.extend<Fixtures>({
   context: async ({ context, server, watch }, use) => {
     atHome(context, server);
     watch.listen(context);
+    await likeSafari(context);
     await use(context);
   },
 
