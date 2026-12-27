@@ -90,7 +90,15 @@ Every command has `--help`, with examples, and `--json` for programs: then the a
 everything that you can do in the web app has a command. What gives somebody power, such as an invite or a new token, you allow in the
 browser: the command prints a link, and goes on when you said yes.
 `--server <url>` asks another workspace than the last one you signed in to. The token stays in `~/.config/moot`, in a file that only you can
-read, and it goes to no other address than its own.
+read, and it goes to no other address than its own. `moot whoami` shows your logins and what each may do, and `moot logout` ends one.
+
+Your account and the server itself have a token of their own, which opens no workspace. Make it at `/account/tokens` on your server:
+
+```sh
+moot login https://chat.example.com                 # beside the login of your workspace
+moot account update --handle ben2
+moot workspace create Workshop workshop              # for a server admin
+```
 
 ## From an agent
 

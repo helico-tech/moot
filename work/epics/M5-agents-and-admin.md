@@ -467,19 +467,19 @@ up.
 
 **Done when**
 
-- [ ] Contract 1, 2, 4, 6 and 9 and ui 3, 5.13 and 8 have it before the code, in the first commit.
-- [ ] `account.create_token`, `account.list_tokens` and `account.revoke_token` do what [the design](../full-api.md#5-the-new-operations) says, and `server/0002_tokens.sql` has the tables. A token of the server is never a row in `sessions`.
-- [ ] Everybody with an account can make one. It reaches every row of the server, as its owner, as far as its level goes, and with the rights that they have at that moment, looked at again in the transaction that writes. In a workspace nobody knows it, and at the server nobody knows a token of a workspace.
-- [ ] It ends when it is revoked, when its owner removes a passkey or disconnects the login provider, each in the same transaction, and after 90 days without use. When its owner becomes a server admin or is none any more, Manage becomes Write.
-- [ ] A handle that somebody gives up is reserved for them for 30 days, at most 5 for one account.
-- [ ] Nobody gets the handle of a bot: not with `account.update` in a workspace that they are in, and not with an invite to one. The bot keeps its name. It gives way only in `invite.join` and `workspace.restore`. Contract 2, "A handle that is in the way", says so.
-- [ ] AGENTS.md and ADR 0003 say what a server admin can do with a sign-in link.
-- [ ] `/account/tokens` is there for everybody, linked from Settings, Access tokens and from the server's settings. The secret is shown once, with the command for `moot login` and the address of `/mcp`.
-- [ ] `moot login https://chat.example.com` keeps such a token beside the others, and `moot login http://localhost:20417` that of a project. Every command of `workspace`, `account`, `passkey`, `provider`, `auth`, and `invite show` and `invite join` then works, also from another computer. In a project folder they ask its server. Without a token they say "Sign in to the server first: moot login https://chat.example.com".
-- [ ] A token of the server asks for a yes over the page of M5-17, at each row there with `passkey` or `browser`. The tests that M5-17 could not do, because no token was let in at the server: a thief with a Manage token tries to end each session while the owner signs in and revokes it; `passkey.delete` and `provider.disconnect` asked by a program, which still gets its answer when its own token went with it.
-- [ ] A sign-in link that a token asked for works for 10 minutes. The bucket for what destroys is there at the server too, for each key.
-- [ ] `moot logout` ends the token at the server and forgets it. `moot whoami` shows all logins, which one commands go to, and what each token may do until when. A token goes to its own address only.
-- [ ] The skill says what each level can do, which one to give an agent, that a secret stays in its conversation, and that an agent with a shell on the server's own computer can do what its user can.
+- [x] Contract 1, 2, 4, 6 and 9 and ui 3, 5.13 and 8 have it before the code, in the first commit.
+- [x] `account.create_token`, `account.list_tokens` and `account.revoke_token` do what [the design](../full-api.md#5-the-new-operations) says, and `server/0002_tokens.sql` has the tables. A token of the server is never a row in `sessions`.
+- [x] Everybody with an account can make one. It reaches every row of the server, as its owner, as far as its level goes, and with the rights that they have at that moment, looked at again in the transaction that writes. In a workspace nobody knows it, and at the server nobody knows a token of a workspace.
+- [x] It ends when it is revoked, when its owner removes a passkey or disconnects the login provider, each in the same transaction, and after 90 days without use. When its owner becomes a server admin or is none any more, Manage becomes Write.
+- [x] A handle that somebody gives up is reserved for them for 30 days, at most 5 for one account.
+- [x] Nobody gets the handle of a bot: not with `account.update` in a workspace that they are in, and not with an invite to one. The bot keeps its name. It gives way only in `invite.join` and `workspace.restore`. Contract 2, "A handle that is in the way", says so.
+- [x] AGENTS.md and ADR 0003 say what a server admin can do with a sign-in link.
+- [x] `/account/tokens` is there for everybody, linked from Settings, Access tokens and from the server's settings. The secret is shown once, with the command for `moot login` and the address of `/mcp`.
+- [x] `moot login https://chat.example.com` keeps such a token beside the others, and `moot login http://localhost:20417` that of a project. Every command of `workspace`, `account`, `passkey`, `provider`, `auth`, and `invite show` and `invite join` then works, also from another computer. In a project folder they ask its server. Without a token they say "Sign in to the server first: moot login https://chat.example.com".
+- [x] A token of the server asks for a yes over the page of M5-17, at each row there with `passkey` or `browser`. The tests that M5-17 could not do, because no token was let in at the server: a thief with a Manage token tries to end each session while the owner signs in and revokes it; `passkey.delete` and `provider.disconnect` asked by a program, which still gets its answer when its own token went with it.
+- [x] A sign-in link that a token asked for works for 10 minutes. The bucket for what destroys is there at the server too, for each key.
+- [x] `moot logout` ends the token at the server and forgets it. `moot whoami` shows all logins, which one commands go to, and what each token may do until when. A token goes to its own address only.
+- [x] The skill says what each level can do, which one to give an agent, that a secret stays in its conversation, and that an agent with a shell on the server's own computer can do what its user can.
 
 **Test**
 
@@ -507,6 +507,7 @@ up.
 - [ ] From the moment that it is deleted its address answers word for word what one answers that nobody has: operations, files, webhooks, MCP. Its streams close with 4401 `deactivated`, its outgoing webhooks stop, and moot has no file of it open.
 - [ ] Its people see at `/`, in `account.show` and so in all three, that it was deleted, by whom, and until when it can come back.
 - [ ] What waited for its turn behind the deletion writes nothing: nobody joins, and no account is made.
+- [ ] `workspace.restore` is, beside `invite.join`, the only place where a bot gives way with its handle (`folder::settle` takes who is `coming`).
 - [ ] `workspace.restore` brings back everything: people with the handles that they have now, messages, files, tokens, webhooks. Also after an upgrade and a restart in between, and for as long as the folder is there. It waits until nobody holds the old one.
 - [ ] After 14 days, and at the earliest when the server has run for 24 hours, the hourly clean-up removes the folder and then the row, and the address is free. The log says at the start which ones go and when. The number is never used again. A deleted workspace whose folder somebody removed by hand is no error, at the start or later.
 - [ ] Nobody can make the 14 days shorter over the network. `workspace.list` has the deleted ones, with `deleted_at`, `gone_at` and `deleted_by_handle`.

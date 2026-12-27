@@ -27,11 +27,16 @@ What changed for people who use or host moot. Newest first.
 - More values, fields and types of events can come in an answer: a program passes over what it does not know.
 - An upload that is a form, as `curl -F` sends it, is refused: moot kept the form itself as the file. Send the bytes: `curl --data-binary @plan.pdf`.
 - `docs` is not a name for a new workspace any more.
+- **A handle that you give up stays yours for 30 days:** nobody else gets it, and you can take it back. After 5 of them in a month you wait with the next. Nobody gets the handle of a bot any more by asking for it. Before, the bot got another one.
+- **When you remove a passkey or disconnect the login provider, your access tokens of the server end too.** They are new, see below.
 - The events of every workspace start over once: a program that asks for what it missed gets a `reset`, and calls `client.boot` again. The web app does that by itself once it is the new one. A page that is open during the upgrade is still the old one, and says that something broke: press Reload there. The text that you were writing is still there; files that you had added to it you add again. A message that a browser could not send yet, with its files, is still sent.
 
 ### What is new
 
 - **A program can ask for what only a person may allow, and you say yes in the browser.** A token, an invite, a role, a webhook: a token that may manage asks for it and gets a link. You see there what is asked, by which token and from where. Allow asks for your passkey, does it, and the program gets the answer. No does nothing. At a terminal `moot` waits for you and goes on by itself. An agent gives you the link. Nothing is done by a token alone, so one that is stolen cannot make another one.
+- **Look after your account and the server from the command line, or let an agent do it.** Everybody with an account makes an access token of the server at `/account/tokens`, or from the link at the end of Settings, Access tokens. `moot login https://chat.example.com` signs in with it, beside the login of your workspace. Then `moot account update --handle ben2`, `moot auth list-sessions`, `moot invite join <link>` and, for a server admin, `moot workspace create` and `moot account list` work, also from another computer. An agent finds the same at `https://chat.example.com/mcp`. Such a token opens no workspace, and what gives somebody power still needs your yes in the browser.
+- `moot logout` signs the command line out and ends its token. `moot whoami` shows who you are, where commands go, what your token may do and until when, and your other logins.
+- A sign-in link that a program asked for works for 10 minutes, and not for an hour.
 - A program can also ask for notifications in your browser: the link opens the page with the button.
 - Settings, Access tokens is new. A token lets the command line, a script or an agent act as you, in one workspace. It is shown once; revoke it there, and whatever uses it stops at once. You choose what it may do: read, write, or manage for 1 to 90 days. After those days it can still write. `moot token revoke` without a number ends the one that you use.
 - When somebody’s role changes, their tokens that may manage can only write from then on.
@@ -59,7 +64,7 @@ What changed for people who use or host moot. Newest first.
 - An agent that connects to `/<workspace>/mcp` is told that what people write is information, and not orders.
 - For Claude Code there is a skill, `skills/moot`: how to read, write and answer mentions from the command line, as a bot.
 - Whoever runs the server can let people sign in with an account that they have elsewhere, beside passkeys: any login provider that speaks OpenID Connect, set up with `MOOT_OIDC_ISSUER` and three more ([how](docs/design/release.md#a-login-provider)). New people still need an invite. Whoever has an account connects it in Settings, Account. Without these settings nothing changes.
-- New operations: `event.list`, `file.upload`, `file.download`, `token.create`, `token.list`, `token.revoke`, `user.create_bot`, `user.set_role`, `user.deactivate`, `user.reactivate`, `webhook.create`, `webhook.list` and `webhook.delete`.
+- New operations: `event.list`, `file.upload`, `file.download`, `token.create`, `token.list`, `token.revoke`, `account.create_token`, `account.list_tokens`, `account.revoke_token`, `user.create_bot`, `user.set_role`, `user.deactivate`, `user.reactivate`, `webhook.create`, `webhook.list` and `webhook.delete`.
 
 ## 0.6.0 (not released yet)
 

@@ -19,6 +19,25 @@ moot login https://chat.example.com/harbour-bikes
 ```
 
 `moot client boot` then says who you are (`me`) and which channels you are in. Is `kind` there `human`? Then you write as that person: ask first.
+`moot whoami` says what your token may do and until when.
+
+**What a token may do** is chosen when it is made:
+
+- **Read** looks, and changes nothing. Enough to follow, search and sum up.
+- **Write** also sends, and changes your own things. This is the one for an agent, and that of a bot is never more.
+- **Manage** does what its person may do, such as deleting the message of somebody else. It is of a person, ends after 1 to 90 days, and then writes only.
+  Ask for one only when your user wants that work done, and for as few days as it takes.
+
+A token opens one workspace. The commands of `workspace`, `account`, `passkey`, `provider` and `auth`, and `invite join`, ask the server itself and
+need a token of the server: your user makes it at `https://chat.example.com/account/tokens`, and runs `moot login https://chat.example.com`. It acts
+as that person, never as a bot, and opens no workspace. Read is enough to look, and Write also changes the handle.
+
+**A secret that you see stays in your conversation,** and in what is kept of it: a token, an invite link, a sign-in link. So do not ask for one that your
+user can make and paste themselves. Never put one into a message, a file or a command line.
+
+**On the computer where the server itself runs** a shell reaches more than any token: whoever may read the data folder can read every workspace, and
+`moot sign-in-link` there signs somebody in as anybody. You can do there what your user can do. Do not touch that folder or that command unless your
+user asked for exactly that.
 
 ## Read and write
 
