@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-27T11:05:19.748Z",
+  "updated": "2026-12-27T11:40:11.710Z",
   "phase": "build",
-  "now": "M5-08: ready for review",
+  "now": "M4-05: reading the phone screens, and the whole end-to-end run",
   "milestones": [
     {
       "id": "M0",
@@ -272,7 +272,7 @@
       "release": null,
       "gates": {
         "ci": "pass",
-        "e2e": "pass",
+        "e2e": "fail",
         "design": "pass",
         "security": "pass"
       },
@@ -517,7 +517,7 @@
         {
           "id": "M5-10",
           "title": "Sign in with a login provider",
-          "status": "doing",
+          "status": "review",
           "note": "",
           "ui": true
         },
@@ -663,6 +663,18 @@
   ],
   "log": [
     {
+      "at": "2026-12-27T11:39:59.440Z",
+      "text": "M2.5 e2e fail"
+    },
+    {
+      "at": "2026-12-27T11:30:03.338Z",
+      "text": "M2.5 ci pass"
+    },
+    {
+      "at": "2026-12-27T11:29:54.543Z",
+      "text": "M5-10 review"
+    },
+    {
       "at": "2026-12-27T11:05:19.712Z",
       "text": "M5-08 review"
     },
@@ -769,18 +781,6 @@
     {
       "at": "2026-12-27T09:15:21.607Z",
       "text": "M5-04 review"
-    },
-    {
-      "at": "2026-12-27T09:14:42.132Z",
-      "text": "M4-02 doing"
-    },
-    {
-      "at": "2026-12-27T09:10:46.805Z",
-      "text": "M2.5 ci pass"
-    },
-    {
-      "at": "2026-12-27T09:07:28.597Z",
-      "text": "M3-04 doing"
     }
   ]
 }
