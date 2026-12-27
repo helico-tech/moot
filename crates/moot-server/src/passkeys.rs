@@ -7,6 +7,7 @@ use std::sync::{Mutex, PoisonError};
 
 use axum::http::HeaderMap;
 use moot_api::{ApiError, ErrorCode, Time};
+use openidconnect::{Nonce, PkceCodeVerifier};
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use webauthn_rs::prelude::{
@@ -16,6 +17,7 @@ use webauthn_rs::prelude::{
 use webauthn_rs_proto::ResidentKeyRequirement;
 
 use crate::ops::{Cx, invalid};
+use crate::provider::Aim;
 use crate::store::{self, Uid};
 use crate::{Server, auth, log};
 
@@ -118,6 +120,18 @@ pub enum What {
         workspace: i64,
         token: [u8; 32],
         person: Person,
+    },
+    /// The way to the login provider can begin.
+    ToProvider {
+        aim: Aim,
+        browser: [u8; 32],
+    },
+    /// The browser is there.
+    AtProvider {
+        aim: Aim,
+        browser: [u8; 32],
+        nonce: Nonce,
+        verifier: PkceCodeVerifier,
     },
     /// One more, for the account of this session.
     Another {

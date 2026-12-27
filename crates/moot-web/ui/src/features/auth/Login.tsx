@@ -10,9 +10,11 @@ import { FormNotice } from "@/components/ui/form-notice";
 import { ListRow } from "@/components/ui/list-row";
 import { Tag } from "@/components/ui/tag";
 import { goTo } from "@/lib/address";
+import { keepInTab, keptInTab } from "@/lib/tab";
 import { Card, Submit } from "./Card";
 import { Command } from "./Passkeys";
 import { usePress } from "./press";
+import { leaveFor, useCameBack, WithProvider } from "./provider";
 
 /** Where everybody goes who is not signed in. */
 export function Login() {
@@ -22,22 +24,34 @@ export function Login() {
   /** To where one was going. */
   const goOn = () => { if (way) goTo(way.from); else navigate("/", { replace: true }); };
   const out = way?.why === "signed out" && <FormNotice>You were signed out. Sign in to go on.</FormNotice>;
-  return demo ? <Demo people={demo} out={out} goOn={goOn} /> : <SignIn out={out} goOn={goOn} />;
+  return demo ? <Demo people={demo} out={out} goOn={goOn} /> : <SignIn out={out} goOn={goOn} from={way?.from} />;
 }
 
 type Props = { out: ReactNode; goOn: () => void };
 
-function SignIn({ out, goOn }: Props) {
-  const { press, busy, waits, notice } = usePress();
+/** Where the tab keeps where somebody was going, while they are at the login provider. */
+const GOING = "login.from";
+
+function SignIn({ out, goOn, from }: Props & { from?: string }) {
+  const { press, busy, waits, notice, say } = usePress(), { provider } = useServer(), navigate = useNavigate();
   const signIn = () => press(async (asking) => {
     await call("auth.finish", await asking(showPasskey(await call("auth.start", {}), "No passkey was used. Try again, or see below.")));
     goOn();
+  });
+  const useProvider = () => press(async () => {
+    keepInTab(GOING, from ?? "");
+    leaveFor(await call("auth.use_provider", { to: from?.split("#")[0] || "/" }));
+  }, undefined, "provider");
+  useCameBack((why) => {
+    say(why);
+    const from = keptInTab(GOING);
+    if (from) navigate("/login", { replace: true, state: { from, why: "nobody" } satisfies Way });
   });
   return (
     <Card title="Sign in to moot">
       <Form onSubmit={signIn} className="flex flex-col gap-4">
         {notice || out}
-        <Submit busy={busy} disabled={waits}>Sign in with a passkey</Submit>
+        <Submit busy={busy} disabled={waits} below={provider && <WithProvider name={provider} busy={busy} disabled={waits} onClick={() => void useProvider()} />}>Sign in with a passkey</Submit>
       </Form>
       <div className="mt-6 flex flex-col gap-3 text-sm text-pretty text-muted-foreground">
         <p>No passkey on this device? On a device where you are signed in, open Settings, Account, and press Add a device.</p>

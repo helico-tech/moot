@@ -9,6 +9,7 @@ mod dm;
 mod invite;
 mod message;
 mod passkey;
+mod provider;
 mod server;
 mod setup;
 mod token;
@@ -27,13 +28,15 @@ use moot_api::{
     OneMember, OneMessage, Op, OpenDm, Passkey, PickDemoPerson, ReactToMessage, RemovePasskey, RenamePasskey,
     RevokeInvite, RevokeSession, RevokeToken, Role, Scope, SendMessage, ServerAccount, ServerInfo, ServerWorkspace,
     Session, SetNotify, SetServerAdmin, SetupDone, ShowInvite, ShowUser, SignInLink, Start, StartInvite, StartSetup,
-    Token, UpdateAccount, UpdateChannel, UpdateWorkspace, UseSignInLink, User, Webhook, Who, Workspace,
+    ToProvider, Token, UpdateAccount, UpdateChannel, UpdateWorkspace, UseProvider, UseSignInLink, User, Webhook, Who,
+    Workspace,
 };
 use serde_json::Value;
 
 use crate::auth::{Asks, Browser, Caller, Key, SignedIn, no_workspace, sign_in_first, touch};
 use crate::passkeys::{self, Site};
 use crate::{App, Server, Shared};
+pub(crate) use invite::let_in;
 pub(crate) use message::send as send_message;
 pub(crate) use workspace::first_things;
 

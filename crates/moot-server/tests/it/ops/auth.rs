@@ -199,6 +199,29 @@ mod use_link {
     }
 }
 
+mod use_provider {
+    use serde_json::json;
+
+    use crate::provider::{new_person, server, through};
+    use crate::server::nothing;
+
+    #[tokio::test]
+    async fn works() {
+        let (s, small) = server().await;
+        new_person(&s, &small, "cara", "7").await;
+        let (to, cara) = through(&small, &s.nobody(), "auth.use_provider", json!({"to": "/test/c/1"}), "7").await;
+        assert_eq!(to, "/test/c/1");
+        let shown = cara.call("account.show", nothing()).await;
+        assert_eq!((&shown["account"]["handle"], &shown["connected"]), (&json!("cara"), &json!(true)));
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        let (s, _) = server().await;
+        crate::ops::provider::paths(&s.nobody(), "auth.use_provider").await;
+    }
+}
+
 mod demo {
     use std::time::Duration;
 

@@ -62,7 +62,7 @@ export class Server {
   /** The whole address of a page, in the workspace unless it is one of the server's own: `/c/1` is `http://localhost:<port>/test/c/1`. What is whole already stays. */
   at(path: string) {
     if (!path.startsWith("/")) return path;
-    const known = /^\/(login|setup|link|server|kit|healthz)\b/.test(path) || `${path}/`.startsWith(`${this.workspace}/`);
+    const known = /^\/(login|setup|link|server|kit|healthz|oidc)\b/.test(path) || `${path}/`.startsWith(`${this.workspace}/`);
     return this.url + (known ? path : this.workspace + path.replace(/^\/$/, ""));
   }
 

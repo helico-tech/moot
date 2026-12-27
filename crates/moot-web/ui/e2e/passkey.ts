@@ -59,7 +59,7 @@ export const stranger = () => ({ passkey: Passkey.make({ attempt: "", options: {
 /** This server at another address, `https://chat.example.com` say, as with HTTPS in front of it and `MOOT_URL` set. Signed out. */
 export const under = (page: Page, server: { url: string }, origin: string) => page.route(`${origin}/**`, async (route) => {
   const url = new URL(route.request().url());
-  if (url.pathname.endsWith("/server.info")) return route.fulfill({ json: { version: "1", needs_setup: false, open_at: null, demo: null } });
+  if (url.pathname.endsWith("/server.info")) return route.fulfill({ json: { version: "1", needs_setup: false, open_at: null, provider: null, demo: null } });
   await route.fulfill({ response: await page.request.fetch(server.url + url.pathname) });
 });
 

@@ -1,10 +1,12 @@
 use moot_api::{
-    Account, ApiError, ErrorCode, Finish, List, Nothing, PickDemoPerson, RevokeSession, Session, Start, UseSignInLink,
+    Account, ApiError, ErrorCode, Finish, List, Nothing, PickDemoPerson, RevokeSession, Session, Start, ToProvider,
+    UseProvider, UseSignInLink,
 };
 
 use super::Cx;
 use crate::auth::Opening;
 use crate::passkeys::{self, What, Whose};
+use crate::provider::{self, Aim};
 use crate::{Server, auth, store, text};
 
 pub async fn start(server: &Server, cx: &Cx, _: Nothing) -> Result<Start, ApiError> {
@@ -47,6 +49,11 @@ pub async fn use_link(server: &Server, cx: &Cx, input: UseSignInLink) -> Result<
     cx.site(server)?;
     let (token, now) = (auth::hash(&input.token), server.clock.now());
     enter(server, cx, move |tx| store::use_sign_in_link(tx, &token, now)).await
+}
+
+pub async fn use_provider(server: &Server, cx: &Cx, input: UseProvider) -> Result<ToProvider, ApiError> {
+    provider::of(server)?;
+    provider::begin(server, cx, Aim::SignIn { to: provider::path(input.to)? })
 }
 
 pub async fn demo(server: &Server, cx: &Cx, input: PickDemoPerson) -> Result<Account, ApiError> {

@@ -13,6 +13,7 @@ use axum::serve::Listener;
 use futures_util::{SinkExt, StreamExt};
 use moot_api::{ChannelKind, OPS, Role, Scope, Time};
 use moot_server::events::Times;
+use moot_server::provider::Provider;
 use moot_server::store::{self, NewAccount, NewUser, Store, Uid};
 use moot_server::{App, Clock, Server, Settings, auth, demo, http};
 use serde_json::{Value, json};
@@ -35,6 +36,8 @@ pub struct Options {
     pub times: Times,
     /// `MOOT_URL`
     pub url: Option<String>,
+    /// `MOOT_OIDC_…`
+    pub provider: Option<Provider>,
     /// Nobody has set it up: no account and no workspace.
     pub empty: bool,
     /// It starts on a copy of these two, a `server.db` and a `workspace.db`, instead of empty, and nobody sets it up again.
@@ -295,7 +298,8 @@ async fn run(
     clock: Clock,
     o: &Options,
 ) -> (Server, oneshot::Sender<()>, JoinHandle<()>) {
-    let settings = Settings { clock, limits: o.limits, times: o.times, url: o.url.clone() };
+    let settings =
+        Settings { clock, limits: o.limits, times: o.times, url: o.url.clone(), provider: o.provider.clone() };
     let server = match o.demo {
         true => demo::server(settings).await.unwrap(),
         false => Server::open(dir.path(), settings).await.unwrap(),

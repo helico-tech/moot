@@ -106,6 +106,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth.use_provider": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The way to the login provider, to sign this browser in with the account there. */
+        post: operations["auth.use_provider"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth.demo": {
         parameters: {
             query?: never;
@@ -338,6 +355,57 @@ export interface paths {
         put?: never;
         /** Takes a passkey away, and signs out everywhere but here. One that works here is always left. */
         post: operations["passkey.remove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/provider.connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The way to the login provider, to connect your account there: then you can sign in with it too. */
+        post: operations["provider.connect"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/provider.again": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The way to the login provider, to show that it is you. */
+        post: operations["provider.again"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/provider.disconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Forgets your account at the login provider, and signs out everywhere but here. A passkey is always left. */
+        post: operations["provider.disconnect"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1024,6 +1092,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/{workspace}/api/v1/invite.use_provider": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The way to the login provider, to make a new account with the one there. */
+        post: operations["invite.use_provider"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/{workspace}/api/v1/invite.join": {
         parameters: {
             query?: never;
@@ -1140,6 +1227,13 @@ export interface components {
         UseSignInLink: {
             /** @description What stands behind `#` in the sign-in link */
             token: string;
+        };
+        UseProvider: {
+            /**
+             * @description Where to come back to: a path of this server
+             * @default /
+             */
+            to?: string;
         };
         PickDemoPerson: {
             /** @description Of somebody of the made-up team */
@@ -1852,6 +1946,8 @@ export interface components {
             needs_setup: boolean;
             /** @description The address to open instead, when nobody can sign in at the one that this was asked at: passkeys do not work there. */
             open_at: string | null;
+            /** @description What the login provider is called, with which one can sign in too. `null` when there is none. */
+            provider: string | null;
             /** @description Whom one can sign in as. `null`, but for `moot serve --demo`. */
             demo: components["schemas"]["DemoPerson"][] | null;
         };
@@ -1909,6 +2005,11 @@ export interface components {
              */
             mention_count: number;
         };
+        /** @description Where the browser goes next, to come to the login provider. */
+        ToProvider: {
+            /** @description A path of this server. It works once, within 5 minutes, and in this browser only. */
+            url: string;
+        };
         SessionList: {
             items: components["schemas"]["Session"][];
             /**
@@ -1952,6 +2053,8 @@ export interface components {
         };
         AccountShown: {
             account: components["schemas"]["Account"];
+            /** @description Whether you can sign in with the login provider of this server. */
+            connected: boolean;
             /** @description Those that you are in, by name. */
             workspaces: components["schemas"]["MyWorkspaceList"];
         };
@@ -2572,6 +2675,39 @@ export interface operations {
             };
         };
     };
+    "auth.use_provider": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UseProvider"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToProvider"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     "auth.demo": {
         parameters: {
             query?: never;
@@ -3011,6 +3147,105 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RemovePasskey"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Nothing"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "provider.connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UseProvider"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToProvider"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "provider.again": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UseProvider"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToProvider"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "provider.disconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Nothing"];
             };
         };
         responses: {
@@ -4277,6 +4512,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Account"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "invite.use_provider": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartInvite"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToProvider"];
                 };
             };
             /** @description Not done */

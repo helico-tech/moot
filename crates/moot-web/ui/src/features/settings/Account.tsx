@@ -2,9 +2,10 @@ import { type QueryKey, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type MouseEvent, type ReactNode, use, useRef, useState } from "react";
 import { ApiError, call, type Output, type Schema, words } from "@/api/client";
 import { makePasskey } from "@/api/passkey";
-import { ACCOUNT, type Mine } from "@/app/account";
+import { ACCOUNT, type Mine, useAccount } from "@/app/account";
 import { LAYERS } from "@/app/back";
 import { SignOutContext, useBoot } from "@/app/boot";
+import { useServer } from "@/app/server";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -18,6 +19,7 @@ import { Tag } from "@/components/ui/tag";
 import { toast } from "@/components/ui/toast";
 import { usePasskeyAgain } from "@/features/auth/Again";
 import { usePress } from "@/features/auth/press";
+import { leaveFor } from "@/features/auth/provider";
 import { SignInLink } from "@/features/auth/SignInLink";
 import { Ask } from "@/features/channels/Ask";
 import { deviceName } from "@/lib/device";
@@ -39,13 +41,15 @@ const SETTLES = 500;
 export function Account() {
   const passkeys = useList<Passkey>(PASSKEYS, (signal) => call("passkey.list", {}, signal));
   const sessions = useList<Session>(SESSIONS, (signal) => call("auth.sessions", {}, signal));
+  const { provider, isPending } = useServer(), connected = useAccount(false).data?.connected ?? false, works = passkeys.data?.items.some(({ works_here }) => works_here) ?? false;
   return (
     <Content>
       <p className="mb-6 text-sm text-muted-foreground">The same in all your workspaces.</p>
       <Handle />
-      <Passkeys list={passkeys} />
+      <Passkeys list={passkeys} connected={connected} />
       {/* Nobody knows how high the passkeys will be: what stands below them would jump when they come. */}
-      {passkeys.isFetched && <Sessions list={sessions} />}
+      {passkeys.data && provider && <Provider name={provider} connected={connected} works={works} />}
+      {passkeys.isFetched && !isPending && <Sessions list={sessions} />}
     </Content>
   );
 }
@@ -116,7 +120,7 @@ function Group<T>({ title, of: { data, error, refetch }, what, row, children }: 
   );
 }
 
-function Passkeys({ list }: { list: List<Passkey> }) {
+function Passkeys({ list, connected }: { list: List<Passkey>; /** With the login provider: a way in without one. */ connected: boolean }) {
   const qc = useQueryClient(), phone = usePhone(), account = qc.getQueryData<Mine>(ACCOUNT)!.account.id;
   const { press, notice, restart, busy } = usePress();
   // What was pressed. An item of a menu is gone by then, and the button of its menu had the focus before.
@@ -180,7 +184,7 @@ function Passkeys({ list }: { list: List<Passkey> }) {
     <Group title="Passkeys" of={list} what="your passkeys" row={row}>
       <div className="mt-4 flex flex-col gap-4">
         {notice}
-        {list.data && !list.data.items.some(({ works_here }) => works_here) && <p className="text-sm text-pretty text-muted-foreground">Make a passkey, so that you can sign in here again.</p>}
+        {list.data && !connected && !list.data.items.some(({ works_here }) => works_here) && <p className="text-sm text-pretty text-muted-foreground">Make a passkey, so that you can sign in here again.</p>}
         <div className="flex flex-wrap gap-2">
           {!list.data?.items.some(({ current }) => current) && <Button icon="key" loading={busy !== undefined} onClick={make}>{busy === "browser" ? "Look at your browser…" : "Make a passkey here"}</Button>}
           <Button icon="device" loading={making} onClick={(event) => void add(event)}>Add a device</Button>
@@ -211,6 +215,50 @@ function Passkeys({ list }: { list: List<Passkey> }) {
       )}
       {dialog}
     </Group>
+  );
+}
+
+type ProviderProps = { name: string; connected: boolean; /** Whether there is a passkey that works here. */ works: boolean };
+
+/** The login provider of this server, if it has one. */
+function Provider({ name, connected, works }: ProviderProps) {
+  const qc = useQueryClient(), account = qc.getQueryData<Mine>(ACCOUNT)!.account.id, { press, notice, restart, busy, waits } = usePress();
+  const button = useRef<HTMLButtonElement>(null), back = () => button.current, { fresh, dialog } = usePasskeyAgain(account, back), [asks, setAsks] = useState(false);
+
+  const connect = () => void press(async () => {
+    const start = await fresh(() => call("provider.connect", { to: location.pathname }), nothingOver, restart);
+    if (start) leaveFor(start);
+    else restart();
+  });
+  const disconnect = (still: () => boolean) => fresh(async () => {
+    await call("provider.disconnect", {});
+    qc.setQueryData<Mine>(ACCOUNT, (mine) => mine && { ...mine, connected: false });
+    await qc.invalidateQueries({ queryKey: SESSIONS });
+  }, still, () => setAsks(false));
+
+  const title = `Sign in with ${name}`;
+  return (
+    <section aria-label={title} className="mt-8 border-t pt-6">
+      <h2 className="mb-2 text-sm font-semibold wrap-anywhere">{title}</h2>
+      <div className="flex flex-col items-start gap-4">
+        {notice}
+        <p className="text-sm text-pretty text-muted-foreground">
+          {!connected ? "Connect your account there, and you can sign in with it too." : works ? "Your account is connected." : "Your account is connected. To disconnect it, make a passkey first. Without one you could not get back in."}
+        </p>
+        {connected ? works && <Button ref={button} onClick={() => setAsks(true)}>Disconnect</Button>
+          : <Button ref={button} loading={busy !== undefined} disabled={waits} onClick={connect}>Connect</Button>}
+      </div>
+      <Ask
+        title={`Disconnect ${name}?`}
+        text="You can’t sign in with it any more, and you are signed out everywhere but here. Your unused sign-in links stop working too. Access tokens go on working. Look at them in each workspace."
+        verb="Disconnect"
+        open={asks}
+        onClose={() => setAsks(false)}
+        onYes={disconnect}
+        back={back}
+      />
+      {dialog}
+    </section>
   );
 }
 

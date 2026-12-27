@@ -11,8 +11,8 @@ use crate::{
     Message, MessagePage, MyWorkspace, NewInvite, NewToken, NewWebhook, Nothing, OneChannel, OneMember, OneMessage,
     OpenDm, Passkey, PickDemoPerson, ReactToMessage, RemovePasskey, RenamePasskey, RevokeInvite, RevokeSession,
     RevokeToken, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetServerAdmin,
-    SetupDone, ShowInvite, ShowUser, SignInLink, Start, StartInvite, StartSetup, Token, UpdateAccount, UpdateChannel,
-    UpdateWorkspace, UseSignInLink, User, Webhook, Workspace,
+    SetupDone, ShowInvite, ShowUser, SignInLink, Start, StartInvite, StartSetup, ToProvider, Token, UpdateAccount,
+    UpdateChannel, UpdateWorkspace, UseProvider, UseSignInLink, User, Webhook, Workspace,
 };
 
 /// The table. Give it the name of a macro; that macro gets every row, those of the server and those of a workspace apart.
@@ -43,6 +43,9 @@ macro_rules! operations {
                 /// Signs this browser in with a sign-in link, which then no longer works.
                 /// auth.use_link {"token": "6Yx…"}
                 auth.use_link(): Edit, Anyone, mcp: false, UseSignInLink => Account;
+                /// The way to the login provider, to sign this browser in with the account there.
+                /// auth.use_provider {"to": "/harbour-bikes/c/7"}
+                auth.use_provider(): Edit, Anyone, mcp: false, UseProvider => ToProvider;
                 /// Signs this browser in as somebody of the made-up team. Only `moot serve --demo` has it.
                 /// auth.demo {"handle": "mia"}
                 auth.demo(handle): Edit, Anyone, mcp: false, PickDemoPerson => Account;
@@ -85,6 +88,15 @@ macro_rules! operations {
                 /// Takes a passkey away, and signs out everywhere but here. One that works here is always left.
                 /// passkey.remove {"passkey_id": 3}
                 passkey.remove(passkey_id): Destructive, Account, mcp: false, RemovePasskey => Nothing;
+                /// The way to the login provider, to connect your account there: then you can sign in with it too.
+                /// provider.connect {"to": "/harbour-bikes/settings/account"}
+                provider.connect(): Edit, Account, mcp: false, UseProvider => ToProvider;
+                /// The way to the login provider, to show that it is you.
+                /// provider.again {"to": "/harbour-bikes/settings/account"}
+                provider.again(): Edit, Account, mcp: false, UseProvider => ToProvider;
+                /// Forgets your account at the login provider, and signs out everywhere but here. A passkey is always left.
+                /// provider.disconnect {}
+                provider.disconnect(): Destructive, Account, mcp: false, Nothing => Nothing;
                 /// Every workspace: its name, its address and how many people are in it.
                 /// workspace.list {}
                 workspace.list(): Query, ServerAdmin, mcp: false, Nothing => List<ServerWorkspace>;
@@ -195,6 +207,9 @@ macro_rules! operations {
                 /// Makes the account with that passkey, puts it in the workspace, and signs this browser in to it.
                 /// moot invite finish --attempt 8sK… --credential {}
                 invite.finish(): Edit, Anyone, mcp: false, FinishPasskey => Account;
+                /// The way to the login provider, to make a new account with the one there.
+                /// moot invite use-provider --token 6Yx… --handle ben --name "Ben Okafor"
+                invite.use_provider(): Edit, Anyone, mcp: false, StartInvite => ToProvider;
                 /// Puts you in the workspace with the account that you have.
                 /// moot invite join --token 6Yx…
                 invite.join(): Edit, Account, mcp: false, JoinInvite => User;

@@ -122,11 +122,13 @@ async fn the_links_have_one_bucket() {
         "auth.start",
         "auth.finish",
         "auth.use_link",
+        "auth.use_provider",
+        "invite.use_provider",
     ] {
         assert!(calls(&guesser, op, sample(op)).await < 20, "{op} has a bucket of its own");
     }
     let same = bea.with("x-forwarded-for", "203.0.113.9");
-    for op in ["invite.show", "invite.join", "passkey.start", "passkey.finish"] {
+    for op in ["invite.show", "invite.join", "passkey.start", "passkey.finish", "provider.connect", "provider.again"] {
         assert!(calls(&same, op, sample(op)).await < 20, "signing in helps with {op}");
     }
     // Nothing else is held up, and nobody elsewhere.

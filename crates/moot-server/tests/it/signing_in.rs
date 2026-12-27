@@ -12,6 +12,7 @@ use tokio::time::sleep;
 
 use crate::hooks;
 use crate::passkey::{Passkey, Says};
+use crate::provider;
 use crate::samples::sample;
 use crate::server::{ApiError, Client, Options, TestServer, nothing};
 
@@ -397,7 +398,8 @@ async fn signing_in_is_refused_where_passkeys_do_not_work() {
         )
     };
     for url in [None, Some(NAMED), Some("http://192.168.1.5:8484"), Some("http://chat.example.com")] {
-        let s = TestServer::with(Options { url: url.map(str::to_string), ..Default::default() }).await;
+        let provider = Some(provider::nowhere());
+        let s = TestServer::with(Options { url: url.map(str::to_string), provider, ..Default::default() }).await;
         let local = format!("http://localhost:{}", s.addr.port());
         let open = if url == Some(NAMED) { NAMED.to_string() } else { local.clone() };
         let ada = s.member("ada").await;
@@ -406,7 +408,7 @@ async fn signing_in_is_refused_where_passkeys_do_not_work() {
         let shown = show(&s.nobody(), &key).await;
         let input = |op: &str| match op {
             "auth.use_link" => json!({"token": link}),
-            "invite.start" => json!({"token": invite, "handle": "ben", "name": "Ben"}),
+            "invite.start" | "invite.use_provider" => json!({"token": invite, "handle": "ben", "name": "Ben"}),
             "auth.finish" => shown.clone(),
             _ => sample(op),
         };
@@ -449,6 +451,11 @@ async fn signing_in_is_refused_where_passkeys_do_not_work() {
                     "token.create",
                     "invite.start",
                     "invite.finish",
+                    "auth.use_provider",
+                    "invite.use_provider",
+                    "provider.connect",
+                    "provider.again",
+                    "provider.disconnect",
                 ] {
                     let e = there.fails(op, input(op)).await;
                     assert_eq!(e.code, "invalid", "{op}: {e:?}");
@@ -493,9 +500,11 @@ fn who_signs_somebody_in_is_known() {
         "auth.start",
         "auth.finish",
         "auth.use_link",
+        "auth.use_provider",
         "auth.demo",
         "invite.show",
         "invite.start",
+        "invite.use_provider",
         "invite.finish",
     ];
     for op in all {

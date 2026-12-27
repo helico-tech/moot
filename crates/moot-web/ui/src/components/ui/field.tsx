@@ -57,8 +57,8 @@ export function Field({ label, hint, error: given, disabled, className, children
   );
 }
 
-/** What a form does when it is sent, and whether that was the end of it. After a yes, and until there is an answer, it is not sent again. */
-export type OnSubmit = () => boolean | Promise<boolean>;
+/** What a form does when it is sent, and whether that was the end of it. After a yes, and until there is an answer, it is not sent again. `by`: the button that sent it. */
+export type OnSubmit = (by?: HTMLElement | null) => boolean | Promise<boolean>;
 
 /** Around fields: what Enter and the button of `type="submit"` do. After an error the first wrong field has the focus, also when the answer takes a while. */
 export function Form({ onSubmit, className, children }: { onSubmit: OnSubmit; className?: string; children: ReactNode }) {
@@ -83,7 +83,7 @@ export function Form({ onSubmit, className, children }: { onSubmit: OnSubmit; cl
         over.current = sent.current = true;
         setTimes(times + 1); // so that the same error again is drawn again, and has the focus
         let done = false;
-        try { done = await onSubmit(); } finally { over.current = done; }
+        try { done = await onSubmit((event.nativeEvent as SubmitEvent).submitter); } finally { over.current = done; }
       }}
     >
       <Times value={times}>{children}</Times>

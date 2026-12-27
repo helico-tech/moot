@@ -10,13 +10,14 @@ use sha2::{Digest, Sha256};
 
 use crate::ops::Cx;
 use crate::passkeys::{self, New, Site};
+use crate::provider::Identity;
 use crate::store::{NewAccount, Out, Transaction, Uid};
 use crate::{App, Shared, log, store};
 
 /// How often `last_used_at` moves at most.
 const HOUR: i64 = 3_600_000;
 /// How long somebody who showed a passkey or a link can hand out their account.
-const FRESH: i64 = 10 * 60_000;
+pub const FRESH: i64 = 10 * 60_000;
 
 /// Somebody with an account, in a browser with its session.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -78,9 +79,12 @@ pub struct Browser {
     pub address: Option<String>,
     /// The value of its session cookie.
     session: Option<String>,
+    /// The value of the cookie for its way to the login provider.
+    pub tied: Option<String>,
     /// The first 300 characters.
     pub user_agent: String,
     cookie: OnceLock<HeaderValue>,
+    tie: OnceLock<HeaderValue>,
 }
 
 impl Browser {
@@ -93,8 +97,10 @@ impl Browser {
             site: passkeys::site_of(server.sites(), headers).cloned(),
             address: server.url.clone().or(opened),
             session: cookie(headers, cookie_name(server, headers)).map(str::to_string),
+            tied: cookie(headers, if https { SECURE_TIE } else { TIE }).map(str::to_string),
             user_agent: user_agent.unwrap_or_default().chars().take(300).collect(),
             cookie: OnceLock::new(),
+            tie: OnceLock::new(),
         }
     }
 
@@ -109,16 +115,25 @@ impl Browser {
     }
 
     fn send(&self, value: &str, seconds: u32) {
-        let (name, secure) = if self.https { (SECURE_COOKIE, "; Secure") } else { (COOKIE, "") };
-        let cookie = format!("{name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={seconds}{secure}");
-        if let Ok(cookie) = HeaderValue::from_str(&cookie) {
-            let _ = self.cookie.set(cookie);
-        }
+        put(&self.cookie, if self.https { SECURE_COOKIE } else { COOKIE }, value, seconds);
     }
 
-    /// The `Set-Cookie` of the answer.
-    pub fn cookie(self) -> Option<HeaderValue> {
-        self.cookie.into_inner()
+    /// Only the browser that has this comes back from the login provider: within 5 minutes.
+    pub fn tie(&self, secret: &str) {
+        put(&self.tie, if self.https { SECURE_TIE } else { TIE }, secret, 300);
+    }
+
+    /// The `Set-Cookie`s of the answer.
+    pub fn cookies(self) -> impl Iterator<Item = HeaderValue> {
+        self.cookie.into_inner().into_iter().chain(self.tie.into_inner())
+    }
+}
+
+fn put(place: &OnceLock<HeaderValue>, name: &str, value: &str, seconds: u32) {
+    let secure = if name.starts_with("__Host-") { "; Secure" } else { "" };
+    let cookie = format!("{name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={seconds}{secure}");
+    if let Ok(cookie) = HeaderValue::from_str(&cookie) {
+        let _ = place.set(cookie);
     }
 }
 
@@ -148,17 +163,23 @@ pub async fn identify(server: &Shared, app: Option<&App>, headers: &HeaderMap) -
         let Some(app) = app else { return Ok(Asks::default()) };
         return Ok(Asks { account: None, caller: token_caller(app, headers).await? });
     }
-    let Some(value) = cookie(headers, cookie_name(server, headers)) else { return Ok(Asks::default()) };
-    if !same_origin(headers) {
+    if cookie(headers, cookie_name(server, headers)).is_some() && !same_origin(headers) {
         return Err(ApiError::new(ErrorCode::Forbidden, "This request came from another site."));
     }
-    let (hash, now) = (hash(value), server.clock.now());
-    let account = server.accounts.read(move |tx| store::session(tx, &hash, now)).await?;
+    let account = signed_in(server, headers).await?;
     let caller = match (app, &account) {
         (Some(app), Some(account)) => caller(app, account).await?,
         _ => None,
     };
     Ok(Asks { account, caller })
+}
+
+/// Whose session cookie a request has, wherever it comes from. By itself only for the way back from the login provider, which is
+/// another site: there the attempt says that it is meant.
+pub async fn signed_in(server: &Shared, headers: &HeaderMap) -> Result<Option<SignedIn>, ApiError> {
+    let Some(value) = cookie(headers, cookie_name(server, headers)) else { return Ok(None) };
+    let (hash, now) = (hash(value), server.clock.now());
+    Ok(server.accounts.read(move |tx| store::session(tx, &hash, now)).await?)
 }
 
 /// Who somebody with an account is in a workspace. `None`: they are not in it.
@@ -273,20 +294,78 @@ impl Opening {
         }
         Ok(())
     }
+
+    /// The same for who comes from the login provider, which says when it last asked who they are. For somebody who has a
+    /// passkey that counts it does not matter when: that is what they have to show.
+    pub fn open_from_provider(
+        &self,
+        tx: &Transaction,
+        out: &mut Out,
+        account_id: i64,
+        sites: &[Site],
+        asked_at: Option<Time>,
+    ) -> store::Result<()> {
+        self.open(tx, out, account_id, None)?;
+        let at = if has_passkey(tx, account_id, sites)? { None } else { asked_at };
+        store::set_verified_at(tx, &self.hash, Time(at.map_or(0, |at| at.0.min(self.now.0))))
+    }
 }
 
-/// Makes an account with its passkey, and opens its first session.
+/// Whether they have a passkey for an address that counts.
+fn has_passkey(tx: &Transaction, account_id: i64, sites: &[Site]) -> store::Result<bool> {
+    for site in sites {
+        if !store::credential_ids(tx, account_id, site.host())?.is_empty() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// What somebody can show again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shows {
+    Passkey,
+    /// They have no passkey for an address that counts. Which address was asked plays no part: anybody can write that.
+    Provider,
+    Nothing,
+}
+
+pub async fn shows(server: &Shared, me: &SignedIn) -> Result<Shows, ApiError> {
+    let (id, sites, issuer) = (me.id, server.sites().to_vec(), server.provider.as_ref().map(|one| one.issuer()));
+    let shows = server.accounts.read(move |tx| {
+        if has_passkey(tx, id, &sites)? {
+            return Ok(Shows::Passkey);
+        }
+        let connected = issuer.is_some() && store::connected_to(tx, id)? == issuer;
+        Ok(if connected { Shows::Provider } else { Shows::Nothing })
+    });
+    Ok(shows.await?)
+}
+
+/// How somebody new signs in from now on.
+pub enum Way {
+    Passkey(Box<New>),
+    Provider(Identity),
+}
+
+/// Makes an account with its way in, and opens its first session.
 pub fn add_person(
     tx: &Transaction,
     out: &mut Out,
     (uid, handle, name): (Uid, &str, &str),
     server_admin: bool,
-    passkey: &New,
+    way: &Way,
     session: &Opening,
 ) -> store::Result<Account> {
     let id = store::add_account(tx, &NewAccount { uid, handle, name, server_admin }, session.now)?;
-    let passkey = store::add_passkey(tx, id, passkey, session.now)?;
-    session.open(tx, out, id, Some(passkey))?;
+    let passkey = match way {
+        Way::Passkey(new) => Some(store::add_passkey(tx, id, new, session.now)?),
+        Way::Provider(who) => {
+            store::connect_to_provider(tx, id, who)?;
+            None
+        }
+    };
+    session.open(tx, out, id, passkey)?;
     store::account(tx, id)
 }
 
@@ -298,18 +377,19 @@ pub async fn fresh<'a>(server: &Shared, cx: &'a Cx) -> Result<&'a SignedIn, ApiE
     if server.demo || me.verified_at.0 >= server.clock.now().0 - FRESH {
         return Ok(me);
     }
-    // Whoever came in with a link may have no passkey to show. Which address was asked plays no part: anybody can write that.
-    if me.passkey.is_none() {
-        let (id, sites) = (me.id, server.sites().to_vec());
-        let shows = server.accounts.read(move |tx| {
-            let have = sites.iter().map(|site| store::credential_ids(tx, id, site.host()));
-            Ok(have.collect::<store::Result<Vec<_>>>()?.iter().any(|have| !have.is_empty()))
-        });
-        if !shows.await? {
-            return Ok(me);
+    match (shows(server, me).await?, &server.provider) {
+        (Shows::Provider, Some(provider)) => {
+            let text = format!("Sign in with {} again to do this.", provider.name());
+            Err(ApiError::new(ErrorCode::Forbidden, text).at("provider"))
         }
+        // They came in with a link.
+        (Shows::Nothing, _) if me.passkey.is_none() => Ok(me),
+        _ => Err(passkey_first()),
     }
-    Err(ApiError::new(ErrorCode::Forbidden, "Use your passkey again to do this.").at("session"))
+}
+
+pub fn passkey_first() -> ApiError {
+    ApiError::new(ErrorCode::Forbidden, "Use your passkey again to do this.").at("session")
 }
 
 /// Whether the session that asks is still there, in the transaction that depends on it: it may have been ended since.
@@ -378,6 +458,8 @@ fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
 const COOKIE: &str = "moot_session";
 /// A page on plain HTTP can set `moot_session`, but no name that starts like this.
 const SECURE_COOKIE: &str = "__Host-moot_session";
+const TIE: &str = "moot_oidc";
+const SECURE_TIE: &str = "__Host-moot_oidc";
 
 /// The one name that fits this request.
 fn cookie_name(server: &Shared, headers: &HeaderMap) -> &'static str {

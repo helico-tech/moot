@@ -18,6 +18,7 @@ pub use types::{
     NewToken, NewWebhook, Nothing, Notify, OneChannel, OneMember, OneMessage, OpenDm, Passkey, PickDemoPerson,
     ReactToMessage, Reaction, RemovePasskey, RenamePasskey, RevokeInvite, RevokeSession, RevokeToken, Role,
     SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetServerAdmin, SetupDone, ShowInvite,
-    ShowUser, SignInLink, Standing, Start, StartInvite, StartSetup, ThreadState, Time, Token, UpdateAccount,
-    UpdateChannel, UpdateWorkspace, UseSignInLink, User, UserKind, UserRef, Webhook, WebhookKind, Workspace,
+    ShowUser, SignInLink, Standing, Start, StartInvite, StartSetup, ThreadState, Time, ToProvider, Token,
+    UpdateAccount, UpdateChannel, UpdateWorkspace, UseProvider, UseSignInLink, User, UserKind, UserRef, Webhook,
+    WebhookKind, Workspace,
 };

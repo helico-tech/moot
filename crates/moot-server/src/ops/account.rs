@@ -16,13 +16,19 @@ const MOST: u32 = 1000;
 pub async fn show(server: &Server, cx: &Cx, _: Nothing) -> Result<AccountShown, ApiError> {
     let me = cx.account()?;
     let id = me.id;
-    let (account, places) =
-        server.accounts.read(move |tx| Ok((store::account(tx, id)?, store::workspaces_of(tx, id)?))).await?;
+    let issuer = server.provider.as_ref().map(|one| one.issuer());
+    let (account, places, connected) = server
+        .accounts
+        .read(move |tx| {
+            let connected = issuer.is_some() && store::connected_to(tx, id)? == issuer;
+            Ok((store::account(tx, id)?, store::workspaces_of(tx, id)?, connected))
+        })
+        .await?;
     let mut items = Vec::new();
     for app in server.workspaces().into_iter().filter(|app| places.contains(&app.id)) {
         items.extend(mine(&app, me.uid).await?);
     }
-    Ok(AccountShown { account, workspaces: by_name(items, |one| (&one.name, one.id)) })
+    Ok(AccountShown { account, connected, workspaces: by_name(items, |one| (&one.name, one.id)) })
 }
 
 /// Workspaces as a list, in the order of their names.

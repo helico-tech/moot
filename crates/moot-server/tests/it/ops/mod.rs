@@ -8,6 +8,7 @@ mod dm;
 mod invite;
 mod message;
 mod passkey;
+mod provider;
 mod server;
 mod setup;
 mod token;

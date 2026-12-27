@@ -12,6 +12,7 @@ mod mcp;
 mod mentions;
 mod ops;
 mod passkeys;
+pub mod provider;
 pub mod store;
 mod text;
 
@@ -27,6 +28,7 @@ use tokio::sync::{Mutex, watch};
 
 pub use clock::Clock;
 use passkeys::{Attempts, Site};
+use provider::Provider;
 use store::{Kind, Store};
 pub use text::OURS;
 
@@ -42,11 +44,13 @@ pub struct Settings {
     /// Whether rate limits count. Only a test switches them off.
     pub limits: bool,
     pub times: events::Times,
+    /// `MOOT_OIDC_…`: where people can sign in too.
+    pub provider: Option<Provider>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { clock: Clock::default(), url: None, limits: true, times: Default::default() }
+        Self { clock: Clock::default(), url: None, limits: true, times: Default::default(), provider: None }
     }
 }
 
@@ -149,6 +153,8 @@ impl Server {
 
     /// A server that is gone when it stops, for the made-up team. Nothing else makes one of those.
     fn demo(settings: Settings) -> store::Result<Self> {
+        // Nobody has an account anywhere else.
+        let settings = Settings { provider: None, ..settings };
         let accounts = Store::in_memory(Kind::Server, settings.clock.clone())?;
         let nowhere = Store::in_memory(Kind::Workspace, settings.clock.clone())?;
         Ok(Self::new(Shared { demo: true, ..Shared::new(accounts, settings) }, None, nowhere))

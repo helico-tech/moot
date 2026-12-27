@@ -75,18 +75,23 @@ pub async fn remove(server: &Server, cx: &Cx, input: RemovePasskey) -> Result<No
             return Err(ApiError::new(ErrorCode::Conflict, text).into());
         }
         store::remove_passkey(tx, id)?;
-        // Whoever had it can have used a link in the same browser, or have made some, for others too when this is a server admin: what a session was opened with first is not
-        // kept, so all others end.
-        store::end_other_sessions(tx, me.id, me.session)?;
-        store::remove_sign_in_links_of(tx, me.id)?;
-        out.check.push(me.id);
+        only_here(tx, out, &me)?;
         Ok(Nothing {})
     });
     Ok(removed.await?)
 }
 
+/// For whoever takes away one of their ways in. Whoever had it can have used a link in the same browser, or have made some, for others
+/// too when this is a server admin: what a session was opened with first is not kept, so all others end.
+pub fn only_here(tx: &Transaction, out: &mut store::Out, me: &SignedIn) -> store::Result<()> {
+    store::end_other_sessions(tx, me.id, me.session)?;
+    store::remove_sign_in_links_of(tx, me.id)?;
+    out.check.push(me.id);
+    Ok(())
+}
+
 /// The host name that was asked, when passkeys work there.
-fn here(cx: &Cx) -> Option<String> {
+pub fn here(cx: &Cx) -> Option<String> {
     cx.browser.site.as_ref().map(|site| site.host().to_string())
 }
 

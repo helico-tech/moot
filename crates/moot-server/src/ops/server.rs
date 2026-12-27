@@ -10,8 +10,9 @@ pub async fn info(server: &Server, cx: &Cx, _: Nothing) -> Result<ServerInfo, Ap
         Some(_) => None,
         None => server.sites().first().map(Site::address),
     };
+    let provider = server.provider.as_ref().map(|one| one.name().to_string());
     let demo = if server.demo { Some(people(server).await?) } else { None };
-    Ok(ServerInfo { version: VERSION.into(), needs_setup, open_at, demo })
+    Ok(ServerInfo { version: VERSION.into(), needs_setup, open_at, provider, demo })
 }
 
 /// Each once, with their role in the oldest of their workspaces.

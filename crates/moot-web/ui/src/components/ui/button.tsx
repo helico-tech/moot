@@ -29,13 +29,15 @@ export type ButtonProps = Omit<Base.Props, "className" | "focusableWhenDisabled"
   variant?: "primary" | "secondary" | "ghost" | "danger";
   size?: "sm" | "md" | "lg";
   icon?: IconName;
+  /** Its text can be long, and goes on in a second line where there is no room. */
+  wraps?: boolean;
   /** Its work is under way: a spinner, and presses do nothing. */
   loading?: boolean;
   className?: string;
 };
 
 /** One that is off can still have the focus, so that a tooltip can say why. The one that sends a form needs `type="submit"`. */
-export function Button({ variant = "secondary", size = "md", icon, loading = false, disabled = false, className, children, ...props }: ButtonProps) {
+export function Button({ variant = "secondary", size = "md", icon, wraps = false, loading = false, disabled = false, className, children, ...props }: ButtonProps) {
   const off = disabled || loading, bare = loading && !icon, over = bare && size === "sm";
   return (
     <Base
@@ -43,7 +45,7 @@ export function Button({ variant = "secondary", size = "md", icon, loading = fal
       focusableWhenDisabled
       disabled={off}
       aria-busy={loading || undefined}
-      className={cn(look({ variant, size }), bare && SQUEEZED[size], className)}
+      className={cn(look({ variant, size }), bare && SQUEEZED[size], wraps && "h-auto min-h-8 py-1 whitespace-normal wrap-anywhere max-sm:h-auto max-sm:min-h-11", wraps && size === "lg" && "min-h-10", className)}
       // Base UI takes every key from one that is off, and then no shortcut works from there. Only its own two are nothing.
       render={({ onKeyDown, ...own }) => <button {...own} onKeyDown={(event) => { if (!off || event.key === "Enter" || event.key === " ") onKeyDown?.(event); }} />}
       {...props}

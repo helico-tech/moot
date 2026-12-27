@@ -515,6 +515,45 @@ mod finish {
     }
 }
 
+mod use_provider {
+    use serde_json::json;
+
+    use crate::provider::{server, through};
+    use crate::server::nothing;
+
+    #[tokio::test]
+    async fn works() {
+        let (s, small) = server().await;
+        let token = s.owner().invite(json!({"max_uses": 1})).await;
+        let input = json!({"token": token, "handle": " @Ben", "name": "  Ben \t Okafor "});
+        // Until somebody comes back nobody is here, and nothing is used up.
+        s.nobody().call("invite.use_provider", input.clone()).await;
+        assert_eq!(s.ask_server("SELECT json(count(*)) FROM accounts").await, 1);
+        let (to, ben) = through(&small, &s.nobody(), "invite.use_provider", input.clone(), "8").await;
+        assert_eq!(to, "/test/c/general");
+        let me = ben.call("client.boot", nothing()).await["me"]["user"].clone();
+        assert_eq!((&me["handle"], &me["name"], &me["role"]), (&json!("ben"), &json!("Ben Okafor"), &json!("member")));
+        assert_eq!(s.nobody().fails("invite.use_provider", input).await.status, 410);
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        let (s, _) = server().await;
+        let token = s.owner().invite(nothing()).await;
+        for (field, value, status, message) in [
+            ("token", "nothing", 404, "This invite link doesn’t work."),
+            ("name", " ", 400, "Enter a name."),
+            ("handle", "ben okafor", 400, "Use letters, numbers, dots, dashes and underscores."),
+            ("handle", "olga", 409, "That handle is taken. If it is yours, sign in."),
+        ] {
+            let mut input = json!({"token": token, "handle": "ben", "name": "Ben"});
+            input[field] = json!(value);
+            let e = s.nobody().fails("invite.use_provider", input).await;
+            assert_eq!((e.status, e.message.as_str()), (status, message), "{field}: {value}");
+        }
+    }
+}
+
 mod join {
     use axum::http::Method;
     use serde_json::json;

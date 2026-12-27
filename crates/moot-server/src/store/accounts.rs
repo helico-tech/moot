@@ -8,6 +8,7 @@ use rusqlite::{OptionalExtension, Row, Transaction, params};
 
 use super::Result;
 use crate::auth::SignedIn;
+use crate::provider::Identity;
 
 /// A session that is not used for this long has ended.
 const SESSION: i64 = 90 * 86_400_000;
@@ -93,6 +94,32 @@ pub fn account_with(tx: &Transaction, handle: &str) -> Result<Option<i64>> {
     Ok(tx.prepare_cached(sql)?.query_row([handle], |r| r.get(0)).optional()?)
 }
 
+/// Whose account is connected with this one at the login provider.
+pub fn account_at(tx: &Transaction, who: &Identity) -> Result<Option<i64>> {
+    let sql = "SELECT id FROM accounts WHERE issuer = ?1 AND subject = ?2";
+    Ok(tx.prepare_cached(sql)?.query_row([&who.issuer, &who.subject], |r| r.get(0)).optional()?)
+}
+
+/// The login provider that this account is connected with, if any.
+pub fn connected_to(tx: &Transaction, id: i64) -> Result<Option<String>> {
+    Ok(tx.prepare_cached("SELECT issuer FROM accounts WHERE id = ?1")?.query_row([id], |r| r.get(0))?)
+}
+
+/// From now on that one signs in to this account. One account at a time has it.
+pub fn connect_to_provider(tx: &Transaction, id: i64, who: &Identity) -> Result<()> {
+    if account_at(tx, who)?.is_some_and(|other| other != id) {
+        return Err(ApiError::new(ErrorCode::Conflict, "Another account here is connected with this one.").into());
+    }
+    let sql = "UPDATE accounts SET issuer = ?2, subject = ?3 WHERE id = ?1";
+    tx.execute(sql, params![id, who.issuer, who.subject])?;
+    Ok(())
+}
+
+pub fn disconnect_from_provider(tx: &Transaction, id: i64) -> Result<()> {
+    tx.execute("UPDATE accounts SET issuer = NULL, subject = NULL WHERE id = ?1", [id])?;
+    Ok(())
+}
+
 /// Whether anyone has an account: then moot is set up.
 pub fn has_accounts(tx: &Transaction) -> Result<bool> {
     Ok(tx.query_row("SELECT EXISTS (SELECT 1 FROM accounts)", [], |r| r.get(0))?)
@@ -126,6 +153,12 @@ pub fn renew_session(tx: &Transaction, id: i64, hash: &[u8; 32], passkey: Option
     let sql = "UPDATE sessions SET hash = ?2, passkey_id = ?3, verified_at = ?4, last_used_at = ?4
                WHERE id = ?1 AND last_used_at > ?5";
     Ok(tx.execute(sql, params![id, hash, passkey, now.0, now.0 - SESSION])? > 0)
+}
+
+/// Says of the session with this secret when its person was last asked who they are.
+pub fn set_verified_at(tx: &Transaction, hash: &[u8; 32], at: Time) -> Result<()> {
+    tx.execute("UPDATE sessions SET verified_at = ?2 WHERE hash = ?1", params![hash, at.0])?;
+    Ok(())
 }
 
 /// Whose session this is, while it works.

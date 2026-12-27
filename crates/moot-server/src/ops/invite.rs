@@ -1,12 +1,13 @@
 use moot_api::{
     Account, ApiError, CreateInvite, ErrorCode, EventBody, FinishPasskey, Invite, InviteShown, JoinInvite, List,
-    NewInvite, Nothing, RevokeInvite, Role, ShowInvite, Standing, Start, StartInvite, Time, User, UserRef,
+    NewInvite, Nothing, RevokeInvite, Role, ShowInvite, Standing, Start, StartInvite, Time, ToProvider, User, UserRef,
 };
 
 use super::{Cx, channel, invalid};
-use crate::auth::{Opening, add_person};
+use crate::auth::{Opening, Way, add_person};
 use crate::folder::settle;
-use crate::passkeys::{self, New, Person, What, Whose};
+use crate::passkeys::{self, Person, What, Whose};
+use crate::provider::{self, Aim};
 use crate::store::{self, Handles, NewUser, Sent, Transaction, Uid};
 use crate::{App, auth, log, text};
 
@@ -91,10 +92,7 @@ pub async fn show(app: &App, cx: &Cx, input: ShowInvite) -> Result<InviteShown, 
 
 pub async fn start(app: &App, cx: &Cx, input: StartInvite) -> Result<Start, ApiError> {
     let site = cx.site(app)?;
-    let name = text::name(&input.name).map_err(|e| e.at("name"))?;
-    let handle = text::handle(&input.handle).map_err(|e| e.at("handle"))?;
-    let token = auth::hash(&input.token);
-    may_come(app, token, &handle).await?;
+    let (token, handle, name) = may_come(app, &input).await?;
     let uid = auth::uid()?;
     let (options, made) = passkeys::ask_for_new(site, &uid, &handle, &name, Vec::new())?;
     let what = What::Invite { workspace: app.id, token, person: Person { uid, handle, name, made } };
@@ -111,16 +109,22 @@ pub async fn finish(app: &App, cx: &Cx, input: FinishPasskey) -> Result<Account,
     };
     let Person { uid, handle, name, made } = person;
     let new = passkeys::new_one(site, &made, input.credential, called)?;
-    let_in(app, cx, token, (uid, handle, name), new).await
+    let_in(app, cx, token, (uid, handle, name), Way::Passkey(Box::new(new))).await
+}
+
+pub async fn use_provider(app: &App, cx: &Cx, input: StartInvite) -> Result<ToProvider, ApiError> {
+    provider::of(app)?;
+    let (token, handle, name) = may_come(app, &input).await?;
+    provider::begin(app, cx, Aim::Join { workspace: app.address.clone(), token, handle, name })
 }
 
 /// Makes an account for somebody with an invite, and puts them in the workspace.
-async fn let_in(
+pub async fn let_in(
     app: &App,
     cx: &Cx,
     token: [u8; 32],
     (uid, handle, name): (Uid, String, String),
-    new: New,
+    way: Way,
 ) -> Result<Account, ApiError> {
     let ((session, opening), app) = (Opening::of(app, cx)?, app.clone());
     let account = auth::to_the_end(async move {
@@ -129,7 +133,7 @@ async fn let_in(
         works(&app, token).await?;
         let account = app.accounts.write(move |tx, out| {
             free(tx, &handle)?;
-            let account = add_person(tx, out, (uid, &handle, &name), false, &new, &opening)?;
+            let account = add_person(tx, out, (uid, &handle, &name), false, &way, &opening)?;
             Ok((account, store::handles(tx)?))
         });
         let (account, handles) = account.await?;
@@ -192,11 +196,15 @@ async fn bring_in(app: &App, token: [u8; 32], uid: Uid, account: Account, handle
     Ok(user)
 }
 
-/// Whether the invite lets somebody in who wants this handle.
-async fn may_come(app: &App, token: [u8; 32], handle: &str) -> Result<(), ApiError> {
+/// The hash of the token, the handle and the name of somebody new, when the invite lets them in with that handle.
+async fn may_come(app: &App, input: &StartInvite) -> Result<([u8; 32], String, String), ApiError> {
+    let name = text::name(&input.name).map_err(|e| e.at("name"))?;
+    let handle = text::handle(&input.handle).map_err(|e| e.at("handle"))?;
+    let token = auth::hash(&input.token);
     works(app, token).await?;
-    let handle = handle.to_string();
-    Ok(app.accounts.read(move |tx| free(tx, &handle)).await?)
+    let wanted = handle.clone();
+    app.accounts.read(move |tx| free(tx, &wanted)).await?;
+    Ok((token, handle, name))
 }
 
 /// Whether the invite with this token still lets somebody in.

@@ -435,7 +435,9 @@ async fn the_demo_is_in_memory() {
     let (code, line, stderr) = run(home.path(), &["server", "info", "--json", "--server", &url]);
     assert_eq!((code, stderr.as_str(), line.lines().count()), (Some(0), "", 1), "{line}");
     let mia = "{\"id\":1,\"handle\":\"mia\",\"name\":\"Mia Larsen\",\"role\":\"owner\"}";
-    let start = format!("{{\"version\":\"{version}\",\"needs_setup\":false,\"open_at\":null,\"demo\":[{mia},");
+    let start = format!(
+        "{{\"version\":\"{version}\",\"needs_setup\":false,\"open_at\":null,\"provider\":null,\"demo\":[{mia},"
+    );
     assert!(line.starts_with(&start) && line.ends_with("\"}]}\n"), "{line}");
     // Without --json the same, laid out for people. The flag may also come first.
     let (code, stdout, stderr) = run(home.path(), &["--server", &url, "server", "info"]);
@@ -1041,4 +1043,61 @@ async fn exit_codes() {
     store.write(|tx, _| Ok(tx.execute_batch("ALTER TABLE accounts RENAME TO gone")?)).await.unwrap();
     let url = server.url();
     fails(&["server", "info", "--server", &url], 1, "internal", Some(500), "That didn’t work. Try again.");
+}
+
+/// contract.md, section 6, "A login provider": all four or none, and the secret is in no message.
+#[tokio::test]
+async fn a_login_provider_needs_all_its_settings() {
+    const SECRET: &str = "not-a-real-secret";
+    let home = tempfile::tempdir().unwrap();
+    let data = home.path().join("data");
+    let all = [
+        ("MOOT_OIDC_ISSUER", "https://id.example.com"),
+        ("MOOT_OIDC_CLIENT_ID", "moot"),
+        ("MOOT_OIDC_CLIENT_SECRET", SECRET),
+        ("MOOT_OIDC_NAME", "Harbour ID"),
+    ];
+    let fails = |env: &[(&str, &str)]| {
+        let mut serve = moot(home.path());
+        serve
+            .args(["serve", "--data", data.to_str().unwrap()])
+            .env("MOOT_ADDR", "127.0.0.1:0")
+            .envs(env.iter().copied());
+        let out = serve.output().unwrap();
+        let said = String::from_utf8(out.stderr).unwrap();
+        assert!(!out.status.success() && out.stdout.is_empty() && !said.contains(SECRET), "{said}");
+        said
+    };
+    let needs =
+        "A login provider needs MOOT_OIDC_ISSUER, MOOT_OIDC_CLIENT_ID, MOOT_OIDC_CLIENT_SECRET and MOOT_OIDC_NAME.";
+    for (i, (missing, _)) in all.into_iter().enumerate() {
+        let mut some = all.to_vec();
+        some.remove(i);
+        assert_eq!(fails(&some), format!("{needs} Not set: {missing}.\n"));
+        some.push((missing, " "));
+        assert_eq!(fails(&some), format!("{needs} Not set: {missing}.\n"), "an empty one is none");
+    }
+    let two = "MOOT_OIDC_ISSUER, MOOT_OIDC_CLIENT_SECRET and MOOT_OIDC_NAME";
+    assert_eq!(fails(&all[1..2]), format!("{needs} Not set: {two}.\n"));
+    let mut wrong = all;
+    wrong[0].1 = "http://id.example.com";
+    assert_eq!(fails(&wrong), "MOOT_OIDC_ISSUER: write it like https://id.example.com\n");
+    assert!(!data.exists(), "it made a data folder before it looked");
+
+    // It starts without asking the provider, which is not there.
+    let provider = async |more: &[&str], env: &[(&str, &str)]| {
+        let mut args = vec!["--data", data.to_str().unwrap()];
+        if !more.is_empty() {
+            args = more.to_vec();
+        }
+        let server = Server::start_ready(home.path(), &args, env);
+        let info = reqwest::Client::new().post(format!("{}/api/v1/server.info", server.url())).json(&json!({}));
+        let info: Value = info.send().await.unwrap().json().await.unwrap();
+        let log = server.end("-TERM").await.2;
+        assert!(!log.contains(SECRET), "{log}");
+        info["provider"].clone()
+    };
+    assert_eq!(provider(&[], &all).await, "Harbour ID");
+    assert_eq!(provider(&[], &[]).await, json!(null));
+    assert_eq!(provider(&["--demo"], &all).await, json!(null));
 }

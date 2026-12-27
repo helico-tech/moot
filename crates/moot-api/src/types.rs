@@ -60,6 +60,8 @@ pub struct ServerInfo {
     pub needs_setup: bool,
     /// The address to open instead, when nobody can sign in at the one that this was asked at: passkeys do not work there.
     pub open_at: Option<String>,
+    /// What the login provider is called, with which one can sign in too. `null` when there is none.
+    pub provider: Option<String>,
     /// Whom one can sign in as. `null`, but for `moot serve --demo`.
     pub demo: Option<Vec<DemoPerson>>,
 }
@@ -113,6 +115,8 @@ pub struct ServerWorkspace {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct AccountShown {
     pub account: Account,
+    /// Whether you can sign in with the login provider of this server.
+    pub connected: bool,
     /// Those that you are in, by name.
     pub workspaces: List<MyWorkspace>,
 }
@@ -130,6 +134,13 @@ pub struct Start {
     pub attempt: String,
     /// What `navigator.credentials` takes, in the JSON form of the standard.
     pub options: Map<String, Value>,
+}
+
+/// Where the browser goes next, to come to the login provider.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ToProvider {
+    /// A path of this server. It works once, within 5 minutes, and in this browser only.
+    pub url: String,
 }
 
 /// One of your passkeys. moot has only its public half.
@@ -507,6 +518,18 @@ pub struct Finish {
 pub struct UseSignInLink {
     /// What stands behind `#` in the sign-in link
     pub token: String,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UseProvider {
+    /// Where to come back to: a path of this server
+    #[serde(default = "the_start")]
+    pub to: String,
+}
+
+fn the_start() -> String {
+    "/".into()
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]

@@ -10,6 +10,7 @@ use std::time::Duration;
 use axum::http::Uri;
 use axum::serve::ListenerExt;
 use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
+use moot_server::provider::Provider;
 use moot_server::{Clock, Server, Settings, VERSION, demo, http, log};
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
@@ -17,12 +18,41 @@ use tokio::signal::unix::{SignalKind, signal};
 use crate::links;
 
 pub fn command() -> Command {
-    Command::new("serve").about("Runs the server, with the web app inside").args(where_it_is()).arg(
-        Arg::new("demo")
-            .long("demo")
-            .action(ArgAction::SetTrue)
-            .help("Shows a made-up team. Everything is in memory, and gone when it stops"),
-    )
+    Command::new("serve")
+        .about("Runs the server, with the web app inside")
+        .args(where_it_is())
+        .arg(
+            Arg::new("demo")
+                .long("demo")
+                .action(ArgAction::SetTrue)
+                .help("Shows a made-up team. Everything is in memory, and gone when it stops"),
+        )
+        .after_help(format!("To let people sign in with a login provider too, set {}.", list(&OIDC)))
+}
+
+/// What a login provider needs. Not flags: everybody on the machine can read those, and one is a secret.
+const OIDC: [&str; 4] = ["MOOT_OIDC_ISSUER", "MOOT_OIDC_CLIENT_ID", "MOOT_OIDC_CLIENT_SECRET", "MOOT_OIDC_NAME"];
+
+/// `a, b and c`.
+fn list(names: &[&str]) -> String {
+    match names {
+        [all @ .., last] if !all.is_empty() => format!("{} and {last}", all.join(", ")),
+        _ => names.concat(),
+    }
+}
+
+/// All of them or none. `get`: the value of a variable.
+fn provider(get: impl Fn(&str) -> Option<String>) -> Result<Option<Provider>, String> {
+    let set = OIDC.map(|name| get(name).filter(|value| !value.trim().is_empty()));
+    match set {
+        [None, None, None, None] => Ok(None),
+        [Some(issuer), Some(id), Some(secret), Some(name)] => Provider::new(&issuer, &id, &secret, &name).map(Some),
+        set => {
+            let missing: Vec<_> =
+                OIDC.into_iter().zip(set).filter(|(_, value)| value.is_none()).map(|(name, _)| name).collect();
+            Err(format!("A login provider needs {}. Not set: {}.", list(&OIDC), list(&missing)))
+        }
+    }
 }
 
 /// The settings of a server that a command on the same machine needs too.
@@ -75,20 +105,21 @@ pub fn run(args: &ArgMatches) -> Result<(), String> {
     let data = if args.get_flag("demo") { None } else { Some(folder(args)?) };
     let addr = args.get_one::<String>("addr").map_or("", String::as_str);
     let url = args.get_one::<String>("url").cloned();
+    let provider = provider(|name| std::env::var(name).ok())?;
 
     // Until this function ends, so also while the last write finishes.
     let _lock = data.as_deref().map(lock).transpose()?;
     let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
-    let done = runtime.block_on(serve(data.as_deref(), addr, url));
+    let done = runtime.block_on(serve(data.as_deref(), addr, url, provider));
     // A write that is still running may finish.
     runtime.shutdown_timeout(Duration::from_secs(1));
     done
 }
 
 /// Without a data folder: the demo.
-async fn serve(data: Option<&Path>, addr: &str, url: Option<String>) -> Result<(), String> {
+async fn serve(data: Option<&Path>, addr: &str, url: Option<String>, provider: Option<Provider>) -> Result<(), String> {
     let (clock, limits) = clock_and_limits()?;
-    let settings = Settings { clock, url, limits, ..Default::default() };
+    let settings = Settings { clock, url, limits, provider, ..Default::default() };
     let server = match data {
         Some(data) => Server::open(data, settings).await,
         None => demo::server(settings).await,
