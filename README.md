@@ -12,10 +12,10 @@ What works in version 0.5.0:
 - **Search.** Find any message that you may read, by its words, channel, person and time.
 - **No passwords.** You sign in with a passkey: your finger, your face or a PIN. People come in with an invite link.
 
-Not there yet: files and search, notifications while moot is closed, and access tokens, which most commands, scripts and MCP need.
+Not there yet: notifications while moot is closed, and access tokens, which most commands, scripts and MCP need.
 [What comes when](work/queue.md) has the versions.
 
-**From 0.3.0 or older** nothing is carried over: 0.4.0 starts new. What was there stays, untouched, in the folder `before-0.4.0` in
+**From 0.3.0 or older** nothing is carried over: moot starts new. What was there stays, untouched, in the folder `before-0.4.0` in
 the data folder.
 
 ## Look at it
