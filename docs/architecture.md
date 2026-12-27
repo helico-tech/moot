@@ -178,11 +178,11 @@ browser's session until M5-13: a token belongs to a user of one workspace.
 | `user.update` | edit | member | my name, avatar, status, notify defaults; an admin also a bot's, and its handle | write |
 | `user.set_role` | edit | admin | | passkey |
 | `user.deactivate` | destructive | admin | takes them out of this workspace | manage |
-| `user.reactivate` | edit | admin | | manage |
+| `user.reactivate` | edit | admin | lets them back in, as a member | manage |
 | `user.create_bot` | edit | admin | a bot user | manage |
 | `token.create` | edit | member (admin for a bot) | shows the token once | passkey |
 | `token.list` | query | member | | read |
-| `token.revoke` | destructive | member | | manage |
+| `token.revoke` | destructive | member | without an id the token that asks, which every token may | manage |
 | `channel.create` | edit | member | public or private | write |
 | `channel.list` | query | member | mine, and public ones to browse | read |
 | `channel.show` | query | member | | read |
@@ -190,9 +190,9 @@ browser's session until M5-13: a token belongs to a user of one workspace.
 | `channel.archive` | destructive | admin or its creator | | write |
 | `channel.unarchive` | edit | admin | | manage |
 | `channel.join` | edit | member | public channels | write |
-| `channel.leave` | edit | member of it | | write |
+| `channel.leave` | destructive | member of it | | write |
 | `channel.list_members` | query | member of it (anyone for public) | | read |
-| `channel.add_member` | edit | member of it | | write |
+| `channel.add_member` | destructive | member of it | into a private one only with a token that may manage | write |
 | `channel.remove_member` | destructive | admin or its creator | | write |
 | `channel.mark_read` | edit | member of it | up to a message | write |
 | `channel.set_notify` | edit | member of it | `all`, `mentions`, `none`, `default` | write |
@@ -310,7 +310,9 @@ stream with that `seq`. Nothing can fall between the two, as long as every list 
   cross-site form or fetch cannot produce. The WebSocket has the same check on `Origin`. A file
   download changes nothing and is not checked this way.
 - **Programs** (CLI, bots, MCP) send `Authorization: Bearer moot_…`. A bot is a user of kind
-  `bot` with tokens. A token works in the workspace where it was made and nowhere else.
+  `bot` with tokens. A token works in the workspace where it was made and nowhere else. It may read, write or manage: with the first two
+  it has the rights of a member, whatever its person is, and the third ends by itself. What destroys says by name what it hits, and does
+  nothing until somebody says that they mean it ([contract](design/contract.md#what-a-token-may-do)).
 - Only hashes of cookies, tokens and links are stored. The signing key of an outgoing webhook is the
   one exception: the server needs it to sign. Sign-in and invite attempts are rate
   limited in memory.

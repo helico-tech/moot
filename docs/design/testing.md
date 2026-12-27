@@ -87,6 +87,7 @@ let s = s.restart().await;                    // same folder, same port, same cl
 | Method | Behaviour |
 |---|---|
 | `Client::call(id, input)` | `POST /test/api/v1/<id>`, or `/api/v1/<id>` when the table says that it is of the server; returns the JSON body; fails the test with the error body unless the status is 200 |
+| `Client::asks(id, input)` | the call without `sure`: fails the test unless it is refused for want of it, and returns `about`. `call` and `fails` send `sure` themselves at a row that has it, unless the input says something about it |
 | `Client::fails(id, input)` | returns `ApiError {status, code, message}`; fails the test on a 200 |
 | `Client::invite(input)` | makes an invite with `invite.create`; returns the token of its link |
 | `Client::raw(request)` | any request, for headers, cookies and broken bodies |
@@ -139,6 +140,7 @@ Each is one test. The failure message says what to do.
 | `the_demo_is_only_the_demo` | `auth.demo` on a server with a data folder is 404 with every variable and flag that moot knows; `demo` in `server.info` is null |
 | `pages_have_the_policy` | `/`, `/c/1` and `/nothing/here` carry the exact `Content-Security-Policy` of contract.md |
 | `every_operation_has_tests` | reads `tests/it/ops/<noun>.rs` for `mod <verb>` and the functions of 2.3; and `samples.rs` has an input for it |
+| `every_question_has_names` | a row is destructive and has no `passkey` exactly when it has `sure`. For each such row the call without it is `invalid` with the names of the example in `about`, over HTTP and MCP, and the terminal prints the same words; nothing changed |
 | `every_operation_is_in_the_spine` | id, kind and right against the tables in `docs/architecture.md`, both ways |
 | `every_row_is_a_tool` | `tools/list` at both addresses, asked with rmcp's own client: `/mcp` has the rows of the server, `/<workspace>/mcp` those of a workspace and `server_info`. The input schema of each against that of the document, the hints against the words of the row, the instructions against contract.md, section 1 |
 | `the_steps_are_these` | the steps against the list in contract.md, section 1. None is a tool, and each names an operation or a page that is there |
@@ -463,6 +465,7 @@ E1-20 was about plain HTTP on a network. M2.5 takes it away: E7-10 says what hap
 | E7-12 an invite, signed out | Cara has an account: she opens an invite of "Other", signs in with her passkey, joins | the page came back to the invite after signing in; she makes no second account |
 | E7-13 a login provider | the test runs a small provider at another name; Cara opens an invite and presses "Sign in with Harbour ID"; signs out; signs in with it on `/login`; 11 minutes later (`@clock`) she presses "Make a passkey here"; then disconnects the provider; signs out and tries it again | she types only her name and handle; she is sent there first and comes back to the page; the passkey is made; after Disconnect the page says that no account is connected |
 | E7-14 connecting one | Ben has a passkey: he connects in Account, signs out, comes in with it. Dan, who has no account, presses it on `/login`. A server without the settings | Ben is Ben; Dan is told that he needs an invite, and gets in nowhere; the other server has no such button, on `/login`, on an invite or in Account |
+| E7-15 what a token may do | Tom, an admin, makes one that can manage for 1 day, and one that can write; with each a program deletes a message of Mia | the list says until when; the first asks for `sure`, and does it; the second is told where to make another one |
 
 `e2e/restored.spec.ts` has no scenario. It has a browser that keeps the page one leaves and shows it again at Back, as everybody's does and
 Playwright's own does not: such a page loads again (ui.md, section 3).
@@ -855,7 +858,8 @@ in the channel).
 | `SignedIn` | those with who = `member` in the spine | all but `nobody`, `gone`, `elsewhere`, `server_admin` and `foreign` |
 | `Admin` | those with who = `admin` | `admin`, `owner` |
 | `Person` | `presence.set` | all signed in but `bot`, which gets 403 |
-| `Session` | the rows with `manage` and `passkey`, and `push.keep`, together with their own rule | as that rule, with a session. The same person's token gets 403, "Sign in with a browser to do this." |
+| `Session` | the rows with `passkey`, and `push.keep`, together with their own rule | as that rule, with a session. The same person's token that may manage gets 403, "Sign in with a browser to do this." |
+| `Manage` | the rows with `manage`, together with their own rule | as that rule, with a session or a token that may manage. With less the token gets 403, "This token may not do that. …", when its person could |
 | `InChannel` | send, react, unreact, typing, mark read, notify, update, add member | `inside`, `author`, `bot`. Someone who is not in it gets 403 for a public channel |
 | `CanRead` | show, members, list, file show, join, leave | in a public channel all signed in; in a private one its members only, so not `admin` or `owner` |
 | `AdminWhoCanRead` | `channel.unarchive` | `admin` and `owner`; for a private channel only when they are in it |
@@ -870,6 +874,9 @@ in a public channel and for someone who is not the author, and 404
 does not exist, so it does not say that the channel exists. After every refusal the database is unchanged.
 The event stream is accepted everywhere and then closes with 4401: `signed out` where the others say 401, `deactivated` where they
 say 404 for the workspace (contract.md, section 5).
+
+**The levels.** A member, an admin, an owner and a bot each ask every row with a token that may read, one that may write and one that may manage (a bot
+has no such one). The rows that depend on what they hit are asked with an admin's three, about somebody else's thing.
 
 Whoever has a token, and nobody, asks each row over MCP too: the code, the words and what changed are the same as over HTTP.
 

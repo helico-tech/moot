@@ -189,8 +189,9 @@ Every list has one envelope. The API answers with it and the CLI prints it:
 | `message` | one plain sentence that a person can act on. The web app shows it as it is; the texts are those of [ui.md, section 8](ui.md#8-wording) |
 | `field` | the input at fault, also one that is missing, unknown or of the wrong type; or `null`. A field that nobody knows is cut to 64 characters. Until M5-17 it is `session` or `provider` in one case that is about no input ([fresh sessions](#a-fresh-session)) |
 | `retry_after` | whole seconds to wait. Any code can have it; today only `rate_limited` does. The `Retry-After` header says the same |
-| `open_url` | the page where a person can solve it. `unauthorized` has it when there is no key, or one that no longer works: `<url>/<workspace>/settings/tokens`, where one makes a token, and at the server `<url>/login`. It is made from the address that was asked, so it tells nothing about whether a workspace is there |
-| `question`, `expires_at`, `prove`, `about` | for what a person has to say yes to: the text to send back, when it is over, `passkey` or `provider` to show again, and `{action, workspace?, lines}` for what it is about. Always `null` until M5-12 and M5-17 |
+| `open_url` | the page where a person can solve it. `unauthorized` has it when there is no key, or one that no longer works: `<url>/<workspace>/settings/tokens`, where one makes a token, and at the server `<url>/login`. `forbidden` has it when only the token stands in the way ([what a token may do](#what-a-token-may-do)): the same page. It is made from the address that was asked, so it tells nothing about whether a workspace is there |
+| `about` | what would happen, for a person who has to mean it: `{action, workspace?, lines}`. `invalid` with the field `sure` has it ([asking first](#asking-first)) |
+| `question`, `expires_at`, `prove` | for what a person has to say yes to in the browser: the text to send back, when it is over, and `passkey` or `provider` to show again. Always `null` until M5-17 |
 
 **The input is compared with the schema of the operation** before the handler reads it, over HTTP and MCP alike, and the answer names the field:
 
@@ -227,9 +228,19 @@ HTTP status, or `null` when the error is not from the server; and `retryable`, w
 twice. That is so for exit 6, but for a message that [may have been sent](#a-second-try). An error that the CLI makes itself has the same
 fields. A usage error is `invalid` then, and a server that cannot be reached `unavailable`.
 
-A handler checks in this order, and stops at the first failure: signed in (401), rate limit (429),
-role (403), input (400), the thing exists and may be seen (404), the caller may do this to it (403),
-its state allows it (409).
+**The order.** A call is checked in this order, and stops at the first failure. The person comes before the key: else a member with a token
+that may write would make one that may manage, and hear only then that it is for admins.
+
+| | Error | About |
+|---|---|---|
+| 1 | 401 | signed in |
+| 2 | 429 | the [rate limit](#rate-and-size-limits) |
+| 3 | 403 | the role of the person: "Only an admin can do this." Only somebody who is none hears it |
+| 4 | 403 | the key: [what the token may do](#what-a-token-may-do) |
+| 5 | 400 | the input |
+| 6 | 404, 403, 409 | the thing exists and may be seen, the caller may do this to it, its state allows it |
+| 7 | 400 | [`sure`](#asking-first), where it is needed |
+| 8 | 429 | the limit on what destroys, or makes something for everybody. A question that nobody answered costs nothing there |
 
 ### A second try
 
@@ -270,10 +281,9 @@ for it. A row without one does not compile, and there is no word for "not here".
 
 A row for admins or for server admins never has `read` or `write`. A test holds that.
 
-**What tokens can do today.** A token cannot say yet what it may do (M5-12), and nobody can say yes for one (M5-17). Until then every
-token may `read` and `write`, and at a row with `manage` or `passkey` it hears `forbidden`, "Sign in with a browser to do this.", over
-HTTP and MCP alike. It is one check in `ops::call`, by the word, after that of the role. The three rows with `browser` tell everybody the
-page: "Do this in the web app: https://chat.example.com/harbour-bikes/settings/notifications" (`forbidden`).
+**Until M5-17** nobody can say yes for a token. So one that may manage hears `forbidden`, "Sign in with a browser to do this.", at a row with
+`passkey`. The three rows with `browser` tell everybody the page: "Do this in the web app:
+https://chat.example.com/harbour-bikes/settings/notifications" (`forbidden`).
 
 **A second call.** Each row says what happens when the same call comes again, as after a line that broke:
 
@@ -282,6 +292,81 @@ page: "Do this in the web app: https://chat.example.com/harbour-bikes/settings/n
 | `same` | changes nothing, and answers as the first | all others |
 | `refused` | is `conflict`, `not_found` or `unauthorized`: it was done | `auth.logout`, `auth.revoke_session`, `passkey.delete`, `workspace.create`, `user.create_bot`, `token.revoke`, `channel.create`, `message.delete`, `file.delete`, `webhook.delete` |
 | `another` | makes one more | `account.sign_in_link`, `passkey.create`, `token.create`, `invite.create`, `webhook.create`, `message.send` without a `nonce` |
+
+### What a token may do
+
+Whoever makes a token says it, and it is one of three:
+
+| `may` | It can |
+|---|---|
+| `read` | look at what a member can look at |
+| `write`, the default | also what a member writes: messages, files, channels, the person's own name and status |
+| `manage` | all that its person may do |
+
+- **With `read` and `write` a token has the rights of a member, whatever its person is.** That of an admin cannot delete what somebody else
+  wrote. The person's role and the token's are looked up at each call, and again in the transaction that writes: `store::rights` is the one
+  place for that.
+- **Manage ends by itself,** after 1 to 90 days, and 7 when nobody says. From then on the token may write, so a terminal goes on chatting.
+  An answer has what it may do now.
+- **When somebody's role changes, up or down, their tokens that may manage become `write`,** in the same transaction. Else one that they
+  gave away as a member would be an admin's one day.
+- **A person's token that nobody used for 90 days ends,** as a session does. A stream that is open and a download are use too. A bot's token stays: a program can
+  run once in a quarter.
+- **A bot's token** can `read` or `write`: `invalid`, field `may`, "A bot’s token can read or write."
+- **Every token may end itself,** also one that may only read: `token.revoke` without an id, or with its own.
+- Tokens from before 0.7.0 may `write`.
+
+The refusal is `forbidden`, with the page in `open_url`: "This token may not do that. Make one that can:
+https://chat.example.com/harbour-bikes/settings/tokens". A bot's hears "This token may not do that. An admin makes another one under
+Settings, Bots."
+
+**Some rows depend on what they hit,** and there the handler says it: somebody else's message or file, a channel that somebody else made, a
+bot, and somebody who is added to a **private channel**, which only a token that may manage can do. They read its whole past at once,
+and taking them out does not take that back. An admin whose token stands in the way hears that sentence, and never "Only an admin can do this."
+
+### Asking first
+
+**Every row that is destructive has a field `sure`,** but for those with `passkey`, which ask in the browser (M5-17). Without it nothing happens, and
+the answer says what would:
+
+```json
+{ "error": { "code": "invalid", "field": "sure",
+             "message": "Delete a message for everyone? Nothing happened yet. Send sure when you mean it.",
+             "about": { "action": "Delete a message for everyone", "workspace": "Harbour Bikes",
+                        "lines": ["@tom in #website, 3 December: “The new rack is in.”", "and 2 files"] } } }
+```
+
+- `action` is the first line of the row. The checks of the handler come first, so `not_found` and "Make someone else an owner first." come
+  before anybody is asked. Where nothing would change nobody is asked: a channel that is archived already.
+- **The sentence has the server's own words only.** What others wrote or chose is in `lines`: the handle or the address first, and their text
+  between “ and ”, on one line, at most 80 characters. In it each “, ” and " becomes ', and control and direction characters go. So nothing in it can end the quote
+  and go on as the server. One function does that for all three.
+- What runs is what was checked: the handler gets the ids, not the handles and names that were typed.
+- A day in a line is that of UTC.
+
+| Row | Its lines |
+|---|---|
+| `message.delete` | @tom in #website, 3 December: “The new rack is in.” · and 2 files |
+| `file.delete` | “plan.pdf”, 2 MB, from @tom in #website |
+| `channel.archive` | #website, 11 people |
+| `channel.leave`, a private one only | #money. You can come back only when someone adds you. (the last one in it: #money. Nobody else is in it. Once you leave, nobody can read it any more.) |
+| `channel.add_member`, a private one only | @priya, into #money. They can then read all 1,240 messages in it. |
+| `channel.remove_member` | @priya, out of #website |
+| `user.deactivate` | @priya, “Priya Nair” |
+| `token.revoke` | “laptop”, of @mia, last used 2 hours ago · This is the one that you are using. |
+| `invite.revoke` | made by @tom, 3 of 10 used, works until 10 January |
+| `webhook.delete` | “Deploys”, into #deploys (one on a private channel that the caller is not in: into a private channel; outgoing: to status.example.com) |
+
+| Where | How one meets it |
+|---|---|
+| Web app | its dialog says it, and the button sends `sure` |
+| Terminal | it prints the sentence without "Send sure when you mean it.", and the lines below it, and asks "Go on? [y/N]". Yes sends `sure`, and `--sure` skips the question. Without a terminal, and with `--json`, it does not ask and does not guess: it says what the server says, exit 2 |
+| Agent | the same error, until it sends `sure`. The tool has the destructive hint, so many clients ask their person first |
+
+The server cannot see whether a person stood behind a `sure`. It stops a slip, not somebody who wants to.
+
+**The log** has a line for every row with `manage` or `sure` that a token called and that was done: when, the workspace, who, which token, and what it hit,
+as numbers and handles. Never the text.
 
 ### Steps
 
@@ -577,6 +662,7 @@ whole, with columns that later milestones use.
 | M5 Agents and admin | `workspace/0004_webhooks.sql` | `webhooks` |
 | | `workspace/0005_place.sql` | `workspace.server_id`, `workspace.address` |
 | | `workspace/0006_deliveries.sql` | `webhooks.missed` |
+| | `workspace/0007_rights.sql` | `tokens.may`, `tokens.manage_until` |
 | M6 Release | none | |
 
 The files start again at 1 with M2.5, because nothing is carried over from before. Until 0.4.0 is released its two first files may
@@ -871,6 +957,12 @@ ALTER TABLE webhooks ADD COLUMN missed INTEGER NOT NULL DEFAULT 0;  -- outgoing:
                                                                     -- delivered. The next delivery says so
 ```
 
+```sql
+-- workspace/0007_rights.sql
+ALTER TABLE tokens ADD COLUMN may TEXT NOT NULL DEFAULT 'write' CHECK (may IN ('read', 'write', 'manage'));
+ALTER TABLE tokens ADD COLUMN manage_until INTEGER;  -- for manage: from then on it counts as write
+```
+
 **When the server opens a folder whose row does not say its id and its address,** it writes both and starts the events over, in one transaction
 ([below](#stored-events)). That is once, at the first start with 0.7.0. The types inside events changed with it.
 
@@ -954,6 +1046,7 @@ webhooks are removed.
 |---|---|
 | events | older than 30 days, but never the newest row. An outgoing webhook whose place is among them [goes on behind them](#what-was-missed) |
 | sessions | not used for 90 days |
+| tokens of a person | not used for 90 days; one that was never used, 90 days after it was made. They stop working at that moment, and not at the clean-up |
 | push subscriptions | when their session has ended: signing out takes them at once, this is for what a crash or another end left |
 | invites | 30 days after they were withdrawn or expired. One that was used up counts from the day on which it would have expired: when the last person joined is not written down |
 | sign-in links | when they have expired |
@@ -1036,6 +1129,7 @@ struct Channel {
   member_ids: Vec<Id>?,           // DMs only, sorted, you included
   last_message_id: Id?,           // the newest message, replies included; null when there is none
   last_message_at: Time?,
+  message_count: u32?,            // LEFT OUT but by channel.show: how many somebody can read who comes in now
   me: Membership?,                // LEFT OUT in events, and when the caller is not a member
 }
 
@@ -1080,7 +1174,12 @@ struct Session { id: Id, user_agent: String, passkey_id: Id?, created_at: Time, 
 
 struct Invite { id: Id, created_by: Id, created_at: Time, expires_at: Time, max_uses: u32, uses: u32 }
 
-struct Token { id: Id, user_id: Id, name: String, created_by: Id, created_at: Time, last_used_at: Time? }
+struct Token {
+  id: Id, user_id: Id, name: String, may: "read" | "write" | "manage",    // may: what it may do now
+  manage_until: Time?,                            // until then it may manage. Null when it may not
+  created_by: Id, created_at: Time, last_used_at: Time?,
+  current: bool,                                  // the one that this call was made with
+}
 
 struct Webhook {
   id: Id, kind: "incoming" | "outgoing", name: String, channel_id: Id?,   // channel_id: incoming only
@@ -1368,7 +1467,7 @@ From here on the operations are **of a workspace**: at `/<workspace>/api/v1/`, i
 **`invite.list`** — In: nothing. Out: `List<Invite>`, newest first; only invites that still work. Who:
 member; the ones they made, an admin all.
 
-**`invite.revoke`** — In: `<invite_id>: Id`. Out: `{}`. Who: member; one they made, an admin any; else
+**`invite.revoke`** — In: `<invite_id>: Id`, [`sure`](#asking-first). Out: `{}`. Who: member; one they made, an admin any; else
 `not_found`. Events: none. One that no longer works: nothing changes.
 
 **`invite.start`** · Step of `invite.join` — In: `token: string`, what stands behind `#` in the link, `name: string`, `handle: string`. Out: `Start`. Who: anyone with the link. Errors:
@@ -1433,11 +1532,12 @@ deactivated users too. Who: member.
 - Who: admin; above (user); only an owner can give `owner`.
 - Errors: `invalid` for a bot; `conflict` for a deactivated user, and for the last active owner
   ("Make someone else an owner first."). Events: `user.updated`.
+- When it changes something, their tokens that may manage become `write`, in the same transaction.
 - From admin or owner to member: also removes the tokens they made for bots, in the same transaction. The webhooks they
   made, of both kinds, stop (section 8).
 
 **`user.deactivate`**
-- In: `<user>: UserRef`. Out: `User`. Who: admin; above (user).
+- In: `<user>: UserRef`, [`sure`](#asking-first). Out: `User`. Who: admin; above (user).
 - Takes them out of this workspace. Their account, passkeys and other workspaces stay as they are, and so does their session.
   A server admin stays one, and can still make sign-in links: that role is taken away first, in the server's settings.
 - Errors: `conflict` for yourself, and for the last active owner.
@@ -1450,7 +1550,8 @@ deactivated users too. Who: member.
   incoming webhook whose bot is deactivated answers 404. The webhooks they made, of both kinds, stop (section 8).
 
 **`user.reactivate`** — In: `<user>: UserRef`. Out: `User`. Who: admin; above (user). Events:
-`user.updated`. They come in with the account they have; tokens do not come back.
+`user.updated`. They come in with the account they have, and as a `member`, whatever they were before: a role is given with `user.set_role`. Still
+only an owner lets somebody back in who was an owner. Tokens do not come back.
 
 **`user.create_bot`** — In: `<handle>: string`, `<name>: string`. Out: `User`. Who: admin. Errors:
 `conflict`, field `handle`, also when an account has it. Events: `user.created`. The bot is in no channel: it joins public ones
@@ -1459,18 +1560,20 @@ itself, and people add it to private ones.
 ### token
 
 **`token.create`**
-- In: `<name>: string`, `user?: UserRef` (a bot). Out: `{token: Token, secret: string}`; `secret` is
-  shown this once.
+- In: `<name>: string`, `user?: UserRef` (a bot), `may: "read" | "write" | "manage" = "write"`, `manage_days?: u32` (1 to 90; 7 when it
+  is left out). Out: `{token: Token, secret: string}`; `secret` is shown this once.
+- Errors: `invalid`, field `manage_days`, "Only a token that may manage has days." with another `may`; `invalid`, field `may`, for a bot's
+  that would manage.
 - Who: member, a person, for themselves; admin for a bot; fresh. Errors: `forbidden` for another
   person; `conflict` for a deactivated bot, and at 50 tokens for one user; `invalid` for the bot of an incoming
   webhook ("A webhook’s bot has no tokens."). Events: none.
 - That of a bot works only while whoever made it is an active admin: they know the secret.
 
-**`token.list`** — In: `user?: UserRef`. Out: `List<Token>`. Who: member for their own; admin for a
+**`token.list`** — In: `user?: UserRef`. Out: `List<Token>`, without those that have ended. Who: member for their own; admin for a
 bot's; another person's is `forbidden`.
 
-**`token.revoke`** — In: `<token_id>: Id`. Out: `{}`. Who: member for their own; admin for a bot's; else
-`not_found`. Events: none. Its streams close with 4401.
+**`token.revoke`** — In: `<token_id>?: Id` (left out: the token that asks; a session gets `invalid`, field `token_id`), [`sure`](#asking-first).
+Out: `{}`. Who: member for their own; admin for a bot's; every token for itself; else `not_found`. Events: none. Its streams close with 4401.
 
 ### channel
 
@@ -1484,12 +1587,12 @@ bot's; another person's is `forbidden`.
 Out: `List<Channel>`: every public channel, and the private ones and DMs the caller is in. `me` is there
 for the caller's own. The archived ones too with `include_archived`. Who: member.
 
-**`channel.show`** — In: `<channel>: ChannelRef`. Out: `Channel`. Who: can read.
+**`channel.show`** — In: `<channel>: ChannelRef`. Out: `Channel`, with `message_count`. Who: can read.
 
 **`channel.update`** — In: `<channel>: ChannelRef`, `name?: string`, `topic?: string` (`""` clears it).
 Out: `Channel`. Who: in; not a DM; open. Errors: `conflict`, field `name`. Events: `channel.updated`.
 
-**`channel.archive`** — In: `<channel>: ChannelRef`. Out: `Channel`. Who: can read; not a DM; admin or its
+**`channel.archive`** — In: `<channel>: ChannelRef`, [`sure`](#asking-first). Out: `Channel`. Who: can read; not a DM; admin or its
 creator. Errors: `conflict` for the general channel (`workspace.general_channel_id`). Events: `channel.archived`.
 An archived channel can be read, searched, left and marked read, and its messages can be deleted.
 Everything else that writes to it is `conflict`. Members stay members.
@@ -1501,19 +1604,19 @@ Everything else that writes to it is `conflict`. Members stay members.
 nothing changes. Events: the caller becomes a member.
 
 **`channel.leave`**
-- In: `<channel>: ChannelRef`. Out: `{}`. Who: can read; not a DM.
+- In: `<channel>: ChannelRef`, [`sure`](#asking-first) for a private one. Out: `{}`. Who: can read; not a DM.
 - Errors: `conflict` for the general channel. Events: `member.left`.
 - Not in it: nothing changes. The read mark and the notify level are forgotten. When the last member of a
-  private channel leaves, nobody can reach it any more; the web app says so first.
+  private channel leaves, nobody can reach it any more; the question says so first.
 
 **`channel.list_members`** — In: `<channel>: ChannelRef`, `limit: u32 = 200` (at most 1000), `cursor?: string`.
 Out: `List<Member>`, by user id, without the deactivated. Who: can read.
 
-**`channel.add_member`** — In: `<channel>: ChannelRef`, `<user>: UserRef`. Out: `Member`. Who: in; not a DM;
-open. Errors: `conflict` for a deactivated user. Events: the user becomes a member. Already in: nothing
+**`channel.add_member`** — In: `<channel>: ChannelRef`, `<user>: UserRef`, [`sure`](#asking-first) for a private one. Out: `Member`. Who: in; not a DM;
+open; a token has to be one that may manage when the channel is private. Errors: `conflict` for a deactivated user. Events: the user becomes a member. Already in: nothing
 changes. In a private channel they can read all of its past.
 
-**`channel.remove_member`** — In: `<channel>: ChannelRef`, `<user>: UserRef`. Out: `{}`. Who: can read; not a
+**`channel.remove_member`** — In: `<channel>: ChannelRef`, `<user>: UserRef`, [`sure`](#asking-first). Out: `{}`. Who: can read; not a
 DM; admin or its creator. Errors: `conflict` for the general channel. Events: `member.left`. Not in it:
 nothing changes. Yourself: the same as `channel.leave`.
 
@@ -1573,7 +1676,7 @@ not in this channel.
 - No time limit. Files stay. `named_user_ids` and `for_user_ids` are worked out again, so badges follow, but an
   edit notifies nobody.
 
-**`message.delete`** — In: `<message_id>: Id`. Out: `{}`. Who: can read its channel; its author or an admin,
+**`message.delete`** — In: `<message_id>: Id`, [`sure`](#asking-first). Out: `{}`. Who: can read its channel; its author or an admin,
 else `forbidden`. Errors: `not_found` when already deleted. Works in an archived channel. Events:
 `message.deleted`. What it does: [deleting](#deleting-a-message).
 
@@ -1594,7 +1697,7 @@ member; only messages in channels the caller can read. Rules: [search queries](#
 one with no message, its uploader; for an avatar, any signed-in user. Else `not_found`.
 
 **`file.delete`**
-- In: `<file_id>: Id`, `only_unsent: bool = false`. Out: `{}`. Who: `file.show`'s rule, and its uploader or an admin.
+- In: `<file_id>: Id`, `only_unsent: bool = false`, [`sure`](#asking-first). Out: `{}`. Who: `file.show`'s rule, and its uploader or an admin.
 - Errors: `invalid` for an avatar (use `user.update`); with `only_unsent`, `conflict` for one that is on a message. The web app takes files
   off a message that is being written with it: another tab can have sent the same file in between.
 - Events: `message.updated`; or `message.deleted` when the message had no text and this was its last file:
@@ -1649,14 +1752,14 @@ only. Events: none. An unknown endpoint: nothing changes.
 secret, a `post_url` or a whole address: that is often a secret itself.
 A webhook on a private channel shows the channel's id only.
 
-**`webhook.delete`** — In: `<webhook_id>: Id`. Out: `{}`. Who: admin. Events: `user.deactivated` for an
+**`webhook.delete`** — In: `<webhook_id>: Id`, [`sure`](#asking-first). Out: `{}`. Who: admin. Events: `user.deactivated` for an
 incoming one, whose bot is deactivated and taken out of all its channels; its messages stay. An outgoing one:
 none; it stops at once.
 
 **Not in v1**, though it is tempting: unarchive on send, marking a message unread, showing a thread's
 reply in the channel too, system messages ("Anna joined"), adding several members in one call, editing a
-webhook, choosing the events or a private channel for an outgoing webhook, filters on `event.list`, scheduled messages, hiding a DM, muting a thread, token expiry and
-scopes, stripping location data from photos.
+webhook, choosing the events or a private channel for an outgoing webhook, filters on `event.list`, scheduled messages, hiding a DM, muting a thread, rights of a token for each
+channel or operation, stripping location data from photos.
 
 ## 5. Events and the stream
 
@@ -2142,7 +2245,7 @@ only the SHA-256 of it. The one exception is an outgoing webhook's signing key: 
 | Secret | Form | Works until |
 |---|---|---|
 | Session | cookie `moot_session` (`__Host-moot_session` on HTTPS; from 0.5.0 on plain HTTP with the port in `Host` behind it, when there is one: `moot_session_8484`, because a browser has one set of cookies for all ports of a name, and signing in to one moot would sign out of the other), one for all workspaces, `Path=/; HttpOnly; SameSite=Lax; Max-Age=7776000`, and `Secure` on HTTPS | 90 days after its last use. Use moves `last_used_at` and sends the cookie again, at most once an hour, without waiting for the disk: a power cut can take that back, and the next request notes it again. When that write fails it is logged and the request goes on. Using a passkey in it, or making one, gives it a new secret. The server reads only the name that fits the request |
-| API token | `moot_` + 43 characters, `Authorization: Bearer` | removed. It has its user's rights, in its workspace; in another one it is unknown |
+| API token | `moot_` + 43 characters, `Authorization: Bearer` | removed; a person's also 90 days after its last use. It [may do](#what-a-token-may-do) as much as was chosen when it was made, in its workspace; in another one it is unknown. Use moves `last_used_at` at most once an hour: a call, a download, and a stream at its start and with each ping |
 | Setup link | `<url>/setup#<token>` | setup is done, or a new link is made. `moot serve` makes and prints one at each start while there is no account; `moot setup-link` makes another. Only the latest works |
 | Invite link | `<url>/<workspace>/invite#<token>` | 1 to 30 days (7), 1 to 100 uses (10), or withdrawn |
 | Sign-in link | `<url>/link#<token>` | 1 hour, one use, or a newer one for the same account. Or until the account that it is for, or the one that made it, removes a passkey, signs out or ends a session, or somebody stops being server admin. The same from `moot sign-in-link <handle>` on the server |
@@ -2177,6 +2280,13 @@ Token buckets in memory: a bucket holds `size` and refills at the given rate. Em
 | uploads | user of a workspace | 60 | 1 a second |
 | `/hooks/{token}` | webhook | 30 | 1 a second |
 | every other operation | session or token, or the address when there is none | 300 | 20 a second |
+| what destroys: a row with [`sure`](#asking-first) where it was needed, and every `message.edit`, which keeps nothing of the old text | session or token | 30 | 1 every 10 seconds |
+| what makes something for everybody: `channel.create`, `user.create_bot`, and a direct message that is new | user of a workspace | 30 | 1 a minute |
+
+The last two come on top of the others, and count only what is done: a question that nobody answered costs nothing, and neither does `dm.open` of one
+that is there. **What destroys counts for each key and not for each person.** Else a thief who keeps the bucket empty would keep the owner from
+revoking the stolen token. What makes something counts for the person, whatever keys they have: a channel keeps its name for ever, and a
+loop made 311 of them in 0.6 seconds.
 
 The server has one set of buckets for all workspaces, so a browser with two workspaces open has one bucket for "every other
 operation". `/oidc/…` has none: it asks nobody anything without an attempt, and that was counted. There is no stricter one for signing in: a passkey and a token of 32 bytes cannot be guessed. A bucket that is full
@@ -2394,8 +2504,8 @@ too can send to an address in the server’s own network."
 ## 9. Access matrix
 
 `yes` is a signed-in user of that kind. An admin column of `yes` means owner too. Checks are those of
-section 4. A person's token has the person's rights, as far as [the word of the row](#the-same-in-all-three) lets it: a row with
-`manage` or `passkey` takes no token yet, so a bot can do none of those. What a row answers over HTTP it answers over MCP, word for
+section 4. A person's token has the rights of a member as long as it may not manage, and [the word of the row](#the-same-in-all-three) says
+what it has to be allowed: a bot's never manages, so a bot can do none of those rows, but end its own token. What a row answers over HTTP it answers over MCP, word for
 word: a test asks both for every caller.
 
 ### Of the server
@@ -2452,7 +2562,7 @@ Somebody with an account who is not in the workspace, a server admin too, and a 
 | `user.create_bot` | no | no | yes | no | |
 | `token.create` | no | yes | yes | no | fresh; own; admin: also a bot's, but not a webhook's bot |
 | `token.list` | no | yes | yes | yes | own; admin: also a bot's |
-| `token.revoke` | no | yes | yes | no | own; admin: also a bot's |
+| `token.revoke` | no | yes | yes | itself | own; admin: also a bot's; every token itself |
 | `channel.create` | no | yes | yes | yes | |
 | `channel.list` | no | yes | yes | yes | public, or in |
 | `channel.show` | no | yes | yes | yes | can read |
@@ -2462,7 +2572,7 @@ Somebody with an account who is not in the workspace, a server admin too, and a 
 | `channel.join` | no | yes | yes | yes | can read; open |
 | `channel.leave` | no | yes | yes | yes | can read; not a DM; not general |
 | `channel.list_members` | no | yes | yes | yes | can read |
-| `channel.add_member` | no | yes | yes | yes | in; not a DM; open |
+| `channel.add_member` | no | yes | yes | public | in; not a DM; open; into a private one with a session or a token that may manage |
 | `channel.remove_member` | no | yes | yes | yes | can read; not a DM; admin or its creator; not general |
 | `channel.mark_read` | no | yes | yes | yes | in |
 | `channel.set_notify` | no | yes | yes | yes | in |
@@ -2512,6 +2622,8 @@ The code is in [rust-stack.md](../references/rust-stack.md#the-operation-table).
   words.
 - The kinds are `Query`, `Edit`, `Overwrite` for an edit that destroys what was there, and `Destructive`.
 - `ops::call`, which HTTP and MCP share, has already checked the session, the rate limit, `who` and the key.
+- A row that is destructive has a second function, `asks`, or it does not compile. It makes the checks of the handler, writes nothing, and
+  gives [the lines](#asking-first) and the input with ids in the place of names. `ops::call` asks it, and gives the handler that input.
 - A handler is an `async fn(app, cx, input)`. It checks its input, checks a passkey or reads files first, then does all its
   SQL in one `app.store.write` or one `app.store.read`. A `write` is one transaction, and the events it puts out are
   stored in it.
