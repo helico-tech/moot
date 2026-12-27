@@ -169,9 +169,16 @@ place, once drawn, stays for 300 ms (run). `late` shows the part in the next fra
 `UNSAFE_NavigationContext` instead: `Link`, `Navigate` and `useNavigate` all take it from there. A step back or forward does not
 come by it: `app/back.ts`. Look at both when the router is upgraded.
 
-`<BrowserRouter useTransitions={false}>`: by itself the router wraps every change of the address in `startTransition`. The address is
+`useTransitions={false}`: by itself the router wraps every change of the address in `startTransition`. The address is
 then the new one while the old page still stands there and takes what comes in, for more than 100 ms on a slow machine: a message
 that arrived after a press on another channel was marked read (seen in WebKit). Without it the new page is there before the next event.
+
+`app/Router.tsx` is `BrowserRouter` with one thing more: on a phone the change is made in `document.startViewTransition`, so that
+pages slide. `<Link viewTransition>` does nothing without the data router. It is made of `Router` and `UNSAFE_createBrowserHistory`,
+as `BrowserRouter` is: look at it when the router is upgraded. The browser takes a frame or two before it makes the change, in
+which the old page still stands there: `isLeft` (`lib/slide.ts`) keeps what comes in then from being marked read. `ready` rejects
+when a second one takes the place of the first; the change of the first is made all the same, before that of the second. While it
+runs nothing on the page takes a press.
 
 The contract's CSP lets the page and a dialog work in Chromium and WebKit, with no inline script or style from us:
 
@@ -1170,8 +1177,8 @@ handler and no cache. [`app/push.ts`](../../crates/moot-web/ui/src/app/push.ts) 
   the server the subscription again when it is on: the server forgets it with the session. One that this account did not turn on goes.
 - One change at a time, over all tabs, with `navigator.locks`.
 
-Proven in full Chromium, before the maskable icon and the badge were added: the manifest has no errors, the page is
-installable, a push sent through the browser's
+Proven in full Chromium: the manifest has no errors, the page is
+installable (a window of Playwright's is like a private one, and `in-incognito` is all that `Page.getInstallabilityErrors` says), a push sent through the browser's
 debugging protocol shows the right notification, and a click event closes it, focuses the page and hands it the URL.
 A push from a real push service and a real click are [not checked](#not-checked).
 

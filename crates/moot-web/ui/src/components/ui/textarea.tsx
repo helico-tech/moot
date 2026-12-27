@@ -40,7 +40,7 @@ export function BareTextarea({ placeholder, ...props }: BareProps) {
     <div ref={box} className="grid w-full min-w-0 *:col-start-1 *:row-start-1">
       <textarea
         rows={1}
-        className="field-sizing-content block min-h-0 w-full resize-none bg-transparent pr-[max(--spacing(3),calc(100%-(--spacing(173))))] pl-3 text-base wrap-anywhere outline-none mask-[linear-gradient(transparent_4px,black_4px_calc(100%-4px),transparent_0)] sm:my-1 sm:scroll-py-1.5 sm:max-h-[calc(max(1lh,round(down,40dvh-52px,1lh))+8px)] sm:py-1 max-sm:max-h-[calc(max(1lh,round(down,40dvh-20px,1lh))+20px)] max-sm:mask-[linear-gradient(transparent_10px,black_10px_calc(100%-10px),transparent_0)] max-sm:scroll-py-3 max-sm:py-2.5 max-sm:pr-0 max-sm:pl-4"
+        className="field-sizing-content block min-h-0 w-full resize-none bg-transparent pr-[max(--spacing(3),calc(100%-(--spacing(173))))] pl-3 text-base wrap-anywhere outline-none mask-[linear-gradient(transparent_4px,black_4px_calc(100%-4px),transparent_0)] sm:my-1 sm:scroll-py-1.5 sm:max-h-[calc(max(1lh,round(down,var(--screen)*.4-52px,1lh))+8px)] sm:py-1 max-sm:max-h-[calc(max(1lh,round(down,var(--screen)*.4-20px,1lh))+20px)] max-sm:mask-[linear-gradient(transparent_10px,black_10px_calc(100%-10px),transparent_0)] max-sm:scroll-py-3 max-sm:py-2.5 max-sm:pr-0 max-sm:pl-4"
         {...props}
       />
       {placeholder && !props.value && <span aria-hidden="true" className="pointer-events-none truncate px-3 text-base text-faint sm:my-2 max-sm:py-2.5 max-sm:pr-0 max-sm:pl-4">{placeholder}</span>}

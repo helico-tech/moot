@@ -48,7 +48,7 @@ export function Page({ title, back, action, header, loading, fill = false, class
   const count = use(ForYou), under = hasBar(useConnection()) && fill;
   useEffect(() => { document.title = titled(title ? `${title} · ${name}` : name, count); }, [title, name, count]);
   return (
-    <main aria-label={title ?? name} tabIndex={-1} className={cn("flex min-h-0 min-w-0 flex-1 flex-col bg-background pb-[env(safe-area-inset-bottom)] outline-none", className)}>
+    <main aria-label={title ?? name} tabIndex={-1} className={cn("flex min-h-0 min-w-0 flex-1 flex-col bg-background pb-(--safe-bottom) outline-none", className)}>
       {(back || header || pathname !== "/") && (
         <header data-slot="page-header" className={cn("flex h-13 shrink-0 items-center gap-1 border-b max-sm:px-(--gutter)", header ? "px-(--gutter)" : "px-8", !back && !header && "sm:hidden")}>
           {/* The arrow stands on the gutter; the 44 px that take the press begin at the edge of the screen. The title starts where the workspace's name does at home. */}

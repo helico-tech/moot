@@ -34,7 +34,7 @@ export function ServerShell() {
   if (!data) return error && !(error instanceof ApiError && error.status === 401) && <CantAsk again={() => void refetch()} loading={isFetching} />;
   if (!data.account.server_admin) return <NoPage />;
   return (
-    <div className="flex h-dvh overflow-hidden bg-sidebar pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
+    <div className="flex h-(--screen) overflow-hidden bg-sidebar pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
       {!phone && <div className="w-64 shrink-0 border-r"><Pane as="h2"><ServerNav mine={data} /></Pane></div>}
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         <Pane whole><Outlet context={data} /></Pane>

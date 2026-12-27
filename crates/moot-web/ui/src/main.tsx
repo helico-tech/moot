@@ -10,6 +10,7 @@ import { Pages } from "@/app/routes";
 import { ToastProvider } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { loadOnBack } from "@/lib/address";
+import { followKeyboard } from "@/lib/screen";
 
 /** Once more after no answer, or after a fault of the server's. What the server refused it refuses again. */
 const retry = (times: number, error: Error) => times < 1 && !(error instanceof ApiError && error.status >= 400 && error.status < 500);
@@ -17,6 +18,7 @@ const retry = (times: number, error: Error) => times < 1 && !(error instanceof A
 const queries = new QueryClient({ defaultOptions: { queries: { retry, networkMode: "always", refetchOnWindowFocus: false } } });
 
 loadOnBack();
+followKeyboard();
 fetchLater(queries);
 endPushes().catch(() => {}); // a browser that keeps nothing: then there are none
 createRoot(document.getElementById("root")!).render(

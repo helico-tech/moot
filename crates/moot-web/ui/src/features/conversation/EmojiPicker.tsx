@@ -43,7 +43,7 @@ export function EmojiPicker({ open, setOpen, onClosed, trigger, align, back, onP
       align={align}
       first={() => (onTouch() ? box.current : field.current)} // the keyboard of a phone would cover them
       back={() => back?.() ?? (from.current?.keyed || front(from.current?.page))}
-      className="flex w-80 flex-col overflow-hidden p-0 max-sm:h-[70dvh] max-sm:pb-[env(safe-area-inset-bottom)] sm:h-90"
+      className="flex w-80 flex-col overflow-hidden p-0 max-sm:h-[calc(var(--screen)*.7)] max-sm:pb-(--safe-bottom) sm:h-90"
     >
       <div ref={box} tabIndex={-1} className="flex min-h-0 flex-1 flex-col outline-none">
         <Grid field={field} onPick={(emoji) => { used(emoji); setOpen(false); onPick(emoji); }} />

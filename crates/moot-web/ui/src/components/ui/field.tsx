@@ -49,7 +49,7 @@ export function Field({ label, hint, error: given, disabled, className, children
       {label && <Base.Label onClick={focusControl} className="self-start text-xs font-medium">{label}</Base.Label>}
       <SayError value={say}>{children}</SayError>
       {/* What is said stands in the room that a combobox asks for on a phone, right below the control, and is gone while the list is over it. 222 px of the sheet are the title, the label, the field and the button. */}
-      <div className="-mt-1 not-empty:pt-1 peer-data-popup-open:peer-data-[popup-side=bottom]:opacity-0 max-sm:peer-data-room:min-h-[min(216px,90dvh-222px)]">
+      <div className="-mt-1 not-empty:pt-1 peer-data-popup-open:peer-data-[popup-side=bottom]:opacity-0 max-sm:peer-data-room:min-h-[min(216px,var(--screen)*.9-222px)]">
         {error ? <Base.Error match className="text-xs text-destructive">{error}</Base.Error>
           : hint && <Base.Description className="text-xs wrap-anywhere text-faint">{hint}</Base.Description>}
       </div>

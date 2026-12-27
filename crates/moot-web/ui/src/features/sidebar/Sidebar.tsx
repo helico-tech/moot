@@ -111,7 +111,7 @@ export function Sidebar({ start: { boot, failed, mine, askMine, again, signOut }
       </div>
       {phone && <ConnectionBar />}
       <div className="shrink-0 px-2 max-sm:pt-2"><SearchButton label={JUMP} keys="Mod+K" onClick={(event) => show("palette", event)} /></div>
-      <div className="min-h-0 flex-1 overflow-y-auto pb-[max(8px,env(safe-area-inset-bottom))]">
+      <div className="min-h-0 flex-1 overflow-y-auto pb-[max(8px,var(--safe-bottom))]">
         {boot ? (
           <NavList>
             {/* A group: its button is also on the page of all channels. */}
@@ -138,7 +138,7 @@ export function Sidebar({ start: { boot, failed, mine, askMine, again, signOut }
         )}
       </div>
       {!phone && (
-        <div className="shrink-0 pb-[env(safe-area-inset-bottom)]">
+        <div className="shrink-0 pb-(--safe-bottom)">
           {/* A group: your messages have a button with your name too. */}
           <div role="group" aria-label="You" className={cn("flex h-15 items-center gap-1 px-2", !failed && "border-t")}>
             {yours ? (

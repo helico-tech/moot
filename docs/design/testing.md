@@ -626,6 +626,7 @@ me" — its label is cut off`.
 | `size` (new) | a part with another height or width than ui.md says: header 52; sidebar row 28; control 28, 32 or 40, phone 44; dialog 480, 400 or 560 | more than 1 px |
 | `type` (new) | text whose size, line height or weight is not in ui.md's table, or Inter not loaded. The row `code` is for the monospace font alone. Initials in an avatar and a message of only emoji are excepted | any |
 | `token` (new) | a colour or a corner radius that is no token | any |
+| `notch` (new, phone) | a control or a text under the notch or the home bar, when moot runs from the home screen: 59 px at the top and 34 px at the bottom, as Chromium's `setSafeAreaInsetsOverride` makes them. After the pictures, so these do not change. What scrolls may pass under them, when it comes out at the end of its list | more than 1 px |
 | `console` (new) | console errors, uncaught errors, content-security-policy reports, failed requests | any that `allow` does not name |
 
 **The names it looks for.** A part without its name is not measured, so whoever builds the part gives it the name. A component of

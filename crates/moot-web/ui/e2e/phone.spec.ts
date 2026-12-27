@@ -1,0 +1,202 @@
+import type { Locator, Page } from "@playwright/test";
+import { box, message, send, texts } from "./chat";
+import { expect, test } from "./fixtures";
+import type { Person } from "./person";
+
+// moot on a phone, and on its home screen (ui.md, section 3, "Phone", and section 9).
+
+const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const composer = (page: Page) => page.getByRole("group", { name: "Message #general" });
+const bottom = async (of: Locator) => { const { y, height } = (await of.boundingBox())!; return y + height; };
+
+test("E5-09 install as an app", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/", { size: "phone" }), cdp = await page.context().newCDPSession(page);
+  const { url, errors, data } = await cdp.send("Page.getAppManifest");
+  expect([url, errors]).toEqual([`${server.url}/manifest.webmanifest`, []]);
+  const manifest = JSON.parse(data!) as { name: string; display: string; id: string; start_url: string; scope: string; icons: { src: string; sizes: string; purpose?: string }[] };
+  expect(manifest).toMatchObject({ name: "moot", display: "standalone", id: "/", start_url: "/", scope: "/" });
+  const answer = await page.request.get(url);
+  expect(answer.headers()["content-type"]).toBe("application/manifest+json");
+
+  // Those of the manifest, and that of a notification.
+  const icons = [...manifest.icons, { src: "/badge-96.png", sizes: "96x96" }];
+  expect(manifest.icons.map(({ sizes, purpose = "any" }) => `${sizes} ${purpose}`)).toEqual(["192x192 any", "512x512 any", "512x512 maskable"]);
+  for (const { src, sizes } of icons) {
+    const size = await page.evaluate(async (src) => { const img = new Image(); img.src = src; await img.decode(); return `${img.naturalWidth}x${img.naturalHeight}`; }, src);
+    expect(size, src).toBe(sizes);
+  }
+  // A window of a test is like a private one, and that is all that Chrome has against it.
+  const { installabilityErrors } = await cdp.send("Page.getInstallabilityErrors");
+  expect(installabilityErrors.map(({ errorId }) => errorId).filter((id) => id !== "in-incognito")).toEqual([]);
+
+  // It opens at `/`, in the workspace that one had last, and switching stays inside what is installed.
+  await mia.api("workspace.create", { name: "Other", address: "other" });
+  for (const [address, name] of [["other", "Other"], ["test", "Test"]] as const) {
+    await page.goto(`${server.url}/${address}`);
+    await expect(button(page, name)).toBeVisible();
+    await page.goto(server.url + manifest.start_url);
+    await expect(page).toHaveURL(`${server.url}/${address}`);
+    await expect(button(page, name)).toBeVisible();
+  }
+});
+
+/** As in Safari on a phone: the keyboard lies over so much of the page, which stays as high as it was and is pushed up. */
+const keyboard = (page: Page, covers: number, pushed = 0) => page.evaluate(([covers, pushed]) => {
+  const height = document.documentElement.clientHeight - covers;
+  Object.defineProperties(visualViewport!, { height: { configurable: true, value: height }, offsetTop: { configurable: true, value: pushed } });
+  visualViewport!.dispatchEvent(new Event("resize"));
+}, [covers, pushed] as const);
+
+async function talk(mia: Person) {
+  for (let n = 1; n <= 20; n++) await mia.api("message.send", { channel: 1, text: `number ${n}` });
+}
+
+for (const [height, width, covers] of [[844, 390, 336], [568, 320, 253]] as const) {
+  test(`with the keyboard open the composer sits on it, and the newest message is in view: ${width} × ${height} @webkit`, async ({ server }) => {
+    const mia = await server.setup();
+    await talk(mia);
+    const page = await mia.open("/c/1", { size: "phone" }), list = page.getByRole("log");
+    await page.setViewportSize({ width, height });
+    const sits = async (at: number) => {
+      await expect.poll(() => bottom(composer(page))).toBeLessThanOrEqual(at);
+      expect(await bottom(composer(page))).toBeGreaterThan(at - 20);
+      await expect.poll(() => bottom(message(page, "number 20"))).toBeLessThanOrEqual((await composer(page).boundingBox())!.y);
+      await expect.poll(() => list.evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight))).toBeLessThanOrEqual(1);
+    };
+    await expect(message(page, "number 20")).toBeInViewport({ ratio: 1 });
+    await box(page).tap();
+
+    // On Android the page itself gets smaller.
+    await page.setViewportSize({ width, height: height - covers });
+    await sits(height - covers);
+    await page.setViewportSize({ width, height });
+    await sits(height);
+
+    // On an iPhone it does not. The browser can leave it pushed up.
+    for (const pushed of [0, 60]) {
+      await keyboard(page, covers, pushed);
+      await sits(height - covers + pushed);
+      expect((await page.locator("[data-slot=page-header]").boundingBox())!.y).toBe(pushed);
+      await keyboard(page, 0);
+      await sits(height);
+    }
+
+    // The same in a thread, and a sheet stands on the keyboard with its field in view.
+    await mia.api("message.send", { channel: 1, text: "a reply", thread: 20 });
+    await page.goto("/c/1/t/20");
+    const pane = page.getByRole("complementary"), write = pane.getByRole("group", { name: "Reply" });
+    await expect(texts(page).last()).toHaveText("a reply");
+    await keyboard(page, covers);
+    await expect.poll(() => bottom(write)).toBeLessThanOrEqual(height - covers);
+    await expect(pane.getByText("a reply", { exact: true })).toBeInViewport({ ratio: 1 });
+    await keyboard(page, 0);
+
+    await page.goto("/");
+    await button(page, "New channel").tap();
+    const sheet = page.getByRole("dialog", { name: "New channel" }), field = sheet.getByRole("textbox", { name: "Name" });
+    await field.tap();
+    await keyboard(page, covers);
+    await expect.poll(() => bottom(sheet)).toBe(height - covers);
+    expect((await sheet.boundingBox())!.y).toBeGreaterThanOrEqual(0);
+    expect(await bottom(field)).toBeLessThan(height - covers);
+    expect((await field.boundingBox())!.y).toBeGreaterThan(0);
+  });
+
+  test(`open, write, thread and settings on a phone: ${width} × ${height} @webkit`, async ({ server }) => {
+    const mia = await server.setup(), page = await mia.open("/", { size: "phone" });
+    await page.setViewportSize({ width, height });
+    const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await page.getByRole("link", { name: "general" }).tap();
+    await expect(composer(page)).toBeInViewport({ ratio: 1 });
+    await send(page, "Hello from a phone");
+    await expect(texts(page)).toHaveText("Hello from a phone");
+    await fits();
+
+    await mia.api("message.send", { channel: 1, text: "An answer", thread: 1 });
+    await page.getByRole("button", { name: /^1 reply/ }).tap();
+    const pane = page.getByRole("complementary");
+    await pane.getByRole("textbox").fill("In a thread");
+    await button(page, "Send to thread").tap();
+    await expect(pane.locator("[data-slot=message-text]")).toHaveText(["Hello from a phone", "An answer", "In a thread"]);
+    await fits();
+    await button(page, "Back to #general").tap();
+    await expect(pane).toHaveCount(0);
+    await button(page, "Back to your conversations").tap();
+
+    await button(page, "Test").tap();
+    await page.getByRole("menuitem", { name: "Settings", exact: true }).tap();
+    await fits();
+    for (const name of ["Profile", "Account", "Notifications", "Invites", "Workspace"]) {
+      await page.getByRole("link", { name, exact: true }).tap();
+      await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+      await expect(page.locator("[aria-busy=true]")).toHaveCount(0);
+      await fits();
+      await button(page, "Back to settings").tap();
+    }
+    await button(page, "Back to chat").tap();
+    await expect(page.getByRole("link", { name: "general" })).toBeVisible();
+  });
+}
+
+test("on a phone what opens slides in from the right, and Back slides it out", async ({ server }) => {
+  const mia = await server.setup();
+  await mia.api("message.send", { channel: 1, text: "A question" });
+  await mia.api("message.send", { channel: 1, text: "An answer", thread: 1 });
+  const page = await mia.open("/", { size: "phone" });
+  await page.addInitScript(() => {
+    const slides: string[] = (window as unknown as { slides: string[] }).slides = [], start = document.startViewTransition.bind(document);
+    document.startViewTransition = (change) => {
+      const one = start(change);
+      void one.ready.then(() => {
+        for (const move of document.getAnimations() as CSSAnimation[]) {
+          const { pseudoElement } = move.effect as KeyframeEffect, frame = (move.effect as KeyframeEffect).getKeyframes().find(({ translate, opacity }) => translate === "100%" || opacity === "0")!;
+          if (move.animationName.startsWith("page-")) slides.push(`${/-(old|new)\(/.exec(pseudoElement!)![1]} ${frame.translate ? "moves" : "fades"} ${frame.offset ? "away" : "in"} in ${move.effect!.getTiming().duration}`);
+        }
+      });
+      return one;
+    };
+  });
+  /** What moved since the last time. */
+  const moved = () => page.evaluate(async () => { await new Promise(requestAnimationFrame); return (window as unknown as { slides: string[] }).slides.splice(0); });
+  const general = page.getByRole("link", { name: "general" }), thread = page.getByRole("complementary"), IN = ["new moves in in 220"], OUT = ["old moves away in 100"];
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/");
+  await expect(general).toBeVisible();
+  expect(await moved()).toEqual([]);
+
+  await general.tap();
+  await expect(message(page, "A question")).toBeVisible();
+  await expect.poll(moved).toEqual(IN);
+  await page.getByRole("button", { name: /^1 reply/ }).tap();
+  await expect(thread).toBeVisible();
+  await expect.poll(moved).toEqual(IN);
+  await button(page, "Back to #general").tap();
+  await expect(thread).toHaveCount(0);
+  await expect.poll(moved).toEqual(OUT);
+  await page.goForward();
+  await expect(thread).toBeVisible();
+  await expect.poll(moved).toEqual(IN);
+  await page.goBack();
+  await expect.poll(moved).toEqual(OUT);
+  await page.goBack();
+  await expect(general).toBeVisible();
+  await expect.poll(moved).toEqual(OUT);
+
+  // Two quick ones: the last one counts, and nothing stays halfway.
+  await page.evaluate(() => { history.forward(); setTimeout(() => history.back(), 40); });
+  await expect(page).toHaveURL(server.at("/"));
+  await expect(general).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.slide)).toBeUndefined();
+
+  // Whoever wants less movement gets a short fade, and a wide window nothing at all.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await moved();
+  await general.tap();
+  await expect.poll(moved).toEqual(["new fades in in 100"]);
+  await button(page, "Back to your conversations").tap();
+  await expect.poll(moved).toEqual(["old fades away in 100"]);
+  await page.setViewportSize({ width: 1100, height: 844 });
+  await page.getByRole("link", { name: "Browse channels" }).tap();
+  await expect(page.getByRole("main", { name: "Channels" })).toBeVisible();
+  expect(await moved()).toEqual([]);
+});
