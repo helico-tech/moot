@@ -461,11 +461,11 @@ test.describe("the webhooks of the demo", () => {
     await page.route("**/api/v1/webhook.list", async (route) => {
       const response = await route.fetch(), list = (await response.json()) as Output<"webhook.list">;
       const priya = (await mia.api("user.list", {})).items.find(({ handle }) => handle === "priya")!;
-      await route.fulfill({ response, json: { ...list, items: list.items.map((one) => (one.kind === "incoming" ? { ...one, channel_id: 99_999 } : { ...one, created_by: priya.id })) } });
+      await route.fulfill({ response, json: { ...list, items: list.items.flatMap((one) => [{ ...one, created_by: priya.id }, ...(one.kind === "incoming" ? [{ ...one, id: 99, channel_id: 99_999 }] : [])]) } });
     });
     await button(page, "Try again").click();
     await expect(rows(page, "Outgoing")).toContainText("Stopped, because Priya Nair is no longer an admin. Make a new one.");
-    await expect(rows(page, "Incoming")).toContainText("In a private channel");
+    await expect(rows(page, "Incoming")).toHaveText([/#deploys · Stopped, because Priya Nair is no longer an admin\. Make a new one\./, /In a private channel/]);
     await expect(page.getByRole("main")).toBeFocused();
     await mia.close();
   });

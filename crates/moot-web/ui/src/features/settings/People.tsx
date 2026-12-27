@@ -131,7 +131,7 @@ export function People() {
           text={(
             <>
               They can’t open {workspace.name} until you reactivate them. Other workspaces they are in stay open to them. Their messages stay.
-              <span className="mt-3 block">Open invite links stop working, so make new ones. Bots whose token they made, and outgoing webhooks they made, stop until an admin makes new ones.</span>
+              <span className="mt-3 block">Open invite links stop working, so make new ones. Bots whose token they made, and webhooks they made, stop until an admin makes new ones.</span>
             </>
           )}
           verb="Deactivate"

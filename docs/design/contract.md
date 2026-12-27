@@ -260,7 +260,8 @@ and nobody who can reach a server over the network should be able to stop it. So
 
 - A data folder and its address belong together. With `--data` or `MOOT_DATA` nothing of `.moot` counts. With `.moot` its address
   counts, and `MOOT_ADDR` and `MOOT_URL` do not: whoever has them in a shell means another server. A typed `--addr` or `--url`
-  always counts.
+  always counts. A [login provider](#a-login-provider) is not for a project: `start` leaves the four variables out. Only `serve`, in the
+  terminal, takes them there, for a try.
 - `serve` in such a folder runs its server in the terminal; `moot stop` and `moot status` work for that one too. One that was started
   with `--data .moot/data` is found as well, but does not hear `moot stop`. `serve --demo` does not look for a `.moot`.
 - **Where a command goes** is in `data/moot.lock` while a server holds it ([section 2](#2-tables)): the address where that server
@@ -296,7 +297,7 @@ in the same way just before it binds. When another program has the port it says 
 does `start`. moot never takes another one by itself.
 
 **How it starts.** `start` runs its own program (`std::env::current_exe`) as `moot serve` in the folder of `.moot`, without
-`MOOT_DATA`, `MOOT_ADDR` and `MOOT_URL`, with nothing on stdin, stderr at the end of `moot.log`, and `process_group(0)`: safe
+`MOOT_DATA`, `MOOT_ADDR`, `MOOT_URL` and the four `MOOT_OIDC_…`, with nothing on stdin, stderr at the end of `moot.log`, and `process_group(0)`: safe
 Rust, and enough for Ctrl+C and a closed terminal not to reach it. stdout is a pipe. `serve` writes `Listening on …` there when
 every database is open and the port is its own: then `start` is done. When the pipe ends without that line, the process has ended,
 and `start` prints what it added to `moot.log`. There is no time limit, because a new version may have much to change in the data;
@@ -1167,6 +1168,8 @@ deactivated users too. Who: member.
   `invalid` when that file is not `image/png`, `image/jpeg`, `image/gif` or `image/webp`, or is over
   2 MB. The browser scales a picture to 512 px before uploading.
 - Events: `user.updated` when something others see changed; `notify.updated` when `notify` did.
+- A bot keeps the handle that it has, also when an account elsewhere on the server has taken the same one since. Only another one can be
+  a `conflict`.
 - The old avatar's file is removed. A person's new name is also where they start in the next workspace.
 
 **`user.set_role`**
@@ -1174,8 +1177,8 @@ deactivated users too. Who: member.
 - Who: admin; above (user); with a session; only an owner can give `owner`.
 - Errors: `invalid` for a bot; `conflict` for a deactivated user, and for the last active owner
   ("Make someone else an owner first."). Events: `user.updated`.
-- From admin or owner to member: also removes the tokens they made for bots, in the same transaction. The outgoing webhooks they
-  made stop (section 8).
+- From admin or owner to member: also removes the tokens they made for bots, in the same transaction. The webhooks they
+  made, of both kinds, stop (section 8).
 
 **`user.deactivate`**
 - In: `<user>: UserRef`. Out: `User`. Who: admin; above (user).
@@ -1188,7 +1191,7 @@ deactivated users too. Who: member.
   subscriptions here; withdraws **every open invite** of the workspace, whoever made it. Who is out could open one that they still
   have, signed out, and come in as somebody new. A bot could never open one, so with a bot the invites stay. Then their membership goes from the server's database. Their streams of
   this workspace close with 4401. Their memberships, messages, files and handle stay. An
-  incoming webhook whose bot is deactivated answers 404. The outgoing webhooks they made stop (section 8).
+  incoming webhook whose bot is deactivated answers 404. The webhooks they made, of both kinds, stop (section 8).
 
 **`user.reactivate`** — In: `<user>: UserRef`. Out: `User`. Who: admin; above (user). Events:
 `user.updated`. They come in with the account they have; tokens do not come back.
@@ -1858,7 +1861,9 @@ Whoever has no passkey for any of the [addresses that count](#where-passkeys-wor
 again (field `provider`). Whoever has such a passkey shows the passkey: the provider does not do in its place.
 
 One session is let through without: one that came in with a link (`passkey_id` is null), of an account that has no such passkey and is
-not connected. It has nothing to show. The request's `Host` plays no part in this, and a
+not connected. It has nothing to show. When the host has taken the login provider away, or named another one, an account
+that is connected with the old one is not let through: nobody can tell then whether the session came from there or with a link. "Ask
+a server admin for a sign-in link to do this." (`forbidden`, no field), and with that link there are 10 minutes. The request's `Host` plays no part in this, and a
 session that was opened with a passkey always has one to show, also after it has removed that one. So whoever has passkeys for
 `localhost` only, and came in at the name with a link, makes one there in the first 10 minutes, or needs another link. In the demo
 every session is fresh.
@@ -1877,7 +1882,7 @@ only the SHA-256 of it. The one exception is an outgoing webhook's signing key.
 | Sign-in link | `<url>/link#<token>` | 1 hour, one use, or a newer one for the same account. Or until the account that it is for, or the one that made it, removes a passkey, signs out or ends a session, or somebody stops being server admin. The same from `moot sign-in-link <handle>` on the server |
 | Attempt at a passkey, or at the login provider | 43 characters, in the answer of `start`; then the `state` | 5 minutes, one use. In memory only |
 | Browser at the login provider | cookie `moot_oidc` (`__Host-moot_oidc` on HTTPS, `moot_oidc_8484` with a port) | 5 minutes, or the next attempt |
-| Incoming webhook | `<url>/<workspace>/hooks/<token>` | deleted |
+| Incoming webhook | `<url>/<workspace>/hooks/<token>` | deleted. It works only while whoever made it is an active admin: they know the address |
 
 - The token is behind `#`, so it is in no log and no `Referer`; the page sends it in the body.
 - `<url>` is `MOOT_URL`, or else the scheme and `Host` of the request; on the command line `--url` or `MOOT_URL`, or else
@@ -2026,10 +2031,14 @@ them. The hourly clean-up catches what a crash left.
 
 | Case | Answer |
 |---|---|
-| unknown token, or its bot is deactivated | 404 `not_found` |
+| unknown token, its bot is deactivated, or its maker is no active admin | 404 `not_found` |
 | the bot was taken out of the channel | 403 `forbidden` |
 | the channel is archived | 409 `conflict` |
 | no `text`, or it is not JSON | 400 `invalid` |
+
+**Its maker must still be an admin**, as with a bot's token: they saw the address, and whoever has it can post. When that person
+(`created_by`) is not an active owner or admin, the webhook answers as if it was not there, and the web app says so beside it. It
+works again when they are an admin again.
 
 ### Outgoing
 

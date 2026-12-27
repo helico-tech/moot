@@ -435,6 +435,30 @@ async fn one_that_hangs_delays_nothing_else() {
     assert!(start.elapsed() < Duration::from_secs(3), "{:?}", start.elapsed());
 }
 
+/// They know the address, and need nothing else to post: contract.md, section 8.
+#[tokio::test]
+async fn an_incoming_one_stops_with_its_maker() {
+    let s = TestServer::start().await;
+    let (ben, cleo) = (s.admin("ben").await, s.admin("cleo").await);
+    let ((his, _), (hers, _)) = (incoming(&ben, json!("general")).await, incoming(&cleo, json!("general")).await);
+    let ben_is = |role: &str| ("user.set_role", json!({"user": "ben", "role": role}));
+    let whom = json!({"user": "ben"});
+    for (stop, start) in [
+        (ben_is("member"), ben_is("owner")),
+        (("user.deactivate", whom.clone()), ("user.reactivate", whom)),
+        (ben_is("member"), ben_is("admin")),
+    ] {
+        assert_eq!(says(&s, &his, "hi").await.unwrap(), "ok", "{stop:?}");
+        s.owner().call(stop.0, stop.1.clone()).await;
+        let none = (404, "not_found".to_string(), NOTHING.to_string());
+        assert_eq!(refusal(says(&s, &his, "still here").await), none, "{stop:?}");
+        assert_eq!(says(&s, &hers, "hi").await.unwrap(), "ok");
+        s.owner().call(start.0, start.1).await;
+    }
+    assert_eq!(says(&s, &his, "hi").await.unwrap(), "ok");
+    assert_eq!(s.ask("SELECT json(count(*)) FROM messages WHERE text = 'still here'").await, 0);
+}
+
 /// Whoever made it is no admin any more, or is out: contract.md, section 8.
 #[tokio::test]
 async fn it_stops_with_its_maker() {

@@ -887,6 +887,15 @@ export const screens: Screen[] = [
     },
   },
   { id: "settings/webhooks", path: "/settings/webhooks" },
+  {
+    id: "settings/webhooks-stopped",
+    path: "/settings/webhooks",
+    // Made by Priya, as if she had been an admin.
+    before: (page) => page.route("**/api/v1/webhook.list", async (route) => {
+      const response = await route.fetch(), list = (await response.json()) as Output<"webhook.list">;
+      await route.fulfill({ response, json: { ...list, items: list.items.map((one) => ({ ...one, created_by: 3 })) } });
+    }),
+  },
   { id: "settings/webhooks-empty", path: "/settings/webhooks", server: "empty", before: ownServer },
   { id: "settings/webhook-incoming", path: "/settings/webhooks", reach: newWebhook("Incoming") },
   { id: "settings/webhook-outgoing", path: "/settings/webhooks", reach: newWebhook("Outgoing") },

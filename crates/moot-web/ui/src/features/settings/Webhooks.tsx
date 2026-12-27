@@ -66,7 +66,8 @@ export function Webhooks() {
     const incoming = one.kind === "incoming", title = incoming ? one.name : one.url!, by = one.created_by === boot.me.user.id ? "you" : (maker?.name ?? "somebody");
     // The server says nothing of a private channel that you are not in but its id.
     const text = !incoming ? `Made by ${by}` : channel ? `#${channel.name}` : loaded || mine(one.channel_id) ? "In a private channel" : " ";
-    const wrong = !incoming && maker && (maker.role === "member" || maker.deactivated_at !== null) ? `Stopped, because ${maker.name} is no longer an admin. Make a new one.` : undefined;
+    // They know its address, or its secret.
+    const wrong = maker && (maker.role === "member" || maker.deactivated_at !== null) ? `${incoming && channel ? `#${channel.name} · ` : ""}Stopped, because ${maker.name} is no longer an admin. Make a new one.` : undefined;
     const named = `${title}, ${wrong ?? text}`; // two can have the same name
     const ask = ({ currentTarget }: MouseEvent) => { opener.current = phone ? document.getElementById(`webhook-${one.id}`) : currentTarget; setOne(one); setAsks(true); };
     return (

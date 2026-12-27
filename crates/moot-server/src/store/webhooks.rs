@@ -83,11 +83,12 @@ pub struct Hook {
     pub is_in: bool,
 }
 
-/// The incoming webhook with this token, while its bot is active.
+/// The incoming webhook with this token, while its bot is active, and whoever made it an active admin: they know the token.
 pub fn webhook_behind(tx: &Transaction, hash: &[u8; 32]) -> Result<Option<Hook>> {
     let sql = "SELECT w.id, w.channel_id, w.user_id,
                  EXISTS (SELECT 1 FROM members m WHERE m.channel_id = w.channel_id AND m.user_id = w.user_id)
-               FROM webhooks w JOIN users u ON u.id = w.user_id WHERE w.hash = ?1 AND u.deactivated_at IS NULL";
+               FROM webhooks w JOIN users u ON u.id = w.user_id JOIN users maker ON maker.id = w.created_by
+               WHERE w.hash = ?1 AND u.deactivated_at IS NULL AND maker.role <> 'member' AND maker.deactivated_at IS NULL";
     let hook = |r: &Row| Ok(Hook { id: r.get(0)?, channel_id: r.get(1)?, user_id: r.get(2)?, is_in: r.get(3)? });
     Ok(tx.prepare_cached(sql)?.query_row([hash], hook).optional()?)
 }
