@@ -2711,7 +2711,7 @@ export interface components {
             webhook: components["schemas"]["Webhook"];
             /** @description Incoming: where the other tool posts `{"text": "…"}`. */
             post_url: string | null;
-            /** @description Outgoing: the key that moot signs with. The receiver checks `X-Moot-Signature` with it. */
+            /** @description Outgoing: the key that moot signs with, `whsec_…`. A library for Standard Webhooks checks with it that an event is from moot. */
             secret: string | null;
         };
         /** @description Incoming: an address where another tool posts into a channel. Outgoing: an address that moot sends its events to. */

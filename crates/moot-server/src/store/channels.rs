@@ -240,6 +240,12 @@ pub fn channel(tx: &Transaction, channel_id: i64) -> Result<Channel> {
     Ok(tx.prepare_cached(&sql)?.query_row([channel_id], channel_of)?)
 }
 
+/// The same, when it is one that everyone in the workspace may see.
+pub(super) fn public_channel(tx: &Transaction, channel_id: i64) -> Result<Option<Channel>> {
+    let sql = format!("SELECT {CHANNEL} FROM channels c WHERE c.id = ?1 AND c.kind = 'public'");
+    Ok(tx.prepare_cached(&sql)?.query_row([channel_id], channel_of).optional()?)
+}
+
 /// The channels that somebody is in, archived ones too, each with their own place in it.
 pub fn channels_of(tx: &Transaction, user_id: i64) -> Result<Vec<Channel>> {
     let sql = format!(

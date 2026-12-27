@@ -1,8 +1,9 @@
-use moot_api::{ApiError, ErrorCode, Time, Webhook, WebhookKind};
+use moot_api::{ApiError, Channel, ErrorCode, Time, User, UserRef, Webhook, WebhookKind, Workspace};
 use rusqlite::{OptionalExtension, Row, Transaction, params};
+use serde_json::Value;
 
 use super::events::frame_text;
-use super::{Error, Result, newest_seq};
+use super::{Error, Result, Uid, newest_seq, user, workspace};
 
 /// What the two kinds have that the other has not.
 pub enum Way<'a> {
@@ -101,56 +102,118 @@ pub fn outgoing(tx: &Transaction) -> Result<Vec<i64>> {
 }
 
 /// What an outgoing webhook has to do now.
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 pub enum Due {
     /// It has been deleted.
     Gone,
     /// Nothing up to this event.
     Nothing { seq: i64 },
-    /// Its place is behind this event now, and nothing is sent: whoever made it is no active admin any more, or its old place was of a
-    /// later copy of the database.
+    /// Its place is behind this event now, and what is before it is missed: whoever made it is no active admin any more, or its old
+    /// place was older than what is stored, or of a later copy of the database.
     Skip { seq: i64 },
-    /// Post this event, as the stream sends it.
-    Send { seq: i64, kind: String, body: String, url: String, secret: String },
+    /// Post this event.
+    Send(Box<Delivery>),
 }
 
-/// The next event for this webhook: one of a public channel, or one for everyone. When some of the events behind its place are gone,
-/// or the place is from a later copy of the database, it goes on from the oldest there is. `seen`: up to where the last look found
-/// nothing, so that the next one is short, however long nobody writes in a public channel.
+/// What an outgoing webhook sends, and where.
+#[derive(Debug)]
+pub struct Delivery {
+    pub seq: i64,
+    pub at: Time,
+    /// As the stream has it.
+    pub event: String,
+    pub workspace: Workspace,
+    /// Whether something before it was not delivered.
+    pub missed: bool,
+    /// The two of the event, as they are now.
+    pub channel: Option<Channel>,
+    pub user: Option<User>,
+    pub url: String,
+    pub secret: String,
+    /// The account of whoever made the webhook.
+    pub maker: Option<Uid>,
+}
+
+/// Which events an outgoing webhook gets: those of a public channel, and those for everyone.
+const FOR_WEBHOOKS: &str = "((e.channel_id IS NULL AND e.user_id IS NULL)
+     OR e.channel_id IN (SELECT id FROM channels WHERE kind = 'public'))";
+
+/// The next event for this webhook. `seen`: up to where the last look found nothing, so that the next one is short, however long nobody
+/// writes in a public channel.
 pub fn next_for(tx: &Transaction, id: i64, seen: i64) -> Result<Due> {
-    let sql = "SELECT w.url, w.secret, w.cursor_seq, u.role <> 'member' AND u.deactivated_at IS NULL
+    let sql =
+        "SELECT w.url, w.secret, w.cursor_seq, w.missed, u.account, u.role <> 'member' AND u.deactivated_at IS NULL
                FROM webhooks w JOIN users u ON u.id = w.created_by WHERE w.id = ?1 AND w.kind = 'outgoing'";
     let webhook = tx.prepare_cached(sql)?.query_row([id], |r| r.try_into()).optional()?;
-    let Some((url, secret, cursor, works)): Option<(String, String, i64, bool)> = webhook else {
+    let Some((url, secret, cursor, missed, maker, works)): Option<(String, String, i64, bool, Option<Uid>, bool)> =
+        webhook
+    else {
         return Ok(Due::Gone);
     };
     let newest = newest_seq(tx)?;
-    if cursor > newest {
-        // Written down before anything is sent: new events would make the old place one that counts again.
-        return Ok(Due::Skip { seq: 0 });
+    let before: i64 = tx.query_row("SELECT ifnull(min(seq), 1) - 1 FROM events", [], |r| r.get(0))?;
+    if cursor > newest || cursor < before {
+        // Written down before anything is sent: new events would make a place of later one that counts again.
+        return Ok(Due::Skip { seq: before });
     }
-    // Older than the oldest one needs nothing: what comes next is the oldest.
-    let after = cursor.max(seen);
-    let next = tx
-        .prepare_cached(
-            "SELECT e.seq, e.at, e.type, e.payload FROM events e
-             WHERE e.seq > ?1 AND ((e.channel_id IS NULL AND e.user_id IS NULL)
-               OR e.channel_id IN (SELECT id FROM channels WHERE kind = 'public'))
-             ORDER BY e.seq LIMIT 1",
-        )?
-        .query_row([after], |r| r.try_into())
-        .optional()?;
+    let sql = format!(
+        "SELECT e.seq, e.at, e.type, e.payload FROM events e WHERE e.seq > ?1 AND {FOR_WEBHOOKS} ORDER BY e.seq LIMIT 1"
+    );
+    let next = tx.prepare_cached(&sql)?.query_row([cursor.max(seen)], |r| r.try_into()).optional()?;
     let Some((seq, at, kind, payload)): Option<(i64, i64, String, String)> = next else {
         return Ok(Due::Nothing { seq: newest });
     };
     if !works {
         return Ok(Due::Skip { seq: newest });
     }
-    Ok(Due::Send { seq, body: frame_text(seq, &kind, at, &payload), kind, url, secret })
+    let (channel, user) = about(tx, &kind, &payload)?;
+    let event = frame_text(seq, &kind, at, &payload);
+    let workspace = workspace(tx)?;
+    Ok(Due::Send(Box::new(Delivery { seq, at: Time(at), event, workspace, missed, channel, user, url, secret, maker })))
 }
 
-/// Everything up to this event is dealt with.
-pub fn move_cursor(tx: &Transaction, id: i64, seq: i64) -> Result<()> {
-    tx.prepare_cached("UPDATE webhooks SET cursor_seq = ?2 WHERE id = ?1")?.execute([id, seq])?;
+/// The channel and the person or bot of an event. What an older version has written may have no such place: then it says nobody.
+fn about(tx: &Transaction, kind: &str, payload: &str) -> Result<(Option<Channel>, Option<User>)> {
+    let data: Value = serde_json::from_str(payload)?;
+    let id = |path: &str| data.pointer(path).and_then(Value::as_i64);
+    let channel_id = id("/message/channel_id").or(id("/channel_id")).or(id("/channel/id"));
+    let channel = match channel_id {
+        Some(id) => super::channels::public_channel(tx, id)?,
+        None => None,
+    };
+    let user_id = match kind {
+        "message.created" | "message.updated" | "message.deleted" => id("/message/user_id"),
+        "reaction.added" | "reaction.removed" | "member.joined" | "member.left" => id("/user_id"),
+        "channel.created" => channel.as_ref().map(|channel| channel.created_by),
+        _ => None,
+    };
+    let user = match user_id.map(|id| user(tx, &UserRef::Id(id))) {
+        Some(Err(Error::Api(_))) | None => None,
+        Some(user) => Some(user?),
+    };
+    Ok((channel, user))
+}
+
+/// This event arrived, and whatever was missed before it has been said.
+pub fn delivered(tx: &Transaction, id: i64, seq: i64) -> Result<()> {
+    tx.prepare_cached("UPDATE webhooks SET cursor_seq = ?2, missed = 0 WHERE id = ?1")?.execute([id, seq])?;
+    Ok(())
+}
+
+/// The webhook goes on behind this event, and something up to it did not arrive.
+pub fn passed_over(tx: &Transaction, id: i64, seq: i64) -> Result<()> {
+    tx.prepare_cached("UPDATE webhooks SET cursor_seq = ?2, missed = 1 WHERE id = ?1")?.execute([id, seq])?;
+    Ok(())
+}
+
+/// The events before this one go. The webhooks that are not that far go on from here, and those that lose one of theirs, or have lost
+/// some before, say so.
+pub(super) fn leave_behind(tx: &Transaction, first: i64) -> Result<()> {
+    let sql = format!(
+        "UPDATE webhooks SET cursor_seq = ?1 - 1,
+           missed = missed OR cursor_seq < (SELECT min(seq) - 1 FROM events) OR EXISTS (SELECT 1 FROM events e WHERE e.seq > cursor_seq AND e.seq < ?1 AND {FOR_WEBHOOKS})
+         WHERE kind = 'outgoing' AND cursor_seq < ?1 - 1"
+    );
+    tx.execute(&sql, [first])?;
     Ok(())
 }

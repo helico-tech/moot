@@ -370,9 +370,10 @@ pub async fn serve<L: Listener<Addr = SocketAddr>>(
     open.spawn(async move {
         tokio::select! { () = cleaner.stopped() => {}, () = keep_clean(&cleaner) => {} }
     });
-    server.senders.start_all(&server).await;
     let port = listener.local_addr().ok().map(|at| at.port());
     let _ = server.sites.set(passkeys::sites(server.url.as_deref(), port));
+    // They say where people open moot.
+    server.senders.start_all(&server).await;
     let mut stop = pin!(stop);
     loop {
         let (io, peer) = tokio::select! {

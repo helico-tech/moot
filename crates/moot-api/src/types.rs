@@ -444,7 +444,7 @@ pub struct NewWebhook {
     pub webhook: Webhook,
     /// Incoming: where the other tool posts `{"text": "…"}`.
     pub post_url: Option<String>,
-    /// Outgoing: the key that moot signs with. The receiver checks `X-Moot-Signature` with it.
+    /// Outgoing: the key that moot signs with, `whsec_…`. A library for Standard Webhooks checks with it that an event is from moot.
     pub secret: Option<String>,
 }
 

@@ -50,6 +50,8 @@ pub struct Settings {
     pub times: events::Times,
     /// Whether pushes go to any address, and not only to the makers of browsers. Only a test switches it on.
     pub any_push_service: bool,
+    /// Where the names of the outgoing webhooks lead. `None`: as the machine says. Only a test has its own.
+    pub names: Option<hooks::Names>,
     /// `MOOT_MAX_UPLOAD`: the most bytes in one file.
     pub max_upload: u64,
     /// `MOOT_OIDC_…`: where people can sign in too.
@@ -64,6 +66,7 @@ impl Default for Settings {
             limits: true,
             times: Default::default(),
             any_push_service: false,
+            names: None,
             max_upload: 50_000_000,
             provider: None,
         }
@@ -124,6 +127,11 @@ impl Shared {
     /// See [`passkeys::sites`]. The first one is where people open moot.
     fn sites(&self) -> &[Site] {
         self.sites.get().map_or(&[], Vec::as_slice)
+    }
+
+    /// Where people open moot, for what nobody asked for with a request: `MOOT_URL`, or else on this machine.
+    fn open_url(&self) -> String {
+        self.url.clone().or_else(|| Some(self.sites().first()?.address())).unwrap_or_default()
     }
 
     /// Waits until the server stops.

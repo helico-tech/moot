@@ -2,21 +2,27 @@
 
 use std::collections::HashMap;
 use std::error::Error;
-use std::net::IpAddr;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::io;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use axum::http::header::CONTENT_TYPE;
+use base64::{Engine, engine::general_purpose::STANDARD};
 use hmac::{Hmac, KeyInit, Mac};
 use moot_api::{ApiError, ChannelRef, ErrorCode, Role, SendMessage};
+use reqwest::Url;
+use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::redirect::Policy;
-use serde_json::Value;
+use serde_json::{Value, json};
 use sha2::Sha256;
+use tokio::net::lookup_host;
 use tokio::task::JoinHandle;
-use tokio::time::sleep;
+use tokio::time::{sleep, timeout};
 
 use crate::auth::{self, Asks, Browser, Caller, Key};
 use crate::ops::{self, Cx, invalid};
-use crate::store::{self, Due};
+use crate::store::{self, Delivery, Due};
 use crate::{App, Server, VERSION, log, text};
 
 /// Says in the channel of an incoming webhook what was posted to it, as its bot.
@@ -39,7 +45,8 @@ pub async fn take_in(app: &App, token: &str, body: Result<Vec<u8>, ApiError>, ad
         channel: ChannelRef::Id(hook.channel_id),
         text: text::cut(&markdown(said)),
         thread_id: None,
-        nonce: None,
+        // For a second try. The senders of Slack send what they like, so one that is no text is none.
+        nonce: posted.get("nonce").and_then(Value::as_str).map(str::to_string),
         file_ids: Vec::new(),
     };
     ops::send_message(app, &cx, input).await.map(drop)
@@ -119,14 +126,22 @@ impl Senders {
     }
 }
 
+/// An event that fails and is older than this is left out, in milliseconds: 3 days.
+const KEPT: i64 = 3 * 86_400_000;
+
 /// Sends the events one after the other, for as long as the webhook is there.
 async fn send_all(app: &App, id: i64) {
+    let to = Arc::new(Checked::default());
     let http = reqwest::Client::builder()
         .user_agent(format!("moot/{VERSION}"))
         .timeout(app.times.hook)
         .redirect(Policy::none())
-        // Shorter than servers keep one: an event that goes into a connection that is just being closed is one more failure.
-        .pool_idle_timeout(std::time::Duration::from_secs(2))
+        // It would look the name up by itself, where nobody checks what it finds.
+        .no_proxy()
+        .dns_resolver(to.clone())
+        // A new connection for each event, so that each goes to an address that was looked at for it.
+        // shortcut: no connection is kept, keep one and look at its address when somebody has to catch up with thousands of events
+        .pool_max_idle_per_host(0)
         .build();
     let http = match http {
         Ok(http) => http,
@@ -147,14 +162,22 @@ async fn send_all(app: &App, id: i64) {
                 let _ = live.recv().await;
                 continue;
             }
-            Ok(Due::Skip { seq }) => moved_on(app, id, seq).await,
-            Ok(Due::Send { seq, kind, body, url, secret }) => {
-                match send(app, &http, (&url, &secret), &kind, body).await {
-                    Ok(()) => moved_on(app, id, seq).await,
-                    Err(why) => Err(format!("event {seq} did not arrive: {why}")),
+            Ok(Due::Skip { seq }) => app.store.write(move |tx, _| store::passed_over(tx, id, seq)).await,
+            Ok(Due::Send(event)) => {
+                let (seq, at) = (event.seq, event.at);
+                match send(app, &http, &to, id, *event).await {
+                    Ok(()) => app.store.write(move |tx, _| store::delivered(tx, id, seq)).await,
+                    Err(why) if app.clock.now().0 - at.0 > KEPT => {
+                        log(format_args!(
+                            "Webhook {id} of /{}: event {seq} did not arrive: {why}. It is more than 3 days old, and left out.",
+                            app.address
+                        ));
+                        app.store.write(move |tx, _| store::passed_over(tx, id, seq)).await
+                    }
+                    Err(why) => Err(store::Error::Other(format!("event {seq} did not arrive: {why}"))),
                 }
             }
-            Err(e) => Err(e.to_string()),
+            Err(e) => Err(e),
         };
         let Err(why) = done else {
             failed = 0;
@@ -168,21 +191,23 @@ async fn send_all(app: &App, id: i64) {
     }
 }
 
-async fn moved_on(app: &App, id: i64, seq: i64) -> Result<(), String> {
-    app.store.write(move |tx, _| store::move_cursor(tx, id, seq)).await.map_err(|e| e.to_string())
-}
-
 /// Posts one event. Why not, without the address: it can have a secret of the receiver in it.
-async fn send(
-    app: &App,
-    http: &reqwest::Client,
-    (url, secret): (&str, &str),
-    kind: &str,
-    body: String,
-) -> Result<(), String> {
-    let signature = signature(secret, app.clock.now().0 / 1000, &body)?;
-    let request = http.post(url).header(CONTENT_TYPE, "application/json").header("x-moot-event", kind);
-    let answer = request.header("x-moot-signature", signature).body(body).send().await.map_err(|e| {
+async fn send(app: &App, http: &reqwest::Client, to: &Checked, webhook: i64, event: Delivery) -> Result<(), String> {
+    let url = Url::parse(&event.url).map_err(|e| e.to_string())?;
+    // As it is now: the name can lead somewhere else than yesterday, and its maker can have other rights.
+    let inside = match event.maker {
+        Some(uid) => app.accounts.read(move |tx| store::is_server_admin(tx, &uid)).await.map_err(|e| e.to_string())?,
+        None => false,
+    };
+    let found = look_up(app, &url).await.map_err(|e| format!("its host was not found: {e}"))?;
+    to.set(allowed(found, inside).map_err(|why| why.trim_end_matches('.'))?);
+
+    let (id, time, secret) = (format!("{webhook}-{}", event.seq), app.clock.now().0 / 1000, event.secret.clone());
+    let body = body(app, event);
+    let signature = signature(&secret, &format!("{id}.{time}.{body}"))?;
+    let request = http.post(url).header(CONTENT_TYPE, "application/json").header("webhook-id", id);
+    let request = request.header("webhook-timestamp", time).header("webhook-signature", signature);
+    let answer = request.body(body).send().await.map_err(|e| {
         if e.is_timeout() {
             return format!("no answer within {} seconds", app.times.hook.as_secs());
         }
@@ -198,12 +223,131 @@ async fn send(
     if status.is_success() { Ok(()) } else { Err(format!("the answer was {}", status.as_u16())) }
 }
 
-/// Shows whoever knows the secret that a body is from moot, and from when.
-fn signature(secret: &str, seconds: i64, body: &str) -> Result<String, String> {
-    let mut mac = Hmac::<Sha256>::new_from_slice(secret.as_bytes()).map_err(|e| e.to_string())?;
-    mac.update(format!("{seconds}.{body}").as_bytes());
-    let hex: String = mac.finalize().into_bytes().iter().map(|byte| format!("{byte:02x}")).collect();
-    Ok(format!("t={seconds},v1={hex}"))
+/// The event as the stream has it, and with it where it is from and who it was.
+fn body(app: &App, event: Delivery) -> String {
+    let Delivery { event, workspace, missed, channel, user, .. } = event;
+    let url = format!("{}/{}", app.open_url(), workspace.address);
+    let workspace = json!({"id": workspace.id, "address": workspace.address, "name": workspace.name, "url": url});
+    let beside = json!({"workspace": workspace, "missed": missed, "channel": channel, "user": user}).to_string();
+    // Two objects become one. The event stays as it was stored.
+    format!("{},{}", event.strip_suffix('}').unwrap_or(&event), beside.strip_prefix('{').unwrap_or(&beside))
+}
+
+/// Shows whoever knows the secret that something is from moot: the form of Standard Webhooks.
+fn signature(secret: &str, signed: &str) -> Result<String, String> {
+    let key = secret.strip_prefix(auth::SIGNING_KEY).and_then(|key| STANDARD.decode(key).ok());
+    let key = key.ok_or("its signing secret does not work, so make a new webhook")?;
+    let mut mac = Hmac::<Sha256>::new_from_slice(&key).map_err(|e| e.to_string())?;
+    mac.update(signed.as_bytes());
+    Ok(format!("v1,{}", STANDARD.encode(mac.finalize().into_bytes())))
+}
+
+/// Where names lead, in a test.
+pub type Names = Arc<dyn Fn(&str) -> Vec<IpAddr> + Send + Sync>;
+
+/// How long a name may take.
+const LOOK_UP: Duration = Duration::from_secs(5);
+
+/// The addresses of a host, whatever they are. One in numbers is its own.
+async fn look_up(app: &App, url: &Url) -> io::Result<Vec<IpAddr>> {
+    let host = url.host_str().unwrap_or_default();
+    if let Ok(ip) = host.trim_matches(['[', ']']).parse() {
+        return Ok(vec![ip]);
+    }
+    let found: Vec<IpAddr> = match &app.names {
+        // The made-up team asks nobody.
+        _ if app.demo => Vec::new(),
+        Some(names) => names(host),
+        None => {
+            let found = timeout(LOOK_UP, lookup_host((host, 0))).await.map_err(|_| io::ErrorKind::TimedOut)??;
+            found.map(|at| at.ip()).collect()
+        }
+    };
+    if found.is_empty() { Err(io::ErrorKind::NotFound.into()) } else { Ok(found) }
+}
+
+/// Those of a host that events may go to: the open internet, and all others only when `inside`. Else why not.
+// shortcut: no list of allowed addresses, upgrade when a host asks for one
+fn allowed(mut found: Vec<IpAddr>, inside: bool) -> Result<Vec<IpAddr>, &'static str> {
+    found.retain(|ip| !is_link_local(*ip));
+    if found.is_empty() {
+        return Err("moot sends nothing to a link-local address.");
+    }
+    found.retain(|ip| inside || is_open(*ip));
+    if found.is_empty() {
+        return Err(
+            "Only an admin of this workspace who is a server admin too can send to an address in the server’s own network.",
+        );
+    }
+    Ok(found)
+}
+
+/// Whether an outgoing webhook can have this address. A name that is not found is no mistake: the receiver may come later.
+pub async fn check(app: &App, url: &Url, by_a_server_admin: bool) -> Result<(), ApiError> {
+    let Ok(found) = look_up(app, url).await else { return Ok(()) };
+    allowed(found, by_a_server_admin).map(drop).map_err(invalid)
+}
+
+/// The IPv4 address that is meant, when there is one in it.
+fn meant(ip: IpAddr) -> IpAddr {
+    let IpAddr::V6(v6) = ip else { return ip };
+    let [a, b, c, d, e, f, g, h] = v6.segments();
+    let v4 = |high: u16, low: u16| Ipv4Addr::from_bits(u32::from(high) << 16 | u32::from(low)).into();
+    match [a, b, c, d, e, f] {
+        [0, 0, 0, 0, 0, 0xffff] | [0x64, 0xff9b, 0, 0, 0, 0] => v4(g, h),
+        [0x2002, high, low, ..] => v4(high, low),
+        _ => ip,
+    }
+}
+
+/// Where a cloud keeps its keys: nobody sends there.
+fn is_link_local(ip: IpAddr) -> bool {
+    match meant(ip) {
+        IpAddr::V4(ip) => ip.is_link_local(),
+        IpAddr::V6(ip) => ip.is_unicast_link_local(),
+    }
+}
+
+/// Whether it is surely on the open internet: contract.md, section 8, "Where it may send". What is not, counts as inside.
+fn is_open(ip: IpAddr) -> bool {
+    match meant(ip) {
+        IpAddr::V4(ip) => !matches!(
+            ip.octets(),
+            [0 | 10 | 127 | 224.., ..]
+                | [100, 64..=127, ..]
+                | [169, 254, ..]
+                | [172, 16..=31, ..]
+                | [192, 0, 0 | 2, _]
+                | [192, 168, ..]
+                | [198, 18 | 19, ..]
+                | [198, 51, 100, _]
+                | [203, 0, 113, _]
+        ),
+        IpAddr::V6(ip) => {
+            let [a, b, ..] = ip.segments();
+            a & 0xe000 == 0x2000 && [a, b] != [0x2001, 0xdb8]
+        }
+    }
+}
+
+/// Where the next event goes. The client asks here what a name leads to, and so it reaches nothing but what was looked at. An address in
+/// numbers it takes as it is: that is the one that was looked at.
+#[derive(Default)]
+struct Checked(Mutex<Vec<IpAddr>>);
+
+impl Checked {
+    fn set(&self, to: Vec<IpAddr>) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = to;
+    }
+}
+
+impl Resolve for Checked {
+    fn resolve(&self, _: Name) -> Resolving {
+        let to = self.0.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        // The port is that of the address of the webhook, and without one that of its scheme.
+        let to: Addrs = Box::new(to.into_iter().map(|ip| SocketAddr::new(ip, 0)));
+        Box::pin(std::future::ready(Ok(to)))
+    }
 }
 
 #[cfg(test)]
@@ -233,10 +377,123 @@ mod tests {
         }
     }
 
-    /// Worked out with `openssl dgst -sha256 -hmac`, so that it is what a receiver finds.
+    /// Worked out with `openssl dgst -sha256 -mac HMAC -macopt hexkey:…`, so that it is what a receiver finds.
     #[test]
     fn a_signature() {
-        let signed = signature("not-a-real-secret", 1_773_325_800, r#"{"seq":1}"#).unwrap();
-        assert_eq!(signed, "t=1773325800,v1=50a9b729d1fb9c2b9fad5d326a6db4aef58b602fc3136f5f463dc28776bb74bc");
+        let secret = "whsec_not/a/real/key/not/a/real/key/not/a/real/00=";
+        let signed = signature(secret, r#"4-812.1773325800.{"seq":812}"#).unwrap();
+        assert_eq!(signed, "v1,MBLWbsi3xa5L/pnNwigTmdY8sIiRZ0XuOFVGu2WaNt8=");
+        for wrong in ["", "whsec_no key", "not/a/real/key/not/a/real/key/not/a/real/00="] {
+            assert!(signature(wrong, "x").is_err(), "{wrong}");
+        }
+    }
+
+    /// The first and the last address of each block, and those beside it.
+    #[test]
+    fn which_addresses_are_open() {
+        for open in [
+            "1.0.0.0",
+            "9.255.255.255",
+            "11.0.0.0",
+            "100.63.255.255",
+            "100.128.0.0",
+            "126.255.255.255",
+            "128.0.0.0",
+            "169.253.255.255",
+            "169.255.0.0",
+            "172.15.255.255",
+            "172.32.0.0",
+            "191.255.255.255",
+            "192.0.1.0",
+            "192.0.3.0",
+            "192.167.255.255",
+            "192.169.0.0",
+            "198.17.255.255",
+            "198.20.0.0",
+            "198.51.99.255",
+            "198.51.101.0",
+            "203.0.112.255",
+            "203.0.114.0",
+            "223.255.255.255",
+            "2000::",
+            "2001:db7:ffff::1",
+            "2001:db9::",
+            "2606:4700::1111",
+            "3fff:ffff::1",
+            "::ffff:1.1.1.1",
+            "64:ff9b::1.1.1.1",
+            "2002:101:101::1",
+        ] {
+            let ip = open.parse().unwrap();
+            assert!(is_open(ip) && !is_link_local(ip), "{open}");
+            assert_eq!(allowed(vec![ip], false).unwrap(), [ip]);
+        }
+        for inside in [
+            "0.0.0.0",
+            "0.255.255.255",
+            "10.0.0.1",
+            "10.255.255.255",
+            "100.64.0.1",
+            "100.127.255.255",
+            "127.0.0.1",
+            "127.255.255.255",
+            "172.16.0.0",
+            "172.31.255.255",
+            "192.0.0.0",
+            "192.0.2.255",
+            "192.168.0.0",
+            "192.168.255.255",
+            "198.18.0.0",
+            "198.19.255.255",
+            "198.51.100.7",
+            "203.0.113.7",
+            "224.0.0.1",
+            "239.255.255.255",
+            "240.0.0.1",
+            "255.255.255.255",
+            "::",
+            "::1",
+            "::127.0.0.1",
+            "1fff::1",
+            "2001:db8::1",
+            "4000::",
+            "fc00::1",
+            "fd00:ec2::254",
+            "fec0::1",
+            "ff02::1",
+            "::ffff:127.0.0.1",
+            "::ffff:10.0.0.1",
+            "64:ff9b::7f00:1",
+            "64:ff9b:1::1",
+            "2002:7f00:1::1",
+            "2002:a00:1::",
+        ] {
+            let ip = inside.parse().unwrap();
+            assert!(!is_open(ip) && !is_link_local(ip), "{inside}");
+            assert!(
+                allowed(vec![ip], false)
+                    .unwrap_err()
+                    .starts_with("Only an admin of this workspace who is a server admin")
+            );
+            assert_eq!(allowed(vec![ip], true).unwrap(), [ip]);
+        }
+        for nobody in [
+            "169.254.0.0",
+            "169.254.169.254",
+            "fe80::1",
+            "febf::1",
+            "::ffff:169.254.169.254",
+            "64:ff9b::a9fe:a9fe",
+            "2002:a9fe:a9fe::",
+        ] {
+            for inside in [false, true] {
+                let why = allowed(vec![nobody.parse().unwrap()], inside).unwrap_err();
+                assert_eq!(why, "moot sends nothing to a link-local address.", "{nobody}");
+            }
+        }
+        // Of a name with several, what may be reached.
+        let all = ["169.254.169.254", "10.0.0.1", "1.1.1.1"].map(|ip| ip.parse().unwrap());
+        assert_eq!(allowed(all.to_vec(), false).unwrap(), all[2..]);
+        assert_eq!(allowed(all.to_vec(), true).unwrap(), all[1..]);
     }
 }
