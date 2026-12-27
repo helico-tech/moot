@@ -476,18 +476,40 @@ async fn take(
     if part.size == 0 {
         return Err(invalid("This file is empty."));
     }
-    let kind = kind(&part.head, header(header::CONTENT_TYPE));
     let side = |name: &str| asked.get(name)?.parse::<u16>().ok().filter(|side| *side > 0);
-    let shown = side("width").zip(side("height")).filter(|_| kind.starts_with("image/"));
-    let app = app.clone();
+    let (app, said) = (app.clone(), header(header::CONTENT_TYPE).map(String::from));
+    let shown = side("width").zip(side("height"));
     // From here on it does not matter whether the client is still there.
-    let keep = async move {
-        let size = part.size;
-        let (part, sha256) = part.end().await?;
-        let file = NewFile { name, kind, size, sha256, shown };
-        app.files.keep(&app.store, part, me, file, app.clock.now()).await
-    };
-    auth::to_the_end(keep).await
+    auth::to_the_end(async move { keep(&app, me, part, name, said.as_deref(), shown).await }).await
+}
+
+/// All of it has come in. `said`: its type, as the client has it.
+async fn keep(
+    app: &App,
+    me: i64,
+    part: Part,
+    name: String,
+    said: Option<&str>,
+    shown: Option<(u16, u16)>,
+) -> Result<File, ApiError> {
+    let (kind, size) = (kind(&part.head, said), part.size);
+    let shown = shown.filter(|_| kind.starts_with("image/"));
+    let (part, sha256) = part.end().await?;
+    let file = NewFile { name, kind, size, sha256, shown };
+    app.files.keep(&app.store, part, me, file, app.clock.now()).await
+}
+
+/// An upload of somebody in the made-up team.
+pub async fn made_up(
+    app: &App,
+    me: i64,
+    name: &str,
+    bytes: &[u8],
+    said: &str,
+    shown: Option<(u16, u16)>,
+) -> Result<File, ApiError> {
+    let part = app.files.begin().await?.push(bytes).await?;
+    keep(app, me, part, text::file_name(name), Some(said), shown).await
 }
 
 /// `GET /<workspace>/files/{id}/{name}`: any name gives the file.

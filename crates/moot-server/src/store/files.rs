@@ -81,6 +81,17 @@ pub fn attach(tx: &Transaction, message_id: i64, user_id: i64, files: &[i64]) ->
     Ok(true)
 }
 
+/// Whether somebody has it as their picture.
+pub fn is_avatar(tx: &Transaction, id: i64) -> Result<bool> {
+    Ok(tx.prepare_cached("SELECT 1 FROM users WHERE avatar_file_id = ?1")?.exists([id])?)
+}
+
+/// Its bytes go when no other row names them.
+pub fn remove_file(tx: &Transaction, id: i64) -> Result<()> {
+    tx.execute("DELETE FROM files WHERE id = ?1", [id])?;
+    Ok(())
+}
+
 /// Gives the sha256 of each: their bytes go when no other row names them.
 pub(super) fn remove_files_of(tx: &Transaction, message_id: i64) -> Result<Vec<String>> {
     let mut remove = tx.prepare_cached("DELETE FROM files WHERE message_id = ?1 RETURNING sha256")?;

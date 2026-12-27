@@ -1,0 +1,250 @@
+import { readFileSync } from "node:fs";
+import type { Locator, Page } from "@playwright/test";
+import { box, message } from "./chat";
+import { expect, test } from "./fixtures";
+import type { Person } from "./person";
+
+// Files in a conversation (ui.md, 5.9, and 6, "Files"). How they get there is in uploads.spec.ts.
+
+/** Pictures of the demo team: a drawing of this size. */
+const PICTURES = { "chain.webp": [1200, 900], "wheel.webp": [900, 1200], "wall.webp": [4000, 300], "bench.webp": [1200, 1200] } as const;
+const from = (name: string) => readFileSync(new URL(`../../../moot-server/demo/${name}`, import.meta.url));
+const put = async (who: Person, ...names: (keyof typeof PICTURES)[]) => {
+  const files = [];
+  for (const name of names) files.push((await who.upload(name, "image/webp", from(name), `width=${PICTURES[name][0]}&height=${PICTURES[name][1]}`)).id);
+  return files;
+};
+const picture = (on: Page | Locator, name: string) => on.getByRole("button", { name: `Open ${name}` });
+const shown = (on: Locator) => expect.poll(() => on.locator("img").evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
+const more = (on: Page | Locator, name: string) => on.getByRole("button", { name: `More about ${name}` });
+const viewer = (page: Page, name: string) => page.getByRole("dialog", { name });
+const item = (page: Page, name: string) => page.getByRole("menuitem", { name });
+
+test("E3-04 what could run is only ever saved", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  const script = "<script>document.title = 'ran'; localStorage.setItem('ran', 'yes'); fetch('/api/v1/auth.logout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })</script>";
+  const files = [];
+  for (const [name, type, text] of [
+    ["logo.svg", "image/svg+xml", `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200">${script}<rect width="300" height="200" fill="red"/></svg>`],
+    ["page.html", "text/html", `<!doctype html>${script}`],
+  ] as const) files.push((await mia.upload(name, type, text, "width=300&height=200")).id);
+  await mia.api("message.send", { channel: 1, files });
+
+  const page = await ben.open("/c/1"), asked: string[] = [];
+  page.context().on("page", ({ url }) => asked.push(url()));
+  await expect(page.getByRole("link", { name: "logo.svg" })).toBeVisible();
+  await expect(page.locator("[data-slot=message-files] img")).toHaveCount(0);
+  for (const name of ["logo.svg", "page.html"]) {
+    const saved = page.waitForEvent("download");
+    await page.getByRole("link", { name }).click();
+    expect((await saved).suggestedFilename()).toBe(name);
+  }
+  // The address alone does no more: nothing opens, and it is saved.
+  const address = await page.getByRole("link", { name: "page.html" }).evaluate((link: HTMLAnchorElement) => link.href);
+  const saved = page.waitForEvent("download");
+  await page.goto(address).catch(() => {}); // the page stays where it is, and Playwright calls that a failure
+  await saved;
+  expect(asked).toEqual([]);
+  await expect(page).toHaveTitle("#general · Test");
+  expect(await page.evaluate(() => localStorage.getItem("ran"))).toBeNull();
+  await expect(box(page)).toBeVisible();
+});
+
+test("E3-05 a file is as private as its channel", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), cara = await server.join("cara", "Cara Lind");
+  const { id: channel } = await mia.api("channel.create", { name: "money", kind: "private" });
+  await mia.api("channel.add_member", { channel, user: "ben" });
+  const [file] = await put(mia, "chain.webp");
+  const { files } = await mia.api("message.send", { channel, files: [file!] }), address = files[0]!.url;
+  for (const one of [ben, cara]) one.expectErrors(/404/, /frame is sandboxed/); // no script runs there, and that is also so for those of Playwright
+
+  const his = await ben.open(`/c/${channel}`), hers = await cara.open("/c/1");
+  await shown(picture(his, "chain.webp"));
+  const status = async (page: Page) => { const answer = await page.goto(address); return [answer!.status(), answer!.status() === 200 ? "" : await page.locator("body").innerText()] as const; };
+  expect((await status(his))[0]).toBe(200);
+  const [code, words] = await status(hers);
+  expect([code, words]).toEqual([404, expect.stringContaining("That file is gone.")]);
+
+  await ben.api("channel.leave", { channel });
+  // The browser has it from before, and asks all the same.
+  expect(await status(his)).toEqual([404, words]);
+});
+
+test("E3-08 a file that its owner deletes goes for everybody, live", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  const files = await put(mia, "chain.webp", "bench.webp");
+  await mia.api("message.send", { channel: 1, text: "The drive and the plan", files });
+  const [alone] = await put(mia, "wheel.webp");
+  const { files: [last] } = await mia.api("message.send", { channel: 1, files: [alone!] });
+  const hers = await mia.open("/c/1"), his = await ben.open("/c/1");
+  ben.expectErrors(/404/);
+  for (const page of [hers, his]) for (const name of ["chain.webp", "bench.webp", "wheel.webp"]) await expect(picture(page, name)).toBeVisible();
+
+  // He may save it, and no more.
+  await picture(his, "chain.webp").hover();
+  await more(his, "chain.webp").click();
+  await expect(his.getByRole("menuitem")).toHaveText(["Download"]);
+  const saved = his.waitForEvent("download");
+  await item(his, "Download").click();
+  expect((await saved).suggestedFilename()).toBe("chain.webp");
+
+  // She is asked, and can think better of it.
+  const ask = async (name: string, answer: "Cancel" | "Delete") => {
+    await picture(hers, name).hover();
+    await more(hers, name).click();
+    await item(hers, "Delete file").click();
+    const question = hers.getByRole("alertdialog", { name: `Delete ${name}?` });
+    await expect(question).toContainText("It goes away for everyone.");
+    await question.getByRole("button", { name: answer }).click();
+    await expect(question).toHaveCount(0);
+    await expect(box(hers)).toBeFocused();
+  };
+  await ask("chain.webp", "Cancel");
+  await expect(picture(his, "chain.webp")).toBeVisible();
+  await ask("chain.webp", "Delete");
+  for (const page of [hers, his]) {
+    await expect(picture(page, "chain.webp")).toHaveCount(0);
+    await expect(picture(message(page, "The drive and the plan"), "bench.webp")).toBeVisible();
+  }
+
+  // With its only file a message without a text goes too.
+  await ask("wheel.webp", "Delete");
+  for (const page of [hers, his]) await expect(page.getByRole("article")).toHaveCount(1);
+  expect((await his.goto(last!.url))!.status()).toBe(404);
+  await expect(his.locator("body")).toContainText("That file is gone.");
+});
+
+test("the pictures of a message, one after the other, with the keys and with the mouse", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/c/1"), keys = page.keyboard;
+  await mia.api("message.send", { channel: 1, text: "Three", files: await put(mia, "chain.webp", "wheel.webp", "bench.webp") });
+  await expect(page.getByRole("list", { name: "Pictures" }).getByRole("button", { name: /^Open/ })).toHaveCount(3);
+
+  // From the message with Tab: its face and its toolbar come first.
+  await message(page, "Three").focus();
+  await expect(async () => { await keys.press("Tab"); await expect(picture(page, "chain.webp")).toBeFocused({ timeout: 50 }); }).toPass({ intervals: [0] });
+  await keys.press("Enter");
+  await expect(viewer(page, "chain.webp")).toBeVisible();
+  await expect(viewer(page, "chain.webp")).toContainText("Mia Larsen · ");
+  await expect(page.getByRole("button", { name: "Picture before" })).toBeDisabled();
+  await keys.press("ArrowLeft");
+  await keys.press("ArrowRight");
+  await expect(viewer(page, "wheel.webp")).toBeVisible();
+  await expect(viewer(page, "wheel.webp")).toContainText("2 of 3");
+  await page.getByRole("button", { name: "Next picture" }).click();
+  await expect(viewer(page, "bench.webp")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Next picture" })).toBeDisabled();
+  const saved = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download" }).click();
+  expect((await saved).suggestedFilename()).toBe("bench.webp");
+  // Never larger than it is, and never larger than the window.
+  const { width, height } = (await page.getByRole("img", { name: "bench.webp" }).boundingBox())!;
+  expect(width).toBeLessThanOrEqual(1200);
+  expect(height).toBeLessThanOrEqual(840);
+  expect(Math.abs(width - height)).toBeLessThan(2);
+  await keys.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(picture(page, "chain.webp")).toBeFocused();
+
+  // Who uses the mouse goes on writing. A press beside the picture closes it, and so does Back.
+  await picture(page, "wheel.webp").click();
+  await expect(viewer(page, "wheel.webp")).toBeVisible();
+  await page.mouse.click(200, 700);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(box(page)).toBeFocused();
+  await picture(page, "wheel.webp").click();
+  await expect(viewer(page, "wheel.webp")).toBeVisible();
+  await page.evaluate(() => history.back());
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page).toHaveTitle("#general · Test");
+
+  // It is deleted from here too, and one that goes meanwhile makes room for the next.
+  const { items } = await mia.api("message.list", { channel: 1 }), [first, second] = items.at(-1)!.files;
+  await picture(page, "chain.webp").click();
+  await mia.api("file.delete", { file_id: first!.id });
+  await expect(viewer(page, "wheel.webp")).toBeVisible();
+  await page.getByRole("button", { name: "Delete file" }).click();
+  await page.getByRole("alertdialog", { name: "Delete wheel.webp?" }).getByRole("button", { name: "Delete" }).click();
+  await expect(picture(page, "wheel.webp")).toHaveCount(0);
+  await expect(mia.api("file.show", { file_id: second!.id })).rejects.toThrow("not_found");
+  await expect(picture(page, "bench.webp")).toBeVisible();
+});
+
+test("a picture has its room before it comes, and nothing moves", async ({ server }) => {
+  const mia = await server.setup();
+  for (const [i, name] of (["chain.webp", "wall.webp", "wheel.webp"] as const).entries()) await mia.api("message.send", { channel: 1, text: `Picture ${i}`, files: await put(mia, name) });
+  await mia.api("message.send", { channel: 1, text: "And that is all" });
+  const page = await mia.open("/settings");
+  let free = () => {};
+  const held = new Promise<void>((go) => { free = go; });
+  await page.route("**/files/**", async (route) => { await held; await route.continue(); });
+  await page.goto("/c/1");
+  const places = () => page.getByRole("article").evaluateAll((all) => all.map((el) => el.getBoundingClientRect().toJSON() as DOMRect));
+  await expect(picture(page, "wheel.webp")).toBeVisible();
+  const before = await places(), sizes = async () => Promise.all(["chain.webp", "wall.webp", "wheel.webp"].map(async (name) => { const b = (await picture(page, name).boundingBox())!; return [Math.round(b.width), Math.round(b.height)]; }));
+  expect(await sizes()).toEqual([[400, 300], [400, 80], [240, 320]]);
+  free();
+  await shown(picture(page, "wheel.webp"));
+  expect(await places()).toEqual(before);
+});
+
+test("a file that is gone from the server says so in its place, and a film and a sound play", async ({ server, page: maker }) => {
+  const mia = await server.setup();
+  mia.expectErrors(/404/);
+  // A film that no camera made: a second of a canvas.
+  await maker.goto(`${server.url}/login`);
+  const film = await maker.evaluate(async () => {
+    const canvas = Object.assign(document.createElement("canvas"), { width: 320, height: 180 }), pen = canvas.getContext("2d")!, parts: Blob[] = [];
+    const recorder = new MediaRecorder(canvas.captureStream(20), { mimeType: "video/webm" });
+    recorder.ondataavailable = ({ data }) => parts.push(data);
+    const done = new Promise((end) => { recorder.onstop = end; });
+    recorder.start();
+    for (let i = 0; i < 20; i++) { pen.fillStyle = `hsl(${i * 18} 50% 50%)`; pen.fillRect(0, 0, 320, 180); await new Promise(requestAnimationFrame); }
+    recorder.stop();
+    await done;
+    return [...new Uint8Array(await new Blob(parts).arrayBuffer())];
+  });
+  const files = [(await mia.upload("ride.webm", "video/webm", new Uint8Array(film))).id, (await mia.upload("bell.wav", "audio/wav", from("tandem.wav"))).id];
+  await mia.api("message.send", { channel: 1, text: "Moving", files });
+  await mia.api("message.send", { channel: 1, text: "Gone", files: await put(mia, "chain.webp") });
+  const page = await mia.open("/settings");
+  await page.route("**/chain.webp", (route) => route.fulfill({ status: 404 }));
+  await page.goto("/c/1");
+  const ready = (tag: "video" | "audio") => page.locator(tag).evaluate((el: HTMLMediaElement) => el.readyState >= 1 && el.error === null);
+  await expect.poll(() => ready("video")).toBe(true);
+  await expect.poll(() => ready("audio")).toBe(true);
+  const gone = message(page, "Gone");
+  await expect(gone.getByText("Can’t show this file")).toBeVisible();
+  await expect(gone.getByText("chain")).toBeVisible();
+  await expect(picture(gone, "chain.webp")).toHaveCount(0);
+  await expect(message(page, "Moving").getByText("Can’t show this file")).toHaveCount(0);
+});
+
+test("on a phone a finger opens a picture, and one that stays on it opens the message", async ({ server }) => {
+  const mia = await server.setup();
+  await mia.api("message.send", { channel: 1, files: await put(mia, "chain.webp", "wheel.webp") });
+  const id = (await mia.upload("frame plan.pdf", "application/pdf", from("rack.pdf"))).id;
+  await mia.api("message.send", { channel: 1, text: "And the plan", files: [id] });
+  const page = await mia.open("/c/1", { size: "phone" });
+  await expect(more(page, "chain.webp")).toBeHidden();
+  await picture(page, "chain.webp").tap();
+  await expect(viewer(page, "chain.webp")).toContainText("1 of 2");
+  await page.getByRole("button", { name: "Next picture" }).tap();
+  await expect(viewer(page, "wheel.webp")).toBeVisible();
+  await page.getByRole("button", { name: "Close" }).tap();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  const { x, y } = (await picture(page, "chain.webp").boundingBox())!, touch = await page.context().newCDPSession(page);
+  await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: x + 40, y: y + 40 }] });
+  await expect(page.getByRole("menuitem", { name: "Reply in thread" })).toBeVisible();
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect(page.getByRole("menu")).toContainText("chain.webp, wheel.webp");
+  await expect(item(page, "Copy text")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+
+  // A card has its menu in sight, and a PDF opens beside moot.
+  await more(page, "frame plan.pdf").tap();
+  await expect(page.getByRole("menuitem")).toHaveText(["Download", "Delete file"]);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("link", { name: "frame plan.pdf" })).toHaveAttribute("target", "_blank");
+});

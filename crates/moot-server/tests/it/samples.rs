@@ -53,7 +53,7 @@ pub fn sample(id: &str) -> Value {
         "message.edit" => json!({"message_id": 1, "text": "Hello again"}),
         "message.react" | "message.unreact" => json!({"message_id": 1, "emoji": "🎉"}),
         // The first one that is uploaded.
-        "file.show" => json!({"file_id": 1}),
+        "file.show" | "file.delete" => json!({"file_id": 1}),
         "invite.create" => json!({"days": 1, "max_uses": 1}),
         // The first one that is made.
         "invite.revoke" => json!({"invite_id": 1}),

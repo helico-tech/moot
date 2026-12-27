@@ -26,7 +26,7 @@ export function usePageFocus() {
     moved.current = false;
     if (!takes) return;
     // Never behind an open dialog: what one types would go there unseen. One that closes gives the focus to the page itself.
-    const give = () => { if (!page.contains(document.activeElement) && !document.querySelector("[data-slot=dialog][data-open]")) focusPage(page); };
+    const give = () => { if (!page.contains(document.activeElement) && !document.querySelector(":is([data-slot=dialog], [data-slot=image-viewer])[data-open]")) focusPage(page); };
     give();
     queueMicrotask(give); // what led here can be in a sheet that closes with it, and until it has the page takes no focus
   }, [pathname, how, phone]);

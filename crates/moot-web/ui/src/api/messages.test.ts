@@ -1,7 +1,7 @@
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, expect, test, vi } from "vitest";
 import { applyEvent, BOOT, type Boot, type Event, startOver } from "./events";
-import { changed, listKey, loadNewer, loadOlder, lookAgain, type Message, type Page, patchPage, put, readPage } from "./messages";
+import { changed, listKey, loadNewer, loadOlder, lookAgain, type Message, type Page, patchPage, put, readPage, withoutFile } from "./messages";
 import { UNSENT } from "./unsent";
 
 const message = (id: number, more: Partial<Message> = {}): Message => ({
@@ -449,6 +449,20 @@ test("the answer to my own change leaves the thread as it is, when a reply was f
   for (const root of [now()!.items[1], thread().root]) expect(root).toMatchObject({ text: "", deleted_at: 60_000, reply_count: 1 });
   changed(qc, { ...message(4, { thread_id: 2 }), text: "", deleted_at: 60_000 }); // a reply of mine
   expect(ids(thread())).toEqual([]);
+});
+
+test("a file that I delete goes from its message, and with the last one the message goes when it has no text", () => {
+  const file = (id: number) => ({ id, name: `${id}.png` }) as Message["files"][number], two = message(2, { text: "", files: [file(7), file(8)], reactions: [{ emoji: "👍", user_ids: [2] }] });
+  const { qc, now } = cache({ ...page([1, 2, 3]), items: [message(1, { files: [file(9)] }), two, message(3)] });
+  withoutFile(qc, two, 7);
+  expect(now()!.items[1]).toEqual({ ...two, files: [file(8)] });
+  const once = now();
+  withoutFile(qc, two, 7); // the event was faster
+  expect(now()).toBe(once);
+  withoutFile(qc, two, 8);
+  expect(ids(now())).toEqual([1, 3]);
+  withoutFile(qc, message(1), 9);
+  expect(now()!.items[0]).toEqual(message(1));
 });
 
 test("a root of mine that went with the answer is back when a reply was there before that", () => {

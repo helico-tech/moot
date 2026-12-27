@@ -41,12 +41,12 @@ const AVATARS = ["#6E56B5", "#2F7A5B", "#4A5FA5", "#A8563A", "#8A6420", "#2A7480
 const MARK = ["#2F6BE0", "#FFFFFF", "#C93636"];
 const RADII = [0, 4, 6, 8, 12];
 
-/** ui.md, sections 2 and 3. A dialog on a phone is a sheet, as wide as the screen. */
+/** ui.md, sections 2 and 3. A dialog on a phone is a sheet, as wide as the screen. The image viewer is a dialog to who hears it, and has all of the window. */
 const SIZES = [
   { of: "[data-slot=page-header]", side: "height", desktop: [52], phone: [52] },
   { of: "[data-slot=nav-item]", side: "height", desktop: [28], phone: [44] },
   { of: "[data-slot=button], [data-slot=icon-button], [data-slot=input], [data-slot=select]", side: "height", desktop: [28, 32, 40], phone: [44] },
-  { of: "[role=dialog]:not([data-slot=popover]), [role=alertdialog]", side: "width", desktop: [400, 480, 560], phone: null },
+  { of: "[role=dialog]:not([data-slot=popover], [data-slot=image-viewer]), [role=alertdialog]", side: "width", desktop: [400, 480, 560], phone: null },
 ] as const;
 
 const RULES = { TOKENS, TYPE, CODE, AVATARS, MARK, RADII, SIZES };

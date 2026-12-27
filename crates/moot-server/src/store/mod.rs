@@ -42,7 +42,7 @@ pub use channels::{
     rename_workspace, set_notify, update_channel, workspace, workspace_name,
 };
 pub use events::{Frame, Live, Out, Page, Sent, events_after, newest_seq};
-pub use files::{NewFile, add_file, all_named, attach, file_for, is_named};
+pub use files::{NewFile, add_file, all_named, attach, file_for, is_avatar, is_named, remove_file};
 pub use invites::{add_invite, count_use, find_invite, invite_behind, open_invites, revoke_invite};
 pub use messages::{
     Part, add_message, channel_of_message, delete_message, edit_message, message, message_for, message_with_nonce,

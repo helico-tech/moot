@@ -9,6 +9,7 @@ import { Tag } from "@/components/ui/tag";
 import { toast } from "@/components/ui/toast";
 import { base } from "@/lib/address";
 import { copy } from "@/lib/copy";
+import { inWords } from "@/lib/files";
 import { front, pageOf, Reach } from "@/lib/focus";
 import { moment, sameDay, shortMoment, shortTime, time } from "@/lib/format";
 import { useHold } from "@/lib/hold";
@@ -18,6 +19,7 @@ import { usePhone } from "@/lib/phone";
 import { QUICK } from "@/lib/recent";
 import { cn } from "@/lib/utils";
 import { EmojiPicker } from "./EmojiPicker";
+import { Files, type Filing } from "./Files";
 import { type Reacting, Reactions } from "./Reactions";
 
 const JOINS = 5 * 60_000;
@@ -50,6 +52,7 @@ type Props = {
   onAuthor?: (user: number) => void;
   /** Without it nobody reacts to it: the server does not have it. */
   reacting?: Reacting;
+  filing?: Filing;
   /** Whether one can write here. */
   writes?: boolean;
   /** Opens its thread. Not in the thread itself. */
@@ -63,7 +66,7 @@ type Props = {
   children?: ReactNode;
 };
 
-export const Message = memo(function Message({ message, author, joined, stop, lit, sending = false, live = false, mine = false, forYou = false, today, onAuthor, reacting, writes = false, onThread, onEdit, onDelete, editor, children }: Props) {
+export const Message = memo(function Message({ message, author, joined, stop, lit, sending = false, live = false, mine = false, forYou = false, today, onAuthor, reacting, filing, writes = false, onThread, onEdit, onDelete, editor, children }: Props) {
   const { text, created_at, edited_at, deleted_at } = message, at = today === undefined || sameDay(created_at, today) ? time(created_at) : shortMoment(created_at, today), clock = { dateTime: new Date(created_at).toISOString(), title: moment(created_at) };
   const gone = deleted_at !== null, does = live && !gone && !editor;
   const row = useRef<HTMLElement>(null);
@@ -130,7 +133,8 @@ export const Message = memo(function Message({ message, author, joined, stop, li
           </div>
         )}
         {gone ? <p className="text-base text-faint italic">This message was deleted.</p>
-          : editor || <Reach value={inside}><MessageText text={text} edited={edited_at} named={live ? message.mentions : undefined} className={cn(sending && "animate-sending text-muted-foreground")} /></Reach>}
+          : editor || ((text !== "" || edited_at !== null || message.files.length === 0) && <Reach value={inside}><MessageText text={text} edited={edited_at} named={live ? message.mentions : undefined} className={cn(sending && "animate-sending text-muted-foreground")} /></Reach>)}
+        {!gone && filing && message.files.length > 0 && <Reach value={inside}><Files message={message} {...filing} /></Reach>}
         {!gone && reacting && message.reactions.length > 0 && <Reach value={inside}><Reactions message={message} whose={whose} adds={does && writes} {...reacting} /></Reach>}
         <Reach value={inside}>{children}</Reach>
       </div>
@@ -166,7 +170,7 @@ function Actions({ message, author, whose, open, setOpen, reacts, onThread, onEd
       back={back}
       trigger={<IconButton ref={(button) => { page.current = pageOf(button) ?? page.current; }} icon="more" label={`More about ${whose} message`} size="sm" className="data-popup-open:bg-accent" />}
     >
-      {phone && <MenuTitle title={author} text={<>{moment(created_at)}{edited && <><br />{edited}</>}<span dir="auto" title={message.text} className="mt-1 block truncate text-foreground">{message.text}</span></>} />}
+      {phone && <MenuTitle title={author} text={<>{moment(created_at)}{edited && <><br />{edited}</>}<span dir="auto" title={inWords(message)} className="mt-1 block truncate text-foreground">{inWords(message)}</span></>} />}
       {phone && reacts && (
         <MenuFaces label="React">
           {QUICK.map((emoji) => {
@@ -177,7 +181,7 @@ function Actions({ message, author, whose, open, setOpen, reacts, onThread, onEd
         </MenuFaces>
       )}
       {phone && onThread && <MenuItem icon="comment" onClick={() => { taken.current = true; onThread(message, false); }}>Reply in thread</MenuItem>}
-      <MenuItem icon="copy" onClick={() => void take(message.text, "Copied.")}>Copy text</MenuItem>
+      {message.text !== "" && <MenuItem icon="copy" onClick={() => void take(message.text, "Copied.")}>Copy text</MenuItem>}
       <MenuItem icon="link" onClick={() => void take(`${location.origin}${base()}${address}`, "Link copied.")}>Copy link</MenuItem>
       {onEdit && <MenuItem icon="edit" onClick={(event) => { taken.current = true; onEdit(message, byKey(event)); }}>Edit</MenuItem>}
       {onDelete && <MenuLine />}
@@ -220,7 +224,7 @@ function useNear(does: boolean, row: RefObject<HTMLElement | null>) {
   const opened = menu !== "closed" || picker !== "closed";
   useEffect(() => (opened ? () => void requestAnimationFrame(() => setFocus(isAt())) : undefined), [opened]);
   // Not in what a button of it has opened: that lies elsewhere.
-  const hold = useHold(() => setMenu("open"), ({ target, currentTarget }) => does && currentTarget.contains(target as Element) && !(target as Element).closest("button, textarea"));
+  const hold = useHold(() => setMenu("open"), ({ target, currentTarget }) => does && currentTarget.contains(target as Element) && !(target as Element).closest("button:not([data-slot=picture]), textarea, video, audio"));
 
   return {
     over: mouse || focus || opened,

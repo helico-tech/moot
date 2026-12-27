@@ -4,14 +4,14 @@ use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::net::Ipv4Addr;
 
-use moot_api::{ChannelKind, Role, Time, UserRef};
+use moot_api::{ChannelKind, Role, Time, User, UserRef};
 use serde_json::{Value, json};
 
 use crate::auth::{Asks, Browser, Caller, Key};
 use crate::ops::{self, Cx, Place};
 use crate::passkeys::New;
 use crate::store::{self, Kind, Known, NewAccount, NewUser, Result, Store, Uid};
-use crate::{App, Clock, Server, Settings, Shared};
+use crate::{App, Clock, Server, Settings, Shared, files};
 
 const MINUTE: i64 = 60_000;
 const HOUR: i64 = 60 * MINUTE;
@@ -67,6 +67,23 @@ const DIRECT: &[(&str, &[&str], &str)] = &[
     ("priya", &["mia", "jonas"], include_str!("../demo/dm-priya-jonas.txt")),
     ("maximiliane-hohenberg", &["mia"], include_str!("../demo/dm-maximiliane.txt")),
     ("noor", &["mia"], include_str!("../demo/dm-noor.txt")),
+];
+
+/// What they sent each other: its name in `demo/`, what is in it, its type, and the width and the height of a picture. All of it
+/// is drawn, written or made for moot.
+type Files = &'static [(&'static str, &'static [u8], &'static str, Option<(u16, u16)>)];
+const FILES: Files = &[
+    ("tandem.webp", include_bytes!("../demo/tandem.webp"), "image/webp", Some((1600, 900))),
+    ("wall.webp", include_bytes!("../demo/wall.webp"), "image/webp", Some((4000, 300))),
+    ("wheel.webp", include_bytes!("../demo/wheel.webp"), "image/webp", Some((900, 1200))),
+    ("chain.webp", include_bytes!("../demo/chain.webp"), "image/webp", Some((1200, 900))),
+    ("close.webp", include_bytes!("../demo/close.webp"), "image/webp", Some((900, 1200))),
+    ("bench.webp", include_bytes!("../demo/bench.webp"), "image/webp", Some((1200, 1200))),
+    ("street.webp", include_bytes!("../demo/street.webp"), "image/webp", Some((1600, 1000))),
+    ("rack.pdf", include_bytes!("../demo/rack.pdf"), "application/pdf", None),
+    ("rack.zip", include_bytes!("../demo/rack.zip"), "application/zip", None),
+    ("tandem.wav", include_bytes!("../demo/tandem.wav"), "audio/wav", None),
+    ("prices.csv", include_bytes!("../demo/prices.csv"), "text/csv", None),
 ];
 
 /// How long ago Mia last read a channel in which something is new since: 3 messages, 128 and a few. Everybody has read the rest.
@@ -265,8 +282,9 @@ fn channels(channels: Channels, talk: Talk) -> Vec<Deed> {
         }
     }
     for &(channel, talk) in talk {
-        for Said { ago, handle, thread, text } in messages(talk) {
-            deeds.push((ago, handle, "message.send", json!({"channel": channel, "text": text, "thread": thread})));
+        for Said { ago, handle, thread, text, files } in messages(talk) {
+            let input = json!({"channel": channel, "text": text, "thread": thread, "files": files});
+            deeds.push((ago, handle, "message.send", input));
         }
     }
     deeds
@@ -308,8 +326,9 @@ async fn at_the_shop(app: &App) -> Result<()> {
         let talk = messages(talk);
         let start = talk.first().map_or(0, |said| said.ago);
         deeds.push((start + 1, opener, "dm.open", json!({"dm": i, "users": others})));
-        for Said { ago, handle, thread, text } in talk {
-            deeds.push((ago, handle, "message.send", json!({"dm": i, "text": text, "thread": thread})));
+        for Said { ago, handle, thread, text, files } in talk {
+            let input = json!({"dm": i, "text": text, "thread": thread, "files": files});
+            deeds.push((ago, handle, "message.send", input));
         }
         for handle in others.iter().copied().chain([opener]) {
             // Tom’s last one is new for her.
@@ -357,6 +376,10 @@ async fn do_all(app: &App, mut deeds: Vec<Deed>) -> Result<()> {
                 input[field] = json!(ids.get(&then));
             }
         }
+        // They have uploaded them just before.
+        for file in input.get_mut("files").and_then(Value::as_array_mut).into_iter().flatten() {
+            *file = json!(uploaded(app, ago, handle, file.as_str().unwrap_or_default()).await?);
+        }
         let starts = op == "message.send" && input["channel"] == "general" && input["thread"].is_null();
         let done = did(app, ago, handle, op, input).await?;
         if starts {
@@ -372,6 +395,8 @@ struct Said<'a> {
     handle: &'a str,
     thread: Option<i64>,
     text: String,
+    /// The lines that start with `📎`, without it: which of [`FILES`], and what they call it.
+    files: Vec<&'a str>,
 }
 
 /// The messages of a file. Those that start with `↳` are the replies to the last one before them that does not.
@@ -381,7 +406,15 @@ fn messages(talk: &str) -> Vec<Said<'_>> {
         if let Some((ago, handle, text)) = start_of(line) {
             let reply = text.strip_prefix("↳ ");
             root = if reply.is_some() { root } else { Some(ago) };
-            all.push(Said { ago, handle, thread: reply.and(root), text: reply.unwrap_or(text).into() });
+            all.push(Said {
+                ago,
+                handle,
+                thread: reply.and(root),
+                text: reply.unwrap_or(text).into(),
+                files: Vec::new(),
+            });
+        } else if let (Some(said), Some(file)) = (all.last_mut(), line.strip_prefix("📎 ")) {
+            said.files.push(file);
         } else if let Some(Said { text, .. }) = all.last_mut() {
             text.push('\n');
             text.push_str(line);
@@ -400,13 +433,28 @@ fn start_of(line: &str) -> Option<(i64, &str, &str)> {
     Some((ago, parts.next()?, parts.next()?))
 }
 
-/// One of them called this operation, so long ago.
-async fn did(app: &App, ago: i64, handle: &str, op: &str, input: Value) -> Result<Value> {
+/// moot as it was so long ago, and one of them.
+async fn back_then(app: &App, ago: i64, handle: &str) -> Result<(App, Time, User)> {
     let then = Time(app.clock.now().0 - ago);
     let settings = Settings { clock: Clock::stopped_at(then), limits: false, ..app.settings.clone() };
     let app = App { shared: Shared { settings, ..app.shared.clone() }, ..app.clone() };
     let who = UserRef::Handle(handle.into());
     let user = app.store.read(move |tx| store::user(tx, &who)).await?;
+    Ok((app, then, user))
+}
+
+/// One of them uploaded this, so long ago. `file` as in [`Said`].
+async fn uploaded(app: &App, ago: i64, handle: &str, file: &str) -> Result<i64> {
+    let (app, _, user) = back_then(app, ago, handle).await?;
+    let (which, name) = file.split_once(' ').unwrap_or_default();
+    let found = FILES.iter().find(|(one, ..)| *one == which);
+    let (_, bytes, kind, shown) = found.ok_or_else(|| store::Error::Other(format!("there is no file {which:?}")))?;
+    Ok(files::made_up(&app, user.id, name, bytes, kind, *shown).await?.id)
+}
+
+/// One of them called this operation, so long ago.
+async fn did(app: &App, ago: i64, handle: &str, op: &str, input: Value) -> Result<Value> {
+    let (app, then, user) = back_then(app, ago, handle).await?;
     let mut browser = Browser::default();
     browser.address = Some("http://localhost".into());
     let caller =

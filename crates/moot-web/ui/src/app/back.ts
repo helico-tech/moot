@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { useLocation } from "react-router";
 
 /** What Back closes first. Not a tooltip: nobody opened it. */
-export const LAYERS = ["dialog", "sheet", "menu", "popover"].map((slot) => `[data-slot=${slot}][data-open]`).join();
+export const LAYERS = ["dialog", "image-viewer", "sheet", "menu", "popover"].map((slot) => `[data-slot=${slot}][data-open]`).join();
 
 let at: number | undefined; // the place of the page in the browser's history, as the router counts. None: Back is not ours
 let returning = false;

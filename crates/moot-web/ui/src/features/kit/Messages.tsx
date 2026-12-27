@@ -7,10 +7,12 @@ import { ConversationSkeleton } from "@/features/conversation/ConversationSkelet
 import { DayLine } from "@/features/conversation/DayLine";
 import { EditorBox } from "@/features/conversation/Editor";
 import { Message } from "@/features/conversation/Message";
+import type { Filing } from "@/features/conversation/Files";
 import { NotSent } from "@/features/conversation/Messages";
 import type { Reacting } from "@/features/conversation/Reactions";
 import { ThreadLine } from "@/features/thread/ThreadLine";
 import { ThreadSkeleton } from "@/features/thread/ThreadSkeleton";
+import type { File } from "@/lib/files";
 import { type Names, NamesContext } from "@/lib/mentions";
 import { bot, jonas, lucia, maximiliane, omar, pictured, priya, tom } from "./people";
 
@@ -57,8 +59,25 @@ const REACTIONS: Row[] = [
   { message: of("@mia as many as there can be.", 0, { mentions: [1], reactions: [..."👍😂🎉👀✅🙏💐🚲🍀💪🦆👏👋😢🔥🌧🥐🍲🚀☕"].map((emoji, i) => by(emoji, ...all.slice(i % 4, (i % 4) + 1 + (i % 3)))) }), author: jonas, forYou: true },
 ];
 
+/** Drawn here, for the kit has no server. A `url` of nothing does not load, and no film or sound does. */
+const hills = (w: number, h: number) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 100 100" preserveAspectRatio="none"><path fill="#A9C7D6" d="M0 0h100v100H0z"/><path fill="#7FA182" d="M0 60q30-25 55-5t45-10v55H0z"/><path fill="#4F7C62" d="M0 85q40-25 100-5v20H0z"/></svg>`)}`;
+const file = (name: string, type: string, size: number, width: number | null = null, height: number | null = null, url = width && height ? hills(width, height) : ""): File => ({ id: ++ids, user_id: 1, message_id: 1, name, type, size, width, height, url, created_at: NINE });
+const image = (name: string, width: number, height: number, url?: string) => file(name, "image/png", 48_000, width, height, url);
+const NONE = "data:image/png;base64,AAAA";
+const FILING: Filing = { me: pictured.id, admin: false, onOpen: () => {}, onDelete: () => {} };
+const FILES: Row[] = [
+  { message: of("One picture has its own shape.", 0, { files: [image("harbour.png", 1600, 900)] }), author: tom },
+  { message: of("", 1, { files: [image("tower.png", 600, 1800)] }), author: tom, joined: true },
+  { message: of("A small one, a very wide one, and one of which nobody knows how large it is.", 0, { files: [image("icon.png", 24, 24)] }), author: priya },
+  { message: of("", 1, { files: [image("panorama.png", 4000, 300)] }), author: priya, joined: true },
+  { message: of("", 2, { files: [file("scan.png", "image/png", 48_000, null, null, hills(300, 500))] }), author: priya, joined: true },
+  { message: of("Several are squares. One of these is gone.", 0, { reactions: [by("👍", tom.id)], files: [image("one.png", 1600, 900), image("two.png", 900, 1600), image("three-with-a-name-that-is-long.png", 800, 800, NONE), image("four.png", 800, 600), image("five.png", 1200, 1200)] }), author: jonas },
+  { message: of("One that is gone, and a film and a sound that are too.", 0, { files: [image("harbour-at-night.png", 1600, 900, NONE), file("ride.mp4", "video/mp4", 18_400_000), file("bell.mp3", "audio/mpeg", 240_000)] }), author: maximiliane },
+  { message: of("All else is a card.", 0, { files: [file("frame-plan.pdf", "application/pdf", 1_240_000), file("the-workshop-as-it-was-in-spring-before-we-painted-it.svg", "image/svg+xml", 3_800), file("old-film.avi", "video/x-msvideo", 94_000_000), file("parts.zip", "application/zip", 12)] }), author: pictured },
+];
+
 type Row = { message: Of; author: Face; joined?: boolean; lit?: boolean; forYou?: boolean; live?: boolean; sending?: boolean; editor?: ReactNode; children?: ReactNode };
-const Shown = ({ joined = false, lit = false, live = true, ...row }: Row) => <Message joined={joined} lit={lit} live={live} stop reacting={REACTING} writes {...row} />;
+const Shown = ({ joined = false, lit = false, live = true, ...row }: Row) => <Message joined={joined} lit={lit} live={live} stop reacting={REACTING} filing={FILING} writes {...row} />;
 
 const failed = of("Is anybody at the shop?", 0, { failed: true });
 const PLAIN: Row[] = [
@@ -117,7 +136,7 @@ const Part = ({ title, children }: { title: string; children: ReactNode }) => (
   </section>
 );
 
-/** `/kit/messages`: what a conversation is made of. Files come with their milestone. */
+/** `/kit/messages`: what a conversation is made of. */
 export default function Messages() {
   return (
     <main className="mx-auto max-w-260 py-8">
@@ -138,6 +157,7 @@ export default function Messages() {
       <Part title="Reactions">
         <NamesContext value={NAMES}>{REACTIONS.map((row) => <Shown key={row.message.id} {...row} />)}</NamesContext>
       </Part>
+      <Part title="Files">{FILES.map((row) => <Shown key={row.message.id} {...row} />)}</Part>
       <Part title="Threads">
         {THREADS.map(([root, users, news]) => (
           <Shown key={root.id} message={root} author={priya}><ThreadLine root={root} users={users} today={NINE + 60 * MINUTE} news={news} onOpen={() => {}} /></Shown>

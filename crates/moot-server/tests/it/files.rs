@@ -416,6 +416,23 @@ async fn the_same_bytes_from_two_people() {
     assert_eq!(ada.upload("hi.txt", "text/plain", b"hi").await, 3);
 }
 
+/// The same when it is only the file that goes, and not its message.
+#[tokio::test]
+async fn one_of_two_deletes_their_file() {
+    let s = TestServer::start().await;
+    let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+    for client in [&ada, &ben] {
+        let id = client.upload("hi.txt", "text/plain", b"hi").await;
+        client.call("message.send", json!({"channel": "general", "text": "Look", "files": [id]})).await;
+    }
+    ada.call("file.delete", json!({"file_id": 1})).await;
+    assert_eq!(refused(get(&ada, "/files/1/hi.txt", &[]).await).await, (404, GONE.into()));
+    assert_eq!(get(&ada, "/files/2/hi.txt", &[]).await.text().await.unwrap(), "hi");
+    assert_eq!(on_disk(&s), [HI]);
+    ben.call("file.delete", json!({"file_id": 2})).await;
+    assert_eq!((on_disk(&s), rows(&s).await), (vec![], json!(0)));
+}
+
 /// One takes the bytes away while another brings the same ones.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_upload_never_loses_its_bytes_to_a_delete() {

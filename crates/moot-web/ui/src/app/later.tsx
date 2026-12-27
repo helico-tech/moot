@@ -5,7 +5,7 @@ import { toast } from "@/components/ui/toast";
 import { LAYERS } from "./back";
 import { late, renew } from "./Pane";
 
-/* What the first screen has no use for, and which has to be there at once when somebody wants it: the dialogs that make or change something, and the list of all channels. It comes in one file of its own. */
+/* What the first screen has no use for, and which has to be there at once when somebody wants it: the dialogs that make or change something, the list of all channels, and pictures at their full size. It comes in one file of its own. */
 
 type Pressed = { currentTarget: Element | null };
 /** Opens a dialog. What was pressed has the focus again when it closes. */
@@ -92,6 +92,8 @@ export const useAddPeople = dialog(({ AddPeople }) => AddPeople);
 export const useNewWorkspace = dialog(({ NewWorkspace }) => NewWorkspace);
 /** Of a new channel, or of the one that is given. */
 export const useChannelForm = dialog(({ ChannelForm }) => ChannelForm);
+/** Of the pictures of a message. */
+export const useImageViewer = dialog(({ ImageViewer }) => ImageViewer);
 
 /** On `/channels`. */
 export const ChannelList = late(async () => ({ default: (await get()).ChannelList }));

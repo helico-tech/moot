@@ -1,0 +1,108 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Contents 5 0 R /Resources << /Font << /F1 7 0 R /F2 8 0 R >> >> >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Contents 6 0 R /Resources << /Font << /F1 7 0 R /F2 8 0 R >> >> >>
+endobj
+5 0 obj
+<< /Length 1474 >>
+stream
+0.8 w
+28 28 786 539 re S
+566 28 248 74 re S
+BT /F2 12 Tf 576 84 Td (Harbour Bikes) Tj ET
+BT /F1 11 Tf 576 68 Td (Front rack for the bakery bike) Tj ET
+BT /F1 9 Tf 576 52 Td (Drawn for the demo of moot) Tj ET
+BT /F1 9 Tf 576 38 Td (All sizes in millimetres) Tj ET
+BT /F2 16 Tf 50 536 Td (Front rack, from the side) Tj ET
+BT /F1 9 Tf 724 38 Td (Sheet 1 of 2) Tj ET
+3 w 0.18 0.5 0.48 RG
+150 330 m 520 330 l S
+150 330 m 150 372 l S
+520 330 m 520 372 l S
+150 372 m 520 372 l S
+200 330 m 335 160 l S
+470 330 m 335 160 l S
+0.17 0.2 0.25 RG 2 w
+445 160 m 445 220.753 395.753 270 335 270 c 274.247 270 225 220.753 225 160 c 225 99.247 274.247 50 335 50 c 395.753 50 445 99.247 445 160 c S
+437 160 m 437 216.3346 391.3346 262 335 262 c 278.6654 262 233 216.3346 233 160 c 233 103.6654 278.6654 58 335 58 c 391.3346 58 437 103.6654 437 160 c S
+343 160 m 343 164.4184 339.4184 168 335 168 c 330.5816 168 327 164.4184 327 160 c 327 155.5816 330.5816 152 335 152 c 339.4184 152 343 155.5816 343 160 c S
+0.6 w 0.45 0.5 0.56 RG
+150 400 m 520 400 l S
+150 392 m 150 408 l S
+520 392 m 520 408 l S
+BT /F1 11 Tf 322 406 Td (420) Tj ET
+548 330 m 548 372 l S
+540 330 m 556 330 l S
+540 372 m 556 372 l S
+BT /F1 11 Tf 560 346 Td (48) Tj ET
+120 160 m 120 330 l S
+112 160 m 128 160 l S
+112 330 m 128 330 l S
+BT /F1 11 Tf 92 240 Td (193) Tj ET
+BT /F1 11 Tf 600 440 Td (Tube 16 x 1.5, steel) Tj ET
+BT /F2 11 Tf 600 424 Td (Holds 25 kg. Say 15.) Tj ET
+BT /F1 11 Tf 600 408 Td (Bolts: M6 x 20, four) Tj ET
+endstream
+endobj
+6 0 obj
+<< /Length 816 >>
+stream
+0.8 w
+28 28 786 539 re S
+566 28 248 74 re S
+BT /F2 12 Tf 576 84 Td (Harbour Bikes) Tj ET
+BT /F1 11 Tf 576 68 Td (Front rack for the bakery bike) Tj ET
+BT /F1 9 Tf 576 52 Td (Drawn for the demo of moot) Tj ET
+BT /F1 9 Tf 576 38 Td (All sizes in millimetres) Tj ET
+BT /F2 16 Tf 50 536 Td (Front rack, from above) Tj ET
+BT /F1 9 Tf 724 38 Td (Sheet 2 of 2) Tj ET
+3 w 0.18 0.5 0.48 RG
+150 200 370 264 re S
+2 w
+211.7 200 m 211.7 464 l S
+273.4 200 m 273.4 464 l S
+335.1 200 m 335.1 464 l S
+396.8 200 m 396.8 464 l S
+458.5 200 m 458.5 464 l S
+0.6 w 0.45 0.5 0.56 RG
+150 176 m 520 176 l S
+150 168 m 150 184 l S
+520 168 m 520 184 l S
+BT /F1 11 Tf 322 160 Td (420) Tj ET
+548 200 m 548 464 l S
+540 200 m 556 200 l S
+540 464 m 556 464 l S
+BT /F1 11 Tf 560 328 Td (300) Tj ET
+BT /F1 11 Tf 600 440 Td (Slats: five, 70 apart) Tj ET
+endstream
+endobj
+7 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+8 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000121 00000 n 
+0000000257 00000 n 
+0000000393 00000 n 
+0000001919 00000 n 
+0000002786 00000 n 
+0000002883 00000 n 
+trailer
+<< /Size 9 /Root 1 0 R >>
+startxref
+2985
+%%EOF
