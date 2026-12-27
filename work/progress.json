@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-27T07:08:44.674Z",
+  "updated": "2026-12-27T08:01:56.654Z",
   "phase": "build",
-  "now": "0.4.0: tested whole and reviewed",
+  "now": "0.4.0: checks and review of the whole version",
   "milestones": [
     {
       "id": "M0",
@@ -268,7 +268,7 @@
       "id": "M2.5",
       "title": "Workspaces and passkeys",
       "version": "0.4.0",
-      "status": "doing",
+      "status": "review",
       "release": null,
       "gates": {
         "ci": "pending",
@@ -376,6 +376,20 @@
           "status": "todo",
           "note": "",
           "ui": true
+        },
+        {
+          "id": "M3-06",
+          "title": "A program to download",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M3-07",
+          "title": "moot in a project folder",
+          "status": "todo",
+          "note": "",
+          "ui": false
         },
         {
           "id": "M3-05",
@@ -525,6 +539,70 @@
       ]
     },
     {
+      "id": "M5.5",
+      "title": "Hosting",
+      "version": "0.8.0",
+      "status": "todo",
+      "gates": {
+        "ci": "pending",
+        "e2e": "pending",
+        "design": "pending",
+        "security": "pending"
+      },
+      "stories": [
+        {
+          "id": "M5.5-01",
+          "title": "The trial on Cloudflare itself",
+          "status": "done",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M5.5-02",
+          "title": "moot without an operating system",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M5.5-03",
+          "title": "Workspaces on Cloudflare",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M5.5-04",
+          "title": "Files, pushes and webhooks on Cloudflare",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M5.5-05",
+          "title": "The button, and the way out",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M5.5-06",
+          "title": "A chart for Kubernetes",
+          "status": "todo",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M5.5-07",
+          "title": "Release 0.8.0",
+          "status": "todo",
+          "note": "",
+          "ui": false,
+          "release": true
+        }
+      ]
+    },
+    {
       "id": "M6",
       "title": "Release",
       "version": "1.0.0",
@@ -573,6 +651,13 @@
           "ui": true
         },
         {
+          "id": "M6-07",
+          "title": "The deploy page",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
           "id": "M6-06",
           "title": "Release 1.0.0",
           "status": "todo",
@@ -584,6 +669,10 @@
     }
   ],
   "log": [
+    {
+      "at": "2026-12-27T08:01:56.622Z",
+      "text": "M2.5 review"
+    },
     {
       "at": "2026-12-27T07:08:44.632Z",
       "text": "M2-08 done"
@@ -699,10 +788,6 @@
     {
       "at": "2026-12-26T05:49:22.817Z",
       "text": "M1-11 done"
-    },
-    {
-      "at": "2026-12-26T05:49:02.375Z",
-      "text": "M1 released as v0.2.0, in Homebrew"
     }
   ]
 }
