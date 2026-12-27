@@ -398,11 +398,17 @@ mod sending {
         // The phone has a page open too, that nobody looks at.
         let (_page, mut his) = (phone.events().await, ben.events().await);
         let hers = json!({"channel": "general", "text": "@ada"});
-        for how in ["auth.logout", "auth.revoke_session"] {
+        // `slept`: the connection of the desk had broken off by then, as that of a laptop that sleeps.
+        let ways = ["auth.logout", "auth.revoke_session"].into_iter().flat_map(|how| [(how, false), (how, true)]);
+        for (how, slept) in ways {
             let desk = phone.with_session().await;
             let mut stream = desk.events().await;
             desk.call("presence.set", json!({"state": "active"})).await;
             assert_eq!(his.next("presence").await["data"]["active_user_ids"], json!([phone.id]));
+            if slept {
+                stream.leave().await;
+                assert!(!stream.broke().await);
+            }
             say(&ben, hers.clone()).await;
             service.is_quiet().await;
             if how == "auth.logout" {
@@ -412,10 +418,12 @@ mod sending {
                 let one = all["items"].as_array().unwrap().iter().find(|one| one["current"] == true).unwrap();
                 phone.call(how, json!({"session_id": one["id"]})).await;
             }
-            assert_eq!(stream.closed().await, (4401, "signed out".into()));
-            assert_eq!(his.next("presence").await["data"]["active_user_ids"], json!([]), "{how}");
+            if !slept {
+                assert_eq!(stream.closed().await, (4401, "signed out".into()));
+            }
+            assert_eq!(his.next("presence").await["data"]["active_user_ids"], json!([]), "{how}, slept: {slept}");
             say(&ben, hers.clone()).await;
-            assert_eq!(service.next_for(1).await, ["phone"], "{how}");
+            assert_eq!(service.next_for(1).await, ["phone"], "{how}, slept: {slept}");
         }
 
         // The end of another session changes nothing for who is looking at this one.

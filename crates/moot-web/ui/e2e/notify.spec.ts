@@ -110,6 +110,25 @@ test("E5-08 push for one workspace", async ({ server }) => {
   await expect(toggle(page)).not.toBeChecked();
 });
 
+for (const open of [true, false]) test(`a session that is ended from another device leaves no notification on this one, and what he chose here stays: moot is ${open ? "open" : "opened again"}`, async ({ server }) => {
+  const { ben } = await inTwo(server), page = await device(ben);
+  await turnOn(page);
+  await deliver(page, "/test", { title: "Mia Larsen in #secret", body: "The salary list", tag: "1-message-9", url: "/test/c/2?m=9" });
+  const { items } = await ben.api("auth.sessions", {});
+  if (!open) await page.goto("about:blank");
+  for (const { id, current } of items) if (!current) await ben.api("auth.revoke_session", { session_id: id });
+  ben.expectErrors(/401/);
+  if (!open) await page.goto(`${server.url}/`); // where the app on a Home Screen starts
+  await expect(page.getByText("You were signed out.")).toBeVisible();
+  expect(await shown(page)).toEqual([]); // the text of a private channel. Asked once: Chromium loses some by itself
+  // Back again: with the switch on, as he left it.
+  await signIn(page.context(), server, ben);
+  const again = subscribes(page);
+  await page.goto(PAGE);
+  await again;
+  await expect(toggle(page)).toBeChecked();
+});
+
 test("what somebody else had on in this browser goes", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await device(ben);
   await turnOn(page);
@@ -227,19 +246,35 @@ test("who leaves the page while it is on its way finds it done on the next one",
   await expect.poll(() => subscribed(page)).toEqual([]);
 });
 
+/** An iPhone, as far as the page can see. In Safari it has no pushes; an app on its Home Screen has them. */
+const iPhone = (page: Page, onHomeScreen: boolean) => page.context().addInitScript((onHomeScreen) => {
+  if (!onHomeScreen) Reflect.deleteProperty(window, "PushManager");
+  Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1" });
+}, onHomeScreen);
+
 test("an iPhone has to have moot on its Home Screen first", async ({ server }) => {
+  const INSTALL = "To get notifications on this device, add moot to your Home Screen: Share, then Add to Home Screen. Then open it there and turn them on.";
   const mia = await server.setup(), page = await mia.open("about:blank", { size: "phone" });
-  await page.context().addInitScript(() => {
-    Reflect.deleteProperty(window, "PushManager");
-    Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1" });
-  });
+  await iPhone(page, false);
   await page.goto(PAGE);
-  await expect(page.getByText("Add moot to your Home Screen first: Share, then Add to Home Screen.")).toBeVisible();
+  await expect(page.getByText(INSTALL)).toBeVisible();
   await expect(toggle(page)).toHaveCount(0);
-  // The bell says the same.
+  // The bell says the same, before one has chosen anything and after it.
   await page.goto("/c/1");
-  await choose(page, "Every message");
-  await expect(page.getByText("Add moot to your Home Screen first: Share, then Add to Home Screen.")).toBeVisible();
+  await bell(page).click();
+  await expect(page.getByRole("menu").getByText(INSTALL)).toBeVisible();
+  await page.getByRole("menuitemradio", { name: "Every message" }).click();
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(page.getByText(INSTALL)).toBeVisible();
+});
+
+test("blocked on an iPhone: an app on the Home Screen has no site settings, so it is sent to the Settings app", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("about:blank", { size: "phone" });
+  await iPhone(page, true);
+  await page.goto(PAGE);
+  await toggle(page).click(); // a headless browser refuses for whoever is asked
+  await expect(page.getByText("Notifications from moot are turned off on this device. Turn them on in the Settings app, under Notifications, moot.")).toBeVisible();
+  await expect(page.getByText(BLOCKED)).toHaveCount(0);
 });
 
 test("your own level holds for every channel without one of its own, live", async ({ server }) => {
@@ -259,6 +294,36 @@ test("your own level holds for every channel without one of its own, live", asyn
   await bell(page).click();
   await expect(page.getByRole("menu")).toContainText("Notify me about");
   await expect(page.getByRole("menuitemradio", { name: "Every message" })).toBeChecked();
+});
+
+test("the bell says when this device shows no notifications, and turns them on", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), his = await device(ben, "/c/1"), menu = his.getByRole("menu");
+  const OFF = "Notifications are off on this device.", on = menu.getByRole("menuitem", { name: "Turn on notifications" });
+  await bell(his).click();
+  await expect(menu.getByText(OFF)).toBeVisible();
+  const asked = subscribes(his);
+  await on.click();
+  await asked;
+  await expect.poll(() => subscribed(his)).toEqual(["/test/"]);
+  await bell(his).click();
+  await expect(menu.getByRole("menuitemradio")).toHaveCount(3);
+  await expect(menu.getByText(OFF)).toHaveCount(0);
+  await expect(on).toHaveCount(0);
+
+  // Also for who has turned them off here: this is a press for this device, and not for the channel.
+  await his.goto(PAGE);
+  await toggle(his).click();
+  await expect.poll(() => subscribed(his)).toEqual([]);
+  await his.goto("/c/1");
+  await bell(his).click();
+  await on.click();
+  await expect.poll(() => subscribed(his)).toEqual(["/test/"]);
+
+  // Who cannot have them reads why.
+  const hers = await device(mia, "/c/1", true);
+  await choose(hers, "Mentions");
+  await bell(hers).click();
+  await expect(hers.getByRole("menu").getByText(BLOCKED)).toBeVisible();
 });
 
 test("the bell turns pushes on for who wants to hear something, and says why when it cannot", async ({ server }) => {

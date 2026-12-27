@@ -747,7 +747,7 @@ export const screens: Screen[] = [
       Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1" });
       delete (window as Partial<Window & { PushManager: unknown }>).PushManager;
     }),
-    reach: (page) => page.getByText("Add moot to your Home Screen first").waitFor(),
+    reach: (page) => page.getByText("add moot to your Home Screen").waitFor(),
   },
   { id: "settings/invites", path: "/settings/invites" },
   { id: "settings/invites-member", path: "/settings/invites", as: PRIYA },

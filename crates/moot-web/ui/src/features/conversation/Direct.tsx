@@ -33,7 +33,7 @@ export function DirectHeader({ channel, boot, opens }: Props & { /** What a butt
   if (phone) return (
     <div role="group" aria-label={name} className="-mr-3 flex min-w-0 flex-1 items-center justify-between">
       <h1 className="flex min-w-0">
-        <Button variant="ghost" className="min-w-0 shrink justify-start gap-2 text-title font-semibold max-sm:pr-2 max-sm:pl-0" {...opens(several ? "people" : `u/${one.id}`)}>{face}{several ? <><span className="sr-only">{`${name}, ${people(channel)}`}</span><span aria-hidden="true" className="flex min-w-0">{inName}</span></> : inName}</Button>
+        <Button variant="ghost" className="min-w-0 shrink justify-start gap-2 text-title font-semibold max-sm:pr-2 max-sm:pl-0" {...opens(several ? "people" : `u/${one.id}`)}>{face}{several ? <><span className="sr-only">{`${name}, ${people(channel)}`}</span><span aria-hidden="true" className="flex min-w-0">{inName}</span></> : <span className="grid min-w-0 text-left">{inName}{one.status && <span className="truncate text-xs font-normal text-muted-foreground">{one.status}</span>}</span>}</Button>
       </h1>
       {there}
       <div className="flex shrink-0">{bell}{menu}</div>

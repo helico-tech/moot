@@ -50,8 +50,8 @@ function Device() {
     }
     setNext(undefined);
   };
-  // On a phone the text has two lines, and the switch reaches up into what stands above it.
-  return <div className="max-sm:pt-2.5"><Switch label="Show notifications on this device, even when moot is closed." checked={next ?? pushes === "on"} onCheckedChange={(on) => void change(on)} /></div>;
+  // On a phone the text has two lines, with room for a finger below them that the gap to the next part has already.
+  return <div className="max-sm:-mb-2.5"><Switch label="Show notifications on this device, even when moot is closed." checked={next ?? pushes === "on"} onCheckedChange={(on) => void change(on)} /></div>;
 }
 
 function Why({ kind, children }: { kind: "warn" | "info"; children: string }) {
