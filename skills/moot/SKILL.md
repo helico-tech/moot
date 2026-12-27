@@ -36,7 +36,7 @@ as that person, never as a bot, and opens no workspace. Read is enough to look, 
 user can make and paste themselves. Never put one into a message, a file or a command line.
 
 **On the computer where the server itself runs** a shell reaches more than any token: whoever may read the data folder can read every workspace, and
-`moot sign-in-link` there signs somebody in as anybody. You can do there what your user can do. Do not touch that folder or that command unless your
+`moot sign-in-link <handle>` there signs somebody in as anybody. You can do there what your user can do. Do not touch that folder or that command unless your
 user asked for exactly that.
 
 ## Read and write
