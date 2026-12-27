@@ -125,7 +125,7 @@ A workspace's database:
 | `files` | uploads: name, type, size, sha256, image width and height, the message it belongs to |
 | `events` | `seq`, time, type, channel, target user, payload |
 | `push_subscriptions` | Web Push endpoints per user |
-| `webhooks` | incoming (a URL that posts into one channel) and outgoing (events sent to a URL, signed) |
+| `webhooks` | incoming (a URL that posts into one channel) and outgoing (events sent to a URL, signed as Standard Webhooks has it) |
 | `messages_fts` | FTS5 index over message text |
 
 Uploaded bytes live on disk at `workspaces/<id>/files/<first two of sha256>/<sha256>`.

@@ -6,7 +6,7 @@ import type { Output } from "../src/api/client";
 import { box, message, send } from "./chat";
 import { expect, passkeys, test, type TestServer } from "./fixtures";
 import { picture } from "./given";
-import { MIA, Person, PRIYA } from "./person";
+import { MIA, Person, PRIYA, TOM } from "./person";
 
 // Programs that take part (testing.md, E4). What the commands print, over a restart too: crates/moot/tests/cli.rs.
 
@@ -334,6 +334,7 @@ test("another tool posts through an incoming webhook, until it is deleted", asyn
   await expect(shown(page, "Address")).toHaveText(new RegExp(`^${server.url}/test/hooks/[\\w-]{43}$`));
   await expect(button(page, "Copy").first()).toBeFocused();
   await expect(dialog(page, "incoming")).toContainText("Copy it now. You won’t see it again.");
+  await expect(dialog(page, "incoming")).toContainText("Keep this address secret: whoever has it can post. There is no signature to check.");
   const url = (await shown(page, "Address").textContent())!;
   await expect(shown(page, "Command")).toHaveText(`curl -d '{"text": "Hello"}' ${url}`);
   await page.mouse.click(5, 5); // it does not close, because nobody has copied it yet
@@ -383,7 +384,7 @@ test("an outgoing webhook tells another program, and one that is down slows nobo
   });
   await new Promise<void>((ready) => receiver.listen(0, "127.0.0.1", ready));
   try {
-    const url = `http://127.0.0.1:${(receiver.address() as AddressInfo).port}/moot`;
+    const url = `http://localhost:${(receiver.address() as AddressInfo).port}/moot`; // a name, so that the server looks it up
     const mia = await server.setup(), page = await mia.open("/settings/webhooks"), chat = await mia.open("/");
     mia.expectErrors(/400/);
     await newWebhook(page, "Outgoing");
@@ -397,16 +398,20 @@ test("an outgoing webhook tells another program, and one that is down slows nobo
     await expect(field).toHaveAccessibleDescription("Enter an address that starts with https:// or http://.");
     await field.fill(url);
     await page.keyboard.press("Enter");
-    await expect(shown(page, "Signing secret")).toHaveText(/^[\w-]{43}$/);
+    await expect(shown(page, "Signing secret")).toHaveText(/^whsec_[\w+/]{43}=$/);
+    await expect(dialog(page, "outgoing")).toContainText("the headers webhook-id, webhook-timestamp and webhook-signature, and the body as it came");
+    await expect(page.getByRole("link", { name: "What Standard Webhooks is" })).toHaveAttribute("href", "https://www.standardwebhooks.com");
     const secret = (await shown(page, "Signing secret").textContent())!;
     await button(page, "Done").click();
-    await expect(rows(page, "Outgoing")).toHaveText([/^127\.0\.0\.1Made by you, \d+\s\w+, .*Delete$/]); // and not the whole address: that is often a secret
+    await expect(rows(page, "Outgoing")).toHaveText([/^localhostMade by you, \d+\s\w+, .*Delete$/]); // and not the whole address: that is often a secret
 
     await send(chat, "The build is done.");
     await expect.poll(texts).toContain("The build is done.");
-    const { headers, body } = got.at(-1)!, [, t, v1] = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(String(headers["x-moot-signature"]))!;
-    expect(headers["x-moot-event"]).toBe("message.created");
-    expect(createHmac("sha256", secret).update(`${t}.${body}`).digest("hex")).toBe(v1);
+    const { headers, body } = got.at(-1)!, event = JSON.parse(body) as { seq: number; missed: boolean; workspace: object; channel: object; user: object };
+    const key = Buffer.from(secret.slice("whsec_".length), "base64"), signed = `${headers["webhook-id"]}.${headers["webhook-timestamp"]}.${body}`;
+    expect(headers["webhook-signature"]).toBe(`v1,${createHmac("sha256", key).update(signed).digest("base64")}`);
+    expect(headers["webhook-id"]).toBe(`1-${event.seq}`);
+    expect(event).toMatchObject({ type: "message.created", missed: false, workspace: { address: "test", url: `${server.url}/test` }, channel: { name: "general" }, user: { kind: "human" } });
 
     down = true;
     await send(chat, "Is anybody there?");
@@ -445,6 +450,21 @@ test("two outgoing webhooks to one host are told apart, also when one is deleted
 test.describe("the webhooks of the demo", () => {
   test.use({ serve: { kind: "team" } });
   const HOST = "status.harbour-bikes.example";
+
+  test("an admin who does not run the server cannot send into its network", async ({ browser, server }) => {
+    const tom = new Person(browser, server, TOM), page = await tom.open("/settings/webhooks"), field = page.getByRole("textbox", { name: "Address" });
+    tom.expectErrors(/400/);
+    await newWebhook(page, "Outgoing");
+    await field.fill("http://127.0.0.1:9/a");
+    await page.keyboard.press("Enter");
+    await expect(field).toHaveAccessibleDescription("Only an admin of this workspace who is a server admin too can send to an address in the server’s own network.");
+    await field.fill("http://169.254.169.254/a");
+    await page.keyboard.press("Enter");
+    await expect(field).toHaveAccessibleDescription("moot can’t send to an address that starts with 169.254 or fe80. Use another one.");
+    await button(page, "Cancel").click();
+    await expect(rows(page, "Outgoing")).toHaveCount(1);
+    await tom.close();
+  });
 
   test("on a phone Delete is behind ⋯, and only an admin gets there", async ({ browser, server }) => {
     const mia = new Person(browser, server, MIA), priya = new Person(browser, server, PRIYA);

@@ -134,7 +134,8 @@ Each is one test. The failure message says what to do.
 |---|---|
 | `routes_are_the_table_plus_the_list` | axum cannot list its routes, but its `Debug` output has every path in quotes. The test reads them out of `format!("{router:?}")` and compares them with `/api/v1/{op}`, the three of the 404 (`/api`, `/api/`, `/api/{*rest}`) and the fixed list in architecture.md. It also fails when `.route(`, `.nest(`, `.merge(` or `.route_service(` appears in `crates/` outside `crates/moot-server/src/http.rs`, or `.fallback(` anywhere but once in `crates/moot/src/`, also not in `http.rs`. An operation without a handler needs no test: it does not compile |
 | `no_workspace_takes_our_address` | the names that a workspace cannot have (contract.md, section 1) against the first part of every route of the server, of every page of the web app that is not a workspace's, and of every file in `ui/dist` without a dot |
-| `every_operation_says_where` | an operation of the server at a workspace's address is 404, and the other way round, for each row |
+| `every_operation_says_where` | an operation of the server at a workspace's address is 404 `no_operation`, and the other way round, for each row |
+| `every_field_is_checked` | for each field of each row and each step: a value of each wrong type, a word that is not in its list, a number that is too low or too high, and for each that is needed none; and a name that nobody knows. Over HTTP, and over MCP for each tool that a token opens: `invalid`, with that `field`, and no word of the library in the sentence. Every whole number that is no id, no time and no place has a least and a most in the type |
 | `the_demo_is_only_the_demo` | `auth.demo` on a server with a data folder is 404 with every variable and flag that moot knows; `demo` in `server.info` is null |
 | `pages_have_the_policy` | `/`, `/c/1` and `/nothing/here` carry the exact `Content-Security-Policy` of contract.md |
 | `every_operation_has_tests` | reads `tests/it/ops/<noun>.rs` for `mod <verb>` and the functions of 2.3; and `samples.rs` has an input for it |
@@ -196,8 +197,11 @@ checkout of whoever runs the tests would count. It gets somebody signed in with
 | `login_and_send` | a token on stdin of `moot login <url>/test`, then `moot send`, `moot read` show the message; a wrong token, an address without a workspace and one that does not exist say so; the config file is readable by the owner only |
 | `output` | piped: stdout is data only, notes on stderr, no colour; `--json` is one compact line; a list has the envelope |
 | `exit_codes` | one case for each code of contract.md: usage 2, sign-in 3, not found 4, conflict 5, server away 6; with `--json` the error is one JSON line on stderr |
+| `a_newer_server` | a server that answers 409 and 418 with a code that nobody knows and a field more, and one behind a proxy that answers 503 with a page: the sentence, the exit, and what `--json` prints |
+| `sent_once` | a proxy between `moot send` and the server that breaks the line after the server has answered: once, and there is one message and exit 0; twice, and there is one message, the error has the nonce, and the command that it names gives the first message. When nobody listens it says nothing of the kind |
 | `watch` | one JSON line per event; `--mentions` filters; survives a server restart and prints what it missed, once |
 | `an_invite_link` (M5) | `invite show` and `invite join` with the link of another server, which gets the question and nothing else; with a `--server` that differs nobody gets one; `invite join` without a login of the server sends nothing |
+| `watch_since` | stopped, two events, started again with `--since`: those two and what comes after, once each. A place that is gone prints the `reset`, with `--mentions` too |
 | `closed_pipe` | `moot read \| head -1` exits 0 and prints no error |
 | `setup_link` (M1) | before setup it prints a link that works, and the one before stops working; after setup it says that moot is set up |
 | `sign_in_link` (M2.5) | `sign-in-link olga` prints a link that works once, while the server runs; the one before stops working; for an unknown handle it says so |
@@ -872,7 +876,9 @@ Whoever has a token, and nobody, asks each row over MCP too: the code, the words
 The same matrix covers the ways around operations: `GET /files/{id}/{name}`, the event stream,
 `client.boot`, `event.list`, `message.search` and MCP. For each, `outsider` finds no trace of a private
 channel: not its name, its members, its messages, its files or its count. An outgoing webhook never carries an event
-of a private channel or a DM, and stops when its maker is no longer an admin. A push goes only to people the
+of a private channel or a DM, and stops when its maker is no longer an admin. No answer but that of `webhook.create` has a part of the
+address that it sends to, but for the host, and neither has the log. It reaches nothing in the server's own network, unless a server
+admin made it (contract.md, section 8). A push goes only to people the
 message is for, and who may still read it when its turn comes.
 
 ### 9.2 Text that tries to run

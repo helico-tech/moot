@@ -2,16 +2,18 @@ use moot_api::{
     ApiError, ChannelRef, CreateWebhook, DeleteWebhook, Done, ErrorCode, EventBody, List, NewWebhook, Nothing, Role,
     UserRef, Webhook, WebhookKind,
 };
+use reqwest::Url;
 
 use super::{Cx, channel, invalid};
 use crate::store::{self, Handles, NewUser, Sent, Transaction, Way};
-use crate::{App, auth, text};
+use crate::{App, auth, hooks, text};
 
 /// How many a workspace can have.
 const MOST: u32 = 50;
 
 pub async fn create(app: &App, cx: &Cx, input: CreateWebhook) -> Result<NewWebhook, ApiError> {
     let me = cx.caller()?.id;
+    let runs_the_server = cx.account()?.server_admin;
     let name = input.name.map(|name| text::name(&name)).transpose().map_err(|e| e.at("name"))?;
     match input.kind {
         WebhookKind::Incoming => {
@@ -27,7 +29,8 @@ pub async fn create(app: &App, cx: &Cx, input: CreateWebhook) -> Result<NewWebho
                 return Err(invalid("Only an incoming webhook has a channel.").at("channel"));
             }
             let (url, host) = address(input.url.as_deref().unwrap_or_default()).map_err(|e| e.at("url"))?;
-            outgoing(app, me, name.unwrap_or(host), url).await
+            hooks::check(app, &url, runs_the_server).await.map_err(|e| e.at("url"))?;
+            outgoing(app, me, name.unwrap_or(host), url.into()).await
         }
     }
 }
@@ -60,7 +63,7 @@ async fn incoming(app: &App, cx: &Cx, me: i64, name: String, channel: ChannelRef
 }
 
 async fn outgoing(app: &App, me: i64, name: String, url: String) -> Result<NewWebhook, ApiError> {
-    let (app, secret, now) = (app.clone(), auth::secret()?, app.clock.now());
+    let (app, secret, now) = (app.clone(), auth::signing_key()?, app.clock.now());
     let key = secret.clone();
     let webhook = auth::to_the_end(async move {
         let webhook = app.store.write(move |tx, _| {
@@ -141,19 +144,19 @@ fn free_handle(tx: &Transaction, accounts: &Handles, name: &str) -> store::Resul
 }
 
 /// Where events go, as a browser would write it, and its host.
-fn address(typed: &str) -> Result<(String, String), ApiError> {
+fn address(typed: &str) -> Result<(Url, String), ApiError> {
     let typed = typed.trim();
     if typed.is_empty() {
         return Err(invalid("Enter an address."));
     }
     let wrong = || invalid("Enter an address that starts with https:// or http://.");
-    let url = reqwest::Url::parse(typed).ok().filter(|url| matches!(url.scheme(), "https" | "http"));
+    let url = Url::parse(typed).ok().filter(|url| matches!(url.scheme(), "https" | "http"));
     let url = url.ok_or_else(wrong)?;
     if url.as_str().len() > LONGEST {
         return Err(invalid(format!("Use at most {LONGEST} characters.")));
     }
-    let host = url.host_str().ok_or_else(wrong)?;
-    Ok((url.to_string(), host.chars().take(80).collect()))
+    let host = url.host_str().ok_or_else(wrong)?.chars().take(80).collect();
+    Ok((url, host))
 }
 
 /// Of an address.

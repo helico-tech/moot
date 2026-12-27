@@ -3,11 +3,12 @@
 
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, ExitStatus, Output, Stdio};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -705,7 +706,10 @@ async fn no_secret_is_written_down() {
     assert_eq!(post(&server, into, &second, "{}".into()).await.status(), 404);
     // That of an outgoing one can have a key in it. The database has it, the log says only that nobody answered there.
     let key = "a-key-of-the-receiver";
-    assert_eq!(hook(json!({"kind": "outgoing", "url": format!("http://127.0.0.1:1/?key={key}")})).await, None);
+    assert_eq!(
+        hook(json!({"kind": "outgoing", "url": format!("http://{key}:{key}@127.0.0.1:1/{key}?{key}={key}")})).await,
+        None
+    );
     assert_eq!(built(format!("{hooks}/{into}")).await.unwrap().status(), 200);
     // Something for the log: databases that lost a column.
     let workspace = Store::open(&data.join("workspaces/1/moot.db"), Kind::Workspace, Clock::default()).unwrap();
@@ -1092,6 +1096,49 @@ async fn watch_goes_on_after_a_reset() {
     assert!(mine.events.try_recv().is_err(), "a reset is no mention");
 }
 
+/// Whoever stops and starts again misses nothing, with the place of the last line.
+#[tokio::test]
+async fn watch_since() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let (server, mia, _) = signed_in(home).await;
+    let invite: Value = post(&server, "invite.create", &mia, "{}".into()).await.json().await.unwrap();
+    let invite = invite["url"].as_str().unwrap().split_once("/invite#").unwrap().1;
+    let ben = come_in(&server, "invite", json!({"token": invite, "handle": "ben", "name": "Ben Okafor"})).await;
+    let ben = ben.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string();
+    let texts = |heard: &[Value]| -> Vec<String> {
+        let messages = heard.iter().filter(|event| event["type"] == "message.created");
+        messages.map(|event| event["data"]["message"]["text"].as_str().unwrap().to_string()).collect()
+    };
+
+    let first = Watch::start(home, &[]);
+    say(&server, &ben, "@mia one").await;
+    let place = first.until("@mia one").pop().unwrap()["seq"].to_string();
+    drop(first);
+    say(&server, &ben, "two").await;
+    say(&server, &ben, "@mia three").await;
+    let (all, mine) =
+        (Watch::start(home, &["--since", &place]), Watch::start(home, &["--mentions", "--since", &place]));
+    say(&server, &ben, "@mia four").await;
+    assert_eq!(texts(&all.until("@mia four")), ["two", "@mia three", "@mia four"]);
+    assert_eq!(texts(&mine.until("@mia four")), ["@mia three", "@mia four"]);
+    drop((all, mine));
+
+    // A place that is not there any more, such as after a backup was put back: they are told, and it goes on from now.
+    for more in [&[][..], &["--mentions"]] {
+        let watch = Watch::start(home, &[more, &["--since", "1000000"]].concat());
+        assert_eq!(watch.event()["type"], "reset", "{more:?}");
+        assert_eq!(watch.note(), "Some of what happened is not there any more. It goes on from now.");
+        say(&server, &ben, "@mia five").await;
+        assert_eq!(texts(&watch.until("@mia five")), ["@mia five"], "{more:?}");
+    }
+
+    for wrong in ["-1", "yesterday"] {
+        let (code, _, stderr) = run(home, &["watch", "--since", wrong]);
+        assert_eq!(code, Some(2), "{stderr}");
+    }
+}
+
 /// Piped, as everything here: data on stdout, and nothing else. How the tables look is tested in `show.rs`.
 #[tokio::test]
 async fn output() {
@@ -1272,6 +1319,154 @@ async fn setup_link_leaves_an_older_database_as_it_is() {
     assert!(fs::read(&file).unwrap() == before, "the file changed");
 }
 
+/// Listens at an address of its own, and answers each request with what this makes of it. Nothing at all: the line breaks.
+fn stand_in(mut answer: impl FnMut(&[u8]) -> Vec<u8> + Send + 'static) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    thread::spawn(move || {
+        for client in listener.incoming() {
+            let mut client = client.unwrap();
+            // To the end of the request: closing before that would break the connection.
+            let (mut asked, mut part) = (Vec::new(), [0; 1024]);
+            while !is_whole(&asked) {
+                let size = client.read(&mut part).unwrap();
+                assert!(size > 0, "it broke off after {asked:?}");
+                asked.extend_from_slice(&part[..size]);
+            }
+            let _ = client.write_all(&answer(&asked));
+        }
+    });
+    url
+}
+
+fn is_whole(request: &[u8]) -> bool {
+    let request = String::from_utf8_lossy(request).to_lowercase();
+    let Some((head, body)) = request.split_once("\r\n\r\n") else { return false };
+    let size = head.lines().find_map(|line| line.strip_prefix("content-length: "));
+    body.len() >= size.map_or(0, |size| size.parse().unwrap())
+}
+
+fn answer(status: &str, body: &str) -> Vec<u8> {
+    format!("HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len()).into_bytes()
+}
+
+/// contract.md, section 1: an old command line goes on working with a server that knows more.
+#[test]
+fn a_newer_server() {
+    let home = tempfile::tempdir().unwrap();
+    let ask = |status: &'static str, body: &str| {
+        let body = body.to_string();
+        let url = stand_in(move |_| answer(status, &body));
+        let (code, stdout, stderr) = run(home.path(), &["server", "info", "--server", &url]);
+        let (same, _, json) = run(home.path(), &["server", "info", "--server", &url, "--json"]);
+        assert_eq!((same, stdout.as_str()), (code, ""));
+        assert_eq!(json.lines().count(), 1, "{json}");
+        (code, stderr, serde_json::from_str::<Value>(&json).unwrap()["error"].take())
+    };
+    for (status, number, exit) in [("409 Conflict", 409, 5), ("418 I'm a teapot", 418, 1), ("503 Busy", 503, 6)] {
+        let mut error =
+            json!({"code": "out_of_tea", "message": "There is no tea.", "field": null, "kettle": {"litres": 2}});
+        let (code, stderr, got) = ask(status, &json!({ "error": error }).to_string());
+        assert_eq!((code, stderr.as_str()), (Some(exit), "There is no tea.\n"));
+        error["status"] = json!(number);
+        error["retryable"] = json!(exit == 6);
+        assert_eq!(got, error);
+    }
+    // The page of a proxy has no code and no sentence.
+    let (code, stderr, got) = ask("503 Service Unavailable", "<html><h1>503</h1></html>");
+    assert!(code == Some(6) && stderr.contains("is not moot (status 503 Service Unavailable)"), "{code:?} {stderr}");
+    assert_eq!((&got["code"], &got["status"]), (&json!("unavailable"), &json!(null)));
+    assert_eq!(got["retryable"], true);
+}
+
+/// contract.md, section 1, "A second try": a proxy that breaks the line after the server has done it.
+#[tokio::test]
+async fn sent_once() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let (server, cookie, _) = signed_in(home).await;
+    let (breaks, addr) = (Arc::new(AtomicUsize::new(0)), server.addr.clone());
+    let left = Arc::clone(&breaks);
+    let proxy = stand_in(move |asked| {
+        // Closed after the answer, so that its end is the end.
+        let end = asked.iter().position(|byte| *byte == b'\n').unwrap() + 1;
+        let mut there = TcpStream::connect(&addr).unwrap();
+        there.write_all(&[&asked[..end], b"connection: close\r\n", &asked[end..]].concat()).unwrap();
+        let mut answer = Vec::new();
+        there.read_to_end(&mut answer).unwrap();
+        assert!(answer.starts_with(b"HTTP/1.1 200"), "{}", String::from_utf8_lossy(&answer));
+        let is_send = asked.starts_with(b"POST /harbour-bikes/api/v1/message.send ");
+        let breaks = is_send && left.try_update(Relaxed, Relaxed, |left| left.checked_sub(1)).is_ok();
+        if breaks { Vec::new() } else { answer }
+    });
+    let there = format!("{proxy}/harbour-bikes");
+    assert_eq!(login(home, &there, &token(&server, &cookie).await).0, Some(0));
+    let texts = || {
+        let (_, log, stderr) = run(home, &["read", "general", "--json"]);
+        let log: Value = serde_json::from_str(&log).unwrap_or_else(|_| panic!("{stderr}"));
+        let texts = log["items"].as_array().unwrap().iter().map(|one| one["text"].as_str().unwrap().to_string());
+        texts.collect::<Vec<_>>()
+    };
+    let start = texts().len();
+    let sent = |out: (Option<i32>, String, String)| -> Value {
+        assert_eq!((out.0, out.2.as_str()), (Some(0), ""));
+        serde_json::from_str(&out.1).unwrap()
+    };
+
+    // Once: nobody notices. The long form is the same command.
+    for (n, words) in [&["send", "general", "one"][..], &["message", "send", "general", "two"]].iter().enumerate() {
+        breaks.store(1, Relaxed);
+        sent(run(home, &[words, &["--json"][..]].concat()));
+        assert_eq!((breaks.load(Relaxed), texts().len()), (0, start + n + 1));
+    }
+
+    // Twice: it says how to go on, and that is still one message.
+    breaks.store(2, Relaxed);
+    let (code, _, stderr) = run(home, &["send", "general", "three", "--json"]);
+    let error = serde_json::from_str::<Value>(&stderr).unwrap()["error"].take();
+    assert_eq!((code, &error["code"], &error["status"]), (Some(6), &json!("unavailable"), &json!(null)));
+    assert_eq!(error["retryable"], false, "the same command would send it twice");
+    let message = error["message"].as_str().unwrap();
+    let (_, nonce) = message.split_once(" It may have been sent. To try again, add --nonce ").unwrap();
+    let nonce = nonce.strip_suffix(" to the same command.").unwrap();
+    assert_eq!(texts().len(), start + 3);
+    let again = sent(run(home, &["send", "general", "three", "--json", "--nonce", nonce]));
+    assert_eq!(again["text"], "three");
+    assert_eq!(texts()[start..], ["one", "two", "three"]);
+
+    // With a nonce of one's own the same command is safe as it is.
+    let own = ["send", "general", "four", "--nonce", "mine-4", "--json"];
+    breaks.store(2, Relaxed);
+    let (code, _, stderr) = run(home, &own);
+    let error = serde_json::from_str::<Value>(&stderr).unwrap()["error"].take();
+    assert_eq!((code, &error["retryable"]), (Some(6), &json!(true)));
+    let message = error["message"].as_str().unwrap();
+    assert!(message.ends_with(" It may have been sent. The same command again does not send it twice."), "{message}");
+    assert_eq!(sent(run(home, &own))["text"], "four");
+    assert_eq!(texts().len(), start + 4);
+
+    // Nobody listens there: nothing went out.
+    server.end("-TERM").await;
+    let (code, _, stderr) = run(home, &["send", "general", "five", "--server", "http://127.0.0.1:1/test"]);
+    assert_eq!(code, Some(6), "{stderr}");
+    assert!(!stderr.contains("sent"), "{stderr}");
+}
+
+/// An address where a connection never comes about, as behind a firewall. Here it is one that never answers the start of TLS.
+#[test]
+fn never_connected_is_not_sent() {
+    let home = tempfile::tempdir().unwrap();
+    let silent = TcpListener::bind("127.0.0.1:0").unwrap();
+    let there = format!("https://{}/test", silent.local_addr().unwrap());
+    let (code, _, stderr) = run(home.path(), &["send", "general", "one", "--server", &there, "--json"]);
+    let error = serde_json::from_str::<Value>(&stderr).unwrap()["error"].take();
+    assert_eq!((code, &error["code"], &error["retryable"]), (Some(6), &json!("unavailable"), &json!(true)), "{error}");
+    let message = error["message"].as_str().unwrap();
+    assert!(message.contains(": it did not answer in time. ") && !message.contains("sent"), "{message}");
+    silent.set_nonblocking(true).unwrap();
+    assert_eq!(silent.incoming().map_while(Result::ok).count(), 1, "it tried a second time");
+}
+
 /// One for each code of contract.md, section 1, "Errors".
 #[tokio::test]
 async fn exit_codes() {
@@ -1288,7 +1483,14 @@ async fn exit_codes() {
         let mut error: Value = serde_json::from_str(&stderr).unwrap();
         let message = error["error"]["message"].take();
         assert!(message.as_str().unwrap().contains(part), "{message}");
-        let rest = json!({"code": code, "message": null, "field": null, "status": status, "retryable": exit == 6});
+        // Where a person gets a token is another one in each case. Only the server says it.
+        let open_url = error["error"]["open_url"].take();
+        assert_eq!(open_url.is_string(), status == Some(401), "{open_url}");
+        let rest = json!({
+            "code": code, "message": null, "field": null, "retry_after": null,
+            "open_url": null, "question": null, "expires_at": null, "prove": null, "about": null,
+            "status": status, "retryable": exit == 6,
+        });
         assert_eq!(error, json!({ "error": rest }));
     };
 
@@ -1334,21 +1536,7 @@ async fn exit_codes() {
     fails(&["server", "info", "--server", "http://127.0.0.1:1"], 6, "unavailable", None, away);
 
     // A proxy whose moot is down.
-    let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", proxy.local_addr().unwrap());
-    thread::spawn(move || {
-        for client in proxy.incoming() {
-            let mut client = client.unwrap();
-            // To the end of the request, whose body is `{}`: closing before that would break the connection.
-            let (mut asked, mut part) = (Vec::new(), [0; 1024]);
-            while !asked.ends_with(b"{}") {
-                let size = client.read(&mut part).unwrap();
-                assert!(size > 0, "it broke off after {asked:?}");
-                asked.extend_from_slice(&part[..size]);
-            }
-            let _ = client.write_all(b"HTTP/1.1 502 Bad Gateway\r\ncontent-length: 7\r\n\r\n<html/>");
-        }
-    });
+    let url = stand_in(|_| answer("502 Bad Gateway", "<html/>"));
     fails(&["server", "info", "--server", &url], 6, "unavailable", None, "is not moot (status 502 Bad Gateway)");
 
     // What the server says is passed on. Not signed in and not allowed, not there, a state that forbids it, a wrong input.

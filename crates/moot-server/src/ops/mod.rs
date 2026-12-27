@@ -8,6 +8,7 @@ mod client;
 mod dm;
 mod event;
 pub(crate) mod file;
+mod input;
 mod invite;
 mod message;
 mod passkey;
@@ -41,7 +42,7 @@ use serde_json::Value;
 
 use crate::auth::{Asks, Browser, Caller, Key, SignedIn, sign_in_first, touch};
 use crate::passkeys::{self, Site};
-use crate::{App, Server, Shared, store};
+use crate::{App, Server, Shared, VERSION, store};
 pub(crate) use invite::let_in;
 pub(crate) use message::send as send_message;
 pub(crate) use workspace::first_things;
@@ -111,7 +112,7 @@ macro_rules! handler {
     };
     (@ $noun:ident . $verb:ident, $in:ty => $out:ty) => {
         |place, cx, input| Box::pin(async move {
-            let input: $in = serde_json::from_value(input).map_err(|e| invalid(format!("Check the input: {e}.")))?;
+            let input: $in = serde_json::from_value(input).map_err(|_| invalid("moot cannot read this input."))?;
             let output: $out = $noun::$verb(place, cx, input).await?;
             Ok(serde_json::to_value(output).map_err(crate::store::Error::from)?)
         })
@@ -146,7 +147,7 @@ moot_api::steps!(step_handlers);
 pub struct Row {
     id: &'static str,
     pub scope: Scope,
-    who: Who,
+    pub who: Who,
     /// `None`: a step, whose handler says what it takes.
     right: Option<Right>,
     run: &'static Handler,
@@ -183,6 +184,7 @@ pub async fn call(place: &Place, cx: &Cx, op: Row, input: Result<Value, ApiError
     let Value::Object(mut fields) = input? else { return Err(invalid("Send a JSON object.")) };
     // `null` and a field left out are the same, also for a field with a default.
     fields.retain(|_, value| !value.is_null());
+    input::check(op.id, &mut fields)?;
     let input = Value::Object(fields);
     let output = match (op.run, place) {
         (Handler::Server(run), Place::Server(server)) => run(server, cx, input).await,
@@ -194,14 +196,27 @@ pub async fn call(place: &Place, cx: &Cx, op: Row, input: Result<Value, ApiError
     output
 }
 
+/// For one that this server does not have. The same in every workspace, also in one that is not there.
+pub fn no_operation(id: &str) -> ApiError {
+    let text = format!("This moot ({VERSION}) has no {id}. It may be older than your program.");
+    ApiError::new(ErrorCode::NoOperation, text)
+}
+
+/// It is there, but not for another method than POST.
+pub fn not_with_post(op: &Row) -> ApiError {
+    ApiError::new(ErrorCode::NoOperation, format!("Call {} with POST. This is moot {VERSION}.", op.id))
+}
+
 /// It is there, but not where it was asked for.
-fn elsewhere(op: &Row) -> ApiError {
+pub fn elsewhere(op: &Row) -> ApiError {
     let id = op.id;
     let text = match op.scope {
-        Scope::Server => format!("{id} belongs to the server: POST /api/v1/{id}."),
-        Scope::Workspace => format!("{id} belongs to a workspace: POST /<workspace>/api/v1/{id}."),
+        Scope::Server => format!("{id} belongs to the server: POST /api/v1/{id}. This is moot {VERSION}."),
+        Scope::Workspace => {
+            format!("{id} belongs to a workspace: POST /<workspace>/api/v1/{id}. This is moot {VERSION}.")
+        }
     };
-    ApiError::new(ErrorCode::NotFound, text)
+    ApiError::new(ErrorCode::NoOperation, text)
 }
 
 fn browsers_only() -> ApiError {
@@ -258,18 +273,13 @@ struct Page {
 }
 
 impl Page {
-    /// The longest page. Whoever asks for more gets this.
-    const LONGEST: u32 = 1000;
-
+    /// `limit`: the type of the input says how few and how many.
     fn of(limit: u32, cursor: Option<&str>) -> Result<Self, ApiError> {
-        if limit == 0 {
-            return Err(invalid("Ask for 1 or more.").at("limit"));
-        }
         let after = cursor.map_or(Ok(0), |cursor| {
             let id = cursor.parse().ok().filter(|id| *id > 0);
             id.ok_or_else(|| invalid("That cursor doesn’t work. Leave it out to start over.").at("cursor"))
         });
-        Ok(Self { after: after?, limit: limit.min(Self::LONGEST) })
+        Ok(Self { after: after?, limit })
     }
 
     /// How many to read: one more than the page has, to see whether there is another page.

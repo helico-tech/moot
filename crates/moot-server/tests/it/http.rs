@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use axum::http::{HeaderMap, Method};
+use moot_server::VERSION;
 use moot_server::events::Times;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -46,11 +47,13 @@ async fn an_operation_takes_a_json_object() {
     }
 
     let not_json = "Send JSON, with Content-Type: application/json.";
+    let unknown = format!("This moot ({VERSION}) does not know nmae. server.info takes no input.");
+    let unknown = unknown.as_str();
     for (kind, body, status, code, message) in [
-        (json, r#"{"nmae": "x"}"#, 400, "invalid", "Check the input: unknown field `nmae`, there are no fields."),
+        (json, r#"{"nmae": "x"}"#, 400, "invalid", unknown),
         (json, "[]", 400, "invalid", "Send a JSON object."),
         (json, "null", 400, "invalid", "Send a JSON object."),
-        (json, "{", 400, "invalid", "That is not JSON: EOF while parsing an object at line 1 column 1."),
+        (json, "{", 400, "invalid", "That is not JSON. It goes wrong at line 1, column 1."),
         (json, &format!("{longest} "), 413, "too_large", "That is too much for one request."),
         ("", "{}", 400, "invalid", not_json),
         ("text/plain", "{}", 400, "invalid", not_json),
@@ -58,7 +61,11 @@ async fn an_operation_takes_a_json_object() {
         ("application/jsonp", "{}", 400, "invalid", not_json),
     ] {
         let (got, headers, answer) = post(&nobody, INFO, kind, body.into()).await;
-        let error = json!({"error": {"code": code, "message": message, "field": null, "retry_after": null}});
+        let field = (message == unknown).then_some("nmae");
+        let error = json!({"error": {
+            "code": code, "message": message, "field": field, "retry_after": null,
+            "open_url": null, "question": null, "expires_at": null, "prove": null, "about": null,
+        }});
         assert_eq!((got, answer), (status, error), "{kind}, {} bytes", body.len());
         assert_eq!(headers["cache-control"], "no-store");
     }
@@ -109,7 +116,8 @@ async fn a_wrong_address_under_api_is_a_404_as_json() {
     let s = TestServer::start().await;
     let ada = s.member("ada").await;
     let e = ada.fails("no.such", nothing()).await;
-    assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (404, "not_found", "There is nothing here."));
+    let text = format!("This moot ({VERSION}) has no no.such. It may be older than your program.");
+    assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (404, "no_operation", text.as_str()));
 
     let wrong = [
         (Method::POST, "/api/v1/events"),
@@ -139,6 +147,91 @@ async fn a_wrong_address_under_api_is_a_404_as_json() {
         assert_eq!(res.headers()["cache-control"], "no-store");
         assert_eq!(res.headers()["content-type"], "application/json");
     }
+}
+
+/// contract.md, section 1, "Requests and answers".
+#[tokio::test]
+async fn an_operation_that_is_not_there_says_so() {
+    let s = TestServer::start().await;
+    let (ada, nobody, cara) = (s.member("ada").await, s.nobody(), s.outside("cara", false).await);
+    let version = format!("This is moot {VERSION}.");
+    let post = |id: &str| format!("Call {id} with POST. {version}");
+    let none = |id: &str| format!("This moot ({VERSION}) has no {id}. It may be older than your program.");
+    let of_a_workspace = format!("client.boot belongs to a workspace: POST /<workspace>/api/v1/client.boot. {version}");
+    let nowhere = "There is nothing here.".to_string();
+    let long = format!("a.{}", "b".repeat(70));
+    let (get, by_post) = (Method::GET, Method::POST);
+    for (method, path, code, message) in [
+        (&get, INFO, "no_operation", post("server.info")),
+        (&Method::PUT, INFO, "no_operation", post("server.info")),
+        (&get, "/test/api/v1/message.list", "no_operation", post("message.list")),
+        (&get, "/nowhere/api/v1/message.list", "no_operation", post("message.list")),
+        (&get, "/api/v1/client.boot", "no_operation", of_a_workspace),
+        (&get, "/api/v1/message.sned", "no_operation", none("message.sned")),
+        (&by_post, "/api/v1/message.sned", "no_operation", none("message.sned")),
+        (&by_post, "/test/api/v1/message.sned", "no_operation", none("message.sned")),
+        (&by_post, "/nowhere/api/v1/message.sned", "no_operation", none("message.sned")),
+        // Whatever does not look like one is an address with nothing at it, and is not said again.
+        (&by_post, "/api/v1/openapi.json", "not_found", nowhere.clone()),
+        (&by_post, "/test/api/v1/openapi.json", "not_found", nowhere.clone()),
+        (&get, "/nowhere/api/v1/openapi.json", "not_found", nowhere.clone()),
+        (&by_post, "/test/api/v1/events", "not_found", nowhere.clone()),
+        (&by_post, "/test/api/v1/%3Cb%3E.x", "not_found", nowhere.clone()),
+        (&by_post, &format!("/test/api/v1/{long}"), "not_found", nowhere.clone()),
+    ] {
+        // Whoever asks: it is about the address, and nobody learns more from it.
+        for client in [&ada, &nobody, &cara] {
+            let res = client.raw(client.request(method.clone(), path).json(&json!({}))).await;
+            assert_eq!(res.status(), 404, "{method} {path}");
+            let error = res.json::<Value>().await.unwrap()["error"].take();
+            assert_eq!((&error["code"], &error["message"]), (&json!(code), &json!(message)), "{method} {path}");
+        }
+    }
+    // One that is there: as before, the same at every address where somebody is not in.
+    for address in ["test", "nowhere"] {
+        let e = nobody.at(address).fails("client.boot", nothing()).await;
+        assert_eq!((e.status, e.code.as_str()), (401, "unauthorized"));
+        let e = cara.at(address).fails("client.boot", nothing()).await;
+        assert_eq!((e.status, e.message.as_str()), (404, "There is no workspace here, or you are not in it."));
+    }
+}
+
+/// Whoever has no key is told where one is made: at the address that was asked, and at `MOOT_URL` when there is one.
+#[tokio::test]
+async fn an_answer_without_a_key_has_a_way_in() {
+    let s = TestServer::start().await;
+    let here = format!("http://localhost:{}", s.addr.port());
+    let dead = |client: Client| client.with("authorization", "Bearer moot_not-a-real-token");
+    let way = async |client: &Client, method: Method, path: &str| {
+        let res = client.raw(client.request(method, path).json(&json!({}))).await;
+        let status = res.status().as_u16();
+        (status, res.json::<Value>().await.unwrap()["error"]["open_url"].take())
+    };
+    for client in [s.nobody(), dead(s.nobody())] {
+        for (method, path, page) in [
+            (Method::POST, "/test/api/v1/client.boot", "/test/settings/tokens"),
+            // Not a word on whether it is there.
+            (Method::POST, "/nowhere/api/v1/client.boot", "/nowhere/settings/tokens"),
+            (Method::POST, "/test/api/v1/files?name=a.txt", "/test/settings/tokens"),
+            (Method::GET, "/test/files/1/a.txt", "/test/settings/tokens"),
+            (Method::POST, "/api/v1/account.show", "/login"),
+        ] {
+            assert_eq!(way(&client, method, path).await, (401, json!(format!("{here}{page}"))), "{path}");
+        }
+    }
+    // Without a token one gets in there, and hears it from each tool: `mcp_says_what_http_says` compares them.
+    for (path, page) in [("/test/mcp", "/test/settings/tokens"), ("/mcp", "/login")] {
+        let answer = way(&dead(s.nobody()), Method::POST, path).await;
+        assert_eq!(answer, (401, json!(format!("{here}{page}"))), "{path}");
+    }
+    // Who may not, and a passkey that moot does not know, are not helped by a token.
+    let ada = s.member("ada").await;
+    assert_eq!(way(&ada, Method::POST, "/test/api/v1/webhook.list").await, (403, json!(null)));
+
+    let url = Some("https://chat.example.com".to_string());
+    let s = TestServer::with(Options { url, ..Default::default() }).await;
+    let page = json!("https://chat.example.com/test/settings/tokens");
+    assert_eq!(way(&s.nobody(), Method::POST, "/test/api/v1/client.boot").await, (401, page));
 }
 
 #[tokio::test]

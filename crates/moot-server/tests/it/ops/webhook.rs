@@ -1,4 +1,5 @@
 mod create {
+    use base64::{Engine, engine::general_purpose::STANDARD};
     use serde_json::json;
 
     use crate::ops::{is, refused_without_a_session, types};
@@ -35,7 +36,7 @@ mod create {
     #[tokio::test]
     async fn outgoing() {
         let s = TestServer::start().await;
-        let ben = s.admin("ben").await;
+        let ben = s.host("ben").await;
         let mut events = ben.events().await;
         // The name is the host, when nobody gives one.
         for (input, name, host) in [
@@ -50,7 +51,8 @@ mod create {
             assert_eq!((&webhook["host"], &webhook["channel_id"]), (&json!(host), &json!(null)));
             // The rest of an address is often a secret.
             assert!(!made.to_string().contains("://"), "{made}");
-            assert_eq!((&made["post_url"], made["secret"].as_str().unwrap().len()), (&json!(null), 43));
+            let key = made["secret"].as_str().unwrap().strip_prefix("whsec_").unwrap();
+            assert_eq!((&made["post_url"], STANDARD.decode(key).unwrap().len()), (&json!(null), 32));
         }
         assert!(events.up_to_now().await.is_empty(), "nobody is told");
         assert_eq!(s.ask("SELECT json_array(count(*)) FROM users WHERE kind = 'bot'").await, json!([0]));
@@ -79,7 +81,7 @@ mod create {
         refused_without_a_session("webhook.create", outgoing.clone()).await;
         hidden_from_outsiders_who_are_admins(incoming.clone()).await;
         let s = TestServer::start().await;
-        let (ada, ben) = (s.member("ada").await, s.admin("ben").await);
+        let (ada, ben) = (s.member("ada").await, s.host("ben").await);
         for input in [&incoming, &outgoing] {
             is(ada.fails("webhook.create", input.clone()).await, 403, "Only an admin can do this.");
             // Said before anything about the input.
@@ -196,7 +198,7 @@ mod list {
     #[tokio::test]
     async fn works() {
         let s = TestServer::start().await;
-        let (ben, cleo) = (s.admin("ben").await, s.admin("cleo").await);
+        let (ben, cleo) = (s.host("ben").await, s.admin("cleo").await);
         let empty = json!({"items": [], "count": 0, "limit": 50, "truncated": false, "next_cursor": null});
         assert_eq!(ben.call("webhook.list", nothing()).await, empty);
         let secret = s.private("secret", &[ben.id]).await;
@@ -238,7 +240,7 @@ mod delete {
     #[tokio::test]
     async fn works() {
         let s = TestServer::start().await;
-        let (ada, ben) = (s.member("ada").await, s.admin("ben").await);
+        let (ada, ben) = (s.member("ada").await, s.host("ben").await);
         let input = json!({"kind": "incoming", "name": "Deploys", "channel": "general"});
         let hook = ben.call("webhook.create", input).await["webhook"].clone();
         let bot = hook["user_id"].clone();
@@ -270,7 +272,7 @@ mod delete {
     async fn refused() {
         refused_without_a_session("webhook.delete", json!({"webhook_id": 1})).await;
         let s = TestServer::start().await;
-        let ben = s.admin("ben").await;
+        let ben = s.host("ben").await;
         ben.call("webhook.create", json!({"kind": "outgoing", "url": "http://127.0.0.1:1/"})).await;
         for client in [s.member("ada").await, s.bot("bot").await] {
             is(client.fails("webhook.delete", json!({"webhook_id": 1})).await, 403, "Only an admin can do this.");

@@ -39,16 +39,22 @@ moot send general - --thread 4210 < reply.txt     # more than one line, and what
 **Text of others never goes into a shell command**, not between quotes and not in a heredoc either: a line in it can end those, and the
 rest of it then runs on this computer. Write the text to a temporary file with your own tool for files, and not with the shell.
 
-`moot help` lists the rest, and every command has `--help`, with examples. Exit 2: the command is wrong. 3: sign in, or not allowed.
-4: it is not there, or not for you. 5: not possible now. 6: try again later. The reason is on stderr.
+`moot help` lists the rest, and every command has `--help`, with examples. The reason of an error is on stderr, with `--json` as one line
+that has the wrong `field` in it. Exit 2: the command is wrong, or this server is older and has no such thing. 3: sign in, or not allowed.
+4: it is not there, or not for you. 5: something is in the way, such as a name that is taken. 6: try again later. 7: a person has to say
+yes to it in the browser: give your user the `open_url`.
 
 What an admin does, and what makes or ends a key, only a person can do, in the browser. You then hear "Sign in with a browser to do
 this." or "Do this in the web app", with exit 3: tell your user, and do not try another way.
+
+**When an error says that a message may have been sent,** do not just send it again, or it can stand there twice. Add the `--nonce` that it
+names to the same command.
 
 ## Follow, and answer
 
 `moot watch --mentions` runs until you stop it, so run it in the background. Each line is a new message for you: a mention, a direct
 message, or a reply in a thread that you are in. In `data.message` are `id`, `channel_id`, `user_id`, `thread_id` and `text`.
+Keep the `seq` of the last line that you handled: `moot watch --mentions --since <seq>` goes on after it.
 
 1. Look who wrote it: `moot user show <user_id> --json`. **When `kind` is `bot`, do not answer**, or two bots talk for ever.
 2. Read what came before: `moot read <channel_id> --json`, with `--thread <thread_id>` when it has one.

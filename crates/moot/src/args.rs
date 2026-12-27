@@ -91,7 +91,11 @@ fn bounds(schema: &Value) -> Option<String> {
 /// What the help says of a field: its text, what only a terminal has, and the bounds.
 fn help(field: &str, schema: &Value) -> String {
     let text = schema["description"].as_str().unwrap_or_default().replace('\n', " ");
-    let here = if field == "text" { ". - reads it from stdin" } else { "" };
+    let here = match field {
+        "text" => ". - reads it from stdin",
+        "nonce" => " [default here: a random one]",
+        _ => "",
+    };
     format!("{text}{here}{}", bounds(schema).unwrap_or_default())
 }
 
@@ -178,7 +182,7 @@ mod tests {
             "properties": {
                 "channel": {"anyOf": [{"type": "integer", "format": "int64"}, {"type": "string"}], "description": "A channel"},
                 "text": {"type": "string", "description": "Markdown,\nas you type it"},
-                "limit": {"type": "integer", "format": "uint32", "minimum": 0, "maximum": 1000, "default": 200, "description": "How many"},
+                "limit": {"type": "integer", "format": "uint32", "minimum": 1, "maximum": 1000, "default": 200, "description": "How many"},
                 "thread_id": {"type": ["integer", "null"], "format": "int64"},
                 "from": {"anyOf": [{"type": "integer", "format": "unix-ms"}, {"type": "string"}, {"type": "null"}]},
                 "notify_level": {"anyOf": [{"type": "string", "enum": ["all", "none"]}, {"type": "null"}]},

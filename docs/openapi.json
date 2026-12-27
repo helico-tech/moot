@@ -4133,7 +4133,7 @@
           "limit": {
             "type": "integer",
             "format": "uint32",
-            "minimum": 0,
+            "minimum": 1,
             "description": "How many at once",
             "maximum": 1000,
             "default": 200
@@ -4294,7 +4294,7 @@
           "limit": {
             "type": "integer",
             "format": "uint32",
-            "minimum": 0,
+            "minimum": 1,
             "description": "How many at once",
             "maximum": 200,
             "default": 50
@@ -4371,7 +4371,7 @@
           "limit": {
             "type": "integer",
             "format": "uint32",
-            "minimum": 0,
+            "minimum": 1,
             "description": "How many at once",
             "maximum": 100,
             "default": 20
@@ -4464,7 +4464,7 @@
               "string",
               "null"
             ],
-            "description": "A text of your own, new for each message. A second try with the same one sends nothing new"
+            "description": "A text of your own, up to 64 characters, new for each message. A second try with the same one sends nothing new"
           }
         },
         "required": [
@@ -4521,7 +4521,7 @@
           "limit": {
             "type": "integer",
             "format": "uint32",
-            "minimum": 0,
+            "minimum": 1,
             "description": "How many at once",
             "maximum": 1000,
             "default": 200
@@ -4632,7 +4632,7 @@
           "limit": {
             "type": "integer",
             "format": "uint32",
-            "minimum": 0,
+            "minimum": 1,
             "description": "How many at once",
             "maximum": 1000,
             "default": 200
@@ -4699,13 +4699,7 @@
             "description": "A channel: its name, or its id. Or a person: @tom"
           },
           "notify": {
-            "type": "string",
-            "enum": [
-              "all",
-              "mentions",
-              "none",
-              "default"
-            ],
+            "$ref": "#/components/schemas/Level",
             "description": "What to hear of"
           }
         },
@@ -4714,6 +4708,16 @@
           "notify"
         ],
         "description": "What you want to hear of a channel."
+      },
+      "Level": {
+        "type": "string",
+        "enum": [
+          "all",
+          "mentions",
+          "none",
+          "default"
+        ],
+        "description": "Which messages of one channel somebody hears of. `default`: those that they hear of in every channel without a level of its own."
       },
       "OpenDm": {
         "type": "object",
@@ -4771,7 +4775,7 @@
           "limit": {
             "type": "integer",
             "format": "uint32",
-            "minimum": 0,
+            "minimum": 1,
             "description": "How many at once",
             "maximum": 1000,
             "default": 200
@@ -4920,7 +4924,7 @@
           "days": {
             "type": "integer",
             "format": "uint32",
-            "minimum": 0,
+            "minimum": 1,
             "description": "How many days it works",
             "maximum": 30,
             "default": 7
@@ -4928,7 +4932,7 @@
           "max_uses": {
             "type": "integer",
             "format": "uint32",
-            "minimum": 0,
+            "minimum": 1,
             "description": "How many people can use it",
             "maximum": 100,
             "default": 10
@@ -5092,7 +5096,7 @@
           "limit": {
             "type": "integer",
             "format": "uint32",
-            "minimum": 0,
+            "minimum": 1,
             "description": "How many at once",
             "maximum": 500,
             "default": 100
@@ -5309,12 +5313,14 @@
         "properties": {
           "code": {
             "type": "string",
-            "description": "What went wrong. Whoever does not know the code goes by the HTTP status and shows the message. Today: `invalid`, `unauthorized`, `forbidden`, `not_found`, `conflict`, `gone`, `too_large`, `rate_limited`, `internal`, `unavailable`. More can come.",
+            "description": "What went wrong. Whoever does not know the code goes by the HTTP status and shows the message. Today: `invalid`, `unauthorized`, `needs_person`, `forbidden`, `not_found`, `no_operation`, `conflict`, `gone`, `too_large`, `rate_limited`, `internal`, `unavailable`. More can come.",
             "x-values": [
               "invalid",
               "unauthorized",
+              "needs_person",
               "forbidden",
               "not_found",
+              "no_operation",
               "conflict",
               "gone",
               "too_large",
@@ -5341,15 +5347,98 @@
             ],
             "format": "uint32",
             "minimum": 0,
-            "description": "Whole seconds to wait, for `rate_limited` only."
+            "description": "Whole seconds to wait."
+          },
+          "open_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The page where a person can solve it."
+          },
+          "question": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What to send back to hear what a person said to it."
+          },
+          "expires_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "unix-ms",
+            "description": "When the question is over."
+          },
+          "prove": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "What shows that it is you. Today: `passkey`, `provider`. More can come.",
+                "x-values": [
+                  "passkey",
+                  "provider"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a browser with a session has to show again."
+          },
+          "about": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/About"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a person has to say yes to."
           }
         },
         "required": [
           "code",
           "message",
           "field",
-          "retry_after"
+          "retry_after",
+          "open_url",
+          "question",
+          "expires_at",
+          "prove",
+          "about"
         ]
+      },
+      "About": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "What would be done, in the words of the operation."
+          },
+          "workspace": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of the workspace. `null` when it is about the server."
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "To whom or to what, in names. What others wrote stands between quotes."
+          }
+        },
+        "required": [
+          "action",
+          "workspace",
+          "lines"
+        ],
+        "description": "What a question is about."
       },
       "PushKey": {
         "type": "object",
@@ -7030,7 +7119,7 @@
               "string",
               "null"
             ],
-            "description": "Outgoing: the key that moot signs with. The receiver checks `X-Moot-Signature` with it."
+            "description": "Outgoing: the key that moot signs with, `whsec_…`. A library for Standard Webhooks checks with it that an event is from moot."
           }
         },
         "required": [

@@ -67,7 +67,8 @@ test.describe("E7-13 a login provider @clock", () => {
     await expect(group).toContainText("Your account is connected. To disconnect it, make a passkey first.");
     await expect(group.getByRole("button")).toHaveCount(0);
 
-    // Eleven minutes later she makes a passkey: first the provider wants to see her.
+    // Eleven minutes later she makes a passkey: first the provider wants to see her. An open page would miss the server while it is away.
+    await page.goto("about:blank");
     await server.stop();
     await server.start({ ...provider.env, MOOT_TEST_NOW: String(LATER) });
     provider.at(LATER);
@@ -107,6 +108,7 @@ test.describe("E7-13 a login provider @clock", () => {
     await button(page, PASSKEY).click();
     await expect(general(page)).toBeVisible();
 
+    await page.goto("about:blank");
     await server.stop();
     expect(server.log()).not.toBe("");
     expect(provider.secrets.length).toBeGreaterThan(20);

@@ -1809,7 +1809,7 @@ export interface components {
              * @default []
              */
             file_ids?: number[];
-            /** @description A text of your own, new for each message. A second try with the same one sends nothing new */
+            /** @description A text of your own, up to 64 characters, new for each message. A second try with the same one sends nothing new */
             nonce?: string | null;
         };
         EditMessage: {
@@ -1915,12 +1915,14 @@ export interface components {
         SetNotify: {
             /** @description A channel: its name, or its id. Or a person: @tom */
             channel: components["schemas"]["ChannelRef"];
-            /**
-             * @description What to hear of
-             * @enum {string}
-             */
-            notify: "all" | "mentions" | "none" | "default";
+            /** @description What to hear of */
+            notify: components["schemas"]["Level"];
         };
+        /**
+         * @description Which messages of one channel somebody hears of. `default`: those that they hear of in every channel without a level of its own.
+         * @enum {string}
+         */
+        Level: "all" | "mentions" | "none" | "default";
         OpenDm: {
             /** @description The people and bots: 1 to 8 handles or ids. Only yourself gives your notes */
             users: components["schemas"]["UserRef"][];
@@ -2158,7 +2160,7 @@ export interface components {
             error: components["schemas"]["ApiError"];
         };
         ApiError: {
-            /** @description What went wrong. Whoever does not know the code goes by the HTTP status and shows the message. Today: `invalid`, `unauthorized`, `forbidden`, `not_found`, `conflict`, `gone`, `too_large`, `rate_limited`, `internal`, `unavailable`. More can come. */
+            /** @description What went wrong. Whoever does not know the code goes by the HTTP status and shows the message. Today: `invalid`, `unauthorized`, `needs_person`, `forbidden`, `not_found`, `no_operation`, `conflict`, `gone`, `too_large`, `rate_limited`, `internal`, `unavailable`. More can come. */
             code: string;
             /** @description One plain sentence that a person can act on. */
             message: string;
@@ -2166,9 +2168,31 @@ export interface components {
             field: string | null;
             /**
              * Format: uint32
-             * @description Whole seconds to wait, for `rate_limited` only.
+             * @description Whole seconds to wait.
              */
             retry_after: number | null;
+            /** @description The page where a person can solve it. */
+            open_url: string | null;
+            /** @description What to send back to hear what a person said to it. */
+            question: string | null;
+            /**
+             * Format: unix-ms
+             * @description When the question is over.
+             */
+            expires_at: number | null;
+            /** @description What a browser with a session has to show again. */
+            prove: string | null;
+            /** @description What a person has to say yes to. */
+            about: components["schemas"]["About"] | null;
+        };
+        /** @description What a question is about. */
+        About: {
+            /** @description What would be done, in the words of the operation. */
+            action: string;
+            /** @description The name of the workspace. `null` when it is about the server. */
+            workspace: string | null;
+            /** @description To whom or to what, in names. What others wrote stands between quotes. */
+            lines: string[];
         };
         /** @description What a browser asks its push service with. */
         PushKey: {
@@ -2879,7 +2903,7 @@ export interface components {
             webhook: components["schemas"]["Webhook"];
             /** @description Incoming: where the other tool posts `{"text": "…"}`. */
             post_url: string | null;
-            /** @description Outgoing: the key that moot signs with. The receiver checks `X-Moot-Signature` with it. */
+            /** @description Outgoing: the key that moot signs with, `whsec_…`. A library for Standard Webhooks checks with it that an event is from moot. */
             secret: string | null;
         };
         /** @description All that a client starts with, as it was at one moment. */

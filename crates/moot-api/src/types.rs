@@ -444,7 +444,7 @@ pub struct NewWebhook {
     pub webhook: Webhook,
     /// Incoming: where the other tool posts `{"text": "…"}`.
     pub post_url: Option<String>,
-    /// Outgoing: the key that moot signs with. The receiver checks `X-Moot-Signature` with it.
+    /// Outgoing: the key that moot signs with, `whsec_…`. A library for Standard Webhooks checks with it that an event is from moot.
     pub secret: Option<String>,
 }
 
@@ -485,7 +485,7 @@ pub struct List<T> {
 
 /// A person's or a bot's id, or their handle.
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
-#[serde(untagged, expecting = "expected somebody's id or their handle")]
+#[serde(untagged)]
 pub enum UserRef {
     Id(i64),
     Handle(String),
@@ -493,7 +493,7 @@ pub enum UserRef {
 
 /// A channel's id, or its name. Or `@` and somebody's handle: the direct message of the two of you.
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
-#[serde(untagged, expecting = "expected a channel's id or its name")]
+#[serde(untagged)]
 pub enum ChannelRef {
     Id(i64),
     Name(String),
@@ -511,7 +511,7 @@ impl ChannelRef {
 
 /// A moment: Unix milliseconds, or a text such as `2026-03-12` or `3d`, which the server reads with its own clock.
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
-#[serde(untagged, expecting = "expected a date, or how long ago")]
+#[serde(untagged)]
 pub enum When {
     At(Time),
     Text(String),
@@ -607,7 +607,7 @@ pub struct UpdateAccount {
 pub struct ListAccounts {
     /// How many at once
     #[serde(default = "page")]
-    #[schemars(range(max = 1000))]
+    #[schemars(range(min = 1, max = 1000))]
     pub limit: u32,
     /// Where to go on: the next_cursor of the answer before
     pub cursor: Option<String>,
@@ -695,7 +695,7 @@ fn page() -> u32 {
 pub struct ListUsers {
     /// How many at once
     #[serde(default = "page")]
-    #[schemars(range(max = 1000))]
+    #[schemars(range(min = 1, max = 1000))]
     pub limit: u32,
     /// Where to go on: the next_cursor of the answer before
     pub cursor: Option<String>,
@@ -777,7 +777,7 @@ pub struct ListChannels {
     pub include_archived: bool,
     /// How many at once
     #[serde(default = "page")]
-    #[schemars(range(max = 1000))]
+    #[schemars(range(min = 1, max = 1000))]
     pub limit: u32,
     /// Where to go on: the next_cursor of the answer before
     pub cursor: Option<String>,
@@ -817,7 +817,7 @@ pub struct ListMembers {
     pub channel: ChannelRef,
     /// How many at once
     #[serde(default = "page")]
-    #[schemars(range(max = 1000))]
+    #[schemars(range(min = 1, max = 1000))]
     pub limit: u32,
     /// Where to go on: the next_cursor of the answer before
     pub cursor: Option<String>,
@@ -853,7 +853,7 @@ pub struct SendMessage {
     /// A file that you uploaded and have not sent yet: its id. Up to 10, in this order
     #[serde(default)]
     pub file_ids: Vec<i64>,
-    /// A text of your own, new for each message. A second try with the same one sends nothing new
+    /// A text of your own, up to 64 characters, new for each message. A second try with the same one sends nothing new
     pub nonce: Option<String>,
 }
 
@@ -894,7 +894,7 @@ pub struct ListMessages {
     pub around: Option<i64>,
     /// How many at once
     #[serde(default = "fifty")]
-    #[schemars(range(max = 200))]
+    #[schemars(range(min = 1, max = 200))]
     pub limit: u32,
 }
 
@@ -919,7 +919,7 @@ pub struct SearchMessages {
     pub to: Option<When>,
     /// How many at once
     #[serde(default = "twenty")]
-    #[schemars(range(max = 100))]
+    #[schemars(range(min = 1, max = 100))]
     pub limit: u32,
     /// Where to go on: the next_cursor of the answer before
     pub cursor: Option<String>,
@@ -942,9 +942,7 @@ pub struct SetNotify {
     /// A channel: its name, or its id. Or a person: @tom
     pub channel: ChannelRef,
     /// What to hear of
-    // Always there. An `Option`, so that the handler says what is missing, and where.
-    #[schemars(required)]
-    pub notify: Option<Level>,
+    pub notify: Level,
 }
 
 /// How many events are read when nobody says so.
@@ -959,7 +957,7 @@ pub struct ListEvents {
     pub since: Option<i64>,
     /// How many at once
     #[serde(default = "hundred")]
-    #[schemars(range(max = 500))]
+    #[schemars(range(min = 1, max = 500))]
     pub limit: u32,
 }
 
@@ -1036,11 +1034,11 @@ pub struct UnsubscribePush {
 pub struct CreateInvite {
     /// How many days it works
     #[serde(default = "week")]
-    #[schemars(range(max = 30))]
+    #[schemars(range(min = 1, max = 30))]
     pub days: u32,
     /// How many people can use it
     #[serde(default = "ten")]
-    #[schemars(range(max = 100))]
+    #[schemars(range(min = 1, max = 100))]
     pub max_uses: u32,
 }
 

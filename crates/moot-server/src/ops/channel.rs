@@ -192,13 +192,11 @@ pub async fn mark_read(app: &App, cx: &Cx, input: MarkRead) -> Result<Membership
 
 pub async fn set_notify(app: &App, cx: &Cx, input: SetNotify) -> Result<Membership, ApiError> {
     let me = cx.caller()?.id;
-    let say = || invalid("Say what to hear of: all, mentions, none or default.").at("notify");
-    let level = input.notify.ok_or_else(say)?;
     let membership = app.store.write(move |tx, out| {
         let id = store::readable(tx, &input.channel, me)?;
         // An archived one too: it can be opened again.
         is_in(&store::door(tx, id, me)?)?;
-        let changed = store::set_notify(tx, id, me, level)?;
+        let changed = store::set_notify(tx, id, me, input.notify)?;
         let membership = store::membership(tx, id, me)?;
         if changed {
             let notify = store::me(tx, me)?.notify;

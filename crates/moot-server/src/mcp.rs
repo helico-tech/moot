@@ -95,7 +95,8 @@ pub async fn admit(
         None => None,
     };
     if caller.is_none() && auth::has_token(req.headers()) {
-        return Ok(([(WWW_AUTHENTICATE, "Bearer")], Fail::from(auth::sign_in_first())).into_response());
+        let e = auth::with_way_in(auth::sign_in_first(), &server, req.headers(), req.uri().path());
+        return Ok(([(WWW_AUTHENTICATE, "Bearer")], Fail::from(e)).into_response());
     }
     let address = auth::address(&server, req.headers(), peer.ip());
     let browser = Browser::of(&server, req.headers());
@@ -128,8 +129,8 @@ impl ServerHandler for Mcp {
         let row =
             tool.ok_or_else(|| ErrorData::invalid_params(format!("There is no tool called {}.", req.name), None))?;
         let parts = ctx.extensions.get::<http::request::Parts>();
-        let call = parts.and_then(|parts| parts.extensions.get::<Call>()).cloned();
-        let Call { app, asks, address, browser } =
+        let call = parts.and_then(|parts| Some((parts, parts.extensions.get::<Call>()?.clone())));
+        let (parts, Call { app, asks, address, browser }) =
             call.ok_or_else(|| ErrorData::internal_error("Nobody asks.", None))?;
         let cx = Cx { asks, address, browser };
         let place = match (row.scope, &app) {
@@ -145,7 +146,10 @@ impl ServerHandler for Mcp {
         // A failed operation is a tool error and not a protocol error, so that the agent can read it.
         Ok(match answer {
             Ok(output) => CallToolResult::structured(output),
-            Err(error) => CallToolResult::structured_error(json!(ErrorBody { error })),
+            Err(e) => {
+                let error = auth::with_way_in(e, &self.server, &parts.headers, parts.uri.path());
+                CallToolResult::structured_error(json!(ErrorBody { error }))
+            }
         }
         .into())
     }

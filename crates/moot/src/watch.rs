@@ -6,7 +6,7 @@ use std::io::{self, Write};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use clap::{Arg, ArgAction, ArgMatches, Command};
+use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
 use futures_util::StreamExt;
 use moot_api::{ErrorCode, Scope, Who};
 use moot_server::log;
@@ -30,9 +30,16 @@ pub fn command() -> Command {
         .long("mentions")
         .action(ArgAction::SetTrue)
         .help("Only new messages that are for you: a mention, a direct message, or a thread that you are in");
-    let command = Command::new("watch").about("Print what happens, as it happens").arg(mentions).arg(cli::as_json());
-    let details = "One line of JSON for each event, until you press Ctrl+C. After a break it prints what it missed.";
-    help::page(command, details, &["moot watch --mentions"], true)
+    let since = Arg::new("since")
+        .long("since")
+        .value_name("seq")
+        .value_parser(value_parser!(i64).range(0..))
+        .help("First what came after this event [default: from now on]");
+    let command = Command::new("watch").about("Print what happens, as it happens");
+    let command = command.arg(mentions).arg(since).arg(cli::as_json());
+    let details = "One line of JSON for each event, until you press Ctrl+C. After a break it prints what it missed. To go on where \
+                   an earlier run stopped, give the seq of its last line.";
+    help::page(command, details, &["moot watch --mentions", "moot watch --since 5120"], true)
 }
 
 pub fn run(args: &ArgMatches) -> ExitCode {
@@ -48,10 +55,11 @@ async fn watch(args: &ArgMatches) -> Result<(), Failure> {
     let boot = client.call("client.boot", &json!({})).await?;
     let (me, name) = (&boot["me"]["user"], |value: &Value| plain(value.as_str().unwrap_or_default()));
     log(format_args!("Watching {} as @{}. Ctrl+C stops it.", name(&boot["workspace"]["name"]), name(&me["handle"])));
+    let since = args.get_one::<i64>("since").copied();
     let mut watch = Watch {
         client: &client,
         only_for: args.get_flag("mentions").then(|| me["id"].as_i64().unwrap_or_default()),
-        seq: seq(&boot),
+        seq: since.unwrap_or_else(|| seq(&boot)),
         opened: None,
         lost: false,
         silence: SILENCE,
@@ -62,7 +70,8 @@ async fn watch(args: &ArgMatches) -> Result<(), Failure> {
             End::Reset(event) => match client.call("client.boot", &json!({})).await {
                 Ok(boot) => {
                     log("Some of what happened is not there any more. It goes on from now.");
-                    if watch.only_for.is_none()
+                    // It is no mention. But whoever keeps a place has to know that it is gone.
+                    if (watch.only_for.is_none() || since.is_some())
                         && let Some(done) = print(&event)
                     {
                         return done;
@@ -272,7 +281,7 @@ mod tests {
             ("deactivated", "There is no workspace here, or you are not in it.".into()),
         ] {
             let End::Stopped(Err(e)) = closed(4401, reason) else { panic!("{reason}: it goes on") };
-            assert_eq!((e.code(), e.message()), (ErrorCode::Unauthorized, &*says));
+            assert_eq!((e.code(), e.message()), (Some(ErrorCode::Unauthorized), &*says));
         }
         for (code, reason) in [(1000, "reset"), (4400, "bad since")] {
             assert!(matches!(closed(code, reason), End::Reset(_)), "{code}");

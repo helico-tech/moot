@@ -15,6 +15,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { ListRow } from "@/components/ui/list-row";
 import { Menu, MenuItem, MenuTitle } from "@/components/ui/menu";
+import { OutLink } from "@/components/ui/out-link";
 import { toast } from "@/components/ui/toast";
 import { Ask } from "@/features/channels/Ask";
 import { channelIcon, useChannels } from "@/features/conversation/channels";
@@ -151,6 +152,7 @@ function NewIncoming(props: Props) {
             <p>To try it, run this:</p>
             <CopyField block label="Command" value={`curl -d '{"text": "Hello"}' ${url}`} />
           </div>
+          <p>Keep this address secret: whoever has it can post. There is no signature to check.</p>
         </>
       )}
     >
@@ -184,7 +186,11 @@ function NewOutgoing(props: Props) {
         <>
           <CopyField label="Signing secret" value={secret!} />
           <p>Copy it now. You won’t see it again.</p>
-          <p className="border-t pt-4">With it, the program at that address can check that an event is from moot: the header <Code>X-Moot-Signature</Code>.</p>
+          <p className="border-t pt-4">
+            With it, the program at that address checks that an event is from moot. Give a library for Standard Webhooks three things: this secret, the headers{" "}
+            <Code>webhook-id</Code>, <Code>webhook-timestamp</Code> and <Code>webhook-signature</Code>, and the body as it came.
+          </p>
+          <div className="flex text-sm"><OutLink href="https://www.standardwebhooks.com">What Standard Webhooks is</OutLink></div>
         </>
       )}
     >

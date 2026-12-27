@@ -19,12 +19,6 @@ const DAY: i64 = 86_400_000;
 
 pub async fn create(app: &App, cx: &Cx, input: CreateInvite) -> Result<NewInvite, ApiError> {
     let me = cx.caller()?.id;
-    if !(1..=30).contains(&input.days) {
-        return Err(invalid("Choose 1 to 30 days.").at("days"));
-    }
-    if !(1..=100).contains(&input.max_uses) {
-        return Err(invalid("Choose 1 to 100 people.").at("max_uses"));
-    }
     let address = cx.browser.address.as_deref();
     let address = address.ok_or_else(|| invalid("This request doesn’t say at which address people open moot."))?;
     let (token, now) = (auth::secret()?, app.clock.now());

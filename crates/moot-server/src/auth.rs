@@ -4,7 +4,8 @@ use std::net::{IpAddr, Ipv6Addr};
 use std::sync::OnceLock;
 
 use axum::http::{HeaderMap, HeaderName, HeaderValue, header};
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use base64::Engine;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use moot_api::{Account, ApiError, ErrorCode, Role, Time};
 use sha2::{Digest, Sha256};
 
@@ -104,11 +105,10 @@ impl Browser {
     pub fn of(server: &Shared, headers: &HeaderMap) -> Self {
         let user_agent = headers.get(header::USER_AGENT).map(|v| String::from_utf8_lossy(v.as_bytes()));
         let https = is_https(server, headers);
-        let opened = text(headers, "host").map(|host| format!("{}://{host}", if https { "https" } else { "http" }));
         let (name, tie_name) = (cookie_name(COOKIE, https, headers), cookie_name(TIE, https, headers));
         Self {
             site: passkeys::site_of(server.sites(), headers).cloned(),
-            address: server.url.clone().or(opened),
+            address: address_of(server, headers),
             host: text(headers, "host").map(str::to_string),
             session: cookie(headers, &name).map(str::to_string),
             name,
@@ -162,9 +162,21 @@ fn set_cookie(name: &str, value: &str, seconds: u32) -> Option<HeaderValue> {
 
 /// 32 random bytes from the OS, in 43 characters: what a cookie, a token or a link holds.
 pub fn secret() -> Result<String, ApiError> {
-    let mut bytes = [0; 32];
+    Ok(URL_SAFE_NO_PAD.encode(random::<32>()?))
+}
+
+/// The key of an outgoing webhook, in the form that the libraries of Standard Webhooks take.
+pub fn signing_key() -> Result<String, ApiError> {
+    Ok(format!("{SIGNING_KEY}{}", STANDARD.encode(random::<32>()?)))
+}
+
+/// What stands before the base64 of a [`signing_key`].
+pub const SIGNING_KEY: &str = "whsec_";
+
+fn random<const N: usize>() -> Result<[u8; N], ApiError> {
+    let mut bytes = [0; N];
     getrandom::fill(&mut bytes).map_err(|e| store::Error::Other(format!("no random bytes: {e}")))?;
-    Ok(URL_SAFE_NO_PAD.encode(bytes))
+    Ok(bytes)
 }
 
 /// Whether a text looks like one of [`secret`].
@@ -174,9 +186,7 @@ pub fn is_secret(text: &str) -> bool {
 
 /// What the workspaces are to know a new account by.
 pub fn uid() -> Result<Uid, ApiError> {
-    let mut bytes = [0; 16];
-    getrandom::fill(&mut bytes).map_err(|e| store::Error::Other(format!("no random bytes: {e}")))?;
-    Ok(bytes)
+    random()
 }
 
 /// All that the database keeps of a secret.
@@ -473,11 +483,30 @@ pub fn another_site() -> ApiError {
     ApiError::new(ErrorCode::Forbidden, "This request came from another site.")
 }
 
+/// For whoever has no key, or one that does not work any more: where a person finds a way in. It is made of what was asked, and of nothing
+/// that the server knows. `path`: in a workspace, that is where one makes a token; at the server one signs in.
+pub fn with_way_in(e: ApiError, server: &Shared, headers: &HeaderMap, path: &str) -> ApiError {
+    if e.code != ErrorCode::Unauthorized {
+        return e;
+    }
+    let page = match path.split('/').nth(1) {
+        Some("api" | "mcp") | None => "/login".into(),
+        Some(workspace) => format!("/{workspace}/settings/tokens"),
+    };
+    ApiError { open_url: address_of(server, headers).map(|address| (address + &page).into()), ..e }
+}
+
+/// Where people open moot: `MOOT_URL`, or else where this request went.
+fn address_of(server: &Shared, headers: &HeaderMap) -> Option<String> {
+    let scheme = if is_https(server, headers) { "https" } else { "http" };
+    server.url.clone().or(text(headers, "host").map(|host| format!("{scheme}://{host}")))
+}
+
 pub fn sign_in_first() -> ApiError {
     ApiError::new(ErrorCode::Unauthorized, "Sign in to go on.")
 }
 
-/// For a path that has nothing, and for an operation that this server does not have.
+/// For a path that has nothing.
 pub fn nothing_here() -> ApiError {
     ApiError::new(ErrorCode::NotFound, "There is nothing here.")
 }

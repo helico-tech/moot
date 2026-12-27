@@ -97,6 +97,12 @@ pub fn root_of(tx: &Transaction, channel_id: i64, id: i64) -> Result<Option<i64>
     Ok(tx.prepare_cached(&sql)?.query_row([id, channel_id], |r| r.get(0)).optional()?)
 }
 
+/// The same, also when that root or the message no longer shows.
+pub fn thread_with(tx: &Transaction, channel_id: i64, id: i64) -> Result<Option<i64>> {
+    let sql = "SELECT ifnull(thread_id, id) FROM messages WHERE id = ?1 AND channel_id = ?2";
+    Ok(tx.prepare_cached(sql)?.query_row([id, channel_id], |r| r.get(0)).optional()?)
+}
+
 pub fn edit_message(tx: &Transaction, id: i64, text: &str, now: Time) -> Result<()> {
     tx.execute("UPDATE messages SET text = ?1, edited_at = ?2 WHERE id = ?3", params![text, now.0, id])?;
     Ok(())

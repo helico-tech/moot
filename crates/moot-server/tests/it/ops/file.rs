@@ -48,9 +48,11 @@ mod show {
         for id in [0, -1, 999] {
             is(ada.fails("file.show", json!({"file_id": id})).await, 404, "That file is gone.");
         }
-        for input in [nothing(), json!({"file_id": "1"}), json!({"file_id": 1, "name": "a"})] {
+        for (input, field) in
+            [(nothing(), "file_id"), (json!({"file_id": "1"}), "file_id"), (json!({"file_id": 1, "name": "a"}), "name")]
+        {
             let e = ada.fails("file.show", input).await;
-            assert_eq!((e.status, e.code.as_str(), e.field), (400, "invalid", None));
+            assert_eq!((e.status, e.code.as_str(), e.field.as_deref()), (400, "invalid", Some(field)));
         }
     }
 }
@@ -167,9 +169,11 @@ mod delete {
         for id in [0, -1, 999] {
             is(ada.fails("file.delete", json!({"file_id": id})).await, 404, "That file is gone.");
         }
-        for input in [nothing(), json!({"file_id": "1"}), json!({"file_id": 1, "name": "a"})] {
+        for (input, field) in
+            [(nothing(), "file_id"), (json!({"file_id": "1"}), "file_id"), (json!({"file_id": 1, "name": "a"}), "name")]
+        {
             let e = ada.fails("file.delete", input).await;
-            assert_eq!((e.status, e.code.as_str(), e.field), (400, "invalid", None));
+            assert_eq!((e.status, e.code.as_str(), e.field.as_deref()), (400, "invalid", Some(field)));
         }
         let (picture, me) = (ada.upload("me.png", "image/png", b"\x89PNG\r\n\x1a\n").await, ada.id);
         let sql = "UPDATE users SET avatar_file_id = ?1 WHERE id = ?2";

@@ -141,6 +141,7 @@ async fn before_0_7_0() {
     let s = TestServer::start().await;
     s.member("ada").await.call("message.send", json!({"channel": "general", "text": "Hello"})).await;
     let back = "ALTER TABLE workspace DROP COLUMN server_id; ALTER TABLE workspace DROP COLUMN address;
+                ALTER TABLE webhooks DROP COLUMN missed;
                 INSERT INTO events (at, type, payload) VALUES (0, 'workspace.updated', '{\"workspace\":{\"general_id\":1}}');
                 PRAGMA user_version = 4;";
     s.app.store.write(|tx, _| Ok(tx.execute_batch(back)?)).await.unwrap();

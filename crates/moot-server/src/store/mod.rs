@@ -35,9 +35,10 @@ use crate::{Clock, log};
 pub use accounts::{
     Account, Handles, NewAccount, SESSIONS, Uid, account, account_at, account_with, add_account, add_session,
     add_setup_link, add_sign_in_link, all_accounts, connect_to_provider, connected_to, disconnect_from_provider,
-    end_old_sessions, end_other_sessions, end_session, handles, has_accounts, is_last_server_admin, is_setup_link,
-    remove_setup_link, remove_sign_in_links, remove_sign_in_links_of, renew_session, session, session_hash, sessions,
-    set_handle, set_name, set_server_admin, set_verified_at, still_signed_in, use_session, use_sign_in_link,
+    end_old_sessions, end_other_sessions, end_session, handles, has_accounts, is_last_server_admin, is_server_admin,
+    is_setup_link, remove_setup_link, remove_sign_in_links, remove_sign_in_links_of, renew_session, session,
+    session_hash, sessions, set_handle, set_name, set_server_admin, set_verified_at, still_signed_in, use_session,
+    use_sign_in_link,
 };
 pub use channels::{
     Door, add_channel, add_dm, add_member, archive, can_read, channel, channel_for, channels, channels_of, dm, dm_key,
@@ -46,14 +47,15 @@ pub use channels::{
 };
 pub use events::{Frame, Live, Out, Page, Sent, events_after, newest_seq, start_over};
 pub use files::{
-    NewFile, add_file, all_named, attach, avatar_of, file_for, is_avatar, is_named, loose_file, remove_file, set_avatar,
+    NewFile, add_file, all_named, attach, avatar_of, file_for, is_avatar, is_named, is_upload_of, loose_file,
+    remove_file, set_avatar,
 };
 pub use invites::{
     add_invite, count_use, find_invite, invite_behind, open_invites, revoke_invite, revoke_open_invites,
 };
 pub use messages::{
     Part, Search, add_message, channel_of_message, delete_message, edit_message, fts_query, message, message_for,
-    message_with_nonce, messages, newest_message, root_of, search, set_mentions, thread_of,
+    message_with_nonce, messages, newest_message, root_of, search, set_mentions, thread_of, thread_with,
 };
 pub use passkeys::{
     Known, add_passkey, credential_ids, known_passkey, passkey_hosts, passkeys, remove_passkey, rename_passkey,
@@ -71,8 +73,8 @@ pub use push::{
 pub use reactions::{add_reaction, remove_reaction};
 pub use tokens::{no_token, remove_token, token, tokens_of};
 pub use webhooks::{
-    Due, Hook, Way, add_webhook, is_bot_of_webhook, leave_channels, move_cursor, next_for, outgoing, remove_webhook,
-    webhook, webhook_behind, webhooks,
+    Delivery, Due, Hook, Way, add_webhook, delivered, is_bot_of_webhook, leave_channels, next_for, outgoing,
+    passed_over, remove_webhook, webhook, webhook_behind, webhooks,
 };
 pub use workspaces::{
     Place, add_membership, add_workspace, all_workspaces, call_workspace, make_ready, remove_unready, set_membership,
@@ -99,6 +101,7 @@ impl Kind {
                 include_str!("../../migrations/workspace/0003_push.sql"),
                 include_str!("../../migrations/workspace/0004_webhooks.sql"),
                 include_str!("../../migrations/workspace/0005_place.sql"),
+                include_str!("../../migrations/workspace/0006_deliveries.sql"),
             ],
         }
     }

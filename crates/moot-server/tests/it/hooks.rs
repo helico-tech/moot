@@ -2,11 +2,14 @@
 //! receiver in the test. Who may make one is in `ops/webhook.rs`.
 
 use std::collections::VecDeque;
+use std::net::IpAddr;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use axum::handler::HandlerWithoutStateExt;
 use axum::http::{HeaderMap, Method, StatusCode, Uri};
+use base64::{Engine, engine::general_purpose::STANDARD};
 use hmac::{Hmac, KeyInit, Mac};
 use moot_server::events::Times;
 use moot_server::store;
@@ -144,6 +147,40 @@ async fn what_comes_in_is_refused() {
     assert!(!types(&heard).contains(&"message.created"), "{heard:?}");
 }
 
+/// By the rule of `message.send`: the same one again is the message that is there.
+#[tokio::test]
+async fn a_second_try_with_a_nonce_is_no_second_message() {
+    let s = TestServer::start().await;
+    let ben = s.admin("ben").await;
+    let (path, _) = incoming(&ben, json!("general")).await;
+    let posts = async |nonce: Value| post(&s, &path, json!({"text": "built", "nonce": nonce}).to_string()).await;
+    let mut before = 0;
+    let mut more = async || {
+        let all = ben.call("message.list", json!({"channel": "general"})).await["count"].as_i64().unwrap();
+        all - std::mem::replace(&mut before, all)
+    };
+    for (nonce, messages) in
+        [(json!("build-212"), 1), (json!("build-213"), 1), (json!(212), 2), (json!(null), 2), (json!({"a": "b"}), 2)]
+    {
+        for _ in 0..2 {
+            assert_eq!(posts(nonce.clone()).await.unwrap(), "ok", "{nonce}");
+        }
+        assert_eq!(more().await, messages, "{nonce}");
+    }
+    for wrong in [json!(""), json!("é"), json!("x".repeat(65))] {
+        let e = posts(wrong).await.unwrap_err();
+        assert_eq!((e.status, e.field.as_deref()), (400, Some("nonce")));
+    }
+    // Another message with it is not lost without a word.
+    let e = post(&s, &path, r#"{"text": "broken", "nonce": "build-212"}"#).await.unwrap_err();
+    assert_eq!((e.status, e.code.as_str(), e.field.as_deref()), (409, "conflict", Some("nonce")));
+    assert_eq!(more().await, 0);
+    // Another webhook has its own.
+    let (other, _) = incoming(&ben, json!("general")).await;
+    post(&s, &other, r#"{"text": "built", "nonce": "build-212"}"#).await.unwrap();
+    assert_eq!(more().await, 1);
+}
+
 /// What the receiver got: where, with which headers, the body as it came, and when.
 #[derive(Debug)]
 struct Got {
@@ -158,6 +195,15 @@ impl Got {
         serde_json::from_str(&self.body).unwrap()
     }
 
+    fn header(&self, name: &str) -> &str {
+        self.headers[name].to_str().unwrap()
+    }
+
+    /// Whether moot says that something before it did not arrive.
+    fn missed(&self) -> bool {
+        self.event()["missed"].as_bool().unwrap_or_else(|| panic!("{self:?}"))
+    }
+
     /// Of the message in it.
     fn text(&self) -> String {
         self.event()["data"]["message"]["text"].as_str().unwrap_or_else(|| panic!("{self:?}")).to_string()
@@ -170,6 +216,8 @@ struct Receiver {
     got: mpsc::UnboundedReceiver<Got>,
     /// How it answers what comes next. When there are none left: 204. 0: never.
     answers: Arc<Mutex<VecDeque<u16>>>,
+    /// Whatever has this in it gets a 500. With "" it is everything.
+    refused: Arc<Mutex<Option<&'static str>>>,
 }
 
 impl Receiver {
@@ -179,8 +227,14 @@ impl Receiver {
         let (tell, got) = mpsc::unbounded_channel();
         let answers = Arc::new(Mutex::new(VecDeque::new()));
         let next = answers.clone();
+        let refused = Arc::new(Mutex::new(None));
+        let refuses = refused.clone();
         let handler = async move |uri: Uri, headers: HeaderMap, body: String| {
+            let is_refused = refuses.lock().unwrap().is_some_and(|text: &str| body.contains(text));
             let _ = tell.send(Got { path: uri.to_string(), headers, body, at: Instant::now() });
+            if is_refused {
+                return (StatusCode::INTERNAL_SERVER_ERROR, [("location", "/elsewhere")], "not that one");
+            }
             let status = next.lock().unwrap().pop_front().unwrap_or(204);
             if status == 0 {
                 std::future::pending::<()>().await;
@@ -188,11 +242,15 @@ impl Receiver {
             (StatusCode::from_u16(status).unwrap(), [("location", "/elsewhere")], "what nobody reads")
         };
         tokio::spawn(axum::serve(listener, handler.into_make_service()).into_future());
-        Self { url, got, answers }
+        Self { url, got, answers, refused }
     }
 
     fn answer(&self, with: &[u16]) {
         self.answers.lock().unwrap().extend(with);
+    }
+
+    fn refuse(&self, what: Option<&'static str>) {
+        *self.refused.lock().unwrap() = what;
     }
 
     async fn next(&mut self) -> Got {
@@ -225,33 +283,104 @@ async fn send(client: &Client, channel: Value, text: &str) {
 #[tokio::test]
 async fn an_event_goes_out_as_the_stream_has_it_and_signed() {
     let s = TestServer::start().await;
-    let (ada, ben) = (s.member("ada").await, s.admin("ben").await);
+    let (ada, ben) = (s.member("ada").await, s.host("ben").await);
     let mut there = Receiver::start().await;
     send(&ada, json!("general"), "from before").await;
-    let (_, secret) = outgoing(&ben, &there.url).await;
+    let (id, secret) = outgoing(&ben, &there.url).await;
     let mut events = ada.events().await;
     send(&ada, json!("general"), "Hello “there” 🚲").await;
     let got = there.next().await;
-    assert_eq!(got.event(), events.next("message.created").await);
+    let (event, mut all) = (events.next("message.created").await, got.event());
+    for field in ["seq", "type", "at", "data"] {
+        assert_eq!(all[field].take(), event[field], "{field}");
+        all.as_object_mut().unwrap().remove(field);
+    }
+    let mut channel = ada.call("channel.show", json!({"channel": "general"})).await;
+    channel.as_object_mut().unwrap().remove("me");
+    let user = ada.call("user.show", json!({"user": "ada"})).await;
+    let url = format!("http://localhost:{}/test", s.addr.port());
+    let workspace = json!({"id": s.app.id, "address": "test", "name": "Test", "url": url});
+    let beside = json!({"workspace": workspace, "missed": false, "channel": channel, "user": user});
+    assert_eq!(all, beside);
     assert_eq!(got.text(), "Hello “there” 🚲");
     assert_eq!(got.path, "/events?key=1");
-    let header = |name: &str| got.headers[name].to_str().unwrap();
-    assert_eq!(header("content-type"), "application/json");
-    assert_eq!(header("user-agent"), format!("moot/{}", moot_server::VERSION));
-    assert_eq!(header("x-moot-event"), "message.created");
-    let (at, signed) = header("x-moot-signature").strip_prefix("t=").unwrap().split_once(",v1=").unwrap();
-    assert_eq!(at, (s.clock().now().0 / 1000).to_string());
-    let mut mac = Hmac::<Sha256>::new_from_slice(secret.as_bytes()).unwrap();
-    mac.update(format!("{at}.{}", got.body).as_bytes());
-    let hex: String = mac.finalize().into_bytes().iter().map(|b| format!("{b:02x}")).collect();
-    assert_eq!(signed, hex);
+
+    // Nothing of our own beside the three.
+    let mut names: Vec<_> = got.headers.keys().map(|name| name.as_str()).collect();
+    names.sort();
+    let three = ["webhook-id", "webhook-signature", "webhook-timestamp"];
+    assert_eq!(names, [&["accept", "content-length", "content-type", "host", "user-agent"][..], &three].concat());
+    assert_eq!(got.header("content-type"), "application/json");
+    assert_eq!(got.header("user-agent"), format!("moot/{}", moot_server::VERSION));
+    assert_eq!(got.header("webhook-id"), format!("{id}-{}", event["seq"]));
+    assert_eq!(got.header("webhook-timestamp"), (s.clock().now().0 / 1000).to_string());
+    let signed = format!("{}.{}.{}", got.header("webhook-id"), got.header("webhook-timestamp"), got.body);
+    let key = STANDARD.decode(secret.strip_prefix("whsec_").unwrap()).unwrap();
+    let mut mac = Hmac::<Sha256>::new_from_slice(&key).unwrap();
+    mac.update(signed.as_bytes());
+    assert_eq!(got.header("webhook-signature"), format!("v1,{}", STANDARD.encode(mac.finalize().into_bytes())));
+}
+
+/// Who it was and where, for each type of event: contract.md, section 8.
+#[tokio::test]
+async fn it_says_who_it_was_and_where() {
+    let s = TestServer::start().await;
+    let (ada, ben) = (s.member("ada").await, s.host("ben").await);
+    let mut there = Receiver::start().await;
+    outgoing(&ben, &there.url).await;
+    let secret = ada.call("channel.create", json!({"name": "secret", "kind": "private"})).await["id"].clone();
+    send(&ada, secret, "nobody hears this").await;
+    ada.call("channel.create", json!({"name": "plans"})).await;
+    ben.call("channel.join", json!({"channel": "plans"})).await;
+    let said = ada.call("message.send", json!({"channel": "plans", "text": "Hello"})).await["id"].clone();
+    ben.call("message.react", json!({"message_id": said, "emoji": "👍"})).await;
+    ben.call("message.unreact", json!({"message_id": said, "emoji": "👍"})).await;
+    ada.call("message.edit", json!({"message_id": said, "text": "Hello all"})).await;
+    // An admin does it, and it is still her message.
+    ben.call("message.delete", json!({"message_id": said})).await;
+    ben.call("channel.update", json!({"channel": "plans", "topic": "What comes next"})).await;
+    ben.call("channel.remove_member", json!({"channel": "plans", "user": "ada"})).await;
+    ben.call("user.update", json!({"status": "Away"})).await;
+    let (path, bot) = incoming(&ben, json!("plans")).await;
+    says(&s, &path, "built").await.unwrap();
+    ben.call("workspace.update", json!({"name": "Dock"})).await;
+    let (ada, ben, plans, none) = (json!(ada.id), json!(ben.id), json!("plans"), json!(null));
+    for (kind, channel, user) in [
+        ("channel.created", &plans, &ada),
+        ("member.joined", &plans, &ada),
+        ("member.joined", &plans, &ben),
+        ("message.created", &plans, &ada),
+        ("reaction.added", &plans, &ben),
+        ("reaction.removed", &plans, &ben),
+        ("message.updated", &plans, &ada),
+        ("message.deleted", &plans, &ada),
+        ("channel.updated", &plans, &none),
+        ("member.left", &plans, &ada),
+        ("user.updated", &none, &none),
+        ("user.created", &none, &none),
+        ("member.joined", &plans, &json!(bot)),
+        ("message.created", &plans, &json!(bot)),
+        ("workspace.updated", &none, &none),
+    ] {
+        let got = there.next().await;
+        let event = got.event();
+        assert_eq!((&event["type"], &event["channel"]["name"], &event["user"]["id"]), (&json!(kind), channel, user));
+        assert!(!got.body.contains("secret") && !got.body.contains("nobody hears"), "{}", got.body);
+        if *user == json!(bot) {
+            assert_eq!((&event["user"]["kind"], &event["user"]["name"]), (&json!("bot"), &json!("Deploys")));
+        }
+        if kind == "workspace.updated" {
+            assert_eq!(event["workspace"]["name"], "Dock");
+        }
+    }
+    assert!(there.is_quiet().await);
 }
 
 /// Only what everyone in the workspace may see: testing.md, section 9.1.
 #[tokio::test]
 async fn nothing_of_a_private_channel_or_a_direct_message_goes_out() {
     let s = TestServer::start().await;
-    let (ada, ben) = (s.member("ada").await, s.admin("ben").await);
+    let (ada, ben) = (s.member("ada").await, s.host("ben").await);
     let mut there = Receiver::start().await;
     outgoing(&ben, &there.url).await;
 
@@ -293,10 +422,10 @@ async fn nothing_of_a_private_channel_or_a_direct_message_goes_out() {
 }
 
 #[tokio::test]
-async fn it_tries_again_for_as_long_as_it_is_there() {
+async fn it_tries_again() {
     let waits = [40, 80, 160, 320, 200];
     let s = trying_after(waits).await;
-    let ben = s.admin("ben").await;
+    let ben = s.host("ben").await;
     let mut there = Receiver::start().await;
     let (id, _) = outgoing(&ben, &there.url).await;
     // A redirect is not followed, and no answer in time is one that failed.
@@ -331,11 +460,11 @@ async fn it_tries_again_for_as_long_as_it_is_there() {
     assert!(there.is_quiet().await);
 }
 
-/// Nothing is lost, and what arrived does not come again.
+/// Nothing is left out, and what arrived does not come again.
 #[tokio::test]
 async fn a_restart_goes_on_where_it_was() {
     let s = trying_after([50; 5]).await;
-    let ben = s.admin("ben").await;
+    let ben = s.host("ben").await;
     let mut there = Receiver::start().await;
     outgoing(&ben, &there.url).await;
     there.answer(&[200, 500]);
@@ -358,11 +487,11 @@ async fn a_restart_goes_on_where_it_was() {
     assert_eq!(there.next().await.text(), "four");
 }
 
-/// Its place is behind every event there is, and the receiver is down until there are more than that. None is lost.
+/// Its place is behind every event there is, and the receiver is down until there are more than that.
 #[tokio::test]
 async fn a_place_of_later_is_not_one_again() {
     let s = trying_after([50; 5]).await;
-    let ben = s.admin("ben").await;
+    let ben = s.host("ben").await;
     let mut there = Receiver::start().await;
     outgoing(&ben, &there.url).await;
     let later = "DELETE FROM events; UPDATE webhooks SET cursor_seq = (SELECT ifnull(max(seq), 0) + 2 FROM events)";
@@ -371,22 +500,26 @@ async fn a_place_of_later_is_not_one_again() {
     for text in ["one", "two", "three"] {
         send(&ben, json!("general"), text).await;
     }
+    // What the receiver has may never have happened. It is told until it hears it, and then no more.
     for text in ["one", "one", "one", "one", "two", "three"] {
-        assert_eq!(there.next().await.text(), text);
+        let got = there.next().await;
+        assert_eq!((got.text().as_str(), got.missed()), (text, text == "one"));
     }
 }
 
 /// Its place is of a time from which there are no events any more, or of a later copy of the database.
 #[tokio::test]
 async fn a_place_that_is_no_more() {
-    for place in ["2", "1000000"] {
+    // The first two are gone: it has had both, or only the first, or the place says nothing.
+    for (place, missed) in [("2", false), ("1", true), ("1000000", true)] {
         let s = TestServer::start().await;
-        let ben = s.admin("ben").await;
+        let ben = s.host("ben").await;
         let mut there = Receiver::start().await;
         outgoing(&ben, &there.url).await;
         for text in ["one", "two", "three", "four"] {
             send(&ben, json!("general"), text).await;
-            assert_eq!(there.next().await.text(), text);
+            let got = there.next().await;
+            assert_eq!((got.text().as_str(), got.missed()), (text, false));
         }
         // The cursor moves a moment after the answer.
         let moved =
@@ -403,15 +536,122 @@ async fn a_place_that_is_no_more() {
         );
         s.app.store.write(move |tx, _| Ok(tx.execute_batch(&change)?)).await.unwrap();
         let _s = s.restart().await;
-        assert_eq!(there.next().await.text(), "three", "from {place}");
-        assert_eq!(there.next().await.text(), "four");
+        for text in ["three", "four"] {
+            let got = there.next().await;
+            assert_eq!((got.text().as_str(), got.missed()), (text, missed && text == "three"), "from {place}");
+        }
     }
+}
+
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// It never stops for one event: contract.md, section 8, "Delivery".
+#[tokio::test]
+async fn an_event_that_nobody_takes_is_left_out_after_three_days() {
+    let s = trying_after([20; 5]).await;
+    let ben = s.host("ben").await;
+    let mut there = Receiver::start().await;
+    outgoing(&ben, &there.url).await;
+    there.refuse(Some("one"));
+    for text in ["one", "two", "three"] {
+        send(&ben, json!("general"), text).await;
+    }
+    let first = there.next().await;
+    s.clock().advance(3 * DAY);
+    while there.got.try_recv().is_ok() {}
+    for i in 0..5 {
+        let got = there.next().await;
+        assert_eq!((got.text().as_str(), got.missed()), ("one", false));
+        // The same event, and each try has a time of its own. The first can have been on its way already.
+        assert_eq!(got.header("webhook-id"), first.header("webhook-id"));
+        assert!(i == 0 || got.header("webhook-timestamp") == (s.clock().now().0 / 1000).to_string());
+    }
+    s.clock().advance(Duration::from_millis(1));
+    let mut got = there.next().await;
+    while got.text() == "one" {
+        got = there.next().await;
+    }
+    // As old as the other, and it is tried all the same.
+    assert_eq!((got.text().as_str(), got.missed()), ("two", true));
+    let got = there.next().await;
+    assert_eq!((got.text().as_str(), got.missed()), ("three", false));
+}
+
+/// Each is tried once more, and those of the last three days all arrive, also after a restart.
+#[tokio::test]
+async fn a_receiver_that_was_away_for_five_days() {
+    let s = trying_after([20; 5]).await;
+    let ben = s.host("ben").await;
+    let mut there = Receiver::start().await;
+    outgoing(&ben, &there.url).await;
+    there.refuse(Some(""));
+    for text in ["one", "two"] {
+        send(&ben, json!("general"), text).await;
+    }
+    s.clock().advance(5 * DAY / 2);
+    send(&ben, json!("general"), "three").await;
+    send(&ben, json!("general"), "four").await;
+    assert_eq!(there.next().await.text(), "one");
+    s.clock().advance(5 * DAY / 2);
+    let mut tried = Vec::new();
+    while tried.last().is_none_or(|text| text != "three") {
+        let text = there.next().await.text();
+        if tried.last() != Some(&text) {
+            tried.push(text);
+        }
+    }
+    assert_eq!(tried, ["one", "two", "three"]);
+    let _s = s.restart().await;
+    while there.got.try_recv().is_ok() {}
+    let got = there.next().await;
+    assert_eq!((got.text().as_str(), got.missed()), ("three", true), "the restart forgot it");
+    there.refuse(None);
+    let mut got = there.next().await;
+    while got.text() == "three" {
+        assert!(got.missed(), "nobody has heard it yet");
+        got = there.next().await;
+    }
+    assert_eq!((got.text().as_str(), got.missed()), ("four", false));
+}
+
+/// The clean-up takes away what is behind its place. Only an event that it was to get is one that it missed.
+#[tokio::test]
+async fn what_the_clean_up_takes() {
+    let s = trying_after([60_000; 5]).await;
+    let (ada, ben) = (s.member("ada").await, s.host("ben").await);
+    let mut there = Receiver::start().await;
+    outgoing(&ben, &there.url).await;
+    let secret = json!(s.private("secret", &[ada.id]).await);
+    let month_later = async || {
+        s.clock().advance(31 * DAY);
+        send(&ada, secret.clone(), "nobody hears this either").await;
+        let now = s.clock().now();
+        s.app.store.write(move |tx, _| store::clean_up(tx, now)).await.unwrap();
+        s.ask("SELECT json_array(count(*)) FROM events").await
+    };
+    for _ in 0..5 {
+        send(&ada, secret.clone(), "nobody hears this").await;
+    }
+    assert_eq!(month_later().await, json!([1]));
+    send(&ada, json!("general"), "one").await;
+    let got = there.next().await;
+    assert_eq!((got.text().as_str(), got.missed()), ("one", false), "nothing happened that it was to get");
+
+    // This one it was to get, and its next try is too late.
+    there.answer(&[500]);
+    send(&ada, json!("general"), "two").await;
+    assert_eq!(there.next().await.text(), "two");
+    assert_eq!(month_later().await, json!([1]));
+    send(&ada, json!("general"), "three").await;
+    let _s = s.restart().await;
+    let got = there.next().await;
+    assert_eq!((got.text().as_str(), got.missed()), ("three", true));
 }
 
 #[tokio::test]
 async fn one_that_hangs_delays_nothing_else() {
     let s = TestServer::start().await;
-    let ben = s.admin("ben").await;
+    let ben = s.host("ben").await;
     let (mut stuck, mut there) = (Receiver::start().await, Receiver::start().await);
     stuck.answer(&[0; 100]);
     outgoing(&ben, &stuck.url).await;
@@ -463,7 +703,7 @@ async fn an_incoming_one_stops_with_its_maker() {
 #[tokio::test]
 async fn it_stops_with_its_maker() {
     let s = TestServer::start().await;
-    let (ada, ben) = (s.member("ada").await, s.admin("ben").await);
+    let (ada, ben) = (s.member("ada").await, s.host("ben").await);
     let mut there = Receiver::start().await;
     outgoing(&ben, &there.url).await;
     let ben_is = |role: &str| ("user.set_role", json!({"user": "ben", "role": role}));
@@ -479,13 +719,179 @@ async fn it_stops_with_its_maker() {
         assert!(there.is_quiet().await, "{stop:?}");
         // What happened meanwhile is not sent later either.
         s.owner().call(start.0, start.1).await;
+        send(&ada, json!("general"), "again").await;
         let mut got = there.next().await;
+        assert!(got.missed(), "{stop:?}");
         while got.event()["type"] == "user.updated" {
-            send(&ada, json!("general"), "again").await;
             got = there.next().await;
+            assert!(!got.missed(), "it was said already");
         }
         assert_eq!(got.text(), "again");
+        send(&ada, json!("general"), "and again").await;
+        let got = there.next().await;
+        assert_eq!((got.text().as_str(), got.missed()), ("and again", false));
     }
+
+    // Nothing that it was to get happened while he was a member.
+    let mut role = async |role: &str| {
+        let sql = format!("UPDATE users SET role = '{role}' WHERE handle = 'ben'");
+        s.app.store.write(move |tx, _| Ok(tx.execute_batch(&sql)?)).await.unwrap();
+        let dm = ada.call("dm.open", json!({"users": ["ben"]})).await["id"].clone();
+        send(&ada, dm, "wakes it up").await;
+        assert!(there.got.try_recv().is_err());
+        sleep(Duration::from_millis(100)).await;
+    };
+    role("member").await;
+    role("admin").await;
+    send(&ada, json!("general"), "all is well").await;
+    let got = there.next().await;
+    assert_eq!((got.text().as_str(), got.missed()), ("all is well", false));
+}
+
+const INSIDE: &str =
+    "Only an admin of this workspace who is a server admin too can send to an address in the server’s own network.";
+const NOBODY: &str = "moot can’t send to an address that starts with 169.254 or fe80. Use another one.";
+
+/// Not into the network of the host: contract.md, section 8, "Where it may send".
+#[tokio::test]
+async fn only_a_server_admin_sends_into_the_network_of_the_server() {
+    let s = TestServer::start().await;
+    let (cleo, ben) = (s.admin("cleo").await, s.host("ben").await);
+    let outside = s.outside("root", true).await;
+    for (host, for_ben) in [
+        ("127.0.0.1", None),
+        ("127.1", None),
+        ("2130706433", None),
+        ("0x7f.0.0.1", None),
+        ("[::1]", None),
+        ("0.0.0.0", None),
+        ("[::]", None),
+        ("10.0.0.1", None),
+        ("100.64.0.1", None),
+        ("[::ffff:127.0.0.1]", None),
+        ("localhost", None),
+        ("LOCALHOST", None),
+        ("169.254.169.254", Some(NOBODY)),
+        ("[::ffff:169.254.169.254]", Some(NOBODY)),
+        ("[fe80::1]", Some(NOBODY)),
+    ] {
+        for url in [format!("http://{host}:1/a-key"), format!("https://user:a-key@{host}/")] {
+            let input = json!({"kind": "outgoing", "url": url});
+            let e = cleo.fails("webhook.create", input.clone()).await;
+            let why = for_ben.unwrap_or(INSIDE);
+            assert_eq!((e.status, e.message.as_str(), e.field.as_deref()), (400, why, Some("url")), "{url}");
+            match for_ben {
+                None => {
+                    let made = ben.call("webhook.create", input).await;
+                    ben.call("webhook.delete", json!({"webhook_id": made["webhook"]["id"]})).await;
+                }
+                Some(why) => assert_eq!(ben.fails("webhook.create", input).await.message, why, "{url}"),
+            }
+        }
+    }
+    // Whoever runs the server and is not in here has no say in it.
+    let e = outside.fails("webhook.create", json!({"kind": "outgoing", "url": "http://127.0.0.1:1/"})).await;
+    assert_eq!(e.status, 404);
+    assert_eq!(s.ask("SELECT json(count(*)) FROM webhooks").await, 0);
+}
+
+/// The machine has an address that the whole world knows, and so has the one beside it. A router keeps others away from both.
+#[tokio::test]
+async fn an_address_of_the_machine_itself_is_inside_too() {
+    let from = |to: IpAddr| Some(if to.is_ipv4() { "11.0.7.3" } else { "2600:db7:1:2::3" }.parse().unwrap());
+    let beside: Vec<IpAddr> = vec!["2600:db7:1:2::4".parse().unwrap(), "11.0.7.3".parse().unwrap()];
+    let names = Some(Arc::new(move |_: &str| beside.clone()) as _);
+    let s = TestServer::with(Options { names, sends_from: Some(Arc::new(from)), ..Default::default() }).await;
+    let (cleo, ben) = (s.admin("cleo").await, s.host("ben").await);
+    for host in ["[2600:db7:1:2::3]", "[2600:db7:1:2::4]", "11.0.7.3", "[::ffff:11.0.7.3]", "chat.example.com"] {
+        let input = json!({"kind": "outgoing", "url": format!("http://{host}:1/")});
+        let e = cleo.fails("webhook.create", input.clone()).await;
+        assert_eq!((e.status, e.message.as_str(), e.field.as_deref()), (400, INSIDE, Some("url")), "{host}");
+        // Nothing is sent there: nothing happens in a public channel.
+        ben.call("webhook.create", input).await;
+    }
+    cleo.call("webhook.create", json!({"kind": "outgoing", "url": "http://[2600:db7:2::3]:1/"})).await;
+}
+
+/// Each name that is looked up holds a thread until the machine has an answer, and the databases work on the same threads.
+#[tokio::test]
+async fn names_that_nobody_answers_hold_few_threads() {
+    let asked = Arc::new(AtomicUsize::new(0));
+    let (count, (done, wait)) = (asked.clone(), std::sync::mpsc::channel::<()>());
+    let wait = Mutex::new(wait);
+    let names = Some(Arc::new(move |_: &str| {
+        count.fetch_add(1, Ordering::SeqCst);
+        // Until the test is over, also when it fails.
+        let _ = wait.lock().unwrap().recv();
+        Vec::new()
+    }) as _);
+    let s = TestServer::with(Options { names, ..Default::default() }).await;
+    let cleo = s.admin("cleo").await;
+    // Whoever asks does not wait for it: the thread does.
+    for _ in 0..2 {
+        let calls = (0..20).map(|n| {
+            let (cleo, url) = (cleo.clone(), format!("http://slow-{n}.example.com/"));
+            tokio::spawn(async move {
+                let input = json!({"kind": "outgoing", "url": url});
+                let _ = timeout(Duration::from_millis(300), cleo.call("webhook.create", input)).await;
+            })
+        });
+        for call in calls.collect::<Vec<_>>() {
+            call.await.unwrap();
+        }
+    }
+    let asked = asked.load(Ordering::SeqCst);
+    drop(done);
+    assert_eq!(asked, 8);
+}
+
+/// Whoever made it runs the server no more.
+#[tokio::test]
+async fn it_goes_by_the_rights_of_now() {
+    let s = trying_after([20; 5]).await;
+    let ben = s.host("ben").await;
+    let mut there = Receiver::start().await;
+    outgoing(&ben, &there.url).await;
+    send(&ben, json!("general"), "one").await;
+    assert_eq!(there.next().await.text(), "one");
+    s.runs_the_server(&ben, false).await;
+    send(&ben, json!("general"), "two").await;
+    assert!(there.is_quiet().await, "it went on into the network of the server");
+    // It fails like any other: it is tried again, and nothing is missed.
+    s.runs_the_server(&ben, true).await;
+    let got = there.next().await;
+    assert_eq!((got.text().as_str(), got.missed()), ("two", false));
+}
+
+/// A name leads to the open internet when the webhook is made, and to the machine itself when there is something to send.
+#[tokio::test]
+async fn a_name_that_leads_somewhere_else_later() {
+    let leads: Arc<Mutex<Vec<IpAddr>>> = Arc::new(Mutex::new(vec!["1.1.1.1".parse().unwrap()]));
+    let names = leads.clone();
+    let times = Times { hook_tries: [Duration::from_millis(20); 5], ..Default::default() };
+    let names = Some(Arc::new(move |_: &str| names.lock().unwrap().clone()) as _);
+    let s = TestServer::with(Options { times, names, ..Default::default() }).await;
+    let cleo = s.admin("cleo").await;
+    let mut there = Receiver::start().await;
+    let port = reqwest::Url::parse(&there.url).unwrap().port().unwrap();
+    outgoing(&cleo, &format!("http://status.example.com:{port}")).await;
+    // Before anything is sent: nothing of this test goes to that address.
+    let lead = |to: &[&str]| *leads.lock().unwrap() = to.iter().map(|ip| ip.parse().unwrap()).collect();
+    for to in [&["127.0.0.1"][..], &["::ffff:127.0.0.1", "169.254.169.254"], &[]] {
+        lead(to);
+        if to.len() == 1 {
+            send(&cleo, json!("general"), "one").await;
+            let e = cleo.fails("webhook.create", json!({"kind": "outgoing", "url": "http://status.example.com"})).await;
+            assert_eq!(e.message, INSIDE);
+        }
+        assert!(there.is_quiet().await, "it went to {to:?}");
+    }
+    // With the rights for it, it gets there by its name.
+    s.runs_the_server(&cleo, true).await;
+    assert!(there.is_quiet().await, "it went somewhere by itself");
+    lead(&["169.254.169.254", "127.0.0.1"]);
+    let got = there.next().await;
+    assert_eq!((got.text().as_str(), got.header("host")), ("one", format!("status.example.com:{port}").as_str()));
 }
 
 /// The first webhook of each workspace has the same id.
@@ -494,14 +900,16 @@ async fn two_workspaces_do_not_mix() {
     let s = TestServer::start().await;
     let elsewhere = s.workspace("elsewhere").await;
     let (here, there) = (s.owner(), elsewhere.owner());
+    s.runs_the_server(&there, true).await;
     let (mut got_here, mut got_there) = (Receiver::start().await, Receiver::start().await);
     assert_eq!(outgoing(&here, &got_here.url).await.0, outgoing(&there, &got_there.url).await.0);
     send(&here, json!("general"), "from here").await;
     send(&there, json!("general"), "from there").await;
-    assert_eq!(
-        (got_here.next().await.text(), got_there.next().await.text()),
-        ("from here".into(), "from there".into())
-    );
+    for (got, text, address) in
+        [(got_here.next().await, "from here", "test"), (got_there.next().await, "from there", "elsewhere")]
+    {
+        assert_eq!((got.text().as_str(), &got.event()["workspace"]["address"]), (text, &json!(address)));
+    }
 
     here.call("webhook.delete", json!({"webhook_id": 1})).await;
     send(&here, json!("general"), "for nobody").await;
@@ -514,13 +922,13 @@ async fn two_workspaces_do_not_mix() {
 #[tokio::test]
 async fn the_demo_sends_nothing() {
     let s = TestServer::with(Options { demo: true, ..Default::default() }).await;
-    let (_, _, tom) = s.nobody().sign_in("auth.demo", json!({"handle": "tom"})).await;
-    let tom = tom.at("harbour-bikes");
+    let (_, _, mia) = s.nobody().sign_in("auth.demo", json!({"handle": "mia"})).await;
+    let mia = mia.at("harbour-bikes");
     let mut there = Receiver::start().await;
-    outgoing(&tom, &there.url).await;
-    send(&tom, json!("general"), "Hello").await;
+    outgoing(&mia, &there.url).await;
+    send(&mia, json!("general"), "Hello").await;
     assert!(there.is_quiet().await);
-    let list = tom.call("webhook.list", nothing()).await;
+    let list = mia.call("webhook.list", nothing()).await;
     let shown: Vec<_> = list["items"].as_array().unwrap().iter().map(|w| w["kind"].as_str().unwrap()).collect();
     assert_eq!(shown, ["incoming", "outgoing", "outgoing"]);
 }

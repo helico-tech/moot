@@ -57,7 +57,7 @@ Start with:
 
 moot <command> --help says more about each, with examples.
 Exit codes: 0 done, 1 a bug, 2 wrong input, 3 sign in or not allowed,
-4 not there, 5 not possible now, 6 try again later."
+4 not there, 5 not possible now, 6 try again later, 7 somebody has to say yes."
     ));
     page
 }

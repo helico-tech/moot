@@ -2,6 +2,7 @@
 
 use axum::http::Method;
 use moot_api::{ChannelKind, Kind, OPS, Right, Role, STEPS, Scope, Who};
+use moot_server::VERSION;
 use moot_server::store::{self, newest_seq};
 use rmcp::model::CallToolRequestParams;
 use rmcp::service::RunningService;
@@ -61,7 +62,7 @@ fn rule(id: &str) -> Rule {
         "setup.start" => Rule::AnyoneWith("moot is already set up."),
         "setup.finish" | "auth.finish" | "invite.finish" => Rule::AnyoneWith("That took too long. Try again."),
         "auth.use_link" => Rule::AnyoneWith("This link doesn’t work."),
-        "auth.demo" => Rule::AnyoneWith("There is nothing here."),
+        "auth.demo" => Rule::AnyoneWith("This moot (VERSION) has no auth.demo. It may be older than your program."),
         "auth.use_provider" | "invite.use_provider" => Rule::AnyoneWith("This server has no login provider."),
         "provider.connect" | "provider.start" | "provider.again" | "provider.disconnect" => {
             Rule::AccountWith("This server has no login provider.")
@@ -214,7 +215,10 @@ async fn every_operation_lets_in_who_may_call_it() {
             }
             match rule {
                 Rule::AnyoneWith(refusal) => {
-                    assert_eq!(refused(&s, caller, op.id, sample(op.id)).await.message, refusal)
+                    assert_eq!(
+                        refused(&s, caller, op.id, sample(op.id)).await.message,
+                        refusal.replace("VERSION", VERSION)
+                    )
                 }
                 Rule::Anyone => drop(caller.call(op.id, sample(op.id)).await),
                 Rule::Account | Rule::AccountWith(_) | Rule::ServerAdmin if no_session => {
@@ -230,7 +234,7 @@ async fn every_operation_lets_in_who_may_call_it() {
                 }
                 Rule::AccountWith(refusal) => {
                     let e = refused(&s, caller, op.id, sample(op.id)).await;
-                    assert!(e.message.starts_with(refusal), "{}", e.message);
+                    assert!(e.message.starts_with(&refusal.replace("VERSION", VERSION)), "{}", e.message);
                 }
                 Rule::Account | Rule::ServerAdmin => {
                     // In a session of its own: what this does may end it. A token of the same person gets nowhere.
@@ -547,6 +551,61 @@ async fn a_private_channel_leaves_no_trace() {
     assert_eq!(ada.call("message.search", json!({"query": "nobody hears"})).await["count"], 0);
 }
 
+/// The address of an outgoing webhook is often a secret itself. After whoever typed it nobody hears more of it than the host.
+#[tokio::test]
+async fn the_address_of_a_webhook_is_told_to_nobody() {
+    let s = TestServer::start().await;
+    let ben = s.admin("ben").await;
+    let mut heard = ben.events().await;
+    let url =
+        "https://key-in-front:key-behind@hooks.example.com:8443/key-in-the-path?key-in-the-query=1#key-at-the-end";
+    let made = ben.call("webhook.create", json!({"kind": "outgoing", "url": url})).await;
+    assert_eq!(made["webhook"]["host"], "hooks.example.com");
+    assert_eq!(s.ask("SELECT json_array(url) FROM webhooks").await, json!([url]), "else this looks for nothing");
+    ben.call("message.send", json!({"channel": "general", "text": "Hello"})).await;
+    let secret = made["secret"].as_str().unwrap().to_string();
+    let callers = [
+        s.nobody(),
+        s.member("ada").await,
+        s.bot("bot").await,
+        s.outside("root", true).await,
+        s.admin("cleo").await,
+        s.owner(),
+        ben,
+    ];
+    let mut answers = vec![json!(heard.up_to_now().await).to_string()];
+    for caller in &callers {
+        let mut keys = vec![caller.clone()];
+        if caller.id != 0 {
+            keys.push(caller.with_token().await);
+            let tools = mcp::connect(&keys[1]).await;
+            for op in OPS.iter().filter(|op| op.scope == Scope::Workspace && op.kind == Kind::Query) {
+                let input = sample(op.id).as_object().cloned().unwrap();
+                let call = CallToolRequestParams::new(op.tool).with_arguments(input);
+                answers.push(json!(tools.call_tool(call).await.unwrap()).to_string());
+            }
+        }
+        for op in OPS.iter().filter(|op| op.kind == Kind::Query) {
+            for caller in &keys {
+                let res = caller.raw(caller.request(Method::POST, &caller.path(op.id)).json(&sample(op.id))).await;
+                answers.push(res.text().await.unwrap());
+            }
+        }
+    }
+    // The last one takes it away, and then it is not there.
+    let ben = callers.last().unwrap();
+    let delete = ben.path("webhook.delete");
+    for status in [200, 404] {
+        let res = ben.raw(ben.request(Method::POST, &delete).json(&json!({"webhook_id": made["webhook"]["id"]}))).await;
+        assert_eq!(res.status(), status);
+        answers.push(res.text().await.unwrap());
+    }
+    assert!(answers.iter().any(|text| text.contains("hooks.example.com")));
+    for text in answers {
+        assert!(!text.contains("key-") && !text.contains("8443") && !text.contains(&secret), "{text}");
+    }
+}
+
 /// Who was deactivated gets no file and brings none: the two routes outside the table ask who it is by themselves.
 #[tokio::test]
 async fn the_files_are_closed_to_who_has_gone() {
@@ -567,6 +626,8 @@ async fn the_files_are_closed_to_who_has_gone() {
         // As the workspace that is not there for them, also when they say that they have the file already.
         let none = ask(Method::GET, "/nowhere/files/1/merger.pdf", zip).await;
         assert_eq!(none.0, status);
+        // The way in has the address that was asked, and that is all that differs.
+        let none = (none.0, none.1.replace("/nowhere/", "/test/"));
         for header in [zip, ("if-none-match", "*")] {
             assert_eq!(ask(Method::GET, &format!("/test/files/{file}/merger.pdf"), header).await, none);
         }

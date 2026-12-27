@@ -28,8 +28,8 @@ One server, one host name, several workspaces. The first part of a path says whi
 
 In the rest of this page a path that belongs to a workspace is written without the `/<workspace>` before it.
 
-- Each row of the operation table is under `server` or `workspace`. Calling one at the other's address is 404 `not_found`,
-  "message.send belongs to a workspace: POST /<workspace>/api/v1/message.send."
+- Each row of the operation table is under `server` or `workspace`. Calling one at the other's address is 404 `no_operation`,
+  "message.send belongs to a workspace: POST /<workspace>/api/v1/message.send. This is moot 0.7.0."
 - **The address of a workspace** is 2 to 32 of `a-z`, `0-9` and `-`, starts with a letter and does not end with `-`. The server
   lower-cases it. It is unique on the server. These are refused, because the server has them, or a later version may: `account`, `api`,
   `assets`, `docs`, `files`, `healthz`, `hooks`, `invite`, `kit`, `link`, `login`, `mcp`, `new`, `oidc`, `server`, `settings`, `setup`,
@@ -51,6 +51,10 @@ In the rest of this page a path that belongs to a workspace is written without t
   nothing to say answers `{}`. In the document that is the type `Done`: it can get fields one day.
 - `Content-Type: application/json` is required. An unknown field in the input is `invalid`: it is
   usually a typo.
+- **An operation that this server does not have** is 404 `no_operation`: "This moot (0.7.0) has no message.sned. It may be older than your
+  program." So is one that is asked with another method than `POST`, "Call server.info with POST. This is moot 0.7.0.", and one at the wrong
+  side ([above](#addresses)). The answer comes before anybody looks who asks, and it is the same in a workspace that is not there. So
+  nobody learns from it which workspaces there are.
 - Any other method or path under `/api/`, and `/api` itself, is 404 `not_found`; under `/<workspace>/api` too. So is `/files/…` without a
   workspace: else a program would get the page of the web app there, with 200, and save it as the file.
 - Answers carry `Cache-Control: no-store`. Every answer of the server, also a file and a page, carries
@@ -59,7 +63,7 @@ In the rest of this page a path that belongs to a workspace is written without t
   is left out when it does not apply (section 3). In an input, `null` means the same as leaving the
   field out.
 - An operation that finds nothing to change succeeds, returns the current object and writes no event.
-  So joining twice, reacting twice or renaming to the same name is safe.
+  So joining twice, reacting twice or renaming to the same name is safe. A message has its [nonce](#a-second-try) for that.
 
 Every `POST` under `/api/v1/` and the WebSocket upgrade, when it comes with a session cookie, is refused
 with `forbidden` unless it is same-origin: `Origin`, when sent, has the host and port of `Host`;
@@ -105,7 +109,8 @@ nothing has to be.
 
 **More operations, fields, types of events, codes and other values can come.** So the document closes nothing in an answer: a list of
 values, such as the kinds of a channel or the codes of an error, is a plain `string` there, with the values of today in its text and in
-`x-values`, and every object can get more fields. A client passes over a field and a type of event that it does not know. In an input a list
+`x-values`, and every object can get more fields. A client passes over a field and a type of event that it does not know. One that does not
+know a code goes by the HTTP status and shows the message; one that does not know another value shows it as it is. In an input a list
 is an `enum`, and an unknown field is refused: there a program wants to know what it can send. A test, `no_list_is_closed`, holds it.
 
 ### Ids, references, times
@@ -159,7 +164,9 @@ Every list has one envelope. The API answers with it and the CLI prints it:
 
 - `count` is the length of `items`. `truncated` is true when more exist; then `next_cursor` is a
   string to send back as `cursor`. A cursor is opaque; one the server cannot read is `invalid`.
-- `limit` above the maximum is lowered to it, and the answer says what was used. `0` is `invalid`.
+- `limit` above the maximum is lowered to it, and the answer says what was used. `0` is `invalid`. Every other number that is too low or
+  too high is `invalid`. The least and the most of a number stand in one place, the field in `moot-api`: the check and the
+  document have both from there, and the help the most. The least is 1 everywhere, so the help does not say it.
 - Lists are in id order, oldest first, unless the operation says otherwise. Items added meanwhile
   never make a page skip or repeat an old item.
 - `auth.list_sessions`, `passkey.list`, `workspace.list`, `invite.list`, `token.list` and `webhook.list` are short by rule (section 6,
@@ -172,35 +179,79 @@ Every list has one envelope. The API answers with it and the CLI prints it:
 ### Errors
 
 ```json
-{ "error": { "code": "conflict", "message": "There is already a channel called #plans.", "field": "name", "retry_after": null } }
+{ "error": { "code": "conflict", "message": "There is already a channel called #plans.", "field": "name", "retry_after": null,
+             "open_url": null, "question": null, "expires_at": null, "prove": null, "about": null } }
 ```
 
-`message` is one plain sentence a person can act on. The web app shows it as it is; the texts are those of
-[ui.md, section 8](ui.md#8-wording). `field` names the input at fault, or is `null` (always `null` when a field
-is missing, unknown or of the wrong type: then the message says what was expected). `retry_after` is whole seconds, for `rate_limited` only; the `Retry-After` header says
-the same.
+| Field | What it is |
+|---|---|
+| `code` | what a program goes by. **The list is open:** more can come. Whoever does not know a code goes by the HTTP status and shows the message |
+| `message` | one plain sentence that a person can act on. The web app shows it as it is; the texts are those of [ui.md, section 8](ui.md#8-wording) |
+| `field` | the input at fault, also one that is missing, unknown or of the wrong type; or `null`. A field that nobody knows is cut to 64 characters. Until M5-17 it is `session` or `provider` in one case that is about no input ([fresh sessions](#a-fresh-session)) |
+| `retry_after` | whole seconds to wait. Any code can have it; today only `rate_limited` does. The `Retry-After` header says the same |
+| `open_url` | the page where a person can solve it. `unauthorized` has it when there is no key, or one that no longer works: `<url>/<workspace>/settings/tokens`, where one makes a token, and at the server `<url>/login`. It is made from the address that was asked, so it tells nothing about whether a workspace is there |
+| `question`, `expires_at`, `prove`, `about` | for what a person has to say yes to: the text to send back, when it is over, `passkey` or `provider` to show again, and `{action, workspace?, lines}` for what it is about. Always `null` until M5-12 and M5-17 |
+
+**The input is compared with the schema of the operation** before the handler reads it, over HTTP and MCP alike, and the answer names the field:
+
+| What is wrong | `message` |
+|---|---|
+| a field that is not there | "This moot (0.7.0) does not know silent. It knows channel, text, thread_id, file_ids, nonce." |
+| one that is needed | "channel is missing. It is a whole number or text." |
+| the wrong type | "message_id is a whole number.", "users is a list. Each is a whole number or text.", "from is a date (2026-03-12), or how long ago (3d, 12h)." |
+| not in the list | "notify is all, mentions or none." |
+| too low, or too high | "limit is 1 or more.", "days is 1 to 30." |
 
 | Code | HTTP | CLI exit | Means |
 |---|---:|---:|---|
 | `invalid` | 400 | 2 | the input is wrong: a type, a limit, an unknown field, not JSON, or an action that makes no sense for this thing, or an address where passkeys do not work |
 | `unauthorized` | 401 | 3 | no session or token, or one that no longer works; a passkey that this server does not know |
+| `needs_person` | 403 | 7 | a person has to say yes to it in the browser, at `open_url`. No operation answers it before M5-17 |
 | `forbidden` | 403 | 3 | known, but not allowed: too low a role, not in this public channel, not the author, a request from another site; or, with `field` `session`, a passkey is needed first ([fresh sessions](#a-fresh-session)) |
 | `not_found` | 404 | 4 | it does not exist, or the caller may not know that it does |
-| `conflict` | 409 | 5 | the state forbids it: a name is taken, the channel is archived, the last owner |
+| `no_operation` | 404 | 2 | this server has no such operation, it is at the wrong side, or it was not asked with `POST` ([above](#requests-and-answers)) |
+| `conflict` | 409 | 5 | the state forbids it: a name is taken, the channel is archived, the last owner, a nonce of another message |
 | `gone` | 410 | 4 | an invite or sign-in link that no longer works. Invite: "This invite has expired.", "This invite was already used.", "This invite was cancelled." Sign-in link: "This link has ended." |
 | `too_large` | 413 | 2 | the body or the file is over the limit |
 | `rate_limited` | 429 | 6 | wait `retry_after` seconds |
 | `internal` | 500 | 1 | a bug; the details are in the server's log only |
 | `unavailable` | 503 | 6 | the database is busy, the server is stopping, or the disk is full ("The server’s disk is full. Ask the person who runs it to make room."); try again |
 
-More codes can come ([above](#what-can-be-added)). A client that does not know one goes by the HTTP status and shows the message. The CLI uses exit 2 for its own usage errors, 3 when nobody is signed in, and 6
-when it cannot reach the server. With `--json` it prints an error as one line on stderr:
-`{"error":{"code","message","field","status","retryable"}}`, `retryable` for exit 6 only. `status` is the HTTP status, and
-`null` when the error is not from the server. A usage error is `invalid` then, and a server that cannot be reached `unavailable`.
+**The CLI and a code that it does not know.** It reads the code as text, shows the sentence, and its exit follows from the status: 400 and
+413 give 2, 401 and 403 give 3, 404 and 410 give 4, 409 gives 5, 429 and everything from 500 on 6, and any other 1. So an old command line
+goes on working with a newer server. What has no code and no sentence is not moot: the page of a proxy, for example.
+
+The CLI uses exit 2 for its own usage errors, 3 when nobody is signed in, and 6 when it cannot reach the server. With `--json` it
+prints an error as one line on stderr, as the server sent it, with every field, also one that it does not know. It adds two: `status`, the
+HTTP status, or `null` when the error is not from the server; and `retryable`, whether the same command again may work and does nothing
+twice. That is so for exit 6, but for a message that [may have been sent](#a-second-try). An error that the CLI makes itself has the same
+fields. A usage error is `invalid` then, and a server that cannot be reached `unavailable`.
 
 A handler checks in this order, and stops at the first failure: signed in (401), rate limit (429),
 role (403), input (400), the thing exists and may be seen (404), the caller may do this to it (403),
 its state allows it (409).
+
+### A second try
+
+An answer can get lost on the way, and then nobody knows whether it was done. Most operations can simply be called again: they change
+nothing the second time, or say that it was done. [Each row says which](#the-same-in-all-three). `message.send` would write one more, so it
+takes a `nonce`:
+
+- **The same nonce again is the first message,** as it is now, and nothing is written. That also holds after the message was edited or
+  deleted, after its thread or one of its files was, and in a channel that was archived since or that one has left.
+- **A nonce that was used for another message** is `conflict`, field `nonce`, "You used this nonce for message 4211, and that is another
+  one." Another message is: another channel or thread, another text, or other files. Nothing is written then, so whoever numbers their
+  messages and starts to count again hears of it.
+- The text is compared after [cleaning](#text-and-limits). Text and files count only as long as the first message was not edited or deleted.
+  Somebody can also delete one file of it, and that is no edit. So the files are the same when each one that the first message still
+  has is named, and no other one that is named is an upload of the sender's that is still there.
+- It counts for ever, for one user in one workspace. The same one by somebody else is another message.
+
+`moot send` and `moot message send` make a random nonce when none is typed. When the line breaks after the message went out, they try once
+more by themselves. When that fails too, the error says the whole way on: "It may have been sent. To try again, add --nonce 5f0c… to the
+same command." `retryable` is `false` then: the same command without the nonce could send it twice. With a nonce of one's own it is `true`,
+and the sentence is "It may have been sent. The same command again does not send it twice." When it could not connect at all, nothing was
+sent, and it says only that.
 
 ### The same in all three
 
@@ -328,9 +379,10 @@ no operation of the server. When it no longer works, the message says what to ty
 `moot watch` prints what happens from now on, until Ctrl+C: one line of JSON for each stored event, the same object that `event.list`
 gives. `--mentions` prints only what is for you ([who a message is for](#who-a-message-is-for)). It is a client by the rules of
 [the stream](#the-stream): it asks `client.boot`, follows from that `seq`, and after a break prints what it missed, once. `typing`,
-`presence` and `ping` are not printed. What it says about itself is on stderr: whom it watches as, a connection that is lost (once,
-not for each try) and that is there again. After a `reset` it says so there, prints the `reset` event unless `--mentions` is
-given, and goes on from now. It exits 3 when its token ends, and 0 when nobody reads its lines any more. Only at the start does a
+`presence` and `ping` are not printed. `--since <seq>` goes on after an event that an earlier run printed: what happened in between comes
+first. What it says about itself is on stderr: whom it watches as, a connection that is lost (once,
+not for each try) and that is there again. After a `reset` it says so there, prints the `reset` event, and goes on from now. With `--mentions` it prints that
+event only when `--since` is given too: whoever keeps a place has to know that it is gone. It exits 3 when its token ends, and 0 when nobody reads its lines any more. Only at the start does a
 server that cannot be reached end it, with 6: the address may be wrong.
 
 For people an answer is a table, or one field per line; ids of people and channels are shown as their names (one more call of
@@ -524,6 +576,7 @@ whole, with columns that later milestones use.
 | M4 Notifications | `workspace/0003_push.sql` | `push_subscriptions`, `workspace.push_key` |
 | M5 Agents and admin | `workspace/0004_webhooks.sql` | `webhooks` |
 | | `workspace/0005_place.sql` | `workspace.server_id`, `workspace.address` |
+| | `workspace/0006_deliveries.sql` | `webhooks.missed` |
 | M6 Release | none | |
 
 The files start again at 1 with M2.5, because nothing is carried over from before. Until 0.4.0 is released its two first files may
@@ -812,6 +865,12 @@ ALTER TABLE workspace ADD COLUMN server_id INTEGER;  -- workspaces.id and .addre
 ALTER TABLE workspace ADD COLUMN address   TEXT;     -- files. Null in a folder of before 0.7.0, until the server has opened it
 ```
 
+```sql
+-- workspace/0006_deliveries.sql
+ALTER TABLE webhooks ADD COLUMN missed INTEGER NOT NULL DEFAULT 0;  -- outgoing: 1 when cursor_seq moved over something that was not
+                                                                    -- delivered. The next delivery says so
+```
+
 **When the server opens a folder whose row does not say its id and its address,** it writes both and starts the events over, in one transaction
 ([below](#stored-events)). That is once, at the first start with 0.7.0. The types inside events changed with it.
 
@@ -893,7 +952,7 @@ webhooks are removed.
 
 | Removes | When |
 |---|---|
-| events | older than 30 days, but never the newest row |
+| events | older than 30 days, but never the newest row. An outgoing webhook whose place is among them [goes on behind them](#what-was-missed) |
 | sessions | not used for 90 days |
 | push subscriptions | when their session has ended: signing out takes them at once, this is for what a crash or another end left |
 | invites | 30 days after they were withdrawn or expired. One that was used up counts from the day on which it would have expired: when the last person joined is not written down |
@@ -1033,6 +1092,13 @@ struct Webhook {
 struct Event { seq: Id?, type: String, at: Time, data: <by type, section 5> }   // in the document a schema for each type: MessageCreatedEvent, …
 struct OtherEvent { seq: Id?, type: String, at: Time, data: Json }              // of a type that this list does not have
 
+struct Delivery {                                     // what an outgoing webhook sends: an Event, and with it (section 8)
+  seq: Id, type: String, at: Time, data: <by type>,
+  workspace: { id: Id, address: String, name: String, url: String },
+  missed: bool,                                       // something before this one was not delivered
+  channel: Channel?, user: User?,                     // of the event, as they are now. `channel` without `me`
+}
+
 struct Boot {
   me: Me, workspace: Workspace, users: Vec<User>,             // everyone, deactivated too
   channels: Vec<Channel>,                             // mine, archived and DMs too, each with `me`
@@ -1145,7 +1211,7 @@ stored. [Passkeys](#passkeys) has the rules, and the errors that all of them hav
 
 **`auth.demo`** · Step of `/login`
 - In: `handle: string`. Out: `Account`, and the session cookie. Who: anyone, on a server that was started with `serve --demo`;
-  anywhere else `not_found`, as for an operation that does not exist.
+  anywhere else `no_operation`, as for an operation that does not exist.
 - Whether it is the demo is set by the one function that makes the made-up team in memory. There is no setting, variable or column
   for it, so a server with a data folder cannot be talked into it.
 
@@ -1456,8 +1522,7 @@ nothing changes. Yourself: the same as `channel.leave`.
 only moves forward; an older message changes nothing. A reply's id and a deleted message's id are fine.
 
 **`channel.set_notify`** — In: `<channel>: ChannelRef`, `<notify>: "all" | "mentions" | "none" | "default"`. `default` is your own level for
-all channels. Out: `Membership`. Who: in. Errors: `invalid`, field `notify`, "Say what to hear of: all, mentions, none or default.", when
-it is left out. Events: `notify.updated`.
+all channels, and nobody gets it by leaving the field out. Out: `Membership`. Who: in. Events: `notify.updated`.
 
 ### dm
 
@@ -1483,9 +1548,9 @@ it is left out. Events: `notify.updated`.
   errors of `dm.open`: with somebody deactivated it is `conflict`.
 - `thread_id` may be a reply's id: the reply goes to that reply's root. A deleted root that still shows
   (section 6) can be replied to.
-- `nonce` makes a retry safe: a second send with the same nonce by the same user returns the first
-  message as it is now, and writes nothing. Is that in a channel that they can no longer read, it is
-  `not_found`. Clients always send one.
+- `nonce` makes a [second try](#a-second-try) safe: the same message again returns the first one as it is now, and writes nothing.
+  Another message with that nonce is `conflict`, field `nonce`. In a channel that they can no longer read it is `not_found`, as without
+  one. Clients always send one.
 - Sending does not move the sender's read mark; your own messages never count as unread.
 - In a DM with a deactivated user: allowed, and it reaches nobody.
 - After the commit: push notifications (section 6), then `typing` is over for clients that see the
@@ -1575,8 +1640,8 @@ only. Events: none. An unknown endpoint: nothing changes.
   the channel. Its handle is the name in lower case with every other character turned into `-`,
   made to fit the handle rule (`hook` when nothing is left), with `-2`, `-3` and so on when somebody
   here or an account has it: the same function as for a bot that [gives way](#accounts-and-users).
-- Outgoing: `url` is required, `http` or `https`; `channel` is `invalid`; `name` defaults to the URL's host.
-  Section 8.
+- Outgoing: `url` is required, `http` or `https`; `channel` is `invalid`; `name` defaults to the URL's host. An address in the
+  server's own network only from a server admin ([where it may send](#where-it-may-send)). The secret is `whsec_` and 44 characters.
 - Errors: `conflict` at 50 webhooks.
 - Events: for an incoming one `user.created`, `member.joined`, `read.updated`; for an outgoing one none.
 
@@ -2071,7 +2136,8 @@ every session is fresh.
 ### Lifetimes and secrets
 
 Every secret is 32 random bytes from the OS, as base64url without padding (43 characters). The database has
-only the SHA-256 of it. The one exception is an outgoing webhook's signing key.
+only the SHA-256 of it. The one exception is an outgoing webhook's signing key: it is `whsec_` and the bytes in base64 with padding, as
+[Standard Webhooks](#outgoing) has it, and the database has it as it is, because signing needs it.
 
 | Secret | Form | Works until |
 |---|---|---|
@@ -2228,14 +2294,17 @@ them. The hourly clean-up catches what a crash left.
   then `&lt;`, `&gt;`, `&amp;` become `<`, `>`, `&`. Nothing else is changed.
 - Text over 8 000 characters is cut to 7 999 and `…`: a cut alert is better than none.
 - It is then `message.send` by the webhook's bot: mentions, events and notifications are the same.
+- **`nonce`** makes a [second try](#a-second-try) safe, by the rule of `message.send`: `{"text": "Build 212 passed", "nonce": "build-212"}`,
+  posted twice, is one message, and another text with that nonce is refused. One that is no text counts as none, for the senders of
+  Slack send what they like.
 - The answer is 200, `text/plain`, `ok`, as Slack's is. Errors have the JSON error body:
 
 | Case | Answer |
 |---|---|
 | unknown token, its bot is deactivated, or its maker is no active admin | 404 `not_found` |
 | the bot was taken out of the channel | 403 `forbidden` |
-| the channel is archived | 409 `conflict` |
-| no `text`, or it is not JSON | 400 `invalid` |
+| the channel is archived; a `nonce` of another message | 409 `conflict` |
+| no `text`, or it is not JSON; a `nonce` that [`message.send`](#message) refuses | 400 `invalid` |
 
 **Its maker must still be an admin**, as with a bot's token: they saw the address, and whoever has it can post. When that person
 (`created_by`) is not an active owner or admin, the webhook answers as if it was not there, and the web app says so beside it. It
@@ -2244,35 +2313,83 @@ works again when they are an admin again.
 ### Outgoing
 
 An outgoing webhook gets what everyone in the workspace may see. The server posts each event to `url`, one at a time
-and in `seq` order. The body is the same object as on the stream: `{"seq":812,"type":"message.created","at":…,"data":{…}}`.
+and in `seq` order. The body is the same object as on the stream, and beside it where it comes from and who it was:
+
+```json
+{"seq":812,"type":"message.created","at":1773325800000,"data":{"message":{…},"thread":null},
+ "workspace":{"id":1,"address":"harbour-bikes","name":"Harbour Bikes","url":"https://chat.example.com/harbour-bikes"},
+ "missed":false,"channel":{"id":7,"name":"website",…},"user":{"id":2,"kind":"human","handle":"tom","name":"Tom Becker",…}}
+```
+
+- `workspace.url` starts with `MOOT_URL`, or else with `http://localhost:` and the port. The address of a file in `data` joins to it.
+- `channel` and `user` are as they are when it is sent, also at a second try. `channel` is the one that the event is about, else null.
+  `user` is the person or bot who wrote the message, reacted, joined or left, or made the channel, and null for the rest.
+- `missed` says that something before this event was not delivered ([below](#what-was-missed)).
+
+**It has the form of [Standard Webhooks](../references/standard-webhooks.md)**, so a receiver takes a library that is there:
 
 | Header | Value |
 |---|---|
-| `Content-Type` | `application/json` |
-| `User-Agent` | `moot/<version>` |
-| `X-Moot-Event` | the type |
-| `X-Moot-Signature` | `t=<Unix seconds>,v1=<hex>`: HMAC-SHA256, with the secret's 43 characters as the key, of `<t>.<body>` |
+| `webhook-id` | `4-812`: the webhook and the `seq`. The same at each try |
+| `webhook-timestamp` | Unix seconds, new at each try |
+| `webhook-signature` | `v1,` and the base64 of HMAC-SHA256 over `<webhook-id>.<webhook-timestamp>.<body>` |
 
-The receiver works out the same HMAC over the raw body, compares in constant time, and refuses a `t` older
-than 5 minutes. It uses `seq` to notice an event it has had: delivery is at least once.
+Beside them are only `Content-Type: application/json` and `User-Agent: moot/<version>`. The secret is `whsec_` and 32 random bytes in
+base64; the key is those bytes. The receiver works out the same over the raw body, compares in constant time, and refuses a time
+more than 5 minutes away. Delivery is at least once: a `webhook-id` that it has had is the same event again. Who gets the events of
+more than one webhook looks at `workspace.id` too, for another workspace can have a webhook 4.
 
 **Which events.** Every stored event of a public channel, and every one for everyone. Never one of a private
 channel or a DM, and never `read.updated` or `notify.updated`. For those, use a bot that is in the channel and
 reads the stream. The receiver looks at the type and leaves out what it does not need.
 
+**Delivery.** `cursor_seq` starts at the newest event and moves on after a 2xx. Redirects are not followed, the answer's body is not
+read, the timeout is 10 seconds. Anything but 2xx is a failure, and one line in the server's log, without the address: the same event is
+tried again after 5 seconds, 30 seconds, 2 minutes, 10 minutes, then every 30 minutes. Later events wait, so none comes out of order.
+**One that fails and is older than 3 days is left out**, and the next one goes. So each is tried at least once, however long the receiver
+or the server was away. A restart goes on from `cursor_seq`. Each webhook has its own task, so a slow receiver delays nothing else.
+
 **Its maker must still be an admin.** Before each delivery the server looks up `created_by`. When that person is
 not an active owner or admin, events are skipped and `cursor_seq` moves on. The web app says so beside the webhook.
 
-**Delivery.** `cursor_seq` starts at the newest event and moves on after a 2xx, or past an event that is not
-for this webhook. Redirects are not followed, the answer's body is not read, the timeout is 10 seconds.
-Anything but 2xx is a failure, and one line in the server's log: the same event is tried again after 5 seconds, 30
-seconds, 2 minutes, 10 minutes, then every 30 minutes for as long as the webhook exists. Later events wait, so
-none is lost or out of order. A restart goes on from `cursor_seq`. Each webhook has its own task, so a slow
-receiver delays nothing else. When `cursor_seq` is older than the 30 days of events, or newer than the newest (a
-backup was put back), it goes on from the oldest there is.
+#### What was missed
 
-The URL may be a private address: the receiver is often on the same machine or network. Only an admin can set
-it, and nothing of the answer is shown.
+`missed` is true in the first delivery after `cursor_seq` moved over something that did not arrive, at each of its tries, and false again
+in the one after it. A receiver that keeps a copy then has to read again: `client.boot`, `message.list`. It is kept in the row of the
+webhook, in the same write that moves `cursor_seq`:
+
+- an event was left out after 3 days;
+- its maker was no active admin, and what happened meanwhile was skipped;
+- `cursor_seq` is newer than the newest event, because a backup was put back. It goes on from the oldest there is, and what the receiver
+  has may never have happened;
+- `cursor_seq` is older than what is stored, because the events started over. That is where the stream says `reset`. It goes on from the
+  oldest there is. The clean-up after 30 days moves `cursor_seq` itself, and sets `missed` only when there was an event for this webhook
+  among those that it removes.
+
+#### Where it may send
+
+An admin of a workspace is not the one who runs the server. So a webhook sends to the open internet, and anywhere else **only while who
+made it is a server admin too**. Else `webhook.create` is `invalid`, field `url`: "Only an admin of this workspace who is a server admin
+too can send to an address in the server’s own network."
+
+- **What is not surely the open internet counts as inside.** The open internet is, for IPv4, all but `0/8`, `10/8`, `100.64/10`, `127/8`,
+  `169.254/16`, `172.16/12`, `192.0.0/24`, `192.0.2/24`, `192.168/16`, `198.18/15`, `198.51.100/24`, `203.0.113/24` and `224/3`. For IPv6
+  only `2000::/3` without `2001:db8::/32`. An IPv4 address inside an IPv6 one (`::ffff:0:0/96`, `64:ff9b::/96`, `2002::/16`) counts as
+  the IPv4 one.
+- **The machine itself and those beside it are inside too, also with an address of the open internet.** With IPv6 every machine at home
+  or in an office has one, and only the router keeps others out. moot asks the machine from which address of its own it would send to
+  this one. When both begin with the same 48 bits (IPv6) or 24 bits (IPv4), it counts as inside. An address that the machine does not
+  know as its own, such as that of its router or of the host of its container, [is not seen](../../work/issues/addresses-that-moot-cannot-see.md).
+- **Link-local addresses are for nobody**, for there a cloud keeps its keys: "moot can’t send to an address that starts with 169.254 or fe80. Use another one."
+- **It is looked up at each delivery**, for a name can lead somewhere else tomorrow, and with the rights that the maker has then. The
+  server connects to an address that it has looked at, and to no other one of that name. It keeps no connection for the next event, and
+  goes through no proxy, whatever `HTTPS_PROXY` says: there it could not see where an event goes. When it may not send, the delivery fails
+  like any other.
+- `webhook.create` looks the name up too, so that one hears it at once. A name that is not found, or not within 5 seconds, is taken: the
+  receiver may come later. A workspace looks up 8 names at once, and the others wait: a name that nobody answers for holds a thread that
+  the databases need.
+- There is no setting. It would open the network for the admins of every workspace, also of those that come later.
+  `shortcut: no list of allowed addresses, upgrade when a host asks for one`.
 
 ## 9. Access matrix
 
