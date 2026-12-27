@@ -180,7 +180,8 @@ event, which shows that no lock or writer died.
 ### 2.7 CLI tests
 
 `crates/moot/tests/cli.rs` runs the built `moot` (`CARGO_BIN_EXE_moot`) against its own
-`moot serve --addr 127.0.0.1:0`, with `HOME` and `XDG_CONFIG_HOME` in the temporary folder. It gets somebody signed in with
+`moot serve --addr 127.0.0.1:0`, with `HOME`, `XDG_CONFIG_HOME` and from M3 the working folder in the temporary folder: else a `.moot` in the
+checkout of whoever runs the tests would count. It gets somebody signed in with
 `moot sign-in-link` and `auth.use_link`.
 
 | Test | Asserts |
@@ -195,6 +196,9 @@ event, which shows that no lock or writer died.
 | `says_localhost` (M2.5) | on `127.0.0.1` every printed address says `localhost`, and a page at the number goes there |
 | `says_who_cannot_sign_in` (M2.5) | on `0.0.0.0` without an https `MOOT_URL`, and with a `MOOT_URL` where no passkey can work, it says that others need HTTPS; with `MOOT_URL` of another name than the passkeys' it says how to go on; at no other time it says either |
 | `backup` (M6) | `backup <dir>` while messages arrive; a server started on the copy has every message of both workspaces sent before the call, and its files; a `since` from before gets a `reset` |
+| `project_folder` (M3) | `init`, `start` from a folder below, `status`, `logs -f`, `stop`, each also a second time; two projects and a `serve --data` beside each other, and each command reaches its own; after `kill -9` it starts again with everything there; a `stop` left behind stops nothing, and a `stop` that waits does not stop the next server; the port taken, once by a program on 0.0.0.0 and once by one on [::1] only, for `init` and for `start`; the project removed while it runs, and removed and made again at once: the old server ends both times; `serve --addr` in the folder: `status` and commands find it; `settings` without `MOOT_ADDR`; after `chmod -R go+rX` it is refused, and after the `chmod` in the message everything is still there; the order of `--data`, `MOOT_DATA`, `.moot` and `--server` |
+| `a_strange_project_folder` (M3) | each refusal of contract.md, "What moot trusts"; no command sends a byte to a program that listens on the port of `settings` while no moot runs there, nor while the lock is held and has no address |
+| `another_version` (M3) | the test holds the lock itself, with the address of a small server of its own that says another version, beside a `server.db` whose `user_version` it sets one back: `status` and `start` say to stop and start, `sign-in-link` too, and nothing changes the database |
 | `one_server_per_folder` (M0) | a second `serve` on the folder says that another moot uses it, and exits 1; `setup-link` (from M1) and `backup` (from M6) still work |
 
 ### 2.8 MCP test
@@ -309,9 +313,10 @@ work is in [the queue](../../work/queue.md).
 | M1 Core chat | 0.2.0 | set up a workspace, invite people, and talk with them live in public channels |
 | M2 Conversations | 0.3.0 | see what is new and what is for them, answer in threads, react, and talk in private |
 | M2.5 Workspaces and passkeys | 0.4.0 | run several workspaces on one server, switch between them, and sign in to all of them once, with a passkey |
-| M3 Files and search | 0.5.0 | share pictures and documents, and find any message they may read |
+| M3 Files and search | 0.5.0 | share pictures and documents, find any message they may read, and keep a moot in a project folder |
 | M4 Notifications | 0.6.0 | put moot on a phone, get a push for what is for them, and see who is there and who is typing |
 | M5 Agents and admin | 0.7.0 | use moot from a terminal, a script, a webhook or an agent, and run the workspace from the browser |
+| M5.5 Hosting | 0.8.0 | put moot in their own Cloudflare account with a button, or in a Kubernetes cluster with one command |
 | M6 Release | 1.0.0 | read what moot is at moot.helico.app, run it behind HTTPS with one file, and back it up and restore it |
 
 A milestone is done when its scenarios **and all earlier ones** pass. The whole suite also runs once before each
@@ -911,6 +916,7 @@ some browsers leave that header out. A bearer token needs neither.
 | any invite of the workspace that was open when somebody was deactivated, opened signed out | `gone`; no account and no user is made |
 | a token after revoking it; a deactivated person's or bot's token; a bot's token whose maker is deactivated or no longer an admin | 401; its open event stream closes; the next MCP call gets 401 |
 | a passkey that is removed while a sign-in with it is being checked | 401, no session is written |
+| signing in to one moot on `localhost`, then to another on another port, then using the first (from M3) | both stay signed in; neither takes the other's cookie |
 | a cookie value as a bearer token, and the other way round | 401 |
 | two hundred sign-in links that do not exist | the limit of contract.md answers 429; the right person can still get in after it |
 | the same from a private address without `MOOT_URL`, with a new `X-Forwarded-For` on each try | it does not help: the 121st is a 429 |

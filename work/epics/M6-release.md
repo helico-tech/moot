@@ -3,7 +3,7 @@
 **Goal.** Someone who has never spoken to us finds moot, runs it for their team, and trusts it with their messages. No new operation and no new
 screen.
 
-**At the end a person can** read what moot is at moot.helico.app, start it behind HTTPS with one compose file, back it up while it runs, put a
+**At the end a person can** read what moot is at moot.helico.app, find there how to run it with what they have, start it behind HTTPS with one compose file, back it up while it runs, put a
 backup back, and upgrade without losing a message.
 
 "release 8" means section 8 of [release.md](../../docs/design/release.md); the same for
@@ -17,13 +17,16 @@ Every story also meets "Done means" in [AGENTS.md](../../AGENTS.md).
 | M6-03 | Compose with Caddy, and the pages for a host | |
 | M6-04 | The full design pass | yes |
 | M6-05 | The product site and the README | yes |
+| M6-07 | The deploy page | yes |
 | M6-06 | Release 1.0.0 | |
+
+M6-07 came later and is built before M6-06, which keeps its number.
 
 ## M6-01 Backup and restore
 
 **Goal.** One command makes a whole copy of every workspace while people chat. Put back, it is the same server.
 
-**Depends on:** M5-09
+**Depends on:** M5.5-07
 
 **Done when**
 
@@ -84,7 +87,7 @@ Every story also meets "Done means" in [AGENTS.md](../../AGENTS.md).
 - [ ] `deploy/compose/docker-compose.yml` is that of release 7. `ci.yml` checks it: the last line of the job `docker`.
 - [ ] On a machine with a public name, the comment at the top of the file is all it takes to get a certificate, the setup link and a working chat.
       The owner lends the name.
-- [ ] The image is built from `main` on that machine, because the newest released one, 0.7.0, has no `moot backup`:
+- [ ] The image is built from `main` on that machine, because the newest released one, 0.8.0, has no `moot backup`:
       `docker build -f deploy/docker/Dockerfile -t ghcr.io/helico-tech/moot:next .`, and `.env` has `MOOT_VERSION=next`. On a Mac, where a
       command names the `moot` of Homebrew, `target/release/moot` from `main` takes its place.
 - [ ] Every other command of release 8 was run as written, or put right: the nightly backup with cron and with Docker, both restores, going
@@ -136,17 +139,42 @@ Every story also meets "Done means" in [AGENTS.md](../../AGENTS.md).
 - [ ] README.md is that of release 10, at most two screens, with its pictures. Someone who follows it from an empty machine has a running
       moot.
 - [ ] Every sentence of both was checked against the product. No Homebrew command in either, as long as the tap is private.
-- [ ] The site is ready and not yet public: M6-06 deploys it. The newest release is still 0.7.0, and it has no `moot backup`.
+- [ ] The site is ready and not yet public: M6-06 deploys it. The newest release is still 0.8.0, and it has no `moot backup`.
 
 **Test**
 
 - `e2e/shots/site.spec.ts`, through `just site`. The site has no rows in the catalogue.
 
+## M6-07 The deploy page
+
+**Goal.** Somebody who wants moot finds the shortest way for what they have, and is there without asking us.
+
+**Depends on:** M6-03, M6-05
+
+"hosting 6" means section 6 of [hosting.md](../../docs/design/hosting.md).
+
+**Done when**
+
+- [ ] `site/public/deploy.html` is that of hosting 6: the sections, the same five parts for each place, and the rules. The front page and the
+      README link to it.
+- [ ] Each place on it was done by following the page and nothing else, up to a message that a second person got live: Cloudflare,
+      compose, the program with systemd, Tailscale, the tunnel, the chart. The page has the day.
+- [ ] Somebody new to moot, given only the page and a Cloudflare account, has a workspace within 10 minutes. The same for "a Linux server and a
+      name". Where they stopped to think, the page is changed.
+- [ ] `just site` photographs `/deploy` in both sizes and themes, scans it, and finds a command that differs from its file, a dead link and a
+      request to another host.
+- [ ] The visual designer read the pictures. No blocker and no major is open.
+
+**Test**
+
+- `e2e/shots/site.spec.ts`, through `just site`.
+- By hand: the places above. The results go into the story's commit.
+
 ## M6-06 Release 1.0.0
 
 **Goal.** moot 1.0.0 is out, runs on the owner's Mac, and is ready for others.
 
-**Depends on:** M6-01 to M6-05
+**Depends on:** M6-01 to M6-05, M6-07
 
 **Done when**
 
@@ -155,6 +183,7 @@ Every story also meets "Done means" in [AGENTS.md](../../AGENTS.md).
 - [ ] The owner is signed in to Cloudflare (`npx wrangler@4 login`) before the script runs: its step 13 deploys the site for the first time.
 - [ ] `just release 1.0.0` ends without an error (release 6): tag, GitHub release, image, formula, site. `https://moot.helico.app/` answers 200.
 - [ ] On the owner's Mac: upgraded with Homebrew, `moot --version` prints `moot 1.0.0`, the service runs, `moot backup` makes a backup.
+- [ ] Every place on the deploy page was done once more with 1.0.0, by following the page. What failed is off the page before anybody is told.
 - [ ] The compose file with `MOOT_VERSION=1.0.0` pulls the public image on a machine that is not signed in anywhere. There the Docker backup of
       release 8 runs once more, now with the released image.
 - [ ] `work/progress.json` has M6 as `released`, `v1.0.0`, in Homebrew, and the phase is `done`.

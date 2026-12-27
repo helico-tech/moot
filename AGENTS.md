@@ -30,9 +30,9 @@ no service to start.
 | `crates/moot-api` | the operation table, its types, event types, the OpenAPI document; no I/O |
 | `crates/moot-server` | `store` (the only SQL), `ops` (one file per noun), `events`, `auth`, `files`, `push`, `http`, `mcp` |
 | `crates/moot-web` | the web app compiled into the binary; `ui/` is the React app |
-| `crates/moot` | the binary: `serve`, `setup-link`, the CLI made from the table; `sign-in-link`; `watch` (from M5), `backup` (from M6) |
+| `crates/moot` | the binary: `serve`, `setup-link`, `sign-in-link`, the CLI made from the table; `init`, `start`, `stop`, `status`, `logs` (from M3-07), `watch` (from M5), `backup` (from M6) |
 | `site/` | the product site for moot.helico.app (static files, Cloudflare; from M6) |
-| `deploy/` | Dockerfile; compose with Caddy (from M6) |
+| `deploy/` | Dockerfile; systemd (from M3), the chart for Kubernetes (from M5.5), compose with Caddy (from M6) |
 | `skills/moot/` | the skill that teaches Claude Code to use moot (from M5) |
 | `docs/` | [vision](docs/vision.md), [architecture](docs/architecture.md), [design](docs/design/), [ADRs](docs/adr/), [references](docs/references/) (checked notes on the libraries: read before using one) |
 | `work/` | [queue](work/queue.md), [epics](work/epics/), [issues](work/issues/), `progress.json` (the status), `design-review/` |
@@ -41,7 +41,8 @@ no service to start.
 
 - **Everything is an operation.** User-visible behaviour is one row in the table in `moot-api`
   with a handler in `moot-server/src/ops/`. HTTP, OpenAPI, MCP, the CLI and the web app's types
-  all come from that row. Never add a route, a CLI command or an MCP tool by hand.
+  all come from that row. Never add a route, a CLI command or an MCP tool by hand. The few
+  commands about the program itself are listed in [contract](docs/design/contract.md#in-a-project-folder).
 - **Events out.** An operation that changes data other people see writes its events in the same transaction.
   Nothing learns about a change any other way.
 - **Only `store` has SQL.** User input reaches SQL only as bound parameters.
@@ -58,7 +59,7 @@ no service to start.
 - **A made-up key looks made up:** `mtp_not-a-real-token`, never random letters. Scanners read every push and warn the owner.
 - **Times are UTC, Unix milliseconds. Ids are integers.**
 - **No new dependency without an ADR.** The lists in `docs/references/` are accepted by ADR 0001,
-  0002 and 0004.
+  0002, 0004 and 0005.
   Rust versions live in the workspace manifest, web ones in the one `package.json`.
 - **Not on the list, not in the product.** [docs/vision.md](docs/vision.md) says what moot does not
   build. Do not add it; write an issue.

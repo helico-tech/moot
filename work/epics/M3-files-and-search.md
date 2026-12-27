@@ -4,7 +4,7 @@
 who may not read it.
 
 **At the end a person can** pick, paste or drop files into a message, look at pictures in place, download the rest, delete a file, and search
-every channel they can read by word, channel, person and date.
+every channel they can read by word, channel, person and date. And they can keep a moot in a project folder, started and stopped from there.
 
 "contract 7" means section 7 of [contract.md](../../docs/design/contract.md); the same for
 [testing](../../docs/design/testing.md), [ui](../../docs/design/ui.md) and [release](../../docs/design/release.md).
@@ -16,7 +16,12 @@ Every story also meets "Done means" in [AGENTS.md](../../AGENTS.md).
 | M3-02 | Add files to a message | yes |
 | M3-03 | Files in a conversation | yes |
 | M3-04 | Search | yes |
+| M3-06 | A program to download | |
+| M3-07 | moot in a project folder | |
 | M3-05 | Release 0.5.0 | |
+
+M3-06 ([ADR 0005](../../docs/adr/0005-hosts.md)) and M3-07 came later and are built before M3-05, which keeps its number. They need
+nothing of M3-01 to M3-04 and go beside them.
 
 ## M3-01 Files on the server
 
@@ -118,19 +123,89 @@ Every story also meets "Done means" in [AGENTS.md](../../AGENTS.md).
 - End to end: E3-06, E3-07, E3-09
 - Screens: `search/empty`, `search/results`, `search/filtered`, `search/filter-open`, `search/none`, `search/loading`, `search/failed`
 
+## M3-06 A program to download
+
+**Goal.** A server without Docker needs one file.
+
+**Depends on:** M2.5-08
+
+"hosting 3" means section 3 of [hosting.md](../../docs/design/hosting.md).
+
+**Done when**
+
+- [ ] `release.yml` makes the three archives and `SHA256SUMS` of hosting 3 from the tag, and the GitHub release has them. Without all four
+      there is no release. `ci.yml` builds the Linux one on a change of `Cargo.lock` or of the workflow.
+- [ ] The Linux programs run on the oldest Debian and Ubuntu that still get updates, and on Alpine.
+- [ ] `deploy/systemd/moot.service` starts moot as its own user, keeps its data in `/var/lib/moot`, starts it again after a crash, and stops
+      it with nothing lost.
+- [ ] A data folder that moot cannot write stops the start with the line of hosting 3.
+- [ ] README ("Run it for your team") has the four commands: download, check, unpack, start.
+
+**Test**
+
+- `release.yml` starts each program where it was built: `--version`, then `serve --demo` and `/healthz`.
+- `cli.rs`: a folder that cannot be written.
+- By hand, on a Linux server: the unit, a restart of the machine, `kill -9`.
+
+## M3-07 moot in a project folder
+
+**Goal.** Someone at a terminal has a moot for one project with two commands, beside every other moot on that computer.
+
+**Depends on:** M2.5-08
+
+Added on 27 December 2026. Homebrew, Docker and `moot serve` stay as they are. "In a project folder" is the part of contract 1 with that
+name.
+
+**Done when**
+
+- [ ] `moot init` makes `.moot` as "In a project folder" shows it: modes, `.gitignore`, `settings` with a free port, and the note about
+      synced folders and `.dockerignore`. A second time it changes nothing. No other command makes a `.moot`. A port is free when nobody
+      answers on 127.0.0.1 and on [::1]; `start` looks in the same way.
+- [ ] `moot start` comes back when the server listens, and prints the address and, before setup, a setup link that works. The server
+      goes on when the terminal closes. A start that fails prints why and exits 1; a second start says that it runs.
+- [ ] `moot stop` stops the server of this folder, also one that `moot serve` started in a terminal, and comes back when the lock is
+      free. It sends no signal, and no file has the number of a process that moot would use. It never stops a server that was
+      started after it. A server whose project was removed ends by itself, also when a new one is there at once.
+- [ ] `moot status` has the texts and exit codes of the table there. `moot logs -f` follows, over a restart too, and Ctrl+C ends only
+      the following. `moot.log` moves to `moot.log.1` at a start when it is over 1 MB. After an upgrade, while the server runs the old
+      program, `status`, `start` and the two link commands say to stop and start.
+- [ ] In the folder and below it every command goes to this moot, in the order of "Which server a command means". Which workspace has still to
+      be said: without a login only `moot server info` works, and the login comes with M5-04, which also takes the only workspace by itself.
+- [ ] A command goes to the address in `moot.lock` and never to that of `settings`. It sends nothing when no server holds the lock, or
+      when there is no address in it yet. `serve` tries for a second to get the lock.
+- [ ] A `.moot` that others can look into, that is of another user or has symbolic links is refused, each with its text of "What moot trusts",
+      and so are each address but loopback and `settings` without an address.
+- [ ] Two moots on `localhost` do not sign each other out: the cookie on plain HTTP has the port in its name (contract 6, "Lifetimes and
+      secrets"), also in the OpenAPI document. A new passkey at `localhost` has the port in its name ("Passkeys").
+- [ ] No `unsafe` and no new library: `process_group(0)`, `File::try_lock_shared` and a pipe are in std.
+- [ ] Without a `.moot` every command does what it did in 0.4.0. The tests from before pass; what changes in them is the cookie's name and the
+      working folder, which is now the temporary one.
+- [ ] README has "In a project folder" (release 10), with its three warnings: `git clean -dfx`; not in a synced folder or on a network share;
+      `.dockerignore`, and leave it out of copies. CHANGELOG says it, that commands which need a login come with 0.7.0, and that whoever
+      uses moot at `localhost` signs in once more after the upgrade.
+
+**Test**
+
+- `cli.rs`: `project_folder`, `a_strange_project_folder`, `another_version`. `every_operation_has_a_cli_command` knows the five new commands.
+- A unit test of the settings: every line that is refused, with its number.
+- `auth.rs`: the row of testing 9.5 about two ports.
+- By hand, on a Mac and on Linux: start it, close the terminal window, on Linux end the ssh session too; open it, sign in, and be signed in to the
+  moot of Homebrew as well. Restart the machine, then `moot status` and `moot start`.
+
 ## M3-05 Release 0.5.0
 
 **Goal.** Version 0.5.0 is out and runs on the owner's Mac.
 
-**Depends on:** M3-01 to M3-04
+**Depends on:** M3-01 to M3-04, M3-06, M3-07
 
 **Done when**
 
 - [ ] The gates `ci`, `e2e`, `design` and `security` of M3 are `pass`, and `work/design-review/M3.md` is written.
 - [ ] README and CHANGELOG say what works now.
-- [ ] `just release 0.5.0` ends without an error (release 6): tag, GitHub release, image, formula.
+- [ ] `just release 0.5.0` ends without an error (release 6): tag, GitHub release with the programs, image, formula.
 - [ ] On the owner's Mac: upgraded with Homebrew, `moot --version` prints `moot 0.5.0`, the service runs, and search finds a
       message written with 0.4.0.
+- [ ] There too, in a project folder: `moot init`, `moot start`, a message in the browser, `moot stop`, while the service of Homebrew goes on.
 - [ ] `work/progress.json` has M3 as `released`, `v0.5.0`, in Homebrew.
 
 **Test**
