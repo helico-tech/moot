@@ -93,7 +93,7 @@ class ([testing](testing.md#3-web-unit-tests)).
 | `--danger-soft` | #FCEBEB | #3E2325 | error notice |
 | `--warn` | #8F6000 | #F0C24A | warning icon and text |
 | `--warn-soft` | #FBF3DF | #362D17 | warning notice, connection bar |
-| `--ok` | #1E9E6A | #4CC993 | active dot, "Copied" tick (never text) |
+| `--ok` | #1B9060 | #4CC993 | active dot, "Copied" tick (never text) |
 | `--mark` | #FFE9A8 | #5C4A12 | found words in search results |
 | `--shadow-color` | rgba(0,0,0,.14) | rgba(0,0,0,.43) | shadows |
 | `--scrim` | rgba(0,0,0,.28) | rgba(0,0,0,.5) | behind dialogs and sheets |
@@ -111,8 +111,8 @@ Contrast (light / dark), the worst place each pair is used:
 | `--warn` | 5.5 / 10.4 | 5.1 / 10.9 | 4.8 / 8.2 | on `--warn-soft` 4.9 / 8.1 | not used |
 
 White on `--accent-fill` 4.9 / 4.6, on `--danger-fill` 5.2 / 5.2. `--bg` text on a `--text` tooltip 16.5 / 14.3.
-Not text (3:1 is enough), the worst of `--bg` and `--sidebar`: `--accent` ring 4.5 / 5.4, `--ok` 3.2 / 8.4,
-`--control` 3.6 / 4.0.
+Not text (3:1 is enough), the worst of `--bg` and `--sidebar`: `--accent` ring 4.5 / 5.4, `--ok` 3.7 / 8.4,
+`--control` 3.6 / 4.0. On a selected sidebar row, for the presence dots: `--ok` 3.2 / 6.4, `--control` 3.1 / 3.1.
 
 **Avatar colours** (no picture): white initials on one of eight, the same in both themes, picked by
 user id mod 8: #6E56B5, #2F7A5B, #4A5FA5, #A8563A, #8A6420, #2A7480, #5A6B7F, #9A4673. White on each is 5:1 or
@@ -407,7 +407,7 @@ full width.
 | Page | Calls | States |
 |---|---|---|
 | Setup | `server.info`, then `setup.start`, `setup.finish` → `#general` of the new workspace | no token in the link: says where to find it, no form. Token refused: the same, in place of the form. Already set up: says so, with "Sign in". Field errors. The passkey was not made |
-| Sign in | `server.info`, then `auth.start`, `auth.finish` → where you were going, else `/` | the browser gave none: notice. moot does not know the passkey, or has another address: notice. Too many tries: notice with the wait, button disabled until then. "You were signed out" as an info notice. Not set up yet: says so, no button. The demo: one row for each of the made-up people instead of the button, with their avatar at 28 px, `auth.demo` |
+| Sign in | `server.info`, then `auth.start`, `auth.finish` → where you were going, else `/` | the browser gave none: notice. moot does not know the passkey, or has another address: notice. Too many tries: notice with the wait, button disabled until then. "You were signed out" as an info notice. Not set up yet: says so, no button. The demo: one row for each of the made-up people instead of the button, with their initials at 28 px, not their picture: only who is signed in may see those, `auth.demo` |
 | Sign-in link | `server.info`, then `auth.use_link`; then `passkey.start`, `passkey.finish` → `/` | first a button "Sign in on this device", so that opening the page does not use the link up; then "Make a passkey" with "Not on this device" beside it. Ended or wrong: says so, no button. The passkey was not made: notice, and one is signed in all the same |
 | Invite, no account here | `server.info` and `invite.show`, then `invite.start`, `invite.finish` → `#general` | loading. No token in the link: says where the link is, no form. Ended: a title that says how (expired, used, cancelled) and a sentence, no form; the same for a link that never worked, and when it ends while somebody types. Handle taken: field error, which also says to sign in when it is yours. Below the form: "Already have an account? Sign in", which comes back to this page. Not loaded: says so, with "Try again" |
 | Invite, signed in | `invite.show`, then `invite.join` → `#general` | "Join Harbour Bikes", as whom, and one button "Join". In it already, whatever the link: says so, and "Open moot". Taken out of it (`me` in `invite.show`): says so, no button |
@@ -585,7 +585,7 @@ lines break where they will once the message is sent.
 ```
 ┌ [⌕ Search emoji       ] ─────┐
 │ Recent                       │   320 × 360, 8 columns of 36 px
-│ 👍 🎉 👀 ✅ ❤️ 😂             │   phone: sheet, 7 columns of 48 px
+│ 👍 🎉 👀 ✅ ❤️ 😂             │   phone: sheet, 7 columns of 48 px or more, as wide as the field
 │ Smileys and people           │   one scroll with sticky group labels
 │ 😀 😃 😄 😁 …                 │
 └──────────────────────────────┘
@@ -972,7 +972,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | Under the composer | {Priya} is typing… · {Priya} and {Tom} are typing… · Several people are typing… · Shift+Enter for a new line · Waiting for the upload. Esc to cancel · {120} characters left · {35} characters too long |
 | Presence, tags | Active · Away · Bot · Admin · Owner · Private · Archived · Deactivated |
 | Deactivated person’s messages | {Noor de Vries} can’t read messages any more. |
-| New message | New message · To · Name or handle (the placeholder) · Open · You’re in it already. · {Noor de Vries} is deactivated. · Nobody else is here yet. · At most 8 people can be in it, you included. (the server) |
+| New message | New message · To · Name or handle (the placeholder) · Cancel · Open · You’re in it already. · {Noor de Vries} is deactivated. · Nobody else is here yet. · At most 8 people can be in it, you included. (the server) |
 | Sidebar | Channels · Direct messages · Show {12} more |
 | Invite people | Expires after · 1 day, 7 days, 30 days · People who can use it · 1, 10, 100 · Create link |
 | Invite made | Anyone with this link can join until {31 December}, {10 people} at most. It is shown only once. (one: 1 person at most) · Done |
@@ -1248,9 +1248,11 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `settings/profile` | `/settings/profile` | M4 |
 | `settings/profile-saved` | change the name, Save | M4 |
 | `settings/profile-leave` | change the name, then the way out | M4 |
+| `settings/profile-refused` | as Aiko, who has no picture: a file that is none | M4 |
 | `settings/notifications` | permission not asked yet | M4 |
 | `settings/notifications-on` | switched on | M4 |
 | `settings/notifications-blocked` | permission denied | M4 |
+| `settings/notifications-iphone` | on an iPhone, not on the Home Screen yet; only on a phone | M4 |
 | `settings/people` | `/settings/people` | M5 |
 | `settings/people-member` | the same as Priya | M5 |
 | `settings/people-menu` | ⋯ on Tom | M5 |

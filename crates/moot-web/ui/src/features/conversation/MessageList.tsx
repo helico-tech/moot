@@ -51,6 +51,8 @@ type Props<T extends Row> = {
   fromTop?: boolean;
   /** A bar lies over its upper edge. The list starts below that, and no message moves for it. */
   barred?: boolean;
+  /** Who is typing can lie over the end of it, on a phone. */
+  typed?: boolean;
   start: Start;
   /** The newest message gets the focus as soon as it is there: this list came in the place of one that had it. */
   takes?: boolean;
@@ -66,7 +68,7 @@ type Props<T extends Row> = {
 };
 
 /** Messages that can be ten thousand, with the newest at the bottom. Only those on the screen are in the page. */
-export function MessageList<T extends Row>({ label, messages, row, top, middle = false, fromTop = false, barred = false, start, takes = false, hasOlder, loadOlder, held, hasNewer, loadNewer, onPlace, ref }: Props<T>) {
+export function MessageList<T extends Row>({ label, messages, row, top, middle = false, fromTop = false, barred = false, typed = false, start, takes = false, hasOlder, loadOlder, held, hasNewer, loadNewer, onPlace, ref }: Props<T>) {
   const scroller = useRef<HTMLDivElement>(null), phone = usePhone();
   // Whether the first loaded one joins the one before it, or starts a day, is known once that is loaded. It waits for that, or it would change under the reader's eyes.
   const lead = hasOlder ? 1 : -1, count = Math.max(0, messages.length - lead), at = (index: number) => messages[index + lead];
@@ -86,7 +88,7 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
     getItemKey: (index) => keyOf(at(index)),
     estimateSize: () => 56,
     overscan: 8,
-    paddingEnd: phone && !fromTop ? 28 : 16, // on a phone who is typing lies over it, 24 px high
+    paddingEnd: phone && typed ? 28 : 16, // on a phone who is typing lies over it, 24 px high
     scrollPaddingStart: room.current,
     scrollPaddingEnd: FADE,
     anchorTo: "end", // older rows on top, and rows that grow, leave the view in place

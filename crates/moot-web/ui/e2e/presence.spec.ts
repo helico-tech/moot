@@ -52,13 +52,23 @@ test("E2-05 typing", async ({ server }) => {
 
 test("E2-06 presence", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
-  await server.join("ada", "Ada Berg");
+  const ada = await server.join("ada", "Ada Berg");
   const { id } = await mia.api("dm.open", { users: ["ben"] });
   const hers = await mia.open("/c/1/people");
   // Ada has no page open. Whoever is there comes first.
   await expect(people(hers)).toHaveText([/Mia Larsenactive/, /Ada Bergaway/, /Ben Okaforaway/]);
-  const his = await ben.open("/c/1");
-  await expect(people(hers)).toHaveText([/Ben Okaforactive/, /Mia Larsenactive/, /Ada Bergaway/]);
+  // Nothing moves under a mouse, or away from the keys. It does as soon as they have gone.
+  await people(hers).nth(1).hover();
+  const his = await ben.open("/c/1"), later = [/Ben Okaforactive/, /Mia Larsenactive/, /Ada Bergaway/];
+  await expect(people(hers)).toHaveText([/Mia Larsenactive/, /Ada Bergaway/, /Ben Okaforactive/]);
+  await hers.mouse.move(0, 0);
+  await expect(people(hers)).toHaveText(later);
+  await people(hers).nth(2).getByRole("link").focus();
+  const page = await ada.open("/c/1");
+  await expect(people(hers)).toHaveText([/Ben Okaforactive/, /Mia Larsenactive/, /Ada Bergactive/]);
+  await box(hers).focus();
+  await expect(people(hers)).toHaveText([/Ada Bergactive/, /Ben Okaforactive/, /Mia Larsenactive/]);
+  await page.close();
   await expect(row(hers)).toHaveAccessibleName("Ben Okafor, active");
 
   await hers.goto(`/c/${id}`);

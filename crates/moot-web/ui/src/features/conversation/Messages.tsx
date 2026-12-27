@@ -424,6 +424,7 @@ function Shown({ ref, channel, boot, top, covered = false, thread, onThread, onL
         middle={middle}
         fromTop={thread !== undefined}
         barred={barred}
+        typed={answers && thread === undefined}
         start={start}
         takes={view.takes}
         hasOlder={page.has_older}

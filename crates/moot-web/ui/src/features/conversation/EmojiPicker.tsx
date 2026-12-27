@@ -118,8 +118,8 @@ function Grid({ field, onPick }: { field: RefObject<HTMLInputElement | null>; on
             onMouseDown={(event) => event.preventDefault()} // the field keeps the focus
             onPointerMove={onPointerMove}
             onClick={(event) => { const to = under(event); if (to !== undefined) onPick(shown[Number(to)]!.emoji); }}
-            // On the right there is nothing but the bar that one scrolls with, where a system shows one.
-            className="overflow-y-auto overscroll-contain pl-4 outline-none"
+            // On the right there is nothing but the bar that one scrolls with, where a system shows one. On a phone it lies over the page, and the columns end where the field does.
+            className="overflow-y-auto overscroll-contain pl-4 outline-none max-sm:pr-4"
           >
             {groups.map(({ label, items }) => {
               const first = from;
@@ -129,7 +129,7 @@ function Grid({ field, onPick }: { field: RefObject<HTMLInputElement | null>; on
           </div>
         )}
         {isError ? <EmptyState inline className="sm:flex-1" icon="warning" title="Can’t load the emoji" action={<Button onClick={() => { field.current?.focus(); void refetch(); }}>Try again</Button>} />
-          : !all ? <Loading className="flex flex-wrap overflow-hidden pl-4">{Array.from({ length: 48 }, (_, i) => <Skeleton key={i} shape="circle" className="m-1.5 size-6 max-sm:m-2.5 max-sm:size-7" />)}</Loading>
+          : !all ? <Loading className="flex flex-wrap overflow-hidden pl-4 max-sm:grid max-sm:grid-cols-[repeat(auto-fill,minmax(--spacing(12),1fr))] max-sm:justify-items-center max-sm:pr-4">{Array.from({ length: 48 }, (_, i) => <Skeleton key={i} shape="circle" className="m-1.5 size-6 max-sm:m-2.5 max-sm:size-7" />)}</Loading>
           : shown.length === 0 && <EmptyState inline className="sm:flex-1" icon="smile" title={`No emoji for “${typed}”`} />}
       </div>
       <div aria-hidden="true" className="flex h-10 shrink-0 items-center gap-2 border-t px-4">
@@ -150,7 +150,7 @@ const Part = memo(function Part({ id, label, items, from, at }: PartProps) {
   return (
     <div role="group" aria-label={label ?? "Found"} className="pb-1">
       {label && <p aria-hidden="true" className="sticky top-0 z-1 bg-popover py-1 text-xs font-medium text-faint">{label}</p>}
-      <div className="grid grid-cols-[repeat(auto-fill,--spacing(9))] max-sm:grid-cols-[repeat(auto-fill,--spacing(12))]">
+      <div className="grid grid-cols-[repeat(auto-fill,--spacing(9))] max-sm:grid-cols-[repeat(auto-fill,minmax(--spacing(12),1fr))]">
         {items.map(({ emoji, name }, i) => (
           <span
             key={emoji}
@@ -159,7 +159,7 @@ const Part = memo(function Part({ id, label, items, from, at }: PartProps) {
             aria-label={name}
             aria-selected={from + i === at}
             data-at={from + i}
-            className={cn("grid size-9 scroll-mt-6 place-items-center rounded-md text-hero select-none max-sm:size-12", from + i === at && "bg-selected")}
+            className={cn("grid size-9 scroll-mt-6 place-items-center rounded-md text-hero select-none max-sm:h-12 max-sm:w-full", from + i === at && "bg-selected")}
           >
             {emoji}
           </span>

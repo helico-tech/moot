@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { box, message, send, texts } from "./chat";
 import { expect, test } from "./fixtures";
+import { picture } from "./given";
 import type { Person } from "./person";
 
 // moot on a phone, and on its home screen (ui.md, section 3, "Phone", and section 9).
@@ -40,12 +41,12 @@ test("E5-09 install as an app", async ({ server }) => {
   }
 });
 
-/** As in Safari on a phone: the keyboard lies over so much of the page, which stays as high as it was and is pushed up. */
-const keyboard = (page: Page, covers: number, pushed = 0) => page.evaluate(([covers, pushed]) => {
-  const height = document.documentElement.clientHeight - covers;
-  Object.defineProperties(visualViewport!, { height: { configurable: true, value: height }, offsetTop: { configurable: true, value: pushed } });
+/** As in Safari on a phone: the keyboard lies over so much of the page, which stays as high as it was and is pushed up. `scale`: two fingers have made it larger. */
+const keyboard = (page: Page, covers: number, pushed = 0, scale = 1) => page.evaluate(([covers, pushed, scale]) => {
+  const is = { height: (document.documentElement.clientHeight - covers) / scale, offsetTop: pushed, scale };
+  for (const [name, value] of Object.entries(is)) Object.defineProperty(visualViewport!, name, { configurable: true, value });
   visualViewport!.dispatchEvent(new Event("resize"));
-}, [covers, pushed] as const);
+}, [covers, pushed, scale] as const);
 
 async function talk(mia: Person) {
   for (let n = 1; n <= 20; n++) await mia.api("message.send", { channel: 1, text: `number ${n}` });
@@ -81,6 +82,12 @@ for (const [height, width, covers] of [[844, 390, 336], [568, 320, 253]] as cons
       await sits(height);
     }
 
+    // Whoever makes a part of the page larger sees less of it, and nothing lies over it.
+    await keyboard(page, 0, 100, 2);
+    expect(await page.evaluate(() => document.documentElement.dataset.keyboard)).toBeUndefined();
+    await sits(height);
+    await keyboard(page, 0);
+
     // The same in a thread, and a sheet stands on the keyboard with its field in view.
     await mia.api("message.send", { channel: 1, text: "a reply", thread: 20 });
     await page.goto("/c/1/t/20");
@@ -100,9 +107,21 @@ for (const [height, width, covers] of [[844, 390, 336], [568, 320, 253]] as cons
     expect((await sheet.boundingBox())!.y).toBeGreaterThanOrEqual(0);
     expect(await bottom(field)).toBeLessThan(height - covers);
     expect((await field.boundingBox())!.y).toBeGreaterThan(0);
+    await keyboard(page, 0);
+
+    // What one jumps with fills what is left, also on a page that is pushed up.
+    await page.goto("/");
+    await button(page, "Jump to or search").tap();
+    const jump = page.getByRole("dialog"), wanted = jump.getByRole("combobox");
+    for (const pushed of [0, 60]) {
+      await keyboard(page, covers, pushed);
+      await expect.poll(() => bottom(jump)).toBe(height - covers + pushed);
+      expect((await jump.boundingBox())!.y).toBe(pushed);
+      expect((await wanted.boundingBox())!.y).toBeGreaterThanOrEqual(pushed);
+    }
   });
 
-  test(`open, write, thread and settings on a phone: ${width} × ${height} @webkit`, async ({ server }) => {
+  test(`open, write, thread, picture, search and settings on a phone: ${width} × ${height} @webkit`, async ({ server }) => {
     const mia = await server.setup(), page = await mia.open("/", { size: "phone" });
     await page.setViewportSize({ width, height });
     const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
@@ -121,7 +140,30 @@ for (const [height, width, covers] of [[844, 390, 336], [568, 320, 253]] as cons
     await fits();
     await button(page, "Back to #general").tap();
     await expect(pane).toHaveCount(0);
+
+    const lake = picture("lake.png", 1200, 900), { id } = await mia.upload(lake.name, lake.mimeType, new Uint8Array(lake.buffer), "width=1200&height=900");
+    await mia.api("message.send", { channel: 1, text: "The lake", files: [id] });
+    const small = button(page, "Open lake.png");
+    await expect(small).toBeInViewport({ ratio: 1 });
+    await fits();
+    await small.tap();
+    const large = page.getByRole("dialog", { name: "lake.png" });
+    await expect(large.locator("img")).toBeInViewport({ ratio: 1 });
+    await fits();
+    await button(page, "Close").tap();
+    await expect(large).toHaveCount(0);
     await button(page, "Back to your conversations").tap();
+
+    await button(page, "Jump to or search").tap();
+    await page.getByRole("combobox", { name: "Jump to or search" }).fill("lake");
+    await page.getByRole("option", { name: "Search messages" }).tap();
+    const found = page.getByRole("list", { name: "Results" }).getByRole("link");
+    await expect(found).toHaveCount(1);
+    await fits();
+    await found.tap();
+    await expect(message(page, "The lake")).toBeInViewport();
+    await button(page, "Back to the search").tap();
+    await button(page, "Back to chat").tap();
 
     await button(page, "Test").tap();
     await page.getByRole("menuitem", { name: "Settings", exact: true }).tap();
@@ -182,6 +224,18 @@ test("on a phone what opens slides in from the right, and Back slides it out", a
   await expect(general).toBeVisible();
   await expect.poll(moved).toEqual(OUT);
 
+  // On an iPhone the browser has shown that Back under the finger already.
+  await general.tap();
+  await expect.poll(moved).toEqual(IN);
+  await page.evaluate(() => {
+    const own = Object.getOwnPropertyDescriptor(PopStateEvent.prototype, "hasUAVisualTransition")!;
+    Object.defineProperty(PopStateEvent.prototype, "hasUAVisualTransition", { configurable: true, get: () => true });
+    addEventListener("popstate", () => { Object.defineProperty(PopStateEvent.prototype, "hasUAVisualTransition", own); }, { once: true });
+  });
+  await page.goBack();
+  await expect(general).toBeVisible();
+  expect(await moved()).toEqual([]);
+
   // Two quick ones: the last one counts, and nothing stays halfway.
   await page.evaluate(() => { history.forward(); setTimeout(() => history.back(), 40); });
   await expect(page).toHaveURL(server.at("/"));
@@ -199,6 +253,17 @@ test("on a phone what opens slides in from the right, and Back slides it out", a
   await page.getByRole("link", { name: "Browse channels" }).tap();
   await expect(page.getByRole("main", { name: "Channels" })).toBeVisible();
   expect(await moved()).toEqual([]);
+});
+
+test("a browser that cannot slide a page shows the next one at once", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/", { size: "phone" });
+  await page.addInitScript(() => { delete (Document.prototype as Partial<Document>).startViewTransition; });
+  await page.goto("/");
+  await page.getByRole("link", { name: "general" }).tap();
+  await expect(composer(page)).toBeVisible();
+  await button(page, "Back to your conversations").tap();
+  await expect(composer(page)).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "general" })).toBeVisible();
 });
 
 test("what comes in after somebody has left the page is not read, however long the browser takes to draw the next one", async ({ server }) => {

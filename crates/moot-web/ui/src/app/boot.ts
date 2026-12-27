@@ -6,7 +6,7 @@ import { applyEvent, BOOT, type Boot, connect, readFailed, startOver, tidy } fro
 import { toast } from "@/components/ui/toast";
 import { base, goTo, within } from "@/lib/address";
 import { belongTo, forget, inUse, isOthers } from "@/lib/kept";
-import { leaving as asked, letGo } from "@/lib/unsaved";
+import { leaving as asked, letGo, stay } from "@/lib/unsaved";
 import { ACCOUNT, type Mine, useAccount } from "./account";
 import { type Connection, useTrouble } from "./connection";
 import { tellPresence } from "./presence";
@@ -133,6 +133,7 @@ export function useStart(): Start {
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return; // it was over already, and `onSignedOut` has heard it
       leaving.current = false;
+      stay();
       toast(words(error), { kind: "error" });
     }
   };

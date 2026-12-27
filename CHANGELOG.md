@@ -4,6 +4,19 @@ What changed for people who use or host moot. Newest first.
 
 ## Unreleased
 
+- Get a notification for what is for you, also when moot is closed: switch it on in Settings, Notifications, for each device and each workspace. Choose there what for: mentions, direct messages and your threads, every message, or nothing. The bell at the top of a channel sets that one apart. Pressing a notification opens moot at the message. Whoever is looking at moot gets none.
+- For that moot needs HTTPS, and the server must be able to reach the push service of the browser, such as Google's, Mozilla's or Apple's. They pass on what they cannot read. There is nothing to set up.
+- Put moot on your phone: "Add to Home Screen" makes an app of it, with its own icon, for all your workspaces. On an iPhone that is also what notifications need. In Chrome and Edge on a computer it is "Install".
+- On a phone pages slide in and out, the box for a message stays on the keyboard, and nothing is under the notch or the home bar.
+- See who is there: a green dot is somebody who used moot in the last 10 minutes, a ring is somebody who is away. The people of a channel start with who is there.
+- See who is writing, below the messages. Nobody is told that you write in a thread.
+- Settings, Profile: your name, a status such as "At the workshop", and a picture, which moot cuts to a square. They are those of one workspace, so you can have others in another one. Leave with something unsaved, on any page that saves, and moot asks first.
+- "New message" has a "Cancel", as every form.
+- The emoji on a phone take the full width of the sheet.
+- Over HTTP: `user.update`, `presence.set` and `typing.start`, and for a browser `push.key`, `push.subscribe` and `push.unsubscribe`.
+
+## 0.5.0 (not released yet)
+
 - Send files with a message, or alone: the paper clip, paste, or drop them on the conversation. Up to 10, each up to 50 MB, and you see how far each one is. Press Enter while they still upload, and the message goes when they are there. A picture shows as it is, a film and a sound play in place, and anything else is a card to open or download.
 - Press a picture to see it as large as it fits, with arrows for the others of that message. "Delete file" is there and in the "⋯" of every file, for whoever uploaded it and for admins.
 - Find any message that you may read: ⌘F, or Ctrl F, opens the search, and so does the last row of ⌘K. Narrow it to one channel, one person or the last days. A result opens the message where it stands, and Back leads to the same results.

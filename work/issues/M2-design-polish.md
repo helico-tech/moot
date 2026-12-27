@@ -360,8 +360,6 @@ the same commit. When a problem is fixed, take its line out, and delete this fil
   px left of their column. **Do:** 20 px, in the middle.
 - **composer/emoji**, desktop and phone, both themes (polish; R2-85, R3-40, R4-36, R4-99). ":ta" offers "tada" sixth.
   **Do:** The recent and the standard ones first.
-- **emoji/open, emoji/found**, phone, both themes (minor; R1-57, R1-166, R2-21, R2-67, R3-34, R3-86, R4-30, R4-38,
-  R4-78). On a phone the emoji grid ends 22 px before the search field. **Do:** Share the width over the seven columns.
 - **emoji/found, emoji/none**, desktop and phone, both themes (minor; R1-59, R2-60, R3-35, R3-84, R4-39). The search
   field for emoji has no clear button. **Do:** The one of the other search fields.
 - **emoji/none**, phone, both themes (minor; R1-61, R2-22, R3-37, R3-85, R4-40). On a phone "No emoji" hangs under the
@@ -384,8 +382,6 @@ the same commit. When a problem is fixed, take its line out, and delete this fil
   8 px, or a tighter ring, in Anatomy.
 - **signin/wrong-password**, phone, both themes (minor; R1-01). On a phone the icon of the notice is 16 px and those of
   the fields 20. **Do:** 20 px, on one column.
-- **message-new/picked, message-new/empty**, desktop and phone, both themes (minor; R1-116, R1-167, R2-61, R3-83,
-  R4-75). "New message" has no "Cancel", and the other forms have. **Do:** Add it, or say in 5.9 that it is meant.
 - **message-new/picked, channel-add-people/picked**, phone, both themes (polish; R1-73, R3-43, R4-45, R4-51). On a phone
   220 px of nothing stand between the hint and the button. **Do:** Use the room, or let the button follow; section 4,
   combobox.

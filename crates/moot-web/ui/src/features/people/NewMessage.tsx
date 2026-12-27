@@ -3,7 +3,7 @@ import { ApiError, words } from "@/api/client";
 import type { Boot } from "@/api/events";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
-import { Dialog } from "@/components/ui/dialog";
+import { Dialog, DialogClose } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { FormNotice } from "@/components/ui/form-notice";
 import { useFinder } from "@/lib/find";
@@ -61,7 +61,7 @@ export function NewMessage({ open, onOpenChange, opener, boot: { users, me } }: 
     return gone ? giveBack(front(document.querySelector("main"))) : openedFrom(opener.current);
   };
   return (
-    <Dialog title="New message" open={open} onOpenChange={onOpenChange} onSubmit={send} back={back} buttons={<Button type="submit" variant="primary" loading={sending}>Open</Button>}>
+    <Dialog title="New message" open={open} onOpenChange={onOpenChange} onSubmit={send} back={back} buttons={<><DialogClose /><Button type="submit" variant="primary" loading={sending}>Open</Button></>}>
       <AtOnce />
       {failure && <FormNotice kind="error">{failure}</FormNotice>}
       <Field label="To" error={wrong} hint={others.some(({ id, kind }) => kind === "bot" && picked.includes(id)) && "Admins can read what a bot can read."}>

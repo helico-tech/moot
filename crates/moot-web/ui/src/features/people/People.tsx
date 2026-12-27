@@ -43,7 +43,8 @@ function List({ channel }: { channel: Schema<"Channel"> }) {
 
   // Who is there comes first, and who looks is there. While somebody points at a row, or is on one, no other takes its place.
   const { active_user_ids: active } = boot, [first, setFirst] = useState(active);
-  useEffect(() => { if (!box.current!.matches(":hover, :focus-within, :has([data-popup-open])")) setFirst(active); }, [active]);
+  const order = () => { if (!box.current!.matches(":hover, :focus-within, :has([data-popup-open])")) setFirst(active); };
+  useEffect(order, [active]);
 
   // Who is in a direct message never changes.
   const wanted = typed.trim(), general = channel.id === workspace.general_id, fixed = channel.kind === "dm", adds = !fixed && (general || (!!channel.me && channel.archived_at === null));
@@ -93,7 +94,7 @@ function List({ channel }: { channel: Schema<"Channel"> }) {
           <SearchInput aria-label="Find someone" placeholder="Find someone" value={typed} onValueChange={setTyped} />
         </div>
       )}
-      <div ref={box} className="min-h-0 flex-1 overflow-y-auto px-3 py-2 max-sm:px-1">
+      <div ref={box} onPointerLeave={order} onBlur={() => requestAnimationFrame(() => { if (box.current) order(); })} className="min-h-0 flex-1 overflow-y-auto px-3 py-2 max-sm:px-1">
         {adds && (
           <ul>
             <ListRow

@@ -13,7 +13,7 @@ import { forgetShifts } from "./scan";
  * The last milestone whose rows of the catalogue are all in `screens`. The story that builds the last screen of a milestone
  * raises it, not the first one (docs/design/testing.md, section 3).
  */
-export const MILESTONE: `M${number}` = "M3";
+export const MILESTONE: `M${number}` = "M4";
 
 export type Screen = {
   /** The row in the screen catalogue of docs/design/ui.md, section 10. */
@@ -703,6 +703,17 @@ export const screens: Screen[] = [
     path: "/settings/profile",
     reach: async (page) => { await fill(page, { Name: "Mia L" }); await page.getByRole("button", { name: "Back to settings" }).or(page.getByRole("link", { name: "Back to chat" })).click(); await page.getByRole("alertdialog").waitFor(); },
   },
+  {
+    id: "settings/profile-refused",
+    path: "/settings/profile",
+    as: { handle: "aiko" }, // she has no picture yet
+    reach: async (page) => {
+      const chooser = page.waitForEvent("filechooser");
+      await press(page, "Change picture");
+      await (await chooser).setFiles(bytes("me.png", 100, "image/png"));
+      await page.getByRole("alert").waitFor();
+    },
+  },
   { id: "settings/notifications", path: "/settings/notifications", workers: true },
   {
     id: "settings/notifications-on",
@@ -713,6 +724,16 @@ export const screens: Screen[] = [
   },
   // A headless browser refuses for whoever is asked.
   { id: "settings/notifications-blocked", path: "/settings/notifications", workers: true, reach: async (page) => { await page.getByRole("switch").click(); await page.getByText("Your browser blocks notifications").waitFor(); } },
+  {
+    id: "settings/notifications-iphone",
+    path: "/settings/notifications",
+    only: "phone",
+    before: (page) => page.addInitScript(() => {
+      Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1" });
+      delete (window as Partial<Window & { PushManager: unknown }>).PushManager;
+    }),
+    reach: (page) => page.getByText("Add moot to your Home Screen first").waitFor(),
+  },
   { id: "settings/invites", path: "/settings/invites" },
   { id: "settings/invites-member", path: "/settings/invites", as: PRIYA },
   { id: "settings/invites-empty", path: "/settings/invites", server: "empty", before: ownServer },

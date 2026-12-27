@@ -160,8 +160,20 @@ test("leaving with changes asks, whatever way one leaves @webkit", async ({ serv
   await page.getByRole("link", { name: "Account" }).click();
   await expect(page).toHaveURL(server.at("/settings/account"));
 
+  // Signing out fails: one is still here with what one typed, and is asked again.
   await page.goBack();
   await name.fill("Mia");
+  mia.expectErrors(/503/);
+  await page.route("**/api/v1/auth.logout", (route) => route.fulfill({ status: 503 }));
+  await ways["signing out"]!();
+  await button(page, "Leave").click();
+  await expect(page.getByRole("alert")).toHaveText("That didn’t work. Try again.");
+  await page.unroute("**/api/v1/auth.logout");
+  await page.getByRole("link", { name: "Account" }).click();
+  await expect(ask(page)).toBeVisible();
+  await button(page, "Stay").click();
+  await expect(ask(page)).toHaveCount(0);
+  await expect(name).toHaveValue("Mia");
   await ways["signing out"]!();
   await button(page, "Leave").click();
   await expect(page.getByRole("heading", { name: "Sign in to moot" })).toBeVisible();

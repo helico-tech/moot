@@ -42,7 +42,7 @@ export function Palette({ open, onOpenChange, back, ...body }: Props) {
           data-slot="dialog"
           initialFocus={() => popup.current?.querySelector("input") ?? true}
           finalFocus={() => left(back())}
-          className="fixed inset-x-0 top-(--dialog-top) z-50 mx-auto flex max-h-(--dialog-height) w-140 flex-col rounded-xl border bg-popover text-sm shadow-lg outline-none transition-[opacity,translate] duration-(--base) data-ending-style:opacity-0 data-ending-style:duration-(--fast) data-starting-style:-translate-y-1 data-starting-style:opacity-0 max-sm:inset-0 max-sm:bottom-(--keyboard) max-sm:max-h-none max-sm:w-auto max-sm:rounded-none max-sm:border-0 max-sm:bg-background max-sm:pt-[max(env(safe-area-inset-top),var(--toasts))] max-sm:shadow-none"
+          className="fixed inset-x-0 top-(--dialog-top) z-50 mx-auto flex max-h-(--dialog-height) w-140 flex-col rounded-xl border bg-popover text-sm shadow-lg outline-none transition-[opacity,translate] duration-(--base) data-ending-style:opacity-0 data-ending-style:duration-(--fast) data-starting-style:-translate-y-1 data-starting-style:opacity-0 max-sm:inset-x-0 max-sm:top-(--above) max-sm:bottom-(--keyboard) max-sm:max-h-none max-sm:w-auto max-sm:rounded-none max-sm:border-0 max-sm:bg-background max-sm:pt-[max(env(safe-area-inset-top),var(--toasts))] max-sm:shadow-none"
         >
           <Step />
           <Base.Title className="sr-only">{body.label}</Base.Title>
