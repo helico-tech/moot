@@ -28,8 +28,8 @@ One server, one host name, several workspaces. The first part of a path says whi
 
 In the rest of this page a path that belongs to a workspace is written without the `/<workspace>` before it.
 
-- Each row of the operation table is under `server` or `workspace`. Calling one at the other's address is 404 `not_found`,
-  "message.send belongs to a workspace: POST /<workspace>/api/v1/message.send."
+- Each row of the operation table is under `server` or `workspace`. Calling one at the other's address is 404 `no_operation`,
+  "message.send belongs to a workspace: POST /<workspace>/api/v1/message.send. This is moot 0.7.0."
 - **The address of a workspace** is 2 to 32 of `a-z`, `0-9` and `-`, starts with a letter and does not end with `-`. The server
   lower-cases it. It is unique on the server. These are refused, because the server has them, or a later version may: `account`, `api`,
   `assets`, `docs`, `files`, `healthz`, `hooks`, `invite`, `kit`, `link`, `login`, `mcp`, `new`, `oidc`, `server`, `settings`, `setup`,
@@ -51,6 +51,10 @@ In the rest of this page a path that belongs to a workspace is written without t
   nothing to say answers `{}`. In the document that is the type `Done`: it can get fields one day.
 - `Content-Type: application/json` is required. An unknown field in the input is `invalid`: it is
   usually a typo.
+- **An operation that this server does not have** is 404 `no_operation`: "This moot (0.7.0) has no message.sned. It may be older than your
+  program." So is one that is asked with another method than `POST`, "Call server.info with POST. This is moot 0.7.0.", and one at the wrong
+  side ([above](#addresses)). The answer comes before anybody looks who asks, and it is the same in a workspace that is not there. So
+  nobody learns from it which workspaces there are.
 - Any other method or path under `/api/`, and `/api` itself, is 404 `not_found`; under `/<workspace>/api` too. So is `/files/…` without a
   workspace: else a program would get the page of the web app there, with 200, and save it as the file.
 - Answers carry `Cache-Control: no-store`. Every answer of the server, also a file and a page, carries
@@ -59,7 +63,7 @@ In the rest of this page a path that belongs to a workspace is written without t
   is left out when it does not apply (section 3). In an input, `null` means the same as leaving the
   field out.
 - An operation that finds nothing to change succeeds, returns the current object and writes no event.
-  So joining twice, reacting twice or renaming to the same name is safe.
+  So joining twice, reacting twice or renaming to the same name is safe. A message has its [nonce](#a-second-try) for that.
 
 Every `POST` under `/api/v1/` and the WebSocket upgrade, when it comes with a session cookie, is refused
 with `forbidden` unless it is same-origin: `Origin`, when sent, has the host and port of `Host`;
@@ -105,7 +109,8 @@ nothing has to be.
 
 **More operations, fields, types of events, codes and other values can come.** So the document closes nothing in an answer: a list of
 values, such as the kinds of a channel or the codes of an error, is a plain `string` there, with the values of today in its text and in
-`x-values`, and every object can get more fields. A client passes over a field and a type of event that it does not know. In an input a list
+`x-values`, and every object can get more fields. A client passes over a field and a type of event that it does not know. One that does not
+know a code goes by the HTTP status and shows the message; one that does not know another value shows it as it is. In an input a list
 is an `enum`, and an unknown field is refused: there a program wants to know what it can send. A test, `no_list_is_closed`, holds it.
 
 ### Ids, references, times
@@ -158,7 +163,9 @@ Every list has one envelope. The API answers with it and the CLI prints it:
 
 - `count` is the length of `items`. `truncated` is true when more exist; then `next_cursor` is a
   string to send back as `cursor`. A cursor is opaque; one the server cannot read is `invalid`.
-- `limit` above the maximum is lowered to it, and the answer says what was used. `0` is `invalid`.
+- `limit` above the maximum is lowered to it, and the answer says what was used. `0` is `invalid`. Every other number that is too low or
+  too high is `invalid`. The least and the most of a number stand in one place, the field in `moot-api`: the check, the help and the
+  document have them from there.
 - Lists are in id order, oldest first, unless the operation says otherwise. Items added meanwhile
   never make a page skip or repeat an old item.
 - `auth.list_sessions`, `passkey.list`, `workspace.list`, `invite.list`, `token.list` and `webhook.list` are short by rule (section 6,
@@ -171,35 +178,78 @@ Every list has one envelope. The API answers with it and the CLI prints it:
 ### Errors
 
 ```json
-{ "error": { "code": "conflict", "message": "There is already a channel called #plans.", "field": "name", "retry_after": null } }
+{ "error": { "code": "conflict", "message": "There is already a channel called #plans.", "field": "name", "retry_after": null,
+             "open_url": null, "question": null, "expires_at": null, "prove": null, "about": null } }
 ```
 
-`message` is one plain sentence a person can act on. The web app shows it as it is; the texts are those of
-[ui.md, section 8](ui.md#8-wording). `field` names the input at fault, or is `null` (always `null` when a field
-is missing, unknown or of the wrong type: then the message says what was expected). `retry_after` is whole seconds, for `rate_limited` only; the `Retry-After` header says
-the same.
+| Field | What it is |
+|---|---|
+| `code` | what a program goes by. **The list is open:** more can come. Whoever does not know a code goes by the HTTP status and shows the message |
+| `message` | one plain sentence that a person can act on. The web app shows it as it is; the texts are those of [ui.md, section 8](ui.md#8-wording) |
+| `field` | the input at fault, also one that is missing, unknown or of the wrong type; or `null`. A field that nobody knows is cut to 64 characters. Until M5-17 it is `session` or `provider` in one case that is about no input ([fresh sessions](#a-fresh-session)) |
+| `retry_after` | whole seconds to wait. Any code can have it; today only `rate_limited` does. The `Retry-After` header says the same |
+| `open_url` | the page where a person can solve it. `unauthorized` has it when there is no key, or one that no longer works: `<url>/<workspace>/settings/tokens`, where one makes a token, and at the server `<url>/login`. It is made from the address that was asked, so it tells nothing about whether a workspace is there |
+| `question`, `expires_at`, `prove`, `about` | for what a person has to say yes to: the text to send back, when it is over, `passkey` or `provider` to show again, and `{action, workspace?, lines}` for what it is about. Always `null` until M5-12 and M5-17 |
+
+**The input is compared with the schema of the operation** before the handler reads it, over HTTP and MCP alike, and the answer names the field:
+
+| What is wrong | `message` |
+|---|---|
+| a field that is not there | "This moot (0.7.0) does not know silent. It knows channel, text, thread_id, file_ids, nonce." |
+| one that is needed | "channel is missing. It is a whole number or text." |
+| the wrong type | "message_id is a whole number.", "users is a list. Each is a whole number or text." |
+| not in the list | "notify is all, mentions or none." |
+| too low, or too high | "limit is 1 or more.", "days is 1 to 30." |
 
 | Code | HTTP | CLI exit | Means |
 |---|---:|---:|---|
 | `invalid` | 400 | 2 | the input is wrong: a type, a limit, an unknown field, not JSON, or an action that makes no sense for this thing, or an address where passkeys do not work |
 | `unauthorized` | 401 | 3 | no session or token, or one that no longer works; a passkey that this server does not know |
+| `needs_person` | 403 | 7 | a person has to say yes to it in the browser, at `open_url`. No operation answers it before M5-17 |
 | `forbidden` | 403 | 3 | known, but not allowed: too low a role, not in this public channel, not the author, a request from another site; or, with `field` `session`, a passkey is needed first ([fresh sessions](#a-fresh-session)) |
 | `not_found` | 404 | 4 | it does not exist, or the caller may not know that it does |
-| `conflict` | 409 | 5 | the state forbids it: a name is taken, the channel is archived, the last owner |
+| `no_operation` | 404 | 2 | this server has no such operation, it is at the wrong side, or it was not asked with `POST` ([above](#requests-and-answers)) |
+| `conflict` | 409 | 5 | the state forbids it: a name is taken, the channel is archived, the last owner, a nonce of another message |
 | `gone` | 410 | 4 | an invite or sign-in link that no longer works. Invite: "This invite has expired.", "This invite was already used.", "This invite was cancelled." Sign-in link: "This link has ended." |
 | `too_large` | 413 | 2 | the body or the file is over the limit |
 | `rate_limited` | 429 | 6 | wait `retry_after` seconds |
 | `internal` | 500 | 1 | a bug; the details are in the server's log only |
 | `unavailable` | 503 | 6 | the database is busy, the server is stopping, or the disk is full ("The server’s disk is full. Ask the person who runs it to make room."); try again |
 
-More codes can come ([above](#what-can-be-added)). A client that does not know one goes by the HTTP status and shows the message. The CLI uses exit 2 for its own usage errors, 3 when nobody is signed in, and 6
-when it cannot reach the server. With `--json` it prints an error as one line on stderr:
-`{"error":{"code","message","field","status","retryable"}}`, `retryable` for exit 6 only. `status` is the HTTP status, and
-`null` when the error is not from the server. A usage error is `invalid` then, and a server that cannot be reached `unavailable`.
+**The CLI and a code that it does not know.** It reads the code as text, shows the sentence, and its exit follows from the status: 400 and
+413 give 2, 401 and 403 give 3, 404 and 410 give 4, 409 gives 5, 429 and everything from 500 on 6, and any other 1. So an old command line
+goes on working with a newer server. What has no code and no sentence is not moot: the page of a proxy, for example.
+
+The CLI uses exit 2 for its own usage errors, 3 when nobody is signed in, and 6 when it cannot reach the server. With `--json` it
+prints an error as one line on stderr, as the server sent it, with every field, also one that it does not know. It adds two: `status`, the
+HTTP status, or `null` when the error is not from the server; and `retryable`, whether the same command again may work and does nothing
+twice. That is so for exit 6, but for a message that [may have been sent](#a-second-try). An error that the CLI makes itself has the same
+fields. A usage error is `invalid` then, and a server that cannot be reached `unavailable`.
 
 A handler checks in this order, and stops at the first failure: signed in (401), rate limit (429),
 role (403), input (400), the thing exists and may be seen (404), the caller may do this to it (403),
 its state allows it (409).
+
+### A second try
+
+An answer can get lost on the way, and then nobody knows whether it was done. Most operations can simply be called again: they change
+nothing the second time, or say that it was done. `message.send` would write one more, so it takes a `nonce`:
+
+- **The same nonce again is the first message,** as it is now, and nothing is written. That also holds after the message was edited or
+  deleted, after its thread or one of its files was, and in a channel that was archived since or that one has left.
+- **A nonce that was used for another message** is `conflict`, field `nonce`, "You used this nonce for message 4211, and that is another
+  one." Another message is: another channel or thread, another text, or other files. Nothing is written then, so whoever numbers their
+  messages and starts to count again hears of it.
+- The text is compared after [cleaning](#text-and-limits). Text and files count only as long as the first message was not edited or deleted.
+  Somebody can also delete one file of it, and that is no edit. So the files are the same when each one that the first message still
+  has is named, and no other one that is named is an upload of the sender's that is still there.
+- It counts for ever, for one user in one workspace. The same one by somebody else is another message.
+
+`moot send` and `moot message send` make a random nonce when none is typed. When the line breaks after the message went out, they try once
+more by themselves. When that fails too, the error says the whole way on: "It may have been sent. To try again, add --nonce 5f0c… to the
+same command." `retryable` is `false` then: the same command without the nonce could send it twice. With a nonce of one's own it is `true`,
+and the sentence is "It may have been sent. The same command again does not send it twice." When it could not connect at all, nothing was
+sent, and it says only that.
 
 ### On the command line
 
@@ -234,9 +284,10 @@ no operation of the server. Without one, or when it no longer works, the message
 `moot watch` prints what happens from now on, until Ctrl+C: one line of JSON for each stored event, the same object that `event.list`
 gives. `--mentions` prints only what is for you ([who a message is for](#who-a-message-is-for)). It is a client by the rules of
 [the stream](#the-stream): it asks `client.boot`, follows from that `seq`, and after a break prints what it missed, once. `typing`,
-`presence` and `ping` are not printed. What it says about itself is on stderr: whom it watches as, a connection that is lost (once,
-not for each try) and that is there again. After a `reset` it says so there, prints the `reset` event unless `--mentions` is
-given, and goes on from now. It exits 3 when its token ends, and 0 when nobody reads its lines any more. Only at the start does a
+`presence` and `ping` are not printed. `--since <seq>` goes on after an event that an earlier run printed: what happened in between comes
+first. What it says about itself is on stderr: whom it watches as, a connection that is lost (once,
+not for each try) and that is there again. After a `reset` it says so there, prints the `reset` event, and goes on from now. With `--mentions` it prints that
+event only when `--since` is given too: whoever keeps a place has to know that it is gone. It exits 3 when its token ends, and 0 when nobody reads its lines any more. Only at the start does a
 server that cannot be reached end it, with 6: the address may be wrong.
 
 For people an answer is a table, or one field per line; ids of people and channels are shown as their names (one more call of
@@ -1036,7 +1087,7 @@ stored. [Passkeys](#passkeys) has the rules, and the errors that all of them hav
 
 **`auth.demo`**
 - In: `<handle>: string`. Out: `Account`, and the session cookie. Who: anyone, on a server that was started with `serve --demo`;
-  anywhere else `not_found`, as for an operation that does not exist.
+  anywhere else `no_operation`, as for an operation that does not exist.
 - Whether it is the demo is set by the one function that makes the made-up team in memory. There is no setting, variable or column
   for it, so a server with a data folder cannot be talked into it.
 
@@ -1343,9 +1394,9 @@ only moves forward; an older message changes nothing. A reply's id and a deleted
 - Events: `message.created`.
 - `thread_id` may be a reply's id: the reply goes to that reply's root. A deleted root that still shows
   (section 6) can be replied to.
-- `nonce` makes a retry safe: a second send with the same nonce by the same user returns the first
-  message as it is now, and writes nothing. Is that in a channel that they can no longer read, it is
-  `not_found`. Clients always send one.
+- `nonce` makes a [second try](#a-second-try) safe: the same message again returns the first one as it is now, and writes nothing.
+  Another message with that nonce is `conflict`, field `nonce`. In a channel that they can no longer read it is `not_found`, as without
+  one. Clients always send one.
 - Sending does not move the sender's read mark; your own messages never count as unread.
 - In a DM with a deactivated user: allowed, and it reaches nobody.
 - After the commit: push notifications (section 6), then `typing` is over for clients that see the
