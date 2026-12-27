@@ -1119,6 +1119,38 @@ large as `MOOT_MAX_UPLOAD`, set `X-Forwarded-Proto`, and add the visitor's addre
 on another machine, over a network where you trust every
 machine.
 
+### A login provider
+
+People sign in with a passkey. If they have an account somewhere already, at Google, Microsoft, Keycloak, Authentik or whatever else
+speaks OpenID Connect, moot can let them in with that too. One provider per server, beside passkeys and never in their place.
+
+1. Set `MOOT_URL` first: the provider sends people back to it.
+2. At the provider, register an application of the kind "web" with a secret. Its redirect address is
+   `<MOOT_URL>/oidc/callback`, such as `https://chat.example.com/oidc/callback`.
+3. Give `moot serve` all four, and restart it. Keep the secret out of anything that others read.
+
+```sh
+MOOT_OIDC_ISSUER=https://id.example.com          # to the letter as the provider writes it, also a slash at the end
+MOOT_OIDC_CLIENT_ID=moot
+MOOT_OIDC_CLIENT_SECRET=not-a-real-secret
+MOOT_OIDC_NAME="Harbour ID"                      # the button: Sign in with Harbour ID
+```
+
+`<issuer>/.well-known/openid-configuration` must open in a browser, and `issuer` in it is what you write here. The server itself has
+to reach that address too. When it does not work, the log says why.
+
+- **An account there is no way in by itself.** A new person needs an invite, and presses "Sign in with Harbour ID" there. Somebody
+  who has a passkey already connects it in Settings, Account.
+- **When somebody leaves**, taking their account away at the provider does not sign them out of moot. They stay signed in until
+  their session ends, 90 days after they last used it, or somebody acts: deactivate them in each workspace, as in point 10 of
+  the checklist. moot takes no groups and no roles from the provider.
+- **Whoever has no passkey signs in there again** before they add a device or a token. For that the provider has to say when it last
+  asked them (`auth_time`). The standard wants that, and not all do it by themselves. At Google one switches `auth_time` on in the
+  security settings of the application; at Microsoft one adds it to the ID token as an optional claim. Without it people get ten
+  minutes after they join: make a passkey then. Later a server admin makes them a sign-in link.
+- **When you take the settings away**, or name another provider, whoever has a passkey goes on with that. The others need a
+  sign-in link, from the server settings.
+
 ### When the address changes
 
 A passkey belongs to the host name it was made at. Nobody can move it, moot neither. So choose the name before you invite people.
@@ -1149,6 +1181,7 @@ the old passkeys work again.
 9. You know who the server admins are. They see the names of all workspaces and people, and can make a link that signs in as
    anybody.
 10. When somebody leaves: first take server admin away from them in the server's settings, then deactivate them in each workspace.
+    Also when you have a login provider and their account there is gone: moot does not hear of that.
 
 ## 9. The product site
 
