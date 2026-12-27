@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, passkeys, test } from "./fixtures";
 import { MIA, Person, PRIYA } from "./person";
 
@@ -90,17 +90,25 @@ test("a new token is shown once, works, and stops when it is revoked", async ({ 
   expect((await withToken(server.url, token)).status).toBe(401);
 });
 
-test("on a small phone the days of Manage come into view", async ({ server }) => {
+test("on a small phone the days of Manage come into view, and what is wrong with them", async ({ server }) => {
   const mia = await server.setup(), page = await mia.open("/settings/tokens", { size: "phone" });
   await page.setViewportSize({ width: 360, height: 640 });
   await button(page, "New token").click();
   const manage = page.getByRole("radio", { name: "Manage", exact: true }), line = dialog(page).getByText("After that it can still write.");
-  await manage.click();
-  await expect(manage).toBeFocused();
-  await expect.poll(() => line.evaluate((line) => {
+  const inView = (what: Locator) => expect.poll(() => what.evaluate((line) => {
     const { left, right, top, bottom } = line.getBoundingClientRect(), middle = (left + right) / 2;
     return [top + 2, bottom - 2].every((y) => line.contains(document.elementFromPoint(middle, y)));
   })).toBe(true);
+  await manage.click();
+  await expect(manage).toBeFocused();
+  await inView(line);
+
+  await field(page).fill("laptop");
+  const days = page.getByRole("textbox", { name: "Manage for how many days" });
+  await days.fill("0");
+  await button(page, "Create").click();
+  await expect(days).toBeFocused();
+  await inView(dialog(page).getByText("Enter a number from 1 to 90."));
 });
 
 test.describe("a session that is not fresh @clock", () => {

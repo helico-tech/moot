@@ -67,6 +67,7 @@ export function Form({ onSubmit, className, children }: { onSubmit: OnSubmit; cl
     const wrong = sent.current && firstControl(form.current?.querySelector("[data-slot=field][data-invalid]"));
     if (!wrong) return;
     wrong.focus();
+    wrong.closest("[data-slot=field]")?.scrollIntoView({ block: "nearest" }); // on a small phone the error below it can be out of view
     sent.current = false;
   });
   const goesOn = () => { sent.current = false; }; // who types or presses again is not moved any more
