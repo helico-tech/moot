@@ -6,7 +6,7 @@ use std::io::{self, Write};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use clap::{Arg, ArgAction, ArgMatches, Command};
+use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
 use futures_util::StreamExt;
 use moot_api::{ErrorCode, Scope};
 use moot_server::log;
@@ -29,10 +29,16 @@ pub fn command() -> Command {
         .long("mentions")
         .action(ArgAction::SetTrue)
         .help("Only the new messages that are for you: a mention, a direct message, a thread that you are in");
+    let since = Arg::new("since")
+        .long("since")
+        .value_name("seq")
+        .value_parser(value_parser!(i64).range(0..))
+        .help("Go on after this event: the seq of the last line that an earlier run printed");
     Command::new("watch")
         .about("Prints what happens from now on, one line of JSON for each event, until you stop it with Ctrl+C")
         .after_help("Example: moot watch --mentions")
         .arg(mentions)
+        .arg(since)
         .arg(cli::as_json("Every event is a line of JSON anyway. With this an error is one too"))
 }
 
@@ -49,10 +55,11 @@ async fn watch(args: &ArgMatches) -> Result<(), Failure> {
     let boot = client.call("client.boot", &json!({})).await?;
     let (me, name) = (&boot["me"]["user"], |value: &Value| plain(value.as_str().unwrap_or_default()));
     log(format_args!("Watching {} as @{}. Ctrl+C stops it.", name(&boot["workspace"]["name"]), name(&me["handle"])));
+    let since = args.get_one::<i64>("since").copied();
     let mut watch = Watch {
         client: &client,
         only_for: args.get_flag("mentions").then(|| me["id"].as_i64().unwrap_or_default()),
-        seq: seq(&boot),
+        seq: since.unwrap_or_else(|| seq(&boot)),
         opened: None,
         lost: false,
         silence: SILENCE,
@@ -63,7 +70,8 @@ async fn watch(args: &ArgMatches) -> Result<(), Failure> {
             End::Reset(event) => match client.call("client.boot", &json!({})).await {
                 Ok(boot) => {
                     log("Some of what happened is not there any more. It goes on from now.");
-                    if watch.only_for.is_none()
+                    // It is no mention. But whoever keeps a place has to know that it is gone.
+                    if (watch.only_for.is_none() || since.is_some())
                         && let Some(done) = print(&event)
                     {
                         return done;

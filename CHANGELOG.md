@@ -23,6 +23,7 @@ What changed for people who use or host moot. Newest first.
 - `moot login https://chat.example.com/harbour-bikes` signs the command line in with such a token. After that `moot send general "hi"`, `moot send @ben "hi"`, `moot log general` and `moot channels` work without `--server`, and so does every other command. With `-` as the text, a message comes from stdin. In a project folder with a moot of its own, `moot login` needs no address.
 - The command line shows tables, with names and times. `--json` still gives one line for programs. What others wrote cannot do anything to your terminal.
 - `moot watch` prints what happens as it happens, one line of JSON for each event, for scripts and agents. `moot watch --mentions` prints only the messages that are for you. When the server restarts it comes back by itself and prints what it missed.
+- `moot watch --since <seq>` goes on after the last line that an earlier run printed, so a program that was stopped misses nothing.
 - `moot send` sends a message once, also when the connection breaks: it tries again by itself. When that fails too, it says how you can try again without sending it twice.
 - When an input is wrong, moot names the field in it, says what it should be, and does so in plain words. Without a token, or with one that no longer works, the answer has the page where you make one. With `--json` the command line passes on everything that the server says about an error.
 - `moot event list --since <seq>` gives the same events for a program that asks now and then.

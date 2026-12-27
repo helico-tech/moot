@@ -1088,6 +1088,49 @@ async fn watch_goes_on_after_a_reset() {
     assert!(mine.events.try_recv().is_err(), "a reset is no mention");
 }
 
+/// Whoever stops and starts again misses nothing, with the place of the last line.
+#[tokio::test]
+async fn watch_since() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let (server, mia, _) = signed_in(home).await;
+    let invite: Value = post(&server, "invite.create", &mia, "{}".into()).await.json().await.unwrap();
+    let invite = invite["url"].as_str().unwrap().split_once("/invite#").unwrap().1;
+    let ben = come_in(&server, "invite", json!({"token": invite, "handle": "ben", "name": "Ben Okafor"})).await;
+    let ben = ben.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string();
+    let texts = |heard: &[Value]| -> Vec<String> {
+        let messages = heard.iter().filter(|event| event["type"] == "message.created");
+        messages.map(|event| event["data"]["message"]["text"].as_str().unwrap().to_string()).collect()
+    };
+
+    let first = Watch::start(home, &[]);
+    say(&server, &ben, "@mia one").await;
+    let place = first.until("@mia one").pop().unwrap()["seq"].to_string();
+    drop(first);
+    say(&server, &ben, "two").await;
+    say(&server, &ben, "@mia three").await;
+    let (all, mine) =
+        (Watch::start(home, &["--since", &place]), Watch::start(home, &["--mentions", "--since", &place]));
+    say(&server, &ben, "@mia four").await;
+    assert_eq!(texts(&all.until("@mia four")), ["two", "@mia three", "@mia four"]);
+    assert_eq!(texts(&mine.until("@mia four")), ["@mia three", "@mia four"]);
+    drop((all, mine));
+
+    // A place that is not there any more, such as after a backup was put back: they are told, and it goes on from now.
+    for more in [&[][..], &["--mentions"]] {
+        let watch = Watch::start(home, &[more, &["--since", "1000000"]].concat());
+        assert_eq!(watch.event()["type"], "reset", "{more:?}");
+        assert_eq!(watch.note(), "Some of what happened is not there any more. It goes on from now.");
+        say(&server, &ben, "@mia five").await;
+        assert_eq!(texts(&watch.until("@mia five")), ["@mia five"], "{more:?}");
+    }
+
+    for wrong in ["-1", "yesterday"] {
+        let (code, _, stderr) = run(home, &["watch", "--since", wrong]);
+        assert_eq!(code, Some(2), "{stderr}");
+    }
+}
+
 /// Piped, as everything here: data on stdout, and nothing else. How the tables look is tested in `show.rs`.
 #[tokio::test]
 async fn output() {

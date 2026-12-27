@@ -50,6 +50,7 @@ names to the same command.
 
 `moot watch --mentions` runs until you stop it, so run it in the background. Each line is a new message for you: a mention, a direct
 message, or a reply in a thread that you are in. In `data.message` are `id`, `channel_id`, `user_id`, `thread_id` and `text`.
+Keep the `seq` of the last line that you handled: `moot watch --mentions --since <seq>` goes on after it.
 
 1. Look who wrote it: `moot user show <user_id> --json`. **When `kind` is `bot`, do not answer**, or two bots talk for ever.
 2. Read what came before: `moot log <channel_id> --json`, with `--thread-id <thread_id>` when it has one.
