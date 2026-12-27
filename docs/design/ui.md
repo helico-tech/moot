@@ -977,7 +977,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | Invite made | Anyone with this link can join until {31 December}, {10 people} at most. It is shown only once. (one: 1 person at most) · Done |
 | Invite, too many or not found (the server) | There are already 100 open invites. Revoke one first. · That invite doesn’t exist. · Choose 1 to 30 days. · Choose 1 to 100 people. |
 | Invite on this computer only | This link works only on this computer. Give moot an address with HTTPS that others can open, then make a new link. Below it the link "Run it for your team", to that part of the README |
-| Upload | {photo.png} is too big. The limit is {50 MB}. · {notes.txt} is empty. · Upload failed. · You can add 10 files at a time. · You can add files, but no folders. · Drop files to add them to #{general}. Drop files to add them to your message. Drop files to add them to your reply. · The server’s disk is full. Ask the person who runs it to make room. |
+| Upload | {photo.png} is too big. The limit is {50 MB}. · {notes.txt} is empty. · Upload failed. · You can add 10 files at a time. {2} were left out. (one: 1 was left out.) · You can add files, but no folders. · Drop files to add them to #{general}. Drop files to add them to your message. Drop files to add them to your reply. · The server’s disk is full. Ask the person who runs it to make room. |
 | Deleted | This message was deleted. |
 | Message link gone (and the server) | That message is gone. |
 | Message refused (the server) | Write something first. · Use at most {8000} characters. |

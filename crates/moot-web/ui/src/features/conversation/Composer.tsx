@@ -55,7 +55,7 @@ export function Composer({ ref, channel, boot, thread, onEditLast }: Props) {
     },
   }));
   const write = () => { if (!onTouch()) box.current?.focus(); };
-  const says = (text: string) => toast(text, { kind: "error" }), tooMany = () => says(`You can add ${MOST} files at a time.`);
+  const says = (text: string) => toast(text, { kind: "error" }), tooMany = (left = 0) => says(`You can add ${MOST} files at a time.${left ? ` ${left} ${left === 1 ? "was" : "were"} left out.` : ""}`);
   const submit = () => {
     if (uploads.length > MOST) return tooMany(); // with those of a thread that is gone
     // Also when they are somewhere else by then.
@@ -75,7 +75,7 @@ export function Composer({ ref, channel, boot, thread, onEditLast }: Props) {
     const fit = files.filter((file) => file.size > 0 && file.size <= boot.max_upload), room = Math.max(0, MOST - uploads.length);
     if (folders) says("You can add files, but no folders.");
     for (const file of files) if (!fit.includes(file)) says(file.size ? `${file.name} is too big. The limit is ${size(boot.max_upload)}.` : `${file.name} is empty.`);
-    if (fit.length > room) tooMany();
+    if (fit.length > room) tooMany(fit.length - room);
     addFiles(draft, fit.slice(0, room));
     write();
   };

@@ -100,7 +100,7 @@ test.describe("with a limit of 1 MB", () => {
 
     // Ten at a time.
     await pick(page, Array.from({ length: 12 }, (_, i) => bytes(`${i + 1}.zip`, 10)));
-    await expect(page.getByRole("alert").filter({ hasText: "You can add 10 files at a time." })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "You can add 10 files at a time. 2 were left out." })).toBeVisible();
     await expect(tiles(page)).toHaveCount(10);
     await button(page, "Send").click();
     await expect(sent(page)).toHaveText(["small.zip1 KB", ...Array.from({ length: 10 }, (_, i) => `${i + 1}.zip10 bytes`)]);
