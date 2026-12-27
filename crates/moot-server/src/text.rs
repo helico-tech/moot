@@ -10,6 +10,7 @@ const MAX_HANDLE: usize = 32;
 const MAX_TOPIC: usize = 300;
 pub const MAX_MESSAGE: usize = 8_000;
 const MAX_FILE: usize = 200;
+const MAX_QUERY: usize = 200;
 const MAX_NONCE: usize = 64;
 const MAX_EMOJI: usize = 32; // bytes
 
@@ -41,6 +42,11 @@ fn block(text: &str) -> String {
 pub fn message(text: &str) -> Result<String, ApiError> {
     let text = block(text);
     if text.chars().count() > MAX_MESSAGE { Err(too_long(MAX_MESSAGE)) } else { Ok(text) }
+}
+
+/// What somebody searches for. What is in it is read by `store::fts_query`.
+pub fn query(text: &str) -> Result<(), ApiError> {
+    if text.chars().count() > MAX_QUERY { Err(too_long(MAX_QUERY)) } else { Ok(()) }
 }
 
 /// What somebody calls a file, without the folder that it was in. It is never refused, and never a path.

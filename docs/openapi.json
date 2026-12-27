@@ -2277,6 +2277,57 @@
         }
       }
     },
+    "/{workspace}/api/v1/search.messages": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "search.messages",
+        "summary": "Finds messages by their words, the newest first, in every channel that you can read.",
+        "tags": [
+          "search"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchMessages"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/{workspace}/api/v1/file.show": {
       "parameters": [
         {
@@ -3406,6 +3457,72 @@
           "message_id",
           "emoji"
         ]
+      },
+      "SearchMessages": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Words, and \"words in a row\" between double quotes. A message has to have all of them. A word also finds longer ones that\nstart with it"
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChannelRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only in this channel: its name, or its id"
+          },
+          "author": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only what this person or bot wrote: a handle, or an id"
+          },
+          "from": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "unix-ms",
+            "description": "Only what was sent from this moment on"
+          },
+          "to": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "unix-ms",
+            "description": "Only what was sent before this moment"
+          },
+          "limit": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many at once, 100 at most",
+            "default": 20
+          },
+          "cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The `next_cursor` of the page before"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "description": "What to look for, and where."
       },
       "OneFile": {
         "type": "object",
@@ -5469,6 +5586,47 @@
           "root"
         ],
         "description": "A part of a conversation, oldest first."
+      },
+      "MessageList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Message"
+            }
+          },
+          "count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The length of `items`."
+          },
+          "limit": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The most there could be."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "Whether more exist."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Send it back as `cursor` for the next page. `null` on the last one."
+          }
+        },
+        "required": [
+          "items",
+          "count",
+          "limit",
+          "truncated",
+          "next_cursor"
+        ]
       },
       "NewInvite": {
         "type": "object",

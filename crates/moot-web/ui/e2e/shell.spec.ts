@@ -240,7 +240,7 @@ test("a dialog that is slow to come opens for the last press, and over nothing t
   await page.keyboard.type("crew");
   await come();
   await expect(dialogs).toHaveCount(1);
-  await expect(page.getByRole("combobox", { name: "Find a channel, person or action" })).toHaveValue("crew");
+  await expect(page.getByRole("combobox", { name: "Jump to or search" })).toHaveValue("crew");
   await page.keyboard.press("Escape");
   await expect(dialogs).toHaveCount(0);
 

@@ -1602,8 +1602,8 @@ up, also for an empty page. To open a search hit: for a top-level message `aroun
 ### Search queries
 
 - The query is split into **phrases** (between two double quotes) and **words** (the rest, on white space; a
-  lone quote is dropped). Parts without a letter or digit are dropped; the first 10 are used; none left is
-  `invalid`.
+  lone quote is dropped; curly ones, as a phone types them, count too). Parts without a letter or digit are
+  dropped; the first 10 are used; none left is `invalid`.
 - A message matches when it has every part. A word also matches the start of a longer word: `deploy` finds
   "deployment". A phrase matches exactly these words in a row.
 - Case and accents do not matter. There are no operators: `OR`, `NOT`, `NEAR` and `*` are text.

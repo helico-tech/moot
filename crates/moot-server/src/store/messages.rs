@@ -216,3 +216,86 @@ pub fn messages(tx: &Transaction, channel_id: i64, thread: Option<i64>, part: Pa
     let root = thread.map(|id| message(tx, id)).transpose()?;
     Ok(MessagePage { items, count, limit, truncated: has_older || has_newer, has_older, has_newer, root })
 }
+
+/// What to look for: contract.md, section 6, "Search queries".
+#[derive(Debug)]
+pub struct Search {
+    /// From `fts_query`.
+    pub words: String,
+    pub channel: Option<i64>,
+    pub author: Option<i64>,
+    /// Included; `to` is not.
+    pub from: Option<Time>,
+    pub to: Option<Time>,
+    /// Only messages with a lower id.
+    pub before: i64,
+}
+
+/// What somebody typed, as an FTS5 expression. Nothing in it is FTS5 syntax: each word and each phrase is a string of its own,
+/// and what could end one is taken out. `None` when there is no letter or digit in it.
+pub fn fts_query(typed: &str) -> Option<String> {
+    // FTS5 stops reading at a NUL. A phone types curly quotes.
+    let typed: String = typed.chars().filter(|c| c.is_whitespace() || !c.is_control()).collect();
+    let typed = typed.replace(['“', '”', '„'], "\"");
+    let balanced = typed.matches('"').count() / 2 * 2;
+    let mut parts = Vec::new();
+    for (i, piece) in typed.split('"').enumerate() {
+        // Between two quotes are the odd ones. A lone quote at the end opens nothing.
+        if i % 2 == 1 && i < balanced {
+            parts.push(format!("\"{piece}\""));
+        } else {
+            parts.extend(piece.split_whitespace().map(|word| format!("\"{word}\"*")));
+        }
+    }
+    parts.retain(|part| part.chars().any(char::is_alphanumeric));
+    parts.truncate(10);
+    (!parts.is_empty()).then(|| parts.join(" "))
+}
+
+/// The messages with these words in the channels that this person can read (the rule of `readable`), the newest first.
+pub fn search(tx: &Transaction, user_id: i64, search: &Search, most: u32) -> Result<Vec<Message>> {
+    // The index gives the messages in this order, so that only one page of them is read. In the order of `m.id` SQLite would read
+    // and sort all; and with a plain JOIN it may begin at the channel, and look up each of its messages in the index.
+    let sql = format!(
+        "SELECT {MESSAGE} FROM messages_fts CROSS JOIN messages m ON m.id = messages_fts.rowid CROSS JOIN channels c ON c.id = m.channel_id
+         WHERE messages_fts MATCH ?1 AND messages_fts.rowid < ?2 AND m.deleted_at IS NULL
+           AND (c.kind = 'public' OR EXISTS (SELECT 1 FROM members p WHERE p.channel_id = c.id AND p.user_id = ?3))
+           AND (?4 IS NULL OR c.id = ?4) AND (?5 IS NULL OR m.user_id = ?5)
+           AND (?6 IS NULL OR m.created_at >= ?6) AND (?7 IS NULL OR m.created_at < ?7)
+         ORDER BY messages_fts.rowid DESC LIMIT ?8"
+    );
+    let Search { words, channel, author, from, to, before } = search;
+    let values = params![words, before, user_id, channel, author, from.map(|at| at.0), to.map(|at| at.0), most];
+    Ok(tx.prepare_cached(&sql)?.query_map(values, message_of)?.collect::<rusqlite::Result<_>>()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fts_query;
+
+    #[test]
+    fn what_is_typed_becomes_strings() {
+        for (typed, query) in [
+            ("deploy", r#""deploy"*"#),
+            (r#"deploy "on friday""#, r#""deploy"* "on friday""#),
+            (r#""on friday"soon"#, r#""on friday" "soon"*"#),
+            // Curly ones, as a phone types them.
+            ("“on friday” soon", r#""on friday" "soon"*"#),
+            // A lone quote is dropped.
+            (r#"say "hello"#, r#""say"* "hello"*"#),
+            (r#""a b" c "d e"#, r#""a b" "c"* "d"* "e"*"#),
+            (r#"""a"#, r#""a"*"#),
+            // No operators, columns or stars.
+            ("a OR NOT b*", r#""a"* "OR"* "NOT"* "b*"*"#),
+            ("NEAR(a b, 2) text:c ^d", r#""NEAR(a"* "b,"* "2)"* "text:c"* "^d"*"#),
+            ("tab\tand\nline a\0b", r#""tab"* "and"* "line"* "ab"*"#),
+            ("- 5 🎉 é 会", r#""5"* "é"* "会"*"#),
+            ("1 2 3 4 5 6 7 8 9 10 11", r#""1"* "2"* "3"* "4"* "5"* "6"* "7"* "8"* "9"* "10"*"#),
+        ] {
+            assert_eq!(fts_query(typed).as_deref(), Some(query), "{typed}");
+        }
+        for typed in ["", " ", "\"", "\"\"", "*", "\" - \"", "🎉", "\0", "()"] {
+            assert_eq!(fts_query(typed), None, "{typed}");
+        }
+    }
+}

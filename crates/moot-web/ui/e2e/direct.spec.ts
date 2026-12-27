@@ -62,7 +62,7 @@ test("E2-04 direct message @webkit", async ({ server }) => {
 test("the keys open a new message, and the palette finds people", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
   await server.join("cara", "Cara Lind");
-  const page = await mia.open("/c/1"), keys = page.keyboard, find = page.getByRole("combobox", { name: "Find a channel, person or action" });
+  const page = await mia.open("/c/1"), keys = page.keyboard, find = page.getByRole("combobox", { name: "Jump to or search" });
   await expect(box(page)).toBeFocused();
   await keys.press("ControlOrMeta+Shift+K");
   await expect(page.getByRole("combobox", { name: "To" })).toBeFocused();
@@ -85,7 +85,7 @@ test("the keys open a new message, and the palette finds people", async ({ serve
 
   await keys.press("ControlOrMeta+K");
   await find.fill("@ca");
-  await expect(page.getByRole("option")).toHaveText(/Cara Lind.*@cara/);
+  await expect(page.getByRole("option")).toHaveText([/Cara Lind.*@cara/, "Search messages for “@ca”"]);
   await keys.press("Enter");
   await expect(field(page, "Cara Lind")).toBeFocused();
   await expect(rows(page)).toHaveText([/Cara Lind/, /Ben Okafor/]);
@@ -97,7 +97,7 @@ test("the keys open a new message, and the palette finds people", async ({ serve
   await keys.press("ControlOrMeta+K");
   await expect(page.getByRole("group", { name: "Unread" }).getByRole("option")).toHaveText(/Ben Okafor/);
   await find.fill("#");
-  await expect(page.getByRole("option")).toHaveText(["general"]);
+  await expect(page.getByRole("option")).toHaveText(["general", "Search messages for “#”"]);
   await keys.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0); // it holds the keys until it is gone
   // Up and down goes through all of the sidebar.
@@ -114,7 +114,7 @@ test("until a new conversation is there nothing that is typed goes to the one be
   await server.join("dan", "Dan Reed");
   await server.join("dana", "Dana Cole");
   mia.expectErrors(/500/);
-  const page = await mia.open("/c/1"), keys = page.keyboard, palette = page.getByRole("dialog", { name: "Find a channel, person or action" }), find = palette.getByRole("combobox"), row = palette.getByRole("option");
+  const page = await mia.open("/c/1"), keys = page.keyboard, palette = page.getByRole("dialog", { name: "Jump to or search" }), find = palette.getByRole("combobox"), row = palette.getByRole("option").filter({ hasNotText: "Search messages" });
   /** Holds the next answer to `dm.open` until the test lets it go. */
   const slow = async (status?: number) => {
     const goes = Promise.withResolvers<void>(), answered = Promise.withResolvers<void>();

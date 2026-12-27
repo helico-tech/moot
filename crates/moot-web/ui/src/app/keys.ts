@@ -7,6 +7,7 @@ export const SHORTCUTS: { where: string; list: Shortcut[] }[] = [
     list: [
       { keys: ["Mod+K"], does: "Jump to a conversation or an action" },
       { keys: ["Mod+Shift+K"], does: "New message" },
+      { keys: ["Mod+F"], does: "Search messages" },
       { keys: ["Alt+Up", "Alt+Down"], does: "Previous, next conversation" },
       { keys: ["Alt+Shift+Up", "Alt+Shift+Down"], does: "Previous, next unread conversation" },
       { keys: ["F6", "Shift+F6"], does: "Next, previous area" },

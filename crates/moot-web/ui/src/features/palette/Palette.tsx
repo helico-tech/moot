@@ -12,6 +12,7 @@ import type { IconName } from "@/components/ui/icon";
 import { Palette as Box } from "@/components/ui/palette";
 import { type Channel, channelIcon, conversations, directs, nameOf, others, type Person, stateOf, useChannelsWith } from "@/features/conversation/channels";
 import { useOpenDirect } from "@/features/people/direct";
+import { Search, SEARCH } from "@/features/search/pages";
 import { fetchSettings } from "@/features/settings/pages";
 import { useFinder } from "@/lib/find";
 import { front, inFront, openedFrom } from "@/lib/focus";
@@ -22,8 +23,7 @@ const RECENT = 8;
 // shortcut: no more rows than anyone reads, draw only those on the screen when somebody has to scroll to a channel here
 const MOST = 50;
 const THEMES = [["light", "sun"], ["dark", "moon"], ["system", "screen"]] as const;
-/** What it finds. Messages come with the search (M3-04). */
-export const JUMP = "Find a channel, person or action";
+export const JUMP = "Jump to or search";
 
 type Action = Command & { icon: IconName; run: () => void; /** It opens what may not be here yet. */ late?: boolean };
 type Props = Make & {
@@ -46,10 +46,10 @@ export function Palette({ open, onOpenChange, start: { boot, signOut }, onShortc
   const { channels } = useChannelsWith(boot?.channels ?? [], open && boot !== undefined);
   const went = useRef<"here" | "away">(undefined), waits = useStill(open);
 
-  useEffect(() => { if (open) fetchSettings(); }, [open]); // it is there before one picks it
+  useEffect(() => { if (open) { fetchSettings(); Search.fetch(); } }, [open]); // they are there before one picks them
 
   const go = (to: string) => {
-    went.current = to === pathname ? "here" : "away"; // now: when the palette has closed, the address is the new one already
+    went.current = to.split("?")[0] === pathname ? "here" : "away"; // now: when the palette has closed, the address is the new one already
     if (to !== pathname) navigate(to, { state: { from: pathname } });
   };
   const actions: Action[] = [
@@ -85,6 +85,7 @@ export function Palette({ open, onOpenChange, start: { boot, signOut }, onShortc
       { label: "Recent", items: row ? all.filter((channel) => !isNew(channel)).slice(0, RECENT).map(row) : [] },
       { label: "Channels and people", items: boot && text ? found(boot) : [] },
       { label: "Actions", items: text.startsWith("#") ? [] : actions.filter(({ label }) => contains(label, text)) },
+      { items: boot && text ? [{ id: `?${text}`, label: `Search messages for “${text}”`, icon: "search" }] : [] },
     ];
     return { groups: groups.filter(({ items }) => items.length > 0), match };
   };
@@ -108,6 +109,7 @@ export function Palette({ open, onOpenChange, start: { boot, signOut }, onShortc
     return comes;
   };
   const pick = ({ id }: Command) => {
+    if (id.startsWith("?")) { onOpenChange(false); return go(`${SEARCH}?q=${encodeURIComponent(id.slice(1))}`); }
     if (id.startsWith("u")) return write(Number(id.slice(1)));
     const action = actions.find((one) => one.id === id);
     if (action?.late && !isHere()) return bring(action);
@@ -129,7 +131,7 @@ export function Palette({ open, onOpenChange, start: { boot, signOut }, onShortc
       label={JUMP}
       list="Channels, people and actions"
       find={find}
-      none={(typed) => `No channel, person or action called “${typed}”`}
+      none={(typed) => `Nothing found for “${typed}”`}
       onPick={pick}
       back={back}
     />

@@ -3,6 +3,7 @@ import { base } from "@/lib/address";
 import { isOthers, unwrite, writtenIn } from "@/lib/kept";
 import { againIn, ApiError, call, COOKIE, type Schema } from "./client";
 import { catchUp, listKey, type Message, patchLists, readAgain } from "./messages";
+import { patchFound, SEARCH } from "./search";
 import { arrived, dropAll, UNSENT, unsentIn } from "./unsent";
 import { dropUploads } from "./uploads";
 
@@ -203,6 +204,7 @@ export const putChannel = (qc: QueryClient, channel: Schema<"Channel">) =>
 export function dropChannel(qc: QueryClient, channel: number) {
   qc.setQueryData<Boot>(BOOT, (boot) => boot && { ...boot, channels: boot.channels.filter(({ id }) => id !== channel) });
   for (const queryKey of [listKey(channel), [...MEMBERS, channel]]) qc.removeQueries({ queryKey });
+  void qc.resetQueries({ queryKey: SEARCH }); // who looks at the results gets them again, without those
   wipe(qc, channel);
 }
 
@@ -254,6 +256,7 @@ export function applyEvent(qc: QueryClient, event: Event) {
   if (event.type === "member.left" && event.data.user_id === me && event.data.channel.kind !== "public") return dropChannel(qc, event.data.channel.id);
   if (event.type === "message.created") arrived(qc, event.data.message); // my own, before its answer
   if (event.type === "message.updated" || event.type === "message.deleted") {
+    patchFound(qc, event.data.message);
     const { id, channel_id } = event.data.message, place = placeIn(qc, channel_id);
     if (place && id > place.last_read_id) recount(qc, channel_id);
   }

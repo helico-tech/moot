@@ -358,7 +358,7 @@ test("E1-08 a channel for a few, and one of them who is taken out while reading 
   expect(await his.evaluate(() => JSON.stringify(localStorage))).not.toContain("What does it c");
   await his.keyboard.press("ControlOrMeta+k");
   await his.keyboard.type("money");
-  await expect(his.getByRole("dialog")).toContainText("No channel, person or action called “money”");
+  await expect(his.getByRole("dialog").getByRole("option")).toHaveText(["Search messages for “money”"]);
   await his.keyboard.press("Escape");
   await his.goto(pathname);
   await expect(nothing(his)).toBeVisible();

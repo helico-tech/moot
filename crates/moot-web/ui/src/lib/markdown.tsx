@@ -206,6 +206,21 @@ type Props = {
   className?: string;
 };
 
+/** What holds blocks, or cells: they have a space between them, and the words of a line do not. */
+const APART = ["root", "list", "listItem", "blockquote", "table", "tableRow"];
+const textIn = (node: Nodes): string =>
+  "value" in node ? node.value : node.type === "break" ? " " : "children" in node ? node.children.map(textIn).join(APART.includes(node.type) ? " " : "") : "";
+
+/** What somebody wrote as words alone, for where it is not read but found. */
+export function plain(text: string) {
+  if (tooMuch(text)) return text;
+  let words = "";
+  try {
+    Markdown({ remarkPlugins: [remarkGfm, [remarkChat, null], () => (tree: Root) => { words = textIn(tree); }], children: text });
+  } catch { /* too deep */ }
+  return words || text;
+}
+
 /** What somebody wrote, with its marks. Nothing in it runs, and nothing is loaded from elsewhere: there is no `rehype-raw`, and there must never be. */
 export const MessageText = memo(function MessageText({ text, edited = null, named, className }: Props) {
   return <NamedContext value={named}><div data-slot="message-text" dir="auto" className={className}>{render(text, edited)}</div></NamedContext>;

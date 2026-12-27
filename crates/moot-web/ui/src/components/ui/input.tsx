@@ -1,5 +1,5 @@
 import { Input as Base } from "@base-ui/react/input";
-import { type ComponentProps, type ReactNode, useRef } from "react";
+import { type ComponentProps, type ReactNode, type Ref, useImperativeHandle, useRef } from "react";
 import { cn } from "@/lib/utils";
 import { Icon, type IconName } from "./icon";
 import { IconButton } from "./icon-button";
@@ -76,11 +76,13 @@ export const SearchButton = ({ label, keys, className, ...props }: { label: stri
 type SearchProps = Omit<InputProps, "prefix" | "icon" | "suffix" | "value" | "defaultValue" | "onValueChange" | "ref"> & {
   value: string;
   onValueChange: (value: string) => void;
+  ref?: Ref<HTMLInputElement>;
 };
 
 /** An input to search with: a magnifying glass, and a button that empties it. */
-export function SearchInput({ value, onValueChange, ...props }: SearchProps) {
+export function SearchInput({ value, onValueChange, ref, ...props }: SearchProps) {
   const input = useRef<HTMLInputElement>(null);
+  useImperativeHandle(ref, () => input.current!);
   const clear = () => { onValueChange(""); input.current?.focus(); };
   return (
     <Input

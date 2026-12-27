@@ -6,6 +6,7 @@ mod cli;
 mod links;
 mod project;
 mod serve;
+mod time;
 
 use std::process::ExitCode;
 
