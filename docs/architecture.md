@@ -369,6 +369,6 @@ come back, and the process ends with exit 0 within 10 seconds.
 A data folder from before 0.4.0 is never changed or removed. `serve` moves what is in it to `before-0.4.0/` in the same folder,
 says so, and starts as a new server ([contract](design/contract.md#a-folder-from-before-040)).
 
-One process, held to that by a lock on `<data>/moot.lock`. In a project folder that lock also tells `moot stop` and `moot status`
-whether a server runs. moot sends no signal and uses no process number.
+One process, held to that by a lock on `<data>/moot.lock`. In a project folder that lock also tells the commands
+whether a server runs, and the file where it listens. moot sends no signal and uses no process number.
 `shortcut: one process holds the broadcast and the rate limits, upgrade when someone needs two nodes.`

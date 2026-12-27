@@ -71,8 +71,10 @@ before M5-09, which keeps its number.
 - [ ] `moot login <url>/<workspace>` does what contract 1 ("On the command line") says: it takes a token that was made in the
       browser, asked for without showing it (`rpassword`) or from stdin. The config file can be read by its owner
       only. A stored login comes before the default of `--server`.
-- [ ] In a project folder (contract 1) `moot login` needs no address when the server has one workspace. Commands there use the login that is stored for that
-      address and never another one; without one they say which `moot login` to type.
+- [ ] In a project folder (contract 1, "Which server a command means") a command takes the only workspace there is, and so does `moot login`
+      without an address. With more or none it says the text of that part. It works also when the server there runs an older moot.
+      Commands use the login that is stored for that address and never another one; without one they say which `moot login` to type.
+      README no longer says that these commands come later.
 - [ ] `moot send`, `moot log`, `moot channels` and `moot find` run the operations of the table in contract 1. `moot send @ben "hi"` opens the
       direct message.
 - [ ] Output follows contract 1: data only on stdout, notes on stderr, tables for people, one compact line with `--json`, lists in their
@@ -83,7 +85,7 @@ before M5-09, which keeps its number.
 **Test**
 
 - Operations: `token.create`, `token.list`, `token.revoke`
-- `cli.rs`: `login_and_send`, also with `-` and the text on stdin, `output`, `exit_codes` in full, `closed_pipe`. `events.rs`: `token.revoke` in `ends_with_its_session`.
+- `cli.rs`: `login_and_send`, also with `-` and the text on stdin, `output`, `exit_codes` in full, `closed_pipe`; `project_folder` gets one, two and no workspace, and `moot message send` below the folder. `events.rs`: `token.revoke` in `ends_with_its_session`.
 - `crates/moot`, a unit test of the function that prints text: ESC comes out as `\u{1b}`. The server removes such characters from a message
   (contract 1), so a test through the server would prove nothing.
 - Rust: a cookie as a bearer token and the other way round; a token after it was revoked (testing 9.5). A token joins the test of the bytes and

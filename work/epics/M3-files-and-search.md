@@ -158,29 +158,35 @@ name.
 
 **Done when**
 
-- [ ] `moot init` makes `.moot` as "In a project folder" shows it: modes, `.gitignore`, `settings` with a free port. A second time it
-      changes nothing. No other command makes a `.moot`.
+- [ ] `moot init` makes `.moot` as "In a project folder" shows it: modes, `.gitignore`, `settings` with a free port, and the note about
+      synced folders and `.dockerignore`. A second time it changes nothing. No other command makes a `.moot`. A port is free when nobody
+      answers on 127.0.0.1 and on [::1]; `start` looks in the same way.
 - [ ] `moot start` comes back when the server listens, and prints the address and, before setup, a setup link that works. The server
       goes on when the terminal closes. A start that fails prints why and exits 1; a second start says that it runs.
 - [ ] `moot stop` stops the server of this folder, also one that `moot serve` started in a terminal, and comes back when the lock is
-      free. It sends no signal, and no file has the number of a process that moot would use.
+      free. It sends no signal, and no file has the number of a process that moot would use. It never stops a server that was
+      started after it. A server whose project was removed ends by itself, also when a new one is there at once.
 - [ ] `moot status` has the texts and exit codes of the table there. `moot logs -f` follows, over a restart too, and Ctrl+C ends only
-      the following. `moot.log` moves to `moot.log.1` at a start when it is over 1 MB.
-- [ ] In the folder and below it every command goes to this moot, in the order of "Which server a command means". With one workspace nobody
-      has to name it.
-- [ ] A command sends nothing when no server holds the lock. `serve` tries for a second to get it.
-- [ ] A `.moot` that `init` did not make here is refused, as "What moot trusts" says, and so is each address but loopback.
+      the following. `moot.log` moves to `moot.log.1` at a start when it is over 1 MB. After an upgrade, while the server runs the old
+      program, `status`, `start` and the two link commands say to stop and start.
+- [ ] In the folder and below it every command goes to this moot, in the order of "Which server a command means". Which workspace has still to
+      be said: without a login only `moot server info` works, and the login comes with M5-04, which also takes the only workspace by itself.
+- [ ] A command goes to the address in `moot.lock` and never to that of `settings`. It sends nothing when no server holds the lock, or
+      when there is no address in it yet. `serve` tries for a second to get the lock.
+- [ ] A `.moot` that others can look into, that is of another user or has symbolic links is refused, each with its text of "What moot trusts",
+      and so are each address but loopback and `settings` without an address.
 - [ ] Two moots on `localhost` do not sign each other out: the cookie on plain HTTP has the port in its name (contract 6, "Lifetimes and
       secrets"), also in the OpenAPI document. A new passkey at `localhost` has the port in its name ("Passkeys").
 - [ ] No `unsafe` and no new library: `process_group(0)`, `File::try_lock_shared` and a pipe are in std.
 - [ ] Without a `.moot` every command does what it did in 0.4.0. The tests from before pass; what changes in them is the cookie's name and the
       working folder, which is now the temporary one.
-- [ ] README has "In a project folder" (release 10), with `git clean -dfx`. CHANGELOG says it, and that whoever uses moot at `localhost` signs in once
-      more after the upgrade.
+- [ ] README has "In a project folder" (release 10), with its three warnings: `git clean -dfx`; not in a synced folder or on a network share;
+      `.dockerignore`, and leave it out of copies. CHANGELOG says it, that commands which need a login come with 0.7.0, and that whoever
+      uses moot at `localhost` signs in once more after the upgrade.
 
 **Test**
 
-- `cli.rs`: `project_folder`, `a_strange_project_folder`. `every_operation_has_a_cli_command` knows the five new commands.
+- `cli.rs`: `project_folder`, `a_strange_project_folder`, `another_version`. `every_operation_has_a_cli_command` knows the five new commands.
 - A unit test of the settings: every line that is refused, with its number.
 - `auth.rs`: the row of testing 9.5 about two ports.
 - By hand, on a Mac and on Linux: start it, close the terminal window, on Linux end the ssh session too; open it, sign in, and be signed in to the
@@ -199,7 +205,7 @@ name.
 - [ ] `just release 0.5.0` ends without an error (release 6): tag, GitHub release with the programs, image, formula.
 - [ ] On the owner's Mac: upgraded with Homebrew, `moot --version` prints `moot 0.5.0`, the service runs, and search finds a
       message written with 0.4.0.
-- [ ] There too, in a project folder: `moot init`, `moot start`, a message, `moot stop`, while the service of Homebrew goes on.
+- [ ] There too, in a project folder: `moot init`, `moot start`, a message in the browser, `moot stop`, while the service of Homebrew goes on.
 - [ ] `work/progress.json` has M3 as `released`, `v0.5.0`, in Homebrew.
 
 **Test**

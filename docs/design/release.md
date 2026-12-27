@@ -1081,8 +1081,13 @@ moot stop
 ```
 
 It is for the people at this computer: it listens on `localhost` only, and does not come back after a restart. Several run beside
-each other and beside the one of Homebrew. For a team take one of the other ways on this page. `git clean -dfx` removes `.moot`, and
-with it every message. The rules are in [contract.md](contract.md#in-a-project-folder).
+each other and beside the one of Homebrew. For a team take one of the other ways on this page.
+
+- `git clean -dfx` removes `.moot`, and with it every message.
+- Not in a synced folder (iCloud, also its Desktop and Documents, or Dropbox) and not on a network share: that can damage the data.
+- Git skips `.moot`, other tools do not. Put it in `.dockerignore`, and leave it out when you copy or pack the project.
+
+The rules are in [contract.md](contract.md#in-a-project-folder).
 
 ### HTTPS in front
 
@@ -1244,7 +1249,7 @@ At most two screens. It says only what works in the newest release.
 | What it does | six lines, as on the site, then one line that links to "Not building" in vision.md |
 | Try it | `docker run --rm -p 127.0.0.1:8484:8484 ghcr.io/helico-tech/moot serve --demo`, and how to sign in to the demo |
 | Run it for your team | the program to download (0.5.0), the button for Cloudflare (0.8.0), and from 1.0.0 a link to the deploy page; the compose command and `moot setup-link`; "Build from source": `git clone`, `just web`, `cargo install --locked --path crates/moot` (the web app must be built first). No Homebrew while the tap is private |
-| In a project folder | from 0.5.0: `moot init`, `moot start`, `moot stop`, what each does in half a line, and that `git clean -dfx` removes it |
+| In a project folder | from 0.5.0: `moot init`, `moot start`, `moot stop`, what each does in half a line, and the three warnings of section 8, "A moot for one project". Until 0.7.0 also that commands which need a login, such as `moot message send`, come with 0.7.0 |
 | Look after it | backup, upgrade, HTTPS, a new address, somebody who lost their passkeys: one line each, linking to section 8 of this page |
 | Use it from a program | `moot login`, `moot send`, `moot watch`; the MCP address; `docs/openapi.json`; webhooks; `skills/moot/`, the skill for Claude Code (M5-08). Each from the milestone that has it |
 | Pictures | search and the phone |
