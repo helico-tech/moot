@@ -389,6 +389,22 @@ test("whoever came in by a link makes a passkey in Account", async ({ page, serv
   await expect(page.getByRole("main")).toBeFocused();
 });
 
+test("nothing on the page Account moves when the passkeys come after the sessions", async ({ page, context, server }) => {
+  const mia = await server.setup(), list = await held(page, "passkey.list");
+  await signIn(context, server, mia);
+  const sessions = page.waitForResponse("**/api/v1/auth.sessions"), drawn = () => page.evaluate(() => new Promise((then) => requestAnimationFrame(() => requestAnimationFrame(then))));
+  const top = (el: Locator) => el.evaluate((el) => el.getBoundingClientRect().top);
+  await page.goto("/settings/account");
+  await sessions;
+  await expect(page.getByRole("status", { name: "Loading" }).first()).toBeVisible();
+  await drawn();
+  const below = page.getByRole("heading", { name: "Where you are signed in" }), before = await below.count() ? await top(below) : undefined;
+  await list.go();
+  await expect(rows(page, "Passkeys")).toHaveCount(1);
+  await expect(rows(page, "Where you are signed in")).not.toHaveCount(0);
+  expect(before ?? await top(below)).toBe(await top(below));
+});
+
 test("E7-10 where passkeys cannot work", async ({ page, server, expectErrors }) => {
   const setup = await server.setupLink, away = (url: string) => url.replace(server.url, server.lanUrl);
   const says = async (title: string, ...parts: string[]) => {

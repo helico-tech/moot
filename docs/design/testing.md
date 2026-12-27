@@ -280,6 +280,7 @@ that only needs somebody works in WebKit too, which has no authenticator for tes
 sign-in link asks for a fresh session. The way through the browser's own window is
 tested in Chromium only, by the tests that use `passkeys(page)`. On the demo it is `auth.demo`.
 
+- On GitHub the folder of each server is in memory (`/dev/shm`): the disk there is busy for a while after the build, and moot waits for it.
 - The fixture starts `moot serve --data <dir> --addr 127.0.0.1:0` with `MOOT_TEST_LIMITS=off` (not for E0-04 and the
   screen `signin/limited`) and reads two lines from stdout:
   `Listening on http://localhost:<port>` and, before setup, `Set up moot: http://localhost:<port>/setup#<token>`.

@@ -48,7 +48,7 @@ test("a server that does not start says why", async ({ server }) => {
   await expect(server.start({ MOOT_ADDR: "", MOOT_URL: "nonsense" })).rejects.toThrow(/did not start: it ended with exit 2[^]*https:\/\/chat\.example\.com/);
 });
 
-// WebKit on Linux is one of these, and only GitHub runs it: here Chromium stands in for it.
+// Playwright's WebKit on Linux is the second one (`likeSafari`), and only GitHub runs it: here Chromium stands in for it.
 const WITHOUT: Record<string, () => unknown> = {
   "is not there": () => Reflect.deleteProperty(window, "PublicKeyCredential"),
   "is there and cannot do what moot needs": () => Reflect.deleteProperty(PublicKeyCredential, "parseCreationOptionsFromJSON"),

@@ -21,21 +21,18 @@ test("E5-05 sessions @webkit", async ({ server }) => {
   await ben.api("message.send", { channel: 1, text: "Still in" });
 });
 
-test("what stands below rows that are still on their way comes after them, and does not move", async ({ server }) => {
+test("on a phone, People below the workspaces comes after them, and does not move", async ({ server }) => {
   const mia = await server.setup(), page = await mia.open("about:blank", { size: "phone" }), main = page.getByRole("main");
-  for (const { op, there, path, below } of [
-    { op: "passkey.list", there: "auth.sessions", path: "/settings/account", below: main.getByRole("heading", { name: "Where you are signed in" }) },
-    { op: "workspace.list", there: "account.show", path: "/server/workspaces", below: main.getByRole("link", { name: "People" }) },
-  ]) {
-    let go = () => {};
-    const held = new Promise<void>((then) => { go = then; });
-    await page.route(`**/api/v1/${op}`, async (route) => { await held; await route.continue(); });
-    const asked = page.waitForRequest(`**/api/v1/${op}`), rest = page.waitForResponse(`**/api/v1/${there}`).then((answer) => answer.finished());
-    await page.goto(path);
-    await Promise.all([asked, rest]);
-    await page.evaluate(async () => { for (let frame = 0; frame < 2; frame++) await new Promise(requestAnimationFrame); });
-    await expect(below, path).toHaveCount(0);
-    go();
-    await expect(below, path).toBeVisible();
-  }
+  let go = () => {};
+  const held = new Promise<void>((then) => { go = then; });
+  await page.route("**/api/v1/workspace.list", async (route) => { await held; await route.continue(); });
+  const asked = page.waitForRequest("**/api/v1/workspace.list");
+  await page.goto("/server/workspaces");
+  await asked;
+  await expect(main.getByRole("status", { name: "Loading" })).toBeVisible();
+  await page.evaluate(async () => { for (let frame = 0; frame < 2; frame++) await new Promise(requestAnimationFrame); });
+  const people = main.getByRole("link", { name: "People" });
+  await expect(people).toHaveCount(0);
+  go();
+  await expect(people).toBeVisible();
 });

@@ -1242,6 +1242,9 @@ npx playwright install chromium webkit
   the shell. The runs of the tests did not get longer by it.
 - Two pictures of one page at 2× differed by a shade at round corners in about one run of three. With
   `--disable-gpu-rasterization` 32 of 32 were the same, byte for byte.
+- WebKit on Linux has no passkeys, but `PublicKeyCredential` is there: Playwright 1.66.1 puts a class in its place, before the init
+  scripts of the tests and without `parseCreationOptionsFromJSON` (`_publicKeyCredentialScript` in its `coreBundle.js`). So `??=` does
+  nothing, and the tests replace the whole of it (`likeSafari` in `e2e/person.ts`).
 - WebKit writes `Unhandled Promise Rejection: ` before the error of a promise that nobody caught. Chromium does not.
 - Without a viewport `<meta>` a page is 980 px wide on a phone with `isMobile`. A sample page needs it too.
 - `getBoundingClientRect()` of an SVG path leaves out its stroke: a dot drawn as `h.01` measures 0 × 0, a line has no height.

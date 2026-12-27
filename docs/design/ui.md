@@ -369,6 +369,7 @@ Built from these in `features/`: `message`, `message-list`, `composer`, `file-ti
 | People, settings lists | 6 `list-row`s with a circle and two lines; no circle where the rows have no face. A button above the rows has its place too, or is there already |
 | Profile | a 72 px circle and 3 lines |
 | Search, channel browser | 4 rows of their own height |
+| Account | the passkeys, 2 rows. What stands below them comes with them: nobody knows how high they will be. The same for People below the workspaces of the server, on a phone |
 | Settings form | a label line and a 32 px block (phone: 44) per field |
 | Invite page | the mark, a title, a line, 2 fields, the hint below the last, and the button |
 

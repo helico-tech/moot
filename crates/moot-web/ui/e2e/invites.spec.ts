@@ -440,10 +440,9 @@ test.describe("with the demo team", () => {
     /** Opens it, and compares the pieces of the skeleton with the parts that come there. */
     const check = async (page: Page, op: string, path: string, area: string, parts: string) => {
       const go = await holdBack(page, op), pieces = page.locator(`${area} [data-slot=skeleton]`);
-      // Who asks is the page itself. Until it has loaded the same skeleton stands there for it, and goes when it comes.
       const asked = page.waitForRequest(`**/api/v1/${op}`);
       await page.goto(path);
-      await asked;
+      await asked; // by the page itself: until then another skeleton stands there, that of the app, and gives way to it
       await expect(pieces.first()).toBeVisible();
       const before = await places(pieces);
       go();
