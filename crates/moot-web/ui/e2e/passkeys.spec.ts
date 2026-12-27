@@ -97,14 +97,17 @@ test("E7-07 a second device", async ({ browser, server, expectErrors, page: phon
   await button(page, "Add a device").click();
   await expect(dialog).toContainText("Send it only to yourself: whoever opens it is you.");
   const link = (await dialog.getByRole("group", { name: "Sign-in link" }).locator("code").textContent())!;
-  await button(dialog.page(), "Done").click();
-  await expect(button(page, "Add a device")).toBeFocused();
 
   await passkeys(phone);
   await phone.goto(link);
   await button(phone, USE).click();
   await button(phone, MAKE).click();
   await expect(general(phone)).toBeVisible();
+  // Both lists know of it when the dialog has gone.
+  await button(dialog.page(), "Done").click();
+  await expect(button(page, "Add a device")).toBeFocused();
+  await expect(rows(page, "Passkeys")).toHaveCount(2);
+  await expect(rows(page, "Where you are signed in")).toHaveCount(3);
   expectErrors(/404/, /401/);
   await phone.goto(link);
   await button(phone, USE).click();

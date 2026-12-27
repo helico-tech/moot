@@ -192,7 +192,7 @@ function Passkeys({ list }: { list: List<Passkey> }) {
         care="Send it only to yourself: whoever opens it is you."
         open={shows}
         url={link}
-        onClose={() => setShows(false)}
+        onClose={() => { setShows(false); void readAgain(); }} // the other device may be in by now
         back={back}
       />
       {one && (
