@@ -180,6 +180,21 @@ test("what is sent during an upload waits for it, also in another conversation, 
   await expect(box(page)).toHaveValue("Without it.");
   await page.keyboard.press("Enter");
   await expect(message(page, "Without it.")).toBeVisible();
+
+  // In a thread Esc closes the pane too, but the first one only takes the reply back.
+  await message(page, "Without it.").hover();
+  await button(page, "Reply in thread to your message").click();
+  const pane = page.getByRole("complementary"), reply = page.getByRole("textbox", { name: "Reply in thread" });
+  await give(reply, ["paste"], [bytes("c.zip", 100)]);
+  await reply.fill("And a reply.");
+  await reply.press("Enter");
+  await expect(reply).not.toBeEditable();
+  await page.keyboard.press("Escape");
+  await expect(reply).toBeEditable();
+  await expect(reply).toHaveValue("And a reply.");
+  await expect(tiles(page, "Reply in thread")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(pane).toHaveCount(0);
 });
 
 test("a message that did not go because of its file says so to who has left the conversation, and one with files is there after a reload", async ({ server }) => {

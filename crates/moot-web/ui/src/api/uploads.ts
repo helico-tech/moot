@@ -104,6 +104,7 @@ export function removeFile(at: string, key: number) {
   const { uploads } = boxAt(at), gone = uploads.filter((one) => one.key === key);
   put(at, { uploads: uploads.filter((one) => !gone.includes(one)), go: undefined });
   gone.forEach(forget);
+  work(at); // the one on its way can have come from another box, and then its end does not find this one
 }
 
 /** Nobody writes `from` there any more: its files go on in another box, with those of messages from there that were not sent. */

@@ -6,6 +6,7 @@ import { bytes, give, picture } from "../given";
 import { type Passkey, passkeys, stranger, under } from "../passkey";
 import { callerOf, MIA, NOOR, PRIYA, signIn, TOM, VERA, type Who } from "../person";
 import type { Serve } from "../server";
+import { forgetShifts } from "./scan";
 
 /**
  * The last milestone whose rows of the catalogue are all in `screens`. The story that builds the last screen of a milestone
@@ -550,6 +551,7 @@ export const screens: Screen[] = [
       await box(page, "workshop").fill("The new rack, and the plan of the frame.");
       await page.locator("input[type=file]").setInputFiles([picture("rack-at-the-harbour.png", 640, 480), bytes("frame-plan-of-the-long-one-version-7.pdf", 1_240_000, "application/pdf"), bytes("first ride.mp4", 18_400_000, "video/mp4")]);
       await page.locator("[role=progressbar][aria-valuenow='40']").waitFor();
+      await forgetShifts(page); // the box has grown because somebody added files, and `setInputFiles` is no input to the browser
     },
     allow: [/ERR_FAILED/],
   },

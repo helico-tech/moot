@@ -93,6 +93,15 @@ test("the files of a thread that is gone go on in the channel, also the one on i
   expect([shows("draft.1"), asked.length]).toEqual([["c is 2", "sent is 90", "a is 1", "b is 3"], 3]);
 });
 
+test("when the one on its way from a thread that is gone is taken off, the next one starts", async () => {
+  await add("draft.1.7", "a", "b");
+  moveFiles("draft.1.7", "draft.1");
+  await did(() => removeFile("draft.1", useUploads("draft.1").uploads[0]!.key));
+  expect([shows("draft.1"), asked.map(({ name, stopped }) => [name, stopped])]).toEqual([["b 0"], [["a", true], ["b", false]]]);
+  await did(() => asked[1]!.answer());
+  expect([shows("draft.1"), asked.length]).toEqual([["b is 1"], 2]);
+});
+
 test("of a channel that one is out of nothing stays, and of another one all of it", async () => {
   for (const at of ["draft.1", "draft.1.7", "draft.11", "draft.2"]) await add(at, "a");
   dropUploads(1);
