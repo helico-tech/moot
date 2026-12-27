@@ -346,11 +346,11 @@ the answer says what would:
 
 | Row | Its lines |
 |---|---|
-| `message.delete` | @tom in #website, 3 December: “The new rack is in.” · and 2 files |
-| `file.delete` | “plan.pdf”, 2 MB, from @tom in #website |
+| `message.delete` | @tom in #website, 3 December: “The new rack is in.” · and 2 files (without text: @tom in #website, 3 December: 2 files. In a direct message: @tom in a direct message, …) |
+| `file.delete` | “plan.pdf”, 2 MB, from @tom in #website (or: from @tom, not sent yet) |
 | `channel.archive` | #website, 11 people |
 | `channel.leave`, a private one only | #money. You can come back only when someone adds you. (the last one in it: #money. Nobody else is in it. Once you leave, nobody can read it any more.) |
-| `channel.add_member`, a private one only | @priya, into #money. They can then read all 1,240 messages in it. |
+| `channel.add_member`, a private one only | @priya, into #money. They can then read all 1,240 messages in it. (one: the one message in it. None: what is written in it.) |
 | `channel.remove_member` | @priya, out of #website |
 | `user.deactivate` | @priya, “Priya Nair” |
 | `token.revoke` | “laptop”, of @mia, last used 2 hours ago · This is the one that you are using. |
@@ -360,7 +360,7 @@ the answer says what would:
 | Where | How one meets it |
 |---|---|
 | Web app | its dialog says it, and the button sends `sure` |
-| Terminal | it prints the sentence without "Send sure when you mean it.", and the lines below it, and asks "Go on? [y/N]". Yes sends `sure`, and `--sure` skips the question. Without a terminal, and with `--json`, it does not ask and does not guess: it says what the server says, exit 2 |
+| Terminal | it prints "Delete a message for everyone?", the lines below it and "In Harbour Bikes.", and asks "Go on? [y/N]". Yes sends `sure`. Anything else: "Nothing happened.", exit 2. `--sure` skips the question. Without a terminal, and with `--json`, it does not ask and does not guess: it says what the server says, with the same lines, exit 2 |
 | Agent | the same error, until it sends `sure`. The tool has the destructive hint, so many clients ask their person first |
 
 The server cannot see whether a person stood behind a `sure`. It stops a slip, not somebody who wants to.
@@ -2283,8 +2283,8 @@ Token buckets in memory: a bucket holds `size` and refills at the given rate. Em
 | what destroys: a row with [`sure`](#asking-first) where it was needed, and every `message.edit`, which keeps nothing of the old text | session or token | 30 | 1 every 10 seconds |
 | what makes something for everybody: `channel.create`, `user.create_bot`, and a direct message that is new | user of a workspace | 30 | 1 a minute |
 
-The last two come on top of the others, and count only what is done: a question that nobody answered costs nothing, and neither does `dm.open` of one
-that is there. **What destroys counts for each key and not for each person.** Else a thief who keeps the bucket empty would keep the owner from
+The last two come on top of the others. A question that nobody answered costs nothing, and neither does `dm.open` of one that is there, or a
+name that is taken. **What destroys counts for each key and not for each person.** Else a thief who keeps the bucket empty would keep the owner from
 revoking the stolen token. What makes something counts for the person, whatever keys they have: a channel keeps its name for ever, and a
 loop made 311 of them in 0.6 seconds.
 

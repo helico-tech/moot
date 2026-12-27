@@ -42,7 +42,7 @@ export function DeleteMessage({ message, open, back, onClose }: RealProps) {
   const qc = useQueryClient();
   const remove = async () => {
     try {
-      await call("message.delete", { message_id: message.id });
+      await call("message.delete", { message_id: message.id, sure: true });
     } catch (error) {
       // Somebody else was faster.
       if (!(error instanceof ApiError && error.code === "not_found")) return toast(words(error), { kind: "error" });

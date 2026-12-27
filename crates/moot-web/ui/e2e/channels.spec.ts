@@ -351,6 +351,7 @@ test("E1-08 a channel for a few, and one of them who is taken out while reading 
   await inMenu(page, "Add people");
   const to = dialog(page).getByRole("combobox", { name: "People" });
   await expect(to).toBeFocused();
+  await expect(dialog(page)).toContainText("They can then read the one message in #money.");
   await page.keyboard.type("ben");
   await page.keyboard.press("Enter");
   await expect(button(page, "Remove Ben Okafor")).toBeVisible();
@@ -683,6 +684,7 @@ test.describe("with the demo team", () => {
     const page = await mia.open("/c/money"), add = dialog(page).getByRole("combobox", { name: "People" }), option = page.getByRole("option");
     for (const name of ["Add people", "Edit channel"]) await expect(page.getByRole("group", { name: "#money" }).getByRole("button", { name })).toBeVisible();
     await inMenu(page, "Add people");
+    await expect(dialog(page)).toContainText(/They can then read all \d+ messages in #money\./);
     await button(page, "Add").click();
     await expect(add).toHaveAccessibleDescription("Pick at least one person.");
     // Neither who is in it nor Noor, who is deactivated.

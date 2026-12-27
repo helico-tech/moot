@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { type Ref, useImperativeHandle, useRef, useState } from "react";
 import { call, type Schema, words } from "@/api/client";
 import { useBoot } from "@/app/boot";
@@ -15,6 +16,9 @@ import { useMembers } from "./members";
 
 type Props = { channel: Schema<"Channel">; /** Opens the dialog for a link, when everyone is in the channel already. */ invite: Ask };
 
+/** So many messages. Until it is known how many, too. */
+const all = (n: number) => (n === 0 ? "what is written" : n === 1 ? "the one message" : `all ${n.toLocaleString("en-GB")} messages`);
+
 /** The dialog that puts people in a channel. `ref` opens it. */
 export function AddPeople({ channel, invite, ref }: Props & { ref: Ref<Ask> }) {
   const { id, name, member_count } = channel, { users } = useBoot(), { contains } = useFinder();
@@ -25,6 +29,8 @@ export function AddPeople({ channel, invite, ref }: Props & { ref: Ref<Ask> }) {
 
   // Until it is known who is in it, or when that does not come, all of them are there: to add somebody twice changes nothing.
   const { data } = useMembers(id, open), inside = new Set(data?.items.map(({ user_id }) => user_id));
+  // In a private channel they read all at once what they could not, and nobody can take that back.
+  const secret = isPrivate(channel), { data: shown } = useQuery({ queryKey: ["channel.show", id], queryFn: ({ signal }) => call("channel.show", { channel: id }, signal), enabled: open && secret, staleTime: 0 });
   const active = users.filter(({ deactivated_at }) => deactivated_at === null);
   const options = active.filter((user) => !inside.has(user.id)).sort((a, b) => a.name.localeCompare(b.name));
   const chosen = options.filter((user) => picked.includes(user.id));
@@ -49,7 +55,7 @@ export function AddPeople({ channel, invite, ref }: Props & { ref: Ref<Ask> }) {
     let left = chosen.map((user) => user.id);
     try {
       for (const user of left) {
-        await call("channel.add_member", { channel: id, user });
+        await call("channel.add_member", { channel: id, user, sure: true });
         left = left.filter((one) => one !== user);
       }
       if (still()) setOpen(false);
@@ -88,9 +94,10 @@ export function AddPeople({ channel, invite, ref }: Props & { ref: Ref<Ask> }) {
       buttons={<><DialogClose /><Button type="submit" variant="primary" loading={sending}>Add</Button></>}
     >
       {failure && <FormNotice kind="error">{failure}</FormNotice>}
-      <Field label="People" error={wrong} hint={isPrivate(channel) && chosen.some((user) => user.kind === "bot") && "Admins can read what a bot can read."}>
+      <Field label="People" error={wrong} hint={secret && chosen.some((user) => user.kind === "bot") && "Admins can read what a bot can read."}>
         <Combobox many options={options.map((user) => ({ id: user.id, name: user.name, note: `@${user.handle}`, user }))} placeholder="Name or handle" empty={nobody} value={picked} onValueChange={pick} />
       </Field>
+      {secret && <p className="text-muted-foreground">{`They can then read ${all(shown?.message_count ?? 0)} in #${name}.`}</p>}
     </Dialog>
   );
 }

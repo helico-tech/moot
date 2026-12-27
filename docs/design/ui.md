@@ -1049,7 +1049,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | Push, a browser without it · failed | This browser can’t show notifications from moot. · Can’t turn on notifications on this device. Try again. |
 | What a token may do | What it may do · Read: Read what a member can read · Write: Also write messages, and change what is yours · Manage: Do everything that you may do. For the big things it still asks you (that of a bot has the first two: Also write messages, and change what is its own) · Manage for {7} days. After that it can still write. · Say a number from 1 to 90. (in the lists) Read · Write · Manage until {3 January} |
 | Token that may not (the server) | This token may not do that. Make one that can: {https://chat.example.com/harbour-bikes/settings/tokens} · (a bot’s) This token may not do that. An admin makes another one under Settings, Bots. |
-| Asking first (the server) | {Delete a message for everyone}? Nothing happened yet. Send sure when you mean it. · (in a terminal) {Delete a message for everyone}? · Go on? [y/N] · Nothing happened. |
+| Asking first (the server) | {Delete a message for everyone}? Nothing happened yet. Send sure when you mean it. · (in a terminal) {Delete a message for everyone}? · In {Harbour Bikes}. · Go on? [y/N] · Nothing happened. |
 | Tokens none | No tokens yet · A token lets the CLI, a script or an agent act as you. (With tokens, above them, and: For {Harbour Bikes} only.) |
 | Token never used | Not used yet |
 | New token | New access token · Name · What it is for: a computer, a script or an agent. · Create · On the command line, run this and paste the token: `moot login {address}` · For an agent, the MCP address: `{address}/mcp` |

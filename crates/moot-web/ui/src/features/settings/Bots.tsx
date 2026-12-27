@@ -50,7 +50,7 @@ export function Bots() {
   const start = useRef<HTMLButtonElement>(null), makeFor = (bot: User | "new") => () => { setBot(bot); setMakes(true); };
   const buttonOf = (id?: number) => document.getElementById(`new-token-${id}`) ?? start.current, revoked = useRef<number>(undefined);
   const revoke = useRevoke((id) => qc.setQueryData<Has>(key, (has) => has && { ...has, tokens: has.tokens.filter((one) => one.id !== id) }), () => buttonOf(revoked.current));
-  const takeOut = async ({ id }: User) => { applyEvent(qc, { type: "user.updated", at: 0, data: { user: await call("user.deactivate", { user: id }) } }); };
+  const takeOut = async ({ id }: User) => { applyEvent(qc, { type: "user.updated", at: 0, data: { user: await call("user.deactivate", { user: id, sure: true }) } }); };
 
   const make = <Button ref={start} variant="primary" icon="plus" onClick={makeFor("new")}>New bot</Button>;
   const card = (bot: User, { tokens, posts }: Has) => {

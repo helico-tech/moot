@@ -17,7 +17,7 @@ export function DeleteFile({ message, file, onClose, ...props }: Props) {
   const qc = useQueryClient(), gone = useRef(false);
   const remove = async () => {
     try {
-      await call("file.delete", { file_id: file.id });
+      await call("file.delete", { file_id: file.id, sure: true });
     } catch (error) {
       // Somebody else was faster.
       if (!(error instanceof ApiError && error.code === "not_found")) throw error;

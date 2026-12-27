@@ -14,7 +14,11 @@ What changed for people who use or host moot. Newest first.
   - `invite.show` and `invite.join` are asked at the server, and take the whole link as `url`. `invite.join` answers the workspace.
   - `channel.set_notify` needs a level, and `default` is one. A browser sends what it subscribed with to `push.keep`, and goes to the login provider with `provider.start`.
   - On the command line a channel has a place, `moot message list website`, and what `update` changes has a flag, `moot workspace update --name "New name"`.
-- **A token reads and writes, and does no more for now.** What an admin does, and what makes or ends a key, asks for a browser: "Sign in with a browser to do this." So a script can no longer revoke a token, make a bot or close an invite.
+- **You say what a token may do: read, write or manage.** Those that you have can write, with the rights of a member, also when you are an admin. Make one that may manage for what an admin does, such as deleting somebody else’s message or making a bot. What gives somebody a way in still asks for a browser: "Sign in with a browser to do this."
+- **What destroys something asks first.** Without `sure` nothing happens, and the answer says by name what would: `message.delete`, `file.delete`, `channel.archive`, `channel.remove_member`, `user.deactivate`, `token.revoke`, `invite.revoke` and `webhook.delete`, and at a private channel `channel.leave` and `channel.add_member`. A script adds `--sure`. At a terminal moot asks you.
+- **To add somebody to a private channel, a token has to be one that may manage.** They read all of its past at once.
+- A token of yours that nobody used for 90 days ends. That of a bot stays.
+- Whoever was deactivated comes back as a member. Make them an admin again if they were one.
 - An agent's tools changed: there is one for everything that you can do, also what it may not do yet. `https://chat.example.com/mcp` is new, for the server itself. A page of another site cannot reach either.
 - An error says more, and some say something else. An operation that the server does not have, one at the wrong address and one that is not asked with `POST` are `no_operation` now, and not `not_found`: still 404, and exit 2 on the command line. The sentences about a wrong input are new. All of it is in [contract.md](docs/design/contract.md#errors).
 - A `nonce` counts for one message. With another text, channel, thread or file it is refused with `conflict`, and nothing is sent. Before, moot answered with the first message, so the second one was lost without a word.
@@ -24,7 +28,11 @@ What changed for people who use or host moot. Newest first.
 
 ### What is new
 
-- Settings, Access tokens is new. A token lets the command line, a script or an agent act as you, in one workspace. It is shown once; revoke it there, and whatever uses it stops at once.
+- Settings, Access tokens is new. A token lets the command line, a script or an agent act as you, in one workspace. It is shown once; revoke it there, and whatever uses it stops at once. You choose what it may do: read, write, or manage for 1 to 90 days. After those days it can still write. `moot token revoke` without a number ends the one that you use.
+- When somebody’s role changes, their tokens that may manage can only write from then on.
+- Add people says how many messages of a private channel somebody can then read.
+- What destroys something, or makes a channel, a bot or a direct message, goes at most 30 times in a row, and then slower. So a program that goes wrong cannot empty a workspace.
+- The log of the server says what a token did that destroys, or that only an admin can: when, who, with which token, and never the text.
 - `moot login https://chat.example.com/harbour-bikes` signs the command line in with such a token. After that `moot send general "hi"`, `moot send @ben "hi"`, `moot read general`, `moot search summer fair` and `moot channels` work without `--server`, and so does every other command. With `-` as the text, a message comes from stdin. In a project folder with a moot of its own, `moot login` needs no address.
 - Every command says what it does in the same way, with examples, its defaults and the most that it takes: `moot help`, and `--help` behind any command.
 - `@ben` stands for your direct message with Ben wherever a channel is asked for, over HTTP and for an agent too. A date in a search can be `2026-03-12`, `3d` or `12h` there too.

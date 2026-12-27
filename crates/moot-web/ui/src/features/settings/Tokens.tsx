@@ -14,11 +14,12 @@ import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { ListRow } from "@/components/ui/list-row";
 import { Menu, MenuItem, MenuTitle } from "@/components/ui/menu";
+import { RadioGroup } from "@/components/ui/radio-group";
 import { toast } from "@/components/ui/toast";
 import { usePasskeyAgain } from "@/features/auth/Again";
 import { Ask } from "@/features/channels/Ask";
 import { base } from "@/lib/address";
-import { lastUsed } from "@/lib/format";
+import { date, lastUsed } from "@/lib/format";
 import { handleFrom } from "@/lib/handle";
 import { usePhone } from "@/lib/phone";
 import { useStill } from "@/lib/still";
@@ -26,6 +27,10 @@ import { Content } from "./Content";
 import { AboutTokens, TokensSkeleton } from "./TokensSkeleton";
 
 export type Token = Schema<"Token">;
+type May = Schema<"May">;
+
+/** What it may do, for a list. */
+const mayDo = ({ may, manage_until }: Token) => (manage_until === null ? may === "read" ? "Read" : "Write" : `Manage until ${date(manage_until)}`);
 
 /** Every list of tokens begins with it: yours, and those of the bots. */
 export const TOKENS = ["token.list"] as const;
@@ -72,7 +77,7 @@ export function TokenRows({ label, tokens, of, onRevoke, className }: RowsProps)
   return (
     <ul aria-label={label} className={className}>
       {tokens.map((one) => {
-        const text = one.last_used_at === null ? "Not used yet" : lastUsed(one.last_used_at), named = `${one.name}${of ? ` of ${of}` : ""}, ${text}`; // two can have the same name
+        const text = `${mayDo(one)} · ${one.last_used_at === null ? "Not used yet" : lastUsed(one.last_used_at)}`, named = `${one.name}${of ? ` of ${of}` : ""}, ${text}`; // two can have the same name
         return (
           <ListRow
             key={one.id}
@@ -95,7 +100,7 @@ export function TokenRows({ label, tokens, of, onRevoke, className }: RowsProps)
 export function useRevoke(gone: (id: number) => void, back: () => Element | null) {
   const [one, setOne] = useState<Token>(), [asks, setAsks] = useState(false);
   const revoke = async ({ id }: Token) => {
-    await call("token.revoke", { token_id: id });
+    await call("token.revoke", { token_id: id, sure: true });
     gone(id);
   };
   return {
@@ -107,22 +112,31 @@ export function useRevoke(gone: (id: number) => void, back: () => Element | null
 }
 
 type Props = { /** Whose token it is, when it is not yours: that of a bot, or of a new one, which it makes first. */ bot?: Schema<"User"> | "new"; open: boolean; setOpen: (open: boolean) => void; back: () => Element | null };
-type Wrong = { name?: string; handle?: string };
+type Wrong = { name?: string; handle?: string; days?: string };
+
+/** The three that a token can be, with what each may do. That of a bot is one of the first two. */
+const levels = (isBots: boolean): { value: May; label: string; hint: string }[] => [
+  { value: "read", label: "Read", hint: "Read what a member can read" },
+  { value: "write", label: "Write", hint: `Also write messages, and change what is ${isBots ? "its own" : "yours"}` },
+  ...(isBots ? [] : [{ value: "manage" as const, label: "Manage", hint: "Do everything that you may do. For the big things it still asks you" }]),
+];
+const inDays = (typed: string) => (/^\d{1,2}$/.test(typed.trim()) ? Number(typed) : 0);
 
 /** With an address in it, it is as long as the line, or longer. On a phone each is as wide as the line. */
 const Command = ({ children }: { children: string }) => <span className="my-1 inline-block max-w-full max-sm:block max-sm:*:w-full"><Code>{children}</Code></span>;
 
-/** Asks for a name, and for a new bot also for its handle, and shows the new token once. When a passkey is asked for in between, that takes its place. */
+/** Asks for a name and what it may do, and for a new bot also for its handle, and shows the new token once. When a passkey is asked for in between, that takes its place. */
 export function NewToken({ bot, open, setOpen, back }: Props) {
   const { workspace } = useBoot(), qc = useQueryClient(), account = qc.getQueryData<Mine>(ACCOUNT)!.account.id, { fresh, dialog } = usePasskeyAgain(account, back);
   const isNew = bot === "new", [name, setName] = useState(""), [typed, setTyped] = useState<string>(), handle = typed ?? handleFrom(name); // suggested from the name, until somebody types one
+  const [may, setMay] = useState<May>("write"), [days, setDays] = useState("7");
   const [wrong, setWrong] = useState<Wrong>({}), [judged, setJudged] = useState(""); // what is wrong with a handle is about the one that was sent
   const [failure, setFailure] = useState<string>(), [sending, setSending] = useState(false);
   const [secret, setSecret] = useState<string>(), [seen, setSeen] = useState(false), [was, setWas] = useState(open), waits = useStill(open), address = `${location.origin}${base()}`;
   // It starts anew each time that somebody opens it: not when it comes back with the token in it.
   if (was !== open) {
     setWas(open);
-    if (open && (!secret || seen)) { setSecret(undefined); setSeen(false); setName(""); setTyped(undefined); setWrong({}); setFailure(undefined); setSending(false); }
+    if (open && (!secret || seen)) { setSecret(undefined); setSeen(false); setName(""); setTyped(undefined); setMay("write"); setDays("7"); setWrong({}); setFailure(undefined); setSending(false); }
   }
   // The button that made it is gone.
   const shown = useRef<HTMLDivElement>(null);
@@ -131,17 +145,17 @@ export function NewToken({ bot, open, setOpen, back }: Props) {
   const close = () => setOpen(false);
   const create = async () => {
     setFailure(undefined);
-    const missing: Wrong = { ...(!name.trim() && { name: "Enter a name." }), ...(isNew && !handle.trim() && { handle: "Enter a handle." }) };
+    const missing: Wrong = { ...(!name.trim() && { name: "Enter a name." }), ...(isNew && !handle.trim() && { handle: "Enter a handle." }), ...(may === "manage" && (inDays(days) < 1 || inDays(days) > 90) && { days: "Say a number from 1 to 90." }) };
     setWrong(missing);
     setJudged(handle);
-    if (missing.name || missing.handle) return false;
+    if (missing.name || missing.handle || missing.days) return false;
     const still = waits();
     let of = isNew ? undefined : bot;
     setSending(true);
     try {
       if (isNew) of = await call("user.create_bot", { name, handle });
       const made = await fresh(async () => {
-        const made = await call("token.create", { name: isNew ? "First token" : name, user: of?.id ?? null });
+        const made = await call("token.create", { name: isNew ? "First token" : name, user: of?.id ?? null, may, ...(may === "manage" && { manage_days: inDays(days) }) });
         void qc.invalidateQueries({ queryKey: TOKENS }); // also when nobody waits for it any more: then it can be revoked
         return made;
       }, still, close);
@@ -184,6 +198,19 @@ export function NewToken({ bot, open, setOpen, back }: Props) {
             {isNew && (
               <Field label="Handle" hint="People use it to mention the bot." error={judged === handle ? wrong.handle : undefined}>
                 <Input prefix="@" autoComplete="off" autoCapitalize="none" spellCheck={false} value={handle} onValueChange={setTyped} />
+              </Field>
+            )}
+            {/* Enter sends a form, and a radio takes it for itself. */}
+            <div className="contents" onKeyDown={({ key, target }) => { if (key === "Enter") (target as Element).closest("form")?.requestSubmit(); }}>
+              <Field label="What it may do"><RadioGroup options={levels(bot !== undefined)} value={may} onValueChange={setMay} /></Field>
+            </div>
+            {may === "manage" && (
+              <Field error={wrong.days}>
+                <div className="text-sm">
+                  Manage for
+                  <Input aria-label="Manage for how many days" inputMode="numeric" autoComplete="off" value={days} onValueChange={setDays} className="mx-1 inline-flex w-14 align-middle" />
+                  days. After that it can still write.
+                </div>
               </Field>
             )}
           </>

@@ -10,7 +10,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { IconButton } from "@/components/ui/icon-button";
 import { SearchInput } from "@/components/ui/input";
 import { ListRow } from "@/components/ui/list-row";
-import { Menu, MenuItem, MenuLine, MenuTitle } from "@/components/ui/menu";
+import { Menu, MenuItem, MenuLine, MenuNote, MenuTitle } from "@/components/ui/menu";
 import { Tag } from "@/components/ui/tag";
 import { toast } from "@/components/ui/toast";
 import { Ask } from "@/features/channels/Ask";
@@ -51,12 +51,12 @@ export function People() {
     setBusy(undefined);
   };
   const write = ({ id }: Person) => press(`write ${id}`, async () => (await find([id]))?.());
-  const move = async (op: "user.deactivate" | "user.reactivate", id: number) => {
-    moves.current = { id, out: op === "user.deactivate" };
-    try { put(await call(op, { user: id })); } catch (error) { moves.current = undefined; throw error; }
+  const move = async (id: number, out: boolean) => {
+    moves.current = { id, out };
+    try { put(await (out ? call("user.deactivate", { user: id, sure: true }) : call("user.reactivate", { user: id }))); } catch (error) { moves.current = undefined; throw error; }
   };
   const setRole = ({ id }: Person, role: Role) => press(`role ${id}`, async () => put(await call("user.set_role", { user: id, role })));
-  const letIn = ({ id }: Person) => press(`in ${id}`, () => move("user.reactivate", id));
+  const letIn = ({ id }: Person) => press(`in ${id}`, () => move(id, false));
 
   const wanted = typed.trim(), found = users.filter(({ name, handle }) => contains(name, wanted) || contains(`@${handle}`, wanted)).sort((a, b) => a.name.localeCompare(b.name));
   const active = found.filter(({ deactivated_at }) => deactivated_at === null), gone = admin ? found.filter(({ deactivated_at }) => deactivated_at !== null) : [];
@@ -88,6 +88,7 @@ export function People() {
                 {runs && (
                   <>
                     {ROLES.filter(([one]) => one !== role && (one !== "owner" || me.role === "owner")).map(([one, , label]) => <MenuItem key={one} icon={one === "member" ? "user" : "settings"} onClick={() => void setRole(user, one)}>{label}</MenuItem>)}
+                    <MenuNote>Their tokens that may manage can only write from then on.</MenuNote>
                     <MenuLine />
                     <MenuItem icon="leave" danger onClick={() => { setAsked(user); setAsks(true); }}>Deactivate</MenuItem>
                   </>
@@ -119,7 +120,8 @@ export function People() {
       {active.length > 0 && <ul aria-label="People" className="-mx-2 mt-4">{active.map(row)}</ul>}
       {gone.length > 0 && (
         <section className="mt-8 border-t pt-6">
-          <h2 className="mb-2 text-sm font-semibold">Deactivated</h2>
+          <h2 className="text-sm font-semibold">Deactivated</h2>
+          <p className="mt-1 mb-2 text-sm text-muted-foreground">Whoever comes back is a member.</p>
           <ul aria-label="Deactivated" className="-mx-2">{gone.map(goneRow)}</ul>
         </section>
       )}
@@ -137,7 +139,7 @@ export function People() {
           verb="Deactivate"
           open={asks}
           onClose={() => setAsks(false)}
-          onYes={() => move("user.deactivate", asked.id)}
+          onYes={() => move(asked.id, true)}
           back={() => openedFrom(moreOf(asked.id))}
         />
       )}

@@ -853,6 +853,16 @@ export const screens: Screen[] = [
   { id: "settings/tokens-empty", path: "/settings/tokens", as: PRIYA },
   { id: "settings/token-new", path: "/settings/tokens", reach: async (page) => { await press(page, "New token"); await page.getByRole("dialog").waitFor(); } },
   {
+    id: "settings/token-new-manage",
+    path: "/settings/tokens",
+    reach: async (page) => {
+      await press(page, "New token");
+      await fill(page, { Name: "clean-up of June" });
+      await page.getByRole("radio", { name: "Manage", exact: true }).click();
+      await page.getByRole("textbox", { name: "Manage for how many days" }).waitFor();
+    },
+  },
+  {
     id: "settings/token-created",
     path: "/settings/tokens",
     before: sameToken,

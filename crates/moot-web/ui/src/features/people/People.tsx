@@ -55,7 +55,7 @@ function List({ channel }: { channel: Schema<"Channel"> }) {
 
   const runs = !general && !fixed && (isAdmin(boot) || channel.created_by === me.user.id);
   const remove = async ({ id }: Person) => {
-    await call("channel.remove_member", { channel: channel.id, user: id });
+    await call("channel.remove_member", { channel: channel.id, user: id, sure: true });
     gone.current = true;
     // Their row goes, and the focus would go with it.
     const { activeElement: on, body } = document;

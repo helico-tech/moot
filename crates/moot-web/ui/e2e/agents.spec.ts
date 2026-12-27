@@ -30,7 +30,7 @@ test("the command line and the browser talk to each other", async ({ server }) =
   const hers = await mia.open("/"), his = await ben.open("/");
   const token = await signIn(his, server);
   await his.reload();
-  await expect(his.getByRole("list", { name: "Access tokens" }).getByRole("listitem")).toHaveText([/^laptopLast used today/]);
+  await expect(his.getByRole("list", { name: "Access tokens" }).getByRole("listitem")).toHaveText([/^laptopWrite · Last used today/]);
   expect(await his.content(), "the token shows once").not.toContain(token);
 
   const watch = server.follow(["watch", "--mentions"]);
@@ -107,7 +107,7 @@ test("E4-02 bot @webkit", async ({ server }) => {
   await button(page, "Done").click();
   await expect(button(page, "New bot")).toBeFocused();
   await expect(card(page, "Stock bot")).toContainText("Bot@stock-bot");
-  await expect(tokens(page, "Stock bot")).toHaveText([/^First tokenNot used yet/]);
+  await expect(tokens(page, "Stock bot")).toHaveText([/^First tokenWrite · Not used yet/]);
   expect(await page.content(), "it was shown only once").not.toContain(token);
 
   // It is in no channel, so it joins one. Then it posts, and Ben sees what it is.
@@ -128,21 +128,24 @@ test("E4-02 bot @webkit", async ({ server }) => {
 
   // Another token, and the first one stops.
   await page.reload();
-  await expect(tokens(page, "Stock bot")).toHaveText([/^First tokenLast used today/]);
+  await expect(tokens(page, "Stock bot")).toHaveText([/^First tokenWrite · Last used today/]);
   await button(page, "New token for Stock bot").click();
   const dialog = page.getByRole("dialog", { name: "New token for Stock bot" });
   await expect(field(page, "Name")).toHaveValue("");
   await expect(field(page, "Handle")).toHaveCount(0);
   await field(page, "Name").fill("night count");
+  // That of a bot does not manage.
+  await expect(page.getByRole("dialog").getByRole("radio")).toHaveCount(2);
+  await page.getByRole("radio", { name: "Read", exact: true }).click();
   await button(page, "Create").click();
   const second = (await secret(page).textContent())!;
   await button(page, "Done").click();
   await expect(dialog).toHaveCount(0);
   await expect(button(page, "New token for Stock bot")).toBeFocused();
   await expect(tokens(page, "Stock bot")).toHaveCount(2);
-  await button(page, "Revoke First token of Stock bot, Last used today").click();
+  await button(page, "Revoke First token of Stock bot, Write · Last used today").click();
   await page.getByRole("alertdialog", { name: "Revoke “First token”?" }).getByRole("button", { name: "Revoke" }).click();
-  await expect(tokens(page, "Stock bot")).toHaveText([/^night count/]);
+  await expect(tokens(page, "Stock bot")).toHaveText([/^night countRead · Not used yet/]);
   await expect(button(page, "New token for Stock bot")).toBeFocused();
   expect((await bot("client.boot", {})).status).toBe(401);
   expect((await program(server.url, second)("client.boot", {})).status).toBe(200);
@@ -275,7 +278,7 @@ test.describe("in the demo", () => {
     await expect(card(page, "Stock bot")).toContainText("No tokens yet");
     await mia.api("token.create", { name: "deploys", user: "stock-bot" });
     await page.reload();
-    await button(page, "More about deploys of Stock bot, Not used yet").tap();
+    await button(page, "More about deploys of Stock bot, Write · Not used yet").tap();
     await page.getByRole("menuitem", { name: "Revoke" }).tap();
     await page.getByRole("alertdialog", { name: "Revoke “deploys”?" }).getByRole("button", { name: "Revoke" }).tap();
     await expect(card(page, "Stock bot")).toContainText("No tokens yet");
@@ -507,4 +510,41 @@ test.describe("the webhooks of the demo", () => {
     await expect(page.getByRole("main")).toBeFocused();
     await mia.close();
   });
+});
+
+test("E7-15 what a token may do", async ({ server }) => {
+  const mia = await server.setup(), tom = await server.join("tom", "Tom Visser");
+  await mia.api("user.set_role", { user: "tom", role: "admin" });
+  const page = await tom.open("/settings/tokens"), hers = await mia.open("/c/general");
+  const make = async (name: string, may: string, days?: string) => {
+    await button(page, "New token").click();
+    await field(page, "Name").fill(name);
+    await page.getByRole("radio", { name: may, exact: true }).click();
+    if (days) await field(page, "Manage for how many days").fill(days);
+    await button(page, "Create").click();
+    const token = (await secret(page).textContent())!;
+    await button(page, "Done").click();
+    return program(server.url, token);
+  };
+  const manages = await make("clean-up", "Manage", "1"), writes = await make("deploys", "Write");
+  const until = new Date(Date.now() + 86_400_000).toLocaleDateString("en-GB", { day: "numeric", month: "long" }).replace(" ", "\\s");
+  await expect(page.getByRole("list", { name: "Access tokens" }).getByRole("listitem")).toHaveText([new RegExp(`^clean-upManage until ${until}.* · Not used yet`), /^deploysWrite · Not used yet/]);
+
+  await send(hers, "Wrong channel, sorry.");
+  await expect(message(hers, "Wrong channel, sorry.")).toBeVisible();
+  const { items } = await mia.api("message.list", { channel: "general" }), message_id = items.at(-1)!.id;
+  const says = async (answer: Response) => ((await answer.json()) as { error: { message: string; field: string | null; open_url: string | null; about: { workspace: string; lines: string[] } | null } }).error;
+  // The one that writes cannot, and hears where another one is made: on the page where he is.
+  const no = await writes("message.delete", { message_id, sure: true });
+  expect(no.status).toBe(403);
+  expect(await says(no)).toMatchObject({ message: `This token may not do that. Make one that can: ${page.url()}`, open_url: page.url() });
+  // The other one asks first, with the names.
+  const asked = await manages("message.delete", { message_id });
+  expect(asked.status).toBe(400);
+  const { field: of, about } = await says(asked);
+  expect([of, about!.workspace]).toEqual(["sure", "Test"]);
+  expect(about!.lines[0]).toMatch(/^@mia in #general, .*: “Wrong channel, sorry\.”$/);
+  await expect(message(hers, "Wrong channel, sorry.")).toBeVisible();
+  expect((await manages("message.delete", { message_id, sure: true })).status).toBe(200);
+  await expect(message(hers, "Wrong channel, sorry.")).toHaveCount(0);
 });

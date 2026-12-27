@@ -38,18 +38,44 @@ test("a new token is shown once, works, and stops when it is revoked", async ({ 
   await button(page, "Done").click();
   await expect(dialog(page)).toHaveCount(0);
   await expect(button(page, "New token")).toBeFocused();
-  await expect(tokens(page)).toHaveText([/^laptopNot used yet/]);
+  await expect(tokens(page)).toHaveText([/^laptopWrite · Not used yet/]);
   expect((await withToken(server.url, token)).status).toBe(200);
   await page.reload();
-  await expect(tokens(page)).toHaveText([/^laptopLast used today/]);
+  await expect(tokens(page)).toHaveText([/^laptopWrite · Last used today/]);
   expect(await page.content(), "it was shown only once").not.toContain(token);
 
-  // The next one starts anew.
+  // The next one starts anew. What it may do: Write is chosen, and only one that may manage has days.
+  const level = (name: string) => page.getByRole("radio", { name, exact: true }), days = page.getByRole("textbox", { name: "Manage for how many days" });
   await button(page, "New token").click();
   await expect(field(page)).toHaveValue("");
+  await expect(page.getByRole("radiogroup", { name: "What it may do" })).toBeVisible();
+  await expect(level("Write")).toBeChecked();
+  await expect(level("Write")).toHaveAccessibleDescription("Also write messages, and change what is yours");
+  await expect(days).toHaveCount(0);
+  await level("Manage").click();
+  await expect(days).toHaveValue("7");
+  await field(page).fill("clean-up");
+  for (const wrong of ["", "0", "91", "x"]) {
+    await days.fill(wrong);
+    await button(page, "Create").click();
+    await expect(days).toHaveAccessibleDescription(/Say a number from 1 to 90\./);
+    await expect(days).toBeFocused();
+  }
   await button(page, "Cancel").click();
+  // Enter sends it from a radio too.
+  await button(page, "New token").click();
+  await expect(level("Write")).toBeChecked();
+  await field(page).fill("reader");
+  await level("Read").click();
+  await page.keyboard.press("Enter");
+  await expect(secret(page)).toHaveText(/^moot_/);
+  await button(page, "Done").click();
+  await expect(tokens(page)).toHaveText([/^laptop/, /^readerRead · Not used yet/]);
+  await button(page, "Revoke reader, Read · Not used yet").click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Revoke" }).click();
+  await expect(tokens(page)).toHaveCount(1);
 
-  const asks = page.getByRole("alertdialog", { name: "Revoke “laptop”?" }), revoke = button(page, "Revoke laptop, Last used today");
+  const asks = page.getByRole("alertdialog", { name: "Revoke “laptop”?" }), revoke = button(page, "Revoke laptop, Write · Last used today");
   await revoke.click();
   await expect(asks).toHaveAccessibleDescription("Anything using it stops working at once.");
   await asks.getByRole("button", { name: "Cancel" }).click();
@@ -106,16 +132,16 @@ test.describe("in the demo", () => {
     const page = await mia.open("/settings", { size: "phone" }), hers = await priya.open("/settings/tokens");
     await expect(hers.getByRole("heading", { name: "No tokens yet" })).toBeVisible();
     await page.getByRole("link", { name: "Access tokens" }).tap();
-    await expect(tokens(page)).toHaveText([/^laptopLast used (today|yesterday)/, /^stock-count scriptNot used yet/]);
+    await expect(tokens(page)).toHaveText([/^laptopWrite · Last used (today|yesterday)/, /^stock-count scriptRead · Not used yet/, /^clean-upManage until \d+\s.* · Last used (today|yesterday)/]);
     mia.expectErrors(/500/);
     await page.route("**/api/v1/token.revoke", (route) => route.fulfill({ status: 500 }), { times: 1 });
-    await tokens(page).getByRole("button", { name: "More about stock-count script, Not used yet" }).tap();
+    await tokens(page).getByRole("button", { name: "More about stock-count script, Read · Not used yet" }).tap();
     await page.getByRole("menuitem", { name: "Revoke" }).tap();
     const revoke = page.getByRole("alertdialog", { name: "Revoke “stock-count script”?" }).getByRole("button", { name: "Revoke" });
     await revoke.tap();
     await expect(page.getByRole("alert")).toHaveText("That didn’t work. Try again.");
     await revoke.tap();
-    await expect(tokens(page)).toHaveText([/^laptop/]);
+    await expect(tokens(page)).toHaveText([/^laptop/, /^clean-up/]);
     for (const person of [mia, priya]) {
       expect(person.watch.take()).toEqual([]);
       await person.close();
@@ -130,7 +156,7 @@ test.describe("in the demo", () => {
     await expect(page.getByRole("heading", { name: "Can’t load the access tokens" })).toBeVisible();
     await page.unroute("**/api/v1/token.list");
     await button(page, "Try again").click();
-    await expect(tokens(page)).toHaveCount(2);
+    await expect(tokens(page)).toHaveCount(3);
     await expect(page.getByRole("main")).toBeFocused();
     await mia.close();
   });

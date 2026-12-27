@@ -82,7 +82,7 @@ function Revoke({ asked, open, onClose, back }: Props) {
     if (!asked) return;
     setSending(true);
     try {
-      await call("invite.revoke", { invite_id: asked.id });
+      await call("invite.revoke", { invite_id: asked.id, sure: true });
       qc.setQueryData<Output<"invite.list">>(INVITES, (list) => list && { ...list, items: list.items.filter(({ id }) => id !== asked.id) });
       onClose();
     } catch (error) {

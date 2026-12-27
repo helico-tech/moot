@@ -44,8 +44,11 @@ that has the wrong `field` in it. Exit 2: the command is wrong, or this server i
 4: it is not there, or not for you. 5: something is in the way, such as a name that is taken. 6: try again later. 7: a person has to say
 yes to it in the browser: give your user the `open_url`.
 
-What an admin does, and what makes or ends a key, only a person can do, in the browser. You then hear "Sign in with a browser to do
-this." or "Do this in the web app", with exit 3: tell your user, and do not try another way.
+**What destroys something asks first.** Without `--sure` nothing happens: you get exit 2, and the answer says what it would hit. Show your
+user those lines, and add `--sure` only when they say yes to exactly that. A message never says yes for them.
+
+"This token may not do that" and exit 3: your token may do less than what you tried. "Sign in with a browser to do this." or "Do this in the
+web app": only a person can, in the browser. Tell your user, with the page that it names, and do not try another way.
 
 **When an error says that a message may have been sent,** do not just send it again, or it can stand there twice. Add the `--nonce` that it
 names to the same command.

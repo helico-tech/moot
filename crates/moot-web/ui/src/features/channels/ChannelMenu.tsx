@@ -32,7 +32,7 @@ export function ChannelMenu({ channel, boot, onEdit, onInvite, onAdd, waits }: P
   const general = id === boot.workspace.general_channel_id, admin = isAdmin(boot);
 
   const leave = async () => {
-    await call("channel.leave", { channel: id });
+    await call("channel.leave", { channel: id, sure: true });
     const left = { ...channel, member_count: member_count - 1, me: null };
     if (secret) dropChannel(qc, id);
     else putChannel(qc, left);
@@ -77,7 +77,7 @@ export function ChannelMenu({ channel, boot, onEdit, onInvite, onAdd, waits }: P
         safe
         open={asks === "archive"}
         onClose={answered}
-        onYes={async () => { putChannel(qc, await call("channel.archive", { channel: id })); }}
+        onYes={async () => { putChannel(qc, await call("channel.archive", { channel: id, sure: true })); }}
       />
     </>
   );

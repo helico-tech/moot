@@ -59,7 +59,7 @@ export function Webhooks() {
     </Menu>
   );
   const remove = async ({ id }: Webhook) => {
-    await call("webhook.delete", { webhook_id: id });
+    await call("webhook.delete", { webhook_id: id, sure: true });
     qc.setQueryData<Output<"webhook.list">>(WEBHOOKS, (list) => list && { ...list, items: list.items.filter((one) => one.id !== id) });
   };
 

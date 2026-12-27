@@ -101,7 +101,7 @@ const forget = ({ key, preview }: Upload) => {
 };
 
 /** Nobody sends it any more. When this does not get through, the server throws it away after a day. `only_unsent`: another tab can have it too, and have sent it. */
-const discard = (file: Schema<"File">) => void call("file.delete", { file_id: file.id, only_unsent: true }).catch(() => {});
+const discard = (file: Schema<"File">) => void call("file.delete", { file_id: file.id, only_unsent: true, sure: true }).catch(() => {});
 
 /** Takes a file off the message. That is another message then, so it does not go by itself. */
 export function removeFile(at: string, key: number) {
