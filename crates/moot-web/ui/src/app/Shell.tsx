@@ -87,7 +87,7 @@ export function Shell() {
     if (opens) return over === opens ? setOver(undefined) : show(opens);
     if (writes && boot) {
       setOver(undefined);
-      message.ask({ currentTarget: over ? opener.current : document.activeElement });
+      message.ask({ currentTarget: over ? opener.current : document.activeElement, typed: "" });
     }
     if (over || writes) return;
     if (is("Mod+F") && boot) {

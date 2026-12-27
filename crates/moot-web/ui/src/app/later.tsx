@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { type ComponentType, type ReactNode, type Ref, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 import { words } from "@/api/client";
 import { toast } from "@/components/ui/toast";
 import { LAYERS } from "./back";
@@ -7,7 +8,11 @@ import { late, renew } from "./Pane";
 
 /* What the first screen has no use for, and which has to be there at once when somebody wants it: the dialogs that make or change something, the list of all channels, and pictures at their full size. It comes in one file of its own. */
 
-type Pressed = { currentTarget: Element | null };
+type Pressed = {
+  currentTarget: Element | null;
+  /** Of a dialog that opens by its keys, where one types on: what was typed since. That is for the dialog, also when it is slow to come. */
+  typed?: string;
+};
 /** Opens a dialog. What was pressed has the focus again when it closes. */
 export type Ask = (event: Pressed) => void;
 
@@ -46,23 +51,39 @@ export async function come(still: () => boolean) {
 }
 
 /** The last press that waits for it, and what it was on. One that comes after it takes its place, and it is over once somebody goes on: then nothing may open over what they do. */
-let waiting: { by: object } | undefined;
+let waiting: { by: object; typed?: string } | undefined;
 const watchers = new Set<() => void>();
 const watch = (tell: () => void) => { watchers.add(tell); return () => void watchers.delete(tell); };
 
 const wait = (press: typeof waiting) => {
   waiting = press;
   for (const on of ["pointerdown", "keydown"] as const) {
-    if (press) addEventListener(on, goesOn, { capture: true, passive: true });
+    if (press) addEventListener(on, goesOn, { capture: true });
     else removeEventListener(on, goesOn, { capture: true });
   }
   for (const tell of watchers) tell();
 };
 
+/** Keeps a key for the dialog that was asked for with keys. The focus is still where somebody wrote before, and there Enter sends. What is written with more than one key for a letter is not kept, but it is not sent either. */
+function keeps(press: NonNullable<typeof waiting>, event: KeyboardEvent) {
+  const { key, ctrlKey, metaKey } = event, typed = press.typed!;
+  if (key === "Escape") wait(undefined);
+  else if ((ctrlKey || metaKey) && !event.getModifierState("AltGraph")) return false;
+  else if (key === "Backspace") press.typed = [...typed].slice(0, -1).join("");
+  else if ([...key].length === 1) press.typed = typed + key;
+  else return ["Enter", "Dead", "Process", "Unidentified"].includes(key);
+  return true;
+}
+
 /** A press somewhere else, or a key. Not once more on what is busy, and not a key that only goes with another one. */
 function goesOn(event: PointerEvent | KeyboardEvent) {
+  if (event instanceof KeyboardEvent && waiting?.typed !== undefined && keeps(waiting, event)) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    return;
+  }
   const again = event.target instanceof Element && event.target.closest("[aria-busy=true]") !== null;
-  if (event instanceof KeyboardEvent ? event.repeat || ["Shift", "Control", "Alt", "Meta"].includes(event.key) || (again && ["Enter", " "].includes(event.key)) : again) return;
+  if (event instanceof KeyboardEvent ? event.repeat || ["Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock"].includes(event.key) || (again && ["Enter", " "].includes(event.key)) : again) return;
   wait(undefined);
 }
 
@@ -74,14 +95,14 @@ const dialog = <P extends object>(which: (parts: Parts) => ComponentType<P & { r
   const [first, setFirst] = useState<Pressed>(), here = useRef<Ask>(null), Part = first && parts && which(parts);
   const waits = useSyncExternalStore(watch, () => waiting?.by === here);
   useLayoutEffect(() => { if (first) here.current?.(first); }, [first]); // in the same step as the press: who types on right behind it types in the dialog
-  const ask: Ask = ({ currentTarget }) => {
-    const open = () => here.current ? here.current({ currentTarget }) : setFirst({ currentTarget });
+  const ask: Ask = ({ currentTarget, typed }) => {
+    const press = { by: here, typed }, at = place();
+    const open = () => { const pressed = { currentTarget, typed: press.typed }; if (here.current) here.current(pressed); else setFirst(pressed); };
     if (parts) return open();
-    const press = { by: here }, at = place();
     wait(press);
     void come(() => waiting === press && place() === at && !document.querySelector(LAYERS)).then((opens) => {
       if (waiting === press) wait(undefined);
-      if (opens) open();
+      if (opens) flushSync(open); // no key comes in between
     });
   };
   return { ask, dialog: Part && <Part {...props} ref={here} />, waits };

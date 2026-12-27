@@ -301,6 +301,58 @@ test("a dialog that is slow to come opens for the last press, and over nothing t
   }
 });
 
+test("what is typed behind the keys of a new message is for that, however slow it comes", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/kit/lists"), keys = page.keyboard, to = page.getByRole("combobox", { name: "To" }), dialog = page.getByRole("dialog", { name: "New message" });
+  await server.join("ben", "Ben Okafor");
+  await server.join("cara", "Cara Lind");
+  const start = async () => {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    const come = await holdLater(page);
+    await page.goto("/c/1");
+    await expect(box(page)).toBeFocused();
+    return come;
+  };
+
+  // From the message box, and from the palette, which gives the focus back to that.
+  for (const palette of [false, true]) {
+    const come = await start();
+    if (palette) {
+      await keys.press("ControlOrMeta+K");
+      await expect(page.getByRole("combobox", { name: "Jump to or search" })).toBeFocused();
+    }
+    await keys.press("ControlOrMeta+Shift+K");
+    if (palette) await expect(box(page)).toBeFocused();
+    await keys.type("cax");
+    await keys.press("Backspace");
+    await keys.press("Enter");
+    await expect(box(page)).toHaveValue("");
+    await come();
+    await expect(to).toBeFocused();
+    await expect(to).toHaveValue("ca");
+    await expect(page.getByRole("option")).toHaveText(/Cara Lind/);
+    await keys.press("Enter");
+    await expect(dialog.getByRole("button", { name: /Cara Lind/ })).toBeVisible();
+    await keys.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    // The next one starts anew.
+    await keys.press("ControlOrMeta+Shift+K");
+    await expect(to).toHaveValue("");
+    await keys.press("Escape");
+  }
+
+  // Esc, and one writes on where one was.
+  const come = await start();
+  await keys.press("ControlOrMeta+Shift+K");
+  await keys.type("be");
+  await keys.press("Escape");
+  await keys.type("The van is back.");
+  await come();
+  await settled(page);
+  await expect(dialog).toHaveCount(0);
+  await expect(box(page)).toHaveValue("The van is back.");
+  expect((await mia.api("message.list", { channel: 1 })).items).toEqual([]);
+});
+
 test("a dialog that does not come says so, to whoever still waits for it", async ({ server }) => {
   const mia = await server.setup(), page = await mia.open("/kit/lists"), dialog = page.getByRole("dialog", { name: "Invite people" });
   const invite = page.getByRole("navigation").getByRole("button", { name: "Invite people" }), failed = page.getByRole("alert").filter({ hasText: "That didn’t work. Try again." });

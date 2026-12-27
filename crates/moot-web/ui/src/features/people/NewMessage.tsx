@@ -13,22 +13,26 @@ import { useOpenDirect } from "./direct";
 
 type Props = { /** It opens only once there is one. */ boot: Boot | undefined };
 
-/** Puts the focus in the field at once, and not a frame later, as a dialog does it: who knows the keys types on right behind them. */
-function AtOnce() {
+/** Puts the focus in the field at once, and not a frame later, as a dialog does it: who knows the keys types on right behind them. `typed`: what they typed before it was there. */
+function AtOnce({ typed }: { typed: string }) {
   const at = useRef<HTMLSpanElement>(null);
-  useLayoutEffect(() => { at.current?.closest("[data-slot=dialog]")?.querySelector("input")?.focus(); }, []);
+  useLayoutEffect(() => {
+    at.current?.closest("[data-slot=dialog]")?.querySelector("input")?.focus();
+    if (typed) document.execCommand("insertText", false, typed); // as if it was typed here
+  }, []);
   return <span ref={at} hidden />;
 }
 
 /** Mod+Shift+K, or the "+" beside "Direct messages": to one person or a few. `ref` opens it. */
 export function NewMessage({ boot, ref }: Props & { ref: Ref<Ask> }) {
-  const users = boot?.users ?? [], me = boot?.me.user.id, [open, setOpen] = useState(false), opener = useRef<Element>(null);
+  const users = boot?.users ?? [], me = boot?.me.user.id, [open, setOpen] = useState(false), [typed, setTyped] = useState(""), opener = useRef<Element>(null);
   const find = useOpenDirect(open), { contains } = useFinder(), went = useRef(false);
   const [picked, setPicked] = useState<number[]>([]), [wrong, setWrong] = useState<string>(), [failure, setFailure] = useState<string>(), [sending, setSending] = useState(false);
   const others = users.filter(({ id, deactivated_at }) => deactivated_at === null && id !== me).sort((a, b) => a.name.localeCompare(b.name));
 
-  const ask: Ask = ({ currentTarget }) => {
+  const ask: Ask = ({ currentTarget, typed = "" }) => {
     opener.current = currentTarget;
+    setTyped(typed);
     setPicked([]);
     setWrong(undefined);
     setFailure(undefined);
@@ -68,7 +72,7 @@ export function NewMessage({ boot, ref }: Props & { ref: Ref<Ask> }) {
   };
   return (
     <Dialog title="New message" open={open} onOpenChange={setOpen} onSubmit={send} back={back} buttons={<><DialogClose /><Button type="submit" variant="primary" loading={sending}>Open</Button></>}>
-      <AtOnce />
+      <AtOnce typed={typed} />
       {failure && <FormNotice kind="error">{failure}</FormNotice>}
       <Field label="To" error={wrong} hint={others.some(({ id, kind }) => kind === "bot" && picked.includes(id)) && "Admins can read what a bot can read."}>
         <Combobox many options={others.map((user) => ({ id: user.id, name: user.name, note: `@${user.handle}`, user }))} placeholder="Name or handle" empty={nobody} value={picked} onValueChange={pick} />
