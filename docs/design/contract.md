@@ -393,7 +393,8 @@ and nobody who can reach a server over the network should be able to stop it. Th
   it: "moot is starting or stopping here. Try again.", exit 6. An address that is not loopback, which only a typed `--addr` gives, is
   not used either: "moot listens on 192.168.1.5:9000 here. Say so: --server http://192.168.1.5:9000", exit 6. A command connects to
   `127.0.0.1` as it is written, and says `localhost`.
-- A command never asks the server of the project through a proxy, whatever `HTTP_PROXY` says.
+- A command never asks a server on this machine through a proxy, whatever `HTTP_PROXY` says: not the one of the project, and not one
+  at `localhost` or another loopback address that somebody typed, signed in to or has an invite link of.
 - `setup-link` and `sign-in-link` take that address too, and that of `settings` when no server runs. When the data is older than the
   program they say "This data is from an older moot. moot stop, then moot start.", exit 1.
 - **The workspace** is not in the settings. A command that needs one, and `moot login` without an address, take the only one there is.

@@ -3,7 +3,7 @@
 
 use std::error::Error;
 use std::io::{Read, Write};
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -152,7 +152,7 @@ fn behind(link: &str, args: &ArgMatches) -> Result<Address, Failure> {
 pub struct Address {
     /// What people call it, and what its token is kept under.
     pub url: String,
-    /// The server of a project: where it really listens. That one is never asked through a proxy.
+    /// The server of a project: where it really listens.
     here: Option<String>,
 }
 
@@ -182,6 +182,15 @@ impl Address {
     /// Where a program connects to.
     pub fn real(&self) -> &str {
         self.here.as_deref().unwrap_or(&self.url)
+    }
+
+    /// Whether that is this machine, however somebody named it: a project, a login, `--server` or a link.
+    fn is_local(&self) -> bool {
+        let url = reqwest::Url::parse(self.real()).ok();
+        url.as_ref().and_then(|url| url.host_str()).is_some_and(|host| {
+            let ip = host.trim_matches(['[', ']']).parse::<IpAddr>();
+            host == "localhost" || ip.is_ok_and(|ip| ip.is_loopback())
+        })
     }
 }
 
@@ -249,7 +258,8 @@ pub struct Client {
 impl Client {
     pub fn new(address: Address, token: Option<String>) -> Result<Self, Failure> {
         let http = reqwest::Client::builder();
-        let http = if address.here.is_some() { http.no_proxy() } else { http };
+        // To a proxy `localhost` is itself. And it would see the token, or the secret in a link.
+        let http = if address.is_local() { http.no_proxy() } else { http };
         let http = http
             .timeout(Duration::from_secs(30))
             // moot never sends one, and it could lead to another server, with the token.

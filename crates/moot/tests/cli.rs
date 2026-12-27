@@ -1452,6 +1452,12 @@ async fn an_invite_link() {
     assert!(request.ends_with(&json!({"url": strange}).to_string()), "{request}");
     assert!(!request.contains("authorization") && !request.contains("moot_"), "{request}");
     quiet();
+    // A proxy is for servers on other machines.
+    let mut far = moot(home);
+    far.args(["server", "info", "--server", "http://chat.example.com"]).env("http_proxy", &other);
+    assert_eq!(far.output().unwrap().status.code(), Some(6));
+    let request = asked.recv_timeout(Duration::from_secs(10)).unwrap().to_lowercase();
+    assert!(request.starts_with("post http://chat.example.com/api/v1/server.info http/1.1\r\n"), "{request}");
 
     // What is no link goes nowhere.
     let not_one = "This is no invite link. One looks like https://chat.example.com/harbour-bikes/invite#…\n";
@@ -1779,6 +1785,10 @@ async fn project_folder_and_a_login() {
     assert_eq!(ok(&["login"], &secret), said);
     ok(&["send", "general", "The new rack is in."], "");
     assert!(ok(&["search", "new", "rack"], "").contains("The new rack is in."));
+    // Nor when the address is typed, or is in a link with a secret.
+    ok(&["channels", "--server", &there], "");
+    let made: Value = post(&server, "invite.create", &cookie, "{}".into()).await.json().await.unwrap();
+    assert!(ok(&["invite", "show", made["url"].as_str().unwrap()], "").contains("Harbour Bikes"));
     let mut watch = shop.moot(&["watch"]);
     watch.envs(proxy);
     let watch = Watch::of(watch, "mia");
@@ -1790,6 +1800,7 @@ async fn project_folder_and_a_login() {
         "Sign in first: moot login https://chat.example.com/harbour-bikes, with the address of your workspace.\n";
     assert_eq!(run(home.path(), &["channels"]), (Some(3), String::new(), nowhere.to_string()));
     assert_eq!(run(home.path(), &["channels", "--server", &there]).0, Some(0));
+    ok(&["login", &there], &secret);
 
     // With another one it does not guess.
     let next = json!({"name": "Studio", "address": "studio"}).to_string();

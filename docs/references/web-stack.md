@@ -123,7 +123,7 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     // Those of the server and of each workspace. Not `/src/api/`, which is ours.
-    proxy: { "^/([a-z][a-z0-9-]*/)?api/v1/": { ...toBackend, ws: true }, "^/[a-z][a-z0-9-]*/(files/|hooks/|mcp$)": toBackend, "/healthz": toBackend },
+    proxy: { "^/([a-z][a-z0-9-]*/)?api/v1/": { ...toBackend, ws: true }, "^/[a-z][a-z0-9-]*/(files/|hooks/|mcp$)": toBackend, "^/mcp$": toBackend, "/healthz": toBackend },
   },
   test: { environment: "node", include: ["src/**/*.test.{ts,tsx}"] },
 });
