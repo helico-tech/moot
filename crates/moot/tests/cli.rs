@@ -1772,6 +1772,10 @@ async fn a_file_there_and_back() {
         assert_eq!((code, &error["message"], &error["field"]), (Some(2), &json!(why), &json!("file_ids")));
     }
     assert_eq!(next(), before + 1, "something was uploaded");
+    // What the server refuses while it still comes is said, and not that the line broke. The limit is 50 MB.
+    File::create(home.join("big.mov")).unwrap().set_len(50_000_001).unwrap();
+    let (code, _, stderr) = run(home, &["file", "upload", "big.mov"]);
+    assert_eq!((code, stderr.as_str()), (Some(2), "big.mov is too big. The limit is 50 MB.\n"));
     let (code, _, stderr) = run(home, &["file", "upload", "nothing.pdf"]);
     assert_eq!((code, stderr.as_str()), (Some(2), "Cannot read nothing.pdf: there is no such file.\n"));
 }

@@ -472,8 +472,9 @@ moot looks first whether it can read every one of them, then uploads them and se
 | A file that is there | is never written over: "There is already a plan.pdf here. Say where to save it: moot download 12 <path>", `conflict`, exit 5. With a path of your own: "There is already a plans/new.pdf, and moot never writes over a file. Say another path." |
 | When it breaks off | nothing half stays |
 
-**No clock runs on the whole of a file,** in either direction: the command line gives up when nothing moved for 30 seconds. Every other call
-still has 30 seconds in all. The bytes go to the server that was asked, whatever name its `MOOT_URL` puts in the address, and no token goes
+**No clock runs on the whole of a file,** in either direction: the command line gives up when nothing moved for 30 seconds. After the last
+piece of an upload it waits longer for the answer, up to 2.5 minutes for 4 MB and more: the system still has the end of the file by then, and
+does not say how far it is. Every other call still has 30 seconds in all. The bytes go to the server that was asked, whatever name its `MOOT_URL` puts in the address, and no token goes
 with them.
 
 An answer without fields prints "Done." on stderr, and with `--json` `{}` on stdout. A command line that is wrong gives one sentence, and

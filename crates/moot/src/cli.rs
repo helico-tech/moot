@@ -328,13 +328,13 @@ impl Client {
     /// there: so its key goes to no other server.
     pub fn behind_the_same(&self, given: &Value) -> Result<reqwest::Url, Failure> {
         let given = given.as_str().and_then(|url| reqwest::Url::parse(url).ok());
-        let mut url = given.zip(reqwest::Url::parse(self.address.real()).ok()).map(|(given, mut here)| {
+        let url = given.zip(reqwest::Url::parse(self.address.real()).ok()).map(|(given, mut here)| {
             here.set_path(given.path());
             here.set_query(given.query());
             here
         });
         let text = format!("What answers at {} gives no address for a file.", self.address.url);
-        url.take().ok_or_else(|| Failure::here(ErrorCode::Internal, text))
+        url.ok_or_else(|| Failure::here(ErrorCode::Internal, text))
     }
 
     /// With what `moot login` stored for exactly this address: that of a workspace is not for its server, nor for another one.
