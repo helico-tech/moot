@@ -84,25 +84,19 @@ pub async fn list(server: &Server, _: &Cx, input: ListAccounts) -> Result<List<S
 }
 
 pub async fn set_admin(server: &Server, cx: &Cx, input: SetServerAdmin) -> Result<Account, ApiError> {
-    let me = auth::fresh(server, cx).await?.clone();
-    let SetServerAdmin { account, server_admin } = input;
-    let now = server.clock.now();
+    let (me, now) = (cx.account()?.clone(), server.clock.now());
+    let server_admin = input.server_admin;
     let written = server.accounts.write(move |tx, _| {
-        let by = still_admin(tx, &me, now)?;
-        let account_id = with_handle(tx, &account)?;
-        let before = store::account(tx, account_id)?;
+        let (by, before) = who_becomes_admin(tx, &me, &input, now)?;
         if before.server_admin == server_admin {
             return Ok((before, None));
         }
         if !server_admin {
-            if store::is_last_server_admin(tx, account_id)? {
-                return Err(ApiError::new(ErrorCode::Conflict, "Make someone else a server admin first.").into());
-            }
             // They may have made one for anybody, and could come back with it.
             store::remove_sign_in_links(tx)?;
         }
-        store::set_server_admin(tx, account_id, server_admin)?;
-        Ok((store::account(tx, account_id)?, Some(by.handle)))
+        store::set_server_admin(tx, before.id, server_admin)?;
+        Ok((store::account(tx, before.id)?, Some(by.handle)))
     });
     let (account, by) = written.await?;
     if let Some(by) = by {
@@ -111,6 +105,72 @@ pub async fn set_admin(server: &Server, cx: &Cx, input: SetServerAdmin) -> Resul
         log(format_args!("@{by} {does} @{}{what}", account.handle));
     }
     Ok(account)
+}
+
+/// Who asks for it, and whom it is about as they are now.
+fn who_becomes_admin(
+    tx: &store::Transaction,
+    me: &SignedIn,
+    input: &SetServerAdmin,
+    now: Time,
+) -> store::Result<(Account, Account)> {
+    let by = still_admin(tx, me, now)?;
+    let account = store::account(tx, with_handle(tx, &input.account)?)?;
+    if account.server_admin && !input.server_admin && store::is_last_server_admin(tx, account.id)? {
+        return Err(ApiError::new(ErrorCode::Conflict, "Make someone else a server admin first.").into());
+    }
+    Ok((by, account))
+}
+
+pub mod asks {
+    use super::*;
+    use crate::ops::question::Asked;
+
+    pub async fn set_admin(server: &Server, cx: &Cx, input: SetServerAdmin) -> Result<Asked, ApiError> {
+        let (me, now) = (cx.account()?.clone(), server.clock.now());
+        let asked = server.accounts.read(move |tx| {
+            let (_, of) = who_becomes_admin(tx, &me, &input, now)?;
+            let input = SetServerAdmin { account: of.handle.clone(), ..input };
+            if of.server_admin == input.server_admin {
+                return Asked::already(input, of);
+            }
+            let what = if input.server_admin { "a server admin from now on" } else { "no server admin any more" };
+            let line = format!("@{}, {}: {what}", of.handle, text::quoted(&of.name));
+            // The account too: a handle can be somebody else's tomorrow, who is called the same.
+            Ok(Asked::new(input, Some(vec![line.clone()]))?.fixed(vec![line, of.id.to_string()]))
+        });
+        Ok(asked.await?)
+    }
+
+    pub async fn sign_in_link(server: &Server, cx: &Cx, input: MakeSignInLink) -> Result<Asked, ApiError> {
+        let (me, now) = (cx.account()?.clone(), server.clock.now());
+        let asked = server.accounts.read(move |tx| {
+            let (_, of) = whose_link(tx, &me, input.account.as_deref(), now)?;
+            let line = format!("@{0}. Whoever opens the link is @{0}.", of.handle);
+            let input = MakeSignInLink { account: Some(of.handle), ..input };
+            Ok(Asked::new(input, Some(vec![line.clone()]))?.fixed(vec![line, of.id.to_string()]))
+        });
+        Ok(asked.await?)
+    }
+}
+
+/// Who asks for it, and whom it signs in.
+fn whose_link(
+    tx: &store::Transaction,
+    me: &SignedIn,
+    typed: Option<&str>,
+    now: Time,
+) -> store::Result<(Account, Account)> {
+    auth::still_there(tx, me, now)?;
+    let by = store::account(tx, me.id)?;
+    let Some(typed) = typed.filter(|typed| text::handle(typed).ok().as_ref() != Some(&by.handle)) else {
+        return Ok((by.clone(), by));
+    };
+    // Whether there is somebody with that handle is not for everybody.
+    if !by.server_admin {
+        return Err(admins_only().into());
+    }
+    Ok((by, store::account(tx, with_handle(tx, typed)?)?))
 }
 
 /// Who asks, when they are still signed in and a server admin, in the transaction that depends on it.
@@ -125,28 +185,14 @@ fn admins_only() -> ApiError {
 }
 
 pub async fn sign_in_link(server: &Server, cx: &Cx, input: MakeSignInLink) -> Result<SignInLink, ApiError> {
-    let (id, is_admin) = (cx.account()?.id, cx.account()?.server_admin);
-    if let Some(typed) = input.account.clone().filter(|_| !is_admin) {
-        // Whether there is somebody else with that handle is not for them.
-        let own = server.accounts.read(move |tx| store::account(tx, id)).await?.handle;
-        if text::handle(&typed).ok() != Some(own) {
-            return Err(admins_only());
-        }
-    }
-    let me = auth::fresh(server, cx).await?.clone();
+    let me = cx.account()?.clone();
     let site = server.sites().first().unwrap_or(cx.site(server)?);
     let (token, now) = (auth::secret()?, server.clock.now());
     let url = format!("{}/link#{token}", site.address());
     let hash = auth::hash(&token);
     let made = server.accounts.write(move |tx, _| {
-        auth::still_there(tx, &me, now)?;
-        let by = store::account(tx, me.id)?;
-        let whose = input.account.map_or(Ok(me.id), |typed| with_handle(tx, &typed))?;
-        if whose != me.id && !by.server_admin {
-            return Err(admins_only().into());
-        }
-        let of = store::account(tx, whose)?;
-        Ok((store::add_sign_in_link(tx, whose, Some(me.id), &hash, now)?, by.handle, of.handle))
+        let (by, of) = whose_link(tx, &me, input.account.as_deref(), now)?;
+        Ok((store::add_sign_in_link(tx, of.id, Some(me.id), &hash, now)?, by.handle, of.handle))
     });
     let (expires_at, by, handle) = made.await?;
     log(format_args!("@{by} made a sign-in link for @{handle}"));

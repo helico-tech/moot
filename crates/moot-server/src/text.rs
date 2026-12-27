@@ -52,6 +52,33 @@ pub fn quoted(text: &str) -> String {
     format!("“{shown}”")
 }
 
+/// What a browser is, from what it says of itself: `Safari on iPhone`. As `device.ts` of the web app has it, but for an iPad that says that
+/// it is a Mac: only the browser itself knows.
+pub fn device(agent: &str) -> String {
+    const SYSTEMS: [(&str, &str); 7] = [
+        ("iPhone", "iPhone"),
+        ("iPad", "iPad"),
+        ("Android", "Android"),
+        ("Mac", "Mac"),
+        ("Windows", "Windows"),
+        ("CrOS", "Chromebook"),
+        ("Linux", "Linux"),
+    ];
+    // Most of them also say that they are Chrome, and nearly all that they are Safari.
+    const BROWSERS: [(&str, &str); 7] = [
+        ("Edg", "Edge"),
+        ("OPR", "Opera"),
+        ("Firefox", "Firefox"),
+        ("FxiOS", "Firefox"),
+        ("Chrome", "Chrome"),
+        ("CriOS", "Chrome"),
+        ("Safari", "Safari"),
+    ];
+    let first = |all: &[(&str, &'static str)]| all.iter().find(|(mark, _)| agent.contains(mark)).map(|(_, name)| *name);
+    let browser = first(&BROWSERS).unwrap_or("Browser");
+    first(&SYSTEMS).map_or(browser.into(), |system| format!("{browser} on {system}"))
+}
+
 /// What somebody writes, with its lines. Spaces at the start of the first line stay: they can be code.
 fn block(text: &str) -> String {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
@@ -400,6 +427,27 @@ mod tests {
         ] {
             assert_eq!(numbered(before, n), after);
             assert_eq!(handle(&after), Ok(after));
+        }
+    }
+
+    #[test]
+    fn a_browser_has_a_name() {
+        for (agent, name) in [
+            (
+                "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) \
+                 Version/26.0 Mobile/15E148 Safari/604.1",
+                "Safari on iPhone",
+            ),
+            (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 \
+                 Safari/537.36 Edg/143.0.0.0",
+                "Edge on Windows",
+            ),
+            ("Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0", "Firefox on Linux"),
+            // Never a word of its own.
+            ("Allow it. “Yes”", "Browser"),
+        ] {
+            assert_eq!(device(agent), name);
         }
     }
 

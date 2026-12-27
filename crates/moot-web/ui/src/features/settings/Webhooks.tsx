@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { ApiError, call, type Input as InputOf, type Output, type Schema, words } from "@/api/client";
+import { ACCOUNT, type Mine } from "@/app/account";
 import { runsIt, useBoot } from "@/app/boot";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -17,6 +18,7 @@ import { ListRow } from "@/components/ui/list-row";
 import { Menu, MenuItem, MenuTitle } from "@/components/ui/menu";
 import { OutLink } from "@/components/ui/out-link";
 import { toast } from "@/components/ui/toast";
+import { usePasskeyAgain } from "@/features/auth/Again";
 import { Ask } from "@/features/channels/Ask";
 import { channelIcon, useChannels } from "@/features/conversation/channels";
 import { openedFrom } from "@/lib/focus";
@@ -213,13 +215,14 @@ type NewProps = Props & {
   children: (wrong: Wrong) => ReactNode;
 };
 
-/** Asks, makes it, and shows once what it is used with. */
+/** Asks, makes it, and shows once what it is used with. When a passkey is asked for in between, that takes its place. */
 function NewWebhook({ open, setOpen, back, title, input, check, made: show, children }: NewProps) {
   const qc = useQueryClient(), [made, setMade] = useState<Schema<"NewWebhook">>(), [wrong, setWrong] = useState<Wrong>({}), [failure, setFailure] = useState<string>();
   const [sending, setSending] = useState(false), waits = useStill(open);
+  const { fresh, dialog } = usePasskeyAgain(qc.getQueryData<Mine>(ACCOUNT)!.account.id, back);
   // The button that made it is gone.
   const shown = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (made) shown.current?.querySelector("button")?.focus(); }, [made]);
+  useEffect(() => { if (made && open) shown.current?.querySelector("button")?.focus(); }, [made, open]);
 
   const create = async () => {
     const found = check(), still = waits();
@@ -228,9 +231,12 @@ function NewWebhook({ open, setOpen, back, title, input, check, made: show, chil
     if (Object.keys(found).length > 0) return false;
     setSending(true);
     try {
-      const made = await call("webhook.create", input);
-      void qc.invalidateQueries({ queryKey: WEBHOOKS }); // also when nobody waits for it any more: then it can be deleted
-      if (still()) setMade(made);
+      const made = await fresh(async () => {
+        const made = await call("webhook.create", input);
+        void qc.invalidateQueries({ queryKey: WEBHOOKS }); // also when nobody waits for it any more: then it can be deleted
+        return made;
+      }, still, () => setOpen(false));
+      if (made) { setMade(made); setOpen(true); }
     } catch (error) {
       if (!still()) toast(words(error), { kind: "error" });
       else if (error instanceof ApiError && (error.field === "name" || error.field === "channel" || error.field === "url")) setWrong({ [error.field]: error.message });
@@ -240,17 +246,20 @@ function NewWebhook({ open, setOpen, back, title, input, check, made: show, chil
     return false; // it can be sent again
   };
   return (
-    <Dialog
-      title={title}
-      open={open}
-      onOpenChange={setOpen}
-      onSubmit={create}
-      once={made !== undefined}
-      back={back}
-      buttons={made ? <DialogClose>Done</DialogClose> : <><DialogClose /><Button type="submit" variant="primary" loading={sending}>Create</Button></>}
-    >
-      {failure && <FormNotice kind="error">{failure}</FormNotice>}
-      {made ? <div ref={shown} className="flex flex-col gap-4">{show(made)}</div> : children(wrong)}
-    </Dialog>
+    <>
+      <Dialog
+        title={title}
+        open={open}
+        onOpenChange={setOpen}
+        onSubmit={create}
+        once={made !== undefined}
+        back={back}
+        buttons={made ? <DialogClose>Done</DialogClose> : <><DialogClose /><Button type="submit" variant="primary" loading={sending}>Create</Button></>}
+      >
+        {failure && <FormNotice kind="error">{failure}</FormNotice>}
+        {made ? <div ref={shown} className="flex flex-col gap-4">{show(made)}</div> : children(wrong)}
+      </Dialog>
+      {dialog}
+    </>
   );
 }

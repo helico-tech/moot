@@ -104,7 +104,8 @@ mod create {
         refused_without_a_session("token.create", json!({"name": "laptop"})).await;
         let s = TestServer::start().await;
         let (ada, ben, bot) = (s.member("ada").await.keeping(), s.admin("ben").await, s.bot("bot").await);
-        for client in [ada.with_token().await, s.owner().with_token().await, bot.clone()] {
+        is(bot.fails("token.create", json!({"name": ""})).await, 403, "A bot cannot do this.");
+        for client in [ada.with_token().await, s.owner().with_token().await] {
             // Said before anything about the input.
             for input in [json!({"name": ""}), json!({"name": "laptop"})] {
                 let e = client.fails("token.create", input).await;
@@ -113,8 +114,7 @@ mod create {
         }
         // Not even one that may manage: a token would make tokens for ever.
         let manages = ada.with_token_that(May::Manage).await;
-        let e = manages.fails("token.create", json!({"name": "laptop"})).await;
-        is(e, 403, "Sign in with a browser to do this.");
+        manages.needs_a_yes("token.create", json!({"name": "laptop"})).await;
         ada.call("token.revoke", json!({"token_id": 4})).await;
         let own = "Only they can do this: a token acts as its person.";
         for client in [&ben, &s.owner()] {

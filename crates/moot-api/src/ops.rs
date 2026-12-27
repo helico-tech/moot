@@ -6,16 +6,17 @@ use schemars::{Schema, SchemaGenerator};
 use serde_json::{Map, Value};
 
 use crate::{
-    Account, AccountShown, ArchiveChannel, Boot, Channel, CreateBot, CreateChannel, CreateInvite, CreatePasskey,
-    CreateToken, CreateWebhook, CreateWorkspace, DeactivateUser, DeleteFile, DeleteMessage, DeletePasskey,
-    DeleteWebhook, Done, EditMessage, EventPage, File, Finish, FinishPasskey, Invite, InviteLink, InviteShown,
-    KeepPush, LeaveChannel, List, ListAccounts, ListChannels, ListEvents, ListMembers, ListMessages, ListTokens,
-    ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership, Message, MessagePage, MyWorkspace, NewInvite,
-    NewToken, NewWebhook, Nothing, OneChannel, OneChat, OneFile, OneMember, OneMessage, OneUser, OpenDm, Passkey,
-    PickDemoPerson, PushKey, ReactToMessage, RevokeInvite, RevokeSession, RevokeToken, SearchMessages, SendMessage,
-    ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetPresence, SetRole, SetServerAdmin, SetupDone,
-    SignInLink, Start, StartInvite, StartSetup, ToProvider, Token, UnsubscribePush, UpdateAccount, UpdateChannel,
-    UpdatePasskey, UpdateUser, UpdateWorkspace, UseProvider, UseSignInLink, User, Webhook, Workspace,
+    Account, AccountShown, AllowDone, AllowShown, AnswerAllow, ArchiveChannel, AskProvider, Boot, Channel, CreateBot,
+    CreateChannel, CreateInvite, CreatePasskey, CreateToken, CreateWebhook, CreateWorkspace, DeactivateUser,
+    DeleteFile, DeleteMessage, DeletePasskey, DeleteWebhook, Done, EditMessage, EventPage, File, Finish, FinishPasskey,
+    Invite, InviteLink, InviteShown, KeepPasskey, KeepPush, LeaveChannel, List, ListAccounts, ListChannels, ListEvents,
+    ListMembers, ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership, Message,
+    MessagePage, MyWorkspace, NewInvite, NewToken, NewWebhook, Nothing, OneChannel, OneChat, OneFile, OneMember,
+    OneMessage, OneUser, OnlyQuestion, OpenDm, Passkey, PickDemoPerson, PushKey, ReactToMessage, RevokeInvite,
+    RevokeSession, RevokeToken, SearchMessages, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session,
+    SetNotify, SetPresence, SetRole, SetServerAdmin, SetupDone, ShowAllow, SignInLink, Start, StartInvite, StartSetup,
+    ToProvider, Token, UnsubscribePush, UpdateAccount, UpdateChannel, UpdatePasskey, UpdateUser, UpdateWorkspace,
+    UseProvider, UseSignInLink, User, Webhook, Workspace,
 };
 
 /// The table. Give it the name of a macro; that macro gets every row, those of the server and those of a workspace apart.
@@ -91,11 +92,11 @@ macro_rules! operations {
                 /// Connect your account with the login provider
                 /// Then you can sign in with it too.
                 /// $ moot provider connect
-                provider.connect(): Edit, Account, browser, same, Nothing => Done;
+                provider.connect(): Edit, Account, browser, same, OnlyQuestion => Done;
                 /// Forget your account at the login provider
                 /// It signs you out everywhere else, and ends your access tokens of the server, also the one that asked. You need a passkey first.
                 /// $ moot provider disconnect
-                provider.disconnect(): Destructive, Account, passkey, same, Nothing => Done;
+                provider.disconnect(): Destructive, Account, passkey, same, OnlyQuestion => Done;
                 /// Show the version of a server, and whether it is set up
                 /// $ moot server info --server https://chat.example.com
                 server.info(): Query, Anyone, read, same, Nothing => ServerInfo;
@@ -288,7 +289,7 @@ macro_rules! operations {
                 /// Send notifications to a browser
                 /// They come for as long as you are signed in there.
                 /// $ moot push subscribe
-                push.subscribe(): Edit, Member, browser, same, Nothing => Done;
+                push.subscribe(): Edit, Member, browser, same, OnlyQuestion => Done;
                 /// Send no more notifications to your browsers
                 /// $ moot push unsubscribe
                 push.unsubscribe(): Edit, Member, write, same, UnsubscribePush => Done;
@@ -319,14 +320,18 @@ macro_rules! steps {
                 auth.use_provider: Anyone, UseProvider => ToProvider, of "/login";
                 /// Sign this browser in as somebody of the made-up team
                 auth.demo: Anyone, PickDemoPerson => Account, of "/login";
+                /// Show what a program asks for, to whom it asks
+                allow.show: Account, ShowAllow => AllowShown, of "/account/allow";
+                /// Say yes or no to what a program asks for. A yes does it
+                allow.answer: Account, AnswerAllow => AllowDone, of "/account/allow";
                 /// Give the browser what it needs to make one more passkey
                 passkey.start: Account, Nothing => Start, of "passkey.create";
                 /// Keep the passkey that the browser made
-                passkey.finish: Account, FinishPasskey => Passkey, of "passkey.create";
+                passkey.finish: Account, KeepPasskey => Passkey, of "passkey.create";
                 /// Give the way to the login provider, to connect the account
-                provider.start: Account, UseProvider => ToProvider, of "provider.connect";
+                provider.start: Account, AskProvider => ToProvider, of "provider.connect";
                 /// Give the way to the login provider, to show that it is you
-                provider.again: Account, UseProvider => ToProvider, of "provider.connect";
+                provider.again: Account, AskProvider => ToProvider, of "provider.connect";
             }
             workspace {
                 /// Give the browser what it needs to make a new account

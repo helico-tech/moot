@@ -20,16 +20,17 @@ mod create {
     use crate::server::{TestServer, nothing};
     use crate::signing_in::another;
 
-    /// Only a browser can: whoever asks hears where, in the first workspace that they are in.
+    /// Only a browser can: whoever asks hears where. The page itself is in `allow.rs`.
     #[tokio::test]
     async fn works() {
         let s = TestServer::start().await;
         let (ada, cara) = (s.member("ada").await, s.outside("cara", false).await);
-        let page = |path: &str| format!("Do this in the web app: http://localhost:{}{path}", s.addr.port());
-        is(cara.fails("passkey.create", nothing()).await, 403, &page("/"));
-        is(ada.fails("passkey.create", json!({"name": "Safari on Mac"})).await, 403, &page("/test/settings/account"));
-        s.workspace("other").await.member("ada").await;
-        is(ada.fails("passkey.create", nothing()).await, 403, &page("/other/settings/account"));
+        for (client, input, lines) in
+            [(cara, nothing(), json!([])), (ada, json!({"name": "Safari on Mac"}), json!(["“Safari on Mac”"]))]
+        {
+            let asked = client.needs_a_yes("passkey.create", input).await;
+            assert_eq!((&asked["about"]["workspace"], &asked["about"]["lines"]), (&json!(null), &lines));
+        }
         assert_eq!(s.ask_server("SELECT json(count(*)) FROM passkeys").await, 0);
     }
 

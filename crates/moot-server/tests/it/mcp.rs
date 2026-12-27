@@ -1,7 +1,7 @@
 //! `/<workspace>/mcp` and `/mcp`, as rmcp's own client sees them.
 
 use axum::http::Method;
-use moot_api::ErrorBody;
+use moot_api::{ErrorBody, May};
 use rmcp::model::{CallToolRequestParams, ProtocolVersion};
 use rmcp::service::{ClientLifecycleMode, RunningService, serve_client_with_lifecycle};
 use rmcp::transport::StreamableHttpClientTransport;
@@ -10,6 +10,7 @@ use rmcp::{RoleClient, ServiceError};
 use serde_json::{Value, json};
 
 use crate::server::{Client, TestServer, nothing};
+use crate::signing_in::{another, says_yes, secret_of};
 
 /// Connects with the token of this client to its workspace, or without one.
 pub async fn connect(client: &Client) -> RunningService<RoleClient, ()> {
@@ -255,4 +256,34 @@ async fn a_search_takes_how_long_ago() {
         let answer = mcp.call_tool(CallToolRequestParams::new("message_search").with_arguments(input)).await.unwrap();
         assert_eq!(answer.structured_content.unwrap()["count"], count, "{from}");
     }
+}
+
+/// What is too big for a token an agent can ask for: it gives the link to its person, and calls the same tool again.
+#[tokio::test]
+async fn a_person_says_yes_to_what_an_agent_asks() {
+    let s = TestServer::start().await;
+    let (key, _, ada) = another(&s.member("ada").await, "Mine").await;
+    let mcp = connect(&ada.with_token_that(May::Manage).await).await;
+    let ask = async |input: Value| {
+        let input = input.as_object().cloned().unwrap();
+        let answer = mcp.call_tool(CallToolRequestParams::new("token_create").with_arguments(input)).await.unwrap();
+        (answer.is_error.unwrap(), answer.structured_content.unwrap())
+    };
+    let (is_error, asked) = ask(json!({"name": "laptop"})).await;
+    let asked = asked["error"].clone();
+    assert_eq!((is_error, &asked["code"]), (true, &json!("needs_person")));
+    let shown = ada.call("allow.show", json!({"secret": secret_of(&asked)})).await;
+    assert_eq!(shown["asked_how"], "mcp");
+    let input = json!({"name": "laptop", "question": asked["question"]});
+    assert_eq!(ask(input.clone()).await, (true, json!({"error": asked})), "nobody answered yet");
+    says_yes(&ada, &key, &asked).await;
+    // Also when its own token has ended meanwhile.
+    for _ in 0..2 {
+        let (is_error, made) = ask(input.clone()).await;
+        assert!(!is_error && made["secret"].as_str().unwrap().starts_with("moot_"), "{made}");
+        s.app.store.write(|tx, _| Ok(tx.execute_batch("DELETE FROM tokens WHERE name = 'a test'")?)).await.unwrap();
+    }
+    s.clock().advance(std::time::Duration::from_secs(600));
+    let call = CallToolRequestParams::new("token_create").with_arguments(input.as_object().cloned().unwrap());
+    assert!(mcp.call_tool(call).await.is_err(), "a token that ended is let in");
 }

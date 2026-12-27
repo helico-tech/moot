@@ -774,7 +774,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Nothing"
+                "$ref": "#/components/schemas/OnlyQuestion"
               }
             }
           }
@@ -821,7 +821,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Nothing"
+                "$ref": "#/components/schemas/OnlyQuestion"
               }
             }
           }
@@ -3201,7 +3201,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Nothing"
+                "$ref": "#/components/schemas/OnlyQuestion"
               }
             }
           }
@@ -3583,6 +3583,100 @@
         "x-step-of": "/login"
       }
     },
+    "/api/v1/allow.show": {
+      "post": {
+        "operationId": "allow.show",
+        "summary": "Show what a program asks for, to whom it asks",
+        "tags": [
+          "allow"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShowAllow"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AllowShown"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "x-step-of": "/account/allow",
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/allow.answer": {
+      "post": {
+        "operationId": "allow.answer",
+        "summary": "Say yes or no to what a program asks for. A yes does it",
+        "tags": [
+          "allow"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnswerAllow"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AllowDone"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "x-step-of": "/account/allow",
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/api/v1/passkey.start": {
       "post": {
         "operationId": "passkey.start",
@@ -3642,7 +3736,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/FinishPasskey"
+                "$ref": "#/components/schemas/KeepPasskey"
               }
             }
           }
@@ -3689,7 +3783,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/UseProvider"
+                "$ref": "#/components/schemas/AskProvider"
               }
             }
           }
@@ -3736,7 +3830,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/UseProvider"
+                "$ref": "#/components/schemas/AskProvider"
               }
             }
           }
@@ -4170,6 +4264,13 @@
               "null"
             ],
             "description": "A person: the handle [default: you]"
+          },
+          "question": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who asked and has a link already: the question of that answer"
           }
         }
       },
@@ -4184,6 +4285,13 @@
           "server_admin": {
             "type": "boolean",
             "description": "Whether they are a server admin from now on"
+          },
+          "question": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who asked and has a link already: the question of that answer"
           }
         },
         "required": [
@@ -4199,6 +4307,13 @@
             "type": "integer",
             "format": "int64",
             "description": "The browser: the id that auth list-sessions shows"
+          },
+          "question": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who asked and has a link already: the question of that answer"
           }
         },
         "required": [
@@ -4215,6 +4330,13 @@
               "null"
             ],
             "description": "What to call it, such as Safari on Mac [default: the browser that makes it]"
+          },
+          "question": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who asked and has a link already: the question of that answer"
           }
         }
       },
@@ -4245,11 +4367,32 @@
             "type": "integer",
             "format": "int64",
             "description": "The passkey: its id"
+          },
+          "question": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who asked and has a link already: the question of that answer"
           }
         },
         "required": [
           "passkey_id"
         ]
+      },
+      "OnlyQuestion": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "question": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who asked and has a link already: the question of that answer"
+          }
+        },
+        "description": "The same, for what somebody says yes to in the browser."
       },
       "ListMessages": {
         "type": "object",
@@ -4967,6 +5110,13 @@
           "role": {
             "$ref": "#/components/schemas/Role",
             "description": "What they are from now on"
+          },
+          "question": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who asked and has a link already: the question of that answer"
           }
         },
         "required": [
@@ -5019,6 +5169,13 @@
             "description": "How many people can use it",
             "maximum": 100,
             "default": 10
+          },
+          "question": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who asked and has a link already: the question of that answer"
           }
         }
       },
@@ -5105,6 +5262,13 @@
             "description": "For manage: for how many days. After that it can still write",
             "maximum": 90,
             "default": 7
+          },
+          "question": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who asked and has a link already: the question of that answer"
           }
         },
         "required": [
@@ -5171,6 +5335,13 @@
               "null"
             ],
             "description": "For outgoing: the address to send to"
+          },
+          "question": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who asked and has a link already: the question of that answer"
           }
         },
         "required": [
@@ -5352,6 +5523,103 @@
           "handle"
         ]
       },
+      "ShowAllow": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "secret": {
+            "type": "string",
+            "description": "What stands behind # in the link to say yes"
+          }
+        },
+        "required": [
+          "secret"
+        ]
+      },
+      "AnswerAllow": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "secret": {
+            "type": "string",
+            "description": "What stands behind # in the link to say yes"
+          },
+          "allow": {
+            "type": "boolean",
+            "description": "Yes or no"
+          },
+          "attempt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the challenge of this question was called"
+          },
+          "credential": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true,
+            "description": "What the browser answered to it, in the JSON form of the standard"
+          }
+        },
+        "required": [
+          "secret",
+          "allow"
+        ]
+      },
+      "KeepPasskey": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "attempt": {
+            "type": "string",
+            "description": "What the start answered"
+          },
+          "credential": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "What the browser answered, in the JSON form of the standard"
+          },
+          "name": {
+            "type": "string",
+            "description": "What to call it, such as Safari on Mac",
+            "default": "Passkey"
+          },
+          "secret": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What stands behind # in the link to say yes, when it is for that"
+          }
+        },
+        "required": [
+          "attempt",
+          "credential"
+        ],
+        "description": "For one more, by who has an account."
+      },
+      "AskProvider": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "to": {
+            "type": "string",
+            "description": "Where to come back to: a path of this server",
+            "default": "/"
+          },
+          "secret": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What stands behind # in the link to say yes, when it is for that"
+          }
+        },
+        "description": "The same for who is signed in."
+      },
       "StartInvite": {
         "type": "object",
         "additionalProperties": false,
@@ -5390,6 +5658,13 @@
           "auth": {
             "type": "string",
             "description": "The secret that goes with it, in base64url"
+          },
+          "secret": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What stands behind # in the link to say yes, when it is for that"
           }
         },
         "required": [
@@ -7484,6 +7759,203 @@
           "url"
         ],
         "description": "Where the browser goes next, to come to the login provider."
+      },
+      "AllowShown": {
+        "type": "object",
+        "properties": {
+          "operation": {
+            "type": "string",
+            "description": "Its id: `token.create`."
+          },
+          "action": {
+            "type": "string",
+            "description": "What would be done, in the words of the operation."
+          },
+          "workspace_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of the workspace. `null` when it is about the server."
+          },
+          "workspace_address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "To whom or to what, in names. What others wrote stands between quotes."
+          },
+          "asked_with": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AskedWith"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The token that asked. `null`: it was a browser where you are signed in."
+          },
+          "asked_how": {
+            "type": "string",
+            "description": "Over what a question came: the command line, MCP, HTTP, or a page of the web app. Today: `cli`, `mcp`, `http`, `web`. More can come.",
+            "x-values": [
+              "cli",
+              "mcp",
+              "http",
+              "web"
+            ]
+          },
+          "asked_from": {
+            "type": "string",
+            "description": "The address that it came from."
+          },
+          "asked_at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          },
+          "expires_at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          },
+          "prove": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "What shows that it is you. Today: `passkey`, `provider`. More can come.",
+                "x-values": [
+                  "passkey",
+                  "provider"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What Allow asks to show. `null`: nothing any more, or nothing at all."
+          },
+          "needs_passkey": {
+            "type": "boolean",
+            "description": "Whether there is nothing to show yet, so that a passkey has to be made first."
+          },
+          "start": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Start"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The challenge of this question, when it is a passkey."
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "What came of a question. `go`: now the page does the thing. Today: `done`, `refused`, `no`, `go`. More can come.",
+                "x-values": [
+                  "done",
+                  "refused",
+                  "no",
+                  "go"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set: it was answered already."
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the operation said, when it was refused."
+          }
+        },
+        "required": [
+          "operation",
+          "action",
+          "workspace_name",
+          "workspace_address",
+          "lines",
+          "asked_with",
+          "asked_how",
+          "asked_from",
+          "asked_at",
+          "expires_at",
+          "prove",
+          "needs_passkey",
+          "start",
+          "outcome",
+          "message"
+        ],
+        "description": "What a program asked for, on the page where a person says yes to it."
+      },
+      "AskedWith": {
+        "type": "object",
+        "properties": {
+          "token_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          },
+          "workspace_address": {
+            "type": "string",
+            "description": "Of the workspace where it is."
+          }
+        },
+        "required": [
+          "token_id",
+          "name",
+          "created_at",
+          "workspace_address"
+        ],
+        "description": "A token that asked for something."
+      },
+      "AllowDone": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "description": "What came of a question. `go`: now the page does the thing. Today: `done`, `refused`, `no`, `go`. More can come.",
+            "x-values": [
+              "done",
+              "refused",
+              "no",
+              "go"
+            ]
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the operation said, when it was refused."
+          }
+        },
+        "required": [
+          "outcome",
+          "message"
+        ],
+        "description": "What came of a yes or a no."
       },
       "WorkspaceUpdatedEvent": {
         "type": "object",

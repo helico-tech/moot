@@ -416,6 +416,8 @@ pub struct ApiError {
     pub message: String,
     pub field: Option<String>,
     pub retry_after: Option<u64>,
+    /// What a browser has to show first.
+    pub prove: Option<String>,
 }
 
 impl Client {
@@ -550,8 +552,24 @@ impl Client {
         let retry_after = body["error"]["retry_after"].as_u64();
         assert_eq!((wait, retry_after.is_some()), (retry_after, status == 429), "{id}: {body}");
         let text = |name: &str| body["error"][name].as_str().unwrap().to_string();
-        let field = body["error"]["field"].as_str().map(str::to_string);
-        ApiError { status, code: text("code"), message: text("message"), field, retry_after }
+        let maybe = |name: &str| body["error"][name].as_str().map(str::to_string);
+        let (field, prove) = (maybe("field"), maybe("prove"));
+        ApiError { status, code: text("code"), message: text("message"), field, retry_after, prove }
+    }
+
+    /// Calls an operation that a person has to say yes to first: the error, with where they can, and the secret for the same call after it.
+    pub async fn needs_a_yes(&self, id: &str, input: Value) -> Value {
+        let res = self.raw(self.request(Method::POST, &self.path(id)).json(&input)).await;
+        let (status, mut body) = (res.status().as_u16(), res.json::<Value>().await.unwrap());
+        let error = body["error"].take();
+        assert_eq!(
+            (status, &error["code"], &error["prove"]),
+            (403, &json!("needs_person"), &json!(null)),
+            "{id}: {error}"
+        );
+        assert!(error["open_url"].as_str().is_some_and(|url| url.contains("/account/allow#")), "{id}: {error}");
+        assert!(error["question"].is_string() && error["expires_at"].is_i64(), "{id}: {error}");
+        error
     }
 
     /// Calls an operation that destroys something without saying that it is sure. It must ask first: this is what it would hit.
@@ -570,8 +588,8 @@ impl Client {
         let body: Value = res.json().await.unwrap();
         let cookie = cookie.unwrap_or_else(|| panic!("{id} gave no cookie: {body}"));
         let mut client = self.clone().with("cookie", cookie.split(';').next().unwrap());
-        // The answer to that one is the passkey.
-        if id != "passkey.finish" {
+        // The answer to these is not who is signed in.
+        if !["passkey.finish", "allow.answer"].contains(&id) {
             let account = body.get("account").unwrap_or(&body);
             client.account = account["id"].as_i64().unwrap_or_else(|| panic!("{id}: {body}"));
         }

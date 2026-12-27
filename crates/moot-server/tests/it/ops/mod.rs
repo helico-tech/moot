@@ -1,6 +1,7 @@
 //! What each operation does: a file per noun, in it a module per verb, with the functions of testing.md, section 2.3.
 
 mod account;
+mod allow;
 mod auth;
 mod channel;
 mod client;
@@ -39,6 +40,13 @@ pub fn is(e: ApiError, status: u16, message: &str) {
 pub fn needs_another_key(e: ApiError) {
     assert_eq!((e.status, e.code.as_str(), e.field), (403, "forbidden", None));
     assert!(e.message.starts_with("This token may not do that. "), "{}", e.message);
+}
+
+/// Of a row that a person has to say yes to, and that has no other field.
+pub async fn no_such_question(id: &str) {
+    let (s, _) = crate::provider::server().await;
+    let e = s.owner().fails(id, json!({"question": "nothing"})).await;
+    assert_eq!((e.status, e.code.as_str(), e.field.as_deref()), (410, "gone", Some("question")));
 }
 
 /// Nobody, and somebody who was deactivated.

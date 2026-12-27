@@ -15,6 +15,7 @@ mod ops;
 mod passkeys;
 pub mod provider;
 mod push;
+mod questions;
 pub mod store;
 mod text;
 pub mod time;
@@ -34,6 +35,7 @@ pub use clock::Clock;
 use files::Files;
 use passkeys::{Attempts, Site};
 use provider::Provider;
+use questions::Questions;
 use store::{Kind, Store};
 pub use text::OURS;
 
@@ -88,6 +90,8 @@ pub struct Shared {
     sites: Arc<OnceLock<Vec<Site>>>,
     /// What browsers are asked for a passkey right now.
     attempts: Arc<Attempts>,
+    /// What programs asked for and a person has to say yes to.
+    questions: Arc<Questions>,
     /// Whether this is the made-up team. Only the function that makes that says so.
     demo: bool,
     /// Held by whatever writes somebody's handle into a workspace, and by whatever makes one: the handles of the accounts and
@@ -119,6 +123,7 @@ impl Shared {
             buckets: Default::default(),
             sites: Default::default(),
             attempts: Default::default(),
+            questions: Default::default(),
             demo: false,
             turn: Default::default(),
             senders: Default::default(),

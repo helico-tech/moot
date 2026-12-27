@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { ApiError, call } from "@/api/client";
 import { showPasskey } from "@/api/passkey";
+import { LAYERS } from "@/app/back";
 import { useServer } from "@/app/server";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose } from "@/components/ui/dialog";
@@ -14,6 +15,9 @@ import { leaveFor, useCameBack } from "./provider";
  * dialog that it came from. Undefined: they would not, or nobody waits for it any more. What has to follow in any case is part of the work.
  */
 type Fresh = <T>(work: () => Promise<T>, still: () => boolean, away?: () => void) => Promise<T | undefined>;
+
+/** `still` for what a button of the page asks: nothing may open over what somebody has opened since. */
+export const nothingOver = () => !document.querySelector(LAYERS);
 
 /**
  * For whatever hands an account to somebody: the server wants to have seen a passkey just before. `fresh` does it, and when the server
@@ -31,8 +35,8 @@ export function usePasskeyAgain(account: number, back: () => Element | null) {
       const done = await work();
       return still() ? done : undefined;
     } catch (error) {
-      if (!(error instanceof ApiError && (error.field === "session" || error.field === "provider"))) throw error;
-      setThere(error.field === "provider");
+      if (!(error instanceof ApiError && error.prove)) throw error;
+      setThere(error.prove === "provider");
     }
     if (!still()) return;
     away?.();

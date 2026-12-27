@@ -12,28 +12,49 @@ use crate::{App, auth, hooks, text};
 /// How many a workspace can have.
 const MOST: u32 = 50;
 
-pub async fn create(app: &App, cx: &Cx, input: CreateWebhook) -> Result<NewWebhook, ApiError> {
-    let caller = cx.caller()?.clone();
-    let runs_the_server = cx.account()?.server_admin;
-    let name = input.name.map(|name| text::name(&name)).transpose().map_err(|e| e.at("name"))?;
+/// One that can be made, as far as its input goes.
+enum Wanted {
+    Incoming { name: String, channel: ChannelRef },
+    Outgoing { name: String, url: Url, host: String },
+}
+
+fn wanted(input: &CreateWebhook) -> Result<Wanted, ApiError> {
+    let name = input.name.as_deref().map(text::name).transpose().map_err(|e| e.at("name"))?;
     match input.kind {
         WebhookKind::Incoming => {
             if input.url.is_some() {
                 return Err(invalid("Only an outgoing webhook takes an address.").at("url"));
             }
             let name = name.ok_or_else(|| invalid("Enter a name.").at("name"))?;
-            let channel = input.channel.ok_or_else(|| invalid("Pick a channel.").at("channel"))?;
-            incoming(app, cx, caller, name, channel).await
+            let channel = input.channel.clone().ok_or_else(|| invalid("Pick a channel.").at("channel"))?;
+            Ok(Wanted::Incoming { name, channel })
         }
         WebhookKind::Outgoing => {
             if input.channel.is_some() {
                 return Err(invalid("Only an incoming webhook has a channel.").at("channel"));
             }
             let (url, host) = address(input.url.as_deref().unwrap_or_default()).map_err(|e| e.at("url"))?;
-            hooks::check(app, &url, runs_the_server).await.map_err(|e| e.at("url"))?;
-            outgoing(app, caller, name.unwrap_or(host), url.into()).await
+            Ok(Wanted::Outgoing { name: name.unwrap_or(host.clone()), url, host })
         }
     }
+}
+
+pub async fn create(app: &App, cx: &Cx, input: CreateWebhook) -> Result<NewWebhook, ApiError> {
+    let (caller, runs_the_server) = (cx.caller()?.clone(), cx.account()?.server_admin);
+    match wanted(&input)? {
+        Wanted::Incoming { name, channel } => incoming(app, cx, caller, name, channel).await,
+        Wanted::Outgoing { name, url, .. } => {
+            hooks::check(app, &url, runs_the_server).await.map_err(|e| e.at("url"))?;
+            outgoing(app, caller, name, url.into()).await
+        }
+    }
+}
+
+/// The channel that an incoming webhook would post in, and its name.
+fn where_to(tx: &Transaction, channel: &ChannelRef, me: i64) -> store::Result<(i64, String)> {
+    let (channel, name) = channel::named(tx, channel, me)?;
+    channel::can_write(tx, channel.id, me)?;
+    Ok((channel.id, name))
 }
 
 async fn incoming(
@@ -54,15 +75,14 @@ async fn incoming(
         let accounts = app.accounts.read(store::handles).await?;
         let webhook = app.store.write(move |tx, out| {
             let me = may(tx, &caller, now)?;
-            let (channel, _) = channel::named(tx, &channel, me)?;
-            channel::can_write(tx, channel.id, me)?;
+            let (channel, _) = where_to(tx, &channel, me)?;
             room(tx)?;
             let handle = free_handle(tx, &accounts, &name)?;
             let bot = NewUser { account: None, handle: &handle, name: &name, role: Role::Member };
             let bot = store::add_user(tx, &bot, now)?;
             out.events.push(Sent::to_everyone(EventBody::UserCreated { user: store::user(tx, &UserRef::Id(bot))? }));
-            channel::enter(tx, out, channel.id, bot, me, now)?;
-            store::add_webhook(tx, &name, Way::Incoming { channel_id: channel.id, user_id: bot, hash: &hash }, me, now)
+            channel::enter(tx, out, channel, bot, me, now)?;
+            store::add_webhook(tx, &name, Way::Incoming { channel_id: channel, user_id: bot, hash: &hash }, me, now)
         });
         Ok(webhook.await?)
     });
@@ -118,6 +138,40 @@ pub async fn delete(app: &App, cx: &Cx, input: DeleteWebhook) -> Result<Done, Ap
 pub mod asks {
     use super::*;
     use crate::ops::question::Asked;
+
+    pub async fn create(app: &App, cx: &Cx, input: CreateWebhook) -> Result<Asked, ApiError> {
+        let (caller, now) = (cx.caller()?.clone(), app.clock.now());
+        let wanted = wanted(&input)?;
+        if let Wanted::Outgoing { url, .. } = &wanted {
+            hooks::check(app, url, runs_the_server(app, cx).await?).await.map_err(|e| e.at("url"))?;
+        }
+        let asked = app.store.read(move |tx| {
+            let me = may(tx, &caller, now)?;
+            room(tx)?;
+            let (line, name, channel) = match wanted {
+                Wanted::Incoming { name, channel } => {
+                    let (id, channel) = where_to(tx, &channel, me)?;
+                    (format!("{}, into #{channel}", text::quoted(&name)), name, Some(ChannelRef::Id(id)))
+                }
+                Wanted::Outgoing { name, host, .. } => {
+                    let all = "It gets what is written in public channels.";
+                    (format!("{}, to {host}. {all}", text::quoted(&name)), name, None)
+                }
+            };
+            Asked::new(CreateWebhook { name: Some(name), channel, ..input }, Some(vec![line]))
+        });
+        Ok(asked.await?)
+    }
+
+    /// Whether the person behind a session or a token is a server admin.
+    async fn runs_the_server(app: &App, cx: &Cx) -> Result<bool, ApiError> {
+        if let Some(me) = &cx.asks.account {
+            return Ok(me.server_admin);
+        }
+        let me = cx.caller()?.id;
+        let Some(uid) = app.store.read(move |tx| store::uid_of(tx, me)).await? else { return Ok(false) };
+        Ok(app.accounts.read(move |tx| store::is_server_admin(tx, &uid)).await?)
+    }
 
     pub async fn delete(app: &App, cx: &Cx, input: DeleteWebhook) -> Result<Asked, ApiError> {
         let (caller, now) = (cx.caller()?.clone(), app.clock.now());

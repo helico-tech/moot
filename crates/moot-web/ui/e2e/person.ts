@@ -73,13 +73,22 @@ export function callerOf(server: Server, who: Who, cookie?: string, workspace = 
   const { url } = server;
   const post = async (op: Op, input: unknown, cookie = "") => {
     const answer = await fetch(url + pathOf(op, workspace), { method: "POST", headers: { "content-type": "application/json", origin: url, cookie }, body: JSON.stringify(input) });
-    if (!answer.ok) throw new Error(`${op} as ${who.handle}: ${await answer.text()}`);
+    if (!answer.ok) throw Object.assign(new Error(), { answer: await answer.text(), op });
     return answer;
   };
+  const enter = () => letIn(who, server, post, (answer) => answer.json()).then(cookieOf);
   let mine = cookie === undefined ? undefined : Promise.resolve(cookie);
   return async <O extends Op>(op: O, input: Input<O>): Promise<Output<O>> => {
-    mine ??= letIn(who, server, post, (answer) => answer.json()).then(cookieOf);
-    const answer = await post(op, op in ASKS ? { sure: true, ...input } : input, await mine);
+    const ask = async () => post(op, op in ASKS ? { sure: true, ...input } : input, await (mine ??= enter()));
+    const answer = await ask().catch((error: { answer?: string }) => {
+      // Ten minutes later, by the clock of the test: they show their passkey again, as a person does.
+      if (!who.passkey || !error.answer?.includes('"prove":"passkey"')) throw error;
+      mine = enter();
+      return ask();
+    }).catch((error: Error & { answer?: string; op?: Op }) => {
+      if (error.answer) error.message = `${error.op} as ${who.handle}: ${error.answer}`;
+      throw error;
+    });
     return (await answer.json()) as Output<O>;
   };
 }

@@ -28,6 +28,9 @@ pub fn sample(id: &str) -> Value {
         "passkey.create" | "provider.connect" | "push.subscribe" => json!({}),
         "auth.use_provider" | "provider.start" | "provider.again" => json!({"to": "/test/settings/account"}),
         "provider.disconnect" => json!({}),
+        // No question has this one.
+        "allow.show" => json!({"secret": "nothing"}),
+        "allow.answer" => json!({"secret": "nothing", "allow": true}),
         "auth.demo" => json!({"handle": "mia"}),
         // Nobody has this one, and olga is the first account.
         "auth.revoke_session" => json!({"session_id": 999_999}),

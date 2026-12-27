@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useServer } from "@/app/server";
 import { Code } from "@/components/ui/code";
 import { OutLink, RUN_IT } from "@/components/ui/out-link";
+import { TextLink } from "@/components/ui/text-link";
 import { Card } from "./Card";
 
 /**
@@ -19,11 +20,11 @@ export function Passkeys({ loading = null, children }: { loading?: ReactNode; ch
   if (openAt) return (
     <Card
       title="Passkeys do not work at this address"
-      text={<>Open moot at <a href={openAt + pathname + hash} className="relative rounded-sm text-link underline underline-offset-2 before:absolute before:inset-x-0 before:-inset-y-1 max-sm:before:-inset-y-3">{openAt}</a>. Whoever runs it sets the address with MOOT_URL.</>}
+      text={<>Open moot at <TextLink href={openAt + pathname + hash}>{openAt}</TextLink>. Whoever runs it sets the address with MOOT_URL.</>}
     />
   );
-  // Nobody needs a passkey to look at the demo.
-  if (!(demo && pathname === "/login") && !(window.PublicKeyCredential as Partial<typeof PublicKeyCredential> | undefined)?.parseCreationOptionsFromJSON) return (
+  // Nobody needs a passkey to look at the demo, or to say yes in it.
+  if (!(demo && (pathname === "/login" || pathname === "/account/allow")) && !(window.PublicKeyCredential as Partial<typeof PublicKeyCredential> | undefined)?.parseCreationOptionsFromJSON) return (
     <Card title="This browser can’t use passkeys" text="Update it, or open moot in a new Chrome, Edge, Firefox or Safari." />
   );
   return children;

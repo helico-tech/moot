@@ -2,10 +2,20 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::Prove;
+
 /// An input without fields.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Nothing {}
+
+/// The same, for what somebody says yes to in the browser.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OnlyQuestion {
+    /// Who asked and has a link already: the question of that answer
+    pub question: Option<String>,
+}
 
 /// It is done, and there is nothing to say.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -167,6 +177,76 @@ pub struct Start {
 pub struct ToProvider {
     /// A path of this server. It works once, within 5 minutes, and in this browser only.
     pub url: String,
+}
+
+/// What a program asked for, on the page where a person says yes to it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct AllowShown {
+    /// Its id: `token.create`.
+    pub operation: String,
+    /// What would be done, in the words of the operation.
+    pub action: String,
+    /// The name of the workspace. `null` when it is about the server.
+    pub workspace_name: Option<String>,
+    pub workspace_address: Option<String>,
+    /// To whom or to what, in names. What others wrote stands between quotes.
+    pub lines: Vec<String>,
+    /// The token that asked. `null`: it was a browser where you are signed in.
+    pub asked_with: Option<AskedWith>,
+    pub asked_how: AskedHow,
+    /// The address that it came from.
+    pub asked_from: String,
+    pub asked_at: Time,
+    pub expires_at: Time,
+    /// What Allow asks to show. `null`: nothing any more, or nothing at all.
+    pub prove: Option<Prove>,
+    /// Whether there is nothing to show yet, so that a passkey has to be made first.
+    pub needs_passkey: bool,
+    /// The challenge of this question, when it is a passkey.
+    pub start: Option<Start>,
+    /// Set: it was answered already.
+    pub outcome: Option<AllowOutcome>,
+    /// What the operation said, when it was refused.
+    pub message: Option<String>,
+}
+
+/// A token that asked for something.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct AskedWith {
+    pub token_id: i64,
+    pub name: String,
+    pub created_at: Time,
+    /// Of the workspace where it is.
+    pub workspace_address: String,
+}
+
+/// Over what a question came: the command line, MCP, HTTP, or a page of the web app.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum AskedHow {
+    Cli,
+    Mcp,
+    #[default]
+    Http,
+    Web,
+}
+
+/// What came of a question. `go`: now the page does the thing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum AllowOutcome {
+    Done,
+    Refused,
+    No,
+    Go,
+}
+
+/// What came of a yes or a no.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct AllowDone {
+    pub outcome: AllowOutcome,
+    /// What the operation said, when it was refused.
+    pub message: Option<String>,
 }
 
 /// One of your passkeys. moot has only its public half.
@@ -601,6 +681,37 @@ fn the_start() -> String {
     "/".into()
 }
 
+/// The same for who is signed in.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AskProvider {
+    /// Where to come back to: a path of this server
+    #[serde(default = "the_start")]
+    pub to: String,
+    /// What stands behind # in the link to say yes, when it is for that
+    pub secret: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ShowAllow {
+    /// What stands behind # in the link to say yes
+    pub secret: String,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AnswerAllow {
+    /// What stands behind # in the link to say yes
+    pub secret: String,
+    /// Yes or no
+    pub allow: bool,
+    /// What the challenge of this question was called
+    pub attempt: Option<String>,
+    /// What the browser answered to it, in the JSON form of the standard
+    pub credential: Option<Map<String, Value>>,
+}
+
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PickDemoPerson {
@@ -608,11 +719,13 @@ pub struct PickDemoPerson {
     pub handle: String,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RevokeSession {
     /// The browser: the id that auth list-sessions shows
     pub session_id: i64,
+    /// Who asked and has a link already: the question of that answer
+    pub question: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
@@ -633,20 +746,24 @@ pub struct ListAccounts {
     pub cursor: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetServerAdmin {
     /// A person: the handle
     pub account: String,
     /// Whether they are a server admin from now on
     pub server_admin: bool,
+    /// Who asked and has a link already: the question of that answer
+    pub question: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MakeSignInLink {
     /// A person: the handle [default: you]
     pub account: Option<String>,
+    /// Who asked and has a link already: the question of that answer
+    pub question: Option<String>,
 }
 
 /// How a passkey is called when nobody says so.
@@ -666,11 +783,28 @@ pub struct FinishPasskey {
     pub name: String,
 }
 
+/// For one more, by who has an account.
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct KeepPasskey {
+    /// What the start answered
+    pub attempt: String,
+    /// What the browser answered, in the JSON form of the standard
+    pub credential: Map<String, Value>,
+    /// What to call it, such as Safari on Mac
+    #[serde(default = "a_passkey")]
+    pub name: String,
+    /// What stands behind # in the link to say yes, when it is for that
+    pub secret: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreatePasskey {
     /// What to call it, such as Safari on Mac [default: the browser that makes it]
     pub name: Option<String>,
+    /// Who asked and has a link already: the question of that answer
+    pub question: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
@@ -682,11 +816,13 @@ pub struct UpdatePasskey {
     pub name: String,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DeletePasskey {
     /// The passkey: its id
     pub passkey_id: i64,
+    /// Who asked and has a link already: the question of that answer
+    pub question: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
@@ -758,13 +894,15 @@ pub struct UpdateUser {
     pub user: Option<UserRef>,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetRole {
     /// A person or a bot: the handle, or the id
     pub user: UserRef,
     /// What they are from now on
     pub role: Role,
+    /// Who asked and has a link already: the question of that answer
+    pub question: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
@@ -1086,6 +1224,8 @@ pub struct KeepPush {
     pub p256dh: String,
     /// The secret that goes with it, in base64url
     pub auth: String,
+    /// What stands behind # in the link to say yes, when it is for that
+    pub secret: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
@@ -1095,7 +1235,7 @@ pub struct UnsubscribePush {
     pub endpoint: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreateInvite {
     /// How many days it works
@@ -1106,6 +1246,8 @@ pub struct CreateInvite {
     #[serde(default = "ten")]
     #[schemars(range(min = 1, max = 100))]
     pub max_uses: u32,
+    /// Who asked and has a link already: the question of that answer
+    pub question: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -1137,7 +1279,7 @@ pub struct StartInvite {
     pub handle: String,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreateToken {
     /// What it is for, such as laptop
@@ -1150,6 +1292,8 @@ pub struct CreateToken {
     /// For manage: for how many days. After that it can still write
     #[schemars(range(min = 1, max = 90), extend("default" = 7))]
     pub manage_days: Option<u32>,
+    /// Who asked and has a link already: the question of that answer
+    pub question: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
@@ -1169,7 +1313,7 @@ pub struct RevokeToken {
     pub sure: bool,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreateWebhook {
     /// Which way the messages go
@@ -1180,6 +1324,8 @@ pub struct CreateWebhook {
     pub channel: Option<ChannelRef>,
     /// For outgoing: the address to send to
     pub url: Option<String>,
+    /// Who asked and has a link already: the question of that answer
+    pub question: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

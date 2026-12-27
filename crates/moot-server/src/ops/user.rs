@@ -141,25 +141,38 @@ fn conflict(text: impl Into<String>) -> store::Error {
     ApiError::new(ErrorCode::Conflict, text).into()
 }
 
+/// Whose role somebody can change to this one, as they are now.
+fn who_changes(tx: &Transaction, caller: &Caller, input: &SetRole, now: Time) -> store::Result<User> {
+    let (me, user) = beneath(tx, caller, &input.user, now)?;
+    if input.role == Role::Owner && me.role != Role::Owner {
+        return Err(owners_only().into());
+    }
+    if user.kind == UserKind::Bot {
+        return Err(invalid("A bot can’t be an admin or an owner.").into());
+    }
+    if user.deactivated_at.is_some() {
+        return Err(conflict(format!("{} is deactivated.", user.name)));
+    }
+    if user.role == Role::Owner && input.role != Role::Owner && store::is_last_owner(tx, user.id)? {
+        return Err(conflict("Make someone else an owner first."));
+    }
+    Ok(user)
+}
+
+fn word(role: Role) -> &'static str {
+    match role {
+        Role::Owner => "owner",
+        Role::Admin => "admin",
+        Role::Member => "member",
+    }
+}
+
 pub async fn set_role(app: &App, cx: &Cx, input: SetRole) -> Result<User, ApiError> {
-    let (caller, now) = (cx.caller()?.clone(), app.clock.now());
-    let SetRole { user, role } = input;
+    let (caller, now, role) = (cx.caller()?.clone(), app.clock.now(), input.role);
     let changed = app.store.write(move |tx, out| {
-        let (me, user) = beneath(tx, &caller, &user, now)?;
-        if role == Role::Owner && me.role != Role::Owner {
-            return Err(owners_only().into());
-        }
-        if user.kind == UserKind::Bot {
-            return Err(invalid("A bot can’t be an admin or an owner.").into());
-        }
-        if user.deactivated_at.is_some() {
-            return Err(conflict(format!("{} is deactivated.", user.name)));
-        }
+        let user = who_changes(tx, &caller, &input, now)?;
         if user.role == role {
             return Ok(user);
-        }
-        if user.role == Role::Owner && store::is_last_owner(tx, user.id)? {
-            return Err(conflict("Make someone else an owner first."));
         }
         store::set_role(tx, user.id, role)?;
         store::forget_manage(tx, user.id)?;
@@ -184,6 +197,18 @@ fn removable(tx: &Transaction, caller: &Caller, who: &UserRef, now: Time) -> sto
 pub mod asks {
     use super::*;
     use crate::ops::question::Asked;
+
+    pub async fn set_role(app: &App, cx: &Cx, input: SetRole) -> Result<Asked, ApiError> {
+        let (caller, now) = (cx.caller()?.clone(), app.clock.now());
+        let asked = app.store.read(move |tx| {
+            let user = who_changes(tx, &caller, &input, now)?;
+            let (was, next) = (word(user.role), word(input.role));
+            let line = format!("@{}, {}: from {was} to {next}", user.handle, text::quoted(&user.name));
+            let input = SetRole { user: UserRef::Id(user.id), ..input };
+            if user.role == input.role { Asked::already(input, user) } else { Asked::new(input, Some(vec![line])) }
+        });
+        Ok(asked.await?)
+    }
 
     pub async fn deactivate(app: &App, cx: &Cx, input: DeactivateUser) -> Result<Asked, ApiError> {
         let (caller, now) = (cx.caller()?.clone(), app.clock.now());

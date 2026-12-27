@@ -55,12 +55,13 @@ mod create {
     async fn the_address_in_the_link() {
         let s = TestServer::start().await;
         let olga = s.owner();
-        let olga = olga.clone().with("host", "chat.example.com:8484").with_cookie(&olga.secret());
         let start = |made: serde_json::Value| made["url"].as_str().unwrap().split_once('#').unwrap().0.to_string();
-        let link = start(olga.call("invite.create", nothing()).await);
-        assert_eq!(link, "http://chat.example.com:8484/test/invite");
-        let https = olga.clone().with("x-forwarded-proto", "https").with_secure_cookie(&olga.secret());
-        assert_eq!(start(https.call("invite.create", nothing()).await), "https://chat.example.com:8484/test/invite");
+        let here = format!("http://localhost:{}/test/invite", s.addr.port());
+        assert_eq!(start(olga.call("invite.create", nothing()).await), here);
+        // Whoever opened a link to another one could not come in there.
+        let there = olga.clone().with("host", "chat.example.com:8484").with_cookie(&olga.secret());
+        let e = there.fails("invite.create", nothing()).await;
+        assert!(e.status == 400 && e.message.starts_with("Passkeys do not work at this address."), "{}", e.message);
 
         // It does not matter then how whoever makes it got here.
         let url = Some("https://chat.example.com".to_string());
@@ -72,7 +73,8 @@ mod create {
     async fn refused() {
         let s = TestServer::start().await;
         let ada = s.member("ada").await.keeping();
-        for client in [ada.with_token().await, s.owner().with_token().await, s.bot("bot").await] {
+        is(s.bot("bot").await.fails("invite.create", nothing()).await, 403, "A bot cannot do this.");
+        for client in [ada.with_token().await, s.owner().with_token().await] {
             // Said before anything about the input.
             for input in [nothing(), json!({"days": 0})] {
                 let e = client.fails("invite.create", input).await;

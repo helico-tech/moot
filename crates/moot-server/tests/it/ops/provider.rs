@@ -3,14 +3,14 @@ mod connect {
     use crate::provider::{server, through, with_a_passkey};
     use crate::server::{TestServer, nothing};
 
-    /// Only a browser can go there: whoever asks hears where.
+    /// Only a browser can go there: whoever asks hears where. The page itself is in `allow.rs`.
     #[tokio::test]
     async fn works() {
         let (s, small) = server().await;
         let ben = with_a_passkey(&s, "ben").await;
-        let page = format!("Do this in the web app: http://localhost:{}/test/settings/account", s.addr.port());
         for _ in 0..2 {
-            is(ben.fails("provider.connect", nothing()).await, 403, &page);
+            let asked = ben.needs_a_yes("provider.connect", nothing()).await;
+            assert_eq!(asked["about"]["lines"], serde_json::json!(["Harbour ID"]));
         }
         assert_eq!(ben.call("account.show", nothing()).await["connected"], false);
         through(&small, &ben, "provider.start", nothing(), "9").await;
@@ -25,6 +25,12 @@ mod connect {
         }
         let without = TestServer::start().await;
         is(without.owner().fails("provider.connect", nothing()).await, 404, "This server has no login provider.");
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        crate::ops::no_such_question("provider.connect").await;
+        let (s, _) = server().await;
         assert_eq!(s.owner().fails("provider.connect", serde_json::json!({"to": "/"})).await.code, "invalid");
     }
 }
@@ -60,9 +66,9 @@ mod start {
         let ben = with_a_passkey(&s, "ben").await;
         s.clock().advance(std::time::Duration::from_secs(660));
         let e = ben.fails("provider.start", nothing()).await;
-        assert_eq!((e.status, e.field.as_deref()), (403, Some("session")));
+        assert_eq!((e.status, e.prove.as_deref()), (403, Some("passkey")));
         let e = cara.fails("provider.start", nothing()).await;
-        assert_eq!((e.status, e.field.as_deref()), (403, Some("provider")));
+        assert_eq!((e.status, e.prove.as_deref()), (403, Some("provider")));
         let e = TestServer::start().await.owner().fails("provider.start", nothing()).await;
         assert_eq!((e.status, e.message.as_str()), (404, "This server has no login provider."));
     }
@@ -85,7 +91,7 @@ mod again {
         let (s, small) = server().await;
         let cara = new_person(&s, &small, "cara", "7").await;
         s.clock().advance(std::time::Duration::from_secs(660));
-        assert_eq!(cara.fails("account.sign_in_link", nothing()).await.field.as_deref(), Some("provider"));
+        assert_eq!(cara.fails("account.sign_in_link", nothing()).await.prove.as_deref(), Some("provider"));
         let (to, cara) = through(&small, &cara, "provider.again", json!({"to": "/test/settings/tokens"}), "7").await;
         assert_eq!(to, "/test/settings/tokens");
         cara.call("account.sign_in_link", nothing()).await;
@@ -99,7 +105,7 @@ mod again {
         }
         // Who has something better to show, and who has nothing there.
         let e = with_a_passkey(&s, "ben").await.fails("provider.again", nothing()).await;
-        assert_eq!((e.status, e.field.as_deref()), (403, Some("session")));
+        assert_eq!((e.status, e.prove.as_deref()), (403, Some("passkey")));
         let e = s.owner().fails("provider.again", nothing()).await;
         assert_eq!((e.status, e.message.as_str()), (409, "Your account is not connected."));
     }
@@ -150,9 +156,15 @@ mod disconnect {
         assert_eq!((e.status, e.message.as_str()), (409, "Make a passkey first."));
         assert_eq!(cara.call("account.show", nothing()).await["connected"], true);
         let ben = with_a_passkey(&s, "ben").await;
+        let ben = through(&small, &ben, "provider.start", nothing(), "9").await.1;
         s.clock().advance(std::time::Duration::from_secs(660));
         let e = ben.fails("provider.disconnect", nothing()).await;
-        assert_eq!((e.status, e.field.as_deref()), (403, Some("session")));
+        assert_eq!((e.status, e.prove.as_deref()), (403, Some("passkey")));
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        crate::ops::no_such_question("provider.disconnect").await;
     }
 }
 

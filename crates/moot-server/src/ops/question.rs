@@ -1,4 +1,5 @@
-//! Asks whether somebody means it, before something is destroyed: contract.md, section 1, "Asking first".
+//! Asks whether somebody means it, before something is destroyed: contract.md, section 1, "Asking first". For what a person has to say
+//! yes to in the browser see `allow.rs`.
 
 use std::pin::Pin;
 
@@ -6,72 +7,128 @@ use moot_api::{About, ApiError, ChannelRef, Right};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use super::{Cx, Row, invalid};
-use crate::{App, store, time};
+use super::{Cx, Place, Row, elsewhere, invalid};
+use crate::{App, Server, store, time};
 
 /// What a call would do, looked up before it does it.
 pub struct Asked {
     /// With ids in the place of handles and names: what runs is what a person was told of.
-    input: Value,
+    pub input: Value,
     /// What a person has to know, in names. `None`: this one needs no question, because nothing would change or nobody is hurt.
-    lines: Option<Vec<String>>,
+    pub lines: Option<Vec<String>>,
+    /// What has to be the same still when a person says yes, where that is not the lines: a time in them moves by itself, and a handle can
+    /// be somebody else's by then.
+    fixed: Option<Vec<String>>,
+    /// The answer, where nothing would change: then nobody has to say yes to it.
+    pub already: Option<Value>,
 }
 
 impl Asked {
     pub fn new(input: impl Serialize, lines: Option<Vec<String>>) -> store::Result<Self> {
-        Ok(Self { input: serde_json::to_value(input)?, lines })
+        Ok(Self { input: serde_json::to_value(input)?, lines, fixed: None, already: None })
+    }
+
+    pub fn already(input: impl Serialize, answer: impl Serialize) -> store::Result<Self> {
+        Ok(Self { already: Some(serde_json::to_value(answer)?), ..Self::new(input, None)? })
+    }
+
+    pub fn fixed(self, what: Vec<String>) -> Self {
+        Self { fixed: Some(what), ..self }
+    }
+
+    /// What a person said yes to.
+    pub fn seen(&self) -> Vec<String> {
+        self.fixed.clone().or(self.lines.clone()).unwrap_or_default()
     }
 }
 
+type Look<'a> = Pin<Box<dyn Future<Output = Result<Asked, ApiError>> + Send + 'a>>;
+
 /// The function `asks::<verb>` beside a handler. It makes the checks of the handler, and writes nothing.
-pub type Asker =
-    for<'a> fn(&'a App, &'a Cx, Value) -> Pin<Box<dyn Future<Output = Result<Asked, ApiError>> + Send + 'a>>;
+#[derive(Clone, Copy)]
+pub enum Asker {
+    Server(for<'a> fn(&'a Server, &'a Cx, Value) -> Look<'a>),
+    Workspace(for<'a> fn(&'a App, &'a Cx, Value) -> Look<'a>),
+}
+
+/// What a row has beside its handler when somebody is asked first.
+#[derive(Clone, Copy)]
+pub struct Second {
+    pub asks: Asker,
+    /// The input with its defaults filled in.
+    pub in_full: fn(Value) -> Result<Value, ApiError>,
+}
+
+impl Second {
+    pub async fn look(&self, place: &Place, cx: &Cx, op: &Row, input: Value) -> Result<Asked, ApiError> {
+        match (self.asks, place) {
+            (Asker::Server(asks), Place::Server(server)) => asks(server, cx, input).await,
+            (Asker::Workspace(asks), Place::Workspace(app)) => asks(app, cx, input).await,
+            _ => Err(elsewhere(op)),
+        }
+    }
+}
 
 /// The input for the handler, when it may run: whoever destroys something has said that they mean it, and has not destroyed too much
 /// already. And whether it was a row that asked.
-pub async fn meant(app: &App, cx: &Cx, op: &Row, fields: Map<String, Value>) -> Result<(Value, bool), ApiError> {
+pub async fn meant(place: &Place, cx: &Cx, op: &Row, fields: Map<String, Value>) -> Result<(Value, bool), ApiError> {
     let is_sure = fields.get("sure").and_then(Value::as_bool).unwrap_or_default();
     let mut input = Value::Object(fields);
     let mut asked = false;
-    if let Some(asks) = op.asks {
-        let found = asks(app, cx, input).await?;
+    let (shared, app) = place.parts();
+    if let Some(second) = op.second {
+        let found = second.look(place, cx, op, input).await?;
         input = found.input;
         if let Some(lines) = found.lines {
             if !is_sure {
-                return Err(question(app, op.action, lines, &input).await?);
+                return Err(sure_first(about(app, op, lines, &input).await?));
             }
             asked = true;
         }
     }
     // An edit keeps nothing of the old text. And whoever lets a team into a channel destroys nothing; a program that does it can be a thief's.
-    let is_kind = op.id == "channel.add_member" && cx.caller()?.token().is_none();
-    if app.limits && (asked && !is_kind || op.id == "message.edit") {
-        app.buckets.check_destroys(cx.caller()?)?;
+    let is_kind = |cx: &Cx| Ok::<_, ApiError>(op.id == "channel.add_member" && cx.caller()?.token().is_none());
+    if shared.limits && (asked && !is_kind(cx)? || op.id == "message.edit") {
+        shared.buckets.check_destroys(cx.caller()?)?;
     }
     Ok((input, asked))
 }
 
-/// The sentence has the server's own words only. What others wrote is in the lines.
-async fn question(app: &App, action: &str, lines: Vec<String>, input: &Value) -> Result<ApiError, ApiError> {
-    let workspace = app.store.read(store::workspace).await?.name;
+/// What a question is about. The name of the workspace and of the row, and what they would do.
+pub async fn about(app: Option<&App>, op: &Row, lines: Vec<String>, input: &Value) -> Result<About, ApiError> {
+    let workspace = match app {
+        Some(app) => Some(app.store.read(store::workspace).await?.name),
+        None => None,
+    };
     let mut input = input.as_object().cloned().unwrap_or_default();
-    input.retain(|name, value| name != "sure" && !value.is_null());
-    let about = About { action: action.into(), workspace: Some(workspace), lines, input };
+    input.retain(|name, value| !["sure", "question"].contains(&name.as_str()) && !value.is_null());
+    Ok(About { action: op.action.into(), workspace, lines, input })
+}
+
+/// The sentence has the server's own words only. What others wrote is in the lines.
+fn sure_first(about: About) -> ApiError {
     let text = format!("{} Nothing happened yet. Send sure when you mean it.", about.question());
-    Ok(ApiError { about: Some(Box::new(about)), ..invalid(text).at("sure") })
+    ApiError { about: Some(Box::new(about)), ..invalid(text).at("sure") }
 }
 
 /// For the log, once a token did what destroys something, or what only one that may manage can: when, who, with which token, and what it
 /// hit. Ids and handles, and never a text or a name.
-pub async fn line(app: &App, cx: &Cx, op: &Row, asked: bool, input: &Value) -> Option<String> {
+pub async fn line(place: &Place, cx: &Cx, op: &Row, asked: bool, input: &Value) -> Option<String> {
     let caller = cx.asks.caller.as_ref()?;
     let token = caller.token()?;
-    if !asked && !matches!(op.right, Some(Right::Manage | Right::Passkey)) {
+    if !asked && op.right != Some(Right::Manage) {
         return None;
     }
-    let is_id = |name: &str| name.ends_with("_id") || matches!(name, "channel" | "user" | "handle");
-    let mut hit = input.as_object()?.clone();
-    if let Some(channel) = hit.get_mut("channel")
+    let (user, what) = (caller.id, what_it_hit(place, cx, op, input).await);
+    Some(format!("{what}, by user {user} with token {token}"))
+}
+
+/// When, where, what, and to whom or to what.
+pub async fn what_it_hit(place: &Place, cx: &Cx, op: &Row, input: &Value) -> String {
+    let (shared, app) = place.parts();
+    let is_id = |name: &str| name.ends_with("_id") || matches!(name, "channel" | "user" | "handle" | "account");
+    let mut hit = input.as_object().cloned().unwrap_or_default();
+    if let (Some(app), Some(caller), Some(channel)) = (app, &cx.asks.caller, hit.get_mut("channel"))
         && let Some(name) = channel.as_str().map(String::from)
     {
         // The name of a private one is a secret. Without an id the call fails, and has no line.
@@ -82,8 +139,8 @@ pub async fn line(app: &App, cx: &Cx, op: &Row, asked: bool, input: &Value) -> O
     let hit = hit.iter().filter(|(name, value)| is_id(name) && !value.is_null());
     // As JSON, so nothing that was typed ends the line.
     let hit: String = hit.map(|(name, value)| format!(" {name}={value}")).collect();
-    let (now, user) = (time::show(app.clock.now().0), caller.id);
-    Some(format!("{now} /{}: {}{hit}, by user {user} with token {token}", app.address, op.id))
+    let place = app.map(|app| format!(" /{}", app.address)).unwrap_or_default();
+    format!("{}{place}: {}{hit}", time::show(shared.clock.now().0), op.id)
 }
 
 /// `1,240`

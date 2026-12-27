@@ -29,13 +29,18 @@ pub async fn create(app: &App, cx: &Cx, input: CreateInvite) -> Result<NewInvite
         if store::is_deactivated(tx, me)? {
             return Err(auth::no_workspace().into());
         }
-        if store::open_invites(tx, None, now)?.len() >= MOST as usize {
-            let text = format!("There are already {MOST} open invites. Revoke one first.");
-            return Err(ApiError::new(ErrorCode::Conflict, text).into());
-        }
+        room(tx, now)?;
         store::add_invite(tx, &hash, me, now, expires_at, input.max_uses)
     });
     Ok(NewInvite { invite: invite.await?, url })
+}
+
+fn room(tx: &Transaction, now: Time) -> store::Result<()> {
+    if store::open_invites(tx, None, now)?.len() >= MOST as usize {
+        let text = format!("There are already {MOST} open invites. Revoke one first.");
+        return Err(ApiError::new(ErrorCode::Conflict, text).into());
+    }
+    Ok(())
 }
 
 pub async fn list(app: &App, cx: &Cx, _: Nothing) -> Result<List<Invite>, ApiError> {
@@ -55,6 +60,14 @@ pub mod asks {
     use super::*;
     use crate::ops::question::{Asked, thousands};
     use crate::time;
+
+    pub async fn create(app: &App, _: &Cx, input: CreateInvite) -> Result<Asked, ApiError> {
+        let now = app.clock.now();
+        app.store.read(move |tx| room(tx, now)).await?;
+        let people = if input.max_uses == 1 { "1 person".into() } else { format!("{} people", input.max_uses) };
+        let days = if input.days == 1 { "1 day".into() } else { format!("{} days", input.days) };
+        Ok(Asked::new(input, Some(vec![format!("{people}, for {days}")]))?)
+    }
 
     /// One that no longer works lets nobody in already.
     pub async fn revoke(app: &App, cx: &Cx, input: RevokeInvite) -> Result<Asked, ApiError> {

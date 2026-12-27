@@ -475,7 +475,7 @@ fn the_steps_are_these() {
     let ours: BTreeSet<_> =
         STEPS.iter().map(|step| (step.id.to_string(), scope(step.scope).to_string(), step.of.to_string())).collect();
     assert_eq!(ours, listed, "contract.md, section 1, and `steps!`");
-    assert_eq!((ours.len(), STEPS.len()), (17, 17));
+    assert_eq!((ours.len(), STEPS.len()), (19, 19));
 
     let pages = fs::read_to_string(crates().join("moot-web/ui/src/app/routes.tsx")).unwrap();
     let document: Value = serde_json::from_str(&moot_api::openapi()).unwrap();
@@ -499,6 +499,9 @@ async fn every_question_has_names() {
         let schema = op.input_schema();
         let has = schema.get("properties").is_some_and(|fields| fields.get("sure").is_some());
         assert_eq!(has, op.kind == Kind::Destructive && op.right != Right::Passkey, "{} and its field sure", op.id);
+        // What a person has to say yes to asks in another way: `questions` in `signing_in.rs`.
+        let has_question = schema.get("properties").is_some_and(|fields| fields.get("question").is_some());
+        assert_eq!(has_question, matches!(op.right, Right::Passkey | Right::Browser), "{} and question", op.id);
         for example in op.examples().filter(|_| has) {
             println!("{example}"); // shown when it fails
             let s = TestServer::start().await;

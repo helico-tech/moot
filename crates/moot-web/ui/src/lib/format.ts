@@ -60,6 +60,12 @@ export const names = (people: string[]) => all.format(people);
 
 const ahead = new Intl.RelativeTimeFormat("en-GB");
 
+/** "just now", "1 minute ago": for what is minutes old. */
+export function ago(at: number, now = Date.now()) {
+  const minutes = Math.floor((now - at) / MINUTE);
+  return minutes < 1 ? "just now" : ahead.format(-minutes, "minute");
+}
+
 /** "in 6 days", "in 23 hours", "in 1 minute": how long it is until then, to the nearest whole one. */
 export function until(at: number, now = Date.now()) {
   const left = at - now, whole = (unit: number) => Math.round(left / unit);

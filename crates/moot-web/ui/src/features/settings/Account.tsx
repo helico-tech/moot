@@ -3,7 +3,6 @@ import { type MouseEvent, type ReactNode, use, useRef, useState } from "react";
 import { ApiError, call, type Output, type Schema, words } from "@/api/client";
 import { makePasskey } from "@/api/passkey";
 import { ACCOUNT, type Mine, useAccount } from "@/app/account";
-import { LAYERS } from "@/app/back";
 import { SignOutContext, useBoot } from "@/app/boot";
 import { useServer } from "@/app/server";
 import { Button } from "@/components/ui/button";
@@ -17,7 +16,7 @@ import { ListRow, ListSkeleton } from "@/components/ui/list-row";
 import { Menu, MenuItem, MenuLine, MenuNote, MenuTitle } from "@/components/ui/menu";
 import { Tag } from "@/components/ui/tag";
 import { toast } from "@/components/ui/toast";
-import { usePasskeyAgain } from "@/features/auth/Again";
+import { nothingOver, usePasskeyAgain } from "@/features/auth/Again";
 import { usePress } from "@/features/auth/press";
 import { leaveFor } from "@/features/auth/provider";
 import { SignInLink } from "@/features/auth/SignInLink";
@@ -93,9 +92,6 @@ function Handle() {
 
 /** What goes with a way in. */
 const SIGNS_OUT = <>You can’t sign in with it any more, and you are signed out everywhere but here. Your unused <span className="whitespace-nowrap">sign-in</span> links stop working too. Access tokens go on working. Look at them in each workspace.</>;
-
-/** For what a button of the page asks: nothing may open over what somebody has opened since. */
-const nothingOver = () => !document.querySelector(LAYERS);
 
 /** No event tells of these lists: they are read again when the tab is shown. */
 const useList = <T,>(queryKey: QueryKey, read: (signal: AbortSignal) => Promise<{ items: T[] }>) =>
@@ -307,17 +303,22 @@ function Rename({ one, open, onClose, back }: RenameProps) {
 
 function Sessions({ list }: { list: List<Session> }) {
   const qc = useQueryClient(), phone = usePhone(), signOut = use(SignOutContext), [ending, setEnding] = useState<number>(), gone = useRef(-SETTLES);
+  // An item of a menu is gone by then, and the button of its menu had the focus before.
+  const opener = useRef<Element>(null), { fresh, dialog } = usePasskeyAgain(qc.getQueryData<Mine>(ACCOUNT)!.account.id, () => openedFrom(opener.current));
 
   const end = async ({ id, current }: Session) => {
     if (performance.now() - gone.current < SETTLES) return;
     if (current) return signOut();
+    opener.current = document.getElementById(`session-${id}`);
     setEnding(id);
     try {
-      await call("auth.revoke_session", { session_id: id });
-      gone.current = performance.now();
-      // Its row goes, and the focus would go with it.
-      document.querySelector("main")?.focus({ preventScroll: true });
-      qc.setQueryData<Output<"auth.list_sessions">>(SESSIONS, (list) => list && { ...list, items: list.items.filter((one) => one.id !== id) });
+      await fresh(async () => {
+        await call("auth.revoke_session", { session_id: id });
+        gone.current = performance.now();
+        // Its row goes, and the focus would go with it.
+        document.querySelector("main")?.focus({ preventScroll: true });
+        qc.setQueryData<Output<"auth.list_sessions">>(SESSIONS, (list) => list && { ...list, items: list.items.filter((one) => one.id !== id) });
+      }, nothingOver, () => setEnding(undefined)); // while it asks, nothing is under way
     } catch (error) {
       toast(words(error), { kind: "error" });
     }
@@ -334,17 +335,18 @@ function Sessions({ list }: { list: List<Session> }) {
         tags={one.current && <Tag>This device</Tag>}
         text={text}
         actions={phone ? (
-          <Menu align="end" trigger={<IconButton icon="more" label={`More about ${named}`} />}>
+          <Menu align="end" trigger={<IconButton id={`session-${one.id}`} icon="more" label={`More about ${named}`} />}>
             <MenuTitle title={name} text={text} />
             <MenuItem icon="leave" onClick={() => void end(one)}>Sign out</MenuItem>
           </Menu>
-        ) : <Button size="sm" aria-label={`Sign out ${named}`} loading={ending === one.id} onClick={() => void end(one)}>Sign out</Button>}
+        ) : <Button id={`session-${one.id}`} size="sm" aria-label={`Sign out ${named}`} loading={ending === one.id} onClick={() => void end(one)}>Sign out</Button>}
       />
     );
   };
   return (
     <Group title="Where you are signed in" of={list} what="where you are signed in" row={row}>
       <p className="mt-4 text-sm text-pretty text-muted-foreground">Access tokens go on working. Look at them in each workspace.</p>
+      {dialog}
     </Group>
   );
 }

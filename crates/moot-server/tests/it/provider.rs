@@ -1,5 +1,5 @@
 //! Signing in with a login provider, contract.md, section 6: a small one in the test, which says what it is told to, and testing.md,
-//! section 9.7. What each operation does by itself is in `ops/`.
+//! section 9.8. What each operation does by itself is in `ops/`.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -603,14 +603,14 @@ async fn an_invite_can_end_on_the_way() {
     assert_eq!(count(&s).await, json!([before[0].as_i64().unwrap() + 1, before[1], before[2]]));
 }
 
-fn asks_for(e: crate::server::ApiError, field: &str) {
-    let text = match field {
-        "session" => "Use your passkey again to do this.",
+fn asks_for(e: crate::server::ApiError, prove: &str) {
+    let text = match prove {
+        "passkey" => "Use your passkey again to do this.",
         _ => "Sign in with Harbour ID again to do this.",
     };
     assert_eq!(
-        (e.status, e.code.as_str(), e.message.as_str(), e.field.as_deref()),
-        (403, "forbidden", text, Some(field))
+        (e.status, e.code.as_str(), e.message.as_str(), e.field, e.prove.as_deref()),
+        (403, "needs_person", text, None, Some(prove))
     );
 }
 
@@ -674,9 +674,9 @@ async fn a_fresh_session_needs_the_provider_again() {
     let by_link = with_link(&s, &s.nobody(), &of_cara).await;
     let (key, _, _) = another(&by_link, "Mine").await;
     let (_, browser) = through(&small, &s.nobody(), "auth.use_provider", nothing(), "7").await;
-    asks_for(browser.fails("passkey.start", nothing()).await, "session");
-    asks_for(browser.fails("provider.again", nothing()).await, "session");
-    asks_for(browser.fails("provider.disconnect", nothing()).await, "session");
+    asks_for(browser.fails("passkey.start", nothing()).await, "passkey");
+    asks_for(browser.fails("provider.again", nothing()).await, "passkey");
+    asks_for(browser.fails("provider.disconnect", nothing()).await, "passkey");
     sign_in(&browser, &key).await.call("passkey.start", nothing()).await;
 }
 

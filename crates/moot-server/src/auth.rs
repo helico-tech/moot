@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, header};
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
-use moot_api::{Account, ApiError, ErrorCode, May, Role, Time};
+use moot_api::{Account, ApiError, AskedHow, ErrorCode, May, Prove, Role, Time};
 use sha2::{Digest, Sha256};
 
 use crate::ops::Cx;
@@ -139,6 +139,10 @@ pub struct Browser {
     pub tied: Option<String>,
     /// The first 300 characters.
     pub user_agent: String,
+    /// Of the token that came with it, one that works or not: see [`hash`].
+    pub bearer: Option<[u8; 32]>,
+    /// Over what it came. At `/mcp` that says so.
+    pub how: AskedHow,
     /// With the session cookie.
     sent: OnceLock<HeaderMap>,
     tie: OnceLock<HeaderValue>,
@@ -147,6 +151,14 @@ pub struct Browser {
 impl Browser {
     pub fn of(server: &Shared, headers: &HeaderMap) -> Self {
         let user_agent = headers.get(header::USER_AGENT).map(|v| String::from_utf8_lossy(v.as_bytes()));
+        let user_agent: String = user_agent.unwrap_or_default().chars().take(300).collect();
+        let bearer = bearer(headers).map(hash);
+        let how = match bearer {
+            None => AskedHow::Web,
+            // So our own command line begins.
+            Some(_) if user_agent.starts_with("moot/") => AskedHow::Cli,
+            Some(_) => AskedHow::Http,
+        };
         let https = is_https(server, headers);
         let (name, tie_name) = (cookie_name(COOKIE, https, headers), cookie_name(TIE, https, headers));
         Self {
@@ -157,7 +169,9 @@ impl Browser {
             name,
             tied: cookie(headers, &tie_name).map(str::to_string),
             tie_name,
-            user_agent: user_agent.unwrap_or_default().chars().take(300).collect(),
+            user_agent,
+            bearer,
+            how,
             sent: OnceLock::new(),
             tie: OnceLock::new(),
         }
@@ -178,6 +192,13 @@ impl Browser {
         if let Some(cookie) = set_cookie(&self.name, value, seconds) {
             let all = [(header::SET_COOKIE, cookie)].into_iter().chain(more.iter().cloned());
             let _ = self.sent.set(all.collect());
+        }
+    }
+
+    /// What another call for the same browser sends goes before what this one does: one that signs it out counts.
+    pub fn send_what(&self, other: &Self) {
+        if let Some(sent) = other.sent.get() {
+            let _ = self.sent.set(sent.clone());
         }
     }
 
@@ -269,7 +290,7 @@ pub async fn signed_in(server: &Shared, headers: &HeaderMap) -> Result<Option<Si
 }
 
 /// Who somebody with an account is in a workspace. `None`: they are not in it.
-async fn caller(app: &App, account: &SignedIn) -> Result<Option<Caller>, ApiError> {
+pub async fn caller(app: &App, account: &SignedIn) -> Result<Option<Caller>, ApiError> {
     let (uid, key, used_at) = (account.uid, Key::Session(account.session), Some(account.used_at));
     let user = app.store.read(move |tx| store::user_of_account(tx, &uid)).await?;
     Ok(user.map(|(id, role)| Caller::new(id, app.id, role, key, May::Manage, used_at)))
@@ -469,31 +490,39 @@ pub fn add_person(
     store::account(tx, id)
 }
 
-/// Who asks for something that hands their account to somebody, or that goes on after their session: they showed a passkey or a
-/// link just now. The only check of it: contract.md, section 6, "A fresh session".
-pub async fn fresh<'a>(server: &Shared, cx: &'a Cx) -> Result<&'a SignedIn, ApiError> {
+/// Whether whoever asks for something that gives power or takes away everything showed a passkey or a link just now. Only `ops::call`
+/// asks it: contract.md, section 6, "A fresh session".
+pub async fn fresh(server: &Shared, cx: &Cx) -> Result<(), ApiError> {
+    // It asks for nothing, wherever it is open.
+    if server.demo {
+        return Ok(());
+    }
     let me = cx.account()?;
     cx.site(server)?;
-    if server.demo || me.verified_at.0 >= server.clock.now().0 - FRESH {
-        return Ok(me);
+    if me.verified_at.0 >= server.clock.now().0 - FRESH {
+        return Ok(());
     }
     match (shows(server, me).await?, &server.provider) {
-        (Shows::Provider, Some(provider)) => {
-            let text = format!("Sign in with {} again to do this.", provider.name());
-            Err(ApiError::new(ErrorCode::Forbidden, text).at("provider"))
-        }
+        (Shows::Provider, Some(provider)) => Err(provider_first(provider.name())),
         (Shows::OldProvider, _) if me.passkey.is_none() => {
             let text = "Ask a server admin for a sign-in link to do this.";
             Err(ApiError::new(ErrorCode::Forbidden, text))
         }
         // They came in with a link.
-        (Shows::Nothing, _) if me.passkey.is_none() => Ok(me),
+        (Shows::Nothing, _) if me.passkey.is_none() => Ok(()),
         _ => Err(passkey_first()),
     }
 }
 
 pub fn passkey_first() -> ApiError {
-    ApiError::new(ErrorCode::Forbidden, "Use your passkey again to do this.").at("session")
+    let e = ApiError::new(ErrorCode::NeedsPerson, "Use your passkey again to do this.");
+    ApiError { prove: Some(Prove::Passkey), ..e }
+}
+
+/// The same for who has only the login provider with this name.
+pub fn provider_first(name: &str) -> ApiError {
+    let e = ApiError::new(ErrorCode::NeedsPerson, format!("Sign in with {name} again to do this."));
+    ApiError { prove: Some(Prove::Provider), ..e }
 }
 
 /// Whether the session that asks is still there, in the transaction that depends on it: it may have been ended since.

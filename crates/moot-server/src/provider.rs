@@ -8,7 +8,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, UNIX_EPOCH};
 
-use moot_api::{ApiError, ErrorCode, Time, ToProvider};
+use moot_api::{ApiError, Done, ErrorCode, Time, ToProvider};
 use openidconnect::core::{
     CoreAuthPrompt, CoreAuthenticationFlow, CoreClient, CoreClientAuthMethod, CoreProviderMetadata,
 };
@@ -20,8 +20,9 @@ use openidconnect::{
 use reqwest::redirect::Policy;
 
 use crate::auth::{self, FRESH, Opening, Way, still_there};
-use crate::ops::{Cx, invalid, let_in};
+use crate::ops::{Cx, Place, did, invalid, let_in};
 use crate::passkeys::{Site, What, Whose};
+use crate::questions::Question;
 use crate::{Server, Shared, VERSION, log, store};
 
 /// How long the provider has for one answer.
@@ -194,11 +195,15 @@ pub enum Aim {
     Connect {
         session: i64,
         to: String,
+        /// Of a program that asked for it.
+        question: Option<Box<Question>>,
     },
     /// The same person shows that it is them.
     Again {
         session: i64,
         to: String,
+        /// The hash of the link, when it is the proof for one question.
+        question: Option<[u8; 32]>,
     },
 }
 
@@ -442,7 +447,7 @@ async fn finish(server: &Server, cx: &Cx, aim: Aim, who: Identity, asked_at: Opt
                 Err(e) => Err(e.into()),
             }
         }
-        Aim::Connect { session, to } => {
+        Aim::Connect { session, to, question } => {
             let (me, now) =
                 (cx.asks.account.clone().filter(|me| me.session == session).ok_or(Why::Late)?, server.clock.now());
             let connected = server.accounts.write(move |tx, _| {
@@ -453,9 +458,15 @@ async fn finish(server: &Server, cx: &Cx, aim: Aim, who: Identity, asked_at: Opt
                 store::connect_to_provider(tx, me.id, &who)?;
                 Ok(true)
             });
-            if connected.await? { Ok(to) } else { Err(Why::Taken) }
+            if !connected.await? {
+                return Err(Why::Taken);
+            }
+            if let Some(question) = question {
+                did(Place::Server(server.clone()), cx, &question, Done {}).await;
+            }
+            Ok(to)
         }
-        Aim::Again { session, to } => {
+        Aim::Again { session, to, question } => {
             let me = cx.asks.account.as_ref().filter(|me| me.session == session).ok_or(Why::Late)?;
             let (id, there) = (me.id, who.clone());
             if server.accounts.read(move |tx| store::account_at(tx, &there)).await? != Some(id) {
@@ -464,7 +475,13 @@ async fn finish(server: &Server, cx: &Cx, aim: Aim, who: Identity, asked_at: Opt
             if asked_at.is_none_or(|at| at.0 < server.clock.now().0 - FRESH) {
                 return Err(Why::Stale);
             }
-            if sign_in(server, cx, who, asked_at).await? { Ok(to) } else { Err(Why::Other) }
+            if !sign_in(server, cx, who, asked_at).await? {
+                return Err(Why::Other);
+            }
+            if let Some(link) = question {
+                server.questions.change(&link, server.clock.now(), |one| one.proved = Some(session));
+            }
+            Ok(to)
         }
     }
 }

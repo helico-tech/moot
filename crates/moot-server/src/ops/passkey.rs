@@ -1,10 +1,10 @@
 use moot_api::{
-    ApiError, CreatePasskey, DeletePasskey, Done, ErrorCode, FinishPasskey, List, Nothing, Passkey, Start,
-    UpdatePasskey,
+    ApiError, CreatePasskey, DeletePasskey, Done, ErrorCode, KeepPasskey, List, Nothing, Passkey, Start, UpdatePasskey,
 };
 
-use super::Cx;
-use crate::auth::{self, Opening, SignedIn, still_there};
+use super::allow::{did, going};
+use super::{Cx, Place};
+use crate::auth::{Opening, SignedIn, still_there};
 use crate::passkeys::{self, What, Whose};
 use crate::store::{self, Transaction};
 use crate::{Server, push, text};
@@ -12,26 +12,8 @@ use crate::{Server, push, text};
 /// How many one account has.
 const MOST: u32 = 20;
 
-/// Only a browser can make one, on the page that says so.
-pub async fn create(server: &Server, cx: &Cx, input: CreatePasskey) -> Result<Passkey, ApiError> {
-    let me = cx.account()?.clone();
-    input.name.as_deref().map(text::name).transpose().map_err(|e| e.at("name"))?;
-    server.accounts.read(move |tx| room(tx, &me)).await?;
-    Err(account_page(server, cx).await?)
-}
-
-/// Where the account of whoever asks is looked after: in the settings of a workspace that they are in, the first by its address. Who
-/// is in none has it at `/`.
-pub async fn account_page(server: &Server, cx: &Cx) -> Result<ApiError, ApiError> {
-    let id = cx.account()?.id;
-    let places = server.accounts.read(move |tx| store::workspaces_of(tx, id)).await?;
-    let all = server.workspaces().into_iter().filter(|app| places.contains(&app.id));
-    let first = all.map(|app| app.address.to_string()).min();
-    Ok(cx.in_the_web_app(&first.map_or("/".into(), |address| format!("/{address}/settings/account"))))
-}
-
 pub async fn start(server: &Server, cx: &Cx, _: Nothing) -> Result<Start, ApiError> {
-    let (site, me) = (cx.site(server)?, auth::fresh(server, cx).await?);
+    let (site, me) = (cx.site(server)?, cx.account()?);
     let (host, who) = (site.host().to_string(), me.clone());
     let (account, have) = server
         .accounts
@@ -45,9 +27,12 @@ pub async fn start(server: &Server, cx: &Cx, _: Nothing) -> Result<Start, ApiErr
     Ok(Start { attempt: server.attempts.add(Whose::of(cx), site, what, server.clock.now())?, options })
 }
 
-pub async fn finish(server: &Server, cx: &Cx, input: FinishPasskey) -> Result<Passkey, ApiError> {
+pub async fn finish(server: &Server, cx: &Cx, input: KeepPasskey) -> Result<Passkey, ApiError> {
     let (site, me) = (cx.site(server)?, cx.account()?.clone());
-    let name = text::name(&input.name).map_err(|e| e.at("name"))?;
+    // For who asked for it: with the name that they gave it, if they did.
+    let question = input.secret.map(|secret| going(server, None, cx, &secret, "passkey.create")).transpose()?;
+    let asked = question.as_ref().and_then(|one| one.input["name"].as_str()).map(String::from);
+    let name = text::name(&asked.unwrap_or(input.name)).map_err(|e| e.at("name"))?;
     passkeys::check_size(&input.credential)?;
     let now = server.clock.now();
     let made = match server.attempts.take(&input.attempt, site, now)? {
@@ -65,6 +50,9 @@ pub async fn finish(server: &Server, cx: &Cx, input: FinishPasskey) -> Result<Pa
     });
     let passkey = passkey.await?;
     cx.browser.keep(&session);
+    if let Some(question) = question {
+        did(Place::Server(server.clone()), cx, &question, &passkey).await;
+    }
     Ok(passkey)
 }
 
@@ -86,15 +74,11 @@ pub async fn update(server: &Server, cx: &Cx, input: UpdatePasskey) -> Result<Pa
 }
 
 pub async fn delete(server: &Server, cx: &Cx, input: DeletePasskey) -> Result<Done, ApiError> {
-    let me = auth::fresh(server, cx).await?.clone();
+    let me = cx.account()?.clone();
     let (here, id, now) = (here(cx), input.passkey_id, server.clock.now());
     let removed = server.accounts.write(move |tx, out| {
         still_there(tx, &me, now)?;
-        own(tx, &me, here.as_deref(), id)?;
-        if !store::passkeys(tx, &me, here.as_deref())?.iter().any(|one| one.id != id && one.works_here) {
-            let text = "This is your last passkey here. Add another one first.";
-            return Err(ApiError::new(ErrorCode::Conflict, text).into());
-        }
+        removable(tx, &me, here.as_deref(), id)?;
         store::remove_passkey(tx, id)?;
         only_here(tx, out, &me)?;
         Ok(Done {})
@@ -102,6 +86,39 @@ pub async fn delete(server: &Server, cx: &Cx, input: DeletePasskey) -> Result<Do
     let removed = removed.await?;
     push::end_old(server).await;
     Ok(removed)
+}
+
+/// The passkey with this id, when another one that works here is left without it.
+fn removable(tx: &Transaction, me: &SignedIn, here: Option<&str>, id: i64) -> store::Result<Passkey> {
+    let passkey = own(tx, me, here, id)?;
+    if !store::passkeys(tx, me, here)?.iter().any(|one| one.id != id && one.works_here) {
+        let text = "This is your last passkey here. Add another one first.";
+        return Err(ApiError::new(ErrorCode::Conflict, text).into());
+    }
+    Ok(passkey)
+}
+
+pub mod asks {
+    use super::*;
+    use crate::ops::question::Asked;
+
+    pub async fn create(server: &Server, cx: &Cx, input: CreatePasskey) -> Result<Asked, ApiError> {
+        let me = cx.account()?.clone();
+        let name = input.name.as_deref().map(text::name).transpose().map_err(|e| e.at("name"))?;
+        let lines = name.iter().map(|name| text::quoted(name)).collect();
+        server.accounts.read(move |tx| room(tx, &me)).await?;
+        Ok(Asked::new(CreatePasskey { name, ..input }, Some(lines))?)
+    }
+
+    pub async fn delete(server: &Server, cx: &Cx, input: DeletePasskey) -> Result<Asked, ApiError> {
+        let (me, here) = (cx.account()?.clone(), here(cx));
+        let asked = server.accounts.read(move |tx| {
+            let passkey = removable(tx, &me, here.as_deref(), input.passkey_id)?;
+            let line = format!("{}. It signs you out everywhere but here.", text::quoted(&passkey.name));
+            Asked::new(input, Some(vec![line]))
+        });
+        Ok(asked.await?)
+    }
 }
 
 /// For whoever takes away one of their ways in. Whoever had it can have used a link in the same browser, or have made some, for others

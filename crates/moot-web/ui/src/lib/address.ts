@@ -3,7 +3,7 @@ import { letGo } from "./unsaved";
 /* Where a page is: ui.md, section 3, "Routes". A page belongs to one workspace, or to the server, from its load to its end. */
 
 /** The first part of the server's own pages. What else stands there is the address of a workspace. */
-const PAGES = ["", "setup", "login", "link", "server", "kit"];
+const PAGES = ["", "setup", "login", "link", "account", "server", "kit"];
 
 /** The workspace that a path is in: `/harbour-bikes`, or nothing on a page of the server. */
 export function baseOf(path: string) {
@@ -20,6 +20,9 @@ export function within(path: string) {
   const here = base();
   return here && `${path}/`.toLowerCase().startsWith(`${here}/`) ? path.slice(here.length) || "/" : undefined;
 }
+
+/** Whether only this computer can open it. */
+export const isLocal = (url: string) => ["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname);
 
 /** Where somebody was going, as the server takes it for the way to the login provider and back. One that it would refuse stops nobody: then it is `/`. */
 export function pathFor(from = "") {

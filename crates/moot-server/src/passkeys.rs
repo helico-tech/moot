@@ -18,6 +18,7 @@ use webauthn_rs_proto::ResidentKeyRequirement;
 
 use crate::ops::{Cx, invalid};
 use crate::provider::Aim;
+use crate::questions::Seen;
 use crate::store::{self, Uid};
 use crate::{Server, auth, log};
 
@@ -116,6 +117,13 @@ pub enum What {
         person: Person,
     },
     SignIn(DiscoverableAuthentication),
+    /// For the yes to one question, in this session, as the page showed it: see `ops/allow.rs`.
+    Allow {
+        question: [u8; 32],
+        session: i64,
+        seen: Seen,
+        state: DiscoverableAuthentication,
+    },
     Invite {
         workspace: i64,
         token: [u8; 32],

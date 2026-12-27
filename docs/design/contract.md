@@ -387,7 +387,7 @@ this." The app shows the passkey and calls again.
              "message": "Somebody has to say yes to this in the browser. Open the link, or give it to them. Then send the same again, with question.",
              "open_url": "https://chat.example.com/account/allow#<one secret>", "question": "<another secret>", "expires_at": 1798382413000,
              "prove": null,
-             "about": { "action": "Create a token for a script or an agent", "workspace": "Harbour Bikes",
+             "about": { "action": "Create an access token", "workspace": "Harbour Bikes",
                         "lines": ["“laptop”, for @mia, may manage until 3 January"],
                         "input": { "name": "laptop", "user": 1, "may": "manage", "manage_days": 7 } } } }
 ```
@@ -406,6 +406,8 @@ this." The app shows the passkey and calls again.
 | `passkey.create` | “Safari on iPhone”, when it gets a name |
 | `provider.connect` | Harbour ID |
 | `push.subscribe` | none |
+
+The link is at the address where people open moot and where passkeys work, also when the program asked at another one.
 
 **The page `/account/allow`** ([ui.md](ui.md#516-allow-accountallow)) needs a session of the same person. It shows what is asked in the words above, and when, how and
 from where. There are two buttons.
@@ -1190,7 +1192,8 @@ struct ToProvider { url: String }                 // a path of this server: the 
 struct AllowShown {               // what a program asked for, on the page where one says yes to it
   operation: String,              // "token.create"
   action: String, workspace_name: String?, lines: Vec<String>,   // as in `about` of an error
-  asked_by: AskedBy?,             // the token; null: a browser where the same person is signed in
+  workspace_address: String?,     // of the workspace that it is about
+  asked_with: AskedWith?,             // the token; null: a browser where the same person is signed in
   asked_how: String,              // "cli", "mcp", "http" or "web"
   asked_from: String,             // the address it came from
   asked_at: Time, expires_at: Time,
@@ -1199,7 +1202,7 @@ struct AllowShown {               // what a program asked for, on the page where
   start: Start?,                  // the challenge of this question, when `prove` is "passkey"
   outcome: String?, message: String?,   // answered already: as in AllowDone
 }
-struct AskedBy { token_id: Id, name: String, created_at: Time, workspace_address: String }
+struct AskedWith { token_id: Id, name: String, created_at: Time, workspace_address: String }
 struct AllowDone {
   outcome: String,                // "done", "refused", "no", or "go": now the page does the thing
   message: String?,               // refused: what the operation said
@@ -1435,8 +1438,9 @@ What the page `/account/allow` and its server say to each other ([a person says 
 
 **`allow.show`** · Step of `/account/allow`
 - In: `secret: string`. Out: `AllowShown`. Who: account; the person whose token or session asked.
-- Errors: `gone`, "This question is over. Ask again from where you came.", also for a link that never was one, and for anybody else's. And what the
-  operation refuses by now, such as "Make someone else an owner first."
+- Errors: `gone`, "This question is over. Ask again from where you came.", also for a link that never was one, and for anybody else's.
+- What the operation refuses by now, such as "Make someone else an owner first.", is the answer to the question: `outcome` is `refused` with the `message`,
+  and the program hears it too.
 - The answer has the challenge for this question, when a passkey is to be shown: `start`. One that is answered already says so in `outcome`.
 
 **`allow.answer`** · Step of `/account/allow`

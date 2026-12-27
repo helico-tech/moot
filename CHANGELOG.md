@@ -14,7 +14,9 @@ What changed for people who use or host moot. Newest first.
   - `invite.show` and `invite.join` are asked at the server, and take the whole link as `url`. `invite.join` answers the workspace.
   - `channel.set_notify` needs a level, and `default` is one. A browser sends what it subscribed with to `push.keep`, and goes to the login provider with `provider.start`.
   - On the command line a channel has a place, `moot message list website`, and what `update` changes has a flag, `moot workspace update --name "New name"`.
-- **You say what a token may do: read, write or manage.** Those that you have can write, with the rights of a member, also when you are an admin. Make one that may manage for what an admin does, such as deleting somebody else’s message or making a bot. What gives somebody a way in still asks for a browser: "Sign in with a browser to do this."
+- **You say what a token may do: read, write or manage.** Those that you have can write, with the rights of a member, also when you are an admin. Make one that may manage for what an admin does, such as deleting somebody else’s message or making a bot. What gives somebody a way in, a person says yes to in the browser.
+- **What gives power asks for your passkey, when you showed it more than 10 minutes ago:** now also a new role, a webhook, an invite, and signing out another browser. Whoever signs in through the login provider shows it is them there.
+- An error that asks a browser for a passkey says so in `prove`, with the code `needs_person`. It was hidden in `field`, as `session` or `provider`.
 - **What destroys something asks first.** Without `sure` nothing happens, and the answer says by name what would: `message.delete`, `file.delete`, `channel.archive`, `channel.remove_member`, `user.deactivate`, `token.revoke`, `invite.revoke` and `webhook.delete`, and at a private channel `channel.leave` and `channel.add_member`. A script adds `--sure`. At a terminal moot asks you.
 - **To add somebody to a private channel, a token has to be one that may manage.** They read all of its past at once.
 - A token of yours that nobody used for 90 days ends. That of a bot stays.
@@ -28,6 +30,8 @@ What changed for people who use or host moot. Newest first.
 
 ### What is new
 
+- **A program can ask for what only a person may allow, and you say yes in the browser.** A token, an invite, a role, a webhook: a token that may manage asks for it and gets a link. You see there what is asked, by which token and from where. Allow asks for your passkey, does it, and the program gets the answer. No does nothing. At a terminal `moot` waits for you and goes on by itself. An agent gives you the link. Nothing is done by a token alone, so one that is stolen cannot make another one.
+- A program can also ask for notifications in your browser: the link opens the page with the button.
 - Settings, Access tokens is new. A token lets the command line, a script or an agent act as you, in one workspace. It is shown once; revoke it there, and whatever uses it stops at once. You choose what it may do: read, write, or manage for 1 to 90 days. After those days it can still write. `moot token revoke` without a number ends the one that you use.
 - When somebody’s role changes, their tokens that may manage can only write from then on.
 - Add people says how many messages of a private channel somebody can then read.

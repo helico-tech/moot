@@ -4,6 +4,7 @@ import { box, message, send, toStart } from "../chat";
 import type { TestServer } from "../fixtures";
 import { bytes, give, picture } from "../given";
 import { type Passkey, passkeys, stranger, under } from "../passkey";
+import { pathOf, type Program, programOf, type Question } from "../program";
 import { callerOf, MIA, NOOR, PRIYA, signIn, TOM, VERA, type Who } from "../person";
 import { fakePushService, subscribed } from "../push";
 import type { Serve } from "../server";
@@ -108,6 +109,9 @@ const stockBot = async (page: Page, server: TestServer) => {
     await route.fulfill({ response, json: { ...list, items: list.items.map((one) => ({ ...one, last_used_at: one.name === "deploy script" ? 1_773_325_800_000 : null })) } });
   });
 };
+/** The page where Mia says yes to what a program asked for, with a token of hers that may manage. */
+const allowLink = (asks: (program: Program) => Promise<Question>) => async (server: TestServer) => pathOf(await asks(await programOf(server, callerOf(server, MIA))));
+const asksForAWebhook = (program: Program) => program.asks("webhook.create", { kind: "incoming", name: "Deploys", channel: "deploys" });
 /** A sign-in link for Mia. */
 const signInLink = async (server: TestServer) => (await callerOf(server, MIA)("account.sign_in_link", {})).url;
 /** The same for the address of a workspace, which begins with that of the server. */
@@ -826,7 +830,7 @@ export const screens: Screen[] = [
     id: "settings/passkey-again",
     path: "/settings/account",
     before: (page) => page.route("**/api/v1/account.sign_in_link", (route) => route.fulfill({
-      status: 403, json: { error: { code: "forbidden", message: "Use your passkey again to do this.", field: "session", retry_after: null } } satisfies { error: object },
+      status: 403, json: { error: { code: "needs_person", message: "Use your passkey again to do this.", field: null, prove: "passkey", retry_after: null } } satisfies { error: object },
     })),
     reach: async (page) => { await press(page, "Add a device"); await page.getByRole("alertdialog").waitFor(); },
     allow: [/403/],
@@ -843,7 +847,7 @@ export const screens: Screen[] = [
     before: async (page, server) => {
       await connected(true)(page, server);
       await page.route("**/api/v1/account.sign_in_link", (route) => route.fulfill({
-        status: 403, json: { error: { code: "forbidden", message: "Sign in with Harbour ID again to do this.", field: "provider", retry_after: null } } satisfies { error: object },
+        status: 403, json: { error: { code: "needs_person", message: "Sign in with Harbour ID again to do this.", field: null, prove: "provider", retry_after: null } } satisfies { error: object },
       }));
     },
     reach: async (page) => { await press(page, "Add a device"); await page.getByRole("alertdialog").waitFor(); },
@@ -951,6 +955,29 @@ export const screens: Screen[] = [
       await page.getByRole("group", { name: "Signing secret" }).waitFor();
     },
   },
+  { id: "account/allow", path: allowLink(asksForAWebhook), at: "server" },
+  { id: "account/allow-agent", path: allowLink((agent) => agent.tool("token.create", { name: "nightly report", may: "write" })), at: "server" },
+  { id: "account/allow-browser", path: allowLink((program) => program.asks("push.subscribe", {})), at: "server" },
+  {
+    id: "account/allow-passkey-first",
+    path: allowLink(asksForAWebhook),
+    at: "server",
+    // As for whoever came in with a sign-in link. The demo asks nobody for a passkey.
+    before: (page) => page.route("**/api/v1/allow.show", async (route) => {
+      const response = await route.fetch(), shown = (await response.json()) as Output<"allow.show">;
+      await route.fulfill({ response, json: { ...shown, needs_passkey: true } });
+    }),
+  },
+  { id: "account/allow-done", path: allowLink(asksForAWebhook), at: "server", reach: (page) => press(page, "Allow") },
+  {
+    id: "account/allow-refused",
+    path: allowLink(asksForAWebhook),
+    at: "server",
+    // Meanwhile somebody has put the channel away.
+    reach: async (page, server) => { await callerOf(server, MIA)("channel.archive", { channel: "deploys" }); await press(page, "Allow"); },
+  },
+  { id: "account/allow-no", path: allowLink(asksForAWebhook), at: "server", reach: (page) => press(page, "No") },
+  { id: "account/allow-over", path: "/account/allow#wrong", at: "server", allow: [/410/] },
   { id: "not-found/conversation", path: "/c/99999" },
   {
     id: "server/workspaces",

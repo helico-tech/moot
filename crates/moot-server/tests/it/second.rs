@@ -153,8 +153,9 @@ async fn it_does_what_the_row_says() {
         let second = call().await;
         let end = kept().await;
         if op.right == Right::Browser {
-            // Until M5-17 it only says where to do it.
-            assert_eq!((first.0, &second, &end), (403, &first, &start));
+            // Each time it is another question, and nothing is done before somebody says yes to it.
+            assert_eq!((first.0, second.0, &end), (403, 403, &start));
+            assert!(second.1["error"]["question"].is_string() && second != first);
             continue;
         }
         assert_eq!(first.0, 200, "{first:?}");

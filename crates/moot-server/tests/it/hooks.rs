@@ -44,7 +44,14 @@ pub async fn post(s: &TestServer, path: &str, body: impl Into<reqwest::Body>) ->
     let error = serde_json::from_str::<Value>(&text).unwrap()["error"].take();
     let text = |name: &str| error[name].as_str().map(str::to_string);
     let (code, message) = (text("code").unwrap(), text("message").unwrap());
-    Err(ApiError { status, code, message, field: text("field"), retry_after: error["retry_after"].as_u64() })
+    Err(ApiError {
+        status,
+        code,
+        message,
+        field: text("field"),
+        retry_after: error["retry_after"].as_u64(),
+        prove: None,
+    })
 }
 
 async fn says(s: &TestServer, path: &str, text: &str) -> Result<String, ApiError> {

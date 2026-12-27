@@ -86,6 +86,8 @@ impl Limits {
             | "passkey.finish"
             | "provider.start"
             | "provider.again"
+            | "allow.show"
+            | "allow.answer"
             | "invite.show"
             | "invite.start"
             | "invite.finish"

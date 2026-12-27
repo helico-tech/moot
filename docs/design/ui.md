@@ -784,7 +784,7 @@ A card as those of [5.1](#51-signed-out-pages), with the menu of nothing: whoeve
 `allow.show`, and `allow.answer` for each button.
 
 ```
-laptop asks: Create an outgoing webhook, or an address that posts
+laptop asks: Create a webhook
 
   In Harbour Bikes
   “Deploys”, into #deploys
@@ -803,7 +803,7 @@ Did you not ask for this? Then say no, and revoke it.
   and comes back, and then says Allow.
 - With an answer that has a secret in it, and asked over MCP, one line more says that the agent will see it.
 - "revoke it" is a link to the access tokens of that workspace.
-- "Allow" of `passkey.create`, `provider.connect` and `push.subscribe` goes on in the same card with the button that Account and Notifications have.
+- "Allow" of `passkey.create`, `provider.connect` and `push.subscribe` goes on in the same card, with one button in the place of the two: it does what the one in Account or Notifications does.
 
 | State | Shows |
 |---|---|
@@ -1098,13 +1098,15 @@ archive, access token, incoming webhook, outgoing webhook.
 | For one workspace | For {Harbour Bikes} only. |
 | A program needs a yes (the server) | Somebody has to say yes to this in the browser. Open the link, or give it to them. Then send the same again, with question. · Somebody said no to this in the browser. · This question is over. It may have been done: look first, and then ask again without question. · This belongs to another question. · There are already 5 open questions. Answer one, or wait. |
 | The same, in a terminal | Say yes in the browser: {link} · You can stop waiting with Ctrl+C. The question stays for 10 minutes. (without a terminal) Then run this: `moot {…} --question {…}` |
-| Allow | {laptop} asks: {Create a token for a script or an agent} · In {Harbour Bikes} · Asked {1 minute} ago {over MCP}, from {203.0.113.9}. (from the command line, over HTTP, in a browser) · {laptop} is an access token of yours, made on {3 December}. · Did you not ask for this? Then say no, and revoke it. (the last two words are a link) · No · Allow · Sign in with {Harbour ID} |
-| Allow, asked in a browser | A browser where you are signed in asks: {Make a passkey} · Did you not ask for this? Then say no, and look where you are signed in. |
+| Allow | {laptop} asks: {Create an access token} · In {Harbour Bikes} · Asked {1 minute} ago {over MCP}, from {203.0.113.9}. (from the command line, over HTTP, in a browser) · {laptop} is an access token of yours, made on {3 December}. · Did you not ask for this? Then say no, and revoke it. (the last two words are a link) · No · Allow · Sign in with {Harbour ID} |
+| Allow, asked in a browser | A browser where you are signed in asks: {Make one more passkey} · Did you not ask for this? Then say no, and look where you are signed in. |
 | Allow, a secret for an agent | The agent will see the new {token}, and it stays in its conversation. (token, invite link, webhook address, sign-in link) |
 | Allow, done | Done. · You can close this page. · {laptop} gets the new {token} now. If it does not, revoke it. (a webhook: delete it. A sign-in link: make a new one, and this one stops working.) |
 | Allow, refused · no | That didn’t work. (with what the server said) · Nothing happened. · You can close this page. |
 | Allow, changed · over | This changed since you looked. Look again. · This question is over. Ask again from where you came. |
 | Allow, no passkey yet | Make a passkey first · You have nothing yet to show that it is you. · Make a passkey |
+| Allow, what only a browser does | Make a passkey · Connect · Show notifications on this device |
+| Allow, not loaded | Can’t load this question · moot didn’t answer. Check your connection and try again. · Try again |
 | Revoke token | Revoke “{laptop}”? · Anything using it stops working at once. |
 | Revoke invite | Revoke this invite? · Made by {Priya Nair}, {0 of 1 used}, ends {in 21 hours}. Nobody can join with it any more. |
 | Delete webhook | Delete “{Workshop bot}”? · Its address stops working at once. (outgoing: Made by {Tom Becker}, {2 March, 09:20}. Events are no longer sent to {status.example.com}.) |
@@ -1338,9 +1340,9 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `account/allow` | the link that `webhook.create` answers to a token of Mia that may manage: “Deploys”, into `#deploys` | M5 |
 | `account/allow-agent` | the same of `token.create`, asked over MCP | M5 |
 | `account/allow-browser` | the link of `push.subscribe` | M5 |
-| `account/allow-passkey-first` | signed in with a link, no passkey, on a server that is not the demo | M5 |
+| `account/allow-passkey-first` | the same as `account/allow`, `allow.show` says that there is no passkey yet | M5 |
 | `account/allow-done` | Allow in `account/allow` | M5 |
-| `account/allow-refused` | the same, and `allow.answer` says that the operation refused | M5 |
+| `account/allow-refused` | the same, and `#deploys` was archived meanwhile | M5 |
 | `account/allow-no` | No in `account/allow` | M5 |
 | `account/allow-over` | `/account/allow#wrong` | M5 |
 | `server/workspaces` | `/server/workspaces`, with a third one that Mia is not in | M2.5 |

@@ -1476,6 +1476,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/allow.show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Show what a program asks for, to whom it asks */
+        post: operations["allow.show"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/allow.answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Say yes or no to what a program asks for. A yes does it */
+        post: operations["allow.answer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/passkey.start": {
         parameters: {
             query?: never;
@@ -1692,12 +1726,16 @@ export interface components {
         MakeSignInLink: {
             /** @description A person: the handle [default: you] */
             account?: string | null;
+            /** @description Who asked and has a link already: the question of that answer */
+            question?: string | null;
         };
         SetServerAdmin: {
             /** @description A person: the handle */
             account: string;
             /** @description Whether they are a server admin from now on */
             server_admin: boolean;
+            /** @description Who asked and has a link already: the question of that answer */
+            question?: string | null;
         };
         RevokeSession: {
             /**
@@ -1705,10 +1743,14 @@ export interface components {
              * @description The browser: the id that auth list-sessions shows
              */
             session_id: number;
+            /** @description Who asked and has a link already: the question of that answer */
+            question?: string | null;
         };
         CreatePasskey: {
             /** @description What to call it, such as Safari on Mac [default: the browser that makes it] */
             name?: string | null;
+            /** @description Who asked and has a link already: the question of that answer */
+            question?: string | null;
         };
         UpdatePasskey: {
             /**
@@ -1725,6 +1767,13 @@ export interface components {
              * @description The passkey: its id
              */
             passkey_id: number;
+            /** @description Who asked and has a link already: the question of that answer */
+            question?: string | null;
+        };
+        /** @description The same, for what somebody says yes to in the browser. */
+        OnlyQuestion: {
+            /** @description Who asked and has a link already: the question of that answer */
+            question?: string | null;
         };
         ListMessages: {
             /** @description A channel: its name, or its id. Or a person: @tom */
@@ -2038,6 +2087,8 @@ export interface components {
             user: components["schemas"]["UserRef"];
             /** @description What they are from now on */
             role: components["schemas"]["Role"];
+            /** @description Who asked and has a link already: the question of that answer */
+            question?: string | null;
         };
         /** @enum {string} */
         Role: "owner" | "admin" | "member";
@@ -2063,6 +2114,8 @@ export interface components {
              * @default 10
              */
             max_uses?: number;
+            /** @description Who asked and has a link already: the question of that answer */
+            question?: string | null;
         };
         RevokeInvite: {
             /**
@@ -2100,6 +2153,8 @@ export interface components {
              * @default 7
              */
             manage_days?: number | null;
+            /** @description Who asked and has a link already: the question of that answer */
+            question?: string | null;
         };
         /**
          * @description What a token may do. With the first two it has the rights of a member, whatever its person is.
@@ -2127,6 +2182,8 @@ export interface components {
             channel?: components["schemas"]["ChannelRef"] | null;
             /** @description For outgoing: the address to send to */
             url?: string | null;
+            /** @description Who asked and has a link already: the question of that answer */
+            question?: string | null;
         };
         /**
          * @description Which way the messages go.
@@ -2210,6 +2267,48 @@ export interface components {
             /** @description Of somebody of the made-up team */
             handle: string;
         };
+        ShowAllow: {
+            /** @description What stands behind # in the link to say yes */
+            secret: string;
+        };
+        AnswerAllow: {
+            /** @description What stands behind # in the link to say yes */
+            secret: string;
+            /** @description Yes or no */
+            allow: boolean;
+            /** @description What the challenge of this question was called */
+            attempt?: string | null;
+            /** @description What the browser answered to it, in the JSON form of the standard */
+            credential?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** @description For one more, by who has an account. */
+        KeepPasskey: {
+            /** @description What the start answered */
+            attempt: string;
+            /** @description What the browser answered, in the JSON form of the standard */
+            credential: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description What to call it, such as Safari on Mac
+             * @default Passkey
+             */
+            name?: string;
+            /** @description What stands behind # in the link to say yes, when it is for that */
+            secret?: string | null;
+        };
+        /** @description The same for who is signed in. */
+        AskProvider: {
+            /**
+             * @description Where to come back to: a path of this server
+             * @default /
+             */
+            to?: string;
+            /** @description What stands behind # in the link to say yes, when it is for that */
+            secret?: string | null;
+        };
         StartInvite: {
             /** @description What stands behind # in the invite link */
             token: string;
@@ -2225,6 +2324,8 @@ export interface components {
             p256dh: string;
             /** @description The secret that goes with it, in base64url */
             auth: string;
+            /** @description What stands behind # in the link to say yes, when it is for that */
+            secret?: string | null;
         };
         SetPresence: {
             /** @description Whether you are there. It says so for 10 minutes, as long as an event stream of yours is open */
@@ -3081,6 +3182,64 @@ export interface components {
         ToProvider: {
             /** @description A path of this server. It works once, within 5 minutes, and in this browser only. */
             url: string;
+        };
+        /** @description What a program asked for, on the page where a person says yes to it. */
+        AllowShown: {
+            /** @description Its id: `token.create`. */
+            operation: string;
+            /** @description What would be done, in the words of the operation. */
+            action: string;
+            /** @description The name of the workspace. `null` when it is about the server. */
+            workspace_name: string | null;
+            workspace_address: string | null;
+            /** @description To whom or to what, in names. What others wrote stands between quotes. */
+            lines: string[];
+            /** @description The token that asked. `null`: it was a browser where you are signed in. */
+            asked_with: components["schemas"]["AskedWith"] | null;
+            /** @description Over what a question came: the command line, MCP, HTTP, or a page of the web app. Today: `cli`, `mcp`, `http`, `web`. More can come. */
+            asked_how: string;
+            /** @description The address that it came from. */
+            asked_from: string;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            asked_at: number;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            expires_at: number;
+            /** @description What Allow asks to show. `null`: nothing any more, or nothing at all. */
+            prove: string | null;
+            /** @description Whether there is nothing to show yet, so that a passkey has to be made first. */
+            needs_passkey: boolean;
+            /** @description The challenge of this question, when it is a passkey. */
+            start: components["schemas"]["Start"] | null;
+            /** @description Set: it was answered already. */
+            outcome: string | null;
+            /** @description What the operation said, when it was refused. */
+            message: string | null;
+        };
+        /** @description A token that asked for something. */
+        AskedWith: {
+            /** Format: int64 */
+            token_id: number;
+            name: string;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            created_at: number;
+            /** @description Of the workspace where it is. */
+            workspace_address: string;
+        };
+        /** @description What came of a yes or a no. */
+        AllowDone: {
+            /** @description What came of a question. `go`: now the page does the thing. Today: `done`, `refused`, `no`, `go`. More can come. */
+            outcome: string;
+            /** @description What the operation said, when it was refused. */
+            message: string | null;
         };
         WorkspaceUpdatedEvent: {
             /**
@@ -4087,7 +4246,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Nothing"];
+                "application/json": components["schemas"]["OnlyQuestion"];
             };
         };
         responses: {
@@ -4120,7 +4279,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Nothing"];
+                "application/json": components["schemas"]["OnlyQuestion"];
             };
         };
         responses: {
@@ -5728,7 +5887,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Nothing"];
+                "application/json": components["schemas"]["OnlyQuestion"];
             };
         };
         responses: {
@@ -6018,6 +6177,72 @@ export interface operations {
             };
         };
     };
+    "allow.show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShowAllow"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AllowShown"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "allow.answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnswerAllow"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AllowDone"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     "passkey.start": {
         parameters: {
             query?: never;
@@ -6060,7 +6285,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["FinishPasskey"];
+                "application/json": components["schemas"]["KeepPasskey"];
             };
         };
         responses: {
@@ -6093,7 +6318,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["UseProvider"];
+                "application/json": components["schemas"]["AskProvider"];
             };
         };
         responses: {
@@ -6126,7 +6351,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["UseProvider"];
+                "application/json": components["schemas"]["AskProvider"];
             };
         };
         responses: {

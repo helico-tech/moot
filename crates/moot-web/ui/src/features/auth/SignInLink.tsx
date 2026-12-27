@@ -1,7 +1,8 @@
 import type { ComponentProps } from "react";
 import { CopyField } from "@/components/ui/copy-field";
 import { Dialog, DialogClose } from "@/components/ui/dialog";
-import { isLocal, OnlyHere } from "@/features/invites/InvitePeople";
+import { OnlyHere } from "@/features/invites/InvitePeople";
+import { isLocal } from "@/lib/address";
 
 type Props = Pick<ComponentProps<typeof Dialog>, "title" | "text" | "back"> & {
   open: boolean;

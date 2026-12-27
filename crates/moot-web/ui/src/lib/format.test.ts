@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "vitest";
-import { count, date, day, lastUsed, moment, names, sameDay, shortTime, size, time, until } from "./format";
+import { ago, count, date, day, lastUsed, moment, names, sameDay, shortTime, size, time, until } from "./format";
 
 const now = new Date(2026, 2, 12, 14, 30).getTime(), MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 
@@ -14,6 +14,11 @@ test("when something was last used", () => {
   expect(lastUsed(now - DAY, now)).toBe("Last used yesterday");
   expect(lastUsed(new Date(2026, 2, 2).getTime(), now)).toBe("Last used 2\u00a0March");
   expect(lastUsed(new Date(2025, 2, 2).getTime(), now)).toBe("Last used 2\u00a0March\u00a02025");
+});
+
+test("how long ago", () => {
+  const now = Date.UTC(2026, 2, 2, 9, 20), all = [[-5000, "just now"], [59_999, "just now"], [60_000, "1 minute ago"], [599_999, "9 minutes ago"]] as const;
+  for (const [since, words] of all) expect(ago(now - since, now), `${since} ms`).toBe(words);
 });
 
 test("how long until then", () => {

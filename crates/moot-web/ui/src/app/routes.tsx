@@ -1,7 +1,7 @@
 import { Navigate, Route, Routes, useLocation } from "react-router";
 import { ListSkeleton } from "@/components/ui/list-row";
 import { CardSkeleton } from "@/features/auth/Card";
-import { Invite, Link, Login, Setup } from "@/features/auth/pages";
+import { Allow, Invite, Link, Login, Setup } from "@/features/auth/pages";
 import { Channels } from "@/features/channels/Channels";
 import { Conversation } from "@/features/conversation/Conversation";
 import { People } from "@/features/people/People";
@@ -48,6 +48,7 @@ const OfServer = () => (
     <Route path="/setup" element={<Setup />} />
     <Route path="/login" element={<Login />} />
     <Route path="/link" element={<Link />} />
+    <Route path="/account/allow" element={<Allow />} />
     <Route path="/" element={<Entrance />} />
     <Route path="/server" element={<ServerShell />}>
       <Route index element={<Navigate to={WORKSPACES.to} replace />} />

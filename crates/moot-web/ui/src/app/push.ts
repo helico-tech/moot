@@ -25,10 +25,10 @@ export const WHY = {
 
 const canPush = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 
-function pushes(): Pushes {
+function pushes(at = base()): Pushes {
   if (!canPush()) return isApple() && !matchMedia("(display-mode: standalone)").matches ? "install" : "none";
   if (Notification.permission === "denied") return "blocked";
-  return Notification.permission === "granted" && kept(choiceAt(base())) === "on" ? "on" : "off";
+  return Notification.permission === "granted" && kept(choiceAt(at)) === "on" ? "on" : "off";
 }
 
 const watchers = new Set<() => void>();
@@ -45,14 +45,14 @@ function watch(changed: () => void) {
 }
 export const usePushes = () => useSyncExternalStore(watch, pushes);
 
-const choose = (choice: "on" | "off" | "") => { keep(choiceAt(base()), choice); tell(); };
+const choose = (choice: "on" | "off" | "", at = base()) => { keep(choiceAt(at), choice); tell(); };
 
 /** One at a time, over all tabs and workspaces: one that starts would find a subscription that another is still making, and nobody's. */
 const inTurn = <T>(work: () => Promise<T>) => navigator.locks.request("moot.push", work);
 
-/** The worker of this workspace, once it runs. Not `ready`: that waits without end on a page that was loaded at `/harbour-bikes`, which is outside `/harbour-bikes/`. */
-async function worker() {
-  const registration = await navigator.serviceWorker.register("/sw.js", { scope: `${base()}/` }), comes = registration.installing ?? registration.waiting;
+/** The worker of a workspace, once it runs. Not `ready`: that waits without end on a page that was loaded at `/harbour-bikes`, which is outside `/harbour-bikes/`. */
+async function worker(at = base()) {
+  const registration = await navigator.serviceWorker.register("/sw.js", { scope: `${at}/` }), comes = registration.installing ?? registration.waiting;
   if (!registration.active && comes) {
     await new Promise<void>((done, fail) => comes.addEventListener("statechange", () => {
       if (comes.state === "activated") done();
@@ -73,32 +73,36 @@ async function sure(ask: () => Promise<unknown>) {
   }
 }
 
-function send(subscription: PushSubscription) {
+function send(subscription: PushSubscription, at = base(), secret: string | null = null) {
   const { endpoint = "", keys: { p256dh = "", auth = "" } = {} } = subscription.toJSON();
-  return sure(() => call("push.keep", { endpoint, p256dh, auth }));
+  return sure(() => call("push.keep", { endpoint, p256dh, auth, secret }, undefined, at));
 }
 
-/** From a press, and before anything else is waited for: a browser asks for the permission only then. Says how it is after that. */
-export async function turnOn(): Promise<Pushes> {
-  if (pushes() !== "off") return pushes();
+/**
+ * From a press, and before anything else is waited for: a browser asks for the permission only then. Says how it is after that.
+ * `at` and `secret`: for the workspace of a question, on the page where somebody said yes to it. There it is done also when it was on.
+ */
+export async function turnOn(at = base(), secret?: string): Promise<Pushes> {
+  const now = pushes(at);
+  if (now !== "off" && !(now === "on" && secret)) return now;
   const answer = await Notification.requestPermission();
   tell();
-  if (answer !== "granted") return pushes();
+  if (answer !== "granted") return pushes(at);
   await inTurn(async () => {
-    const manager = await worker(), { key } = await call("push.key", {});
+    const manager = await worker(at), { key } = await call("push.key", {}, undefined, at);
     await (await manager.getSubscription())?.unsubscribe(); // it can be for another key
-    choose("on"); // before it is: when somebody leaves the page now, the next one finishes it, and does not take it for somebody else's
+    choose("on", at); // before it is: when somebody leaves the page now, the next one finishes it, and does not take it for somebody else's
     let subscription: PushSubscription | undefined;
     try {
       subscription = await manager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-      await send(subscription);
+      await send(subscription, at, secret);
     } catch (error) {
-      choose("");
+      choose("", at);
       await subscription?.unsubscribe();
       throw error;
     }
   });
-  return pushes();
+  return pushes(at);
 }
 
 export const turnOff = () => inTurn(async () => {

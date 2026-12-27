@@ -8,6 +8,7 @@ use axum::extract::State;
 use axum::handler::Handler;
 use axum::http::{HeaderMap, StatusCode, Uri};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use moot_api::May;
 use moot_server::events::Times;
 use moot_server::store::{self, Subscription};
 use moot_server::{App, auth};
@@ -216,7 +217,7 @@ mod keep {
         let s = TestServer::start().await;
         for client in [s.bot("bot").await, s.member("ada").await.with_token().await] {
             let e = client.fails("push.keep", sample("push.keep")).await;
-            super::super::is(e, 403, "Sign in with a browser to do this.");
+            super::super::is(e, 403, "Only a browser can do this.");
         }
         assert_eq!(subscribed(&s).await.len(), 0);
     }
@@ -281,13 +282,13 @@ mod keep {
 mod subscribe {
     use super::*;
 
-    /// Only the browser itself can: whoever asks hears where, and nothing changes.
+    /// Only the browser itself can: whoever asks hears where, and nothing changes. The page itself is in `allow.rs`.
     #[tokio::test]
     async fn works() {
         let s = TestServer::start().await;
-        let page = format!("Do this in the web app: http://localhost:{}/test/settings/notifications", s.addr.port());
-        for client in [s.owner(), s.member("ada").await, s.member("ben").await.with_token().await] {
-            super::super::is(client.fails("push.subscribe", nothing()).await, 403, &page);
+        for client in [s.owner(), s.member("ada").await, s.member("ben").await.with_token_that(May::Manage).await] {
+            let asked = client.needs_a_yes("push.subscribe", nothing()).await;
+            assert_eq!((&asked["about"]["workspace"], &asked["about"]["lines"]), (&json!("Test"), &json!([])));
         }
         assert_eq!(subscribed(&s).await.len(), 0);
     }
@@ -297,7 +298,14 @@ mod subscribe {
         refused_without_a_session("push.subscribe", nothing()).await;
         let s = TestServer::start().await;
         let e = s.bot("bot").await.fails("push.subscribe", nothing()).await;
-        super::super::is(e, 403, "Only a person can do this.");
+        super::super::is(e, 403, "A bot cannot do this.");
+        super::super::needs_another_key(s.owner().with_token().await.fails("push.subscribe", nothing()).await);
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        super::super::no_such_question("push.subscribe").await;
+        let s = TestServer::start().await;
         // What the browser subscribed with goes to the step.
         assert_eq!(s.owner().fails("push.subscribe", sample("push.keep")).await.code, "invalid");
     }

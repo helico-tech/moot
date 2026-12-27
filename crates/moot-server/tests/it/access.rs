@@ -12,7 +12,9 @@ use crate::mcp;
 use crate::samples::sample;
 use crate::server::{ApiError, Client, Events, TestServer, nothing, sure};
 
-const BROWSER: &str = "Sign in with a browser to do this.";
+const BROWSER: &str = "Only a browser can do this.";
+
+const NO_BOTS: &str = "A bot cannot do this.";
 
 const ADMINS: &str = "Only an admin can do this.";
 
@@ -54,8 +56,9 @@ enum Rule {
     /// Who is signed in with a browser. A token gets nowhere, and so a bot does not either. Only for a step: of an operation the word
     /// of its row says it.
     WithASession,
-    /// Every person, and all are told where in the web app it is.
-    PersonInTheWebApp,
+    /// Every person, and all have to say yes to it in the browser first, with whatever they came. Of the rows with `passkey` a session needs no
+    /// line: the test looks at the token too.
+    PersonInTheBrowser,
     /// Everyone who is signed in and is no bot.
     Person,
     /// Everyone who is signed in, about what they made themselves. An admin about everybody's.
@@ -78,14 +81,15 @@ fn rule(id: &str) -> Rule {
             Rule::AccountWith("This server has no login provider.")
         }
         "account.sign_in_link" | "passkey.start" | "passkey.list" => Rule::Account,
-        "passkey.create" => Rule::AccountWith("Do this in the web app: "),
+        "passkey.create" => Rule::AccountWith("Somebody has to say yes to this in the browser. "),
+        "allow.show" | "allow.answer" => Rule::AccountWith("This question is over. Ask again from where you came."),
         "passkey.finish" => Rule::AccountWith("That took too long. Try again."),
         "passkey.update" | "passkey.delete" => Rule::AccountWith("You have no such passkey."),
         "auth.revoke_session" => Rule::AccountWith("You are not signed in there."),
         "invite.join" => Rule::AccountWith("This invite link doesn’t work."),
         "auth.logout" | "auth.list_sessions" | "account.show" | "account.update" => Rule::Account,
         "account.list" | "account.set_admin" | "workspace.list" | "workspace.create" => Rule::ServerAdmin,
-        "push.subscribe" => Rule::PersonInTheWebApp,
+        "push.subscribe" => Rule::PersonInTheBrowser,
         "push.keep" => Rule::WithASession,
         "token.list" | "token.revoke" => Rule::OwnToken,
         // Themselves: who may change whom is in `ops/user.rs`.
@@ -214,19 +218,36 @@ async fn every_operation_lets_in_who_may_call_it() {
             };
             // A token of who is in the workspace: as far as the word of the row, and the role before that. What each of the three may is
             // in `mcp_says_what_http_says`.
-            let shut = matches!(op.right, Some(Right::Manage | Right::Passkey));
+            let asks_a_person = matches!(op.right, Some(Right::Passkey | Right::Browser));
+            let shut = asks_a_person || op.right == Some(Right::Manage);
             if op.scope == Scope::Workspace && shut && !nobody && !out && rule != Rule::OwnToken {
                 let e = refused(&s, &caller.with_token().await, op.id, sample(op.id)).await;
                 let why = match *name {
                     _ if op.who == Who::Admin && !admin => ADMINS.into(),
+                    "bot" if asks_a_person => NO_BOTS.into(),
                     "bot" => BOTS_KEY.into(),
                     _ => key_may_not(caller),
                 };
                 assert_eq!((e.status, e.code.as_str(), e.message), (403, "forbidden", why));
-                if op.right == Some(Right::Passkey) && *name != "bot" {
-                    let e = refused(&s, &caller.with_token_that(May::Manage).await, op.id, sample(op.id)).await;
-                    let why = if op.who == Who::Admin && !admin { ADMINS } else { BROWSER };
-                    assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (403, "forbidden", why));
+                if asks_a_person {
+                    let manages = caller.with_token_that(May::Manage).await;
+                    let mut input = sample(op.id);
+                    // One of whom something would change.
+                    if op.id == "user.set_role" {
+                        input = json!({"user": other.id, "role": if *name == "owner" { "member" } else { "admin" }});
+                    }
+                    if *name == "bot" || op.who == Who::Admin && !admin {
+                        let e = refused(&s, &manages, op.id, input).await;
+                        let why = if op.who == Who::Admin { ADMINS } else { NO_BOTS };
+                        assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (403, "forbidden", why));
+                    } else {
+                        manages.needs_a_yes(op.id, input).await;
+                        assert_eq!(
+                            s.app.store.read(newest_seq).await.unwrap(),
+                            before,
+                            "it asks, and does it all the same"
+                        );
+                    }
                 }
                 // It has nothing else.
                 if *name == "bot" {
@@ -332,12 +353,13 @@ async fn every_operation_lets_in_who_may_call_it() {
                         caller.with_session().await.call(op.id, sample(op.id)).await;
                     }
                 }
-                Rule::PersonInTheWebApp if *name != "bot" => {
-                    for client in [caller, &caller.with_token().await] {
-                        let e = refused(&s, client, op.id, sample(op.id)).await;
-                        assert_eq!((e.status, e.code.as_str()), (403, "forbidden"));
-                        assert!(e.message.starts_with("Do this in the web app: http://localhost:"), "{}", e.message);
-                    }
+                Rule::PersonInTheBrowser => {
+                    caller.needs_a_yes(op.id, sample(op.id)).await;
+                    assert_eq!(
+                        s.app.store.read(newest_seq).await.unwrap(),
+                        before,
+                        "it asks, and does it all the same"
+                    );
                 }
                 Rule::Own => {
                     let theirs = made(&other).await;
@@ -391,12 +413,12 @@ async fn every_operation_lets_in_who_may_call_it() {
                         }
                     }
                 }
-                Rule::Person | Rule::PersonInTheWebApp if *name == "bot" => {
+                Rule::Person if *name == "bot" => {
                     let e = refused(&s, caller, op.id, sample(op.id)).await;
                     let people = "Only a person can do this.";
                     assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (403, "forbidden", people));
                 }
-                Rule::SignedIn | Rule::Admin | Rule::Person | Rule::PersonInTheWebApp => {
+                Rule::SignedIn | Rule::Admin | Rule::Person => {
                     let mut input = sample(op.id);
                     // An admin does nothing to the owner of the sample. Whoever is taken out here is let in again by the next one.
                     if rule == Rule::Admin && input.get("user").is_some() {
@@ -444,7 +466,7 @@ async fn mcp_says_what_http_says() {
             callers.push((name, may, person.with_token_that(may).await));
         }
     }
-    let (mut worked, mut refused, mut by_the_key) = (0, 0, 0);
+    let (mut worked, mut refused, mut by_the_key, mut asked) = (0, 0, 0, 0);
     for (name, may, caller) in &callers {
         // At the address that rmcp's client asks: an answer has it in it.
         let host = s.addr.to_string();
@@ -489,15 +511,31 @@ async fn mcp_says_what_http_says() {
             let least = match op.right {
                 Right::Read => May::Read,
                 Right::Write => May::Write,
-                Right::Manage | Right::Passkey => May::Manage,
-                // It says to everybody where in the web app it is.
-                Right::Browser => May::Read,
+                Right::Manage | Right::Passkey | Right::Browser => May::Manage,
             };
+            let asks_a_person = matches!(op.right, Right::Passkey | Right::Browser);
             let admin = ["admin", "owner"].contains(name);
             let says = http["error"]["message"].as_str().unwrap_or_default();
+            if http["error"]["code"] == "needs_person" {
+                assert!(asks_a_person && *may == May::Manage && *name != "bot", "{http}");
+                assert!(admin || op.who == Who::Member, "{http}");
+                // Each call has a question of its own.
+                let (mut one, mut other) = (http["error"].clone(), over_mcp["structuredContent"]["error"].clone());
+                for secret in ["open_url", "question"] {
+                    let (one, other) = (one[secret].take(), other[secret].take());
+                    assert!(one.is_string() && other.is_string() && one != other, "{http}");
+                }
+                assert_eq!(one, other);
+                assert_eq!(s.app.store.read(newest_seq).await.unwrap(), before, "it asks, and does it all the same");
+                // So that there is room for the next.
+                s.clock().advance(std::time::Duration::from_secs(600));
+                asked += 1;
+                continue;
+            }
             if op.scope == Scope::Workspace && *name != "nobody" {
                 let expected = match *name {
                     _ if op.who == Who::Admin && !admin => ADMINS.into(),
+                    "bot" if asks_a_person => NO_BOTS.into(),
                     _ if *may >= least => says.to_string(),
                     "bot" => BOTS_KEY.into(),
                     _ => key_may_not(&caller),
@@ -509,7 +547,8 @@ async fn mcp_says_what_http_says() {
                     .contains(&op.id)
                     && admin
                     && *may < May::Manage;
-                assert_eq!(by_key, status == 403 && !says.starts_with(ADMINS) && (*may < least || theirs), "{http}");
+                let other = says.starts_with(ADMINS) || says == NO_BOTS;
+                assert_eq!(by_key, status == 403 && !other && (*may < least || theirs), "{http}");
                 assert_eq!(http["error"]["open_url"].is_string(), by_key && *name != "bot", "{http}");
                 by_the_key += i32::from(by_key);
                 if *may == May::Manage && op.right == Right::Manage && (admin || op.who == Who::Member) {
@@ -533,6 +572,8 @@ async fn mcp_says_what_http_says() {
     }
     assert!(worked > 250 && refused > 100, "{worked} worked and {refused} did not: that is not every kind of caller");
     assert!(by_the_key > 60, "only {by_the_key} times the key was what said no");
+    // Three rows that a member may ask for, and the two of an admin, where the owner in the sample is not for an admin to change.
+    assert_eq!(asked, 3 + 4 + 4, "somebody has to say yes");
 }
 
 /// What an admin may do because they are one, to a thing of somebody else. Without a key that may manage they are a member, and hear that

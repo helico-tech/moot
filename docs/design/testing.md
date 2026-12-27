@@ -50,7 +50,7 @@ crates/moot-server/tests/it/
   workspaces.rs  two workspaces side by side: section 9.6, and what a crash between two databases leaves (2.6)
   passkey.rs     an authenticator in software, about 40 lines (passkeys.md)
   signing_in.rs  passkeys and sign-in links across the operations: sections 9.5 and 9.6
-  provider.rs    a small login provider, and signing in with it: section 9.7
+  provider.rs    a small login provider, and signing in with it: section 9.8
   ops/           one file per noun: message.rs, channel.rs, …
 ```
 
@@ -448,7 +448,7 @@ E1-20 was about plain HTTP on a network. M2.5 takes it away: E7-10 says what hap
 | E6-03 upgrade | start the last released binary, chat, stop; start this one on the folder | all there; a tab that was open all along reconnects, can still send, and opens the emoji picker and Settings |
 | E6-04 twenty people | 20 contexts in one channel, each sends 5 | all 100 on every page, once each |
 
-**E7: `e2e/workspaces.spec.ts`, `passkeys.spec.ts`**
+**E7: `e2e/workspaces.spec.ts`, `passkeys.spec.ts`, `allow.spec.ts`**
 
 | Id | Steps | Asserts |
 |---|---|---|

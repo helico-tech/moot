@@ -18,6 +18,7 @@ const OF_SERVER: Record<ServerOp, true> = {
   "provider.connect": true, "provider.start": true, "provider.again": true, "provider.disconnect": true,
   "workspace.list": true, "workspace.create": true,
   "invite.show": true, "invite.join": true,
+  "allow.show": true, "allow.answer": true,
 };
 
 export class ApiError extends Error {
@@ -25,12 +26,15 @@ export class ApiError extends Error {
   /** The server's code, or "network" when no answer of the server came back. */
   readonly code: Schema<"ApiError">["code"] | "network";
   readonly field: string | null;
+  /** What the server wants to have seen just before it does this. */
+  readonly prove: Schema<"ApiError">["prove"] | null;
   readonly retryAfter: number | null;
   constructor(status: number, error?: Schema<"ApiError">) {
     super(error?.message ?? "The server did not answer.");
     this.status = status;
     this.code = error?.code ?? "network";
     this.field = error?.field ?? null;
+    this.prove = error?.prove ?? null;
     this.retryAfter = error?.retry_after ?? null;
   }
 }
@@ -75,13 +79,14 @@ async function answerTo<T>(ask: () => Promise<Response>, canBeOut = true) {
   return body as T;
 }
 
-export const call = <O extends Op>(op: O, input: Input<O>, signal?: AbortSignal) => answerTo<Output<O>>(() => fetch(pathOf(op, base()), {
+/** `at`: the workspace that it is asked of, when that is not the one of this page. */
+export const call = <O extends Op>(op: O, input: Input<O>, signal?: AbortSignal, at = base()) => answerTo<Output<O>>(() => fetch(pathOf(op, at), {
   method: "POST",
   headers: { "content-type": "application/json" },
   body: JSON.stringify(input),
   signal: signal ?? null,
   keepalive: op === "presence.set", // the last one goes out while the page closes
-}).catch((e: unknown) => { throw signal?.aborted ? e : new ApiError(0); }), op !== "auth.finish"); // to that one it is a passkey that moot does not know
+}).catch((e: unknown) => { throw signal?.aborted ? e : new ApiError(0); }), op !== "auth.finish" && op !== "allow.answer"); // to those it is a passkey that moot does not know
 
 /** The width and the height of a picture as it is shown, turned the way the photo says. Nothing for what this browser cannot show. */
 async function measured(file: Blob): Promise<Record<string, string>> {

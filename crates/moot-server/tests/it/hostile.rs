@@ -80,8 +80,8 @@ async fn junk_gets_an_answer() {
     for (id, schema) in all.chain(STEPS.iter().map(|step| (step.id, step.input_schema()))) {
         for body in bodies() {
             let what = format!("the body {:?}", String::from_utf8_lossy(&body[..body.len().min(20)]));
-            if send(&olga, id, JSON, body, &what).await == 200 {
-                // What works may have signed her out, and then all that follows is a 401.
+            if [200, 403].contains(&send(&olga, id, JSON, body, &what).await) {
+                // What works may have signed her out, and then all that follows is a 401. And a session can have 5 questions.
                 olga = olga.with_session().await;
             }
         }
@@ -97,7 +97,7 @@ async fn junk_gets_an_answer() {
                 let status = send(&olga, id, JSON, body, &what).await;
                 // `null` is a field left out.
                 assert!(status != 200 || field != "no_such_field" || value == "null", "{} took {what}", id);
-                if status == 200 {
+                if [200, 403].contains(&status) {
                     olga = olga.with_session().await;
                 }
             }

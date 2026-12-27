@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, passkeys, test } from "./fixtures";
 import { loginProvider } from "./provider";
 
-// A login provider beside passkeys: docs/design/contract.md, section 6; docs/design/testing.md, section 4.4 and 9.7.
+// A login provider beside passkeys: docs/design/contract.md, section 6; docs/design/testing.md, section 4.4 and 9.8.
 
 const heading = (page: Page, name: string) => page.getByRole("heading", { name, exact: true });
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
