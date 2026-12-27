@@ -1208,7 +1208,8 @@ the old passkeys work again.
 
 1. HTTPS is in front and `MOOT_URL` is the address people open. An invite link shows that address.
 2. `http://<public address>:8484` does not answer from outside.
-3. The data folder is on a local disk with room for the uploads, and the disk is encrypted.
+3. The data folder is on a local disk with room for the uploads, and the disk is encrypted. No workspace has a quota: one
+   that fills the disk stops the others too, so something watches how much is free.
 4. A nightly backup lands on another machine. You restored one once, on another port:
    `moot serve --data <copy> --addr 127.0.0.1:8585`.
 5. Something watches `https://chat.example.com/healthz`.

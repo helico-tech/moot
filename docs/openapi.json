@@ -2452,7 +2452,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/OneFile"
+                "$ref": "#/components/schemas/DeleteFile"
               }
             }
           }
@@ -3899,6 +3899,24 @@
           "file_id": {
             "type": "integer",
             "format": "int64"
+          }
+        },
+        "required": [
+          "file_id"
+        ]
+      },
+      "DeleteFile": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "file_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "unsent": {
+            "type": "boolean",
+            "description": "Only when no message has it yet. One that was sent stays",
+            "default": false
           }
         },
         "required": [

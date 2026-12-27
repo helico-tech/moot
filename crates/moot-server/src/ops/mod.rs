@@ -23,10 +23,10 @@ use std::net::IpAddr;
 use std::pin::Pin;
 
 use moot_api::{
-    Account, AccountShown, ApiError, Boot, Channel, CreateChannel, CreateInvite, CreateWorkspace, EditMessage,
-    ErrorCode, File, Finish, FinishPasskey, Invite, InviteShown, JoinInvite, List, ListAccounts, ListChannels,
-    ListMembers, ListMessages, ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership, Message, MessagePage,
-    MyWorkspace, NewInvite, Nothing, OPS, OneChannel, OneFile, OneMember, OneMessage, Op, OpenDm, Passkey,
+    Account, AccountShown, ApiError, Boot, Channel, CreateChannel, CreateInvite, CreateWorkspace, DeleteFile,
+    EditMessage, ErrorCode, File, Finish, FinishPasskey, Invite, InviteShown, JoinInvite, List, ListAccounts,
+    ListChannels, ListMembers, ListMessages, ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership, Message,
+    MessagePage, MyWorkspace, NewInvite, Nothing, OPS, OneChannel, OneFile, OneMember, OneMessage, Op, OpenDm, Passkey,
     PickDemoPerson, PushKey, ReactToMessage, RemovePasskey, RenamePasskey, RevokeInvite, RevokeSession, Role, Scope,
     SearchMessages, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetPresence,
     SetServerAdmin, SetupDone, ShowInvite, ShowUser, SignInLink, Start, StartInvite, StartSetup, SubscribePush,

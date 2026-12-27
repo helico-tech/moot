@@ -117,7 +117,6 @@ const jump = (text = "") => async (page: Page) => {
 };
 /** What the search found. */
 const found = (page: Page) => page.getByRole("list", { name: "Results" }).getByRole("link");
-/** Looks for messages with this, and waits for the answer. */
 /** Does what asks for other results, and waits until those are there: the old ones stay until then. */
 const asks = async (page: Page, act: () => Promise<unknown>) => {
   const answer = page.waitForResponse("**/api/v1/search.messages");
@@ -126,6 +125,7 @@ const asks = async (page: Page, act: () => Promise<unknown>) => {
   await found(page).or(page.getByRole("heading", { name: /^Nothing found/ })).first().waitFor();
   await page.locator("[aria-label=Results][aria-busy=true]").waitFor({ state: "detached" });
 };
+/** Looks for messages with this, and waits for the answer. */
 const search = (text: string) => (page: Page) => asks(page, () => page.getByRole("textbox", { name: "Search messages" }).fill(text));
 /** The list of who wrote it, with this in its field. */
 const from = async (page: Page, text = "") => {

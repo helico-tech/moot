@@ -164,6 +164,12 @@ test("E3-09 a search with the keys alone, and on a phone @webkit", async ({ serv
   await phone.getByRole("button", { name: "Back to #general" }).tap();
   await phone.getByRole("button", { name: "Back to the search" }).tap();
   await expect(field(phone)).toHaveValue("thread");
+  // So does the name of the conversation, in the header of the thread.
+  await results(phone).tap();
+  await phone.getByRole("complementary").getByRole("link", { name: "general" }).tap();
+  await expect(phone).toHaveURL(new RegExp(`/c/1\\?m=${ids[0]}$`));
+  await phone.getByRole("button", { name: "Back to the search" }).tap();
+  await expect(field(phone)).toHaveValue("thread");
   await phone.getByRole("button", { name: "Back to chat" }).tap();
   await expect(phone.getByRole("button", { name: "Jump to or search" })).toBeVisible();
 });

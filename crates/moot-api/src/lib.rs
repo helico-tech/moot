@@ -12,12 +12,12 @@ pub use openapi::openapi;
 pub use ops::{Kind, OPS, Op, Scope, Who};
 pub use types::{
     Account, AccountShown, Boot, Channel, ChannelKind, ChannelRef, CreateChannel, CreateInvite, CreateWorkspace,
-    DemoPerson, EditMessage, File, Finish, FinishPasskey, Invite, InviteShown, JoinInvite, List, ListAccounts,
-    ListChannels, ListMembers, ListMessages, ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership, Message,
-    MessagePage, MyWorkspace, NewChannelKind, NewInvite, Nothing, Notify, OneChannel, OneFile, OneMember, OneMessage,
-    OpenDm, Passkey, PickDemoPerson, Presence, PushKey, ReactToMessage, Reaction, RemovePasskey, RenamePasskey,
-    RevokeInvite, RevokeSession, Role, SearchMessages, SendMessage, ServerAccount, ServerInfo, ServerWorkspace,
-    Session, SetNotify, SetPresence, SetServerAdmin, SetupDone, ShowInvite, ShowUser, SignInLink, Standing, Start,
-    StartInvite, StartSetup, SubscribePush, ThreadState, Time, UnsubscribePush, UpdateAccount, UpdateChannel,
-    UpdateUser, UpdateWorkspace, UseSignInLink, User, UserKind, UserRef, Workspace,
+    DeleteFile, DemoPerson, EditMessage, File, Finish, FinishPasskey, Invite, InviteShown, JoinInvite, List,
+    ListAccounts, ListChannels, ListMembers, ListMessages, ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership,
+    Message, MessagePage, MyWorkspace, NewChannelKind, NewInvite, Nothing, Notify, OneChannel, OneFile, OneMember,
+    OneMessage, OpenDm, Passkey, PickDemoPerson, Presence, PushKey, ReactToMessage, Reaction, RemovePasskey,
+    RenamePasskey, RevokeInvite, RevokeSession, Role, SearchMessages, SendMessage, ServerAccount, ServerInfo,
+    ServerWorkspace, Session, SetNotify, SetPresence, SetServerAdmin, SetupDone, ShowInvite, ShowUser, SignInLink,
+    Standing, Start, StartInvite, StartSetup, SubscribePush, ThreadState, Time, UnsubscribePush, UpdateAccount,
+    UpdateChannel, UpdateUser, UpdateWorkspace, UseSignInLink, User, UserKind, UserRef, Workspace,
 };

@@ -310,6 +310,8 @@ fn connect(path: &Path, mode: OpenFlags) -> Result<Connection> {
     // macOS: `fsync` alone leaves the data in the disk's own cache. Does nothing elsewhere.
     conn.pragma_update(None, "fullfsync", true)?;
     conn.pragma_update(None, "foreign_keys", true)?;
+    // Else the bytes of a deleted message stay in the file until something else needs the place.
+    conn.pragma_update(None, "secure_delete", true)?;
     Ok(conn)
 }
 

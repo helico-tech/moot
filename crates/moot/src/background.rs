@@ -264,25 +264,43 @@ fn other_version(info: &Value) {
 
 fn logs(follow: bool) -> Result<(), Failure> {
     let file = here("")?.log();
-    let mut log = File::open(&file).map_err(|e| match e.kind() {
+    let mut log = BufReader::new(File::open(&file).map_err(|e| match e.kind() {
         ErrorKind::NotFound => Failure::here(ErrorCode::NotFound, "There is no log yet. moot start makes it."),
         _ => cannot_use(&file, e),
-    })?;
-    let mut out = io::stdout();
+    })?);
+    let mut line = Vec::new();
     loop {
         // When the reader is gone there is nothing more to do.
-        if io::copy(&mut log, &mut out).and_then(|_| out.flush()).is_err() || !follow {
+        if copy(&mut log, &mut line, !follow).is_err() || !follow {
             return Ok(());
         }
         sleep(Duration::from_millis(200));
         let which = |about: fs::Metadata| (about.dev(), about.ino());
-        let (Ok(now), Ok(open)) = (fs::metadata(&file).map(which), log.metadata().map(which)) else { continue };
+        let (Ok(now), Ok(open)) = (fs::metadata(&file).map(which), log.get_ref().metadata().map(which)) else {
+            continue;
+        };
         // A start put it aside, after the last server had ended.
         if now != open
             && let Ok(next) = File::open(&file)
         {
-            let _ = io::copy(&mut log, &mut out);
-            log = next;
+            let _ = copy(&mut log, &mut line, true);
+            log = BufReader::new(next);
         }
     }
+}
+
+/// Prints the lines that are there. The log may have come with somebody else's project, so it does nothing to the terminal. `line`:
+/// one that has no end yet, which is printed when it has one, or when it is the `last`.
+fn copy(log: &mut impl BufRead, line: &mut Vec<u8>, last: bool) -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    while log.read_until(b'\n', line)? > 0 && line.ends_with(b"\n") {
+        line.pop();
+        writeln!(out, "{}", plain(&String::from_utf8_lossy(line)))?;
+        line.clear();
+    }
+    if last && !line.is_empty() {
+        writeln!(out, "{}", plain(&String::from_utf8_lossy(line)))?;
+        line.clear();
+    }
+    out.flush()
 }

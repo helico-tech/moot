@@ -43,14 +43,8 @@ impl Project {
     pub fn checked(folder: PathBuf) -> Result<Self, Failure> {
         let shown = folder.display();
         let about = fs::symlink_metadata(&folder).map_err(|e| cannot_use(&folder, e))?;
-        let links = ["", "settings", "data", "moot.log", "moot.log.1", "stop", "data/moot.lock"];
-        for path in links.map(|name| if name.is_empty() { folder.clone() } else { folder.join(name) }) {
-            if fs::symlink_metadata(&path).is_ok_and(|about| about.is_symlink()) {
-                return Err(refused(format!(
-                    "{} is a symbolic link, so moot does not use this .moot.",
-                    path.display()
-                )));
-            }
+        if about.is_symlink() {
+            return Err(is_link(&folder));
         }
         if !about.is_dir() {
             return Err(refused(format!("{shown} is not a folder, so moot does not use it.")));
@@ -67,6 +61,7 @@ impl Project {
                  somebody else's files, do not use it: say which server you mean with --server or --data."
             )));
         }
+        only_real(&folder)?;
         Ok(Self { folder })
     }
 
@@ -249,6 +244,42 @@ fn is_ours(folder: &Path, about: &Metadata) -> Result<bool, Failure> {
         Err(e) if e.kind() == ErrorKind::PermissionDenied && about.mode() & 0o300 == 0o300 => Ok(false),
         Err(e) => Err(cannot_use(folder, e)),
     }
+}
+
+/// Refuses a link anywhere in it, which could lead to files of somebody else or to another moot, and what is no file at all: moot
+/// would wait for ever for what a pipe says.
+// shortcut: each command looks at every name in there, 25 ms for 20 000 uploads, upgrade when a project has far more of them
+fn only_real(folder: &Path) -> Result<(), Failure> {
+    let mut folders = vec![folder.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        let failed = |e| cannot_use(&folder, e);
+        let all = match fs::read_dir(&folder) {
+            // The server that runs there has just removed it.
+            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            all => all.map_err(failed)?,
+        };
+        for entry in all {
+            let entry = entry.map_err(failed)?;
+            let kind = match entry.file_type() {
+                Err(e) if e.kind() == ErrorKind::NotFound => continue,
+                kind => kind.map_err(failed)?,
+            };
+            if kind.is_dir() {
+                folders.push(entry.path());
+            } else if kind.is_symlink() {
+                return Err(is_link(&entry.path()));
+            } else if !kind.is_file() {
+                let path = entry.path();
+                let text = format!("{} is no file and no folder, so moot does not use this .moot.", path.display());
+                return Err(refused(text));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn is_link(path: &Path) -> Failure {
+    refused(format!("{} is a symbolic link, so moot does not use this .moot.", path.display()))
 }
 
 fn refused(text: String) -> Failure {

@@ -704,6 +704,15 @@ pub struct OneFile {
     pub file_id: i64,
 }
 
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DeleteFile {
+    pub file_id: i64,
+    /// Only when no message has it yet. One that was sent stays
+    #[serde(default)]
+    pub unsent: bool,
+}
+
 /// How many messages are read when nobody says so.
 fn fifty() -> u32 {
     50

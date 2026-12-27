@@ -19,8 +19,8 @@ export type Filing = {
   onOpen: (message: Message, file: File, from: Element, keyed: boolean) => void;
   /** Asks, and deletes it. `keyed`: with a key, and the message has the focus again. */
   onDelete: (message: Message, file: File, keyed: boolean) => void;
-  /** A film or a sound plays, or does not any more. */
-  onPlays: (message: Message, plays: boolean) => void;
+  /** A film or a sound plays, or does not any more. Two of one message can play at once. */
+  onPlays: (message: Message, file: File, plays: boolean) => void;
 };
 
 /** `live`: the server has the message. Until then its files are not deleted from here: they are taken off it, or go with it. */
@@ -89,8 +89,8 @@ const Lost = ({ file, wide = false }: { file: File; wide?: boolean }) => (
 
 /** All that is no picture. */
 function Alone({ file, ...of }: OneProps) {
-  const [lost, onError] = useLost(), stop = use(Reach) ? undefined : -1, kind = kindOf(file), quiet = () => of.onPlays(of.message, false);
-  const player = { src: addressOf(file), title: file.name, "aria-label": file.name, tabIndex: stop, controls: true, preload: "metadata", onError, onPlay: () => of.onPlays(of.message, true), onPause: quiet } as const;
+  const [lost, onError] = useLost(), stop = use(Reach) ? undefined : -1, kind = kindOf(file), quiet = () => of.onPlays(of.message, file, false);
+  const player = { src: addressOf(file), title: file.name, "aria-label": file.name, tabIndex: stop, controls: true, preload: "metadata", onError, onPlay: () => of.onPlays(of.message, file, true), onPause: quiet } as const;
   if (kind === "video") {
     return (
       <div className="group/file relative aspect-video w-100 max-w-full">

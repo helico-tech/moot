@@ -48,6 +48,7 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | M4 | [The UX scan does not see a loading line that runs off the screen](issues/scan-skeletons.md) |
 | M4-06 | [The WebKit tests of 0.6.0 have never run](issues/webkit-first-run-m4.md) |
 | M6-03 | [As a Homebrew service moot can have 256 open files](issues/open-files.md) |
+| M6-03 | [One person can fill the disk of the server with uploads](issues/upload-quota.md) |
 | when somebody has an account there | [Railway and Render](issues/railway-and-render.md) |
 | M5-07 | [Let Cargo warn about unused libraries again](issues/unused-dependencies.md) |
 | M5-07 | [Without the system's certificates moot says only "builder error"](issues/no-certificates.md) |

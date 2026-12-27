@@ -222,7 +222,7 @@ that cannot be looked into has none. **Without a `.moot` nothing in this section
 | `moot start` | starts the server in the background, waits until it listens, prints `moot runs at http://localhost:20417`, and `Set up moot: <link>` while nobody has. When it runs already: `moot already runs at …`, and on stderr when that is another version, as `status` does | 0; 1 when it did not start, with what it said |
 | `moot stop` | stops it and waits for that. When none runs it says so | 0; 6 when it still runs after 15 seconds |
 | `moot status` | `moot 0.5.0 runs at http://localhost:20417`, and the data folder. On stderr: that nobody has set it up yet; "This program is moot 0.6.0. To run that one: moot stop, then moot start." It asks the server (`server.info`) and opens no database, so it works beside a server of any version. One at an address that is not loopback it does not ask: it prints the two lines without the version | 0; 6 when it does not run, is starting or stopping, or does not answer |
-| `moot logs` | prints `moot.log`; with `-f` it goes on until Ctrl+C, over restarts too. The server does not notice | 0; 4 when there is none yet |
+| `moot logs` | prints `moot.log`; with `-f` it goes on until Ctrl+C, over restarts too. The server does not notice. Control characters are shown as escapes: the log may be somebody else's | 0; 4 when there is none yet |
 
 When `init` makes the folder it says on stderr: "Git skips .moot, other tools do not. Keep this folder out of iCloud, Dropbox and
 network shares, and put .moot in .dockerignore." Two computers with one database damage it, and an image that somebody pushes would
@@ -313,12 +313,15 @@ With an older one it is refused, and `start` says why. A server that runs goes o
   | It must | Else |
   |---|---|
   | have no bit of 0077. What git checks out normally has 0755, but so has one's own after an unpacked copy | "Others can look into <folder>/.moot, so moot does not use it. If you made it: chmod -R go= '<folder>/.moot'. If it came with somebody else's files, do not use it: say which server you mean with --server or --data." |
-  | be a real folder, and `settings`, `data`, `moot.log`, `moot.log.1`, `stop` and `data/moot.lock` in it no symbolic links: moot writes to them | "<path> is a symbolic link, so moot does not use this .moot." A file called `.moot`: "<path> is not a folder, so moot does not use it." |
+  | be a real folder | "<path> is a symbolic link, so moot does not use this .moot." Or "<path> is not a folder, so moot does not use it." |
   | belong to who runs moot: a file that moot makes in it for a moment gets the same owner (`MetadataExt::uid`) | "<folder>/.moot belongs to another user, so moot does not use it. Run moot as the user who made it, without sudo." |
+  | have only real files and folders in it, at any depth. A link could lead to somebody's own files, which the clean-up would remove, or to the data of another moot; a named pipe would hold whoever opens it | "<path> is a symbolic link, so moot does not use this .moot." Or "<path> is no file and no folder, so moot does not use this .moot." |
 
 - That is no proof: an archive can carry 0700, and so can a checkout with a strict umask. So no setting in it can send a command or a
   token away from this machine. The address is loopback or refused, there is no setting for a public one, and it never holds a
   token: those are in the config folder of the person, each for one address (M5-04).
+- The names in its database lead nowhere else: a file of moot is called by its sha256, 64 characters of `0-9a-f`. In any other name moot
+  neither reads nor removes anything, whatever path it is, and says so in the log ([section 7](#7-files)).
 - What it cannot tell: that the data in such a folder was made by somebody else, who may have put webhooks in it (from M5-07). Then
   `start` prints no setup link, and you have no account there. Stop it, and do not use that folder.
 
@@ -372,7 +375,8 @@ The files start again at 1 with M2.5, because nothing is carried over from befor
 still change; after that never.
 
 Every connection sets `journal_mode=WAL`, `synchronous=FULL` and `fullfsync=ON` (an accepted message is on
-disk; macOS needs the second one, and it costs 3 ms a write), `foreign_keys=ON` and `busy_timeout=5000`.
+disk; macOS needs the second one, and it costs 3 ms a write), `foreign_keys=ON`, `busy_timeout=5000`, and from
+0.5.0 `secure_delete=ON`: what is deleted is overwritten in the file ([below](#deleting-a-message)).
 Only when a session or a token was used is noted with `synchronous=NORMAL`: a power cut may take that back, and nobody waits for it.
 
 **One server per folder.** `serve` opens `<data>/moot.lock` and calls `File::try_lock()`. When it is held it
@@ -608,6 +612,7 @@ END;
 CREATE TRIGGER messages_fts_delete AFTER DELETE ON messages BEGIN
   INSERT INTO messages_fts (messages_fts, rowid, text) VALUES ('delete', old.id, old.text);
 END;
+INSERT INTO messages_fts (messages_fts, rank) VALUES ('secure-delete', 1);  -- the words of a deleted message go from the file too
 INSERT INTO messages_fts (messages_fts) VALUES ('rebuild');  -- messages written before this version
 ```
 
@@ -730,7 +735,7 @@ webhooks are removed.
 | invites | 30 days after they were withdrawn or expired. One that was used up counts from the day on which it would have expired: when the last person joined is not written down |
 | sign-in links | when they have expired |
 | files with no message | 24 hours after the upload, unless they are someone's avatar |
-| bytes in `files/` that no row names, and `files/tmp/*` | older than an hour |
+| bytes in `files/` that no row names, and parts of uploads in `files/tmp/` | older than an hour. A file with a name that moot does not give stays |
 
 ## 3. Types
 
@@ -1274,8 +1279,9 @@ member; only messages in channels the caller can read. Rules: [search queries](#
 one with no message, its uploader; for an avatar, any signed-in user. Else `not_found`.
 
 **`file.delete`**
-- In: `<file_id>: Id`. Out: `{}`. Who: `file.show`'s rule, and its uploader or an admin.
-- Errors: `invalid` for an avatar (use `user.update`).
+- In: `<file_id>: Id`, `unsent: bool = false`. Out: `{}`. Who: `file.show`'s rule, and its uploader or an admin.
+- Errors: `invalid` for an avatar (use `user.update`); with `unsent`, `conflict` for one that is on a message. The web app takes files
+  off a message that is being written with it: another tab can have sent the same file in between.
 - Events: `message.updated`; or `message.deleted` when the message had no text and this was its last file:
   the message goes too. A loose upload: none. Works in an archived channel.
 
@@ -1638,6 +1644,11 @@ replies is still in the lists, with its author and time but no text (the web app
 and no name), and its thread goes on. Any other deleted message is gone from lists, search and `message.show`; so is
 that root once its last reply is deleted. There is no undo.
 
+From 0.5.0 the old text and the names of the files are gone from the database file too, and so is the old text after an edit:
+`secure_delete` overwrites the rows, and the option `secure-delete` of FTS5 takes the words out of the index. That costs under 1 ms a
+change (measured on 200 000 messages). Until the server stops, the `-wal` beside the database can still have them. A backup, and the copy
+that an upgrade made, keep what they had.
+
 ### Channel names
 
 The server trims, drops one leading `#` and white space behind it, lower-cases, and turns each run of white
@@ -1757,6 +1768,8 @@ only the SHA-256 of it. The one exception is an outgoing webhook's signing key.
 
 A request whose headers take over 10 seconds is cut off, and one whose body takes over 30 is `invalid`: "The request
 broke off." For an upload the 30 seconds count between two pieces of it (section 7).
+A connection whose client takes nothing of an answer for 60 seconds is cut off, so a download that nobody reads does not keep its
+file open. A browser that goes on later asks for the rest with `Range`.
 
 Token buckets in memory: a bucket holds `size` and refills at the given rate. Empty: `rate_limited`.
 
@@ -1786,6 +1799,11 @@ its /64. Tests can switch the buckets off ([testing.md](testing.md#22-testserver
 | push subscriptions of one user | 20, then the oldest goes |
 | webhooks of a workspace | 50 |
 | streams of one user, per workspace | 20 |
+| uploads of one user at the same time, per workspace | 10, then `rate_limited`. Each holds two open files for as long as its sender likes |
+| downloads of one user at the same time, per workspace | 20. The next one waits its turn, and after 30 seconds it is `rate_limited` |
+
+There is no limit on what all uploads of a person or of a workspace take together
+([issue](../../work/issues/upload-quota.md)). A full disk stops the writes of every workspace on the server.
 
 ## 7. Files
 
@@ -1809,7 +1827,7 @@ The limit is `MOOT_MAX_UPLOAD` in bytes, 50 000 000 by default; `serve` does not
 streamed to
 `files/tmp/<random>` and hashed on the way, never held in memory. Then it is synced to disk and moved to
 `files/<first two of sha256>/<sha256>` in the workspace's folder, and the row is written. The same bytes twice: two rows, one
-file.
+file. A name in a row that is not 64 characters of `0-9a-f` has no file: its download is "That file is gone.", and nothing is removed for it.
 
 **The name** is what follows the last `/` or `\`, cleaned as a line, cut to 200 characters keeping the
 extension. Empty, `.` or `..` becomes `file`. It is never used as a path.
@@ -1835,7 +1853,7 @@ said. If not: the request's `Content-Type`, unless it is missing, malformed, or 
 **Download.** `GET /files/{id}/{name}`, checked like `file.show`. `{name}` is only for people: any name gives
 the file. Errors have the JSON error body. A single `Range` is answered with 206, a bad one with 416: Safari
 plays no video without it. More than one range gets the whole file. With `If-Range`, a range counts only when the `ETag` is that one.
-`If-None-Match` gives 304. No rate limit counts it, and it does not move `last_used_at`.
+`If-None-Match` gives 304. No rate limit counts it, only [how many go on at once](#rate-and-size-limits), and it does not move `last_used_at`.
 
 | Header | Value |
 |---|---|

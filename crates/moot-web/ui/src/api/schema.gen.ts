@@ -1503,6 +1503,15 @@ export interface components {
             /** Format: int64 */
             file_id: number;
         };
+        DeleteFile: {
+            /** Format: int64 */
+            file_id: number;
+            /**
+             * @description Only when no message has it yet. One that was sent stays
+             * @default false
+             */
+            unsent?: boolean;
+        };
         SetPresence: {
             /** @description Whether you are there. It says so for 10 minutes, as long as an event stream of yours is open */
             state: components["schemas"]["Presence"];
@@ -4123,7 +4132,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["OneFile"];
+                "application/json": components["schemas"]["DeleteFile"];
             };
         };
         responses: {

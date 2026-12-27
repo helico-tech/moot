@@ -365,10 +365,10 @@ function Shown({ ref, channel, boot, top, covered = false, thread, onThread, onL
   const views = useRef(viewer.ask);
   useEffect(() => { views.current = viewer.ask; });
   // The page keeps them, or a film or a sound would stop when one scrolls away from it.
-  const [playing, setPlaying] = useState(NOTHING);
+  const [playing, setPlaying] = useState<{ message: number; file: number }[]>([]);
   const filing = useMemo((): Filing => ({
     me, admin,
-    onPlays: ({ id }, plays) => setPlaying((all) => [...all.filter((one) => one !== id), ...(plays ? [id] : [])]),
+    onPlays: ({ id }, file, plays) => setPlaying((all) => [...all.filter((one) => one.file !== file.id), ...(plays ? [{ message: id, file: file.id }] : [])]),
     onOpen: (message, file, from, keyed) => {
       setViewed({ message: message.id, file: file.id });
       views.current({ currentTarget: keyed ? from : front(pageOf(from)) }); // who used the mouse goes on writing
@@ -429,7 +429,7 @@ function Shown({ ref, channel, boot, top, covered = false, thread, onThread, onL
         takes={view.takes}
         hasOlder={page.has_older}
         loadOlder={older}
-        held={[...(editing ? [editing.id] : []), ...playing]}
+        held={[...(editing ? [editing.id] : []), ...playing.map(({ message }) => message)]}
         hasNewer={page.has_newer}
         loadNewer={toNewest && !atEnd ? later : newer}
         onPlace={setPlace}
