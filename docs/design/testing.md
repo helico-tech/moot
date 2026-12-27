@@ -475,6 +475,7 @@ E1-20 was about plain HTTP on a network. M2.5 takes it away: E7-10 says what hap
 | E7-15 what a token may do | Tom, an admin, makes one that can manage for 1 day, and one that can write; with each a program deletes a message of Mia | the list says until when; the first asks for `sure`, and does it; the second is told where to make another one |
 | E7-16 a person says yes | a program with a token of Mia that may manage asks for a webhook into `#general`; Mia opens the link, signs in, and presses Allow | the page says who asks for what, and "Done."; the program gets the address and posts with it; the secret is nowhere on the page |
 | E7-17 and says no | the same, and she presses Enter | "Nothing happened."; the program hears that somebody said no; there is no webhook |
+| E7-18 a token of the server | Ben, who is no server admin, comes to `/account/tokens` from Settings, Access tokens; makes one; `moot login` at the server; `moot account update --handle`; `moot workspace list`; revokes it | his new handle is on Mia's page live; the list is refused, "Only a server admin can do this."; after Revoke the next command says to sign in again |
 
 `e2e/restored.spec.ts` has no scenario. It has a browser that keeps the page one leaves and shows it again at Back, as everybody's does and
 Playwright's own does not: such a page loads again (ui.md, section 3).
@@ -862,13 +863,13 @@ in the channel).
 | Rule | Operations | Allowed |
 |---|---|---|
 | `Anyone` | `server.info`, `auth.start`, `auth.finish`, `auth.use_provider`, and those with a link or setup token | all; the link's own checks are in 9.5 |
-| `Account` | those with who = `account` in the spine | every person with a session, `gone`, `elsewhere` and `server_admin` too, each for their own; no token |
+| `Account` | those with who = `account` in the spine | every person with a session, `gone`, `elsewhere` and `server_admin` too, each for their own; a token of the server that may do what the row needs. No token of a workspace |
 | `ServerAdmin` | those with who = `server admin` | `server_admin`; not `owner` and not `admin` |
 | `SignedIn` | those with who = `member` in the spine | all but `nobody`, `gone`, `elsewhere`, `server_admin` and `foreign` |
 | `Admin` | those with who = `admin` | `admin`, `owner` |
 | `Person` | `presence.set` | all signed in but `bot`, which gets 403 |
 | `SaysYes` | the rows with `passkey` and with `browser`, together with their own rule | as that rule, with a session; at `browser` it gets `needs_person` too. The same person's token that may manage gets `needs_person` with `open_url` and `question`, and nothing happened. A bot gets 403, "A bot cannot do this." |
-| `Session` | `push.keep` and the steps of the server, together with their own rule | as that rule, with a session. A token gets 403, "Only a browser can do this.", and 401 at the server |
+| `Session` | `push.keep` and the steps of the server, together with their own rule | as that rule, with a session. A token gets 403, "Only a browser can do this.", at the server too; a token of the other place 401 |
 | `Manage` | the rows with `manage`, together with their own rule | as that rule, with a session or a token that may manage. With less the token gets 403, "This token may not do that. …", when its person could |
 | `InChannel` | send, react, unreact, typing, mark read, notify, update, add member | `inside`, `author`, `bot`. Someone who is not in it gets 403 for a public channel |
 | `CanRead` | show, members, list, file show, join, leave | in a public channel all signed in; in a private one its members only, so not `admin` or `owner` |
@@ -887,6 +888,7 @@ say 404 for the workspace (contract.md, section 5).
 
 **The levels.** A member, an admin, an owner and a bot each ask every row with a token that may read, one that may write and one that may manage (a bot
 has no such one). The rows that depend on what they hit are asked with an admin's three, about somebody else's thing.
+At the server a member and a server admin each ask every row and every step with the three tokens of the server, and so they do every row of a workspace, where they are nobody.
 
 Whoever has a token, and nobody, asks each row over MCP too: the code, the words and what changed are the same as over HTTP.
 
@@ -967,7 +969,13 @@ some browsers leave that header out. A bearer token needs neither.
 | a token after revoking it; a deactivated person's or bot's token; a bot's token whose maker is deactivated or no longer an admin | 401; its open event stream closes; the next MCP call gets 401 |
 | a passkey that is removed while a sign-in with it is being checked | 401, no session is written |
 | signing in to one moot on `localhost`, then to another on another port, then using the first (from M3) | both stay signed in; neither takes the other's cookie |
-| a cookie value as a bearer token, and the other way round | 401 |
+| a cookie value as a bearer token, and the other way round, with a token of a workspace and with one of the server | 401 |
+| a token of the server after it was revoked; after its person removed a passkey or disconnected the login provider; after 90 days without use | 401 |
+| the same token at a workspace, and a workspace's token at the server, over HTTP and MCP | 401 |
+| `workspace.create` that waits for its turn while the token that asked is revoked | 401; there is no workspace, and its address is free |
+| a thief with a token that may manage asks to end each session of the owner, while the owner signs in and revokes it | every session stays; the token is gone |
+| `passkey.delete` and `provider.disconnect` that a token asked for and a person allowed | the token ends with it, and still gets its answer |
+| a sign-in link that a token asked for, after 9 and after 11 minutes | works; `gone` |
 | two hundred sign-in links that do not exist | the limit of contract.md answers 429; the right person can still get in after it |
 | the same from a private address without `MOOT_URL`, with a new `X-Forwarded-For` on each try | it does not help: the 121st is a 429 |
 | read the answers of `auth.start`, `auth.finish` and `invite.show` | nothing in them says whether an account, a handle or a workspace exists |

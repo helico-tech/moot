@@ -21,7 +21,9 @@ one signs in once for all of them, and switches in the web app.
   after a crash, the user row wins, and the next start repairs the index. Two SQLite files have no common transaction, so each
   action that needs both has an order in which half of it never lets anybody in
   ([contract](../design/contract.md#when-a-write-needs-both-databases)).
-- A server admin makes workspaces and sign-in links. That gives no way into a workspace: only an invite does.
+- A server admin makes workspaces and sign-in links. That gives no rights inside a workspace: only an invite does. **But a server admin can sign in
+  as anybody with a link, and the log says so.** With it they read and write what that person can. A passkey is asked for each link, and the
+  person sees each new passkey in their list.
 - Each row of the operation table says whether it belongs to the server or to a workspace.
 
 A trial showed that it fits: one `App` with a `Store` per workspace, today's router under `/<workspace>`, and only the look-up of

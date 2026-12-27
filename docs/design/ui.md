@@ -266,6 +266,7 @@ Of the server:
 | `/` | signed out: goes to `/login`. With one workspace: goes to it. With more: to the last one this browser had, else the list of 5.15. With none: says so |
 | `/setup#<token>`, `/login`, `/link#<token>` | the signed-out pages |
 | `/server`, `/server/<page>` with `workspaces`, `people` | the server's settings, for a server admin |
+| `/account/tokens` | the access tokens of the server ([5.13](#access-tokens-of-the-server-accounttokens)), for everybody with an account. The server sends people here when a program has no token of the server, or one that may not do what it asked. Signed out: signs in first and comes back |
 | `/account/allow#<secret>` | what a program asked for, and No and Allow ([5.16](#516-allow-accountallow)). Signed out: signs in first and comes back |
 | `/kit/<part>` | every component, in six parts; not linked, loaded on its own, needs no sign-in |
 
@@ -728,7 +729,7 @@ Workspace
 | Profile | Picture (72 px, "Change picture", "Remove"; the browser crops to a square of at most 512 px before upload), Name, Status (80 characters), "Save changes", and the line "For Harbour Bikes only." when one is in more than one workspace; below a line, "On this device": Theme (System, Light, Dark) | `POST /api/v1/files`, `user.update` | saved toast, leaving with changes asks |
 | Notifications | "On this device": a switch. "Notify me about": Mentions, direct messages and my threads / Every message / Nothing. "Set one channel apart with the bell at its top." | `push.key`, `push.keep`, `push.unsubscribe`, `user.update` | off, on; blocked in the browser, iPhone not installed, a browser that has none: then a notice says why, in place of the switch. With more than one workspace: "For Harbour Bikes only." |
 | Account | "The same in all your workspaces." Handle, "Save". **Passkeys**: rows with the name, "This device" for the one of this session (`current`), "Last used today", for one of another host name "Does not work here. Made at chat.old.example."; ⋯ Rename, and Remove (asks) while another one that works here is left. "Make a passkey here" when none is that of this session, because it came in by a link, and "Add a device", which makes a sign-in link: shown once in a `copy-field`, with what to do with it. **Where you are signed in**: rows "Firefox on Linux", "Active now" or "Last used 2 March", the "This device" tag, "Sign out"; below them the line about access tokens (section 8). Between the two, with a login provider, **Sign in with {Harbour ID}**: "Connect", or that it is connected and "Disconnect" (asks) while a passkey that works here is left | `account.update`, `passkey.*`, `account.sign_in_link`; `provider.start`, `provider.disconnect`; `auth.list_sessions`, `auth.revoke_session` | handle taken, the last passkey (no Remove, and why), link made, only this session; connected or not, connected without a passkey (no Disconnect, and why) |
-| Access tokens | what they are for; rows: name, what it may do ("Manage until 3 January"), "Last used today", "Revoke" (asks); "New token" → name, and what it may do: Read, Write (chosen) or Manage, each with a line that says it; with Manage also for how many days, 7 when nobody changes it → shown once in a `copy-field`, with the command `moot login <address>` and the MCP address `<address>/mcp` below; `<address>` has the workspace in it. "For Harbour Bikes only." | `token.list`, `token.create`, `token.revoke` | none yet, just made |
+| Access tokens | what they are for; rows: name, what it may do ("Manage until 3 January"), "Last used today", "Revoke" (asks); "New token" → name, and what it may do: Read, Write (chosen) or Manage, each with a line that says it; with Manage also for how many days, 7 when nobody changes it → shown once in a `copy-field`, with the command `moot login <address>` and the MCP address `<address>/mcp` below; `<address>` has the workspace in it. "For Harbour Bikes only." At the end of the page a line leads to the [access tokens of the server](#access-tokens-of-the-server-accounttokens) | `token.list`, `token.create`, `token.revoke` | none yet, just made |
 | People | search; rows: avatar, name, handle, role tag, "Message" (`dm.open`); "Invite people". Admins also get ⋯: Make admin or Make member, Deactivate (asks), and a "Deactivated" group with Reactivate. The menu says what a new role does to their tokens, and the group as what somebody comes back. A bot has "Message" only: the rest is on Bots. An owner also gets Make owner, and ⋯ on other owners | `user.list`, `user.set_role`, `user.deactivate`, `user.reactivate` | as a member, as an admin, very many. Your own row has no ⋯; for an admin an owner's row has none |
 | Invites | for everyone; an admin sees all, others their own. "New invite" above the rows. A row: "Made by Tom Becker" or "Made by you", below it "3 of 10 used · Ends in 6 days" (on the last day in hours, in the last hour in minutes), and "Revoke" (asks). After it the first control of the page has the focus | `invite.list`, `invite.create`, `invite.revoke` | none open |
 | Bots | one card per bot: avatar, name, handle, its tokens (name, what it may do, last used, Revoke), "New token" with Read or Write, ⋯ Edit (Name, Handle, Picture), Deactivate (asks); "New bot" (Name, Handle) then its first token, shown once. The bot of an incoming webhook has no tokens: its card says so and leads to Webhooks, and its ⋯ has Edit alone, because it goes with its webhook | `user.list`, `user.create_bot`, `user.update`, `token.*`, `user.deactivate`, `webhook.list` | none yet, just made |
@@ -745,12 +746,22 @@ with changes is asked first, whatever way they go: a link, the browser's Back, t
 page or closes the tab, the browser asks in its own words.
 
 **Server settings**, `/server`. The same page with its own navigation, "Workspaces" and "People", and "‹ Back to Harbour Bikes"
-(or "‹ Back" when one is in none).
+(or "‹ Back" when one is in none). Below those two stands "You", with "Access tokens".
 
 | Page | Contents | Calls | States beyond loading and failed |
 |---|---|---|---|
-| Workspaces | "New workspace". Rows: name, address, "12 people"; "Open" when it is yours, and nothing in its place when not. On a phone the row itself opens it, and ends in a chevron. Below the rows: "You see the workspaces, not what is in them. To get in, ask somebody there for an invite." On a phone, which has no navigation, a last row leads to People | `workspace.list`, `workspace.create` | address taken |
+| Workspaces | "New workspace". Rows: name, address, "12 people"; "Open" when it is yours, and nothing in its place when not. On a phone the row itself opens it, and ends in a chevron. Below the rows: "You see the workspaces, not what is in them. To get in, ask somebody there for an invite." On a phone, which has no navigation, the last two rows lead to People and to Access tokens | `workspace.list`, `workspace.create` | address taken |
 | People | search; rows: name, handle, the workspaces they are in (or "In no workspace"), tag "Server admin"; ⋯ Make a sign-in link (asks, then shown once), Make server admin, or No longer server admin (both ask) | `account.list`, `account.sign_in_link`, `account.set_admin` | very many, link made, the last server admin (no such action) |
+
+#### Access tokens of the server, `/account/tokens`
+
+For everybody with an account, and so not under `/server`. It stands in the frame of the server's settings; whoever is no server admin has only "You" with "Access
+tokens" in the navigation. On a phone the arrow leads back to the workspace that one came from.
+
+It is the page of a workspace's tokens with other words: what they are for, "New token" with the same form, the secret shown once with the command
+`moot login <url>` and the MCP address `<url>/mcp`, where `<url>` is the address of the server, a row for each with "Revoke" (asks), and the same states: none yet, just made, not
+loaded. It calls `account.list_tokens`, `account.create_token` and `account.revoke_token`. The first asks for the passkey when the last time was more than 10
+minutes ago, as everywhere.
 
 ### 5.14 When something is wrong
 
@@ -805,7 +816,7 @@ Did you not ask for this? Then say no, and revoke it.
 - Allow opens the browser's window for the passkey, each time. With the login provider the button says "Sign in with {Harbour ID}", goes there
   and comes back, and then says Allow.
 - With an answer that has a secret in it, and asked over MCP, one line more says that the agent will see it.
-- "revoke it" is a link to the access tokens of that workspace.
+- "revoke it" is a link to the access tokens of that workspace, or to those of the server.
 - "Allow" of `passkey.create`, `provider.connect` and `push.subscribe` goes on in the same card, with one button in the place of Allow: it does what the one in Account or Notifications does. No stays, also when this device cannot do it; on a phone the two stand below each other there.
 
 | State | Shows |
@@ -980,7 +991,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | Login provider, connecting | Your account at {Harbour ID} is connected with another account here. |
 | Login provider, again | That is not the account at {Harbour ID} that you are connected with. · {Harbour ID} did not say that you signed in there just now. Ask a server admin for a sign-in link, and make a passkey. |
 | Login provider, in Account | Sign in with {Harbour ID} · Connect your account there, and you can sign in with it too. · Your account is connected. · To disconnect it, make a passkey first. Without one you could not get back in. |
-| Login provider, disconnect | Disconnect {Harbour ID}? · You can’t sign in with it any more, and you are signed out everywhere but here. Your unused sign-in links stop working too. Access tokens go on working. Look at them in each workspace. · Disconnect |
+| Login provider, disconnect | Disconnect {Harbour ID}? · You can’t sign in with it any more, and you are signed out everywhere but here. Your unused sign-in links and your access tokens of the server stop working too. Access tokens of a workspace go on working. Look at them in each workspace. · Disconnect |
 | Your workspaces | Your workspaces · Signed in as {Mia Larsen}. · Sign out |
 | In no workspace | You’re in no workspace · Ask somebody for an invite. (a server admin: Make a workspace, or ask somebody for an invite.) |
 | Workspace not found | There’s no workspace here for you · The address may be wrong, or you were taken out of it. · Go to your workspaces |
@@ -991,8 +1002,8 @@ archive, access token, incoming webhook, outgoing webhook.
 | Sign-in link for somebody | Make a sign-in link for {Noor de Vries}? · Whoever opens it is signed in as {Noor}, in every workspace {Noor} is in. Give it to {Noor} and nobody else. It works once, for one hour. It stops when you sign out. · Create link · then: Sign-in link for {Noor de Vries} · It works once, for one hour. Whoever opens it is signed in as {Noor}. · Give it to {Noor} and nobody else. |
 | No passkey that works here | Make a passkey, so that you can sign in here again. |
 | Rename a passkey | Rename this passkey · Name |
-| Remove a passkey | Remove “{Safari on iPhone}”? · You can’t sign in with it any more, and you are signed out everywhere but here. Your unused sign-in links stop working too. Access tokens go on working. Look at them in each workspace. |
-| Where you are signed in, below the rows | Access tokens go on working. Look at them in each workspace. |
+| Remove a passkey | Remove “{Safari on iPhone}”? · You can’t sign in with it any more, and you are signed out everywhere but here. Your unused sign-in links and your access tokens of the server stop working too. Access tokens of a workspace go on working. Look at them in each workspace. |
+| Where you are signed in, below the rows | Access tokens go on working. Look at them in each workspace, and at those of the server. (the last four words are a link) |
 | The last passkey | This is your last passkey here. Add another one first. |
 | Handle, in Account | You are @{mia} in all your workspaces. |
 | Server admin | Make {Tom Becker} a server admin? · Server admins make workspaces and sign-in links. · Take server admin away from {Tom Becker}? · Every sign-in link that nobody has used yet stops working. Make new ones. · Take away · Make someone else a server admin first. (the server) · Only a server admin can do this. (the server) |
@@ -1007,7 +1018,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | Invite ended | This invite has expired · This invite was already used · This invite was cancelled · This invite link doesn’t work (it never was one) · Ask the person who sent it for a new one. |
 | Invite, not loaded | Can’t open this invite · That didn’t work. Try again. (the button: Try again) |
 | Already signed in | You’re already in {Harbour Bikes} · You’re signed in as {Mia Larsen}. · Open moot |
-| Field errors | Enter a name. · Enter a name for the workspace. (Setup) · Enter a handle. · That handle is taken. (on Invite also: If it is yours, sign in.) · Use letters, numbers, dots, dashes and underscores. · Start with a letter, and end with a letter or a number. · Use at most {300} characters. · There is already a channel called #{website}. · Use letters, numbers, dashes and underscores. · Start with a letter or a number. · Use at least one letter. · Pick at least one person. · Pick a channel. |
+| Field errors | Enter a name. · Enter a name for the workspace. (Setup) · Enter a handle. · That handle is taken. (on Invite also: If it is yours, sign in.) · You changed your handle 5 times this month. Take an old one back, or wait until {10 January}. · Use letters, numbers, dots, dashes and underscores. · Start with a letter, and end with a letter or a number. · Use at most {300} characters. · There is already a channel called #{website}. · Use letters, numbers, dashes and underscores. · Start with a letter or a number. · Use at least one letter. · Pick at least one person. · Pick a channel. |
 | Channel of a webhook | Channel name (the placeholder) · Where its messages go. (the hint) · No channel called “{zzz}” |
 | Webhooks | New webhook · Incoming webhook · Outgoing webhook · In a private channel (one that you are not in) · Can’t load the webhooks |
 | New incoming webhook | New incoming webhook · Name · Channel · Create · To try it, run this: `curl …` · Keep this address secret: whoever has it can post. There is no signature to check. |
@@ -1088,10 +1099,13 @@ archive, access token, incoming webhook, outgoing webhook.
 | Push on iPhone | To get notifications on this device, add moot to your Home Screen: Share, then Add to Home Screen. Then open it there and turn them on. |
 | Push, a browser without it · failed | This browser can’t show notifications from moot. · Can’t turn on notifications on this device. Try again. |
 | What a token may do | What it may do · Read: Read what a member can read · Write: Also write messages, and change what is yours · Manage: Do everything that you may do. For the big things it still asks you (that of a bot has the first two: Also write messages, and change what is its own) · Manage for {7} days. After that it can still write. (one: 1 day) · Enter a number from 1 to 90. (in the lists) Read · Write · Manage until {3 January} |
-| Token that may not (the server) | This token may not do that. Make one that can: {https://chat.example.com/harbour-bikes/settings/tokens} · (a bot’s) This token may not do that. An admin makes another one under Settings, Bots. |
+| Token that may not (the server) | This token may not do that. Make one that can: {https://chat.example.com/harbour-bikes/settings/tokens} (at the server: {https://chat.example.com/account/tokens}) · (a bot’s) This token may not do that. An admin makes another one under Settings, Bots. |
 | Asking first (the server) | {Delete a message for everyone}? Nothing happened yet. Send sure when you mean it. · (in a terminal) {Delete a message for everyone}? · In {Harbour Bikes}. · Go on? [y/N] · Nothing happened. |
 | Tokens none | No tokens yet · A token lets the CLI, a script or an agent act as you. (With tokens, above them, and: For {Harbour Bikes} only.) |
 | Token never used | Not used yet |
+| Tokens of a workspace, at the end | To look after your account and the server from the command line, make an access token of the server. (the last five words are a link) |
+| Tokens of the server | Access tokens of the server (in the navigation: Access tokens) · A token lets the command line or an agent act as you at the server. It opens no workspace. |
+| New token of the server | as a new token, and: It opens no workspace. (in the place of For {Harbour Bikes} only.) · Read: Look at your account, your passkeys and where you are signed in · Write: Also change your handle, and name your passkeys · Manage: Do everything that you may do. For the big things it still asks you · On the command line, run this and paste the token: `moot login {https://chat.example.com}` · For an agent, the MCP address: `{https://chat.example.com}/mcp` |
 | New token | New access token · Name · What it is for: a computer, a script or an agent. · Create · On the command line, run this and paste the token: `moot login {address}` · For an agent, the MCP address: `{address}/mcp` |
 | Copying failed | Press ⌘C, Press Ctrl C, on a touch screen: Hold to copy |
 | Palette | Jump to or search · Unread · Recent · Channels and people · Actions · Use the {light} theme · Search messages for “{invoice}” (while the app still starts, when nothing matches: Nothing found for “{zzz}” · Try fewer or other words.) |
@@ -1350,6 +1364,11 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `account/allow-refused` | the same, and `#deploys` was archived meanwhile | M5 |
 | `account/allow-no` | No in `account/allow` | M5 |
 | `account/allow-over` | `/account/allow#wrong` | M5 |
+| `account/tokens` | `/account/tokens`, one of each kind | M5 |
+| `account/tokens-empty` | the same as Priya, who is no server admin | M5 |
+| `account/token-new` | New token | M5 |
+| `account/token-created` | New token, a name, Create | M5 |
+| `account/token-revoke` | Revoke on one | M5 |
 | `server/workspaces` | `/server/workspaces`, with a third one that Mia is not in | M2.5 |
 | `server/people` | `/server/people` | M2.5 |
 | `server/people-menu` | ⋯ on Tom | M2.5 |

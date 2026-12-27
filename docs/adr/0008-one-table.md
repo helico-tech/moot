@@ -39,3 +39,5 @@ Not chosen:
 - Every tool costs an agent room to think: 65 in place of 29. Many clients load a tool when they need it. When it hurts, shorter texts come first.
 - A new operation needs its texts, an example, a command, a tool and a place in the web app. `AGENTS.md` has the recipe.
 - `invite.show` and `invite.join` belong to the server: who joins is not in the workspace yet, and has no key for it.
+- **The server has tokens of its own** (M5-13), in a table of their own, for everybody with an account. A token opens one door: that of its workspace,
+  or the server's. So one that leaks from a script in a workspace never reaches somebody's account.

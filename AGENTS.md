@@ -62,7 +62,8 @@ no service to start.
 - **Check who is asking** in every handler: the table says the role, the handler checks the
   channel and the author. A new operation gets a line in the access test.
 - **Server or workspace.** The table says which of the two an operation belongs to. A workspace's operation sees its own database
-  only. A server admin has no rights inside a workspace, and an admin of a workspace none over an account.
+  only. A server admin has no rights inside a workspace, but can sign in as anybody with a link, and the log says so. An admin of a workspace
+  has none over an account.
 - **The web app is thin.** It reads the cache and calls operations. Components come from
   `components/ui/`; colours, type and spacing come from tokens. A missing piece goes into
   `components/ui/`, not into a feature.

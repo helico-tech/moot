@@ -190,7 +190,7 @@ Every list has one envelope. The API answers with it and the CLI prints it:
 | `message` | one plain sentence that a person can act on. The web app shows it as it is; the texts are those of [ui.md, section 8](ui.md#8-wording) |
 | `field` | the input at fault, also one that is missing, unknown or of the wrong type; or `null`. A field that nobody knows is cut to 64 characters |
 | `retry_after` | whole seconds to wait. Any code can have it; today only `rate_limited` does. The `Retry-After` header says the same |
-| `open_url` | the page where a person can solve it. `unauthorized` has it when there is no key, or one that no longer works: `<url>/<workspace>/settings/tokens`, where one makes a token, and at the server `<url>/login`. `forbidden` has it when only the token stands in the way ([what a token may do](#what-a-token-may-do)): the same page. It is made from the address that was asked, so it tells nothing about whether a workspace is there. `needs_person` has it for a program: the page where a person [says yes](#a-person-says-yes) |
+| `open_url` | the page where a person can solve it. `unauthorized` has it when there is no key, or one that no longer works: `<url>/<workspace>/settings/tokens`, where one makes a token, and at the server `<url>/account/tokens`, which asks a browser to sign in first. `forbidden` has it when only the token stands in the way ([what a token may do](#what-a-token-may-do)): the same page. It is made from the address that was asked, so it tells nothing about whether a workspace is there. `needs_person` has it for a program: the page where a person [says yes](#a-person-says-yes) |
 | `question` | what a program sends back to hear the answer. It is for who asked, and it is in no link |
 | `expires_at` | when that question is over |
 | `prove` | for a browser with a session: `passkey` or `provider`, what to show again ([fresh sessions](#a-fresh-session)) |
@@ -295,8 +295,8 @@ A row for admins or for server admins never has `read` or `write`. A test holds 
 | The word | A second call | Rows, but for those that only read |
 |---|---|---|
 | `same` | changes nothing, and answers as the first | all others |
-| `refused` | is `conflict`, `not_found` or `unauthorized`: it was done | `auth.logout`, `auth.revoke_session`, `passkey.delete`, `workspace.create`, `user.create_bot`, `token.revoke`, `channel.create`, `message.delete`, `file.delete`, `webhook.delete` |
-| `another` | makes one more | `account.sign_in_link`, `passkey.create`, `token.create`, `invite.create`, `webhook.create`, `file.upload`, `message.send` without a `nonce` |
+| `refused` | is `conflict`, `not_found` or `unauthorized`: it was done | `auth.logout`, `auth.revoke_session`, `account.revoke_token`, `passkey.delete`, `workspace.create`, `user.create_bot`, `token.revoke`, `channel.create`, `message.delete`, `file.delete`, `webhook.delete` |
+| `another` | makes one more | `account.sign_in_link`, `account.create_token`, `passkey.create`, `token.create`, `invite.create`, `webhook.create`, `file.upload`, `message.send` without a `nonce` |
 
 ### What a token may do
 
@@ -308,26 +308,44 @@ Whoever makes a token says it, and it is one of three:
 | `write`, the default | also what a member writes: messages, files, channels, the person's own name and status |
 | `manage` | all that its person may do |
 
+- **One key for each door.** A token of a workspace opens that workspace, and one of the server opens the server. Neither says anything at the
+  other: there it is a token that does not work. One of the server is for everybody with an account ([below](#a-token-of-the-server)).
 - **With `read` and `write` a token has the rights of a member, whatever its person is.** That of an admin cannot delete what somebody else
   wrote. The person's role and the token's are looked up at each call. What changes a person, a token or a webhook looks them up again in the
   transaction that writes: `store::rights` is the one place for that.
 - **Manage ends by itself,** after 1 to 90 days, and 7 when nobody says. From then on the token may write, so a terminal goes on chatting.
   An answer has what it may do now.
 - **When somebody's role changes, up or down, their tokens that may manage become `write`,** in the same transaction. Else one that they
-  gave away as a member would be an admin's one day.
+  gave away as a member would be an admin's one day. The same at the server, when somebody becomes a server admin or is none any more.
 - **A person's token that nobody used for 90 days ends,** as a session does. A stream that is open and a download are use too. A bot's token stays: a program can
   run once in a quarter.
 - **A bot's token** can `read` or `write`: `invalid`, field `may`, "A bot’s token can read or write."
-- **Every token may end itself,** also one that may only read: `token.revoke` without an id, or with its own.
+- **Every token may end itself,** also one that may only read: `token.revoke` or `account.revoke_token` without an id, or with its own.
 - Tokens from before 0.7.0 may `write`.
 
 The refusal is `forbidden`, with the page in `open_url`: "This token may not do that. Make one that can:
-https://chat.example.com/harbour-bikes/settings/tokens". A bot's hears "This token may not do that. An admin makes another one under
+https://chat.example.com/harbour-bikes/settings/tokens", and at the server https://chat.example.com/account/tokens. A bot's hears "This token may not do that. An admin makes another one under
 Settings, Bots."
 
 **Some rows depend on what they hit,** and there the handler says it: somebody else's message or file, a channel that somebody else made, a
 bot, and somebody who is added to a **private channel**, which only a token that may manage can do. They read its whole past at once,
 and taking them out does not take that back. An admin whose token stands in the way hears that sentence, and never "Only an admin can do this."
+
+### A token of the server
+
+It is for what one does at the server: look after one's account, passkeys and sessions, join a workspace, and for a server admin
+the workspaces and the people. It is made at `/account/tokens`, by everybody with an account, because each of them has something to look after
+there.
+
+- **It acts as its owner**, as far as its level goes, with the rights that they have at that moment. They are looked up at each call, and again
+  in the transaction that writes. A token that was revoked, or that may less by then, writes nothing.
+- **It opens no workspace.** There it is nobody, and at the server a token of a workspace is nobody.
+- **It ends** when it is revoked, when its owner removes a passkey or disconnects the login provider, in the same transaction, also when that
+  token asked for it, and after 90 days without use.
+- **`auth.logout` with a token** ends that token and nothing else.
+- It is never a cookie, and no cookie is a token: they stand in two tables. A [step](#steps) of the server is not for it: "Only a browser can do
+  this.", `forbidden`.
+- One account has at most 10.
 
 ### Asking first
 
@@ -361,7 +379,7 @@ the answer says what would:
 | `channel.add_member`, a private one only | @priya, into #money. They can then read all 1,240 messages in it. (one: the one message in it. None: what is written in it.) |
 | `channel.remove_member` | @priya, out of #website (yourself: as `channel.leave`, so only at a private one) |
 | `user.deactivate` | @priya, “Priya Nair” |
-| `token.revoke` | “laptop”, of @mia, last used 2 hours ago · This is the one that you are using. |
+| `token.revoke`, `account.revoke_token` | “laptop”, of @mia, last used 2 hours ago · This is the one that you are using. |
 | `invite.revoke` | made by @tom, 3 of 10 used, works until 10 January |
 | `webhook.delete` | “Deploys”, into #deploys (one on a private channel that the caller is not in: into a private channel; outgoing: to status.example.com) |
 
@@ -373,7 +391,7 @@ the answer says what would:
 
 The server cannot see whether a person stood behind a `sure`. It stops a slip, not somebody who wants to.
 
-**The log** has a line for every row with `manage` or `sure` that a token called and that was done: when, the workspace, who, which token, and what it hit,
+**The log** has a line for every row with `manage` or `sure` that a token called and that was done: when, the workspace when it was in one, who, which token, and what it hit,
 as numbers and handles. Never the text, and a channel never by its name. For a row that somebody allowed the line says which token asked, and who allowed it.
 
 ### A person says yes
@@ -399,15 +417,15 @@ this." The app shows the passkey and calls again.
 
 | Row | Its lines |
 |---|---|
-| `token.create` | “laptop”, for @mia, may manage until 3 January (or: may write. may read) |
+| `token.create`, `account.create_token` | “laptop”, for @mia, may manage until 3 January (or: may write. may read) |
 | `invite.create` | 10 people, for 7 days (one: 1 person, for 1 day) |
 | `user.set_role` | @priya, “Priya Nair”: from member to admin |
 | `webhook.create` | “Deploys”, into #deploys (outgoing: “Deploys”, to status.example.com. It gets what is written in public channels.) |
 | `account.sign_in_link` | @tom. Whoever opens the link is @tom. |
 | `account.set_admin` | @tom, “Tom Becker”: a server admin from now on (or: no server admin any more) |
 | `auth.revoke_session` | Safari on iPhone, last used 3 days ago (the one that asks: · This is the one that you are using.) |
-| `passkey.delete` | “Safari on iPhone”. It signs you out everywhere but here. |
-| `provider.disconnect` | Harbour ID. It signs you out everywhere but here. |
+| `passkey.delete` | “Safari on iPhone”. It signs you out everywhere but here, and your access tokens of the server end. |
+| `provider.disconnect` | Harbour ID. It signs you out everywhere but here, and your access tokens of the server end. |
 | `passkey.create` | “Safari on iPhone”, when it gets a name |
 | `provider.connect` | Harbour ID |
 | `push.subscribe` | To the browser in which you say yes. |
@@ -415,7 +433,7 @@ this." The app shows the passkey and calls again.
 A host stands there as a whole: whose it is one sees at its end.
 
 The link is at the address where people open moot and where passkeys work, also when the program asked at another one: that of `MOOT_URL`, and without one that works
-`localhost`. What a browser asked stays at the address where that browser is signed in.
+`localhost`. For a program "here" is that address too, so `passkey.delete` and `provider.disconnect` ask whether a passkey for it is left. What a browser asked stays at the address where that browser is signed in.
 
 **The page `/account/allow`** ([ui.md](ui.md#516-allow-accountallow)) needs a session of the same person. It shows what is asked in the words above, and when, how and
 from where. There are two buttons.
@@ -449,6 +467,7 @@ from where. There are two buttons.
 - A question is over after 10 minutes, and at a restart. An open one ends with the token or the session that asked, also when a new token gets the same id, and when that may not manage any more. One that is done still gives
   its answer, also when it was the token itself that ended.
 - A bot is never asked: "A bot cannot do this."
+- A sign-in link that a program asked for works for 10 minutes, and not for an hour: it stands in a conversation or a terminal.
 - **What others wrote cannot sound like the server** there either: it stands between quotes, as [above](#asking-first).
 - Questions are in memory only. They can hold what is secret.
 
@@ -534,8 +553,8 @@ and `logs`.
 
 **The key follows the row.** An operation of a workspace gets the token of that workspace. One of the server asks the server's part of the same
 address and gets the token kept for exactly that. Without one it says "Sign in to the server first: moot login https://chat.example.com",
-exit 3, and sends nothing. The server takes no token yet (M5-13), so today that is what every operation of the server says but
-`server.info` and `invite.show`.
+exit 3, and sends nothing. Only `server.info` and `invite.show` need none. The help of each command of the server ends with "This asks the
+server and not a workspace. Sign in to it with moot login https://chat.example.com.".
 
 **An invite link is a secret.** `moot invite show` and `moot invite join` take the server out of the link and send it to no other one.
 With a `--server` that is another one they say "This link is for https://chat.example.com.", exit 2, and send nothing.
@@ -564,14 +583,27 @@ An answer without fields prints "Done." on stderr, and with `--json` `{}` on std
 "moot send --help shows how." with the command that was meant.
 
 **Made by hand** are only the commands about a process, a folder or a login on this computer. A test holds the list: `serve`,
-`setup-link`, `sign-in-link`, `init`, `start`, `stop`, `status`, `logs`, `login`, `watch`, and later `logout`, `whoami` and `backup`.
+`setup-link`, `sign-in-link`, `init`, `start`, `stop`, `status`, `logs`, `login`, `logout`, `whoami`, `watch`, and later `backup`.
 None of them has the name of a noun in the table. A test calls clap's `Command::debug_assert()` on the whole tree.
 
 `moot login <url>/<workspace>` prints where a token is made (`<url>/<workspace>/settings/tokens`, and for a bot `…/settings/bots`), reads one from the terminal
 without showing it, or from stdin, asks `client.boot` whose it is, and stores the two. The token is made in the browser, because a
 command line has no passkey. They are kept in `$XDG_CONFIG_HOME/moot/logins.json` (`~/.config/moot/logins.json`, on macOS too): one token for
-each address, and which login was the last. That one is where a command without `--server` goes. A token goes to its own address only, and to
-no operation of the server. When it no longer works, the message says what to type: "Your token does not work any more. Sign in again: moot login <url>/<workspace>".
+each address, and which login was the last. That one is where a command without `--server` goes. A token goes to its own address only. When it no longer works, the message says what to type: "Your token does not work any more. Sign in again: moot login <url>/<workspace>".
+
+`moot login <url>`, without a workspace, does the same for the server: it prints `<url>/account/tokens`, asks `account.show` whose the token
+is, and keeps it beside the others. It becomes the last login only when there was none, so `moot send` goes on going where it went. A token
+of the other kind is seen before it is sent: "This is a token of a workspace. Say which: moot login https://chat.example.com/<workspace>", or "This is
+a token of the server. Sign in to that: moot login https://chat.example.com", exit 2.
+
+`moot logout [<url>[/<workspace>]]` ends the token at the server and forgets it here; without an address the one that commands of a workspace go
+to, and else the last login. When the server does not answer it forgets it all the same, says on stderr "moot forgot it here. It could not end it there: revoke it at
+<page>", and exits 0. After it there is no last login when it was that one, and no other login takes its place.
+
+`moot whoami` shows who you are where a command without `--server` goes, what the token may do and until when, and below it your
+other logins. It asks each server for its own login only: `client.boot` and `token.list`, or `account.show` and `account.list_tokens`. One that does not answer, or whose
+token has ended, says so in its line. It exits 3 when there is no login at all. With `--json` it is one object: `current` and `others`, each with `address`, `handle`,
+`name`, `may`, `manage_until`, `problem`.
 
 `moot watch` prints what happens from now on, until Ctrl+C: one line of JSON for each stored event, the same object that `event.list`
 gives. `--mentions` prints only what is for you ([who a message is for](#who-a-message-is-for)). It is a client by the rules of
@@ -649,11 +681,14 @@ and nobody who can reach a server over the network should be able to stop it. Th
   program they say "This data is from an older moot. moot stop, then moot start.", exit 1.
 - **The workspace** is not in the settings. A command that needs one, and `moot login` without an address, take the only one there is.
   When the server has more they say the address of each: "Say which workspace: --server http://localhost:20417/shop, or --server
-  http://localhost:20417/studio", exit 2. When it has none: "Nobody has set up this moot yet. moot setup-link makes the link.", exit 4.
+  http://localhost:20417/studio", exit 2. When it has none: "Nobody has set up this moot yet. moot setup-link makes the link.", exit 4. With people and no workspace: "There is no
+  workspace here. Sign in with moot login http://localhost:20417, then run moot workspace create.", exit 4.
   The command reads that from `server.db`, also when a server of another version runs (`store::workspaces_in`); no server tells it to
   somebody who is not signed in.
 - **`moot login` without an address** signs in to that workspace, and its token is kept under `http://localhost:20417/<workspace>` with
-  the others. It does not become the last login, so commands in other folders go where they went. With an address it does.
+  the others. It does not become the last login, so commands in other folders go where they went. With the address of a workspace it does.
+- **Its server** one signs in to with its address: `moot login http://localhost:20417`. That never becomes the last login. Each command of the
+  server in this folder then goes there, whatever login is the last.
 
 **The settings** are lines `NAME=value`; empty lines and lines with `#` are skipped. There is one name, `MOOT_ADDR`, and it must
 be a loopback address with a port. Anything else is a usage error (exit 2) that names the file and the line. So is a file without
@@ -723,8 +758,8 @@ macOS and Linux. moot does not run on Windows; in WSL it is Linux, with the proj
 that works in two workspaces has two entries, each with a token of its own. The tool of `message.send` is `message_send`.
 
 - **It needs no key to begin.** Without a token one gets in and sees the tools, and each answers what HTTP answers: `server_info` and
-  `invite_show` work, the others say `unauthorized`. A token that is wrong is a 401, with `WWW-Authenticate: Bearer`. At `/mcp` every
-  token is wrong until the server takes one (M5-13). A cookie counts for nothing here.
+  `invite_show` work, the others say `unauthorized`. A token that is wrong is a 401, with `WWW-Authenticate: Bearer`, and so is that
+  of the other address: `/mcp` takes a [token of the server](#a-token-of-the-server), and `/<workspace>/mcp` one of that workspace. A cookie counts for nothing here.
 - An `Origin` that is there and is not that of the address asked is refused with 403. Programs send none.
 - The list of tools is the whole table, whatever the token may do. So it is the same for everybody, and good for an hour
   (`cacheScope: "public"`, `ttlMs: 3600000`).
@@ -759,7 +794,7 @@ The data folder:
 ```
 <data>/
   moot.lock
-  server.db                 accounts, passkeys, sessions, links, workspaces
+  server.db                 accounts, passkeys, sessions, tokens, links, workspaces
   nowhere.db                what is asked at an address that nobody has. Empty, and new at each start
   workspaces/
     1/                      the id of the workspace; 1.new/ while it is being made
@@ -784,6 +819,7 @@ whole, with columns that later milestones use.
 | | `workspace/0005_place.sql` | `workspace.server_id`, `workspace.address` |
 | | `workspace/0006_deliveries.sql` | `webhooks.missed` |
 | | `workspace/0007_rights.sql` | `tokens.may`, `tokens.manage_until` |
+| | `server/0002_tokens.sql` | `tokens`, `old_handles` |
 | M6 Release | none | |
 
 The files start again at 1 with M2.5, because nothing is carried over from before. Until 0.4.0 is released its two first files may
@@ -1084,6 +1120,26 @@ ALTER TABLE tokens ADD COLUMN may TEXT NOT NULL DEFAULT 'write' CHECK (may IN ('
 ALTER TABLE tokens ADD COLUMN manage_until INTEGER;  -- for manage: from then on it counts as write
 ```
 
+```sql
+-- server/0002_tokens.sql
+CREATE TABLE tokens (                                -- access tokens of the server
+  id           INTEGER PRIMARY KEY,
+  account_id   INTEGER NOT NULL REFERENCES accounts (id),
+  hash         BLOB    NOT NULL UNIQUE,              -- sha256 of the token, `moot_server_` included
+  name         TEXT    NOT NULL,
+  may          TEXT    NOT NULL CHECK (may IN ('read', 'write', 'manage')),
+  manage_until INTEGER,                              -- for manage: from then on it counts as write
+  created_at   INTEGER NOT NULL,
+  last_used_at INTEGER                               -- moved at most once an hour
+) STRICT;
+CREATE INDEX tokens_account ON tokens (account_id);
+CREATE TABLE old_handles (                           -- kept for who had them
+  handle     TEXT    PRIMARY KEY,
+  account_id INTEGER NOT NULL REFERENCES accounts (id),
+  until      INTEGER NOT NULL                        -- 30 days after it was given up
+) STRICT, WITHOUT ROWID;
+```
+
 **When the server opens a folder whose row does not say its id and its address,** it writes both and starts the events over, in one transaction
 ([below](#stored-events)). That is once, at the first start with 0.7.0. The types inside events changed with it.
 
@@ -1093,9 +1149,17 @@ ALTER TABLE tokens ADD COLUMN manage_until INTEGER;  -- for manage: from then on
   different moments. A number could then belong to somebody else; these bytes cannot.
 - **A handle belongs to the account.** Each workspace has a copy in `users.handle`, so a mention is found without the server's
   database. No bot can get a handle that an account has. A person's handle is the same everywhere.
+- **A handle that somebody gives up is kept for them for 30 days.** Until then nobody else gets it, no person and no bot, and they can take it
+  back. Else somebody could talk an agent into renaming its person, take the handle, and get every message that is meant for them. An
+  account has at most 5 of them, so nobody can hold many names. `store::handle_is_free` is the one place that looks, for everything that wants a handle:
+  `account.update`, the three steps of an invite, `user.create_bot`, `user.update` of a bot, and the bot of a webhook.
+- **Nobody gets the handle of a bot** by asking for it: not with `account.update` in a workspace that one is in, or was taken out of, and not
+  with an invite to one. It is `conflict`, "That handle is taken.", also when the bot is deactivated. Else every mention and every direct message for the bot
+  would go to them.
 - **A handle that is in the way.** Somebody else in a workspace can have the handle that a person gets there: a bot, or a person
   whose copy is old. One function deals with it wherever a person's handle is written (`invite.finish`, `invite.join`,
-  `account.update`, the repair below), in the same transaction. A person gets the handle that their account has now, for which
+  `account.update`, the repair below), in the same transaction. A bot gives way only to somebody who has the handle already, on the whole
+  server, and comes into its workspace: in `invite.join`, in `workspace.restore` (M5-14), and in the repair, where a crash or a backup left the two apart. A person gets the handle that their account has now, for which
   somebody else may have to give way in turn. A bot, and a user whose account is not in the server's database, gets `-2`, `-3` and
   so on: the first that no account and nobody here has, made to fit the handle rule. Where people have each other's, a placeholder
   comes first. Each user that changed has a `user.updated`. These operations run one at a time in the process, so the handles of the
@@ -1118,7 +1182,7 @@ in who should not be, and that the same person can simply do it again.
 | `invite.join` | workspace: the use, the user, events. Server: the membership | They are in, and the switcher does not show it until they press "Join" again or the server starts |
 | `user.deactivate` | workspace: the user is out, with everything of section 4. Server: the membership goes | They are out. The switcher asks each workspace, so it does not show it |
 | `user.reactivate` | workspace, then server | as `invite.join` |
-| `account.update` | server: the handle. Then each workspace where the account has a user, deactivated or not, with `user.updated` | Some workspaces have the old handle until the next start |
+| `account.update` | server: the handle, and the old one as kept. Then each workspace where the account has a user, deactivated or not, with `user.updated` | Some workspaces have the old handle until the next start |
 | `workspace.update`, and `user.update` of one's own name | workspace, then the copy in the server's database | the copy is old until the next start; a person's name until they change it again |
 
 **A database that is not there** stops `serve` with one line and exit 1, before it has made or changed anything. It never makes an
@@ -1167,7 +1231,8 @@ webhooks are removed.
 |---|---|
 | events | older than 30 days, but never the newest row. An outgoing webhook whose place is among them [goes on behind them](#what-was-missed) |
 | sessions | not used for 90 days |
-| tokens of a person | not used for 90 days; one that was never used, 90 days after it was made. They stop working at that moment, and not at the clean-up |
+| tokens of a person, in a workspace and of the server | not used for 90 days; one that was never used, 90 days after it was made. They stop working at that moment, and not at the clean-up |
+| old handles | 30 days after they were given up. They are free at that moment, and not at the clean-up |
 | push subscriptions | when their session has ended: signing out takes them at once, this is for what a crash or another end left |
 | invites | 30 days after they were withdrawn or expired. One that was used up counts from the day on which it would have expired: when the last person joined is not written down |
 | sign-in links | when they have expired |
@@ -1218,8 +1283,15 @@ struct ServerAccount {
 struct Passkey {
   id: Id, name: String,
   current: bool,                  // the one this session was last opened with; none has it when that was a link
-  host: String, works_here: bool, // the host name it was made at; whether that is the one of this request
+  host: String, works_here: bool, // the host name it was made at; whether that is the one of this request, or for a token that where people open moot
   created_at: Time, last_used_at: Time,
+}
+
+struct AccountToken {             // of the server
+  id: Id, name: String, may: "read" | "write" | "manage",         // may: what it may do now
+  manage_until: Time?,            // until then it may manage. Null when it may not
+  created_at: Time, last_used_at: Time?,
+  current: bool,                  // the one that this call was made with
 }
 
 struct Start { attempt: String, options: Json }   // what navigator.credentials takes, in the JSON form of the standard
@@ -1239,7 +1311,7 @@ struct AllowShown {               // what a program asked for, on the page where
   start: Start?,                  // the challenge of this question, when `prove` is "passkey"
   outcome: String?, message: String?,   // answered already: as in AllowDone
 }
-struct AskedWith { token_id: Id, name: String, created_at: Time, workspace_address: String }
+struct AskedWith { token_id: Id, name: String, created_at: Time, workspace_address: String? }   // null: a token of the server
 struct AllowDone {
   outcome: String,                // "done", "refused", "no", or "go": now the page does the thing
   message: String?,               // refused: what the operation said
@@ -1386,14 +1458,14 @@ reference that leads nowhere. "Events: none" is written out for an operation tha
 
 **The key** is checked by the word of the row, in one place and after the role ([section 1](#the-same-in-all-three)). So no block
 below says it again, nor that a row with `passkey` asks a session to be fresh and [a person to say yes](#a-person-says-yes) for a token. Those rows, and the ones
-with `browser`, have `question?: string` in their input. To the server a token is nobody until M5-13: whatever needs an account is `unauthorized` there.
+with `browser`, have `question?: string` in their input.
 
 **What an admin can still do**, and the app says so where it matters: make a token for a bot and read what that
 bot reads; and take somebody out of the workspace. An admin cannot reach anybody's account.
 
 **What a server admin can do**: make workspaces, see who is on the server and in which workspace, make
-server admins, and make a sign-in link for anybody. With such a link one can sign in as that person, and so read what they read.
-It ends no session, so the app shows the person each new passkey in their list, and the server's log has a line for every link
+server admins, and make a sign-in link for anybody. **With such a link one can sign in as that person**, and so read and write what they can, in every
+workspace that they are in. It ends no session, so the app shows the person each new passkey in their list, and the server's log has a line for every link
 made: who made it, for whom.
 
 **Becoming a member** always does the same: a `members` row with `last_read_id` at the channel's newest
@@ -1462,12 +1534,14 @@ stored. [Passkeys](#passkeys) has the rules, and the errors that all of them hav
 - The open sign-in link of the account goes in the same transaction, and so do those that the account made for others, as a server
   admin can: they may have been made in that session, on a computer that others use too. What `moot sign-in-link` made for somebody
   else stays.
+- With a token it ends that token and nothing else: the sign-in links stay, and there is no cookie to clear.
 
 **`auth.list_sessions`** — In: nothing. Out: `List<Session>`, last used first. Who: account; own sessions only.
 
 **`auth.revoke_session`**
 - In: `<session_id>: Id`. Out: `{}`. Who: account; own sessions only, else `not_found`.
 - As `auth.logout` for that session. The current one is allowed.
+- A token cannot do it without a yes. Else a thief who has one could end each session that the owner opens to revoke it.
 
 ### allow
 
@@ -1498,7 +1572,10 @@ start, when the tab is shown again, when the switcher opens, and once a minute w
 
 **`account.update`**
 - In: `handle: string`. Out: `Account`. Who: account.
-- Errors: `conflict`, field `handle`, "That handle is taken."
+- Errors: `conflict`, field `handle`, "That handle is taken.", when an account has it, when it is [kept for somebody else](#accounts-and-users), or
+  when a bot has it in a workspace of theirs; `conflict`, field `handle`, "You changed your handle 5 times this month. Take an old one back, or wait
+  until 10 January.", with 5 old ones that are kept. The day is that on which the first of them is free.
+- The old one is kept for them for 30 days.
 - Each workspace of theirs gets `user.updated`. Old messages keep `@oldhandle` as plain text; it no longer leads to the person.
 
 **`account.sign_in_link`**
@@ -1508,6 +1585,7 @@ start, when the tab is shown again, when the switcher opens, and once a minute w
 - Who: account, for themselves; a server admin for anybody. Errors: `forbidden` for somebody else, whether there is somebody or not;
   `not_found`, field `account`, "There is nobody called @tom on this server."
 - Replaces the earlier link of that account.
+- It works for an hour, and for 10 minutes when a token asked for it.
 - moot keeps who made it: when they sign out, end one of their sessions or remove a passkey, it stops working.
 
 **`account.list`** — In: `limit: u32 = 200` (at most 1000), `cursor?: string`. Out:
@@ -1518,6 +1596,18 @@ start, when the tab is shown again, when the switcher opens, and once a minute w
 - Errors: `not_found` as above; `conflict` for the last one ("Make someone else a server admin first.").
 - With `false` every open sign-in link of the server goes, in the same transaction. Whoever is no server admin any more may have
   made one for somebody else, and could come back with it.
+- When it changes something, the tokens of the server of that person that may manage become `write`, in the same transaction.
+
+**`account.create_token`**
+- In: `<name>: string`, `may: "read" | "write" | "manage" = "write"`, `manage_days?: u32` (1 to 90; 7 when it is left out). Out:
+  `{token: AccountToken, secret: string}`; `secret` is shown this once. Who: account, for themselves.
+- Errors: `invalid`, field `manage_days`, "Only a token that may manage has days." with another `may`; `conflict` at 10, "There are already 10
+  tokens. Revoke one first."
+
+**`account.list_tokens`** — In: nothing. Out: `List<AccountToken>`, without those that have ended, the oldest first. Who: account; own only.
+
+**`account.revoke_token`** — In: `<token_id>?: Id` (left out: the token that asks; a session gets `invalid`, field `token_id`), [`sure`](#asking-first).
+Out: `{}`. Who: account; own only, else `not_found`, "That token doesn’t exist."; every token for itself.
 
 ### passkey
 
@@ -1543,8 +1633,9 @@ start, when the tab is shown again, when the switcher opens, and once a minute w
   request is left. So one of an old host name can go once there is one of the new name.
 - Ends **every other session** of the account, and removes its open sign-in link and those that it made for others, in the same
   transaction. So this is what somebody does who lost a phone. Not only the sessions that this passkey opened: whoever has the phone can have used a link in
-  one, and then nothing says any more what it was opened with. Access tokens belong to no session and go on working: the app says
-  so, here and where it lists the sessions.
+  one, and then nothing says any more what it was opened with.
+- Ends the account's tokens of the server too, also the one that asked: it still gets its answer. Those of the workspaces go on working: the
+  app says so, here and where it lists the sessions.
 
 ### provider
 
@@ -1571,7 +1662,7 @@ All of them are `not_found`, "This server has no login provider.", without one.
 **`provider.disconnect`**
 - In: nothing. Out: `{}`. Who: account.
 - Errors: `conflict`, "Make a passkey first.", without a passkey that works at the host name of this request. Not connected: nothing changes.
-- Ends every other session and removes sign-in links as `passkey.delete` does, for the same reason.
+- Ends every other session and the tokens of the server, and removes sign-in links, as `passkey.delete` does, for the same reason.
 
 ### workspace, on the server
 
@@ -2429,9 +2520,10 @@ only the SHA-256 of it. The one exception is an outgoing webhook's signing key: 
 |---|---|---|
 | Session | cookie `moot_session` (`__Host-moot_session` on HTTPS; from 0.5.0 on plain HTTP with the port in `Host` behind it, when there is one: `moot_session_8484`, because a browser has one set of cookies for all ports of a name, and signing in to one moot would sign out of the other), one for all workspaces, `Path=/; HttpOnly; SameSite=Lax; Max-Age=7776000`, and `Secure` on HTTPS | 90 days after its last use. Use moves `last_used_at` and sends the cookie again, at most once an hour, without waiting for the disk: a power cut can take that back, and the next request notes it again. When that write fails it is logged and the request goes on. Using a passkey in it, or making one, gives it a new secret. The server reads only the name that fits the request |
 | API token | `moot_` + 43 characters, `Authorization: Bearer` | removed; a person's also 90 days after its last use. It [may do](#what-a-token-may-do) as much as was chosen when it was made, in its workspace; in another one it is unknown. Use moves `last_used_at` at most once an hour: a call, a download, and a stream at its start and with each ping |
+| Token of the server | `moot_server_` + 43 characters, `Authorization: Bearer` | removed; 90 days after its last use; or until its person removes a passkey or disconnects the login provider. It [works at the server only](#a-token-of-the-server) |
 | Setup link | `<url>/setup#<token>` | setup is done, or a new link is made. `moot serve` makes and prints one at each start while there is no account; `moot setup-link` makes another. Only the latest works |
 | Invite link | `<url>/<workspace>/invite#<token>` | 1 to 30 days (7), 1 to 100 uses (10), or withdrawn |
-| Sign-in link | `<url>/link#<token>` | 1 hour, one use, or a newer one for the same account. Or until the account that it is for, or the one that made it, removes a passkey, signs out or ends a session, or somebody stops being server admin. The same from `moot sign-in-link <handle>` on the server |
+| Sign-in link | `<url>/link#<token>` | 1 hour, or 10 minutes when a token asked for it; one use, or a newer one for the same account. Or until the account that it is for, or the one that made it, removes a passkey, signs out or ends a session, or somebody stops being server admin. The same from `moot sign-in-link <handle>` on the server |
 | Attempt at a passkey, or at the login provider | 43 characters, in the answer of `start`; then the `state` | 5 minutes, one use. In memory only |
 | Link to say yes | `<url>/account/allow#<secret>` | 10 minutes, one Allow or No, or the end of what asked. For the person whose key asked, and nobody else. In memory only |
 | `question` | 43 characters, in the answer to who asked | 10 minutes, and once it was allowed 10 more. In memory only, with the answer |
@@ -2471,7 +2563,7 @@ Token buckets in memory: a bucket holds `size` and refills at the given rate. Em
 | what destroys: a row with [`sure`](#asking-first) where it was needed, but for `channel.add_member` in the web app, and every `message.edit`, which keeps nothing of the old text | session or token | 30 | 1 every 10 seconds |
 | what makes something for everybody: `channel.create`, `user.create_bot`, and a direct message that is new | user of a workspace | 30 | 1 a minute |
 
-The last two come on top of the others. A question that nobody answered costs nothing, and neither does `dm.open` of one that is there, or a
+The last two come on top of the others. What destroys has its bucket at the server too. A question that nobody answered costs nothing, and neither does `dm.open` of one that is there, or a
 name that is taken. **What destroys counts for each key and not for each person.** Else a thief who keeps the bucket empty would keep the owner from
 revoking the stolen token. What makes something counts for the person, whatever keys they have: a channel keeps its name for ever, and a
 loop made 311 of them in 0.6 seconds.
@@ -2490,6 +2582,8 @@ its /64. Tests can switch the buckets off ([testing.md](testing.md#22-testserver
 | sessions of one account | 50, then the one used longest ago ends |
 | passkeys of one account | 20 |
 | tokens of one user | 50 |
+| tokens of the server of one account | 10 |
+| old handles of one account | 5, each for 30 days |
 | push subscriptions of one user | 20, then the oldest goes |
 | webhooks of a workspace | 50 |
 | characters in the address of an outgoing webhook | 2 000 |
@@ -2712,7 +2806,8 @@ word: a test asks both for every caller.
 
 ### Of the server
 
-The columns are about the account. Being an admin or owner of a workspace changes nothing here. A token is nobody here until M5-13.
+The columns are about the account. Being an admin or owner of a workspace changes nothing here. "A token" is one [of the server](#a-token-of-the-server): it
+does what its account may do, when it may do at least what stands there. "no" is a step: only a browser can do that. A token of a workspace is nobody here.
 
 | Operation | Anyone | Account | Server admin | A token | Check on the thing |
 |---|---|---|---|---|---|
@@ -2722,27 +2817,32 @@ The columns are about the account. Being an admin or owner of a workspace change
 | `auth.use_link` | yes | yes | yes | no | sign-in link |
 | `auth.use_provider` | yes | yes | yes | no | who the provider says they are |
 | `auth.demo` | yes | yes | yes | no | the demo only |
-| `auth.logout` | no | yes | yes | no | |
-| `auth.list_sessions` | no | yes | yes | no | own |
-| `auth.revoke_session` | no | yes | yes | no | says yes; own |
+| `auth.logout` | no | yes | yes | read | |
+| `auth.list_sessions` | no | yes | yes | read | own |
+| `auth.revoke_session` | no | yes | yes | manage | says yes; own |
 | `allow.show`, `allow.answer` | no | yes | yes | no | the secret of the link; the person whose key asked |
-| `account.show`, `account.update` | no | yes | yes | no | own |
-| `account.sign_in_link` | no | own | yes | no | says yes |
-| `account.list` | no | no | yes | no | |
-| `account.set_admin` | no | no | yes | no | says yes; not the last one |
-| `passkey.create` | no | yes | yes | no | own; the page that does it |
+| `account.show` | no | yes | yes | read | own |
+| `account.update` | no | yes | yes | write | own |
+| `account.sign_in_link` | no | own | yes | manage | says yes |
+| `account.list` | no | no | yes | manage | |
+| `account.set_admin` | no | no | yes | manage | says yes; not the last one |
+| `account.create_token` | no | yes | yes | manage | says yes; own |
+| `account.list_tokens` | no | yes | yes | read | own |
+| `account.revoke_token` | no | yes | yes | manage, or itself | own |
+| `passkey.create` | no | yes | yes | manage | own; the page that does it |
 | `passkey.start` | no | yes | yes | no | fresh; own |
 | `passkey.finish` | no | yes | yes | no | the session that started it |
-| `passkey.list`, `passkey.update` | no | yes | yes | no | own |
-| `passkey.delete` | no | yes | yes | no | says yes; own; one that works here is left |
-| `provider.connect` | no | yes | yes | no | own; the page that does it |
+| `passkey.list` | no | yes | yes | read | own |
+| `passkey.update` | no | yes | yes | write | own |
+| `passkey.delete` | no | yes | yes | manage | says yes; own; one that works here is left |
+| `provider.connect` | no | yes | yes | manage | own; the page that does it |
 | `provider.start` | no | yes | yes | no | fresh; own; the session that started it |
 | `provider.again` | no | yes | yes | no | own; the session that started it |
-| `provider.disconnect` | no | yes | yes | no | says yes; own; a passkey that works here is left |
-| `workspace.list` | no | no | yes | no | names and counts only |
-| `workspace.create` | no | no | yes | no | |
+| `provider.disconnect` | no | yes | yes | manage | says yes; own; a passkey that works here is left |
+| `workspace.list` | no | no | yes | manage | names and counts only |
+| `workspace.create` | no | no | yes | manage | |
 | `invite.show` | yes | yes | yes | yes | invite link |
-| `invite.join` | no | yes | yes | no | invite link; a user of that workspace or not; not deactivated |
+| `invite.join` | no | yes | yes | manage | invite link; a user of that workspace or not; not deactivated |
 
 ### Of a workspace
 

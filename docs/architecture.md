@@ -105,6 +105,8 @@ An **account** is a person on the server. A **user** is that person in one works
 | `accounts` | people: handle (unique), the name they start with in a new workspace, server admin or not |
 | `passkeys` | the public half of each passkey, its name, the host name it was made for |
 | `sessions` | browser sign-ins (hash of the cookie value) |
+| `tokens` | access tokens of the server (hash only) |
+| `old_handles` | handles that somebody gave up, kept for them for 30 days |
 | `links` | the setup link and sign-in links (hash only), expiry |
 | `workspaces` | address, name; its id is the name of its folder |
 | `memberships` | which account is in which workspace, for the switcher; the workspace's `users` row decides |
@@ -136,8 +138,8 @@ Who: `anyone` (no sign-in), `account` (signed in on this server), `server admin`
 (its owner or an admin of it). Handlers add the per-thing checks: channel membership, authorship.
 
 Right: what a token needs for it, one word per row: `read`, `write`, `manage`, `passkey` or `browser`
-([contract](design/contract.md#the-same-in-all-three)). Every row is a command and an MCP tool. An operation of the server knows only the
-browser's session until M5-13: a token belongs to a user of one workspace.
+([contract](design/contract.md#the-same-in-all-three)). Every row is a command and an MCP tool. An operation of the server takes a token of the
+server, which belongs to an account; one of a workspace belongs to a user of it, and is nobody there.
 
 ### Of the server, at `/api/v1/`
 
@@ -152,6 +154,9 @@ browser's session until M5-13: a token belongs to a user of one workspace.
 | `account.sign_in_link` | edit | account; a server admin for others | a link that signs one browser in, once | passkey |
 | `account.list` | query | server admin | everyone on the server, and the workspaces they are in | manage |
 | `account.set_admin` | edit | server admin | makes someone server admin, or not any more | passkey |
+| `account.list_tokens` | query | account | my access tokens of the server | read |
+| `account.create_token` | edit | account | shows the token once | passkey |
+| `account.revoke_token` | destructive | account | without an id the token that asks, which every token may | manage |
 | `passkey.list` | query | account | my passkeys | read |
 | `passkey.create` | edit | account | one more, in the browser | browser |
 | `passkey.update` | edit | account | | write |
@@ -315,13 +320,15 @@ stream with that `seq`. Nothing can fall between the two, as long as every list 
   download changes nothing and is not checked this way. An address of `file.upload` or `file.download` has its key in it, so it needs no
   cookie and no token.
 - **Programs** (CLI, bots, MCP) send `Authorization: Bearer moot_…`. A bot is a user of kind
-  `bot` with tokens. A token works in the workspace where it was made and nowhere else. It may read, write or manage: with the first two
+  `bot` with tokens. A token works in the workspace where it was made and nowhere else. For their account and the server a person makes one of the
+  server, `moot_server_…`, which opens no workspace. It may read, write or manage: with the first two
   it has the rights of a member, whatever its person is, and the third ends by itself. What destroys says by name what it hits, and does
   nothing until somebody says that they mean it ([contract](design/contract.md#what-a-token-may-do)).
 - Only hashes of cookies, tokens and links are stored. The signing key of an outgoing webhook is the
   one exception: the server needs it to sign. Sign-in and invite attempts are rate
   limited in memory.
-- **A server admin** makes workspaces and other server admins. That opens no workspace: only an invite does.
+- **A server admin** makes workspaces and other server admins. That opens no workspace: only an invite does. With a sign-in link they can sign in as
+  anybody, and the log says so.
 
 ## Files and search
 
@@ -351,8 +358,8 @@ orders found in it. A picture that is asked for with `file.download` comes as a 
 ## CLI
 
 `moot <noun> <verb>` for every operation, short forms for what people type all day (`send`, `read`,
-`search`, `channels`, `download`), a path wherever a file is asked for, and `watch [--mentions]` (one JSON line per event). `moot login <url>/<workspace>` stores the
-address and a token, made in the browser, in the user's config folder. Output is for people and programs alike: data on
+`search`, `channels`, `download`), a path wherever a file is asked for, and `watch [--mentions]` (one JSON line per event). `moot login <url>/<workspace>`, or `<url>` for the server, stores the
+address and a token, made in the browser, in the user's config folder. `moot logout` ends it, and `moot whoami` shows them all. Output is for people and programs alike: data on
 stdout only and notes on stderr, `--json` for one compact line, lists in one envelope, an exit code per
 kind of error ([contract](design/contract.md#on-the-command-line)). On the server's own
 machine: `serve`, `setup-link`, `sign-in-link <handle>`, `backup <dir>`; and for a moot of one project `init`, `start`, `stop`,
