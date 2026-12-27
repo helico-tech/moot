@@ -55,6 +55,7 @@ async fn watch(args: &ArgMatches) -> Result<(), Failure> {
         seq: seq(&boot),
         opened: None,
         lost: false,
+        silence: SILENCE,
     };
     let mut tries = 0;
     loop {
@@ -114,25 +115,27 @@ struct Watch<'a> {
     opened: Option<Instant>,
     /// Whether somebody was told that there is none.
     lost: bool,
+    /// How long the server may say nothing.
+    silence: Duration,
 }
 
 impl Watch<'_> {
     /// One connection, to its end.
     async fn follow(&mut self) -> End {
         self.opened = None;
-        let lost = |why: tungstenite::Error| End::Lost(why.to_string(), None);
+        let lost = |why| End::Lost(in_words(&why), None);
         let request = match self.request() {
             Ok(request) => request,
             Err(e) => return End::Stopped(Err(e)),
         };
-        let mut stream = match timeout(SILENCE, connect_async(request)).await {
+        let mut stream = match timeout(self.silence, connect_async(request)).await {
             Ok(Ok((stream, _))) => stream,
             Ok(Err(e)) => return lost(e),
             Err(_) => return End::Lost("no answer".into(), None),
         };
         self.opened = Some(Instant::now());
         loop {
-            let end = match timeout(SILENCE, stream.next()).await {
+            let end = match timeout(self.silence, stream.next()).await {
                 Ok(Some(Ok(Message::Text(text)))) => self.heard(&text),
                 Ok(Some(Ok(Message::Close(why)))) => Some(self.closed(why)),
                 // A ping: the library answers it.
@@ -209,6 +212,15 @@ impl Watch<'_> {
     }
 }
 
+/// Why there is no connection, for a person. What the library says of a certificate, a status or a refused connection is of use.
+fn in_words(why: &tungstenite::Error) -> String {
+    use tungstenite::Error::{AlreadyClosed, ConnectionClosed, Protocol};
+    match why {
+        Protocol(_) | ConnectionClosed | AlreadyClosed => "the connection broke".into(),
+        why => why.to_string(),
+    }
+}
+
 /// Gives the end when it cannot be printed.
 fn print(event: &Value) -> Option<Result<(), Failure>> {
     // Not `println!`, which panics when the reader is gone: `moot watch | head -1`.
@@ -233,7 +245,70 @@ fn random() -> f64 {
 
 #[cfg(test)]
 mod tests {
+    use tokio::net::TcpListener;
+    use tokio_tungstenite::accept_async;
+
     use super::*;
+
+    const HERE: &str = "http://127.0.0.1:1/harbour-bikes";
+
+    fn client(url: String) -> Client {
+        Client::new(url.into(), Some("moot_not-a-real-token".into())).unwrap()
+    }
+
+    fn watch(client: &Client) -> Watch<'_> {
+        let silence = Duration::from_millis(300);
+        Watch { client, only_for: None, seq: 0, opened: None, lost: false, silence }
+    }
+
+    /// The table of contract.md, section 5, "The stream".
+    #[test]
+    fn why_the_server_closes_it() {
+        let client = client(HERE.into());
+        let closed = |code: u16, reason: &str| {
+            watch(&client).closed(Some(CloseFrame { code: code.into(), reason: reason.to_string().into() }))
+        };
+        for (reason, says) in [
+            ("signed out", format!("Your token does not work any more. Sign in again: moot login {HERE}")),
+            ("deactivated", "There is no workspace here, or you are not in it.".into()),
+        ] {
+            let End::Stopped(Err(e)) = closed(4401, reason) else { panic!("{reason}: it goes on") };
+            assert_eq!((e.code(), e.message()), (ErrorCode::Unauthorized, &*says));
+        }
+        for (code, reason) in [(1000, "reset"), (4400, "bad since")] {
+            assert!(matches!(closed(code, reason), End::Reset(_)), "{code}");
+        }
+        for (code, reason, says, wait) in [
+            (1001, "restarting", "restarting", None),
+            (1006, "", "the connection was closed with 1006", None),
+            (4408, "too slow", "too slow", None),
+            (4429, "too many connections", "too many connections", Some(LONG)),
+        ] {
+            let End::Lost(why, waits) = closed(code, reason) else { panic!("{code}: it does not try again") };
+            assert_eq!((why.as_str(), waits), (says, wait), "{code}");
+        }
+        assert!(matches!(watch(&client).closed(None), End::Lost(why, None) if why == "the connection broke"));
+    }
+
+    /// One that is open and says nothing: a laptop that slept, or a router that forgot it.
+    #[tokio::test]
+    async fn a_silent_server_is_given_up() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _first = accept_async(listener.accept().await.unwrap().0).await.unwrap();
+            // The second does not even answer the first request, and the third breaks off.
+            let _second = listener.accept().await.unwrap();
+            drop(accept_async(listener.accept().await.unwrap().0).await.unwrap());
+            std::future::pending::<()>().await;
+        });
+        let client = client(format!("http://{addr}/harbour-bikes"));
+        let mut watch = watch(&client);
+        for says in ["the server went silent", "no answer", "the connection broke"] {
+            let end = timeout(Duration::from_secs(5), watch.follow()).await.expect("it waits for ever");
+            assert!(matches!(&end, End::Lost(why, None) if why == says), "not {says}");
+        }
+    }
 
     #[test]
     fn it_waits_longer_each_time() {

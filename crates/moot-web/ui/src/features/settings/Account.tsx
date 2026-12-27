@@ -91,6 +91,9 @@ function Handle() {
   );
 }
 
+/** What goes with a way in. */
+const SIGNS_OUT = <>You can’t sign in with it any more, and you are signed out everywhere but here. Your unused <span className="whitespace-nowrap">sign-in</span> links stop working too. Access tokens go on working. Look at them in each workspace.</>;
+
 /** For what a button of the page asks: nothing may open over what somebody has opened since. */
 const nothingOver = () => !document.querySelector(LAYERS);
 
@@ -204,7 +207,7 @@ function Passkeys({ list, connected }: { list: List<Passkey>; /** With the login
           <Rename key={one.id} one={one} open={ask === "rename"} onClose={() => setAsk(undefined)} back={back} />
           <Ask
             title={`Remove “${one.name}”?`}
-            text="You can’t sign in with it any more, and you are signed out everywhere but here. Your unused sign-in links stop working too. Access tokens go on working. Look at them in each workspace."
+            text={SIGNS_OUT}
             verb="Remove"
             open={ask === "remove"}
             onClose={() => setAsk(undefined)}
@@ -239,7 +242,7 @@ function Provider({ name, connected, works }: ProviderProps) {
   const title = `Sign in with ${name}`;
   return (
     <section aria-label={title} className="mt-8 border-t pt-6">
-      <h2 className="mb-2 text-sm font-semibold wrap-anywhere">{title}</h2>
+      <h2 className="mb-4 text-sm font-semibold wrap-anywhere">{title}</h2>
       <div className="flex flex-col items-start gap-4">
         {notice}
         <p className="text-sm text-pretty text-muted-foreground">
@@ -250,7 +253,7 @@ function Provider({ name, connected, works }: ProviderProps) {
       </div>
       <Ask
         title={`Disconnect ${name}?`}
-        text="You can’t sign in with it any more, and you are signed out everywhere but here. Your unused sign-in links stop working too. Access tokens go on working. Look at them in each workspace."
+        text={SIGNS_OUT}
         verb="Disconnect"
         open={asks}
         onClose={() => setAsks(false)}

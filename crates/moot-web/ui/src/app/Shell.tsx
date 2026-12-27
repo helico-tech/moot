@@ -2,6 +2,7 @@ import { type MouseEvent, useEffect, useEffectEvent, useRef, useState } from "re
 import { Outlet, useLocation, useMatch, useNavigate, useNavigationType, useOutletContext } from "react-router";
 import { SkipLink } from "@/components/ui/skip-link";
 import { Toasts } from "@/components/ui/toast";
+import { forgetLink } from "@/features/auth/token";
 import { ConversationFrame } from "@/features/conversation/ConversationSkeleton";
 import { Failures } from "@/features/conversation/Failures";
 import { conversations, forYou, nextUnread } from "@/features/conversation/channels";
@@ -46,6 +47,10 @@ export function Shell() {
 
   useBackCloses();
   usePageFocus();
+
+  // Who has come in through the login provider still has the invite in this tab: the browser left its page for the way there.
+  const isIn = boot !== undefined;
+  useEffect(() => { if (isIn) forgetLink("/invite"); }, [isIn]);
 
   const count = boot ? forYou(boot) : 0;
   useEffect(() => { if (list) document.title = titled(name, count); }, [list, name, count]);

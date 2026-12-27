@@ -21,6 +21,12 @@ export function within(path: string) {
   return here && `${path}/`.toLowerCase().startsWith(`${here}/`) ? path.slice(here.length) || "/" : undefined;
 }
 
+/** Where somebody was going, as the server takes it for the way to the login provider and back. One that it would refuse stops nobody: then it is `/`. */
+export function pathFor(from = "") {
+  const path = from.split("#")[0]!;
+  return path.length <= 1000 && /^\/(?!\/)[!-[\]-~]*$/.test(path) ? path : "/";
+}
+
 /**
  * To a page of the server from one of a workspace, or the other way: the browser loads it, so nothing of the one stays for the
  * other. It takes the place of this page, or comes `after` it for the browser's Back. It finds `state` in its `useLocation()`: the

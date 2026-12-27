@@ -18,7 +18,8 @@ pub struct Event {
 /// Some of the stored events, oldest first.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct EventPage {
-    /// Each as it was stored, also when an older version did that: so it never goes through [`Event`].
+    // So it never goes through `Event`.
+    /// Each as it was stored, also by an older version: it can have a type or fields that are not in this list
     #[schemars(with = "Vec<Event>")]
     pub items: Vec<Value>,
     pub count: u32,

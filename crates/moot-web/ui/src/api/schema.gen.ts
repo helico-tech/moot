@@ -2623,7 +2623,7 @@ export interface components {
         };
         /** @description Some of the stored events, oldest first. */
         EventPage: {
-            /** @description Each as it was stored, also when an older version did that: so it never goes through [`Event`]. */
+            /** @description Each as it was stored, also by an older version: it can have a type or fields that are not in this list */
             items: components["schemas"]["Event"][];
             /** Format: uint32 */
             count: number;

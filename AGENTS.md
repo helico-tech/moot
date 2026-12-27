@@ -60,7 +60,7 @@ no service to start.
 - **A made-up key looks made up:** `mtp_not-a-real-token`, never random letters. Scanners read every push and warn the owner.
 - **Times are UTC, Unix milliseconds. Ids are integers.**
 - **No new dependency without an ADR.** The lists in `docs/references/` are accepted by ADR 0001,
-  0002, 0004 and 0005.
+  0002, 0004, 0005 and 0006.
   Rust versions live in the workspace manifest, web ones in the one `package.json`.
 - **Not on the list, not in the product.** [docs/vision.md](docs/vision.md) says what moot does not
   build. Do not add it; write an issue.

@@ -9,7 +9,7 @@ import { Form } from "@/components/ui/field";
 import { FormNotice } from "@/components/ui/form-notice";
 import { ListRow } from "@/components/ui/list-row";
 import { Tag } from "@/components/ui/tag";
-import { goTo } from "@/lib/address";
+import { goTo, pathFor } from "@/lib/address";
 import { keepInTab, keptInTab } from "@/lib/tab";
 import { Card, Submit } from "./Card";
 import { Command } from "./Passkeys";
@@ -40,7 +40,7 @@ function SignIn({ out, goOn, from }: Props & { from?: string }) {
   });
   const useProvider = () => press(async () => {
     keepInTab(GOING, from ?? "");
-    leaveFor(await call("auth.use_provider", { to: from?.split("#")[0] || "/" }));
+    leaveFor(await call("auth.use_provider", { to: pathFor(from) }));
   }, undefined, "provider");
   useCameBack((why) => {
     say(why);

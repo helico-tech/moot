@@ -5,6 +5,7 @@ import type { Page } from "@playwright/test";
 import type { Output } from "../src/api/client";
 import { box, message, send } from "./chat";
 import { expect, passkeys, test, type TestServer } from "./fixtures";
+import { picture } from "./given";
 import { MIA, Person, PRIYA } from "./person";
 
 // Programs that take part (testing.md, E4). What the commands print, over a restart too: crates/moot/tests/cli.rs.
@@ -147,6 +148,72 @@ test("E4-02 bot @webkit", async ({ server }) => {
   expect((await program(server.url, second)("client.boot", {})).status).toBe(200);
 });
 
+test("a bot gets another name, handle and picture, and is taken out", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await mia.api("user.create_bot", { handle: "stock-bot", name: "Stock bot" });
+  const { secret } = await mia.api("token.create", { name: "night count", user: "stock-bot" }), bot = program(server.url, secret);
+  await bot("channel.join", { channel: "general" });
+  await bot("message.send", { channel: "general", text: "12 crates left" });
+  const page = await mia.open("/settings/bots"), his = await ben.open("/c/general"), more = button(page, "More about Stock bot");
+  mia.expectErrors(/409/, /500/);
+  const edit = page.getByRole("dialog", { name: "Edit Stock bot" }), asks = page.getByRole("alertdialog", { name: "Deactivate Stock bot?" });
+
+  await more.click();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
+  await field(page, "Handle").fill("ben");
+  await button(page, "Save changes").click();
+  await expect(field(page, "Handle")).toHaveAccessibleDescription(/That handle is taken\./);
+  await button(page, "Cancel").click();
+  await expect(more).toBeFocused();
+  await more.click();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
+  await expect(field(page, "Handle")).toHaveValue("stock-bot");
+  await field(page, "Name").fill("");
+  await button(page, "Save changes").click();
+  await expect(field(page, "Name")).toHaveAccessibleDescription(/Enter a name\./);
+  await field(page, "Name").fill("Crate counter");
+  await field(page, "Handle").fill("crates");
+  await edit.locator("input[type=file]").setInputFiles(picture("crate.png", 64, 64));
+  await expect(edit.getByRole("button", { name: "Remove" })).toBeVisible();
+  await button(page, "Save changes").click();
+  await expect(edit).toHaveCount(0);
+  await expect(card(page, "Crate counter")).toContainText("@crates");
+  await expect(card(page, "Crate counter").locator("img")).toBeVisible();
+  await expect(message(his, "12 crates left")).toContainText("Crate counter");
+  expect((await bot("client.boot", {})).status, "its token goes on").toBe(200);
+
+  // Out. Another one stays, so that there is a list.
+  await mia.api("user.create_bot", { handle: "other", name: "Other bot" });
+  await button(page, "More about Crate counter").click();
+  await page.getByRole("menuitem", { name: "Deactivate" }).click();
+  const out = page.getByRole("alertdialog", { name: "Deactivate Crate counter?" });
+  await expect(asks).toHaveCount(0);
+  await expect(out).toContainText("Its tokens stop working at once");
+  await out.getByRole("button", { name: "Deactivate" }).click();
+  await expect(out).toHaveCount(0);
+  await expect(page.locator("[data-slot=card]")).toHaveCount(1);
+  await expect(button(page, "New bot")).toBeFocused();
+  expect((await bot("client.boot", {})).status).toBe(401);
+  await expect(message(his, "12 crates left")).toBeVisible();
+  await page.goto("/settings/people");
+  await expect(page.getByRole("list", { name: "Deactivated" })).toContainText("Crate counter");
+});
+
+test("a new token shows also when the list of them fails meanwhile", async ({ server }) => {
+  const mia = await server.setup();
+  const page = await mia.open("/settings/bots");
+  mia.expectErrors(/500/);
+  await page.route("**/api/v1/token.list", (route) => route.fulfill({ status: 500 }));
+  await button(page, "New bot").click();
+  await field(page, "Name").fill("Stock bot");
+  await button(page, "Create").click();
+  await expect(secret(page)).toHaveText(/^moot_.{43}$/);
+  await page.waitForTimeout(500);
+  await expect(secret(page)).toHaveText(/^moot_.{43}$/);
+  await page.unroute("**/api/v1/token.list");
+  await button(page, "Done").click();
+});
+
 test("a bot needs a name, and a handle that nobody has", async ({ server }) => {
   const mia = await server.setup(), page = await mia.open("/settings/bots");
   await server.join("ben", "Ben Okafor");
@@ -211,6 +278,16 @@ test.describe("in the demo", () => {
     await page.getByRole("menuitem", { name: "Revoke" }).tap();
     await page.getByRole("alertdialog", { name: "Revoke “deploys”?" }).getByRole("button", { name: "Revoke" }).tap();
     await expect(card(page, "Stock bot")).toContainText("No tokens yet");
+
+    // That of a webhook posts for it, and nothing else.
+    const its = card(page, "Workshop bot");
+    await expect(its).toContainText("Posts for a webhook, and has no tokens.");
+    await expect(its.getByRole("button", { name: /token/ })).toHaveCount(0);
+    await its.getByRole("button", { name: "More about Workshop bot" }).tap();
+    await expect(page.getByRole("menuitem")).toHaveText(["Edit"]);
+    await page.keyboard.press("Escape");
+    await its.getByRole("link", { name: "Webhooks" }).tap();
+    await expect(page).toHaveTitle("Webhooks · Harbour Bikes");
     expect(mia.watch.take()).toEqual([]);
     await mia.close();
   });

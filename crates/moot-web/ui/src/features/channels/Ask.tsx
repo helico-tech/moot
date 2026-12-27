@@ -1,4 +1,4 @@
-import { type ComponentProps, useState } from "react";
+import { type ComponentProps, type ReactNode, useState } from "react";
 import { words } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose } from "@/components/ui/dialog";
@@ -6,7 +6,7 @@ import { toast } from "@/components/ui/toast";
 import { useStill } from "@/lib/still";
 
 type Props = Pick<ComponentProps<typeof Dialog>, "title" | "open" | "back"> & {
-  text: string;
+  text: ReactNode;
   /** What its button says. */
   verb: string;
   /** What the one says that does nothing. */

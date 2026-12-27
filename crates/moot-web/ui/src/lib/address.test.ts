@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { baseOf } from "./address";
+import { baseOf, pathFor } from "./address";
 
 afterEach(() => vi.unstubAllGlobals());
 const at = (pathname: string) => vi.stubGlobal("location", { pathname });
@@ -24,4 +24,10 @@ test("a path is in the workspace only behind the whole of its address", async ()
   expect(["/", "/c/7", "/tests/c/7", "/other/test/c/7", "/login"].map(within)).toEqual([undefined, undefined, undefined, undefined, undefined]);
   ({ within } = await load("/login"));
   expect(["/login", "/", "/test"].map(within)).toEqual([undefined, undefined, undefined]);
+});
+
+test("only what the server takes goes along to the login provider: contract.md, section 6", () => {
+  for (const path of ["/", "/test/c/7?m=3", "/test/search?q=h%C3%A9", `/${"a".repeat(999)}`]) expect(pathFor(path), path).toBe(path);
+  expect(pathFor("/test/c/7#message")).toBe("/test/c/7");
+  for (const path of [undefined, "", "//evil.example", "test", "/a\\b", "/a b", "/é", `/${"a".repeat(1000)}`]) expect(pathFor(path), path).toBe("/");
 });

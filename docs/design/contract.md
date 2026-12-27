@@ -196,7 +196,7 @@ person at the server needs is made by hand: `setup-link`, `sign-in-link`, and wh
 No hand-made command has the name of a noun in the table. A test calls clap's `Command::debug_assert()` on
 the whole tree, hand-made commands included.
 
-`moot login <url>/<workspace>` prints where a token is made (`<url>/<workspace>/settings/tokens`), reads one from the terminal
+`moot login <url>/<workspace>` prints where a token is made (`<url>/<workspace>/settings/tokens`, and for a bot `…/settings/bots`), reads one from the terminal
 without showing it, or from stdin, asks `client.boot` whose it is, and stores the two. The token is made in the browser, because a
 command line has no passkey. They are kept in `$XDG_CONFIG_HOME/moot/logins.json` (`~/.config/moot/logins.json`, on macOS too): one token for
 each address, and which login was the last. That one is where a command without `--server` goes. A token goes to its own address only, and to
@@ -1185,7 +1185,7 @@ deactivated users too. Who: member.
   server's database, is done again. The same for `user.reactivate` of somebody who is in.
 - In the same transaction: removes their tokens, every token they made for a bot (`tokens.created_by`) and their push
   subscriptions here; withdraws **every open invite** of the workspace, whoever made it. Who is out could open one that they still
-  have, signed out, and come in as somebody new. Then their membership goes from the server's database. Their streams of
+  have, signed out, and come in as somebody new. A bot could never open one, so with a bot the invites stay. Then their membership goes from the server's database. Their streams of
   this workspace close with 4401. Their memberships, messages, files and handle stay. An
   incoming webhook whose bot is deactivated answers 404. The outgoing webhooks they made stop (section 8).
 

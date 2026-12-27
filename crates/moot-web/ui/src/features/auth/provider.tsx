@@ -15,8 +15,8 @@ const WHY: Record<string, (name: string) => string> = {
   late: () => "That took too long. Try again.",
   failed: (name) => `Signing in with ${name} did not work. Try again.`,
   unreachable: (name) => `moot can’t reach ${name} right now. Try again later.`,
-  unknown: (name) => `No account here is connected with this one at ${name}. New here? Open your invite link. Do you have a passkey? Sign in with it, and connect ${name} in Settings, Account.`,
-  taken: (name) => `Another account here is connected with this one at ${name}.`,
+  unknown: (name) => `Your account at ${name} is not connected with an account here. Do you have a passkey? Sign in with it, and connect ${name} in Settings, Account.`,
+  taken: (name) => `Your account at ${name} is connected with another account here.`,
   other: (name) => `That is not the account at ${name} that you are connected with.`,
   stale: (name) => `${name} did not say that you signed in there just now. Ask a server admin for a sign-in link, and make a passkey.`,
 };

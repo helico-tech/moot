@@ -74,6 +74,8 @@ export function Webhooks() {
         key={one.id}
         start={incoming && <Avatar user={bot ?? { id: one.id, name: one.name, kind: "bot" }} />}
         title={title}
+        // Its path tells two at one host apart.
+        whole={!incoming && phone}
         text={text}
         wrong={wrong}
         actions={phone ? (
@@ -153,7 +155,7 @@ function NewIncoming(props: Props) {
             <Combobox
               options={into.map((one) => ({ id: one.id, name: one.name!, icon: one.kind === "private" ? "lock" : "hash" }))}
               placeholder="Channel name"
-              empty={(typed) => (typed.trim() ? `No channel called “${typed.trim()}”` : "You’re in no channel.")}
+              empty={(typed) => `No channel called “${typed.trim()}”`}
               value={channel}
               onValueChange={setChannel}
             />

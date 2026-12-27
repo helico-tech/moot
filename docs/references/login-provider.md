@@ -112,4 +112,4 @@ its page is at `moot.test`, so that coming back is from another site and only `S
   document and its first page were looked at, without an account.
 - Whether Google sends `auth_time` with the setting on.
 - WebKit. The tests of this run in Chromium.
-- A provider that changes its keys. Until 5 minutes have gone by, moot has the old ones, and says `failed`.
+- The setting `https_only` of the client that asks the provider: that a provider at `https://` which sends moot on to `http://` is refused.

@@ -6,7 +6,6 @@ import { putUser } from "@/api/events";
 import { useBoot } from "@/app/boot";
 import { setTheme, useTheme } from "@/app/theme";
 import { Unsaved } from "@/app/Unsaved";
-import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Field, Form } from "@/components/ui/field";
 import { FormNotice } from "@/components/ui/form-notice";
@@ -14,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import { toast } from "@/components/ui/toast";
 import { Content, OnlyHere } from "./Content";
-import { PICTURES, square } from "./picture";
+import { type Picked, PictureField } from "./PictureField";
 
 const THEMES = [{ value: "system", label: "System", icon: "screen" }, { value: "light", label: "Light", icon: "sun" }, { value: "dark", label: "Dark", icon: "moon" }] as const;
 
@@ -35,36 +34,19 @@ export function Profile() {
   );
 }
 
-/** What was picked and is not saved. `null`: no picture any more. */
-type Picked = { file: File; url: string } | null;
-
 function You() {
   const { user } = useBoot().me, qc = useQueryClient(), { state, key } = useLocation();
   const [name, setName] = useState<string>(), [status, setStatus] = useState<string>(), [picked, setPicked] = useState<Picked>();
   const [wrong, setWrong] = useState<{ name?: string; status?: string }>({}), [failure, setFailure] = useState<string>(), [sending, setSending] = useState(false);
-  const file = useRef<HTMLInputElement>(null), change = useRef<HTMLButtonElement>(null), line = useRef<HTMLInputElement>(null);
+  const line = useRef<HTMLInputElement>(null);
   // What stands there is what is saved again: it changes along when it is changed in another tab.
   if (name === user.name) setName(undefined);
   if (status === user.status) setStatus(undefined);
-  const shown = { name: name ?? user.name, status: status ?? user.status }, face = picked === undefined ? user.avatar_url : picked?.url;
+  const shown = { name: name ?? user.name, status: status ?? user.status };
 
   // "Set a status" leads here, also from this page itself.
   useEffect(() => { if (state?.focus === "status") line.current?.focus(); }, [state, key]);
-  useEffect(() => () => { if (picked) URL.revokeObjectURL(picked.url); }, [picked]);
 
-  const pick = async (from: File) => {
-    setFailure(undefined);
-    try {
-      const file = await square(from);
-      setPicked({ file, url: URL.createObjectURL(file) });
-    } catch {
-      setFailure("That picture can’t be opened. Use a PNG, JPEG, GIF or WebP picture.");
-    }
-  };
-  const remove = () => {
-    change.current?.focus(); // the button goes, and the focus would go with it
-    setPicked(user.avatar_url ? null : undefined);
-  };
   const save = async () => {
     setFailure(undefined);
     setWrong(shown.name.trim() ? {} : { name: "Enter a name." });
@@ -89,24 +71,7 @@ function You() {
   return (
     <Form onSubmit={save} className="flex max-w-100 flex-col gap-4">
       {failure && <FormNotice kind="error">{failure}</FormNotice>}
-      <div role="group" aria-label="Picture" className="flex items-center gap-4">
-        <Avatar user={{ ...user, avatar_url: face }} size={72} />
-        <div className="flex flex-wrap gap-2">
-          <Button ref={change} onClick={() => file.current?.click()}>Change picture</Button>
-          {face && <Button variant="ghost" onClick={remove}>Remove</Button>}
-        </div>
-        <input
-          ref={file}
-          type="file"
-          hidden
-          accept={PICTURES}
-          onChange={({ currentTarget }) => {
-            const [one] = currentTarget.files ?? [];
-            currentTarget.value = ""; // or the same one again would be no change
-            if (one) void pick(one);
-          }}
-        />
-      </div>
+      <PictureField user={user} picked={picked} setPicked={setPicked} setFailure={setFailure} />
       <Field label="Name" error={wrong.name}>
         <Input autoComplete="name" value={shown.name} onValueChange={setName} />
       </Field>

@@ -347,16 +347,33 @@ async fn a_restart_goes_on_where_it_was() {
     there.answer(&[500; 10_000]); // however long the restart takes on a busy machine
     let s = s.restart().await;
     // What came before the end did not arrive either.
-    while there.got.try_recv().is_ok() {}
     there.answers.lock().unwrap().clear();
-    let mut texts = vec![there.next().await.text(), there.next().await.text()];
-    if texts == ["two", "two"] {
-        texts = vec!["two".into(), there.next().await.text()]; // one was under way when the answers were changed
+    let mut text = there.next().await.text();
+    while text == "two" {
+        text = there.next().await.text(); // tried again and again
     }
-    assert_eq!(texts, ["two", "three"]);
+    assert_eq!(text, "three");
     let ben = s.app.store.read(|tx| store::user(tx, &moot_api::UserRef::Handle("ben".into()))).await.unwrap();
     send(&s.user(ben.id).await, json!("general"), "four").await;
     assert_eq!(there.next().await.text(), "four");
+}
+
+/// Its place is behind every event there is, and the receiver is down until there are more than that. None is lost.
+#[tokio::test]
+async fn a_place_of_later_is_not_one_again() {
+    let s = trying_after([50; 5]).await;
+    let ben = s.admin("ben").await;
+    let mut there = Receiver::start().await;
+    outgoing(&ben, &there.url).await;
+    let later = "DELETE FROM events; UPDATE webhooks SET cursor_seq = (SELECT ifnull(max(seq), 0) + 2 FROM events)";
+    s.app.store.write(move |tx, _| Ok(tx.execute_batch(later)?)).await.unwrap();
+    there.answer(&[500; 3]);
+    for text in ["one", "two", "three"] {
+        send(&ben, json!("general"), text).await;
+    }
+    for text in ["one", "one", "one", "one", "two", "three"] {
+        assert_eq!(there.next().await.text(), text);
+    }
 }
 
 /// Its place is of a time from which there are no events any more, or of a later copy of the database.
@@ -425,23 +442,48 @@ async fn it_stops_with_its_maker() {
     let (ada, ben) = (s.member("ada").await, s.admin("ben").await);
     let mut there = Receiver::start().await;
     outgoing(&ben, &there.url).await;
+    let ben_is = |role: &str| ("user.set_role", json!({"user": "ben", "role": role}));
+    let whom = json!({"user": "ben"});
     for (stop, start) in [
-        ("role = 'member'", "role = 'admin'"),
-        ("deactivated_at = 1", "deactivated_at = NULL"),
-        ("role = 'member'", "role = 'owner'"),
+        (ben_is("member"), ben_is("admin")),
+        (("user.deactivate", whom.clone()), ("user.reactivate", whom)),
+        (ben_is("member"), ben_is("owner")),
     ] {
-        let set = async |what: &str| {
-            let sql = format!("UPDATE users SET {what} WHERE handle = 'ben'");
-            s.app.store.write(move |tx, _| Ok(tx.execute_batch(&sql)?)).await.unwrap();
-        };
-        set(stop).await;
+        s.owner().call(stop.0, stop.1.clone()).await;
         send(&ada, json!("general"), "not for them").await;
-        assert!(there.is_quiet().await, "{stop}");
+        // Being an admin no more is itself something that happens, and it is not sent either.
+        assert!(there.is_quiet().await, "{stop:?}");
         // What happened meanwhile is not sent later either.
-        set(start).await;
-        send(&ada, json!("general"), "again").await;
-        assert_eq!(there.next().await.text(), "again");
+        s.owner().call(start.0, start.1).await;
+        let mut got = there.next().await;
+        while got.event()["type"] == "user.updated" {
+            send(&ada, json!("general"), "again").await;
+            got = there.next().await;
+        }
+        assert_eq!(got.text(), "again");
     }
+}
+
+/// The first webhook of each workspace has the same id.
+#[tokio::test]
+async fn two_workspaces_do_not_mix() {
+    let s = TestServer::start().await;
+    let elsewhere = s.workspace("elsewhere").await;
+    let (here, there) = (s.owner(), elsewhere.owner());
+    let (mut got_here, mut got_there) = (Receiver::start().await, Receiver::start().await);
+    assert_eq!(outgoing(&here, &got_here.url).await.0, outgoing(&there, &got_there.url).await.0);
+    send(&here, json!("general"), "from here").await;
+    send(&there, json!("general"), "from there").await;
+    assert_eq!(
+        (got_here.next().await.text(), got_there.next().await.text()),
+        ("from here".into(), "from there".into())
+    );
+
+    here.call("webhook.delete", json!({"webhook_id": 1})).await;
+    send(&here, json!("general"), "for nobody").await;
+    send(&there, json!("general"), "goes on").await;
+    assert_eq!(got_there.next().await.text(), "goes on");
+    assert!(got_here.is_quiet().await && got_there.is_quiet().await);
 }
 
 /// testing.md, section 4: the made-up team makes no request to anyone.

@@ -109,8 +109,8 @@ export function useRevoke(gone: (id: number) => void, back: () => Element | null
 type Props = { /** Whose token it is, when it is not yours: that of a bot, or of a new one, which it makes first. */ bot?: Schema<"User"> | "new"; open: boolean; setOpen: (open: boolean) => void; back: () => Element | null };
 type Wrong = { name?: string; handle?: string };
 
-/** With an address in it, it is as long as the line, or longer. */
-const Command = ({ children }: { children: string }) => <span className="my-1 inline-block max-w-full"><Code>{children}</Code></span>;
+/** With an address in it, it is as long as the line, or longer. On a phone each is as wide as the line. */
+const Command = ({ children }: { children: string }) => <span className="my-1 inline-block max-w-full max-sm:block max-sm:*:w-full"><Code>{children}</Code></span>;
 
 /** Asks for a name, and for a new bot also for its handle, and shows the new token once. When a passkey is asked for in between, that takes its place. */
 export function NewToken({ bot, open, setOpen, back }: Props) {

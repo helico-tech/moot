@@ -189,8 +189,10 @@ pub async fn deactivate(app: &App, cx: &Cx, input: OneUser) -> Result<User, ApiE
         store::deactivate(tx, user.id, now)?;
         out.check.push(user.id);
         out.check.extend(store::remove_tokens(tx, user.id)?);
-        // They may still have one, and could come in with it as somebody new.
-        store::revoke_open_invites(tx, now)?;
+        if user.kind == UserKind::Human {
+            // They may still have one, and could come in with it as somebody new. A bot never sees one.
+            store::revoke_open_invites(tx, now)?;
+        }
         let user = User { deactivated_at: Some(now), ..user };
         out.events.push(Sent::to_everyone(EventBody::UserDeactivated { user: user.clone() }));
         Ok(user)

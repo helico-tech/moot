@@ -104,6 +104,11 @@ impl Provider {
         Ok(known)
     }
 
+    /// Asks again the next time.
+    fn forget(&self) {
+        *self.said.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
     fn client(&self, known: CoreProviderMetadata, site: &Site) -> Result<Client, Why> {
         // Without a word about it the standard has the first one.
         let by_post = known.token_endpoint_auth_methods_supported().is_some_and(|all| {
@@ -384,7 +389,13 @@ async fn check(
     let token = answer.extra_fields().id_token().ok_or_else(|| Why::failed("it gave no ID token"))?;
     let at = UNIX_EPOCH + Duration::from_millis(u64::try_from(now.0).unwrap_or_default());
     let checks = client.id_token_verifier().set_time_fn(move || at.into());
-    let claims = token.claims(&checks, nonce).map_err(|e| Why::failed(wrong(&e)))?;
+    let claims = token.claims(&checks, nonce).map_err(|e| {
+        // It may have new keys since: the next one who tries asks for them.
+        if matches!(e, ClaimsVerificationError::SignatureVerification(_)) {
+            provider.forget();
+        }
+        Why::failed(wrong(&e))
+    })?;
     let subject = claims.subject().to_string();
     if subject.is_empty() || subject.len() > MAX_SUBJECT {
         return Err(Why::failed("its name for them is empty or too long"));

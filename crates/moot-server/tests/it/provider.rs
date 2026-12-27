@@ -39,7 +39,9 @@ struct Given {
 #[derive(Clone)]
 pub struct Small {
     pub issuer: String,
-    key: SigningKey,
+    key: Arc<Mutex<SigningKey>>,
+    /// It takes the secret of moot in the body only.
+    by_post: bool,
     given: Arc<Mutex<HashMap<String, Given>>>,
     /// In the place of its page about itself: the status and the body.
     broken: Arc<Mutex<Option<(u16, String)>>>,
@@ -68,11 +70,16 @@ fn key() -> SigningKey {
 
 impl Small {
     pub async fn start() -> Self {
+        Self::start_with(false).await
+    }
+
+    async fn start_with(by_post: bool) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let issuer = format!("http://localhost:{}", listener.local_addr().unwrap().port());
         let small = Self {
             issuer,
-            key: key(),
+            key: Arc::new(Mutex::new(key())),
+            by_post,
             given: Default::default(),
             broken: Default::default(),
             clock: Default::default(),
@@ -98,15 +105,18 @@ impl Small {
                 if let Some(broken) = self.broken.lock().unwrap().clone() {
                     return broken;
                 }
-                let about = json!({
+                let mut about = json!({
                     "issuer": self.issuer, "authorization_endpoint": at("/authorize?tenant=1"),
                     "token_endpoint": at("/token"), "jwks_uri": at("/keys"), "response_types_supported": ["code"],
                     "subject_types_supported": ["public"], "id_token_signing_alg_values_supported": ["ES256"],
                 });
+                if self.by_post {
+                    about["token_endpoint_auth_methods_supported"] = json!(["client_secret_post"]);
+                }
                 (200, about.to_string())
             }
             ("GET", "/keys") => {
-                let point = self.key.verifying_key().to_sec1_point(false);
+                let point = self.key.lock().unwrap().verifying_key().to_sec1_point(false);
                 let (x, y) = (base64(point.x().unwrap()), base64(point.y().unwrap()));
                 let key =
                     json!({"kty": "EC", "crv": "P-256", "x": x, "y": y, "kid": "1", "use": "sig", "alg": "ES256"});
@@ -122,7 +132,13 @@ impl Small {
         let said: HashMap<String, String> =
             Url::parse(&format!("http://x/?{body}")).unwrap().query_pairs().into_owned().collect();
         let client = format!("Basic {}", STANDARD.encode(format!("moot:{SECRET}")));
-        if headers["authorization"] != client.as_str() {
+        let fits = match headers.get("authorization") {
+            None => {
+                self.by_post && said.get("client_id").is_some_and(|id| id == "moot") && said["client_secret"] == SECRET
+            }
+            Some(basic) => !self.by_post && basic == client.as_str() && !said.contains_key("client_secret"),
+        };
+        if !fits {
             return (401, json!({"error": "invalid_client"}).to_string());
         }
         let given = self.given.lock().unwrap().remove(&said["code"]);
@@ -160,7 +176,7 @@ impl Small {
         };
         change(&mut says);
         let body = format!("{}.{}", base64(says.header.to_string()), base64(says.claims.to_string()));
-        let with = if says.forged { &key() } else { &self.key };
+        let with = if says.forged { key() } else { self.key.lock().unwrap().clone() };
         let signature: Signature = with.sign(body.as_bytes());
         let signature = if says.header["alg"] == "none" { String::new() } else { base64(signature.to_bytes()) };
         let mut answer = json!({"access_token": "nothing", "token_type": "Bearer", "expires_in": 60});
@@ -184,7 +200,10 @@ pub async fn server() -> (TestServer, Small) {
 }
 
 async fn server_with(options: Options) -> (TestServer, Small) {
-    let small = Small::start().await;
+    server_at(Small::start().await, options).await
+}
+
+async fn server_at(small: Small, options: Options) -> (TestServer, Small) {
     let s = TestServer::with(Options { provider: small.settings(), ..options }).await;
     *small.clock.lock().unwrap() = Some(s.clock().clone());
     (s, small)
@@ -540,6 +559,23 @@ async fn a_provider_that_is_down_is_in_nobodys_way() {
     s.clock().advance(MINUTE);
     let (start, browser) = begin(&s.nobody(), "auth.use_provider", nothing()).await;
     assert_eq!(come_back(&browser, &start).await.0, "/login?provider=unreachable");
+}
+
+/// Whoever comes first after it hears that it did not work, and the next one is in: not after the five minutes.
+#[tokio::test]
+async fn a_provider_with_a_new_key() {
+    let (s, small) = server().await;
+    new_person(&s, &small, "cara", "7").await;
+    *small.key.lock().unwrap() = key();
+    let sign_in = async || through(&small, &s.nobody(), "auth.use_provider", nothing(), "7").await.0;
+    assert_eq!(sign_in().await, "/login?provider=failed");
+    assert_eq!(sign_in().await, "/");
+}
+
+#[tokio::test]
+async fn a_provider_that_takes_the_secret_in_the_body() {
+    let (s, small) = server_at(Small::start_with(true).await, Options::default()).await;
+    new_person(&s, &small, "cara", "7").await;
 }
 
 #[tokio::test]

@@ -207,7 +207,12 @@ impl Attempts {
         let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let place = all.iter().position(|one| one.key == key).ok_or_else(too_late)?;
         let one = all.remove(place).filter(|one| !is_over(one, now)).ok_or_else(too_late)?;
-        if one.site == *site { Ok(one.what) } else { Err(refused("it was started at another address")) }
+        if one.site == *site {
+            return Ok(one.what);
+        }
+        // With a passkey or through the login provider.
+        log("Signing in was refused: it was started at another address");
+        Err(did_not_work())
     }
 }
 
@@ -248,6 +253,10 @@ pub fn too_late() -> ApiError {
 /// `why` is for the log. It has nothing in it that the browser sent.
 fn refused(why: impl std::fmt::Display) -> ApiError {
     log(format_args!("A passkey was refused: {why}"));
+    did_not_work()
+}
+
+fn did_not_work() -> ApiError {
     invalid("That passkey did not work. Try again.")
 }
 

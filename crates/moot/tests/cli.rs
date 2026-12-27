@@ -774,7 +774,9 @@ async fn signed_in(home: &Path) -> (Server, String, String) {
     let (code, stdout, stderr) = login(home, &there, &token(&server, &cookie).await);
     assert_eq!((code, stdout.as_str()), (Some(0), ""), "{stderr}");
     let signed_in = "Signed in to Harbour Bikes as @mia. Commands go there when you do not say --server.";
-    let make = format!("Make an access token at {there}/settings/tokens and paste it here.");
+    let make = format!(
+        "Make an access token at {there}/settings/tokens, and for a bot at {there}/settings/bots. Paste it here."
+    );
     assert_eq!(stderr, format!("{make}\n{signed_in}\n"));
     (server, cookie, there)
 }
@@ -873,8 +875,13 @@ struct Watch {
 impl Watch {
     /// Waits until it is there: from then on it misses nothing.
     fn start(home: &Path, args: &[&str]) -> Self {
-        let mut child =
-            moot(home).arg("watch").args(args).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        let mut watch = moot(home);
+        watch.arg("watch").args(args);
+        Self::of(watch, "mia")
+    }
+
+    fn of(mut watch: Command, who: &str) -> Self {
+        let mut child = watch.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
         fn lines(from: impl Read + Send + 'static) -> mpsc::Receiver<String> {
             let (to, lines) = mpsc::channel();
             thread::spawn(move || {
@@ -884,7 +891,7 @@ impl Watch {
         }
         let (events, notes) = (lines(child.stdout.take().unwrap()), lines(child.stderr.take().unwrap()));
         let watch = Self { child, events, notes };
-        assert_eq!(watch.note(), "Watching Harbour Bikes as @mia. Ctrl+C stops it.");
+        assert_eq!(watch.note(), format!("Watching Harbour Bikes as @{who}. Ctrl+C stops it."));
         watch
     }
 
@@ -926,7 +933,7 @@ impl Drop for Watch {
 }
 
 /// Writes in `#general`.
-async fn say(server: &Server, cookie: &str, text: &str) {
+async fn say(server: &impl Listens, cookie: &str, text: &str) {
     let res = post(server, "message.send", cookie, json!({"channel": "general", "text": text}).to_string()).await;
     assert_eq!(res.status(), 200);
 }
@@ -1028,6 +1035,25 @@ async fn watch() {
     let sign_in = format!("Sign in first: moot login {other}\n");
     assert_eq!(run(home, &["watch", "--server", &other]), (Some(3), String::new(), sign_in));
     assert_eq!(run(home, &["watch", "--server", "http://127.0.0.1:1/test"]).0, Some(6));
+}
+
+/// contract.md, section 5: somebody who is taken out of the workspace.
+#[tokio::test]
+async fn watch_ends_with_whoever_is_taken_out() {
+    let (home, his) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (server, mia, there) = signed_in(home.path()).await;
+    let invite: Value = post(&server, "invite.create", &mia, "{}".into()).await.json().await.unwrap();
+    let invite = invite["url"].as_str().unwrap().split_once("/invite#").unwrap().1;
+    let ben = come_in(&server, "invite", json!({"token": invite, "handle": "ben", "name": "Ben Okafor"})).await;
+    let ben = ben.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string();
+    let (code, _, stderr) = login(his.path(), &there, &token(&server, &ben).await);
+    assert_eq!(code, Some(0), "{stderr}");
+    let mut watch = moot(his.path());
+    watch.arg("watch");
+    let watch = Watch::of(watch, "ben");
+    assert_eq!(post(&server, "user.deactivate", &mia, json!({"user": "ben"}).to_string()).await.status(), 200);
+    let (code, _, notes) = watch.end();
+    assert_eq!((code, notes), (Some(3), vec!["There is no workspace here, or you are not in it.".to_string()]));
 }
 
 /// While it was away so much time went by that not all is there any more, or a backup was put back.
@@ -1611,12 +1637,19 @@ async fn project_folder_and_a_login() {
         text(out.stdout) + &text(out.stderr)
     };
     let said = format!(
-        "Make an access token at {there}/settings/tokens and paste it here.\nSigned in to Harbour Bikes as @mia. Commands in \
+        "Make an access token at {there}/settings/tokens, and for a bot at {there}/settings/bots. Paste it here.\nSigned in to \
+         Harbour Bikes as @mia. Commands in \
          this project go there.\n"
     );
     assert_eq!(ok(&["login"], &secret), said);
     ok(&["send", "general", "The new rack is in."], "");
     assert!(ok(&["find", "new", "rack"], "").contains("The new rack is in."));
+    let mut watch = shop.moot(&["watch"]);
+    watch.envs(proxy);
+    let watch = Watch::of(watch, "mia");
+    say(&server, &cookie, "The door is open.").await;
+    watch.until("The door is open.");
+    drop(watch);
     // It is no login for the commands of other folders.
     let nowhere = "Say which workspace: --server http://localhost:8484/<workspace>\n".to_string();
     assert_eq!(run(home.path(), &["channels"]), (Some(2), String::new(), nowhere));

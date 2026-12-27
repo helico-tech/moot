@@ -46,6 +46,22 @@ async fn no_token_or_a_wrong_one_is_a_401() {
     }
 }
 
+/// testing.md, section 9.5.
+#[tokio::test]
+async fn a_revoked_token_is_a_401_at_the_next_call() {
+    let s = TestServer::start().await;
+    let ada = s.member("ada").await;
+    let made = ada.call("token.create", json!({"name": "agent"})).await;
+    let bearer = format!("Bearer {}", made["secret"].as_str().unwrap());
+    let agent = ada.clone().without("cookie").with("authorization", &bearer);
+    let tools = connect(&agent).await;
+    tools.call_tool(CallToolRequestParams::new("client_boot")).await.unwrap();
+    ada.call("token.revoke", json!({"token_id": made["token"]["id"]})).await;
+    assert!(tools.call_tool(CallToolRequestParams::new("client_boot")).await.is_err());
+    let res = agent.raw(agent.request(Method::POST, "/test/mcp").json(&nothing())).await;
+    assert_eq!(res.status(), 401);
+}
+
 #[tokio::test]
 async fn server_info_answers() {
     let s = TestServer::start().await;

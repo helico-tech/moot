@@ -463,8 +463,11 @@ mod deactivate {
     use serde_json::{Value, json};
 
     use crate::access::NO_WORKSPACE;
+    use crate::ops::push::Browser;
     use crate::ops::{is, types};
     use crate::server::{TestServer, nothing};
+
+    const DEVICE: &str = "https://fcm.googleapis.com/fcm/send/";
 
     #[tokio::test]
     async fn works() {
@@ -477,6 +480,10 @@ mod deactivate {
         let said = ben.call("message.send", json!({"channel": "general", "text": "I was here"})).await;
         // Whoever made it: he can have the link of any.
         let links = [olga.invite(nothing()).await, ben.invite(nothing()).await, cara.invite(nothing()).await];
+        // Nothing of here reaches their devices any more.
+        for (client, name) in [(&ben, "ben"), (&cara, "cara")] {
+            client.call("push.subscribe", Browser::at(&format!("{DEVICE}{name}")).input()).await;
+        }
         let place = s.app.store.read(newest_seq).await.unwrap();
         let mut hears = cara.events().await;
 
@@ -484,6 +491,8 @@ mod deactivate {
         assert_eq!((&user["id"], &user["deactivated_at"]), (&json!(ben.id), &json!(s.clock().now())));
         // As it was, so that they come back as they were.
         assert_eq!(user["role"], "admin");
+        let devices = s.ask("SELECT json_group_array(endpoint) FROM push_subscriptions").await;
+        assert_eq!(devices, json!([format!("{DEVICE}cara")]));
         let told = hears.up_to_now().await;
         assert_eq!(types(&told), ["user.deactivated"]);
         assert_eq!((&told[0]["data"]["user"], told[0]["seq"].as_i64()), (&user, Some(place + 1)));
@@ -506,6 +515,17 @@ mod deactivate {
         assert_eq!(cara.call("channel.show", json!({"channel": "general"})).await["member_count"], 2);
         let sql = "SELECT json(count(*)) FROM members m JOIN users u ON u.id = m.user_id WHERE u.handle = 'ben'";
         assert_eq!(s.ask(sql).await, 1);
+    }
+
+    /// A bot has no invite, and nothing to come in with as somebody new.
+    #[tokio::test]
+    async fn a_bot_ends_no_invites() {
+        let s = TestServer::start().await;
+        let bot = s.bot("bot").await;
+        let invite = s.owner().invite(nothing()).await;
+        s.owner().call("user.deactivate", json!({"user": "bot"})).await;
+        is(bot.fails("client.boot", nothing()).await, 401, "Sign in to go on.");
+        s.nobody().call("invite.show", json!({"token": invite})).await;
     }
 
     #[tokio::test]

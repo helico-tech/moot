@@ -63,7 +63,7 @@ export function People() {
   /** An admin does nothing to an owner. */
   const beneath = ({ role }: Person) => admin && (me.role === "owner" || role !== "owner");
   const more = (user: Person, items: ReactNode) => (
-    <Menu align="end" trigger={<IconButton id={`person-${user.id}`} icon="more" label={`More about ${user.name}`} size="sm" />}>
+    <Menu align="end" trigger={<IconButton id={`person-${user.id}`} icon="more" label={`More about ${user.name}`} size="sm" loading={busy === `role ${user.id}`} />}>
       {phone && <MenuTitle title={user.name} text={`@${user.handle}`} />}
       {items}
     </Menu>
@@ -87,13 +87,15 @@ export function People() {
                 {phone && <MenuItem icon="comment" onClick={() => void write(user)}>Message</MenuItem>}
                 {runs && (
                   <>
-                    {ROLES.filter(([one]) => one !== role && (one !== "owner" || me.role === "owner")).map(([one, , label]) => <MenuItem key={one} icon="user" onClick={() => void setRole(user, one)}>{label}</MenuItem>)}
+                    {ROLES.filter(([one]) => one !== role && (one !== "owner" || me.role === "owner")).map(([one, , label]) => <MenuItem key={one} icon={one === "member" ? "user" : "settings"} onClick={() => void setRole(user, one)}>{label}</MenuItem>)}
                     <MenuLine />
                     <MenuItem icon="leave" danger onClick={() => { setAsked(user); setAsks(true); }}>Deactivate</MenuItem>
                   </>
                 )}
               </>
             ))}
+            {/* The place of ⋯, so that all of "Message" stand below each other. */}
+            {!phone && admin && !runs && <span className="size-7" />}
           </>
         )}
       />
@@ -126,7 +128,12 @@ export function People() {
       {asked && (
         <Ask
           title={`Deactivate ${asked.name}?`}
-          text={`They can’t open ${workspace.name} until you reactivate them. Other workspaces they are in stay open to them. Their messages stay. Open invite links stop working. Make new ones. Bots whose token they made, and outgoing webhooks they made, stop until an admin makes new ones.`}
+          text={(
+            <>
+              They can’t open {workspace.name} until you reactivate them. Other workspaces they are in stay open to them. Their messages stay.
+              <span className="mt-3 block">Open invite links stop working, so make new ones. Bots whose token they made, and outgoing webhooks they made, stop until an admin makes new ones.</span>
+            </>
+          )}
           verb="Deactivate"
           open={asks}
           onClose={() => setAsks(false)}

@@ -13,7 +13,7 @@ import { forgetShifts } from "./scan";
  * The last milestone whose rows of the catalogue are all in `screens`. The story that builds the last screen of a milestone
  * raises it, not the first one (docs/design/testing.md, section 3).
  */
-export const MILESTONE: `M${number}` = "M4";
+export const MILESTONE: `M${number}` = "M5";
 
 export type Screen = {
   /** The row in the screen catalogue of docs/design/ui.md, section 10. */
@@ -93,6 +93,15 @@ const about = (name: string, item?: string) => async (page: Page) => {
   await page.getByRole("button", { name: `More about ${name}`, exact: true }).click();
   await page.getByRole("menuitem").first().waitFor();
   if (item) await page.getByRole("menuitem", { name: item }).click();
+};
+/** A bot that signs in with tokens, of which one was used. */
+const stockBot = async (page: Page, server: TestServer) => {
+  const api = callerOf(server, MIA), { id: user } = await api("user.create_bot", { handle: "stock-bot", name: "Stock bot" });
+  for (const name of ["deploy script", "stock count"]) await api("token.create", { name, user });
+  await page.route("**/api/v1/token.list", async (route) => {
+    const response = await route.fetch(), list = (await response.json()) as Output<"token.list">;
+    await route.fulfill({ response, json: { ...list, items: list.items.map((one) => ({ ...one, last_used_at: one.name === "deploy script" ? 1_773_325_800_000 : null })) } });
+  });
 };
 /** A sign-in link for Mia. */
 const signInLink = async (server: TestServer) => (await callerOf(server, MIA)("account.sign_in_link", {})).url;
@@ -764,6 +773,17 @@ export const screens: Screen[] = [
   { id: "settings/people-member", path: "/settings/people", as: PRIYA },
   { id: "settings/people-menu", path: "/settings/people", reach: about("Tom Becker") },
   { id: "settings/people-deactivate", path: "/settings/people", reach: about("Tom Becker", "Deactivate") },
+  {
+    id: "settings/people-deactivated",
+    path: "/settings/people",
+    reach: async (page) => {
+      await about("Tom Becker", "Deactivate")(page);
+      await page.getByRole("alertdialog").getByRole("button", { name: "Deactivate" }).click();
+      const group = page.getByRole("list", { name: "Deactivated" });
+      await group.getByText("Tom Becker").waitFor();
+      await group.evaluate((el) => el.scrollIntoView({ block: "end" }));
+    },
+  },
   { id: "settings/invites", path: "/settings/invites" },
   { id: "settings/invites-member", path: "/settings/invites", as: PRIYA },
   { id: "settings/invites-empty", path: "/settings/invites", server: "empty", before: ownServer },
@@ -775,6 +795,8 @@ export const screens: Screen[] = [
     reach: async (page) => { await fill(page, { Handle: "tom" }); await page.getByRole("button", { name: "Save" }).click(); await page.getByText("That handle is taken.").waitFor(); },
     allow: [/409/],
   },
+  // On a computer it is all in one picture.
+  { id: "settings/account-end", path: "/settings/account", only: "phone", reach: (page) => page.getByRole("list", { name: "Where you are signed in" }).getByRole("listitem").last().evaluate((el) => el.scrollIntoView({ block: "center" })) },
   { id: "settings/account-link", path: "/settings/account", as: PRIYA }, // in the demo nobody but Mia has a passkey
   {
     id: "settings/add-device",
@@ -813,6 +835,7 @@ export const screens: Screen[] = [
   },
   { id: "settings/tokens", path: "/settings/tokens" },
   { id: "settings/tokens-empty", path: "/settings/tokens", as: PRIYA },
+  { id: "settings/token-new", path: "/settings/tokens", reach: async (page) => { await press(page, "New token"); await page.getByRole("dialog").waitFor(); } },
   {
     id: "settings/token-created",
     path: "/settings/tokens",
@@ -836,15 +859,11 @@ export const screens: Screen[] = [
       await page.getByRole("alertdialog").waitFor();
     },
   },
-  {
-    id: "settings/bots",
-    path: "/settings/bots",
-    // The workshop bot has none in the demo. The time is that of the pictures.
-    before: (page) => page.route("**/api/v1/token.list", (route) => route.fulfill({ json: {
-      items: [["deploy script", 1_773_325_800_000], ["stock count", null]].map(([name, last_used_at], i) => ({ id: 900 + i, name, last_used_at, user_id: 12, created_at: 1_773_325_800_000, created_by: 1 })),
-      next_cursor: null, count: 2,
-    } })),
-  },
+  // Beside the one of the webhook. The time is that of the pictures.
+  { id: "settings/bots", path: "/settings/bots", before: stockBot },
+  { id: "settings/bot-menu", path: "/settings/bots", before: stockBot, reach: about("Stock bot") },
+  { id: "settings/bot-edit", path: "/settings/bots", before: stockBot, reach: about("Stock bot", "Edit") },
+  { id: "settings/bot-deactivate", path: "/settings/bots", before: stockBot, reach: about("Stock bot", "Deactivate") },
   { id: "settings/bots-empty", path: "/settings/bots", server: "empty", before: ownServer },
   {
     id: "settings/bot-new",
@@ -852,6 +871,18 @@ export const screens: Screen[] = [
     reach: async (page) => {
       await press(page, "New bot");
       await fill(page, { Name: "Stock bot" });
+    },
+  },
+  {
+    id: "settings/bot-created",
+    path: "/settings/bots",
+    before: sameToken,
+    reach: async (page) => {
+      await press(page, "New bot");
+      await fill(page, { Name: "Stock bot" });
+      await press(page, "Create");
+      await page.getByRole("group", { name: "Access token" }).waitFor();
+      await samePort(page);
     },
   },
   { id: "settings/webhooks", path: "/settings/webhooks" },
@@ -869,6 +900,20 @@ export const screens: Screen[] = [
       await page.getByRole("option", { name: "deploys" }).click();
       await press(page, "Create");
       await page.getByRole("group", { name: "Address" }).waitFor();
+    },
+  },
+  {
+    id: "settings/webhook-secret",
+    path: "/settings/webhooks",
+    before: (page) => page.route("**/api/v1/webhook.create", async (route) => {
+      const response = await route.fetch(), made = (await response.json()) as Output<"webhook.create">;
+      await route.fulfill({ response, json: { ...made, secret: "demo-secret-not-real-0000000000000000000000" } });
+    }),
+    reach: async (page) => {
+      await newWebhook("Outgoing")(page);
+      await fill(page, { Address: "https://stock.example.com/moot" });
+      await press(page, "Create");
+      await page.getByRole("group", { name: "Signing secret" }).waitFor();
     },
   },
   { id: "not-found/conversation", path: "/c/99999" },

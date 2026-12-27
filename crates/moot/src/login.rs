@@ -54,7 +54,9 @@ fn login(args: &ArgMatches) -> Result<String, Failure> {
     };
     let url = address.url.clone();
     let mut logins = Logins::load()?;
-    log(format_args!("Make an access token at {url}/settings/tokens and paste it here."));
+    log(format_args!(
+        "Make an access token at {url}/settings/tokens, and for a bot at {url}/settings/bots. Paste it here."
+    ));
     let token = ask().map_err(|e| Failure::here(ErrorCode::Invalid, format!("Cannot read the token: {e}")))?;
     let token = token.trim();
     // What it is made of also makes sure that it can stand in a header.

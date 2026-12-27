@@ -340,7 +340,7 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `nav-item` | channel, person, action; `selected`, `unread`, `quiet`, `unsent` | 28 px high, icon 16 or avatar 20 in a 20 px column, 8 px gap |
 | `section-label` | with an action button | 28 px high, 8 px above |
 | `list-row` | one line 44 (phone, with actions: 56), two lines 56; actions right | hairline between rows, which takes no height and is as wide as what is in the row, while the hover reaches 8 px further; optional press; hover when there is something to press. What is new behind it shows as in the sidebar: weight 600 and a `count-pill`, and 400 when there is nothing new, so that the two are told apart. A row that leads a step further into the settings, or to another workspace, ends in a chevron. What is wrong with it takes the place of the second line, in `--danger` and never cut off: the row grows with it |
-| `card` | | somebody or something with rows of its own: `--surface`, a `--border` line, radius 8. On top a face, the name in weight 600 with its tag, and a line about it; what belongs to it below a hairline. Cards stand 16 apart |
+| `card` | | somebody or something with rows of its own: `--surface`, a `--border` line, radius 8. On top a face, the name in weight 600 with its tag, and a line about it, and on the right what can be done with it, behind ⋯; what belongs to it below a hairline. Cards stand 16 apart |
 | `copy-field` | one line, block | read-only value on `--code` with a `--border-strong` line, Copy button; becomes "Copied" with a tick for 2 s. Where the browser does not let moot copy, the text is selected and the button says "Press ⌘C" or "Press Ctrl C", and on a touch screen "Hold to copy" |
 | `progress` | 2 px line | uploads |
 | `spinner` | 14, 20 | |
@@ -727,8 +727,8 @@ Workspace
 | Access tokens | what they are for; rows: name, "Last used today", "Revoke" (asks); "New token" → name → shown once in a `copy-field`, with the command `moot login <address>` and the MCP address `<address>/mcp` below; `<address>` has the workspace in it. "For Harbour Bikes only." | `token.list`, `token.create`, `token.revoke` | none yet, just made |
 | People | search; rows: avatar, name, handle, role tag, "Message" (`dm.open`); "Invite people". Admins also get ⋯: Make admin or Make member, Deactivate (asks), and a "Deactivated" group with Reactivate. A bot has "Message" only: the rest is on Bots. An owner also gets Make owner, and ⋯ on other owners | `user.list`, `user.set_role`, `user.deactivate`, `user.reactivate` | as a member, as an admin, very many. Your own row has no ⋯; for an admin an owner's row has none |
 | Invites | for everyone; an admin sees all, others their own. "New invite" above the rows. A row: "Made by Tom Becker" or "Made by you", below it "3 of 10 used · Ends in 6 days" (on the last day in hours, in the last hour in minutes), and "Revoke" (asks). After it the first control of the page has the focus | `invite.list`, `invite.create`, `invite.revoke` | none open |
-| Bots | one card per bot: avatar, name, handle, its tokens (name, last used, Revoke), "New token", ⋯ Edit (Name, Handle, Picture), Deactivate; "New bot" (Name, Handle) then its first token, shown once | `user.list`, `user.create_bot`, `user.update`, `token.*`, `user.deactivate` | none yet, just made |
-| Webhooks | "New webhook" opens a menu: Incoming webhook, Outgoing webhook. Two groups, each only when it has a row. "Incoming": name, channel. "Outgoing": address, "Made by Tom"; when its maker is no longer an active admin, in `--danger`: "Stopped, because Tom is no longer an admin. Make a new one." Delete (asks). "New incoming webhook": Name, Channel → its address, shown once, with a `curl` line. "New outgoing webhook": Address, with the hint "It gets everything that happens in public channels." → its signing secret, shown once | `webhook.list`, `webhook.create`, `webhook.delete` | none yet, just made, stopped |
+| Bots | one card per bot: avatar, name, handle, its tokens (name, last used, Revoke), "New token", ⋯ Edit (Name, Handle, Picture), Deactivate (asks); "New bot" (Name, Handle) then its first token, shown once. The bot of an incoming webhook has no tokens: its card says so and leads to Webhooks, and its ⋯ has Edit alone, because it goes with its webhook | `user.list`, `user.create_bot`, `user.update`, `token.*`, `user.deactivate`, `webhook.list` | none yet, just made |
+| Webhooks | "New webhook" opens a menu: Incoming webhook, Outgoing webhook. Two groups, each only when it has a row. "Incoming": name, channel. "Outgoing": address (on a phone whole, in as many lines as it needs), "Made by Tom"; when its maker is no longer an active admin, in `--danger`: "Stopped, because Tom is no longer an admin. Make a new one." Delete (asks). "New incoming webhook": Name, Channel → its address, shown once, with a `curl` line. "New outgoing webhook": Address, with the hint "It gets everything that happens in public channels." → its signing secret, shown once | `webhook.list`, `webhook.create`, `webhook.delete` | none yet, just made, stopped |
 | Workspace | Name, "Save changes"; its address as text; version and a link to the docs | `workspace.update` | saved |
 
 On a phone a table row keeps its first two facts and puts actions behind ⋯.
@@ -813,7 +813,7 @@ two become one: `Today · New`.
 | Paragraphs, lists, quotes | 4 px apart |
 | List | bulleted: indent 20 px; numbered: 24 px. A task has a 14 px box with a `--control` line in place of the dot, with a tick when it is done |
 | Quote | a 3 px `--border-strong` line at the left, 12 px padding, `--text-dim` |
-| Inline code | size `code` on `--code`, 1 px `--border`, radius 4, padding 1 and 4 px |
+| Inline code | size `code` on `--code`, 1 px `--border`, radius 4, padding 1 and 4 px. In a dialog the line is `--border-strong`, because in the dark `--code` and the dialog are nearly one colour |
 | Code block | size `code` on `--code`, 1 px `--border`, radius 8, padding 8 and 12 px, scrolls sideways, Copy on hover; on a touch screen it always shows, 28 px in its 44 |
 | Table | 1 px `--border`, cells 4 and 8 px, header 600, scrolls sideways. A table or a code block that is wider than its place is a Tab stop, so that the arrow keys can scroll it |
 
@@ -934,8 +934,8 @@ archive, access token, incoming webhook, outgoing webhook.
 | Passkey again | Use your passkey again · So that nobody else can do this while you are away from your screen. |
 | Login provider again | Sign in with {Harbour ID} again · So that nobody else can do this while you are away from your screen. You come back to this page. Then do it once more. |
 | Login provider, did not work | You did not sign in with {Harbour ID}. · That took too long. Try again. · Signing in with {Harbour ID} did not work. Try again. · moot can’t reach {Harbour ID} right now. Try again later. |
-| Login provider, nobody here | No account here is connected with this one at {Harbour ID}. New here? Open your invite link. Do you have a passkey? Sign in with it, and connect {Harbour ID} in Settings, Account. |
-| Login provider, connecting | Another account here is connected with this one at {Harbour ID}. |
+| Login provider, nobody here | Your account at {Harbour ID} is not connected with an account here. Do you have a passkey? Sign in with it, and connect {Harbour ID} in Settings, Account. |
+| Login provider, connecting | Your account at {Harbour ID} is connected with another account here. |
 | Login provider, again | That is not the account at {Harbour ID} that you are connected with. · {Harbour ID} did not say that you signed in there just now. Ask a server admin for a sign-in link, and make a passkey. |
 | Login provider, in Account | Sign in with {Harbour ID} · Connect your account there, and you can sign in with it too. · Your account is connected. · To disconnect it, make a passkey first. Without one you could not get back in. |
 | Login provider, disconnect | Disconnect {Harbour ID}? · You can’t sign in with it any more, and you are signed out everywhere but here. Your unused sign-in links stop working too. Access tokens go on working. Look at them in each workspace. · Disconnect |
@@ -1055,16 +1055,17 @@ archive, access token, incoming webhook, outgoing webhook.
 | Revoke invite | Revoke this invite? · Made by {Priya Nair}, {0 of 1 used}, ends {in 21 hours}. Nobody can join with it any more. |
 | Delete webhook | Delete “{Workshop bot}”? · Its address stops working at once. (outgoing: Events are no longer sent to {address}.) |
 | Leaving with changes | Leave without saving? · What you changed here is lost. · Leave · Stay |
-| Bots none | No bots yet · A bot is an account for a program. It posts with a token. (With bots, above them, and: For {Harbour Bikes} only. In a card without a token: No tokens yet) |
+| Bots none | No bots yet · A bot is an account for a program. It posts with a token. (With bots, above them, and: For {Harbour Bikes} only. In a card without a token: No tokens yet. In that of a webhook’s bot: Posts for a webhook, and has no tokens. See Webhooks.) |
 | New bot | New bot · It is in no channel at first. Add it where it should post. · Name · It stands above what the bot writes. · Handle · People use it to mention the bot. · Create · then as a new access token, which is called “First token” · {Stock bot} is there, but it has no token. Make one with “New token”. (when only that failed) |
 | New token for a bot | New token for {Stock bot} · then as a new access token |
-| Bots, on a phone in Settings | Accounts for programs |
+| Edit a bot | Edit {Stock bot} · Name, Handle, their hints and the picture as above · Save changes · Saved. |
+| Deactivate a bot | Deactivate {Stock bot}? · Its tokens stop working at once, and it can’t post any more. Its messages stay. You can reactivate it in People, and then make a new token. |
 | Webhooks none | No webhooks yet · Let another tool post into a channel, or send moot’s events to an address. |
 | Invites none | No open invites · Create a link and send it to someone. |
 | Invites failed | Can’t load the invites · Check your connection and try again. |
-| Rows of Settings on a phone | Your name, picture and status · Your handle, passkeys and devices · Who is in {Harbour Bikes} · Links that let people in · {Harbour Bikes} |
+| Rows of Settings on a phone | Your name, picture and status · Your handle, passkeys and devices · What you hear about, and on which device · For the CLI, a script or an agent · Who is in {Harbour Bikes} · Links that let people in · Accounts for programs · Other tools post here, or get moot’s events · {Harbour Bikes} |
 | People in settings | Invite people · Message · Make owner · Make admin · Make member · Deactivate · Deactivated · Reactivate |
-| Deactivate | Deactivate {Noor de Vries}? · They can’t open {Harbour Bikes} until you reactivate them. Other workspaces they are in stay open to them. Their messages stay. Open invite links stop working. Make new ones. Bots whose token they made, and outgoing webhooks they made, stop until an admin makes new ones. |
+| Deactivate | Deactivate {Noor de Vries}? · They can’t open {Harbour Bikes} until you reactivate them. Other workspaces they are in stay open to them. Their messages stay. (below it) Open invite links stop working, so make new ones. Bots whose token they made, and outgoing webhooks they made, stop until an admin makes new ones. |
 | Webhook stopped | Stopped, because {Tom} is no longer an admin. Make a new one. |
 | Push title | {Tom} in #{website} · {Tom} (in more than one workspace: {Tom} in #{website} · {Harbour Bikes}) |
 | Saved | Saved. |
@@ -1266,6 +1267,7 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `shortcuts/default` | Mod+/ | M1 |
 | `settings/account` | `/settings/account`, with two passkeys, one of another host name, and three sessions besides this one | M2.5 |
 | `settings/account-taken` | handle `tom`, Save | M2.5 |
+| `settings/account-end` | the same on a phone, scrolled to the end; only on a phone | M5 |
 | `settings/account-link` | signed in by a link, no passkey yet | M2.5 |
 | `settings/add-device` | Add a device | M2.5 |
 | `settings/passkey-rename` | Rename on one | M2.5 |
@@ -1293,22 +1295,29 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `settings/people-member` | the same as Priya | M5 |
 | `settings/people-menu` | ⋯ on Tom | M5 |
 | `settings/people-deactivate` | then Deactivate | M5 |
+| `settings/people-deactivated` | and yes: scrolled to who is out | M5 |
 | `settings/invites` | `/settings/invites` | M1 |
 | `settings/invites-member` | the same as Priya: only her own | M1 |
 | `settings/invites-empty` | the same on a server just set up | M1 |
 | `settings/workspace` | `/settings/workspace` | M1 |
 | `settings/tokens` | `/settings/tokens` | M5 |
 | `settings/tokens-empty` | the same as Priya | M5 |
+| `settings/token-new` | New token | M5 |
 | `settings/token-created` | New token, a name, Create | M5 |
 | `settings/token-revoke` | Revoke on one | M5 |
-| `settings/bots` | `/settings/bots` | M5 |
+| `settings/bots` | `/settings/bots`, a bot with two tokens beside that of a webhook | M5 |
+| `settings/bot-menu` | ⋯ on the first | M5 |
+| `settings/bot-edit` | then Edit | M5 |
+| `settings/bot-deactivate` | ⋯, Deactivate | M5 |
 | `settings/bots-empty` | on a server just set up | M5 |
 | `settings/bot-new` | New bot | M5 |
+| `settings/bot-created` | then a name, Create | M5 |
 | `settings/webhooks` | `/settings/webhooks` | M5 |
 | `settings/webhooks-empty` | on a server just set up | M5 |
 | `settings/webhook-incoming` | New incoming webhook | M5 |
 | `settings/webhook-outgoing` | New outgoing webhook | M5 |
 | `settings/webhook-created` | make the incoming one | M5 |
+| `settings/webhook-secret` | make the outgoing one | M5 |
 | `not-found/page` | `/nothing/here` | M0 |
 | `not-found/conversation` | `/c/99999` | M1 |
 | `not-found/workspace` | `/nothing-here/`, signed in | M2.5 |

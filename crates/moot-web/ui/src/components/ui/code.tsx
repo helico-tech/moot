@@ -5,9 +5,9 @@ import { IconButton } from "./icon-button";
 import { Sideways } from "./sideways";
 import { toast } from "./toast";
 
-/** A command inside a line of text. It goes to the next line whole, and breaks only when it is longer than a line. */
+/** A command inside a line of text. It goes to the next line whole, and breaks only when it is longer than a line. On a dialog, which has its colour in the dark, the line around it says where it is. */
 export const Code = ({ children }: { children: string }) => (
-  <code className="-my-px inline-block max-w-full rounded-sm border bg-code px-1 font-mono text-code wrap-anywhere">{children}</code>
+  <code className="-my-px inline-block max-w-full rounded-sm border bg-code px-1 font-mono text-code wrap-anywhere in-data-[slot=dialog]:border-input">{children}</code>
 );
 
 /** Lines of code in a message, as they are: a long one scrolls sideways. */

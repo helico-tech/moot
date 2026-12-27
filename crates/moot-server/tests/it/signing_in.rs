@@ -1,11 +1,12 @@
 //! Passkeys and links from the side of who should not get in: testing.md, sections 9.5 and 9.6. What each operation does is in
 //! `ops/`.
 
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use axum::http::Method;
 use moot_api::{OPS, Who};
+use moot_server::store::Store;
 use serde_json::{Value, json};
 use tokio::join;
 use tokio::time::sleep;
@@ -682,12 +683,18 @@ mod links {
     }
 }
 
-/// Makes a call, and changes something once it has read what is there and waits to write.
-async fn meanwhile(s: &TestServer, client: &Client, op: &'static str, input: Value, sql: &'static str) -> ApiError {
+/// Makes a call, and changes something in this database once it has read what is there and waits to write.
+pub async fn meanwhile(
+    store: &Arc<Store>,
+    client: &Client,
+    op: &'static str,
+    input: Value,
+    sql: &'static str,
+) -> ApiError {
     let (go, wait) = mpsc::channel::<()>();
-    let accounts = s.server.accounts.clone();
+    let store = store.clone();
     let changed = tokio::spawn(async move {
-        let change = accounts.write(move |tx, _| {
+        let change = store.write(move |tx, _| {
             tx.execute_batch(sql)?;
             wait.recv().unwrap();
             Ok(())
@@ -712,7 +719,7 @@ async fn a_passkey_that_goes_while_it_is_checked_lets_nobody_in() {
     let (key, _, _) = another(&s.member("ada").await, "Mine").await;
     let input = show(&s.nobody(), &key).await;
     let before = count(&s, SESSIONS).await;
-    is(meanwhile(&s, &s.nobody(), "auth.finish", input, "DELETE FROM passkeys").await, 401, UNKNOWN);
+    is(meanwhile(&s.server.accounts, &s.nobody(), "auth.finish", input, "DELETE FROM passkeys").await, 401, UNKNOWN);
     assert_eq!(count(&s, SESSIONS).await, before);
 }
 
@@ -748,7 +755,7 @@ async fn a_session_that_ends_meanwhile_leaves_no_way_in() {
             s.outside(handle, true).await;
         }
         let had = count(&s, PASSKEYS).await;
-        is(meanwhile(&s, &ada, op, input, "DELETE FROM sessions").await, 401, "Sign in to go on.");
+        is(meanwhile(&s.server.accounts, &ada, op, input, "DELETE FROM sessions").await, 401, "Sign in to go on.");
         assert_eq!(count(&s, PASSKEYS).await, had, "{op}");
         assert_eq!(count(&s, "SELECT json(count(*)) FROM links").await, 0, "{op}");
         assert_eq!(count(&s, "SELECT json(count(*)) FROM workspaces").await, 1, "{op}");
@@ -756,7 +763,8 @@ async fn a_session_that_ends_meanwhile_leaves_no_way_in() {
 
     // The role alone. Nobody can take a workspace away again, and it holds its address for ever.
     let (hal, input) = (s.outside("hal", true).await, json!({"name": "Harbour", "address": "harbour"}));
-    let e = meanwhile(&s, &hal, "workspace.create", input, "UPDATE accounts SET server_admin = 0").await;
+    let e =
+        meanwhile(&s.server.accounts, &hal, "workspace.create", input, "UPDATE accounts SET server_admin = 0").await;
     is(e, 403, "Only a server admin can do this.");
     assert_eq!(count(&s, "SELECT json(count(*)) FROM workspaces").await, 1);
 }

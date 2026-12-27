@@ -7,6 +7,8 @@ import { Loading, Skeleton } from "./skeleton";
 
 type Props = {
   title: string;
+  /** The title goes on in a next line where there is no room, and the row grows with it. */
+  whole?: boolean;
   /** An avatar or an icon, before the title. */
   start?: ReactNode;
   /** A `Tag` or two, after the title. Plain text there gets `self-baseline`: it stands on the line of the title. */
@@ -34,7 +36,7 @@ type Props = {
 };
 
 /** A row of a list, in a `<ul>`. All of it but its buttons can be pressed when it goes somewhere. */
-export function ListRow({ title, start, tags, text, wrong, actions, to, href, news, onward = false, onClick, loading = false, lined = false, className }: Props) {
+export function ListRow({ title, whole = false, start, tags, text, wrong, actions, to, href, news, onward = false, onClick, loading = false, lined = false, className }: Props) {
   const from = useLocation().pathname; // so that the arrow on a phone goes back, and not on
   const body = {
     className: cn("flex h-full min-w-0 flex-1 items-center gap-3 pl-2 text-left outline-none max-sm:[&>svg]:size-5", !actions && "pr-2"),
@@ -44,7 +46,7 @@ export function ListRow({ title, start, tags, text, wrong, actions, to, href, ne
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2">
             {news && <span className="sr-only">{said(title, news.unread, news.count)}</span>}
-            <span aria-hidden={news && true} title={title} className={cn("self-baseline truncate", !news ? "font-medium" : news.unread && "font-semibold")}>{title}</span>
+            <span aria-hidden={news && true} title={title} className={cn("self-baseline", whole ? "wrap-anywhere" : "truncate", !news ? "font-medium" : news.unread && "font-semibold")}>{title}</span>
             {tags}
           </span>
           {wrong !== undefined ? <span className="block text-xs text-pretty text-destructive">{wrong}</span> : text !== undefined && <span title={text} className="block truncate text-xs text-muted-foreground">{text}</span>}
@@ -58,7 +60,7 @@ export function ListRow({ title, start, tags, text, wrong, actions, to, href, ne
   return (
     // The hairline is as wide as what is in the row, and the hover is wider. It lies over the row: a phone's are 44 px high with it.
     // With buttons a phone's row is higher: they are 44 px high themselves.
-    <li className={cn("relative before:absolute before:inset-x-2 before:top-0 before:border-t before:border-border", !lined && "first:before:hidden", wrong !== undefined ? "min-h-14 py-2" : text !== undefined ? "h-14" : actions ? "h-11 max-sm:h-14" : "h-11", className)}>
+    <li className={cn("relative before:absolute before:inset-x-2 before:top-0 before:border-t before:border-border", !lined && "first:before:hidden", wrong !== undefined || whole ? "min-h-14 py-2" : text !== undefined ? "h-14" : actions ? "h-11 max-sm:h-14" : "h-11", className)}>
       <div
         data-slot="list-row"
         // The row wears the ring of the part that is pressed.

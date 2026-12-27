@@ -13,7 +13,7 @@ import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
 import { OnlyHere } from "@/features/invites/InvitePeople";
 import { MessageMenu, NotifyMenu, Reactions } from "./Dialogs";
 import { Row, Section, Shown, Stage } from "./parts";
-import { maximiliane, mia, nobody, PEOPLE, pictured, pictured2, tom } from "./people";
+import { bot, maximiliane, mia, nobody, PEOPLE, pictured, pictured2, tom } from "./people";
 
 const nothing = () => {};
 const CHANNELS: Choice[] = [{ id: 1, name: "general", icon: "hash" }, { id: 2, name: "money", icon: "lock" }, { id: 3, name: "website", icon: "hash" }];
@@ -38,7 +38,7 @@ function Palette() {
 
 function Offered() {
   const [at, setAt] = useState(0);
-  const people: Command[] = [...FOUND.slice(0, 2), { id: "u2", label: tom.name, user: pictured2, note: "not in this channel" }];
+  const people: Command[] = [...FOUND.slice(0, 2), { id: "u2", label: tom.name, user: pictured2, note: "not in this channel" }, { id: "u13", label: bot.name, user: bot, note: "@workshop-bot" }];
   return (
     <div className="w-100 max-w-full">
       <CompletionList id="offered" label="People" items={people} at={at} onAt={setAt} match="m" onPick={nothing} />

@@ -6,7 +6,10 @@ mod create {
     use serde_json::json;
 
     use super::DAY;
+    use crate::access::NO_WORKSPACE;
+    use crate::ops::is;
     use crate::server::{Options, TestServer, nothing};
+    use crate::signing_in::meanwhile;
 
     #[tokio::test]
     async fn works() {
@@ -38,6 +41,16 @@ mod create {
     }
 
     /// The address that people open, from what the browser says or from what the server was told.
+    /// Else somebody who is taken out keeps a way back in, as somebody new.
+    #[tokio::test]
+    async fn somebody_who_is_out_meanwhile() {
+        let s = TestServer::start().await;
+        let ben = s.member("ben").await;
+        let out = "UPDATE users SET deactivated_at = 1 WHERE handle = 'ben'";
+        is(meanwhile(&s.app.store, &ben, "invite.create", nothing(), out).await, 404, NO_WORKSPACE);
+        assert_eq!(s.ask("SELECT json(count(*)) FROM invites").await, 0);
+    }
+
     #[tokio::test]
     async fn the_address_in_the_link() {
         let s = TestServer::start().await;

@@ -48,6 +48,7 @@ test.describe("E7-13 a login provider @clock", () => {
     await button(page, WITH).click();
     await say(page, "I am cara");
     await expect(general(page)).toBeVisible();
+    expect(await page.evaluate(() => sessionStorage.length), "nothing of the invite stays").toBe(0);
     expect(provider.visits.map(({ scope }) => scope)).toEqual(["openid", "openid"]);
     expect(JSON.stringify(provider.visits), "the provider gets to know nothing of the invite").not.toContain(new URL(url).hash.slice(1));
 
@@ -102,7 +103,7 @@ test.describe("E7-13 a login provider @clock", () => {
     await signOut(page);
     await button(page, WITH).click();
     await say(page, "I am cara");
-    await expect(notice(page)).toContainText("No account here is connected with this one at Harbour ID.");
+    await expect(notice(page)).toContainText("Your account at Harbour ID is not connected with an account here.");
     await button(page, PASSKEY).click();
     await expect(general(page)).toBeVisible();
 
@@ -125,7 +126,7 @@ test("E7-14 connecting one", async ({ page, server, expectErrors }) => {
     await expect(page).toHaveURL(`${server.url}/test/settings/account`);
     // Of one account there, only one here.
     if (who === ben) await expect(group).toContainText("Your account is connected.");
-    else await expect(page.getByText("Another account here is connected with this one at Harbour ID.")).toBeVisible();
+    else await expect(page.getByText("Your account at Harbour ID is connected with another account here.")).toBeVisible();
     await expect(group.getByRole("button")).toHaveText([who === ben ? "Disconnect" : "Connect"]);
   }
 
@@ -134,7 +135,7 @@ test("E7-14 connecting one", async ({ page, server, expectErrors }) => {
   await page.goto("/login");
   await button(page, WITH).click();
   await say(page, "I am dan");
-  await expect(notice(page)).toContainText("New here? Open your invite link.");
+  await expect(notice(page)).toContainText("Do you have a passkey? Sign in with it, and connect Harbour ID in Settings, Account.");
   await expect(page).toHaveURL(`${server.url}/login`);
   await page.goto("/");
   await expect(heading(page, "Sign in to moot")).toBeVisible();

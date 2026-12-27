@@ -678,6 +678,18 @@ async fn ends_with_its_session() {
     for stream in &mut stay {
         assert!(stream.up_to_now().await.is_empty());
     }
+    // `user.set_role`: a member has no bots. What they are signed in with themselves goes on.
+    let (gil, crane) = (s.admin("gil").await, s.bot("crane").await);
+    let made = gil.call("token.create", json!({"name": "crane", "user": "crane"})).await;
+    let bearer = format!("Bearer {}", made["secret"].as_str().unwrap());
+    let mut end = crane.clone().with("authorization", &bearer).events().await;
+    let mut stay = [crane.events().await, gil.events().await, gil.with_token().await.events().await];
+    s.owner().call("user.set_role", json!({"user": "gil", "role": "member"})).await;
+    assert_eq!(end.closed().await, close(4401, "signed out"));
+    for stream in &mut stay {
+        assert_eq!(names(&stream.up_to_now().await), Vec::<String>::new());
+    }
+
     // `user.deactivate`, of somebody without any token.
     let hal = s.member("hal").await;
     let mut end = hal.events().await;

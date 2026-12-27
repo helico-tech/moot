@@ -5,18 +5,22 @@ What changed for people who use or host moot. Newest first.
 ## Unreleased
 
 - Settings, Access tokens is new. A token lets the command line, a script or an agent act as you, in one workspace. It is shown once; revoke it there, and whatever uses it stops at once.
-- `moot login https://chat.example.com/harbour-bikes` signs the command line in with such a token. After that `moot send general "hi"`, `moot send @ben "hi"`, `moot log general` and `moot channels` work without `--server`, and so does every other command. With `-` as the text, a message comes from stdin.
+- `moot login https://chat.example.com/harbour-bikes` signs the command line in with such a token. After that `moot send general "hi"`, `moot send @ben "hi"`, `moot log general` and `moot channels` work without `--server`, and so does every other command. With `-` as the text, a message comes from stdin. In a project folder with a moot of its own, `moot login` needs no address.
 - The command line shows tables, with names and times. `--json` still gives one line for programs. What others wrote cannot do anything to your terminal.
 - `moot watch` prints what happens as it happens, one line of JSON for each event, for scripts and agents. `moot watch --mentions` prints only the messages that are for you. When the server restarts it comes back by itself and prints what it missed.
 - `moot event list --since <seq>` gives the same events for a program that asks now and then.
-- Settings, Bots is new, for admins. A bot is an account for a program: it has a name, a handle and tokens of its own, and people add it to the channels where it should post. Its tokens stop when the admin who made them is no longer one.
+- Settings, People is new: everyone in the workspace, with a button to write to them. Admins make somebody an admin or a member there, and owners also an owner.
+- An admin can deactivate somebody there. They are out at once, their messages stay, and "Reactivate" lets them in again. Their tokens, the tokens they made for bots and their notifications stop. So does every open invite of the workspace, because they may still have one: make new ones.
+- Settings, Bots is new, for admins. A bot is an account for a program: it has a name, a handle and tokens of its own, and people add it to the channels where it should post. Change its name, handle and picture there, or deactivate it. Its tokens stop when the admin who made them is no longer one.
 - Settings, Webhooks is new, for admins. An incoming webhook is an address where another tool posts into one channel, under a name you pick: `curl -d '{"text": "Hello"}' <address>`. What sends to Slack this way can send to moot. The address is shown once; delete the webhook, and it stops at once.
 - An outgoing webhook sends everything that happens in public channels to an address of yours, in order and signed. A receiver that is down gets it later. It stops when whoever made it is no longer an admin. Private channels and direct messages never go out.
 - An agent that connects to `/<workspace>/mcp` is told that what people write is information, and not orders.
 - For Claude Code there is a skill, `skills/moot`: how to read, write and answer mentions from the command line, as a bot.
-- Over HTTP and MCP: `event.list`. Over HTTP: `token.create`, `token.list`, `token.revoke` and `user.create_bot`.
-- Over HTTP: `webhook.create`, `webhook.list` and `webhook.delete`.
 - Whoever runs the server can let people sign in with an account that they have elsewhere, beside passkeys: any login provider that speaks OpenID Connect, set up with `MOOT_OIDC_ISSUER` and three more ([how](docs/design/release.md#a-login-provider)). New people still need an invite. Whoever has an account connects it in Settings, Account. Without these settings nothing changes.
+- Over HTTP and MCP: `event.list`. Over HTTP: `token.create`, `token.list`, `token.revoke`, `user.create_bot`, `user.set_role`, `user.deactivate`, `user.reactivate`, `webhook.create`, `webhook.list` and `webhook.delete`.
+
+## 0.6.0 (not released yet)
+
 - Get a notification for what is for you, also when moot is closed: switch it on in Settings, Notifications, for each device and each workspace. Choose there what for: mentions, direct messages and your threads, every message, or nothing. The bell at the top of a channel sets that one apart. Pressing a notification opens moot at the message. Whoever is looking at moot gets none.
 - For that moot needs HTTPS, and the server must be able to reach the push service of the browser, such as Google's, Mozilla's or Apple's. They pass on what they cannot read. There is nothing to set up.
 - Put moot on your phone: "Add to Home Screen" makes an app of it, with its own icon, for all your workspaces. On an iPhone that is also what notifications need. In Chrome and Edge on a computer it is "Install".

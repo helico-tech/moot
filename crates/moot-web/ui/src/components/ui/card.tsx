@@ -8,12 +8,14 @@ type Props = {
   tags?: ReactNode;
   /** The second line. */
   text: string;
+  /** Buttons, on the right of the title. */
+  actions?: ReactNode;
   /** What belongs to it, below a line. */
   children: ReactNode;
 };
 
 /** Somebody or something with rows of its own, in a `<ul>` of such cards. */
-export const Card = ({ start, title, tags, text, children }: Props) => (
+export const Card = ({ start, title, tags, text, actions, children }: Props) => (
   <li data-slot="card" className="rounded-lg border bg-card text-sm">
     <div className="flex items-center gap-3 px-4 py-3">
       {start}
@@ -24,6 +26,7 @@ export const Card = ({ start, title, tags, text, children }: Props) => (
         </div>
         <p title={text} className="truncate text-xs text-muted-foreground">{text}</p>
       </div>
+      {actions && <div className="-mr-2 flex shrink-0">{actions}</div>}
     </div>
     <div className="border-t">{children}</div>
   </li>

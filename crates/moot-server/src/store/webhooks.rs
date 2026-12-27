@@ -105,7 +105,8 @@ pub enum Due {
     Gone,
     /// Nothing up to this event.
     Nothing { seq: i64 },
-    /// Whoever made it is no active admin any more: nothing up to this event is sent.
+    /// Its place is behind this event now, and nothing is sent: whoever made it is no active admin any more, or its old place was of a
+    /// later copy of the database.
     Skip { seq: i64 },
     /// Post this event, as the stream sends it.
     Send { seq: i64, kind: String, body: String, url: String, secret: String },
@@ -122,8 +123,12 @@ pub fn next_for(tx: &Transaction, id: i64, seen: i64) -> Result<Due> {
         return Ok(Due::Gone);
     };
     let newest = newest_seq(tx)?;
+    if cursor > newest {
+        // Written down before anything is sent: new events would make the old place one that counts again.
+        return Ok(Due::Skip { seq: 0 });
+    }
     // Older than the oldest one needs nothing: what comes next is the oldest.
-    let after = if cursor > newest { 0 } else { cursor }.max(seen);
+    let after = cursor.max(seen);
     let next = tx
         .prepare_cached(
             "SELECT e.seq, e.at, e.type, e.payload FROM events e

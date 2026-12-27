@@ -6,9 +6,11 @@ mod create {
     use rmcp::model::CallToolRequestParams;
     use serde_json::json;
 
+    use crate::access::NO_WORKSPACE;
     use crate::mcp;
     use crate::ops::{is, refused_without_a_session};
     use crate::server::{Client, TestServer, nothing};
+    use crate::signing_in::meanwhile;
 
     /// Whoever has this secret, and nothing else.
     fn program(client: &Client, secret: &str) -> Client {
@@ -170,6 +172,22 @@ mod create {
         writer.await.unwrap();
         is(asked.await.unwrap(), 401, "Sign in to go on.");
         assert_eq!(s.ask("SELECT json(count(*)) FROM tokens").await, 0);
+    }
+
+    /// Those that were there went with it, and this one would come back when they do.
+    #[tokio::test]
+    async fn somebody_who_is_out_or_no_admin_meanwhile() {
+        let s = TestServer::start().await;
+        let (ben, _) = (s.admin("ben").await, s.bot("bot").await);
+        let made = "SELECT json(count(*)) FROM tokens";
+        let before = s.ask(made).await;
+        let for_the_bot = json!({"name": "deploys", "user": "bot"});
+        let no_admin = "UPDATE users SET role = 'member' WHERE handle = 'ben'";
+        let e = meanwhile(&s.app.store, &ben, "token.create", for_the_bot, no_admin).await;
+        is(e, 403, "Only an admin can do this.");
+        let out = "UPDATE users SET deactivated_at = 1 WHERE handle = 'ben'";
+        is(meanwhile(&s.app.store, &ben, "token.create", json!({"name": "laptop"}), out).await, 404, NO_WORKSPACE);
+        assert_eq!(s.ask(made).await, before);
     }
 }
 
