@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Navigate } from "react-router";
-import { ApiError, call, type Output } from "@/api/client";
+import { ApiError, call, type Input, type Output, words } from "@/api/client";
 import { makePasskey, showPasskey } from "@/api/passkey";
 import { lastOf, type Mine, useAccount } from "@/app/account";
 import type { Way } from "@/app/boot";
@@ -14,9 +14,11 @@ import { TextLink } from "@/components/ui/text-link";
 import { ACCOUNT, INVITES, TOKENS, WEBHOOKS } from "@/features/settings/pages";
 import { ago, date } from "@/lib/format";
 import { belongTo, inUse } from "@/lib/kept";
+import { cn } from "@/lib/utils";
 import { Card, CardSkeleton, Submit } from "./Card";
 import { usePress } from "./press";
 import { leaveFor, useCameBack } from "./provider";
+import { NotYou } from "./SignOut";
 import { useToken } from "./token";
 
 type Shown = Output<"allow.show">;
@@ -26,9 +28,9 @@ const PAGE = "/account/allow";
 const HOW: Record<string, string> = { cli: "from the command line", mcp: "over MCP", http: "over HTTP", web: "in a browser" };
 /** The secret that the answer has, for the program alone: what it is, and what to do when the program did not get it. */
 const GIVES: Record<string, { what: string; undo: string; at?: string } | undefined> = {
-  "token.create": { what: "token", undo: "revoke it", at: TOKENS.to },
-  "invite.create": { what: "invite link", undo: "revoke it", at: INVITES.to },
-  "webhook.create": { what: "webhook address", undo: "delete it", at: WEBHOOKS.to },
+  "token.create": { what: "token", undo: "revoke the new token", at: TOKENS.to },
+  "invite.create": { what: "invite link", undo: "revoke the new link", at: INVITES.to },
+  "webhook.create": { what: "webhook address", undo: "delete the new webhook", at: WEBHOOKS.to },
   "account.sign_in_link": { what: "sign-in link", undo: "make a new one, and this one stops working" },
 };
 
@@ -38,15 +40,21 @@ export function Allow() {
   return secret ? <Question key={secret} secret={secret} /> : <Over />;
 }
 
-const Over = () => <Card title="This question is over." text="Ask again from where you came." />;
+/** Also for whoever it is not a question for. That stays secret, so who is signed in stands there each time. */
+const Over = ({ mine }: { mine?: Mine }) => (
+  <Card title="This question is over." text="Ask again from where you came.">
+    {mine && <><p className="text-sm text-pretty wrap-anywhere">You’re signed in as {mine.account.name} (@{mine.account.handle}). Is the question for another account? Sign in with that one.</p><NotYou /></>}
+  </Card>
+);
 
 function Question({ secret }: { secret: string }) {
   const { data, error, isFetching, refetch } = useQuery({ queryKey: ["allow.show", secret], queryFn: ({ signal }) => call("allow.show", { secret }, signal), staleTime: Infinity, gcTime: 0 });
-  const { data: mine } = useAccount(data !== undefined), [done, setDone] = useState<Done>();
+  const isOver = error instanceof ApiError && error.code === "gone";
+  const { data: mine, isPending } = useAccount(isOver || data !== undefined), [done, setDone] = useState<Done>();
   const again = async () => { await refetch(); };
 
   if (error instanceof ApiError && error.status === 401) return <Navigate to="/login" replace state={{ from: PAGE, why: inUse() ? "signed out" : "nobody" } satisfies Way} />;
-  if (error instanceof ApiError && error.code === "gone" && !done) return <Over />;
+  if (isOver && !done) return isPending ? <CardSkeleton /> : <Over mine={mine} />;
   if (!data) return !error ? <CardSkeleton /> : (
     <Card title="Can’t load this question" text="moot didn’t answer. Check your connection and try again."><Button size="lg" className="w-full" loading={isFetching} onClick={() => void again()}>Try again</Button></Card>
   );
@@ -90,14 +98,27 @@ function PasskeyFirst({ made }: { made: () => Promise<void> }) {
   );
 }
 
+/** How long ago, for as long as the page is open. */
+function Ago({ at }: { at: number }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const look = () => setNow(Date.now()), each = setInterval(look, 10_000);
+    document.addEventListener("visibilitychange", look); // a hidden page counts slowly
+    return () => { clearInterval(each); document.removeEventListener("visibilitychange", look); };
+  }, []);
+  return ago(at, now);
+}
+
 type AskedProps = { shown: Shown; mine: Mine | undefined; secret: string; /** Somebody said yes already, and now this page does it. */ goes: boolean; said: (done: Done) => void; /** Asks the server once more what it is about. */ again: () => Promise<void> };
 
 function Asked({ shown, mine, secret, goes, said, again }: AskedProps) {
   const { workspace_name, lines, asked_with: by, asked_how, asked_from, asked_at, operation, action } = shown, gives = GIVES[operation];
+  const [changed, setChanged] = useState<Changed>(); // it stands above what is new, and not at the buttons
   const home = mine && (lastOf(mine) ?? mine.workspaces[0])?.address, account = "look where you are signed in";
   return (
     <Card title={`${by ? short(by.name) : "A browser where you are signed in"} asks: ${action}`}>
       <div className="flex flex-col gap-4 text-sm">
+        {changed && !goes && <div key={changed.times} ref={intoView}><FormNotice kind="error">{changed.text}</FormNotice></div>}
         {(workspace_name || lines.length > 0) && (
           <div className="flex flex-col gap-1 rounded-lg border bg-card px-4 py-3 wrap-anywhere">
             {workspace_name && <p className="text-muted-foreground">In {workspace_name}</p>}
@@ -105,48 +126,60 @@ function Asked({ shown, mine, secret, goes, said, again }: AskedProps) {
           </div>
         )}
         <div className="flex flex-col gap-1 text-pretty wrap-anywhere text-muted-foreground">
-          <p>Asked {ago(asked_at)} {HOW[asked_how]}, from {asked_from}.</p>
+          <p>Asked <Ago at={asked_at} /> {HOW[asked_how]}, from {asked_from}.</p>
           {by && <p><Name>{by.name}</Name> is an access token of yours, made on {date(by.created_at)}.</p>}
           <p>Did you not ask for this? Then say no, and {by ? <TextLink href={`/${by.workspace_address}${TOKENS.to}`}>revoke it</TextLink> : home ? <TextLink href={`/${home}${ACCOUNT.to}`}>{account}</TextLink> : account}.</p>
         </div>
         {gives && asked_how === "mcp" && <FormNotice>The agent will see the new {gives.what}, and it stays in its conversation.</FormNotice>}
-        {goes ? <Goes shown={shown} mine={mine} secret={secret} said={said} again={again} /> : <YesOrNo shown={shown} secret={secret} said={said} again={again} />}
+        {goes ? <Goes shown={shown} mine={mine} secret={secret} said={said} again={again} /> : <YesOrNo shown={shown} secret={secret} said={said} again={again} changed={changed} setChanged={setChanged} />}
       </div>
     </Card>
   );
 }
 
-/** On a phone each has half of the width. */
-const Buttons = ({ children }: { children: ReactNode }) => <div className="flex gap-2 pt-2 max-sm:*:flex-1 sm:justify-end">{children}</div>;
+/** On a phone each has half of the width, or all of it below each other when one is `long`. */
+const Buttons = ({ long = false, children }: { long?: boolean; children: ReactNode }) => <div className={cn("flex gap-2 pt-2 sm:justify-end", long ? "max-sm:flex-col" : "max-sm:*:flex-1")}>{children}</div>;
 
 type DoesProps = Omit<AskedProps, "goes" | "mine">;
+/** The question is another one than the page showed. `times`: the same words again are said again. */
+type Changed = { text: string; times: number };
+const intoView = (notice: HTMLElement | null) => notice?.scrollIntoView({ block: "nearest" });
 
-function YesOrNo({ shown: { prove, start }, secret, said, again }: DoesProps) {
+/** Says yes or no. What went wrong can have used up the challenge, or it is not the same question any more: so it is read again. */
+const answers = ({ secret, said, again }: DoesProps) => async (input: Omit<Input<"allow.answer">, "secret">) => {
+  try {
+    said(await call("allow.answer", { secret, ...input }));
+  } catch (error) {
+    await again();
+    throw error;
+  }
+};
+
+function YesOrNo({ changed, setChanged, ...does }: DoesProps & { changed: Changed | undefined; setChanged: (changed?: Changed) => void }) {
+  const { shown: { prove, start }, secret } = does, answer = answers(does);
   const { press, busy, waits, notice, say } = usePress(), { provider = "" } = useServer(), no = useRef<HTMLButtonElement>(null), [yes, setYes] = useState(false);
   useCameBack(say);
   // Enter says no.
   useEffect(() => { no.current?.focus(); }, []);
+  // Also when there is something else to read first.
+  useEffect(() => { if (changed) no.current?.focus({ preventScroll: true }); }, [changed]);
 
-  /** What went wrong can have used up the challenge, or it is not the same question any more: so it is read again. */
-  const answer = async (input: Partial<Awaited<ReturnType<typeof showPasskey>>> & { allow: boolean }) => {
-    try {
-      said(await call("allow.answer", { secret, ...input }));
-    } catch (error) {
-      await again();
-      throw error;
-    }
+  const isChanged = (error: unknown) => {
+    const is = error instanceof ApiError && error.code === "conflict";
+    setChanged(is ? { text: words(error), times: (changed?.times ?? 0) + 1 } : undefined);
+    return is;
   };
   const refuse = () => { setYes(false); void press(() => answer({ allow: false })); };
   const allow = () => {
     setYes(true);
     if (prove === "provider") void press(async () => leaveFor(await call("provider.again", { to: PAGE, secret })), undefined, "provider");
-    else void press(async (asking) => answer({ allow: true, ...(start && await asking(showPasskey(start))) }));
+    else void press(async (asking) => answer({ allow: true, ...(start && await asking(showPasskey(start))) }), isChanged);
   };
   return (
     <>
       {notice}
       <Buttons>
-        <Button ref={no} size="lg" loading={busy !== undefined && !yes} disabled={waits || (busy !== undefined && yes)} onClick={refuse}>No</Button>
+        <Button ref={no} size="lg" wraps loading={busy !== undefined && !yes} disabled={waits || (busy !== undefined && yes)} onClick={refuse}>No</Button>
         <Button variant="primary" size="lg" wraps={prove === "provider"} loading={busy !== undefined && yes} disabled={waits || (busy !== undefined && !yes)} onClick={allow}>
           {prove === "provider" ? `Sign in with ${provider}` : busy === "browser" ? "Look at your browser…" : "Allow"}
         </Button>
@@ -156,8 +189,9 @@ function YesOrNo({ shown: { prove, start }, secret, said, again }: DoesProps) {
 }
 
 /** For what only a browser can do: the button that does it. The step takes the secret along, so who asked gets the answer. */
-function Goes({ shown: { operation, workspace_address }, mine, secret, said, again }: DoesProps & { mine: Mine | undefined }) {
-  const { press, busy, waits, notice, say, restart } = usePress(), [why, setWhy] = useState<"blocked" | "install" | "none">(), button = useRef<HTMLButtonElement>(null);
+function Goes({ mine, ...does }: DoesProps & { mine: Mine | undefined }) {
+  const { shown: { operation, workspace_address }, secret, said, again } = does;
+  const { press, busy, waits, notice, say, restart } = usePress(), [why, setWhy] = useState<"blocked" | "install" | "none">(), [yes, setYes] = useState(true), button = useRef<HTMLButtonElement>(null);
   useCameBack(say);
   useEffect(() => { button.current?.focus(); }, []); // the one that was pressed is gone
 
@@ -170,24 +204,32 @@ function Goes({ shown: { operation, workspace_address }, mine, secret, said, aga
       belongTo(mine!.account.id, { id: place!.id, address: place!.address }); // what is on here is kept for that workspace
       const now = await turnOn(`/${place!.address}`, secret);
       if (now === "off") return restart(); // they closed the question of the browser
-      if (now !== "on") return setWhy(now);
+      if (now !== "on") { restart(); return setWhy(now); }
     }
     said({ outcome: "done", message: null });
   };
-  const go = () => press(async (asking) => {
-    try {
-      await work(asking);
-    } catch (error) {
-      await again();
-      throw error;
-    }
-  });
+  const go = () => {
+    setYes(true);
+    void press(async (asking) => {
+      try {
+        await work(asking);
+      } catch (error) {
+        setWhy(undefined);
+        await again();
+        throw error;
+      }
+    });
+  };
+  // It can turn out only now that this device cannot do it.
+  const refuse = () => { setYes(false); void press(() => answers(does)({ allow: false })); };
   return (
     <>
       {notice}
-      {why ? <FormNotice kind={why === "blocked" ? "warn" : "info"}>{WHY[why]}</FormNotice> : (
-        <Buttons><Button ref={button} variant="primary" size="lg" loading={busy !== undefined} disabled={waits || (operation === "push.subscribe" && !place)} onClick={() => void go()}>{busy === "browser" ? "Look at your browser…" : label}</Button></Buttons>
-      )}
+      {why && <FormNotice kind={why === "blocked" ? "warn" : "info"}>{WHY[why]}</FormNotice>}
+      <Buttons long>
+        <Button size="lg" wraps loading={busy !== undefined && !yes} disabled={waits || (busy !== undefined && yes)} onClick={refuse}>No</Button>
+        <Button ref={button} variant="primary" size="lg" wraps loading={busy !== undefined && yes} disabled={waits || (busy !== undefined && !yes) || (operation === "push.subscribe" && !place)} onClick={go}>{busy === "browser" ? "Look at your browser…" : label}</Button>
+      </Buttons>
     </>
   );
 }

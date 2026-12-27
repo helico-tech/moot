@@ -2,15 +2,15 @@
 //! `browser`, and the two steps of the page where one presses Allow.
 
 use moot_api::{
-    AllowDone, AllowOutcome, AllowShown, AnswerAllow, ApiError, AskedWith, ErrorCode, May, Prove, Right, Role,
-    ShowAllow, Start,
+    AllowDone, AllowOutcome, AllowShown, AnswerAllow, ApiError, AskedWith, ErrorCode, May, Prove, Right, ShowAllow,
+    Start,
 };
 use serde_json::{Map, Value};
 
 use super::question::{Asked, about, what_it_hit};
 use super::{Cx, Place, Row, admit, auth as signing_in, run};
 use crate::auth::{self, Asks, Caller, Key, Shows, SignedIn};
-use crate::passkeys::{self, What, Whose};
+use crate::passkeys::{self, Site, What, Whose};
 use crate::questions::{self, By, Question, Seen, State};
 use crate::store::{self, View};
 use crate::{App, Server, Shared, log};
@@ -20,7 +20,7 @@ fn by(cx: &Cx) -> Option<By> {
     match &cx.asks {
         Asks { account: Some(me), .. } => Some(By::Session(me.session)),
         Asks { caller: Some(Caller { id, workspace, key: Key::Token(token), .. }), .. } => {
-            Some(By::Token { id: *token, user: *id, workspace: *workspace })
+            Some(By::Token { id: *token, hash: cx.browser.bearer?, user: *id, workspace: *workspace })
         }
         _ => None,
     }
@@ -96,12 +96,9 @@ pub async fn meant(place: &Place, cx: &Cx, op: &Row, fields: Map<String, Value>)
         input: found.input,
         typed,
     };
-    // Where passkeys work, also when a program asked at another address. The demo has none.
-    let address = match &cx.browser.site {
-        Some(site) => site.address(),
-        None if shared.demo => cx.browser.address.clone().unwrap_or_else(|| shared.open_url()),
-        None => shared.open_url(),
-    };
+    // Where people open moot and can sign in, wherever the program asked. A browser stays where it is signed in.
+    let here = cx.browser.site.as_ref().filter(|_| matches!(by, By::Session(_)));
+    let address = here.or(shared.sites().first()).map_or_else(|| shared.open_url(), Site::address);
     Err(shared.questions.ask(&address, new, shared.clock.now())?)
 }
 
@@ -135,25 +132,15 @@ async fn may_still_ask(server: &Server, question: &Question) -> Result<(), ApiEr
     let now = server.clock.now();
     let may = match (question.by, &question.workspace) {
         (By::Session(id), _) => server.accounts.read(move |tx| store::still_signed_in(tx, id, now)).await?,
-        (By::Token { id, user, workspace }, Some((_, address))) => {
+        (By::Token { hash, workspace, .. }, Some((_, address))) => {
             let app = server.at(address);
-            let asker = Caller::new(user, workspace, Role::Member, Key::Token(id), May::Read, None);
-            let look = move |tx: &store::Transaction| {
-                Ok(store::still_has_token(tx, id, now)? && store::rights(tx, &asker, now)?.may == May::Manage)
-            };
-            app.id == workspace && app.store.read(look).await.or_else(gone)?
+            // By its hash: the id of one that is gone can be that of a new one.
+            let token = app.store.read(move |tx| store::token_caller(tx, workspace, None, &hash, now)).await?;
+            app.id == workspace && token.is_some_and(|token| token.may == May::Manage)
         }
         (By::Token { .. }, None) => false,
     };
     if may { Ok(()) } else { Err(questions::page_over()) }
-}
-
-/// Whoever is out of the workspace, and a token that is gone, may not either.
-fn gone(e: store::Error) -> Result<bool, ApiError> {
-    match e {
-        store::Error::Api(_) => Ok(false),
-        e => Err(e.into()),
-    }
 }
 
 /// Where the operation runs, and as whom: the person who is at the page, in their browser.
@@ -356,7 +343,7 @@ async fn settle(server: &Server, cx: &Cx, me: SignedIn, question: Question, seen
         let answer = match look(&place, &inner, &question).await {
             Ok(Asked { already: Some(already), .. }) => Ok(already),
             Ok(found) if found.seen() != seen => {
-                server.questions.change(&question.link, server.clock.now(), |one| one.state = State::Open);
+                server.questions.reopen(&question.link, server.clock.now());
                 return Err(changed());
             }
             Ok(_) if is_going => return Ok((AllowDone { outcome: AllowOutcome::Go, message: None }, inner.browser)),

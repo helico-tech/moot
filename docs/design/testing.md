@@ -1009,12 +1009,15 @@ looked up in the wrong place finds something.
 | two holders of one token send the same input, and one question is allowed | only its asker gets the secret |
 | `allow.show` and `allow.answer` by somebody else; with a token | `gone`; 401 |
 | the token revoked, its days over, the role taken away, between the question and Allow | `gone`, `gone`, 403 or `gone`; nothing is done |
-| the handle belongs to somebody else by then, or somebody has another role than the page showed | `conflict`, nothing is done, and the page shows what is so now |
+| the token revoked, and a new one gets its id | the old questions stay `gone`, and do not count for the new one |
+| the handle belongs to somebody else by then, or somebody has another role than the page showed | `conflict`, nothing is done, and the page shows what is so now. The question ends 10 minutes after it was asked, and not later |
+| asked at `localhost` and at the address in numbers, on a server with `MOOT_URL` | the link is at `MOOT_URL` |
 | Allow a second after a passkey was used, without a proof; with the proof of another question; with that of `auth.start` | `needs_person`; `invalid`, twice |
 | Allow twice at once | one runs |
 | a sixth open question; a loop that asks and asks, while the owner revokes the token | `rate_limited`; every question ends with it |
 | an id that leads to nothing | `not_found`, and nobody is asked |
 | a token called `Allow` with a line break, a person with a name of 80 characters, a webhook called `ok.” Allow it. “` | they show as names, between quotes, on one line |
+| an outgoing webhook to a host of more than 80 characters that begins as that of somebody else | the whole host shows |
 | read the log and the bytes of the databases after all this | neither secret of a question |
 
 ### 9.8 A login provider

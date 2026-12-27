@@ -423,7 +423,7 @@ up.
 - `mcp.rs`: `token_create` gives an error with `open_url` and `question`, somebody allows it, the same tool gives the secret. `cli.rs`: the same with a terminal and without.
 - The two secrets of a question join the test of the bytes and the log (M1-02). A text with "Allow" and a line break as the name of a token shows as a name, and so does a display name of 80 characters.
 - End to end: E7-16, a program asks for a webhook, Mia allows it at `/account/allow`, and the program has it. E7-17, she says no.
-- Screens: `account/allow`, `account/allow-agent`, `account/allow-browser`, `account/allow-passkey-first`, `account/allow-done`, `account/allow-refused`, `account/allow-no`, `account/allow-over`
+- Screens: `account/allow`, `account/allow-agent`, `account/allow-browser`, `account/allow-browser-yes`, `account/allow-changed`, `account/allow-passkey-first`, `account/allow-done`, `account/allow-refused`, `account/allow-no`, `account/allow-over`
 
 ## M5-15 Files from a terminal and for agents
 

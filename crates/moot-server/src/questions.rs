@@ -16,13 +16,14 @@ const OPEN: i64 = 10 * 60_000;
 /// How many one token or session has open at the same time.
 const MOST: usize = 5;
 
-/// What asked, by its id.
+/// What asked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum By {
     Session(i64),
-    /// The user it acts as, and the workspace that both are in.
+    /// The user it acts as, and the workspace that both are in. The hash tells it from a later one that got the same id.
     Token {
         id: i64,
+        hash: [u8; 32],
         user: i64,
         workspace: i64,
     },
@@ -229,6 +230,14 @@ impl Questions {
             is_first
         });
         first.unwrap_or_default()
+    }
+
+    /// Nothing was done, and nobody gets more time for it.
+    pub fn reopen(&self, link: &[u8; 32], now: Time) {
+        self.change(link, now, |one| {
+            one.state = State::Open;
+            one.ends = one.expires_at;
+        });
     }
 
     /// The answer, for another 10 minutes from now.

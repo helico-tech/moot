@@ -1014,6 +1014,24 @@ mod questions {
         );
     }
 
+    /// Looking again gives nobody more time than the program was told.
+    #[tokio::test]
+    async fn one_that_changed_ends_when_it_would_have() {
+        let s = TestServer::start().await;
+        let (key, mia, program) = mia(&s).await;
+        let ben = s.member("ben").await;
+        let asked = program.needs_a_yes("user.set_role", json!({"user": ben.id, "role": "admin"})).await;
+        s.clock().advance(8 * MINUTE);
+        let pressed = yes(&mia, &key, &asked).await;
+        ben.call("account.update", json!({"handle": "benny"})).await;
+        is(mia.fails("allow.answer", pressed).await, 409, CHANGED);
+        let mia = with_link(&s, &s.nobody(), &mia).await;
+        let pressed = yes(&mia, &key, &asked).await;
+        s.clock().advance(2 * MINUTE);
+        is(mia.fails("allow.answer", pressed).await, 410, PAGE_OVER);
+        assert_eq!(s.ask("SELECT json_array(role) FROM users WHERE handle = 'benny'").await, json!(["member"]));
+    }
+
     /// The question came from somewhere else, so what was shown before does not count, and what was shown for another one neither.
     #[tokio::test]
     async fn the_passkey_is_for_this_question() {
@@ -1127,8 +1145,24 @@ mod questions {
         for one in &asked[1..] {
             is(mia.fails("allow.show", json!({"secret": secret_of(one)})).await, 410, PAGE_OVER);
         }
-        is(thief.fails("token.create", input).await, 401, "Sign in to go on.");
+        is(thief.fails("token.create", input.clone()).await, 401, "Sign in to go on.");
         assert_eq!(tokens(&s).await, 0);
+        // The database gives its id out again. That does not bring them back, and they are none of the new one's.
+        s.app.store.write(|tx, _| Ok(tx.execute_batch("DELETE FROM tokens")?)).await.unwrap();
+        let mia = mia.at("test");
+        let stolen = mia.with_token_that(May::Manage).await;
+        let id = async || s.ask("SELECT json(max(id)) FROM tokens").await;
+        let (first, mut asked) = (id().await, Vec::new());
+        for _ in 0..5 {
+            asked.push(stolen.needs_a_yes("token.create", input.clone()).await);
+        }
+        mia.call("token.revoke", json!({"token_id": first})).await;
+        let new = mia.with_token_that(May::Manage).await;
+        assert_eq!(id().await, first);
+        for one in &asked {
+            is(mia.fails("allow.show", json!({"secret": secret_of(one)})).await, 410, PAGE_OVER);
+        }
+        new.needs_a_yes("token.create", input).await;
     }
 
     /// It stands between quotes, on one line, however long it is.
@@ -1167,6 +1201,7 @@ mod questions {
         let s = TestServer::with(Options { now: Some(1_796_000_000_000), ..Default::default() }).await;
         let (_, mia, program) = mia(&s).await;
         let (ada, bot) = (s.member("ada").await, s.bot("stock-bot").await);
+        let long = format!("hooks.slack.com.{}not-slack.example.com", "services.".repeat(9));
         for (id, input, line) in [
             (
                 "token.create",
@@ -1188,6 +1223,18 @@ mod questions {
                 json!({"kind": "outgoing", "name": "Deploys", "url": "https://status.example.com/key"}),
                 "“Deploys”, to status.example.com. It gets what is written in public channels.",
             ),
+            // All of the host: whose it is stands at its end.
+            (
+                "webhook.create",
+                json!({"kind": "outgoing", "name": "Slack", "url": format!("https://{long}/key")}),
+                &format!("“Slack”, to {long}. It gets what is written in public channels."),
+            ),
+            (
+                "webhook.create",
+                json!({"kind": "outgoing", "url": format!("https://{long}/key")}),
+                &format!("“{}”, to {long}. It gets what is written in public channels.", &long[..80]),
+            ),
+            ("push.subscribe", nothing(), "To the browser in which you say yes."),
         ] {
             let asked = program.needs_a_yes(id, input).await;
             assert_eq!(
@@ -1213,11 +1260,32 @@ mod questions {
             (&program, s.addr.to_string(), local(&s)),
             (&there, other.addr.to_string(), NAMED.into()),
             (&there, "chat.example.com".into(), NAMED.into()),
+            // On the computer that moot runs on, for somebody who may be at another one.
+            (&there, format!("localhost:{}", other.addr.port()), NAMED.into()),
         ] {
             let asked = client.clone().with("host", &host).needs_a_yes("invite.create", nothing()).await;
             let url = asked["open_url"].as_str().unwrap();
             assert_eq!(url.split_once('#').unwrap().0, format!("{open}/account/allow"), "{host}");
         }
+        // A browser stays where it is: there somebody is signed in.
+        let ben = other.member("ben").await;
+        for (host, open) in
+            [("chat.example.com".into(), NAMED.into()), (format!("localhost:{}", other.addr.port()), local(&other))]
+        {
+            let browser = with_link(&other, &other.nobody().with("host", &host), &ben).await;
+            let asked = browser.needs_a_yes("passkey.create", nothing()).await;
+            let url = asked["open_url"].as_str().unwrap();
+            assert_eq!(url.split_once('#').unwrap().0, format!("{open}/account/allow"), "{host}");
+        }
+        // Nobody gets into the demo at another address either.
+        let demo = TestServer::with(Options { demo: true, ..Default::default() }).await;
+        let (_, _, mia) = demo.nobody().at("harbour-bikes").sign_in("auth.demo", json!({"handle": "mia"})).await;
+        let made = mia.call("token.create", json!({"name": "laptop", "may": "manage"})).await;
+        let bearer = format!("Bearer {}", made["secret"].as_str().unwrap());
+        let program = demo.nobody().at("harbour-bikes").with("authorization", &bearer);
+        let asked = program.with("host", &demo.addr.to_string()).needs_a_yes("invite.create", nothing()).await;
+        let url = asked["open_url"].as_str().unwrap();
+        assert_eq!(url.split_once('#').unwrap().0, format!("{}/account/allow", local(&demo)));
     }
 }
 

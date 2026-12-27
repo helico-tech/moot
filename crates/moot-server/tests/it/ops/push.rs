@@ -288,7 +288,8 @@ mod subscribe {
         let s = TestServer::start().await;
         for client in [s.owner(), s.member("ada").await, s.member("ben").await.with_token_that(May::Manage).await] {
             let asked = client.needs_a_yes("push.subscribe", nothing()).await;
-            assert_eq!((&asked["about"]["workspace"], &asked["about"]["lines"]), (&json!("Test"), &json!([])));
+            let lines = json!(["To the browser in which you say yes."]);
+            assert_eq!((&asked["about"]["workspace"], &asked["about"]["lines"]), (&json!("Test"), &lines));
         }
         assert_eq!(subscribed(&s).await.len(), 0);
     }

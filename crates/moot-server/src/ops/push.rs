@@ -15,9 +15,9 @@ pub mod asks {
     use super::*;
     use crate::ops::question::Asked;
 
-    /// Only the browser itself can ask its push service. There is nothing to say about it but where.
+    /// Only the browser itself can ask its push service. The one that says yes is the one that gets them.
     pub async fn subscribe(_: &App, _: &Cx, input: OnlyQuestion) -> Result<Asked, ApiError> {
-        Ok(Asked::new(input, Some(Vec::new()))?)
+        Ok(Asked::new(input, Some(vec!["To the browser in which you say yes.".into()]))?)
     }
 }
 

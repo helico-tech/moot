@@ -54,7 +54,7 @@ test("E7-16 a person says yes", async ({ page, server, expectErrors }) => {
   expect((await shows).postDataJSON()).toMatchObject({ allow: true, credential: { type: "public-key" } });
   await expect(heading(page, "Done.")).toBeVisible();
   await expect(main(page)).toContainText("You can close this page.");
-  await expect(main(page)).toContainText("laptop gets the new webhook address now. If it does not, delete it.");
+  await expect(main(page)).toContainText("laptop gets the new webhook address now. If it does not, delete the new webhook.");
   await expect(main(page)).toBeFocused();
   const done = await page.content();
 
@@ -69,7 +69,7 @@ test("E7-16 a person says yes", async ({ page, server, expectErrors }) => {
   await page.reload();
   await expect(heading(page, "Done.")).toBeVisible();
   expect(await page.content()).not.toContain(secret);
-  await page.getByRole("link", { name: "delete it" }).click();
+  await page.getByRole("link", { name: "delete the new webhook" }).click();
   await expect(page.getByRole("list", { name: "Incoming" }).getByRole("listitem")).toHaveText([/Deploys#general/]);
   await page.goto("/");
   await expect(message(page, "Version 7 is out.")).toContainText("Deploys");
@@ -97,6 +97,17 @@ test("E7-17 and says no", async ({ server }) => {
     await expect(heading(page, "This question is over.")).toBeVisible();
     await expect(main(page)).toContainText("Ask again from where you came.");
   }
+
+  // It says as whom he is here, whatever it is a question for. So somebody with two accounts gets to theirs.
+  ben.expectErrors(/401/);
+  const his = await ben.open(`${PAGE}#wrong`);
+  await expect(main(his)).toContainText("You’re signed in as Ben Okafor (@ben). Is the question for another account? Sign in with that one.");
+  await his.goto(pathOf(next));
+  await expect(main(his)).toContainText("You’re signed in as Ben Okafor (@ben). Is the question for another account? Sign in with that one.");
+  await passkeys(his, mia);
+  await button(his, "Sign out").click();
+  await button(his, "Sign in with a passkey").click();
+  await expect(heading(his, "laptop asks: Create a webhook")).toBeVisible();
 });
 
 test("what goes wrong on the page where one says yes", async ({ server }) => {
@@ -115,7 +126,10 @@ test("what goes wrong on the page where one says yes", async ({ server }) => {
   mia.expectErrors(/409/, /502/);
   await button(page, "Allow").click();
   await expect(page.getByRole("alert")).toHaveText("This changed since you looked. Look again.");
-  await expect(main(page)).toContainText("“Deploys”, into #releases");
+  // Above what is new. Another Enter is no yes to something that nobody has read.
+  await expect(main(page)).toContainText(/Look again\.In Test“Deploys”, into #releases/);
+  await expect(page.getByRole("alert")).toBeInViewport();
+  await expect(button(page, "No")).toBeFocused();
   expect((await mia.api("webhook.list", {})).items).toEqual([]);
 
   // It is refused by the time that she says yes, and the program hears that too.
@@ -186,6 +200,20 @@ test.describe("notifications that a program asked for", () => {
     await page.goto("/settings/notifications");
     await expect(page.getByRole("switch", { name: /^Show notifications on this device/ })).toBeChecked();
   });
+
+  test("can be refused where the browser blocks them", async ({ server }) => {
+    const mia = await server.setup(), program = await programOf(server, mia.api), page = await mia.open("about:blank");
+    await page.addInitScript(() => Object.defineProperty(Notification, "permission", { value: "denied" }));
+    const asked = await program.asks("push.subscribe", {});
+    await page.goto(pathOf(asked));
+    await expect(main(page)).toContainText("To the browser in which you say yes.");
+    await button(page, "Allow").click();
+    await button(page, "Show notifications on this device").click();
+    await expect(main(page)).toContainText("Your browser blocks notifications from moot.");
+    await button(page, "No").click();
+    await expect(heading(page, "Nothing happened.")).toBeVisible();
+    expect((await program.call("push.subscribe", { question: asked.question })).error).toMatchObject({ code: "forbidden" });
+  });
 });
 
 test("somebody without a passkey shows at the login provider who they are, and connects one there", async ({ page, server, expectErrors }) => {
@@ -205,6 +233,12 @@ test("somebody without a passkey shows at the login provider who they are, and c
   const api = async (op: "token.create", input: object) => (await (await page.request.post(server.url + pathOfOp(op, "/test"), { data: input, headers: { origin: server.url } })).json()) as { secret: string };
   const program = await programOf(server, api as unknown as typeof mia.api), asked = await program.asks("token.create", { name: "nightly report" });
   await page.goto(pathOf(asked));
+  // On a phone the long one is two lines high, and No with it.
+  const size = page.viewportSize()!, high = async (name: string) => (await button(page, name).boundingBox())!.height;
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await high("Sign in with Harbour ID")).toBeGreaterThan(44);
+  expect(await high("No")).toBe(await high("Sign in with Harbour ID"));
+  await page.setViewportSize(size);
   for (const who of ["No", "I am mia"]) {
     await button(page, "Sign in with Harbour ID").click();
     await say(page, who);
@@ -241,7 +275,7 @@ test.describe("in the demo", () => {
     await page.getByRole("button", { name: /^Mia Larsen/ }).click();
     await expect(main(page)).toContainText("10 people, for 1 day");
     await button(page, "Allow").click();
-    await expect(main(page)).toContainText("laptop gets the new invite link now. If it does not, revoke it.");
+    await expect(main(page)).toContainText("laptop gets the new invite link now. If it does not, revoke the new link.");
   });
 });
 

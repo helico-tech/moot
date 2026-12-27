@@ -34,7 +34,8 @@ fn wanted(input: &CreateWebhook) -> Result<Wanted, ApiError> {
                 return Err(invalid("Only an incoming webhook has a channel.").at("channel"));
             }
             let (url, host) = address(input.url.as_deref().unwrap_or_default()).map_err(|e| e.at("url"))?;
-            Ok(Wanted::Outgoing { name: name.unwrap_or(host.clone()), url, host })
+            let name = name.unwrap_or_else(|| host.chars().take(80).collect());
+            Ok(Wanted::Outgoing { name, url, host })
         }
     }
 }
@@ -232,7 +233,8 @@ fn address(typed: &str) -> Result<(Url, String), ApiError> {
     if url.as_str().len() > LONGEST {
         return Err(invalid(format!("Use at most {LONGEST} characters.")));
     }
-    let host = url.host_str().ok_or_else(wrong)?.chars().take(80).collect();
+    // All of it: whose it is stands at the end.
+    let host = url.host_str().ok_or_else(wrong)?.to_string();
     Ok((url, host))
 }
 

@@ -968,6 +968,19 @@ export const screens: Screen[] = [
       await route.fulfill({ response, json: { ...shown, needs_passkey: true } });
     }),
   },
+  { id: "account/allow-browser-yes", path: allowLink((program) => program.asks("push.subscribe", {})), at: "server", reach: (page) => press(page, "Allow") },
+  {
+    id: "account/allow-changed",
+    path: allowLink(asksForAWebhook),
+    at: "server",
+    allow: [/409/],
+    // Meanwhile the channel got another name.
+    reach: async (page, server) => {
+      await callerOf(server, MIA)("channel.update", { channel: "deploys", name: "releases" });
+      await press(page, "Allow");
+      await page.getByRole("alert").waitFor();
+    },
+  },
   { id: "account/allow-done", path: allowLink(asksForAWebhook), at: "server", reach: (page) => press(page, "Allow") },
   {
     id: "account/allow-refused",

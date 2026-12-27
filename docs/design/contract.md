@@ -405,9 +405,12 @@ this." The app shows the passkey and calls again.
 | `provider.disconnect` | Harbour ID. It signs you out everywhere but here. |
 | `passkey.create` | “Safari on iPhone”, when it gets a name |
 | `provider.connect` | Harbour ID |
-| `push.subscribe` | none |
+| `push.subscribe` | To the browser in which you say yes. |
 
-The link is at the address where people open moot and where passkeys work, also when the program asked at another one.
+A host stands there as a whole: whose it is one sees at its end.
+
+The link is at the address where people open moot and where passkeys work, also when the program asked at another one: that of `MOOT_URL`, and without one that works
+`localhost`. What a browser asked stays at the address where that browser is signed in.
 
 **The page `/account/allow`** ([ui.md](ui.md#516-allow-accountallow)) needs a session of the same person. It shows what is asked in the words above, and when, how and
 from where. There are two buttons.
@@ -418,7 +421,7 @@ from where. There are two buttons.
   question and no other. Who has no passkey and is connected with the login provider shows it is them there. Who has neither makes a passkey
   first. Only the demo asks for none.
 - Before it runs the server looks at everything once more: the token is there and may manage, the person may do this, and the lines are the same. When the
-  lines have changed nothing runs: `conflict`, "This changed since you looked. Look again."
+  lines have changed nothing runs: `conflict`, "This changed since you looked. Look again." The question then ends when it would have without that.
 - It runs once, whatever comes of it.
 - At a row with `browser` the button does the thing itself: it makes the passkey, goes to the login provider, or lets this browser have
   notifications. The first two show the passkey before, if there is one. The step that does it takes the secret of the link along, and its
@@ -438,7 +441,7 @@ from where. There are two buttons.
 - **The answer is for who asked, and not for who has the token.** A call without `question` always starts a question of its own. So a thief with
   the same token never gets the answer to yours.
 - A token, or a session, can have 5 open questions. The next one is `rate_limited`, "There are already 5 open questions. Answer one, or wait."
-- A question is over after 10 minutes, and at a restart. An open one ends with the token or the session that asked, and when that may not manage any more. One that is done still gives
+- A question is over after 10 minutes, and at a restart. An open one ends with the token or the session that asked, also when a new token gets the same id, and when that may not manage any more. One that is done still gives
   its answer, also when it was the token itself that ended.
 - A bot is never asked: "A bot cannot do this."
 - **What others wrote cannot sound like the server** there either: it stands between quotes, as [above](#asking-first).
