@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-27T13:06:00.632Z",
+  "updated": "2026-12-27T14:00:34.058Z",
   "phase": "build",
-  "now": "Releasing 0.4.0: pushing the commit",
+  "now": "",
   "milestones": [
     {
       "id": "M0",
@@ -268,8 +268,11 @@
       "id": "M2.5",
       "title": "Workspaces and passkeys",
       "version": "0.4.0",
-      "status": "review",
-      "release": null,
+      "status": "released",
+      "release": {
+        "tag": "v0.4.0",
+        "brew": true
+      },
       "gates": {
         "ci": "pass",
         "e2e": "pass",
@@ -663,6 +666,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-27T14:00:34.024Z",
+      "text": "M2.5 released as v0.4.0, in Homebrew"
+    },
+    {
       "at": "2026-12-27T13:06:00.591Z",
       "text": "M2.5 e2e pass"
     },
@@ -777,10 +784,6 @@
     {
       "at": "2026-12-27T09:49:17.801Z",
       "text": "M5-05 review"
-    },
-    {
-      "at": "2026-12-27T09:44:14.895Z",
-      "text": "M4-03 doing"
     }
   ]
 }
