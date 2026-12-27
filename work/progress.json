@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-27T06:52:32.855Z",
+  "updated": "2026-12-27T07:08:12.973Z",
   "phase": "build",
-  "now": "Releasing 0.3.0: pushing the commit",
+  "now": "",
   "milestones": [
     {
       "id": "M0",
@@ -193,8 +193,11 @@
       "id": "M2",
       "title": "Conversations",
       "version": "0.3.0",
-      "status": "review",
-      "release": null,
+      "status": "released",
+      "release": {
+        "tag": "v0.3.0",
+        "brew": true
+      },
       "gates": {
         "ci": "pass",
         "e2e": "pass",
@@ -510,6 +513,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-27T07:08:12.944Z",
+      "text": "M2 released as v0.3.0, in Homebrew"
+    },
+    {
       "at": "2026-12-27T06:52:20.770Z",
       "text": "M2 e2e pass"
     },
@@ -624,10 +631,6 @@
     {
       "at": "2026-12-26T05:37:51.869Z",
       "text": "M1 e2e pass"
-    },
-    {
-      "at": "2026-12-26T05:32:37.626Z",
-      "text": "M1 ci pass"
     }
   ]
 }
