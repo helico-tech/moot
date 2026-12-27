@@ -69,7 +69,7 @@ pub struct Shared {
     demo: bool,
     /// Held by whatever writes somebody's handle into a workspace, and by whatever makes one: the handles of the accounts and
     /// the numbers of the folders stand still meanwhile.
-    turn: Arc<Mutex<()>>,
+    pub turn: Arc<Mutex<()>>,
     /// After how many steps a test stops: see [`Shared::step`]. 0: never.
     pub stop_after: Arc<AtomicUsize>,
     /// What sends the pushes.

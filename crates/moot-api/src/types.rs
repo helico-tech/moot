@@ -627,6 +627,15 @@ pub struct SetRole {
     pub role: Role,
 }
 
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreateBot {
+    /// What people type after @ to mention it
+    pub handle: String,
+    /// What stands above its messages
+    pub name: String,
+}
+
 /// Who can read a new channel: everyone, or only the people in it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]

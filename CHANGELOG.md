@@ -9,7 +9,8 @@ What changed for people who use or host moot. Newest first.
 - The command line shows tables, with names and times. `--json` still gives one line for programs. What others wrote cannot do anything to your terminal.
 - `moot watch` prints what happens as it happens, one line of JSON for each event, for scripts and agents. `moot watch --mentions` prints only the messages that are for you. When the server restarts it comes back by itself and prints what it missed.
 - `moot event list --since <seq>` gives the same events for a program that asks now and then.
-- Over HTTP and MCP: `event.list`. Over HTTP: `token.create`, `token.list` and `token.revoke`.
+- Settings, Bots is new, for admins. A bot is an account for a program: it has a name, a handle and tokens of its own, and people add it to the channels where it should post. Its tokens stop when the admin who made them is no longer one.
+- Over HTTP and MCP: `event.list`. Over HTTP: `token.create`, `token.list`, `token.revoke` and `user.create_bot`.
 - Get a notification for what is for you, also when moot is closed: switch it on in Settings, Notifications, for each device and each workspace. Choose there what for: mentions, direct messages and your threads, every message, or nothing. The bell at the top of a channel sets that one apart. Pressing a notification opens moot at the message. Whoever is looking at moot gets none.
 - For that moot needs HTTPS, and the server must be able to reach the push service of the browser, such as Google's, Mozilla's or Apple's. They pass on what they cannot read. There is nothing to set up.
 - Put moot on your phone: "Add to Home Screen" makes an app of it, with its own icon, for all your workspaces. On an iPhone that is also what notifications need. In Chrome and Edge on a computer it is "Install".

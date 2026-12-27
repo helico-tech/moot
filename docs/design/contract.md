@@ -1167,6 +1167,7 @@ itself, and people add it to private ones.
 - Who: member, a person, for themselves; admin for a bot; with a session; fresh. Errors: `forbidden` for another
   person; `conflict` for a deactivated bot, and at 50 tokens for one user; `invalid` for the bot of an incoming
   webhook ("A webhook’s bot has no tokens."). Events: none.
+- That of a bot works only while whoever made it is an active admin: they know the secret.
 
 **`token.list`** — In: `user?: UserRef`. Out: `List<Token>`. Who: member for their own; admin for a
 bot's; another person's is `forbidden`.

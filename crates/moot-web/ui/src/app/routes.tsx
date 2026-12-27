@@ -9,10 +9,11 @@ import { Profile } from "@/features/people/Profile";
 import { People as Accounts, Workspaces } from "@/features/server/pages";
 import { Search, SEARCH } from "@/features/search/pages";
 import { SearchSkeleton } from "@/features/search/SearchSkeleton";
+import { BotsSkeleton } from "@/features/settings/BotsSkeleton";
 import { FormSkeleton, NotificationsSkeleton } from "@/features/settings/FormSkeleton";
 import { InvitesSkeleton } from "@/features/settings/InvitesSkeleton";
 import { TokensSkeleton } from "@/features/settings/TokensSkeleton";
-import { Account, ACCOUNT, Invites, INVITES, Notifications, NOTIFICATIONS, People as Everyone, PEOPLE as EVERYONE, Profile as ProfileSettings, PROFILE, Settings, SETTINGS, Tokens, TOKENS, WORKSPACE, Workspace } from "@/features/settings/pages";
+import { Account, ACCOUNT, Bots, BOTS, Invites, INVITES, Notifications, NOTIFICATIONS, People as Everyone, PEOPLE as EVERYONE, Profile as ProfileSettings, PROFILE, Settings, SETTINGS, Tokens, TOKENS, WORKSPACE, Workspace } from "@/features/settings/pages";
 import { Thread } from "@/features/thread/Thread";
 import { base } from "@/lib/address";
 import { usePhone } from "@/lib/phone";
@@ -86,6 +87,7 @@ const OfWorkspace = () => (
         <Route path={EVERYONE.to} element={<Page title={EVERYONE.name} back={SETTINGS} loading={<InvitesSkeleton face />}><Everyone /></Page>} />
         <Route path={INVITES.to} element={<Page title={INVITES.name} back={SETTINGS} loading={<InvitesSkeleton />}><Invites /></Page>} />
         <Route element={<Admins />}>
+          <Route path={BOTS.to} element={<Page title={BOTS.name} back={SETTINGS} loading={<BotsSkeleton />}><Bots /></Page>} />
           <Route path={WORKSPACE.to} element={<Page title={WORKSPACE.name} back={SETTINGS} loading={<FormSkeleton />}><Workspace /></Page>} />
         </Route>
       </Route>

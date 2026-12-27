@@ -43,6 +43,7 @@ pub fn sample(id: &str) -> Value {
         "user.show" | "user.reactivate" | "user.deactivate" => json!({"user": "@olga"}),
         "user.update" => json!({"status": "At the workshop"}),
         "user.set_role" => json!({"user": "@olga", "role": "owner"}),
+        "user.create_bot" => json!({"handle": "stock-bot", "name": "Stock bot"}),
         "token.create" => json!({"name": "laptop"}),
         "token.list" => json!({}),
         // Nobody has this one.

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Avatar, AvatarGroup } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { CountPill } from "@/components/ui/count-pill";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Icon } from "@/components/ui/icon";
@@ -126,6 +127,15 @@ export default function Lists() {
           {STATES.map(([state, look]) => (
             <Shown key={state} state={state} look={look}><ul><ListRow start={<Avatar user={priya} />} title="Priya Nair" text="@priya" onClick={nothing} /></ul></Shown>
           ))}
+        </ul>
+      </Section>
+
+      <Section title="Card">
+        <ul className="grid grid-cols-1 gap-x-8 gap-y-4 lg:grid-cols-2">
+          <Card start={<Avatar user={bot} />} title="Workshop bot" tags={<Tag>Bot</Tag>} text="@workshop-bot">
+            <ul className="px-2"><ListRow title="deploy script" text="Last used today" actions={<Button size="sm">Revoke</Button>} /></ul>
+          </Card>
+          <Card start={<Avatar user={maximiliane} />} title="Maximiliane von Hohenberg-Lichtenstein" text="@maximiliane-hohenberg"><p className="px-4 py-3 text-muted-foreground">Nothing here yet</p></Card>
         </ul>
       </Section>
 

@@ -8,6 +8,7 @@ export const NOTIFICATIONS = { name: "Notifications", to: "/settings/notificatio
 export const TOKENS = { name: "Access tokens", to: "/settings/tokens" };
 export const PEOPLE = { name: "People", to: "/settings/people" };
 export const INVITES = { name: "Invites", to: "/settings/invites" };
+export const BOTS = { name: "Bots", to: "/settings/bots" };
 export const WORKSPACE = { name: "Workspace", to: "/settings/workspace" };
 
 /** The way back from each of them on a phone. */
@@ -21,6 +22,7 @@ export const Notifications = late(async () => ({ default: (await load()).Notific
 export const Tokens = late(async () => ({ default: (await load()).Tokens }));
 export const People = late(async () => ({ default: (await load()).People }));
 export const Invites = late(async () => ({ default: (await load()).Invites }));
+export const Bots = late(async () => ({ default: (await load()).Bots }));
 export const Workspace = late(async () => ({ default: (await load()).Workspace }));
 /** All of them, or the first look at each of the others would say that it is loading. */
-export const fetchSettings = () => { for (const page of [Settings, Profile, Account, Notifications, Tokens, People, Invites, Workspace]) page.fetch(); };
+export const fetchSettings = () => { for (const page of [Settings, Profile, Account, Notifications, Tokens, People, Invites, Bots, Workspace]) page.fetch(); };

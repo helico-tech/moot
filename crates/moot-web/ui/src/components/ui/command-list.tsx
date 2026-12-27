@@ -9,6 +9,7 @@ import { Input } from "./input";
 import { Kbd } from "./kbd";
 import { Found, found } from "./layer";
 import { Spinner } from "./spinner";
+import { Tag } from "./tag";
 
 export type Command = {
   id: string;
@@ -55,6 +56,7 @@ export const CommandLook = ({ command: { label, icon, user, emoji, note, keys, c
       {busy ? <Spinner /> : user ? <Avatar user={user} size={20} /> : emoji ? <span className="text-base">{emoji}</span> : icon && <Icon name={icon} className="max-sm:size-5" />}
     </span>
     <Found name={label} note={note} match={match} />
+    {user?.kind === "bot" && <Tag>Bot</Tag>}
     {keys && <Kbd keys={keys} className="ml-auto text-muted-foreground max-sm:hidden" />}
     {chosen && <Icon name="check" className="ml-auto max-sm:size-5" />}
   </>

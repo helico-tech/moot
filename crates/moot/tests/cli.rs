@@ -176,7 +176,7 @@ async fn sigterm() {
             let now = Clock::default().now();
             let bot = NewUser { account: None, handle: "bot", name: "Bot", role: Role::Member };
             let id = store::add_user(tx, &bot, now)?;
-            store::add_token(tx, id, "a test", &hash, id, now)
+            store::add_token(tx, id, "a test", &hash, 1, now)
         });
         add.await.unwrap();
         drop(store);

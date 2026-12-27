@@ -1,10 +1,10 @@
 use moot_api::{
-    ApiError, ErrorCode, EventBody, File, List, ListUsers, Me, OneUser, Role, SetRole, UpdateUser, User, UserKind,
-    UserRef,
+    ApiError, CreateBot, ErrorCode, EventBody, File, List, ListUsers, Me, OneUser, Role, SetRole, UpdateUser, User,
+    UserKind, UserRef,
 };
 
 use super::{Cx, Page, admins_only, file, invalid};
-use crate::store::{self, Out, Sent, Transaction, Uid};
+use crate::store::{self, NewUser, Out, Sent, Transaction, Uid};
 use crate::{App, auth, log, text};
 
 /// What a picture of somebody can be: every browser shows these.
@@ -52,7 +52,7 @@ pub async fn update(app: &App, cx: &Cx, input: UpdateUser) -> Result<Me, ApiErro
                 if before.user.kind == UserKind::Human {
                     return Err(invalid("Change your handle in your account.").at("handle").into());
                 }
-                if of_an_account || store::is_handle_taken(tx, &handle, id)? {
+                if of_an_account || store::is_handle_taken(tx, &handle, Some(id))? {
                     return Err(ApiError::new(ErrorCode::Conflict, "That handle is taken.").at("handle").into());
                 }
                 next.user.handle = handle;
@@ -226,7 +226,7 @@ async fn move_out_or_in(
         let _turn = app.turn.clone().lock_owned().await;
         let changed = app.store.write(move |tx, out| {
             let user = change(tx, out)?;
-            Ok((store::account_of(tx, user.id)?, user))
+            Ok((store::uid_of(tx, user.id)?, user))
         });
         let (account, user): (Option<Uid>, User) = changed.await?;
         app.step().await;
@@ -241,6 +241,30 @@ async fn move_out_or_in(
             app.step().await;
         }
         Ok(user)
+    })
+    .await
+}
+
+pub async fn create_bot(app: &App, _: &Cx, input: CreateBot) -> Result<User, ApiError> {
+    let handle = text::handle(&input.handle).map_err(|e| e.at("handle"))?;
+    let name = text::name(&input.name).map_err(|e| e.at("name"))?;
+    let (app, now) = (app.clone(), app.clock.now());
+    auth::to_the_end(async move {
+        // The handles of the accounts stand still meanwhile: no bot gets one of those, also not of somebody who is not in here.
+        let _turn = app.turn.clone().lock_owned().await;
+        let wanted = handle.clone();
+        let of_an_account = app.accounts.read(move |tx| store::account_with(tx, &wanted)).await?.is_some();
+        let bot = app.store.write(move |tx, out| {
+            if of_an_account || store::is_handle_taken(tx, &handle, None)? {
+                return Err(ApiError::new(ErrorCode::Conflict, "That handle is taken.").at("handle").into());
+            }
+            let id =
+                store::add_user(tx, &NewUser { account: None, handle: &handle, name: &name, role: Role::Member }, now)?;
+            let bot = store::user(tx, &UserRef::Id(id))?;
+            out.events.push(Sent::to_everyone(EventBody::UserCreated { user: bot.clone() }));
+            Ok(bot)
+        });
+        Ok(bot.await?)
     })
     .await
 }

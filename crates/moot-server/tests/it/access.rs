@@ -74,7 +74,7 @@ fn rule(id: &str) -> Rule {
         // Of one that is not theirs it says the same, and changes nothing: `ops/push.rs`.
         | "push.unsubscribe" => Rule::SignedIn,
         "presence.set" => Rule::Person,
-        "workspace.update" | "user.deactivate" | "user.reactivate" => Rule::Admin,
+        "workspace.update" | "user.create_bot" | "user.deactivate" | "user.reactivate" => Rule::Admin,
         "user.set_role" => Rule::AdminWithASession,
         "channel.show" | "channel.members" | "channel.join" | "channel.leave" | "message.list" | "message.show"
         | "file.show" => Rule::CanRead,
@@ -329,9 +329,11 @@ async fn every_operation_lets_in_who_may_call_it() {
                     if rule == Rule::Admin && input.get("user").is_some() {
                         input["user"] = json!(other.id);
                     }
-                    // Two channels cannot have one name.
-                    if op.id == "channel.create" {
-                        input["name"] = json!(format!("by-{name}"));
+                    // Two channels cannot have one name, and two bots not one handle.
+                    match op.id {
+                        "channel.create" => input["name"] = json!(format!("by-{name}")),
+                        "user.create_bot" => input["handle"] = json!(format!("bot-of-{name}")),
+                        _ => {}
                     }
                     caller.call(op.id, input).await;
                 }

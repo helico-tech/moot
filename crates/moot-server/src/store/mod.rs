@@ -59,7 +59,7 @@ pub use passkeys::{
     use_passkey,
 };
 pub use people::{
-    NewUser, account_of, add_token, add_user, deactivate, demo_people, handle_changes, is_deactivated, is_handle_taken,
+    NewUser, add_token, add_user, deactivate, demo_people, handle_changes, is_deactivated, is_handle_taken,
     is_last_owner, known_here, me, people, reactivate, remove_tokens, remove_tokens_for_bots, set_handles, set_profile,
     set_role, still_has_token, token_caller, uid_of, use_token, user, user_of_account, users,
 };

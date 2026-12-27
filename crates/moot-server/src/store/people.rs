@@ -147,9 +147,9 @@ pub fn set_profile(tx: &Transaction, me: &Me) -> Result<()> {
     Ok(())
 }
 
-/// Whether somebody else here has this handle, the deactivated too.
-pub fn is_handle_taken(tx: &Transaction, handle: &str, but: i64) -> Result<bool> {
-    Ok(tx.prepare_cached("SELECT 1 FROM users WHERE handle = ?1 AND id <> ?2")?.exists(params![handle, but])?)
+/// Whether somebody here has this handle, a bot and the deactivated too. `but`: who may have it.
+pub fn is_handle_taken(tx: &Transaction, handle: &str, but: Option<i64>) -> Result<bool> {
+    Ok(tx.prepare_cached("SELECT 1 FROM users WHERE handle = ?1 AND id IS NOT ?2")?.exists(params![handle, but])?)
 }
 
 /// Whose user this is. A bot has no account.
@@ -179,11 +179,6 @@ pub fn set_role(tx: &Transaction, user_id: i64, role: Role) -> Result<()> {
 pub fn is_last_owner(tx: &Transaction, user_id: i64) -> Result<bool> {
     let sql = "SELECT 1 FROM users WHERE role = 'owner' AND deactivated_at IS NULL AND id <> ?1";
     Ok(!tx.prepare_cached(sql)?.exists([user_id])?)
-}
-
-/// Whose user this is. A bot is nobody's.
-pub fn account_of(tx: &Transaction, user_id: i64) -> Result<Option<Uid>> {
-    Ok(tx.query_row("SELECT account FROM users WHERE id = ?1", [user_id], |r| r.get(0))?)
 }
 
 pub fn is_deactivated(tx: &Transaction, user_id: i64) -> Result<bool> {
@@ -254,11 +249,17 @@ pub fn demo_people(tx: &Transaction) -> Result<Vec<DemoPerson>> {
     Ok(all.query_map([], person)?.collect::<rusqlite::Result<_>>()?)
 }
 
+/// Whether token `t` of user `u` works. That of a bot does for as long as whoever made it is an active admin: they know the secret.
+const WORKS: &str = "(u.kind = 'human' OR EXISTS (
+    SELECT 1 FROM users maker WHERE maker.id = t.created_by AND maker.role <> 'member' AND maker.deactivated_at IS NULL))";
+
 /// Whom this token acts as, while it works.
 /// `workspace` is the id of the one that this is the database of.
 pub fn token_caller(tx: &Transaction, workspace: i64, hash: &[u8; 32]) -> Result<Option<Caller>> {
-    let sql = "SELECT u.id, u.role, t.id, t.last_used_at FROM tokens t JOIN users u ON u.id = t.user_id
-               WHERE t.hash = ?1 AND u.deactivated_at IS NULL";
+    let sql = format!(
+        "SELECT u.id, u.role, t.id, t.last_used_at FROM tokens t JOIN users u ON u.id = t.user_id
+         WHERE t.hash = ?1 AND u.deactivated_at IS NULL AND {WORKS}"
+    );
     let caller = |r: &Row| {
         let used_at = r.get::<_, Option<i64>>(3)?.map(Time);
         Ok(Caller {
@@ -269,12 +270,13 @@ pub fn token_caller(tx: &Transaction, workspace: i64, hash: &[u8; 32]) -> Result
             used_at,
         })
     };
-    Ok(tx.prepare_cached(sql)?.query_row([hash], caller).optional()?)
+    Ok(tx.prepare_cached(&sql)?.query_row([hash], caller).optional()?)
 }
 
-/// Whether this token is still there.
+/// Whether this token is still there, and works.
 pub fn still_has_token(tx: &Transaction, id: i64) -> Result<bool> {
-    Ok(tx.prepare_cached("SELECT 1 FROM tokens WHERE id = ?1")?.exists([id])?)
+    let sql = format!("SELECT 1 FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.id = ?1 AND {WORKS}");
+    Ok(tx.prepare_cached(&sql)?.exists([id])?)
 }
 
 fn role_text(role: Role) -> &'static str {
