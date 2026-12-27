@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-27T14:10:05.684Z",
+  "updated": "2026-12-27T14:20:02.706Z",
   "phase": "build",
   "now": "",
   "milestones": [
@@ -343,7 +343,7 @@
       "id": "M3",
       "title": "Files and search",
       "version": "0.5.0",
-      "status": "todo",
+      "status": "doing",
       "release": null,
       "gates": {
         "ci": "pending",
@@ -666,6 +666,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-27T14:10:21.927Z",
+      "text": "M3 doing"
+    },
+    {
       "at": "2026-12-27T14:10:05.683Z",
       "text": "M3-07 done"
     },
@@ -780,10 +784,6 @@
     {
       "at": "2026-12-27T10:30:46.182Z",
       "text": "M2.5 e2e pass"
-    },
-    {
-      "at": "2026-12-27T10:27:00.395Z",
-      "text": "M3-03 review"
     }
   ]
 }

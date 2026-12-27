@@ -128,6 +128,34 @@ test("E3-08 a file that its owner deletes goes for everybody, live", async ({ se
   await expect(his.locator("body")).toContainText("That file is gone.");
 });
 
+test("a message that is only a file has the name of the file for its words, and its text can go while the file stays", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await mia.open("/c/1"), his = await ben.open("/c/1");
+  await expect(box(his)).toBeFocused();
+  await mia.api("message.send", { channel: 1, files: await put(mia, "chain.webp") });
+  await expect(his.locator("[data-slot=voice][aria-live=polite]")).toHaveText("Mia Larsen: chain.webp");
+  // There is no text to copy.
+  await picture(page, "chain.webp").hover();
+  await page.getByRole("button", { name: "More about your message" }).click();
+  await expect(page.getByRole("menuitem")).toHaveText(["Copy link", "Edit", "Delete"]);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+
+  // Without a file an empty text asks whether the message should go. With one there is nothing to ask.
+  await mia.api("message.send", { channel: 1, text: "The bench", files: await put(mia, "bench.webp") });
+  await expect(message(page, "The bench")).toBeVisible();
+  await box(page).press("ArrowUp");
+  const editor = page.getByRole("textbox", { name: "Edit message" });
+  await expect(editor).toHaveValue("The bench");
+  await editor.fill("");
+  await editor.press("Enter");
+  await expect(editor).toHaveCount(0);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  for (const on of [page, his]) {
+    await expect(on.locator("[data-slot=message-text]")).toHaveText(["(edited)"]);
+    for (const name of ["chain.webp", "bench.webp"]) await expect(picture(on, name)).toBeVisible();
+  }
+});
+
 test("the pictures of a message, one after the other, with the keys and with the mouse", async ({ server }) => {
   const mia = await server.setup(), page = await mia.open("/c/1"), keys = page.keyboard;
   await mia.api("message.send", { channel: 1, text: "Three", files: await put(mia, "chain.webp", "wheel.webp", "bench.webp") });
