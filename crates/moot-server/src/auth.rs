@@ -68,6 +68,14 @@ pub struct Asks {
     pub caller: Option<Caller>,
 }
 
+impl Asks {
+    /// Who they are in the workspace that they ask.
+    pub fn caller(&self) -> Result<&Caller, ApiError> {
+        let Self { account, caller } = self;
+        caller.as_ref().ok_or_else(|| if account.is_some() { no_workspace() } else { sign_in_first() })
+    }
+}
+
 /// What signing in and links need to know of the browser that asks, and the cookie that it gets with the answer.
 #[derive(Debug, Clone, Default)]
 pub struct Browser {
@@ -144,14 +152,19 @@ pub fn hash(secret: &str) -> [u8; 32] {
 /// Who is behind a request to the server or to a workspace. One that comes with a cookie must come from moot's own pages, else
 /// it is `forbidden`. One with a bearer token may come from anywhere: its cookie is ignored, and to the server it is nobody.
 pub async fn identify(server: &Shared, app: Option<&App>, headers: &HeaderMap) -> Result<Asks, ApiError> {
+    if bearer(headers).is_none() && cookie(headers, cookie_name(server, headers)).is_some() && !same_origin(headers) {
+        return Err(ApiError::new(ErrorCode::Forbidden, "This request came from another site."));
+    }
+    who(server, app, headers).await
+}
+
+/// The same, wherever it comes from. Only for what changes nothing and hands out nothing that another site could read.
+pub async fn who(server: &Shared, app: Option<&App>, headers: &HeaderMap) -> Result<Asks, ApiError> {
     if bearer(headers).is_some() {
         let Some(app) = app else { return Ok(Asks::default()) };
         return Ok(Asks { account: None, caller: token_caller(app, headers).await? });
     }
     let Some(value) = cookie(headers, cookie_name(server, headers)) else { return Ok(Asks::default()) };
-    if !same_origin(headers) {
-        return Err(ApiError::new(ErrorCode::Forbidden, "This request came from another site."));
-    }
     let (hash, now) = (hash(value), server.clock.now());
     let account = server.accounts.read(move |tx| store::session(tx, &hash, now)).await?;
     let caller = match (app, &account) {

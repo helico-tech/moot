@@ -4,6 +4,7 @@ pub mod auth;
 mod clock;
 pub mod demo;
 pub mod events;
+pub mod files;
 pub mod folder;
 pub mod http;
 mod limits;
@@ -25,6 +26,7 @@ use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 use tokio::sync::{Mutex, watch};
 
 pub use clock::Clock;
+use files::Files;
 use passkeys::{Attempts, Site};
 use store::{Kind, Store};
 pub use text::OURS;
@@ -41,11 +43,13 @@ pub struct Settings {
     /// Whether rate limits count. Only a test switches them off.
     pub limits: bool,
     pub times: events::Times,
+    /// `MOOT_MAX_UPLOAD`: the most bytes in one file.
+    pub max_upload: u64,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { clock: Clock::default(), url: None, limits: true, times: Default::default() }
+        Self { clock: Clock::default(), url: None, limits: true, times: Default::default(), max_upload: 50_000_000 }
     }
 }
 
@@ -139,7 +143,14 @@ impl Deref for Server {
 
 impl Server {
     fn new(shared: Shared, folder: Option<PathBuf>, store: Arc<Store>) -> Self {
-        let nowhere = App { id: 0, address: "".into(), store, streams: Default::default(), shared: shared.clone() };
+        let nowhere = App {
+            id: 0,
+            address: "".into(),
+            store,
+            streams: Default::default(),
+            files: Default::default(),
+            shared: shared.clone(),
+        };
         Self { shared, workspaces: Default::default(), nowhere: Arc::new(nowhere), folder }
     }
 
@@ -168,7 +179,15 @@ impl Server {
     }
 
     fn app(&self, id: i64, address: &str, store: Arc<Store>) -> App {
-        App { id, address: address.into(), store, streams: Default::default(), shared: self.shared.clone() }
+        let folder = self.folder.as_ref().map(|all| all.join(id.to_string()).join("files"));
+        App {
+            id,
+            address: address.into(),
+            store,
+            streams: Default::default(),
+            files: Arc::new(Files::new(folder)),
+            shared: self.shared.clone(),
+        }
     }
 }
 
@@ -180,6 +199,8 @@ pub struct App {
     pub address: Arc<str>,
     pub store: Arc<Store>,
     pub streams: Arc<events::Streams>,
+    /// The bytes that people uploaded.
+    pub files: Arc<Files>,
     pub shared: Shared,
 }
 
