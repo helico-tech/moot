@@ -225,6 +225,10 @@ export function putPlace(qc: QueryClient, membership: Place) {
   if (placeIn(qc, membership.channel_id)) qc.setQueryData<Boot>(BOOT, (boot) => boot && patchBoot(boot, { type: "read.updated", at: 0, data: { membership } }));
 }
 
+/** Myself, as an answer has me. Its event says the same, before or after. */
+export const putUser = (qc: QueryClient, user: Schema<"User">) =>
+  qc.setQueryData<Boot>(BOOT, (boot) => boot && patchBoot(boot, { type: "user.updated", at: 0, data: { user } }));
+
 /** What I hear of a channel, as I have just said. */
 export const putLevel = (qc: QueryClient, channel: number, notify: Place["notify"]) =>
   qc.setQueryData<Boot>(BOOT, (boot) => boot && { ...boot, channels: boot.channels.map((one) => (one.id === channel && one.me ? { ...one, me: { ...one.me, notify } } : one)) });

@@ -139,7 +139,7 @@ async fn wrong_length(client: &Client, id: &str, length: usize) {
 }
 
 /// The strings of testing.md, section 9.2: what tries to run in the page of whoever reads it.
-fn scripts() -> Vec<String> {
+pub fn scripts() -> Vec<String> {
     let page = doc("design/testing.md");
     let block = page.split("### 9.2").nth(1).unwrap().split("```").nth(1).unwrap();
     let all = block.lines().flat_map(|line| line.split("  ")).map(str::trim).filter(|text| !text.is_empty());
@@ -180,6 +180,7 @@ async fn text_that_tries_to_run_is_text() {
 
         let topic = olga.call("channel.update", json!({"channel": "general", "topic": text})).await["topic"].clone();
         assert_eq!(topic, line);
+        assert_eq!(olga.call("user.update", json!({"status": text})).await["user"]["status"], line);
 
         let input = person(&format!("ben-{}", s.ask("SELECT json_array(count(*)) FROM users").await[0]), &text, token);
         if line.is_empty() {

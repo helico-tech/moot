@@ -289,13 +289,13 @@ fn number(name: &str) -> Option<i64> {
 }
 
 /// Makes a folder that only its owner can look into, when it is not there yet.
-fn make_folder(folder: &Path) -> Result<()> {
-    Ok(DirBuilder::new().recursive(true).mode(0o700).create(folder)?)
+pub fn make_folder(folder: &Path) -> io::Result<()> {
+    DirBuilder::new().recursive(true).mode(0o700).create(folder)
 }
 
 /// What a folder has in it is on disk after this.
-fn sync(folder: &Path) -> Result<()> {
-    Ok(File::open(folder)?.sync_all()?)
+pub fn sync(folder: &Path) -> io::Result<()> {
+    File::open(folder)?.sync_all()
 }
 
 fn remove(folder: &Path) -> Result<()> {

@@ -9,6 +9,8 @@ type Props = Pick<ComponentProps<typeof Dialog>, "title" | "open" | "back"> & {
   text: string;
   /** What its button says. */
   verb: string;
+  /** What the one says that does nothing. */
+  no?: string;
   /** Nothing is lost by it. */
   safe?: boolean;
   onClose: () => void;
@@ -17,7 +19,7 @@ type Props = Pick<ComponentProps<typeof Dialog>, "title" | "open" | "back"> & {
 };
 
 /** Asks before something is done to a channel, a person or a passkey. */
-export function Ask({ verb, safe = false, onClose, onYes, ...props }: Props) {
+export function Ask({ verb, no, safe = false, onClose, onYes, ...props }: Props) {
   const { open } = props, [sending, setSending] = useState(false), [was, setWas] = useState(open), waits = useStill(open === true);
   // The next question is asked with the same dialog, and nothing is under way for that one.
   if (was !== open) { setWas(open); setSending(false); }
@@ -36,7 +38,7 @@ export function Ask({ verb, safe = false, onClose, onYes, ...props }: Props) {
     <Dialog
       kind="confirm"
       onOpenChange={onClose}
-      buttons={<><DialogClose /><Button variant={safe ? "primary" : "danger"} loading={sending} onClick={() => void yes()}>{verb}</Button></>}
+      buttons={<><DialogClose>{no}</DialogClose><Button variant={safe ? "primary" : "danger"} loading={sending} onClick={() => void yes()}>{verb}</Button></>}
       {...props}
     />
   );

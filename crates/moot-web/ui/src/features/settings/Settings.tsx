@@ -1,42 +1,34 @@
 import { useState } from "react";
 import { ApiError, call, words } from "@/api/client";
 import { isAdmin, useBoot } from "@/app/boot";
-import { setTheme, useTheme } from "@/app/theme";
 import { Button } from "@/components/ui/button";
 import { Field, Form } from "@/components/ui/field";
 import { FormNotice } from "@/components/ui/form-notice";
 import { Input } from "@/components/ui/input";
 import { ListRow } from "@/components/ui/list-row";
 import { OutLink } from "@/components/ui/out-link";
-import { Segmented } from "@/components/ui/segmented";
 import { toast } from "@/components/ui/toast";
 import { base } from "@/lib/address";
-import { usePhone } from "@/lib/phone";
 import { Content } from "./Content";
-import { ACCOUNT, INVITES, WORKSPACE } from "./pages";
+import { ACCOUNT, INVITES, PROFILE, WORKSPACE } from "./pages";
 
 export { Account } from "./Account";
 export { Invites } from "./Invites";
+export { Profile } from "./Profile";
 
-const THEMES = [{ value: "system", label: "System", icon: "screen" }, { value: "light", label: "Light", icon: "sun" }, { value: "dark", label: "Dark", icon: "moon" }] as const;
 const DOCS = "https://github.com/helico-tech/moot#readme";
 
-/** What `/settings` shows: what holds for this browser alone. On a phone also the way to the other pages: there is no room for the navigation. */
+/** `/settings` on a phone, which has no room for the navigation: the way to the pages. */
 export function Settings() {
-  const boot = useBoot(), phone = usePhone(), theme = useTheme();
+  const boot = useBoot();
   return (
     <Content>
-      <h2 className="mb-4 text-sm font-semibold">On this device</h2>
-      <Field label="Theme">
-        <Segmented options={[...THEMES]} value={theme} onValueChange={setTheme} />
-      </Field>
-      {phone && (
-        <ul className="-mx-2 mt-6">
-          <ListRow title={ACCOUNT.name} text="Your handle, passkeys and devices" to={ACCOUNT.to} onward lined />
-          <ListRow title={INVITES.name} text="Links that let people in" to={INVITES.to} onward />
-          {isAdmin(boot) && <ListRow title={WORKSPACE.name} text={boot.workspace.name} to={WORKSPACE.to} onward />}
-        </ul>
-      )}
+      <ul className="-mx-2 -my-2">
+        <ListRow title={PROFILE.name} text="Your name, picture and status" to={PROFILE.to} onward />
+        <ListRow title={ACCOUNT.name} text="Your handle, passkeys and devices" to={ACCOUNT.to} onward />
+        <ListRow title={INVITES.name} text="Links that let people in" to={INVITES.to} onward />
+        {isAdmin(boot) && <ListRow title={WORKSPACE.name} text={boot.workspace.name} to={WORKSPACE.to} onward />}
+      </ul>
     </Content>
   );
 }

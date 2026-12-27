@@ -1206,6 +1206,57 @@
         }
       }
     },
+    "/{workspace}/api/v1/user.update": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "user.update",
+        "summary": "Changes your name, status, picture or what you hear of. An admin can change a bot, and its handle.",
+        "tags": [
+          "user"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateUser"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/{workspace}/api/v1/channel.create": {
       "parameters": [
         {
@@ -2277,6 +2328,57 @@
         }
       }
     },
+    "/{workspace}/api/v1/file.show": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "file.show",
+        "summary": "One file: its name, its type, its size and where to download it.",
+        "tags": [
+          "file"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OneFile"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/File"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/{workspace}/api/v1/invite.create": {
       "parameters": [
         {
@@ -2932,6 +3034,77 @@
         ],
         "description": "A person's or a bot's id, or their handle."
       },
+      "UpdateUser": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The new name, in this workspace"
+          },
+          "handle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A new handle for a bot. People change theirs in their account"
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What they are doing. An empty one takes the status away"
+          },
+          "avatar": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The id of a picture that you have uploaded: PNG, JPEG, GIF or WebP, at most 2 MB"
+          },
+          "remove_avatar": {
+            "type": "boolean",
+            "description": "Takes the picture away",
+            "default": false
+          },
+          "notify": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Notify"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What to hear of in channels without a level of their own: every message, only what is for you, or nothing"
+          },
+          "user": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A bot, when you are an admin. Without it: you"
+          }
+        }
+      },
+      "Notify": {
+        "type": "string",
+        "enum": [
+          "all",
+          "mentions",
+          "none"
+        ],
+        "description": "Which messages somebody hears of."
+      },
       "CreateChannel": {
         "type": "object",
         "additionalProperties": false,
@@ -3133,15 +3306,6 @@
         ],
         "description": "What you want to hear of a channel."
       },
-      "Notify": {
-        "type": "string",
-        "enum": [
-          "all",
-          "mentions",
-          "none"
-        ],
-        "description": "Which messages somebody hears of."
-      },
       "OpenDm": {
         "type": "object",
         "additionalProperties": false,
@@ -3178,6 +3342,15 @@
             ],
             "format": "int64",
             "description": "A message's id: this answers it, in its thread"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Ids of files that you uploaded and have not sent yet, 10 at most. With one the text may be empty",
+            "default": []
           },
           "nonce": {
             "type": [
@@ -3294,6 +3467,19 @@
         "required": [
           "message_id",
           "emoji"
+        ]
+      },
+      "OneFile": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "file_id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "file_id"
         ]
       },
       "CreateInvite": {

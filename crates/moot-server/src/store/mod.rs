@@ -4,6 +4,7 @@
 mod accounts;
 mod channels;
 mod events;
+mod files;
 mod invites;
 mod messages;
 mod passkeys;
@@ -32,8 +33,8 @@ pub use accounts::{
     Account, Handles, NewAccount, SESSIONS, Uid, account, account_with, add_account, add_session, add_setup_link,
     add_sign_in_link, all_accounts, end_old_sessions, end_other_sessions, end_session, handles, has_accounts,
     is_last_server_admin, is_setup_link, remove_setup_link, remove_sign_in_links, remove_sign_in_links_of,
-    renew_session, session, session_hash, sessions, set_handle, set_server_admin, still_signed_in, use_session,
-    use_sign_in_link,
+    renew_session, session, session_hash, sessions, set_handle, set_name, set_server_admin, still_signed_in,
+    use_session, use_sign_in_link,
 };
 pub use channels::{
     Door, add_channel, add_dm, add_member, archive, can_read, channel, channel_for, channels, channels_of, dm, door,
@@ -41,6 +42,7 @@ pub use channels::{
     rename_workspace, set_notify, update_channel, workspace, workspace_name,
 };
 pub use events::{Frame, Live, Out, Page, Sent, events_after, newest_seq};
+pub use files::{NewFile, add_file, all_named, attach, avatar_of, file_for, is_named, loose_file, set_avatar};
 pub use invites::{add_invite, count_use, find_invite, invite_behind, open_invites, revoke_invite};
 pub use messages::{
     Part, add_message, channel_of_message, delete_message, edit_message, message, message_for, message_with_nonce,
@@ -51,8 +53,9 @@ pub use passkeys::{
     use_passkey,
 };
 pub use people::{
-    NewUser, add_token, add_user, deactivate, demo_people, handle_changes, is_deactivated, known_here, me, people,
-    set_handles, set_status, still_has_token, token_caller, use_token, user, user_of_account, users,
+    NewUser, add_token, add_user, deactivate, demo_people, handle_changes, is_deactivated, is_handle_taken, known_here,
+    me, people, set_handles, set_profile, still_has_token, token_caller, uid_of, use_token, user, user_of_account,
+    users,
 };
 pub use reactions::{add_reaction, remove_reaction};
 pub use workspaces::{
@@ -74,7 +77,10 @@ impl Kind {
     fn migrations(self) -> &'static [&'static str] {
         match self {
             Self::Server => &[include_str!("../../migrations/server/0001_start.sql")],
-            Self::Workspace => &[include_str!("../../migrations/workspace/0001_start.sql")],
+            Self::Workspace => &[
+                include_str!("../../migrations/workspace/0001_start.sql"),
+                include_str!("../../migrations/workspace/0002_files.sql"),
+            ],
         }
     }
 }
@@ -127,6 +133,11 @@ impl fmt::Display for Error {
     }
 }
 
+pub fn disk_full() -> ApiError {
+    let text = "The server’s disk is full. Ask the person who runs it to make room.";
+    ApiError::new(ErrorCode::Unavailable, text)
+}
+
 /// The details go to the log; the caller gets a sentence.
 impl From<Error> for ApiError {
     fn from(e: Error) -> Self {
@@ -137,9 +148,7 @@ impl From<Error> for ApiError {
         };
         log(format_args!("Error: {e}"));
         let (code, text) = match code {
-            Some(rusqlite::ErrorCode::DiskFull) => {
-                (ErrorCode::Unavailable, "The server’s disk is full. Ask the person who runs it to make room.")
-            }
+            Some(rusqlite::ErrorCode::DiskFull) => return disk_full(),
             Some(rusqlite::ErrorCode::DatabaseBusy) => (ErrorCode::Unavailable, "That didn’t work. Try again."),
             _ => (ErrorCode::Internal, "That didn’t work. Try again."),
         };
@@ -269,10 +278,11 @@ fn connect(path: &Path, mode: OpenFlags) -> Result<Connection> {
     Ok(conn)
 }
 
-/// Removes what has had its time in a workspace: contract.md, section 2, "Clean-up".
-pub fn clean_up(tx: &Transaction, now: Time) -> Result<()> {
+/// Removes what has had its time in a workspace: contract.md, section 2, "Clean-up". Gives the sha256 of the files among it.
+pub fn clean_up(tx: &Transaction, now: Time) -> Result<Vec<String>> {
     events::remove_old_events(tx, now)?;
-    invites::remove_old_invites(tx, now)
+    invites::remove_old_invites(tx, now)?;
+    files::remove_loose_files(tx, now)
 }
 
 /// The same in the server's database.
@@ -573,6 +583,30 @@ mod tests {
         });
         write.await.unwrap();
         assert_eq!(*look.2.lock().unwrap(), [(true, 1)]);
+    }
+
+    /// Words are found in what was written before there was a search, and the index follows every change.
+    #[test]
+    fn the_index_of_words_has_the_older_messages_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = Connection::open(dir.path().join("moot.db")).unwrap();
+        let files = Kind::Workspace.migrations();
+        migrate(&mut conn, &files[..1]).unwrap();
+        let old = "INSERT INTO users (id, kind, handle, name, role, created_at) VALUES (1, 'bot', 'ada', 'Ada', 'member', 0);
+                   INSERT INTO channels (id, kind, name, created_by, created_at) VALUES (1, 'public', 'general', 1, 0);
+                   INSERT INTO messages (id, channel_id, user_id, text, created_at) VALUES (1, 1, 1, 'The Café opens', 0)";
+        conn.execute_batch(old).unwrap();
+        migrate(&mut conn, files).unwrap();
+        let found = |conn: &Connection, word: &str| -> i64 {
+            let sql = "SELECT count(*) FROM messages_fts WHERE messages_fts MATCH ?1";
+            conn.query_row(sql, [word], |r| r.get(0)).unwrap()
+        };
+        assert_eq!((found(&conn, "cafe"), found(&conn, "bakery")), (1, 0));
+        conn.execute_batch("UPDATE messages SET text = 'The bakery opens'").unwrap();
+        assert_eq!((found(&conn, "cafe"), found(&conn, "bakery")), (0, 1));
+        conn.execute_batch("DELETE FROM messages").unwrap();
+        assert_eq!(found(&conn, "bakery"), 0);
+        conn.execute_batch("INSERT INTO messages_fts (messages_fts, rank) VALUES ('integrity-check', 1)").unwrap();
     }
 
     #[test]

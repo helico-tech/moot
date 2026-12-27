@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useLocation, useParams } from "react-router";
+import { useLocation, useNavigate, useParams } from "react-router";
 import { words } from "@/api/client";
 import { useBoot } from "@/app/boot";
 import { RightPane } from "@/app/RightPane";
@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Tag } from "@/components/ui/tag";
 import { toast } from "@/components/ui/toast";
 import { nameOf, type Person, useChannel } from "@/features/conversation/channels";
+import { PROFILE } from "@/features/settings/pages";
 import { useOpenDirect } from "./direct";
 
 /** `/c/<channel>/u/<user>`: who somebody is. */
@@ -25,6 +26,7 @@ export function Profile() {
 
 function Shown({ person, mine }: { person: Person; mine: boolean }) {
   const { id, name, handle, kind, status, deactivated_at } = person, find = useOpenDirect(), [sending, setSending] = useState(false), gone = deactivated_at !== null;
+  const navigate = useNavigate(), { pathname } = useLocation();
   const write = async () => {
     setSending(true);
     try {
@@ -43,6 +45,7 @@ function Shown({ person, mine }: { person: Person; mine: boolean }) {
         {gone && <Tag>Deactivated</Tag>}
       </p>
       {status && <p className="mt-3 text-sm wrap-anywhere">{status}</p>}
+      {mine && <Button icon="edit" className="mt-4" onClick={() => navigate(PROFILE.to, { state: { from: pathname } })}>Edit profile</Button>}
       {!mine && !gone && <Button icon="comment" className="mt-4" loading={sending} onClick={() => void write()}>Message</Button>}
     </div>
   );

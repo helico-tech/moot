@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use moot_api::{ApiError, DemoPerson, ErrorCode, Me, Notify, Role, Time, User, UserKind, UserRef};
 use rusqlite::{OptionalExtension, Row, Transaction, params};
 
-use super::{Handles, Result, Uid, id_in};
+use super::{Handles, Result, Uid, files::file_url, id_in};
 use crate::auth::{Caller, Key};
 use crate::text;
 
@@ -30,7 +30,8 @@ pub fn add_user(tx: &Transaction, user: &NewUser, now: Time) -> Result<i64> {
 }
 
 /// What a `User` is made from, in the order `user_of` reads it.
-const USER: &str = "id, kind, handle, name, role, status, created_at, deactivated_at";
+const USER: &str = "id, kind, handle, name, role, status, created_at, deactivated_at, avatar_file_id,
+    (SELECT name FROM files WHERE id = avatar_file_id)";
 
 fn user_of(r: &Row) -> rusqlite::Result<User> {
     Ok(User {
@@ -40,7 +41,10 @@ fn user_of(r: &Row) -> rusqlite::Result<User> {
         name: r.get(3)?,
         role: role_of(r.get_ref(4)?.as_str()?),
         status: r.get(5)?,
-        avatar_url: None, // nobody can have a picture yet
+        avatar_url: r
+            .get::<_, Option<i64>>(8)?
+            .zip(r.get::<_, Option<String>>(9)?)
+            .map(|(id, name)| file_url(id, &name)),
         created_at: Time(r.get(6)?),
         deactivated_at: r.get::<_, Option<i64>>(7)?.map(Time),
     })
@@ -68,7 +72,7 @@ pub fn me(tx: &Transaction, user_id: i64) -> Result<Me> {
     let sql = format!("SELECT {USER}, notify FROM users WHERE id = ?1");
     Ok(tx
         .prepare_cached(&sql)?
-        .query_row([user_id], |r| Ok(Me { user: user_of(r)?, notify: notify_of(r.get_ref(8)?.as_str()?) }))?)
+        .query_row([user_id], |r| Ok(Me { user: user_of(r)?, notify: notify_of(r.get_ref(10)?.as_str()?) }))?)
 }
 
 pub(super) fn notify_of(text: &str) -> Notify {
@@ -140,9 +144,22 @@ pub fn set_handles(tx: &Transaction, changes: &[(i64, String)]) -> Result<()> {
     Ok(())
 }
 
-pub fn set_status(tx: &Transaction, user_id: i64, status: &str) -> Result<()> {
-    tx.execute("UPDATE users SET status = ?2 WHERE id = ?1", params![user_id, status])?;
+/// What somebody can change about themselves, but for their picture: that is [`super::set_avatar`].
+pub fn set_profile(tx: &Transaction, me: &Me) -> Result<()> {
+    let Me { user: User { id, name, handle, status, .. }, notify } = me;
+    let sql = "UPDATE users SET name = ?2, handle = ?3, status = ?4, notify = ?5 WHERE id = ?1";
+    tx.execute(sql, params![id, name, handle, status, notify_text(*notify)])?;
     Ok(())
+}
+
+/// Whether somebody else here has this handle, the deactivated too.
+pub fn is_handle_taken(tx: &Transaction, handle: &str, but: i64) -> Result<bool> {
+    Ok(tx.prepare_cached("SELECT 1 FROM users WHERE handle = ?1 AND id <> ?2")?.exists(params![handle, but])?)
+}
+
+/// Whose user this is. A bot has no account.
+pub fn uid_of(tx: &Transaction, user_id: i64) -> Result<Option<Uid>> {
+    Ok(tx.prepare_cached("SELECT account FROM users WHERE id = ?1")?.query_row([user_id], |r| r.get(0))?)
 }
 
 /// From here on this workspace does not exist for them.

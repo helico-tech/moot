@@ -193,13 +193,12 @@ test.describe("the workspace", () => {
 
   test("has no page for who is not an admin", async () => {
     const page = await priya.open("/settings");
-    await expect(page.getByRole("navigation", { name: "Settings" }).getByRole("link")).toHaveText([/Back to chat/, /On this device/, /Account/, /Invites/]);
+    await expect(page.getByRole("navigation", { name: "Settings" }).getByRole("link")).toHaveText([/Back to chat/, /Profile/, /Account/, /Invites/]);
     await page.goto("/settings/workspace");
     await expect(page.getByRole("main").getByRole("heading", { name: "This page doesn’t exist", level: 1 })).toBeVisible();
     await expect(page.getByRole("textbox")).toHaveCount(0);
     const phone = await priya.open("/settings", { size: "phone" });
-    await expect(phone.getByRole("radio", { name: "System" })).toBeVisible();
-    await expect(phone.getByRole("link")).toHaveText([/Account/, /Invites/]);
+    await expect(phone.getByRole("link")).toHaveText([/Profile/, /Account/, /Invites/]);
   });
 
   test("is one step further on a phone, and back", async () => {
