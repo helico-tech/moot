@@ -12,7 +12,7 @@ import type { IconName } from "@/components/ui/icon";
 import { Palette as Box } from "@/components/ui/palette";
 import { type Channel, channelIcon, conversations, directs, nameOf, others, type Person, stateOf, useChannelsWith } from "@/features/conversation/channels";
 import { useOpenDirect } from "@/features/people/direct";
-import { fetchSettings } from "@/features/settings/pages";
+import { fetchSettings, NOTIFICATIONS } from "@/features/settings/pages";
 import { useFinder } from "@/lib/find";
 import { front, inFront, openedFrom } from "@/lib/focus";
 import { onTouch } from "@/lib/phone";
@@ -59,6 +59,7 @@ export function Palette({ open, onOpenChange, start: { boot, signOut }, onShortc
       { id: "channels", label: "Browse channels", icon: "search", run: () => go("/channels") },
       { id: "invite", label: "Invite people", icon: "plus", late: true, run: () => invite({ currentTarget: opener.current }) },
     ] as const : []),
+    { id: "notifications", label: NOTIFICATIONS.name, icon: "bell", run: () => go(NOTIFICATIONS.to) },
     { id: "settings", label: "Settings", icon: "settings", run: () => go("/settings") },
     ...(onTouch() ? [] : [{ id: "shortcuts", label: "Keyboard shortcuts", icon: "keyboard", keys: "Mod+/", run: onShortcuts } as const]),
     // Not the one that it has.

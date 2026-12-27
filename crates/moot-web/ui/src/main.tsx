@@ -5,6 +5,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { ApiError } from "@/api/client";
 import { fetchLater } from "@/app/later";
+import { endPushes } from "@/app/push";
 import { Pages } from "@/app/routes";
 import { ToastProvider } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -17,6 +18,7 @@ const queries = new QueryClient({ defaultOptions: { queries: { retry, networkMod
 
 loadOnBack();
 fetchLater(queries);
+endPushes().catch(() => {}); // a browser that keeps nothing: then there are none
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     {/* Our policy refuses a <style> in the page; what Base UI would put in one is in our own style sheet. */}

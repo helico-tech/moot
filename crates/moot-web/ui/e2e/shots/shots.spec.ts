@@ -57,7 +57,7 @@ async function photograph(page: Page, screen: Screen, size: Size, theme: Theme):
 }
 
 for (const size of ["desktop", "phone"] as const) for (const screen of screens.filter(({ only = size }) => only === size)) test.describe(() => {
-  test.use({ ...SIZES[size], colorScheme: "light", serve: { kind: screen.server ?? "team", env: { MOOT_TEST_NOW: String(NOW), ...screen.env } } });
+  test.use({ ...SIZES[size], colorScheme: "light", serviceWorkers: screen.workers ? "allow" : "block", serve: { kind: screen.server ?? "team", env: { MOOT_TEST_NOW: String(NOW), ...screen.env } } });
 
   test(`${screen.id} ${size}`, async ({ page, context, server, watch }, info) => {
     mkdirSync(FOLDER, { recursive: true });

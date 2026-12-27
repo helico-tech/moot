@@ -529,7 +529,7 @@ Priya is typing…                                  Shift+Enter for a new line
 | Header, channel | `#` or lock, name (`title`), the tag "Archived" when it is, topic (`small`, one line, "…", full text in a tooltip); people button with the count (opens the people pane), bell (notify menu), ⋯ |
 | Header, direct message | avatar 28 with presence, name (opens the profile), status text; with more people: the first one's avatar, names, people button. The people pane has no "Add people" there, because the people never change. Bell, ⋯ (Copy link only) |
 | Channel menu ⋯ | Add people, Edit channel, Copy link, then Leave channel, Archive channel (admin or creator) or Bring it back (admin, archived). In `#general`, which everyone is in: Invite people, Edit channel, Copy link, and nothing else |
-| Bell menu | "Notify me about", radio: Every message, Mentions, Nothing → `channel.set_notify`. Until there are notifications (M4-04) the label is "Follow" and a hint below the choices says that there are none yet. On a phone the sheet starts with the name of the conversation. It opens at the level that holds: the channel's, or else yours. The icon is bell-off for Nothing. No bell where nobody can write: not in the channel, archived, or everyone else is deactivated |
+| Bell menu | "Notify me about", radio: Every message, Mentions, Nothing → `channel.set_notify`. Every message and Mentions also turn notifications on for this device when they are off, which asks for the permission, or a toast says why they cannot be. Not when you turned them off here yourself. On a phone the sheet starts with the name of the conversation. It opens at the level that holds: the channel's, or else yours. The icon is bell-off for Nothing. No bell where nobody can write: not in the channel, archived, or everyone else is deactivated |
 | Messages | `message.list`, 50 at a time. Behaviour in section 6 |
 | Start of the conversation | when no older message exists: the avatar at 48 px (a channel: its icon at 24 px in a 48 px `--hover` circle), name as `hero`, one sentence, topic, and buttons "Add people" and "Edit channel" (channels only). In `#general`: "Invite people" (primary for an admin) and "Edit channel" |
 | Under the composer | a 24 px line that is always there: who is typing on the left; on the right "Shift+Enter for a new line" while there is text. On a phone there is no such line: who is typing lies over the bottom of the list, 24 px high, on `--bg`, just above the composer, and moves nothing |
@@ -705,7 +705,7 @@ Workspace
 | Page | Contents | Calls | States beyond loading and failed |
 |---|---|---|---|
 | Profile | Picture (72 px, "Change picture", "Remove"; the browser crops to a square of at most 512 px before upload), Name, Status (80 characters), "Save changes", and the line "For Harbour Bikes only." when one is in more than one workspace; below a line, "On this device": Theme (System, Light, Dark) | `POST /api/v1/files`, `user.update` | saved toast, leaving with changes asks |
-| Notifications | "On this device": a switch. "Notify me about": Mentions, direct messages and my threads / Every message / Nothing. "Set one channel apart with the bell at its top." | `push.key`, `push.subscribe`, `push.unsubscribe`, `user.update` | off, on, blocked in the browser, iPhone not installed. With more than one workspace: "For Harbour Bikes only." |
+| Notifications | "On this device": a switch. "Notify me about": Mentions, direct messages and my threads / Every message / Nothing. "Set one channel apart with the bell at its top." | `push.key`, `push.subscribe`, `push.unsubscribe`, `user.update` | off, on; blocked in the browser, iPhone not installed, a browser that has none: then a notice says why, in place of the switch. With more than one workspace: "For Harbour Bikes only." |
 | Account | "The same in all your workspaces." Handle, "Save". **Passkeys**: rows with the name, "This device" for the one of this session (`current`), "Last used today", for one of another host name "Made at chat.old.example. It does not work here."; ⋯ Rename, and Remove (asks) while another one that works here is left. "Make a passkey here" when none is that of this session, because it came in by a link, and "Add a device", which makes a sign-in link: shown once in a `copy-field`, with what to do with it. **Where you are signed in**: rows "Firefox on Linux", "Active now" or "Last used 2 March", the "This device" tag, "Sign out"; from M5-04 below them the line about access tokens (section 8) | `account.update`, `passkey.*`, `account.sign_in_link`; `auth.sessions`, `auth.revoke_session` | handle taken, the last passkey (no Remove, and why), link made, only this session |
 | Access tokens | what they are for; rows: name, "Last used today", "Revoke" (asks); "New token" → name → shown once in a `copy-field`, with "`moot login <address>`, then paste the token" and the MCP address `<address>/mcp` below; `<address>` has the workspace in it. "For Harbour Bikes only." | `token.list`, `token.create`, `token.revoke` | none yet, just made |
 | People | search; rows: avatar, name, handle, role tag, "Message" (`dm.open`); "Invite people". Admins also get ⋯: Make admin or Make member, Deactivate (asks), and a "Deactivated" group with Reactivate. An owner also gets Make owner, and ⋯ on other owners | `user.list`, `user.set_role`, `user.deactivate`, `user.reactivate` | as a member, as an admin, very many. Your own row has no ⋯; for an admin an owner's row has none |
@@ -716,7 +716,7 @@ Workspace
 
 On a phone a table row keeps its first two facts and puts actions behind ⋯.
 
-`/settings` is Profile. On a phone, which has no navigation, it is the list: Profile, Account, Invites and, for an admin, Workspace.
+`/settings` is Profile. On a phone, which has no navigation, it is the list: Profile, Account, Notifications, Invites and, for an admin, Workspace.
 
 A picture that somebody picks, and one that they remove, shows on the page alone until "Save changes", as what they type does. Whoever leaves
 with changes is asked first, whatever way they go: a link, the browser's Back, the palette, signing out. Before it loads another
@@ -998,7 +998,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | Person not found, or deactivated (the server, and the profile) | That person doesn’t exist. · {Noor de Vries} is deactivated. |
 | Role too low (the server) | Only an admin can do this. |
 | Not for this channel (the server) | Join #{website} first. · #{website} is archived. · Only an admin can do this, or the person who made #{website}. · Only the person who wrote it can do this. · Only an admin can do this, or the person who wrote it. · Everyone starts in #{general}. Nobody can leave it. · Everyone starts in #{general}. It stays open. · This is a direct message. |
-| Bell | Notifications · Notify me about (until M4-04: Follow · moot can’t send notifications yet, and keeps your choice until it can. “Nothing” also makes it quiet in your list.) · Every message · Mentions · Nothing · {general}, quiet (its row, for a screen reader) |
+| Bell | Notifications · Notify me about · Every message · Mentions · Nothing · {general}, quiet (its row, for a screen reader) |
 | Back arrow of a pane, of a conversation | Back to #{general}, Back to {Tom Becker}, Back to People · Back to your conversations, {2} new for you |
 | Profile page | Change picture · Remove · Status: What you are doing, such as “At the workshop”. · Save changes · On this device · Theme · Set a status (your menu) · Edit profile (your own profile) |
 | Picture refused (the page, the server) | That picture can’t be opened. Use a PNG, JPEG, GIF or WebP picture. · Use a PNG, JPEG, GIF or WebP picture. · That picture is too big. The limit is 2 MB. · Give a picture, or take it away. Not both. |
@@ -1007,6 +1007,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | Push off / on | Show notifications on this device, even when moot is closed. |
 | Push blocked | Your browser blocks notifications from moot. Allow them in the browser’s site settings. |
 | Push on iPhone | Add moot to your Home Screen first: Share, then Add to Home Screen. |
+| Push, a browser without it · failed | This browser can’t show notifications from moot. · Can’t turn on notifications on this device. Try again. |
 | Tokens none | No tokens yet · A token lets the CLI, a script or an agent act as you. |
 | Copying failed | Press ⌘C, Press Ctrl C, on a touch screen: Hold to copy |
 | Palette | Find a channel, person or action · Unread · Recent · Channels and people · Actions · Use the {light} theme · No channel, person or action called “{zzz}” · Try fewer or other words. (With the search, from M3-04: Jump to or search) |

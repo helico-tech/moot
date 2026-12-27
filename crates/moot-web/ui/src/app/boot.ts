@@ -9,6 +9,7 @@ import { belongTo, forget, inUse, isOthers } from "@/lib/kept";
 import { leaving as asked, letGo } from "@/lib/unsaved";
 import { ACCOUNT, type Mine, useAccount } from "./account";
 import { type Connection, useTrouble } from "./connection";
+import { startPushes } from "./push";
 
 /** How it came that nobody is signed in: they chose to, nobody ever was, or it was done to them. `not here`: they are, and this workspace is not there for them. */
 export type End = "left" | "nobody" | "signed out" | "not here";
@@ -114,6 +115,7 @@ export function useStart(): Start {
     return stop;
   }, [qc, ready, round]);
   useEffect(() => { if (ready) void tidy(qc); }, [qc, ready]);
+  useEffect(() => { if (ready) void startPushes(); }, [ready]);
   useEffect(() => {
     if (!ready) return;
     const changed = () => { if (isOthers()) void leave(); };
