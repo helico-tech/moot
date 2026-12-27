@@ -126,7 +126,7 @@ fn client(op: &Op, input: &Value, args: &ArgMatches) -> Result<Client, Failure> 
         _ => address(op.scope, op.who, args)?,
     };
     let client = Client::new(address, None)?.signed_in()?;
-    // It would send the input to a server that refuses it. shortcut: no server takes a token yet, until M5-13
+    // Else the input goes to a server that refuses it. The server takes no token yet (M5-13), so this is what all of them say.
     if op.scope == Scope::Server && op.who != Who::Anyone && client.token.is_none() {
         let text = format!("Sign in to the server first: moot login {}", client.address.url);
         return Err(Failure::here(ErrorCode::Unauthorized, text));
