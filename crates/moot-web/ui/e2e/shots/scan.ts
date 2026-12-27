@@ -478,7 +478,7 @@ function look({ part, theme, inter, unsure, NOTCH, TOKENS, TYPE, CODE, AVATARS, 
       const b = box(el), part = both(through(b, around(el)), screen), share = (wide(part) * high(part)) / (wide(b) * high(b));
       if (share < 0.95) found("clipped", el, `only ${Math.round(share * 100)}% of it can be seen`);
     }
-    const dialogs = all(DIALOG);
+    const dialogs = all(DIALOG).filter((el) => !el.matches("[data-slot=image-viewer]")); // the bin of the viewer asks on top of it
     if (dialogs.length > 1) found("stacked", dialogs[1]!, `${dialogs.length} dialogs are open at once`);
 
     // ---- target: what a finger or the mouse hits, so a larger ::before and a label count

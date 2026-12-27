@@ -97,7 +97,7 @@ class ([testing](testing.md#3-web-unit-tests)).
 | `--mark` | #FFE9A8 | #5C4A12 | found words in search results |
 | `--shadow-color` | rgba(0,0,0,.14) | rgba(0,0,0,.43) | shadows |
 | `--scrim` | rgba(0,0,0,.28) | rgba(0,0,0,.5) | behind dialogs and sheets |
-| `--scrim-image` | rgba(0,0,0,.96) | rgba(0,0,0,.96) | behind the image viewer; its text and icons are white |
+| `--scrim-image` | rgba(0,0,0,.96) | rgba(0,0,0,.96) | behind the image viewer; its text and icons are white, and below the mouse an icon has 15% of white behind it, pressed 25% |
 
 Contrast (light / dark), the worst place each pair is used:
 
@@ -655,7 +655,7 @@ The last press counts. A press elsewhere, a key, another page or another layer t
 | Invite people | Expires after (1, 7 or 30 days; default 7), People who can use it (1, 10, 100; default 10), "Create link". Then: the link in a `copy-field`, "Anyone with this link can join until 31 December, 10 people at most. It is shown only once.", "Done". When the link's host is `localhost`: a `warn` notice above it, because the link works only on this computer | `invite.create` |
 | New workspace | Name, Address (with the server's address as its prefix; suggested from the name), "Create workspace". For a server admin | `workspace.create`, opens it. Address taken or refused: field error. Closed before the answer comes: one stays where one is and the workspace is in the lists; what went wrong is a toast |
 | Keyboard shortcuts | the table of section 7 in two columns: what a key does, and the key | none |
-| Image viewer | all of the window: the picture on `--scrim-image`, at most its own size; name, author (cut when it is long), time (on a phone the short one); for the uploader or an admin a bin (it asks), Download, ✕; arrows between the message's pictures, also with ← and →. On a phone the arrows are below the picture, with "1 of 4" between them. Esc, Back and a press beside the picture close it. When the picture that shows is deleted, the next one takes its place | `file.delete` |
+| Image viewer | all of the window: the picture on `--scrim-image`, at most its own size; name, author (cut when it is long), time (on a phone the short one); for the uploader or an admin a bin, Download, ✕; arrows between the message's pictures, also with ← and →. On a phone the arrows are below the picture, with "1 of 4" between them. Esc, Back and a press beside the picture close it. The bin asks on top of it: Cancel and Esc go back to the same picture, with the focus on the bin. When the picture that shows is deleted, the next one takes its place; when none is left it closes | `file.delete` |
 
 ### 5.10 Channel browser, `/channels`
 
@@ -1212,6 +1212,8 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `conversation/typing` | `#general`, Priya types | M4 |
 | `conversation/pictures` | `#workshop` | M3 |
 | `conversation/viewer` | `#workshop`, press the message of four pictures | M3 |
+| `conversation/viewer-one` | `#workshop`, press "Tandem on stand one", the only picture of its message | M3 |
+| `conversation/viewer-delete` | the bin in `conversation/viewer` | M3 |
 | `conversation/files-failed` | `#workshop`, the pictures answer 404 | M3 |
 | `direct/one` | Tom | M2 |
 | `direct/several` | Priya and Jonas | M2 |

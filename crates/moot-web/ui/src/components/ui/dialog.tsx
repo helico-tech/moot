@@ -72,8 +72,8 @@ export function Dialog({ title, kind = "form", text, trigger, open, onOpenChange
     <Root open={open} onOpenChange={change} onOpenChangeComplete={changed}>
       {trigger && <Base.Trigger render={trigger} />}
       <Base.Portal container={use(Layer)}>
-        {/* Where a press does not close it, it does not take the focus either. */}
-        <Base.Backdrop onMouseDown={(event) => event.preventDefault()} className={cn(scrim, "z-50")} />
+        {/* Where a press does not close it, it does not take the focus either. `forceRender`: it is there over another dialog too. */}
+        <Base.Backdrop forceRender onMouseDown={(event) => event.preventDefault()} className={cn(scrim, "z-50")} />
         <Base.Popup
           ref={popup}
           render={alone}

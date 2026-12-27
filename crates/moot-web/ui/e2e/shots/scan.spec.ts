@@ -139,7 +139,7 @@ const SAMPLES: Record<Exclude<Check, "console">, Sample> = {
   },
   stacked: {
     bad: [`${dialog("New channel")}${dialog("Delete it?", "top:300px").replace("Channel", "Delete")}`],
-    good: [`${dialog("New channel")}<div role="dialog" data-slot="popover" aria-label="Emoji" style="position:fixed;left:200px;top:300px;width:320px;background:var(--surface)">Smileys</div>`],
+    good: [`${dialog("New channel")}<div role="dialog" data-slot="popover" aria-label="Emoji" style="position:fixed;left:200px;top:300px;width:320px;background:var(--surface)">Smileys</div>`, `<div role="dialog" data-slot="image-viewer" aria-label="A picture" style="position:fixed;inset:0;background:var(--surface)">wheel.webp</div>${dialog("Delete it?")}`],
   },
   target: {
     size: "phone",

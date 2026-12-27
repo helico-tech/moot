@@ -95,7 +95,8 @@ nothing of M3-01 to M3-04 and go beside them.
 - `files.rs`: the same bytes from two people, and one deletes theirs.
 - `e2e/crosssite.spec.ts` gets the picture of a private file.
 - End to end: E3-04, E3-05, E3-08
-- Screens: `conversation/pictures`, `conversation/viewer`, `conversation/files-failed`, `direct/files`
+- Screens: `conversation/pictures`, `conversation/viewer`, `conversation/viewer-one`, `conversation/viewer-delete`,
+  `conversation/files-failed`, `direct/files`
 
 ## M3-04 Search
 
