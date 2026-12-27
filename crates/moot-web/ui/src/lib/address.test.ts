@@ -1,18 +1,27 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { base, within } from "./address";
+import { baseOf } from "./address";
 
 afterEach(() => vi.unstubAllGlobals());
 const at = (pathname: string) => vi.stubGlobal("location", { pathname });
+/** A page that was loaded at this address. */
+const load = (pathname: string) => { at(pathname); vi.resetModules(); return import("./address"); };
 
 test("the first part of the address is the workspace, but on the server's own pages", () => {
-  for (const [path, is] of [["/test", "/test"], ["/test/", "/test"], ["/harbour-bikes/c/7", "/harbour-bikes"], ["/Test/c/7", "/test"], ["/logins", "/logins"]] as const) { at(path); expect(base(), path).toBe(is); }
-  for (const path of ["/", "/login", "/setup", "/link", "/server/people", "/kit/controls", "//evil.example/c/1"]) { at(path); expect(base(), path).toBe(""); }
+  for (const [path, is] of [["/test", "/test"], ["/test/", "/test"], ["/harbour-bikes/c/7", "/harbour-bikes"], ["/Test/c/7", "/test"], ["/logins", "/logins"]] as const) expect(baseOf(path), path).toBe(is);
+  for (const path of ["/", "/login", "/setup", "/link", "/server/people", "/kit/controls", "//evil.example/c/1"]) expect(baseOf(path), path).toBe("");
 });
 
-test("a path is in the workspace only behind the whole of its address", () => {
-  at("/test/c/1");
+test("a page stays in its workspace when the address goes to another one", async () => {
+  const { base } = await load("/test/c/1");
+  expect(base()).toBe("/test");
+  at("/other/c/1");
+  expect(base()).toBe("/test");
+});
+
+test("a path is in the workspace only behind the whole of its address", async () => {
+  let { within } = await load("/test/c/1");
   expect(["/test", "/test/", "/test/c/7", "/Test/c/7"].map(within)).toEqual(["/", "/", "/c/7", "/c/7"]);
   expect(["/", "/c/7", "/tests/c/7", "/other/test/c/7", "/login"].map(within)).toEqual([undefined, undefined, undefined, undefined, undefined]);
-  at("/login");
+  ({ within } = await load("/login"));
   expect(["/login", "/", "/test"].map(within)).toEqual([undefined, undefined, undefined]);
 });

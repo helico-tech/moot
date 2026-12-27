@@ -3,6 +3,7 @@ import { type MouseEvent, type ReactNode, use, useRef, useState } from "react";
 import { ApiError, call, type Output, type Schema, words } from "@/api/client";
 import { makePasskey } from "@/api/passkey";
 import { ACCOUNT, type Mine } from "@/app/account";
+import { LAYERS } from "@/app/back";
 import { SignOutContext, useBoot } from "@/app/boot";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose } from "@/components/ui/dialog";
@@ -23,6 +24,7 @@ import { deviceName } from "@/lib/device";
 import { openedFrom } from "@/lib/focus";
 import { lastUsed } from "@/lib/format";
 import { usePhone } from "@/lib/phone";
+import { useStill } from "@/lib/still";
 import { Content } from "./Content";
 
 type Passkey = Schema<"Passkey">;
@@ -80,6 +82,9 @@ function Handle() {
   );
 }
 
+/** For what a button of the page asks: nothing may open over what somebody has opened since. */
+const nothingOver = () => !document.querySelector(LAYERS);
+
 /** No event tells of these lists: they are read again when the tab is shown. */
 const useList = <T,>(queryKey: QueryKey, read: (signal: AbortSignal) => Promise<{ items: T[] }>) =>
   useQuery({ queryKey, queryFn: ({ signal }) => read(signal), refetchOnWindowFocus: "always" });
@@ -120,7 +125,7 @@ function Passkeys() {
     restart();
     setMaking(true);
     try {
-      const made = await fresh(() => call("account.sign_in_link", {}), () => setMaking(false)); // while it asks, nothing is under way
+      const made = await fresh(() => call("account.sign_in_link", {}), nothingOver, () => setMaking(false)); // while it asks, nothing is under way
       if (made) { setLink(made.url); setShows(true); }
       void readAgain(); // a passkey that was asked for is that of this device now
     } catch (error) {
@@ -132,17 +137,17 @@ function Passkeys() {
   const make = ({ currentTarget }: MouseEvent) => {
     opener.current = currentTarget;
     void press(async (asking) => {
-      const start = await fresh(() => call("passkey.start", {}), restart);
+      const start = await fresh(() => call("passkey.start", {}), nothingOver, restart);
       if (!start) return;
       await call("passkey.finish", await asking(makePasskey(start)));
       opener.current?.closest("main")?.focus({ preventScroll: true }); // the button goes, and the focus would go with it
       await readAgain();
     }).then(restart);
   };
-  const remove = async (one: Passkey) => {
-    await fresh(() => call("passkey.remove", { passkey_id: one.id }), () => setAsk(undefined));
+  const remove = (one: Passkey, still: () => boolean) => fresh(async () => {
+    await call("passkey.remove", { passkey_id: one.id });
     await readAgain();
-  };
+  }, still, () => setAsk(undefined));
 
   const row = (one: Passkey, all: Passkey[]) => {
     const text = one.works_here ? lastUsed(one.last_used_at) : `Made at ${one.host}. It does not work here.`;
@@ -193,7 +198,7 @@ function Passkeys() {
             verb="Remove"
             open={ask === "remove"}
             onClose={() => setAsk(undefined)}
-            onYes={() => remove(one)}
+            onYes={(still) => remove(one, still)}
             back={back}
           />
         </>
@@ -207,19 +212,26 @@ type RenameProps = { one: Passkey; open: boolean; onClose: () => void; back: () 
 
 function Rename({ one, open, onClose, back }: RenameProps) {
   const qc = useQueryClient(), [typed, setTyped] = useState<string>(), [wrong, setWrong] = useState<string>(), [sending, setSending] = useState(false);
-  const text = typed ?? one.name;
+  const text = typed ?? one.name, [was, setWas] = useState(open), waits = useStill(open);
+  // It starts anew each time that it opens.
+  if (was !== open) {
+    setWas(open);
+    if (open) { setTyped(undefined); setWrong(undefined); setSending(false); }
+  }
   const save = async () => {
     setWrong(text.trim() ? undefined : "Enter a name.");
     if (!text.trim()) return false;
+    const still = waits();
     setSending(true);
     try {
       const renamed = await call("passkey.rename", { passkey_id: one.id, name: text });
       qc.setQueryData<Output<"passkey.list">>(PASSKEYS, (list) => list && { ...list, items: list.items.map((old) => (old.id === one.id ? renamed : old)) });
-      onClose();
+      if (still()) onClose();
     } catch (error) {
-      setWrong(words(error));
+      if (still()) setWrong(words(error));
+      else toast(words(error), { kind: "error" });
     }
-    setSending(false);
+    if (still()) setSending(false);
     return false; // it can be sent again
   };
   return (

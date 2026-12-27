@@ -41,19 +41,19 @@ export default function People() {
   const { data, error, refetch } = useQuery({ queryKey: LIST, queryFn: ({ signal }) => read(signal) });
   // The ⋯ of somebody: an item of its menu is gone by then.
   const opener = useRef<Element>(null), back = () => openedFrom(opener.current), { fresh, dialog } = usePasskeyAgain(mine.account.id, back);
-  const [one, setOne] = useState<Schema<"Account">>(), [ask, setAsk] = useState<What>(), [link, setLink] = useState<string>(), [shows, setShows] = useState(false);
+  const [one, setOne] = useState<Schema<"Account">>(), [ask, setAsk] = useState<What>(), [link, setLink] = useState<{ url: string; of: Schema<"Account"> }>(), [shows, setShows] = useState(false);
   const away = () => setAsk(undefined);
 
-  const makeLink = async ({ id }: Schema<"Account">) => {
-    const made = await fresh(() => call("account.sign_in_link", { account_id: id }), away);
-    if (made) { setLink(made.url); setShows(true); }
+  // It is said whose link it is from what it was made for, and not from who was asked about last.
+  const makeLink = async (of: Schema<"Account">, still: () => boolean) => {
+    const made = await fresh(() => call("account.sign_in_link", { account_id: of.id }), still, away);
+    if (made) { setLink({ url: made.url, of }); setShows(true); }
   };
-  const setAdmin = async ({ id }: Schema<"Account">, server_admin: boolean) => {
-    const account = await fresh(() => call("account.set_admin", { account_id: id, server_admin }), away);
-    if (!account) return;
+  const setAdmin = ({ id }: Schema<"Account">, server_admin: boolean, still: () => boolean) => fresh(async () => {
+    const account = await call("account.set_admin", { account_id: id, server_admin });
     qc.setQueryData<typeof data>(LIST, (old) => old && { ...old, people: old.people.map((one) => (one.account.id === id ? { ...one, account } : one)) });
     if (id === mine.account.id) qc.setQueryData<Mine>(ACCOUNT, (old) => old && { ...old, account }); // these pages are not there for you any more
-  };
+  }, still, away);
 
   const wanted = typed.trim(), found = data?.people.filter(({ account: { name, handle } }) => contains(name, wanted) || contains(`@${handle}`, wanted)) ?? [];
   const admins = data?.people.filter(({ account }) => account.server_admin).length;
@@ -80,7 +80,7 @@ export default function People() {
       />
     );
   };
-  const first = one?.name.split(" ")[0];
+  const firstOf = (account?: Schema<"Account">) => account?.name.split(" ")[0], first = firstOf(one), whose = firstOf(link?.of);
   return (
     <Page title={PEOPLE.name} back={phone ? { label: "Back to workspaces", to: WORKSPACES.to } : wayBack(mine)}>
       <Content>
@@ -100,12 +100,12 @@ export default function People() {
         <>
           <Ask
             title={`Make a sign-in link for ${one.name}?`}
-            text={`Whoever opens it is signed in as ${first}, in every workspace ${first} is in. Give it to ${first} and nobody else. It works once, for one hour.`}
+            text={`Whoever opens it is signed in as ${first}, in every workspace ${first} is in. Give it to ${first} and nobody else. It works once, for one hour. It stops when you sign out.`}
             verb="Create link"
             safe
             open={ask === "link"}
             onClose={away}
-            onYes={() => makeLink(one)}
+            onYes={(still) => makeLink(one, still)}
             back={back}
           />
           <Ask
@@ -115,7 +115,7 @@ export default function People() {
             safe
             open={ask === "admin"}
             onClose={away}
-            onYes={() => setAdmin(one, true)}
+            onYes={(still) => setAdmin(one, true, still)}
             back={back}
           />
           <Ask
@@ -124,15 +124,15 @@ export default function People() {
             verb="Take away"
             open={ask === "no admin"}
             onClose={away}
-            onYes={() => setAdmin(one, false)}
+            onYes={(still) => setAdmin(one, false, still)}
             back={back}
           />
           <SignInLink
-            title={`Sign-in link for ${one.name}`}
-            text={`It works once, for one hour. Whoever opens it is signed in as ${first}.`}
-            care={`Give it to ${first} and nobody else.`}
+            title={`Sign-in link for ${link?.of.name}`}
+            text={`It works once, for one hour. Whoever opens it is signed in as ${whose}.`}
+            care={`Give it to ${whose} and nobody else.`}
             open={shows}
-            url={link}
+            url={link?.url}
             onClose={() => setShows(false)}
             back={back}
           />

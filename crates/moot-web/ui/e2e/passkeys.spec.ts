@@ -1,4 +1,5 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import type { Op, Output } from "../src/api/client";
 import { box, message, send } from "./chat";
 import { expect, passkeys, test } from "./fixtures";
 import { under } from "./passkey";
@@ -78,6 +79,16 @@ test("while the browser asks, the button says so, and another press asks nothing
 const rows = (page: Page, list: "Passkeys" | "Where you are signed in") => page.getByRole("list", { name: list }).getByRole("listitem");
 const more = (page: Page, name: string, item: string) => page.getByRole("button", { name: `More about ${name}`, exact: true }).click().then(() => page.getByRole("menuitem", { name: item }).click());
 const AGAIN = "Use your passkey again";
+/** Holds the first answer of this operation back until `go`, which waits until the page has it. What is asked for after it goes on at once. */
+async function held(page: Page, op: Op) {
+  let go = () => {};
+  const free = new Promise<void>((done) => { go = done; }), path = `**/api/v1/${op}`;
+  await page.route(path, async (route) => { const response = await route.fetch(); await free; await route.fulfill({ response }); }, { times: 1 });
+  const asked = page.waitForRequest(path);
+  return { asked, go: async () => { const answer = page.waitForResponse(path); go(); await (await answer).finished(); } };
+}
+/** The sign-in link that a dialog shows. */
+const shown = (dialog: Locator) => dialog.getByRole("group", { name: "Sign-in link" }).locator("code");
 
 test("E7-07 a second device", async ({ browser, server, expectErrors, page: phone }) => {
   await server.setup();
@@ -178,6 +189,39 @@ test.describe("E7-08 the last passkey, and a fresh one @clock", () => {
     await expect(message(tab, "Still here")).toBeVisible();
   });
 
+  test("the question for the passkey stays until what was pressed is done", async ({ server }) => {
+    const mia = await server.setup();
+    await server.join("ben", "Ben Okafor");
+    const page = await mia.open("about:blank");
+    await passkeys(page, mia);
+    await server.stop();
+    await server.start({ MOOT_TEST_NOW: String(LATER) });
+    await page.clock.setFixedTime(LATER);
+    await page.goto(`${server.url}/server/people`);
+    mia.expectErrors(/403/);
+    const again = page.getByRole("alertdialog", { name: AGAIN }), link = page.getByRole("dialog"), use = button(page, "Use passkey");
+    await more(page, "Ben Okafor", "Make a sign-in link");
+    await button(page, "Create link").click();
+    await expect(again).toBeVisible();
+    const first = await held(page, "account.sign_in_link");
+    await use.click();
+    await first.asked;
+    await expect(again, "the page is not free before the link is there").toHaveAttribute("data-open");
+    await expect(use).toHaveAttribute("aria-busy", "true");
+
+    // Whoever closes it then wants no link any more.
+    await button(page, "Cancel").click();
+    await expect(again).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "More about Ben Okafor" })).toBeFocused();
+    await first.go();
+    await more(page, "Ben Okafor", "Make a sign-in link");
+    await expect(link).toHaveCount(0);
+    const answer = page.waitForResponse("**/api/v1/account.sign_in_link");
+    await button(page, "Create link").click(); // the passkey is a fresh one by now
+    await expect(shown(link)).toHaveText(((await (await answer).json()) as Output<"account.sign_in_link">).url);
+    await expect(again).toHaveCount(0);
+  });
+
   test("with the passkey of somebody else the page is theirs", async ({ server }) => {
     const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await mia.open("about:blank");
     await passkeys(page, ben);
@@ -220,7 +264,7 @@ test("E7-09 lost everything", async ({ server, page: fresh, expectErrors }) => {
   await expect(page.getByRole("listitem")).toHaveText([/^Ben Okafor@ben · Other, Test$/]);
   await more(page, "Ben Okafor", "Make a sign-in link");
   const asks = page.getByRole("alertdialog", { name: "Make a sign-in link for Ben Okafor?" });
-  await expect(asks).toContainText("Whoever opens it is signed in as Ben, in every workspace Ben is in. Give it to Ben and nobody else. It works once, for one hour.");
+  await expect(asks).toContainText("Whoever opens it is signed in as Ben, in every workspace Ben is in. Give it to Ben and nobody else. It works once, for one hour. It stops when you sign out.");
   await asks.getByRole("button", { name: "Create link" }).click();
   const link = (await page.getByRole("dialog", { name: "Sign-in link for Ben Okafor" }).locator("code").textContent())!;
 
@@ -247,6 +291,64 @@ test("E7-09 lost everything", async ({ server, page: fresh, expectErrors }) => {
   await fresh.getByRole("list", { name: "Your workspaces" }).getByRole("link", { name: "Other" }).click();
   await expect(general(fresh)).toBeVisible();
   await expect(fresh).toHaveURL(`${server.url}/other/c/1`);
+});
+
+test("an answer that comes late is for the question that it was asked with, and for that person", async ({ server }) => {
+  const mia = await server.setup();
+  for (const [handle, name] of [["anna", "Anna Weber"], ["ben", "Ben Okafor"]] as const) await server.join(handle, name);
+  const page = await mia.open(`${server.url}/server/people`), links = page.getByRole("dialog"), asks = page.getByRole("alertdialog");
+
+  // A link for the wrong person: cancelled, and then the right one.
+  const link = await held(page, "account.sign_in_link");
+  await more(page, "Anna Weber", "Make a sign-in link");
+  await button(page, "Create link").click();
+  await link.asked;
+  await button(page, "Cancel").click();
+  await expect(asks).toHaveCount(0);
+  await more(page, "Ben Okafor", "Make a sign-in link");
+  await expect(asks).toHaveAccessibleName("Make a sign-in link for Ben Okafor?");
+  await expect(button(page, "Create link"), "nothing was asked for him yet").not.toHaveAttribute("aria-busy");
+  await link.go();
+  await expect(links, "nobody wants the link for Anna any more").toHaveCount(0);
+  await expect(asks).toHaveAccessibleName("Make a sign-in link for Ben Okafor?");
+  const answer = page.waitForResponse("**/api/v1/account.sign_in_link");
+  await button(page, "Create link").click();
+  const his = (await (await answer).json()) as Output<"account.sign_in_link">;
+  await expect(links).toHaveAccessibleName("Sign-in link for Ben Okafor");
+  await expect(shown(links)).toHaveText(his.url);
+  await button(page, "Done").click();
+  await expect(links).toHaveCount(0);
+
+  // And one of another kind closes only its own question. What it did shows all the same.
+  const admin = await held(page, "account.set_admin");
+  await more(page, "Anna Weber", "Make server admin");
+  await button(page, "Make server admin").click();
+  await admin.asked;
+  await page.keyboard.press("Escape");
+  await expect(asks).toHaveCount(0);
+  await more(page, "Ben Okafor", "Make a sign-in link");
+  await admin.go();
+  await expect(page.locator("li", { hasText: "Anna Weber" })).toContainText("Server admin");
+  await expect(asks).toHaveAccessibleName("Make a sign-in link for Ben Okafor?");
+});
+
+test("a link for another device does not open over what somebody does since", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/settings/account"), link = await held(page, "account.sign_in_link");
+  const rename = page.getByRole("dialog"), name = rename.getByRole("textbox", { name: "Name" });
+  await button(page, "Add a device").click();
+  await link.asked;
+  await more(page, "Passkey", "Rename");
+  await name.press("ControlOrMeta+a");
+  await name.pressSequentially("My lap");
+  await link.go();
+  await expect(page.locator("button", { hasText: "Add a device" })).not.toHaveAttribute("aria-busy");
+  await page.keyboard.type("top");
+  await expect(name).toHaveValue("My laptop");
+  await expect(rename).toHaveAccessibleName("Rename this passkey");
+  await page.keyboard.press("Escape");
+  await expect(rename).toHaveCount(0);
+  await more(page, "Passkey", "Rename");
+  await expect(name, "what was not saved is forgotten").toHaveValue("Passkey");
 });
 
 test("a new handle is in every workspace, live", async ({ server }) => {

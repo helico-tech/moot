@@ -75,6 +75,34 @@ test("E7-01 two workspaces, each with its own channels, people and drafts @webki
   await expect(box(page, "sails")).toHaveValue("only for Other");
 });
 
+test("what is still to be sent when Back leaves a workspace goes to that workspace", async ({ server }) => {
+  const mia = await server.setup();
+  await mia.api("workspace.create", { name: "Other", address: "other" });
+  const page = await mia.open();
+  await expect(name(page, "Test")).toBeVisible();
+  // As goTo of lib/address.ts does it. With the pages between signing out in one and in to the other gone, the two are neighbours in one document.
+  await page.evaluate(() => { history.pushState({ usr: null, idx: history.state.idx + 1 }, "", "/other/c/1"); location.reload(); });
+  await expect(name(page, "Other")).toBeVisible();
+
+  let answer = () => {}, load = () => {};
+  const answered = new Promise<void>((go) => { answer = go; }), loads = new Promise<void>((go) => { load = go; });
+  await page.route("**/message.send", async (route) => { await answered; await route.continue(); }, { times: 1 });
+  await page.route(server.at("/c/1"), async (route) => { await loads; await route.continue(); });
+  await send(page, "one for Other");
+  await send(page, "two for Other"); // it waits for the first one
+  const asked = page.waitForRequest(server.at("/c/1"));
+  await page.evaluate(() => history.back());
+  await asked;
+  const second = page.waitForResponse((response) => response.url().endsWith("/message.send") && response.request().postData()!.includes("two for Other"));
+  answer();
+  expect((await second).url()).toBe(`${server.url}/other/api/v1/message.send`);
+  load();
+  await expect(name(page, "Test")).toBeVisible();
+  const said = async (workspace: string) => (await mia.in(workspace)("message.list", { channel: 1 })).items.map(({ text }) => text);
+  expect(await said("/other")).toEqual(["one for Other", "two for Other"]);
+  expect(await said("/test")).toEqual([]);
+});
+
 test("E7-02 something new in another workspace @clock", async ({ server }) => {
   const mia = await server.setup();
   await mia.api("workspace.create", { name: "Other", address: "other" });
@@ -287,7 +315,7 @@ test("the settings of the server are there for its admins, and for nobody else",
   await expect(page.getByRole("main", { name: "People" })).toBeFocused();
 
   const phone = await mia.open(`${server.url}/server/workspaces`, { size: "phone" }); // there a row is the way in itself
-  await phone.getByRole("link", { name: "People" }).tap();
+  await phone.getByRole("link", { name: /^People/ }).tap();
   await expect(phone.getByRole("main", { name: "People" })).toBeFocused();
   await phone.getByRole("button", { name: "Back to workspaces" }).tap();
   await phone.getByRole("listitem").getByRole("link", { name: "Other" }).tap();

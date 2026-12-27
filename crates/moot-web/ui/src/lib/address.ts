@@ -3,11 +3,15 @@
 /** The first part of the server's own pages. What else stands there is the address of a workspace. */
 const PAGES = ["", "setup", "login", "link", "server", "kit"];
 
-/** The workspace of this page: `/harbour-bikes`, or nothing on a page of the server. */
-export function base() {
-  const first = location.pathname.split("/")[1]!.toLowerCase();
+/** The workspace that a path is in: `/harbour-bikes`, or nothing on a page of the server. */
+export function baseOf(path: string) {
+  const first = path.split("/")[1]!.toLowerCase();
   return PAGES.includes(first) ? "" : `/${first}`;
 }
+
+let loaded: string | undefined;
+/** The workspace of this page. Not of the address: that can be another one already while this page still runs, and then nothing of it may go there. */
+export const base = () => (loaded ??= baseOf(location.pathname));
 
 /** The part of a path behind the workspace of this page: `/c/7` of `/harbour-bikes/c/7`. Nothing when it is not in there. */
 export function within(path: string) {
@@ -32,9 +36,9 @@ export function goTo(path: string, state: unknown = null, after = false) {
  * And a page that one has left it can keep, and show again as it was: what was on its way there would never end. Before the router hears of it.
  */
 export function loadOnBack() {
-  const here = base();
+  const here = base(); // before anything can change the address
   window.addEventListener("popstate", (event) => {
-    if (base() === here) return;
+    if (baseOf(location.pathname) === here) return;
     event.stopImmediatePropagation();
     location.reload();
   }, { capture: true });

@@ -1545,7 +1545,8 @@ WebAuthn through `webauthn-rs`; how, is in [passkeys.md](../references/passkeys.
   nobody is signed in, and at most 200 of the addresses in one IPv6 /48; then the oldest of those goes. Of all together there are at
   most 10 000; then the oldest goes of the account, the address or the /48 that has the most. So a flood from a few hundred addresses
   pushes out itself. The limit of this: with 10 000 addresses and one attempt from each nobody has the most, and the oldest of all
-  goes. Who is at the browser's window then reads "That took too long. Try again.", and nobody gets in by it.
+  goes. For IPv6 the addresses of one operator, a /32, are enough: it has 65 536 of these /48s. Who is at the browser's window then
+  reads "That took too long. Try again.", and nobody gets in by it.
 - Every `finish` can answer `invalid`, "That took too long. Try again.", for an attempt that is not there (any more), and
   `invalid`, "That passkey did not work. Try again.", when the answer of the browser does not fit. The reason is in the log. A
   credential that is registered already is `conflict`, with the text "That passkey is in use already."
