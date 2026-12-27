@@ -23,7 +23,7 @@ What changed for people who use or host moot. Newest first.
 - Sign out, end one of your sessions or remove a passkey, and every sign-in link that you made and nobody has used stops, also one for somebody else.
 - Over HTTP: `account.update`, `auth.sessions` and `auth.revoke_session`, and for server admins `workspace.list`, `account.list` and `account.set_admin`.
 
-## 0.3.0, not released yet
+## 0.3.0 (2026-12-27)
 
 - See what is new: a channel with unread messages is bold in the sidebar. It opens at the line "New", above the first message you have not seen, and is read once its newest message has been on your screen, in all your tabs. Esc marks it read and goes to the bottom. Alt+Shift+Down and Alt+Shift+Up go to the next and the previous unread channel. ⌘K, or Ctrl K, lists the unread channels first.
 - Keep a channel to a few people: switch on "Private" when you make it. It has a lock before its name, and nobody else learns that it is there, not even an admin. Whoever is in it adds others, who can then read all of its past.
