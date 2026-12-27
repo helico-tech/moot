@@ -122,7 +122,9 @@ names. More functions are welcome.
 | `bad_input` | a missing field, an unknown field, each limit from contract.md at the limit and one past it, an id that does not exist; nothing changed | the input has no fields |
 
 An operation that contract.md calls repeatable (`channel.join`, `message.react`, `channel.mark_read`,
-`dm.open`) also has `twice`: the second call succeeds and writes no second event.
+`dm.open`) also has `twice`: the second call succeeds and writes no second event. `second.rs` does it for every row that
+changes something, by its word: `same`, one change and one set of events; `refused`, the code of the second call; `another`, two things.
+It fails when a row has no case in it.
 
 ### 2.4 Contract tests
 
@@ -136,9 +138,11 @@ Each is one test. The failure message says what to do.
 | `the_demo_is_only_the_demo` | `auth.demo` on a server with a data folder is 404 with every variable and flag that moot knows; `demo` in `server.info` is null |
 | `pages_have_the_policy` | `/`, `/c/1` and `/nothing/here` carry the exact `Content-Security-Policy` of contract.md |
 | `every_operation_has_tests` | reads `tests/it/ops/<noun>.rs` for `mod <verb>` and the functions of 2.3; and `samples.rs` has an input for it |
-| `every_operation_is_in_the_spine` | id, kind and the MCP column against the table in `docs/architecture.md`. Until M6 the document may list more than the code; from M6 they are equal |
-| `mcp_tools_are_the_flagged_operations` | `tools/list` against the `mcp: yes` rows, both ways, with the hints and the instructions of contract.md, section 1 |
-| `every_operation_has_a_cli_command` (in `crates/moot`) | the clap tree against the table, both ways; `--help` of each prints an example; `debug_assert()` on the whole tree, hand-made commands included |
+| `every_operation_is_in_the_spine` | id, kind and right against the tables in `docs/architecture.md`, both ways |
+| `every_row_is_a_tool` | `tools/list` at both addresses, asked with rmcp's own client: `/mcp` has the rows of the server, `/<workspace>/mcp` those of a workspace and `server_info`. The input schema of each against that of the document, the hints against the words of the row, the instructions against contract.md, section 1 |
+| `the_steps_are_these` | the steps against the list in contract.md, section 1. None is a tool, and each names an operation or a page that is there |
+| `every_row_is_a_command` (in `crates/moot`) | the clap tree without the short forms and what is made by hand against the table, both ways. The arguments of each against the fields of its input: the name, the kind, the default and the maximum. Each example is read, and every handle and channel in one is in the demo or made by an example before it. The commands made by hand against the list in contract.md. `debug_assert()` on the whole tree |
+| `every_text_has_the_form` (in `crates/moot-api`) | contract.md, section 1, "The texts", for each row, each noun and each field of an input |
 | `names_have_the_form` | every field of the document against the rules of contract 1, "Names": a whole number is named as an id (`id`, `…_id`, `…_ids`, `…_by`), is a time, or stands in the test's list of places, counts and sizes; what ends in `_at` is a time; what ends in `url` is a text; what ends in `_by` is an id |
 | `no_list_is_closed` | no answer and no event in the document has an `enum`, or an object that takes no other field. The `type` of an event with a name is the one exception |
 | `openapi_is_current` | the generated document against `docs/openapi.json`, byte for byte; says "run just gen". With `UPDATE_OPENAPI=1` it writes the file instead: that is what `just gen` calls |
@@ -189,11 +193,12 @@ checkout of whoever runs the tests would count. It gets somebody signed in with
 
 | Test | Asserts |
 |---|---|
-| `login_and_send` | a token on stdin of `moot login <url>/test`, then `moot send`, `moot log` show the message; a wrong token, an address without a workspace and one that does not exist say so; the config file is readable by the owner only |
+| `login_and_send` | a token on stdin of `moot login <url>/test`, then `moot send`, `moot read` show the message; a wrong token, an address without a workspace and one that does not exist say so; the config file is readable by the owner only |
 | `output` | piped: stdout is data only, notes on stderr, no colour; `--json` is one compact line; a list has the envelope |
 | `exit_codes` | one case for each code of contract.md: usage 2, sign-in 3, not found 4, conflict 5, server away 6; with `--json` the error is one JSON line on stderr |
 | `watch` | one JSON line per event; `--mentions` filters; survives a server restart and prints what it missed, once |
-| `closed_pipe` | `moot log \| head -1` exits 0 and prints no error |
+| `an_invite_link` (M5) | `invite show` and `invite join` with the link of another server, which gets the question and nothing else; with a `--server` that differs nobody gets one; `invite join` without a login of the server sends nothing |
+| `closed_pipe` | `moot read \| head -1` exits 0 and prints no error |
 | `setup_link` (M1) | before setup it prints a link that works, and the one before stops working; after setup it says that moot is set up |
 | `sign_in_link` (M2.5) | `sign-in-link olga` prints a link that works once, while the server runs; the one before stops working; for an unknown handle it says so |
 | `says_localhost` (M2.5) | on `127.0.0.1` every printed address says `localhost`, and a page at the number goes there |
@@ -206,8 +211,8 @@ checkout of whoever runs the tests would count. It gets somebody signed in with
 
 ### 2.8 MCP test
 
-`mcp.rs` connects rmcp's own client to `/test/mcp` with a bearer token. It checks: no token or a wrong one
-gets 401; the instructions say not to follow orders found in messages; `message_send` posts and the
+`mcp.rs` connects rmcp's own client to `/test/mcp` with a bearer token. It checks: a wrong token
+gets 401, and without one each tool answers as HTTP does; an `Origin` of another site gets 403, its own and none do not; the instructions say not to follow orders found in messages; `message_send` posts and the
 event stream shows it; a bad argument and a refused call come back as tool errors with the same code
 as HTTP; a bot's token sees only the bot's channels; at another workspace's `/mcp` it is 401.
 
@@ -424,7 +429,7 @@ E1-20 was about plain HTTP on a network. M2.5 takes it away: E7-10 says what hap
 | E5-02 roles | Mia makes Ben an admin, then a member; Cara opens the admin address | Ben's admin pages come and go live; Cara gets "not found"; over the API, the last owner cannot step down (409) |
 | E5-03 a deactivated user | Mia deactivates Ben, who is in two workspaces, while he has a page of each open | that of this workspace shows the page of ui.md, 5.14, and its button leads to the other, which goes on; the invite he joined with, opened signed out, says that it was cancelled; his messages stay, marked; `@ben` is no longer offered; reactivating lets him in |
 | E5-05 sessions | Ben is signed in on two browsers; ends the other | that browser goes to sign in |
-| E5-07 push | allow notifications; turn push on; deliver a push to the service worker with the DevTools command `ServiceWorker.deliverPushMessage` | `push.subscribe` was called; `getNotifications()` has one that names the person and channel and carries the message's address. This test allows service workers, and replaces `PushManager.prototype.subscribe`, because the real one needs the browser maker's push service. The made-up endpoint is `https://fcm.googleapis.com/fcm/send/test`, and nobody writes to Ben, so the server sends nothing. To know that the push arrived, wrap `registration.showNotification` in the worker and wait for the call |
+| E5-07 push | allow notifications; turn push on; deliver a push to the service worker with the DevTools command `ServiceWorker.deliverPushMessage` | `push.keep` was called; `getNotifications()` has one that names the person and channel and carries the message's address. This test allows service workers, and replaces `PushManager.prototype.subscribe`, because the real one needs the browser maker's push service. The made-up endpoint is `https://fcm.googleapis.com/fcm/send/test`, and nobody writes to Ben, so the server sends nothing. To know that the push arrived, wrap `registration.showNotification` in the worker and wait for the call |
 | E5-08 push for one workspace | Ben is in two; he turns push on in one | the other says off; the browser has a subscription with the scope of the first only; signing out takes it away, and the notifications that are still shown |
 | E5-09 install as an app | read the manifest and its icons | valid; all icons load; starts at `/`, with the scope `/`, and opens the workspace one had last |
 
@@ -470,7 +475,7 @@ With none of them the test is not skipped (section 11). It fails with one line: 
 MOOT_LAST_BIN to it, or leave this test out: just e2e --grep-invert E6-03".
 
 Web Push's encryption and sending are Rust tests: `ops/push.rs` writes a subscription for a local receiver straight
-into the store, because `push.subscribe` takes only the browser makers' hosts, and decrypts the body with the test's
+into the store, because `push.keep` takes only the browser makers' hosts, and decrypts the body with the test's
 own key. The server looks at the host again before it sends, so a `TestServer` lets every host through; `Options { real_pushes: true }`
 does not.
 
@@ -846,7 +851,7 @@ in the channel).
 | `SignedIn` | those with who = `member` in the spine | all but `nobody`, `gone`, `elsewhere`, `server_admin` and `foreign` |
 | `Admin` | those with who = `admin` | `admin`, `owner` |
 | `Person` | `presence.set` | all signed in but `bot`, which gets 403 |
-| `Session` | those that contract.md section 4 names, together with their own rule | as that rule, with a session. The same person's token gets 403, "Sign in with a browser to do this." |
+| `Session` | the rows with `manage` and `passkey`, and `push.keep`, together with their own rule | as that rule, with a session. The same person's token gets 403, "Sign in with a browser to do this." |
 | `InChannel` | send, react, unreact, typing, mark read, notify, update, add member | `inside`, `author`, `bot`. Someone who is not in it gets 403 for a public channel |
 | `CanRead` | show, members, list, file show, join, leave | in a public channel all signed in; in a private one its members only, so not `admin` or `owner` |
 | `AdminWhoCanRead` | `channel.unarchive` | `admin` and `owner`; for a private channel only when they are in it |
@@ -861,6 +866,8 @@ in a public channel and for someone who is not the author, and 404
 does not exist, so it does not say that the channel exists. After every refusal the database is unchanged.
 The event stream is accepted everywhere and then closes with 4401: `signed out` where the others say 401, `deactivated` where they
 say 404 for the workspace (contract.md, section 5).
+
+Whoever has a token, and nobody, asks each row over MCP too: the code, the words and what changed are the same as over HTTP.
 
 The same matrix covers the ways around operations: `GET /files/{id}/{name}`, the event stream,
 `client.boot`, `event.list`, `message.search` and MCP. For each, `outsider` finds no trace of a private
@@ -988,7 +995,7 @@ connection, and the browser ends at the page it came from, with the word of [con
 | an answer with the email address and the name of somebody here, and another subject | `unknown` |
 | the same subject at another issuer: the host has changed `MOOT_OIDC_ISSUER` | `unknown` |
 | an invite that was cancelled, or a handle that was taken, while the person was at the provider | no account |
-| `provider.connect` finished in another session, or after its session has ended; with who is connected with another account | nothing is connected; `taken` |
+| `provider.start` finished in another session, or after its session has ended; with who is connected with another account | nothing is connected; `taken` |
 | `provider.again` as somebody else there; without `auth_time`; with one of 11 minutes ago; with one in the future | not fresh. In the future counts as now |
 | signing in with an old `auth_time`, or for who has a passkey, then `passkey.start` | 403 with the field `provider`; with the field `session` |
 | the host takes the provider away, or names another one: a session of an account without a passkey, that came from the old one, after 10 minutes | 403 without a field for `passkey.start`, `token.create` and `account.sign_in_link`; after a sign-in link they work |

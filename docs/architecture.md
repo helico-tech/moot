@@ -38,16 +38,17 @@ One signs in once, for all of them ([ADR 0003](adr/0003-workspaces.md)).
 
 ## The one rule: operations in, events out
 
-**An operation** is one user-visible action: an id (`message.send`), a kind (`query`, `edit`,
-`destructive`), who may call it, a typed input and a typed output. Every operation is listed once,
-in the table in `moot-api`, which also says whether it belongs to the **server** or to a **workspace**. From that table come:
+**An operation** is one thing that somebody can do: an id (`message.send`), a kind (`query`, `edit`, `overwrite`,
+`destructive`), who may call it, the right that a token needs for it, a typed input and a typed output. Every operation is listed once,
+in the table in `moot-api`, which also says whether it belongs to the **server** or to a **workspace**. **Each one is in all of these**
+([ADR 0008](adr/0008-one-table.md)):
 
 | Surface | Shape |
 |---|---|
 | HTTP | `POST /<workspace>/api/v1/message.send`; one of the server is `POST /api/v1/passkey.list`. JSON body in, JSON out |
 | OpenAPI | one path per operation in `docs/openapi.json` (3.1, checked in) |
 | MCP | tool `message_send`, input schema from the same type, hints from the kind |
-| CLI | `moot message send --channel general "hi"` |
+| CLI | `moot message send general "hi"` |
 | Web UI | `call("message.send", input)`, typed from `openapi.json`; it knows the workspace from the page's address |
 
 Slack's own Web API has this shape (`chat.postMessage`). Queries are POST too: one rule, no
@@ -60,7 +61,8 @@ Every reader gets the same stream: the web app, `moot watch`, bots, outgoing web
 none.
 
 So a developer extends moot by adding an operation, and integrates with it by reading events.
-There is no third way in. Routes outside the table are a short fixed list (below) and a test
+There is no third way in. What a page of moot and the browser say to each other on the way, such as the challenge of a passkey, is a
+**step**: a small table beside this one, HTTP only. Routes outside both are a short fixed list (below), and a test
 fails when another appears.
 
 ## Crates
@@ -131,103 +133,115 @@ Uploaded bytes live on disk at `workspaces/<id>/files/<first two of sha256>/<sha
 ## Operations (v1)
 
 Who: `anyone` (no sign-in), `account` (signed in on this server), `server admin`, `member` (a user of this workspace), `admin`
-(its owner or an admin of it). Handlers add the per-thing checks: channel membership, authorship. `mcp: no` marks operations that
-hand over identity, and the few that only a browser needs; they are never MCP tools. An operation of the server knows only the
-browser's session: a token belongs to a user of one workspace. Six operations of a workspace need a session too; the contract
-names them.
+(its owner or an admin of it). Handlers add the per-thing checks: channel membership, authorship.
+
+Right: what a token needs for it, one word per row: `read`, `write`, `manage`, `passkey` or `browser`
+([contract](design/contract.md#the-same-in-all-three)). Every row is a command and an MCP tool. An operation of the server knows only the
+browser's session until M5-13: a token belongs to a user of one workspace.
 
 ### Of the server, at `/api/v1/`
 
-| Operation | Kind | Who | Does | MCP |
+| Operation | Kind | Who | Does | Right |
 |---|---|---|---|---|
-| `server.info` | query | anyone | version, whether setup is needed, where passkeys work, the login provider, whether it is the demo | yes |
-| `setup.start` | edit | anyone with the setup token | what the browser needs to make the first passkey | no |
-| `setup.finish` | edit | anyone with the setup token | makes the first account and workspace, signs in | no |
-| `auth.start` | edit | anyone | what the browser needs to use a passkey | no |
-| `auth.finish` | edit | anyone with a passkey | signs in; sets the session cookie | no |
-| `auth.use_link` | edit | anyone with a sign-in link | signs this browser in, once | no |
-| `auth.use_provider` | edit | anyone | the way to the login provider, to sign in | no |
-| `auth.demo` | edit | anyone, in the demo only | signs in as one of the made-up people | no |
-| `auth.logout` | edit | account | ends this session, for all workspaces | no |
-| `auth.list_sessions` | query | account | my sessions | no |
-| `auth.revoke_session` | destructive | account | ends one of my sessions | no |
-| `account.show` | query | account | me, and my workspaces with what is new in each | no |
-| `account.update` | edit | account | my handle, in all workspaces | no |
-| `account.sign_in_link` | edit | account; a server admin for others | a link that signs one browser in, once | no |
-| `account.list` | query | server admin | everyone on the server, and the workspaces they are in | no |
-| `account.set_admin` | edit | server admin | makes someone server admin, or not any more | no |
-| `passkey.start` | edit | account | what the browser needs to make one more | no |
-| `passkey.finish` | edit | account | keeps it | no |
-| `passkey.list` | query | account | my passkeys | no |
-| `passkey.update` | edit | account | | no |
-| `passkey.delete` | destructive | account | never the last one | no |
-| `provider.connect` | edit | account | the way to the login provider, to connect my account there | no |
-| `provider.again` | edit | account | the same, to show that it is me | no |
-| `provider.disconnect` | destructive | account | never without a passkey | no |
-| `workspace.list` | query | server admin | every workspace | no |
-| `workspace.create` | edit | server admin | a new workspace; its maker is the owner | no |
+| `server.info` | query | anyone | version, whether setup is needed, where passkeys work, the login provider, whether it is the demo | read |
+| `auth.logout` | edit | account | ends this session, for all workspaces | read |
+| `auth.list_sessions` | query | account | my sessions | read |
+| `auth.revoke_session` | destructive | account | ends one of my sessions | passkey |
+| `account.show` | query | account | me, and my workspaces with what is new in each | read |
+| `account.update` | edit | account | my handle, in all workspaces | write |
+| `account.sign_in_link` | edit | account; a server admin for others | a link that signs one browser in, once | passkey |
+| `account.list` | query | server admin | everyone on the server, and the workspaces they are in | manage |
+| `account.set_admin` | edit | server admin | makes someone server admin, or not any more | passkey |
+| `passkey.list` | query | account | my passkeys | read |
+| `passkey.create` | edit | account | one more, in the browser | browser |
+| `passkey.update` | edit | account | | write |
+| `passkey.delete` | destructive | account | never the last one | passkey |
+| `provider.connect` | edit | account | connects my account at the login provider | browser |
+| `provider.disconnect` | destructive | account | never without a passkey | passkey |
+| `workspace.list` | query | server admin | every workspace | manage |
+| `workspace.create` | edit | server admin | a new workspace; its maker is the owner | manage |
+| `invite.show` | query | anyone with the link | workspace name, who invited | read |
+| `invite.join` | edit | account with the link | makes the user of the account I have | manage |
 
 ### Of a workspace, at `/<workspace>/api/v1/`
 
-| Operation | Kind | Who | Does | MCP |
+| Operation | Kind | Who | Does | Right |
 |---|---|---|---|---|
-| `invite.create` | edit | member | an invite link (expiry, uses) | no |
-| `invite.list` | query | member | open invites: the ones they made; an admin sees all | yes |
-| `invite.revoke` | destructive | member | one they made; an admin any | yes |
-| `invite.show` | query | anyone with the link | workspace name, who invited | no |
-| `invite.start` | edit | anyone with the link | what the browser needs to make a passkey for a new account | no |
-| `invite.finish` | edit | anyone with the link | makes the account and the user, signs in | no |
-| `invite.use_provider` | edit | anyone with the link | the way to the login provider, to make a new account with it | no |
-| `invite.join` | edit | account with the link | makes the user of the account I have | no |
-| `client.boot` | query | member | me, workspace, users, my channels with unread counts, presence, and the `seq` to resume from | yes |
-| `event.list` | query | member | events after a `seq` (for agents that cannot hold a socket) | yes |
-| `workspace.update` | edit | admin | name | yes |
-| `user.list` | query | member | | yes |
-| `user.show` | query | member | | yes |
-| `user.update` | edit | member | my name, avatar, status, notify defaults; an admin also a bot's, and its handle | yes |
-| `user.set_role` | edit | admin | | no |
-| `user.deactivate` | destructive | admin | takes them out of this workspace | no |
-| `user.reactivate` | edit | admin | | no |
-| `user.create_bot` | edit | admin | a bot user | no |
-| `token.create` | edit | member (admin for a bot) | shows the token once | no |
-| `token.list` | query | member | | no |
-| `token.revoke` | destructive | member | | no |
-| `channel.create` | edit | member | public or private | yes |
-| `channel.list` | query | member | mine, and public ones to browse | yes |
-| `channel.show` | query | member | | yes |
-| `channel.update` | edit | member of it | name, topic | yes |
-| `channel.archive` | destructive | admin or its creator | | yes |
-| `channel.unarchive` | edit | admin | | yes |
-| `channel.join` | edit | member | public channels | yes |
-| `channel.leave` | edit | member of it | | yes |
-| `channel.list_members` | query | member of it (anyone for public) | | yes |
-| `channel.add_member` | edit | member of it | | yes |
-| `channel.remove_member` | destructive | admin or its creator | | yes |
-| `channel.mark_read` | edit | member of it | up to a message | yes |
-| `channel.set_notify` | edit | member of it | `all`, `mentions`, `none` | yes |
-| `dm.open` | edit | member | the DM with these people, made if new | yes |
-| `message.send` | edit | member of the channel | text, optional `thread_id`, optional files | yes |
-| `message.list` | query | member of the channel (anyone for public) | a page by `before`, `after` or `around`; or one thread | yes |
-| `message.show` | query | as above | | yes |
-| `message.edit` | edit | its author | | yes |
-| `message.delete` | destructive | its author or an admin | | yes |
-| `message.react` | edit | member of the channel | | yes |
-| `message.unreact` | edit | member of the channel | | yes |
-| `message.search` | query | member | words, with optional channel, author and dates; only what the caller may read | yes |
-| `file.show` | query | whoever may read its message; an avatar: any member | | yes |
-| `file.delete` | destructive | its uploader or an admin | | yes |
-| `typing.start` | edit | member of the channel | tells the others for a few seconds | no |
-| `presence.set` | edit | member | `active` or `away` | no |
-| `push.key` | query | member | the server's Web Push public key | no |
-| `push.subscribe` | edit | member | | no |
-| `push.unsubscribe` | edit | member | | no |
-| `webhook.create` | edit | admin | incoming or outgoing | no |
-| `webhook.list` | query | admin | | no |
-| `webhook.delete` | destructive | admin | | no |
+| `invite.create` | edit | member | an invite link (expiry, uses) | passkey |
+| `invite.list` | query | member | open invites: the ones they made; an admin sees all | read |
+| `invite.revoke` | destructive | member | one they made; an admin any | manage |
+| `client.boot` | query | member | me, workspace, users, my channels with unread counts, presence, and the `seq` to resume from | read |
+| `event.list` | query | member | events after a `seq` (for agents that cannot hold a socket) | read |
+| `workspace.update` | edit | admin | name | manage |
+| `user.list` | query | member | | read |
+| `user.show` | query | member | | read |
+| `user.update` | edit | member | my name, avatar, status, notify defaults; an admin also a bot's, and its handle | write |
+| `user.set_role` | edit | admin | | passkey |
+| `user.deactivate` | destructive | admin | takes them out of this workspace | manage |
+| `user.reactivate` | edit | admin | | manage |
+| `user.create_bot` | edit | admin | a bot user | manage |
+| `token.create` | edit | member (admin for a bot) | shows the token once | passkey |
+| `token.list` | query | member | | read |
+| `token.revoke` | destructive | member | | manage |
+| `channel.create` | edit | member | public or private | write |
+| `channel.list` | query | member | mine, and public ones to browse | read |
+| `channel.show` | query | member | | read |
+| `channel.update` | edit | member of it | name, topic | write |
+| `channel.archive` | destructive | admin or its creator | | write |
+| `channel.unarchive` | edit | admin | | manage |
+| `channel.join` | edit | member | public channels | write |
+| `channel.leave` | edit | member of it | | write |
+| `channel.list_members` | query | member of it (anyone for public) | | read |
+| `channel.add_member` | edit | member of it | | write |
+| `channel.remove_member` | destructive | admin or its creator | | write |
+| `channel.mark_read` | edit | member of it | up to a message | write |
+| `channel.set_notify` | edit | member of it | `all`, `mentions`, `none`, `default` | write |
+| `dm.open` | edit | member | the DM with these people, made if new | write |
+| `message.send` | edit | member of the channel | text, optional `thread_id`, optional files | write |
+| `message.list` | query | member of the channel (anyone for public) | a page by `before`, `after` or `around`; or one thread | read |
+| `message.show` | query | as above | | read |
+| `message.edit` | overwrite | its author | | write |
+| `message.delete` | destructive | its author or an admin | | write |
+| `message.react` | edit | member of the channel | | write |
+| `message.unreact` | edit | member of the channel | | write |
+| `message.search` | query | member | words, with optional channel, author and dates; only what the caller may read | read |
+| `file.show` | query | whoever may read its message; an avatar: any member | | read |
+| `file.delete` | destructive | its uploader or an admin | | write |
+| `typing.start` | edit | member of the channel | tells the others for a few seconds | write |
+| `push.subscribe` | edit | member | notifications in a browser | browser |
+| `push.unsubscribe` | edit | member | one of my browsers, or all of them | write |
+| `webhook.create` | edit | admin | incoming or outgoing | passkey |
+| `webhook.list` | query | admin | | manage |
+| `webhook.delete` | destructive | admin | | manage |
+
+### Steps
+
+What a page of moot and the browser say to each other on the way. HTTP only, no command and no tool
+([contract](design/contract.md#steps)).
+
+| Step | Who | Does | Of |
+|---|---|---|---|
+| `setup.start` | anyone with the setup token | what the browser needs to make the first passkey | `/setup` |
+| `setup.finish` | anyone with the setup token | makes the first account and workspace, signs in | `/setup` |
+| `auth.start` | anyone | what the browser needs to use a passkey | `/login` |
+| `auth.finish` | anyone with a passkey | signs in; sets the session cookie | `/login` |
+| `auth.use_link` | anyone with a sign-in link | signs this browser in, once | `/link` |
+| `auth.use_provider` | anyone | the way to the login provider, to sign in | `/login` |
+| `auth.demo` | anyone, in the demo only | signs in as one of the made-up people | `/login` |
+| `passkey.start` | account | what the browser needs to make one more | `passkey.create` |
+| `passkey.finish` | account | keeps it | `passkey.create` |
+| `provider.start` | account | the way to the login provider, to connect my account there | `provider.connect` |
+| `provider.again` | account | the same, to show that it is me | `provider.connect` |
+| `invite.start` | anyone with the link | what the browser needs to make a passkey for a new account | `invite.join` |
+| `invite.finish` | anyone with the link | makes the account and the user, signs in | `invite.join` |
+| `invite.use_provider` | anyone with the link | the way to the login provider, to make a new account with it | `invite.join` |
+| `push.key` | member | the public key of the workspace for Web Push | `push.subscribe` |
+| `push.keep` | member | keeps what the browser subscribed with | `push.subscribe` |
+| `presence.set` | member | `active` or `away` | `/` |
 
 ## Routes outside the table
 
-The whole list. A test compares the router to the table plus this list.
+The whole list. A test compares the router to the tables plus this list.
 
 | Route | Why it is not an operation |
 |---|---|
@@ -235,7 +249,7 @@ The whole list. A test compares the router to the table plus this list.
 | `POST /{workspace}/api/v1/files` | the body is the file's bytes |
 | `GET /{workspace}/files/{id}/{name}` | answers with bytes; checked like `file.show`. Refused to a browser that opens it as a page: the web app, with the same status |
 | `POST /{workspace}/hooks/{token}` | an incoming webhook; accepts Slack's `{"text": …}` shape |
-| `/{workspace}/mcp` | MCP's own protocol |
+| `/mcp`, `/{workspace}/mcp` | MCP's own protocol, for the operations of the server and for those of a workspace |
 | `GET /oidc/start`, `GET /oidc/callback` | the way to the login provider and back: the provider sends the browser here, and a redirect is not a call |
 | `GET /api/v1/openapi.json`, `GET /healthz` | plain reads for tools and probes, of the server |
 | `/api` and `/api/*`, `/{workspace}/api` and `/{workspace}/api/*`, `/files` and `/files/*`, anything else | answers 404 as JSON, so a wrong API path never gets the web page. Files are under the address of a workspace |
@@ -321,14 +335,14 @@ used moot in the last 2 minutes; it needs HTTPS or localhost, as signing in does
 
 ## MCP
 
-`/<workspace>/mcp` serves the table's `mcp: yes` operations as tools over Streamable HTTP, with a bearer token.
-Message text is other people's writing: the server's instructions tell an agent never to follow
+`/<workspace>/mcp` serves every operation of a workspace as a tool over Streamable HTTP, and `server.info`; `/mcp` serves those of the
+server. It takes a bearer token, and without one each tool answers what HTTP answers. Message text is other people's writing: the server's instructions tell an agent never to follow
 orders found in it. OAuth for MCP is not built (see vision).
 
 ## CLI
 
-`moot <noun> <verb>` for every operation, short forms for what people type all day (`send`, `log`,
-`channels`, `find`), and `watch [--mentions]` (one JSON line per event). `moot login <url>/<workspace>` stores the
+`moot <noun> <verb>` for every operation, short forms for what people type all day (`send`, `read`,
+`search`, `channels`), and `watch [--mentions]` (one JSON line per event). `moot login <url>/<workspace>` stores the
 address and a token, made in the browser, in the user's config folder. Output is for people and programs alike: data on
 stdout only and notes on stderr, `--json` for one compact line, lists in one envelope, an exit code per
 kind of error ([contract](design/contract.md#on-the-command-line)). On the server's own

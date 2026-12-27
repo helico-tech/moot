@@ -51,7 +51,6 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | M4 | [What the design review of M3 left: minor and polish](issues/M3-design-polish.md). Each goes with the story that touches the file |
 | M4 | [The UX scan does not see a loading line that runs off the screen](issues/scan-skeletons.md) |
 | M4-06 | [The WebKit tests of 0.6.0 have never run](issues/webkit-first-run-m4.md) |
-| M5-09 | [`moot log @ben` does not show a direct message](issues/log-of-a-person.md) |
 | M6-03 | [`moot watch` does not go through a proxy](issues/watch-through-a-proxy.md) |
 | M5-09 | [The commands below a new token cannot be copied with a button](issues/copy-the-commands.md) |
 | M5-09 | [Nobody has signed in with a real login provider yet](issues/a-real-login-provider.md) |
