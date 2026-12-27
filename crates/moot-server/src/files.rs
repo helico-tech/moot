@@ -439,17 +439,11 @@ pub async fn upload(
             let cx = Cx { asks, address, browser: Browser::of(&app, &headers) };
             let file = take(&app, &cx, &asked, &headers, &mut body).await;
             auth::touch(&app, Some(&app), &cx).await;
-            file.map(|file| (file, cx.browser.cookie()))
+            file.map(|file| (file, cx.browser.headers()))
         }
     };
     match taken {
-        Ok((file, cookie)) => {
-            let mut res = ([(header::CACHE_CONTROL, "no-store")], Json(file)).into_response();
-            if let Some(cookie) = cookie {
-                res.headers_mut().insert(header::SET_COOKIE, cookie);
-            }
-            Ok(res)
-        }
+        Ok((file, more)) => Ok(([(header::CACHE_CONTROL, "no-store")], more, Json(file)).into_response()),
         Err(e) => {
             // The answer goes out at once. A client that is still sending when the connection closes would not see it.
             let most = app.times.body;

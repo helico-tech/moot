@@ -301,3 +301,20 @@ test("on a phone a finger opens a picture, and one that stays on it opens the me
   await page.keyboard.press("Escape");
   await expect(page.getByRole("link", { name: "frame plan.pdf" })).toHaveAttribute("target", "_blank");
 });
+
+test("signing out takes the files out of the browser's cache", async ({ server }) => {
+  const mia = await server.setup(), [id] = await put(mia, "chain.webp");
+  await mia.api("message.send", { channel: 1, files: [id!] });
+  const page = await mia.open("/c/1");
+  await shown(picture(page, "chain.webp"));
+  const address = await picture(page, "chain.webp").locator("img").evaluate((img: HTMLImageElement) => img.src);
+  /** Without asking the server. A file that is not there is a failure on the console. */
+  const isKept = () => page.evaluate((url) => fetch(url, { cache: "only-if-cached", mode: "same-origin" }).then(({ ok }) => ok, () => false), address);
+  expect(await isKept()).toBe(true);
+  mia.expectErrors(/ERR_CACHE_MISS/);
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByRole("combobox").fill("Sign out");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Sign in to moot" })).toBeVisible();
+  await expect.poll(isKept).toBe(false); // it goes on while the next page is there
+});

@@ -967,7 +967,8 @@ stored. [Passkeys](#passkeys) has the rules, and the errors that all of them hav
   for it, so a server with a data folder cannot be talked into it.
 
 **`auth.logout`**
-- In: nothing. Out: `{}`, and the cookie is cleared. Who: account.
+- In: nothing. Out: `{}`, and the cookie is cleared. Who: account. The answer has `Clear-Site-Data: "cache"`, for the
+  [files that the browser keeps](#7-files).
 - Ends the session for all workspaces: its streams close with 4401 in each, and its push subscriptions go in each.
 - The open sign-in link of the account goes in the same transaction, and so do those that the account made for others, as a server
   admin can: they may have been made in that session, on a computer that others use too. What `moot sign-in-link` made for somebody
@@ -1561,10 +1562,18 @@ A push carries `{"title", "body", "tag", "url"}`. `url` is where a press leads: 
 `/harbour-bikes/c/7/t/40?m=42`. Title: `Anna in #plans`, or `Anna` in a DM; with ` · Harbour Bikes` behind it when the person is
 in more than one workspace. Body: the text on one line, a link as its label, without `` ` ``, `*`, `~` and a `#` or `>` that
 starts a line, cut to 140 characters, the last of them `…`; or `Sent plan.pdf` with no text, and `Sent plan.pdf, rack.png` for more files.
-Tag: `<workspace id>-message-<id>`. Before it sends, the server looks whether the session of the subscription still exists; when
-not, the subscription goes. TTL 12 hours, header `Urgency: high`. The VAPID `sub` is the public URL when it is HTTPS, else
-`https://moot.helico.app`. It is sent after the commit, tried once, with a 10 second timeout. 404 or 410
+Tag: `<workspace id>-message-<id>`. TTL 12 hours, header `Urgency: high`. The VAPID `sub` is the public URL when it is HTTPS, else
+`https://moot.helico.app`. It is sent after the commit, tried once, with a 10 second timeout, of which 3 for the connection. 404 or 410
 from the push service removes the subscription; any other failure is logged and dropped.
+
+**A push waits for its turn**, so that a push service that says nothing holds up nobody else. At most 32 go out at once: 16 to one
+service, 8 of one workspace, 4 to one person. At most 1000 of a workspace wait; then its oldest go, with a line in the log. After
+three tries in a row without an answer nothing goes to that address for 5 minutes.
+
+**When its turn comes the server looks again**, because much can have happened since. An address that `push.subscribe` would refuse is not
+called, and its subscription goes: the row can have come with a data folder of somebody else. When the session of the subscription has
+ended, the subscription goes. Nothing is sent when the message was deleted, when the person would not be notified of it any more
+(the table above), or when the subscription is gone. What the push says is the message as it is then.
 
 ### Unread and mention counts
 
@@ -1666,6 +1675,8 @@ Kept in memory; after a restart everyone is away until their client speaks. No t
 - `away` takes effect at once. Losing the last stream without a word takes effect after 10 seconds, so a connection that
   breaks off for a moment does not show. A page that closes has said `away`, because the pushes go out from then on: so for whoever
   has no other tab a reload may show for as long as the new page takes to come.
+- A session that ends takes its own `active` with it, at once: whoever signs out at the desk gets the next push on the phone. An
+  `active` that another client of theirs has said since still counts.
 - Pushes have a shorter rule: they go out again 2 minutes after the last `active`, or at `away`
   ([who is notified](#who-is-notified)). The dot stays for the full 10.
 - The web app says `active` on start and on input (pointer, key, focus), at most once a minute, and `away`
@@ -1867,6 +1878,18 @@ plays no video without it. More than one range gets the whole file. With `If-Ran
 | `Accept-Ranges` | `bytes` |
 
 Chrome's PDF viewer works under this policy, in a tab and in a frame (tested with Chrome, December 2026).
+
+**What stays on a device.** The browser asks each time, and still keeps the file, also one of a private channel. So signing out
+answers with `Clear-Site-Data: "cache"`, and the browser throws away all that it keeps of moot's address. That works on HTTPS and on
+`localhost`, in Chrome and Edge, from Safari 17 and from Firefox 138. What stays:
+
+- In an older browser the files stay on its disk, with their names, until it needs the room or somebody clears its data. moot does
+  not show them there: without a session the answer is 401.
+- The same goes for a browser whose session was ended from another device: it gets no such answer.
+- What somebody was writing can be in the browser's own files for bringing back tabs, which moot cannot clear.
+
+Chrome holds back this answer until it is done: 2 seconds with 20 000 files of all sites in its cache. In a workspace the app does
+not wait for it, because its stream closes before; a page without a stream shows that it is busy.
 
 **Removing bytes.** After a delete commits, the bytes go when no row has that sha256. One lock in the process
 covers "move into place and write the row" and "check and remove", so an upload of the same bytes cannot lose

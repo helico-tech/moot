@@ -43,6 +43,8 @@ pub struct Options {
     pub demo: bool,
     /// `MOOT_MAX_UPLOAD`. 0: as without it.
     pub max_upload: u64,
+    /// Pushes go to the makers of browsers and nowhere else, as they do outside of a test.
+    pub real_pushes: bool,
 }
 
 /// A running server, and its workspace at `/test`.
@@ -298,6 +300,7 @@ async fn run(
     o: &Options,
 ) -> (Server, oneshot::Sender<()>, JoinHandle<()>) {
     let mut settings = Settings { clock, limits: o.limits, times: o.times, url: o.url.clone(), ..Default::default() };
+    settings.any_push_service = !o.real_pushes;
     if o.max_upload > 0 {
         settings.max_upload = o.max_upload;
     }

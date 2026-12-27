@@ -113,9 +113,7 @@ async fn operation(place: Place, peer: SocketAddr, id: Id, headers: HeaderMap, b
         Ok(output) => ([(header::CACHE_CONTROL, "no-store")], Json(output)).into_response(),
         Err(e) => Fail(e).into_response(),
     };
-    if let Some(cookie) = cx.browser.cookie() {
-        res.headers_mut().insert(header::SET_COOKIE, cookie);
-    }
+    res.headers_mut().extend(cx.browser.headers());
     Ok(res)
 }
 

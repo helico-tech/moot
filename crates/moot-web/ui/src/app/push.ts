@@ -128,10 +128,18 @@ export async function wantPushes() {
   }
 }
 
-/** Ends the subscriptions in this browser, in every workspace that does not keep its own. One that fails holds up no other, and the next page tries it again. */
+/**
+ * Ends the subscriptions in this browser, in every workspace that does not keep its own, and takes away the notifications that it still shows:
+ * they have the text of messages. One that fails holds up no other, and the next page tries it again.
+ */
 async function end(keeps: (address: string) => boolean) {
-  await Promise.allSettled((await navigator.serviceWorker.getRegistrations()).map(async ({ scope, pushManager }) => {
-    if (!keeps(new URL(scope).pathname.slice(0, -1))) await (await pushManager.getSubscription())?.unsubscribe();
+  await Promise.allSettled((await navigator.serviceWorker.getRegistrations()).map(async (registration) => {
+    if (keeps(new URL(registration.scope).pathname.slice(0, -1))) return;
+    try {
+      await (await registration.pushManager.getSubscription())?.unsubscribe();
+    } finally { // and not before it: another one could still come
+      for (const shown of await registration.getNotifications()) shown.close();
+    }
   }));
 }
 
@@ -154,7 +162,7 @@ export async function startPushes(account: number) {
   } catch { /* the next page tries it again */ }
 }
 
-/** Nobody is signed in here any more: their subscriptions go, in every workspace. The server has forgotten them already. */
+/** Nobody is signed in here any more: their subscriptions and notifications go, in every workspace. The server has forgotten them already. */
 export async function endPushes() {
   if (canPush()) await inTurn(async () => { if (!inUse()) await end(() => false); });
 }

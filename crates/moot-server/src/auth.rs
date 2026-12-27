@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::net::{IpAddr, Ipv6Addr};
 use std::sync::OnceLock;
 
-use axum::http::{HeaderMap, HeaderValue, header};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, header};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use moot_api::{Account, ApiError, ErrorCode, Role, Time};
 use sha2::{Digest, Sha256};
@@ -77,7 +77,7 @@ impl Asks {
     }
 }
 
-/// What signing in and links need to know of the browser that asks, and the cookie that it gets with the answer.
+/// What signing in and links need to know of the browser that asks, and what it gets with the answer.
 #[derive(Debug, Clone, Default)]
 pub struct Browser {
     https: bool,
@@ -91,7 +91,7 @@ pub struct Browser {
     session: Option<String>,
     /// The first 300 characters.
     pub user_agent: String,
-    cookie: OnceLock<HeaderValue>,
+    sent: OnceLock<HeaderMap>,
 }
 
 impl Browser {
@@ -107,31 +107,33 @@ impl Browser {
             session: cookie(headers, &name).map(str::to_string),
             name,
             user_agent: user_agent.unwrap_or_default().chars().take(300).collect(),
-            cookie: OnceLock::new(),
+            sent: OnceLock::new(),
         }
     }
 
     /// Sends the cookie of a session with the answer: the browser keeps it for 90 days from now. The first one counts.
     pub fn keep(&self, session: &str) {
-        self.send(session, 7_776_000);
+        self.send(session, 7_776_000, &[]);
     }
 
-    /// The browser throws its cookie away.
+    /// The browser throws its cookie away, and the files that it keeps: they can be of a private channel. One that does not know
+    /// that header, or that is not on HTTPS or localhost, keeps them.
     pub fn forget(&self) {
-        self.send("", 0);
+        self.send("", 0, &[(HeaderName::from_static("clear-site-data"), HeaderValue::from_static("\"cache\""))]);
     }
 
-    fn send(&self, value: &str, seconds: u32) {
+    fn send(&self, value: &str, seconds: u32, more: &[(HeaderName, HeaderValue)]) {
         let (name, secure) = (&self.name, if self.https { "; Secure" } else { "" });
         let cookie = format!("{name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={seconds}{secure}");
         if let Ok(cookie) = HeaderValue::from_str(&cookie) {
-            let _ = self.cookie.set(cookie);
+            let all = [(header::SET_COOKIE, cookie)].into_iter().chain(more.iter().cloned());
+            let _ = self.sent.set(all.collect());
         }
     }
 
-    /// The `Set-Cookie` of the answer.
-    pub fn cookie(self) -> Option<HeaderValue> {
-        self.cookie.into_inner()
+    /// What goes with the answer.
+    pub fn headers(self) -> HeaderMap {
+        self.sent.into_inner().unwrap_or_default()
     }
 }
 

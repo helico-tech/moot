@@ -15,6 +15,7 @@ mod passkeys;
 mod push;
 pub mod store;
 mod text;
+mod turns;
 
 use std::collections::BTreeMap;
 use std::fmt::Display;
@@ -44,13 +45,22 @@ pub struct Settings {
     /// Whether rate limits count. Only a test switches them off.
     pub limits: bool,
     pub times: events::Times,
+    /// Whether pushes go to any address, and not only to the makers of browsers. Only a test switches it on.
+    pub any_push_service: bool,
     /// `MOOT_MAX_UPLOAD`: the most bytes in one file.
     pub max_upload: u64,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { clock: Clock::default(), url: None, limits: true, times: Default::default(), max_upload: 50_000_000 }
+        Self {
+            clock: Clock::default(),
+            url: None,
+            limits: true,
+            times: Default::default(),
+            any_push_service: false,
+            max_upload: 50_000_000,
+        }
     }
 }
 

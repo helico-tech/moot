@@ -9,15 +9,17 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use moot_api::{ApiError, Message, UserRef};
 use reqwest::{Client, Url, redirect::Policy};
 use serde_json::json;
-use tokio::sync::Semaphore;
+use tokio::time::Instant;
 use web_push_native::{
     Auth, WebPushBuilder,
     jwt_simple::algorithms::{ECDSAP256PublicKeyLike, ES256KeyPair},
     p256::PublicKey,
 };
 
+use crate::events::Times;
 use crate::ops::invalid;
 use crate::store::{self, Error, Subscription, Transaction};
+use crate::turns::{Silent, Turns, WAITING, Whose};
 use crate::{App, Server, log, text};
 
 /// Whom moot sends to: the makers of the browsers. A dot at the start stands for every name under it.
@@ -25,31 +27,34 @@ const SERVICES: [&str; 4] =
     ["fcm.googleapis.com", ".push.services.mozilla.com", ".push.apple.com", ".notify.windows.com"];
 /// The longest address of a browser there, in bytes. Those that they give have a few hundred.
 const LONGEST: usize = 2000;
-/// How many go out at once. Each is an open connection.
-const AT_ONCE: usize = 32;
-const PATIENCE: Duration = Duration::from_secs(10);
+/// For the connection alone: a firewall that drops everything on its way to one of them holds a place no longer than this.
+const CONNECT: Duration = Duration::from_secs(3);
 /// For how long the push service keeps one for a device that is off.
 const KEPT: Duration = Duration::from_secs(12 * 60 * 60);
 /// How much of a message it shows, in characters.
 const SHOWN: usize = 140;
 
 /// What sends them, for all workspaces.
+#[derive(Default)]
 pub struct Post {
     /// Made for the first push: a server without one never needs it.
     client: OnceLock<Option<Client>>,
-    turns: Semaphore,
+    turns: Arc<Turns<Push>>,
+    silent: Silent,
 }
 
-impl Default for Post {
-    fn default() -> Self {
-        Self { client: OnceLock::new(), turns: Semaphore::new(AT_ONCE) }
-    }
+/// One message for one browser. What it says is read when its turn comes.
+struct Push {
+    app: Arc<App>,
+    message_id: i64,
+    to: Subscription,
 }
 
 impl Post {
-    fn client(&self) -> Result<&Client, String> {
+    fn client(&self, times: &Times) -> Result<&Client, String> {
         // No redirects: they could lead to a server that nobody checked.
-        let make = || Client::builder().timeout(PATIENCE).redirect(Policy::none()).build().ok();
+        let make =
+            || Client::builder().connect_timeout(CONNECT).timeout(times.push).redirect(Policy::none()).build().ok();
         self.client.get_or_init(make).as_ref().ok_or_else(|| "this machine has no TLS for it".into())
     }
 }
@@ -72,17 +77,21 @@ pub fn public_key(private: Option<&[u8]>) -> Result<String, Error> {
     Ok(URL_SAFE_NO_PAD.encode(pair(private)?.public_key().public_key().to_bytes_uncompressed()))
 }
 
+/// Which of [`SERVICES`] this address is of.
+fn service_of(endpoint: &str) -> Option<&'static str> {
+    if endpoint.len() > LONGEST {
+        return None;
+    }
+    // Read as the client that sends reads it, so both see the same host.
+    let url = Url::parse(endpoint).ok()?;
+    let bare = url.port().is_none() && url.username().is_empty() && url.password().is_none();
+    let host = url.host_str().filter(|_| url.scheme() == "https" && bare)?;
+    SERVICES.into_iter().find(|one| if one.starts_with('.') { host.ends_with(one) } else { host == *one })
+}
+
 /// Whether moot can send there. The server calls this address, so it is not one that somebody made up.
 pub fn check(new: &Subscription) -> Result<(), ApiError> {
-    // Read as the client that sends reads it, so both see the same host.
-    let is_known = |url: Url| {
-        let bare = url.port().is_none() && url.username().is_empty() && url.password().is_none();
-        let ours = |host: &str| {
-            SERVICES.iter().any(|one| if one.starts_with('.') { host.ends_with(one) } else { host == *one })
-        };
-        url.scheme() == "https" && bare && url.host_str().is_some_and(ours)
-    };
-    if new.endpoint.len() > LONGEST || !Url::parse(&new.endpoint).is_ok_and(is_known) {
+    if service_of(&new.endpoint).is_none() {
         return Err(invalid("moot does not know this push service.").at("endpoint"));
     }
     addressed(new).map(drop)
@@ -117,36 +126,62 @@ pub fn tell(app: &App, message_id: i64) {
     if app.demo {
         return;
     }
-    let app = app.clone();
+    let app = Arc::new(app.clone());
     tokio::spawn(async move {
-        let (id, address) = (app.id, app.address.clone());
-        match app.store.read(move |tx| news(tx, id, &address, message_id)).await {
-            Ok(Some((news, everyone))) => {
-                let news = Arc::new(news);
-                let now = app.clock.now();
-                for to in everyone.into_iter().filter(|to| !app.streams.is_looking(to.user_id, now)) {
-                    tokio::spawn(deliver(app.clone(), news.clone(), to));
-                }
-            }
-            Ok(None) => {}
-            Err(e) => log(format_args!("Cannot send the pushes of a message: {e}")),
+        let everyone = app.store.read(move |tx| {
+            let people = store::notified(tx, message_id)?;
+            people.into_iter().map(|user| store::subscriptions_of(tx, user)).collect::<store::Result<Vec<_>>>()
+        });
+        let everyone = match everyone.await {
+            Ok(everyone) => everyone.concat(),
+            Err(e) => return log(format_args!("Cannot send the pushes of a message: {e}")),
+        };
+        let now = app.clock.now();
+        let all = everyone.into_iter().filter(|to| !app.streams.is_looking(to.user_id, now)).map(|to| {
+            let service = service_of(&to.endpoint).unwrap_or_default();
+            let whose = Whose { service, workspace: app.id, user: to.user_id };
+            (whose, Push { app: app.clone(), message_id, to })
+        });
+        let dropped = app.post.turns.add(app.id, all);
+        if dropped > 0 {
+            log(format_args!(
+                "Pushes of /{} that were not sent, because {WAITING} newer ones wait: {dropped}",
+                app.address
+            ));
         }
+        send(&app.post);
     });
 }
 
-/// What to tell, and which browsers. `None`: it is not for anybody who has one, or it is gone already.
-fn news(tx: &Transaction, id: i64, address: &str, message_id: i64) -> store::Result<Option<(News, Vec<Subscription>)>> {
-    let people = store::notified(tx, message_id)?;
-    let everyone =
-        people.into_iter().map(|user| store::subscriptions_of(tx, user)).collect::<store::Result<Vec<_>>>()?;
-    let everyone = everyone.concat();
+/// Sends what has its turn now. Each that is done makes a place for another one.
+fn send(post: &Arc<Post>) {
+    while let Some((turn, push)) = post.turns.next() {
+        let post = post.clone();
+        tokio::spawn(async move {
+            if let Err(why) = attempt(&push).await {
+                log(failed(&push.to.endpoint, &why));
+            }
+            drop(turn);
+            send(&post);
+        });
+    }
+}
+
+/// What to tell this browser. `None`: nothing any more. It can have waited for a while, and since then the message can have been
+/// deleted, the person can have left, and the browser can have taken its subscription back.
+fn news(tx: &Transaction, app: &App, message_id: i64, to: &Subscription) -> store::Result<Option<News>> {
+    let is_for_them = store::notified(tx, message_id)?.contains(&to.user_id);
+    if !is_for_them || !store::subscriptions_of(tx, to.user_id)?.contains(to) {
+        return Ok(None);
+    }
     let message = store::message(tx, message_id)?;
-    if everyone.is_empty() || message.deleted_at.is_some() {
+    if message.deleted_at.is_some() {
         return Ok(None);
     }
     let author = store::user(tx, &UserRef::Id(message.user_id))?.name;
     let channel = store::channel(tx, message.channel_id)?;
-    let news = News {
+    let (id, address) = (app.id, &app.address);
+    Ok(Some(News {
         title: channel.name.map_or(author.clone(), |name| format!("{author} in #{name}")),
         workspace: store::workspace(tx)?.name,
         body: body(&message),
@@ -156,16 +191,7 @@ fn news(tx: &Transaction, id: i64, address: &str, message_id: i64) -> store::Res
             Some(root) => format!("/{address}/c/{}/t/{root}?m={message_id}", channel.id),
         },
         key: store::push_key(tx)?,
-    };
-    Ok(Some((news, everyone)))
-}
-
-/// One push to one browser. It is tried once.
-async fn deliver(app: App, news: Arc<News>, to: Subscription) {
-    let Ok(_turn) = app.post.turns.acquire().await else { return };
-    if let Err(why) = attempt(&app, &news, &to).await {
-        log(failed(&to.endpoint, &why));
-    }
+    }))
 }
 
 /// The line in the log. Never the whole address: whoever knows it can send there.
@@ -174,11 +200,26 @@ fn failed(endpoint: &str, why: &str) -> String {
     format!("A push to {} failed: {why}", host.unwrap_or_default())
 }
 
-async fn attempt(app: &App, news: &News, to: &Subscription) -> Result<(), String> {
+/// It is tried once.
+async fn attempt(push: &Push) -> Result<(), String> {
+    let Push { app, message_id, to } = push;
+    if app.post.silent.rests(&to.endpoint, Instant::now()) {
+        return Ok(());
+    }
+    // Again: the row can have come with a data folder of somebody else.
+    if !app.any_push_service
+        && let Err(e) = check(to)
+    {
+        forget(app, to).await?;
+        return Err(e.message);
+    }
     let (session, now) = (to.session_id, app.clock.now());
     // As late as can be: whoever has signed out since gets nothing more on that device.
     let workspaces = app.accounts.read(move |tx| store::workspaces_of_session(tx, session, now)).await;
     let Some(workspaces) = workspaces.map_err(|e| e.to_string())? else { return forget(app, to).await };
+    let (here, id, browser) = (app.clone(), *message_id, to.clone());
+    let news = app.store.read(move |tx| news(tx, &here, id, &browser)).await.map_err(|e| e.to_string())?;
+    let Some(news) = news else { return Ok(()) };
     let title = if workspaces > 1 { &format!("{} · {}", news.title, news.workspace) } else { &news.title };
     let what = json!({"title": title, "body": news.body, "tag": news.tag, "url": news.url}).to_string();
 
@@ -189,7 +230,11 @@ async fn attempt(app: &App, news: &News, to: &Subscription) -> Result<(), String
     let (mut parts, body) = push.into_parts();
     // Without it a phone that sleeps may get it much later.
     parts.headers.insert("urgency", HeaderValue::from_static("high"));
-    let answer = app.post.client()?.post(&to.endpoint).headers(parts.headers).body(body).send().await;
+    let answer = app.post.client(&app.times)?.post(&to.endpoint).headers(parts.headers).body(body).send().await;
+    let answered = !answer.as_ref().is_err_and(reqwest::Error::is_timeout);
+    if app.post.silent.note(&to.endpoint, answered, Instant::now()) {
+        return Err("no answer again, so nothing goes to this browser for 5 minutes".into());
+    }
     match answer.map_err(reason)?.status() {
         // The browser has taken its subscription back.
         StatusCode::NOT_FOUND | StatusCode::GONE => forget(app, to).await,
@@ -201,7 +246,7 @@ async fn attempt(app: &App, news: &News, to: &Subscription) -> Result<(), String
 /// Not with [`reqwest::Error`]'s own words: those have the address in them.
 fn reason(e: reqwest::Error) -> String {
     if e.is_timeout() {
-        return format!("no answer in {} seconds", PATIENCE.as_secs());
+        return "no answer in time".into();
     }
     let e = e.without_url();
     let mut last: &dyn std::error::Error = &e;
@@ -270,9 +315,11 @@ fn plain(text: &str) -> String {
 }
 
 /// Where the address after `](` ends: at its own bracket, so that `/wiki/Foo_(bar)` is whole. When none is, at the first one.
+/// An address has no spaces: a bracket behind one is of the text.
 fn address_end(link: &str) -> Option<usize> {
     let mut open = 0;
-    let mut ends = link.match_indices(['(', ')']).filter(|(_, bracket)| {
+    let address = link.split(char::is_whitespace).next()?;
+    let mut ends = address.match_indices(['(', ')']).filter(|(_, bracket)| {
         open += if *bracket == "(" { 1 } else { -1 };
         open == 0
     });
@@ -315,6 +362,7 @@ mod tests {
             ("a](b) [c](d", "a](b) [c](d"),
             ("[Foo](https://x.nl/wiki/Foo_(bar)), and (so) on", "Foo, and (so) on"),
             ("[a](b(c) more", "a more"),
+            ("[plan](https://x.nl/a(b) is ready, tell Ben (and Ada)) now", "plan is ready, tell Ben (and Ada)) now"),
             ("[[a](b)", "[a"),
             ("```js\nlet a = 1;\n```", "js let a = 1;"),
             ("snake_case and 田中", "snake_case and 田中"),

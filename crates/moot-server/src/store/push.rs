@@ -9,7 +9,7 @@ use super::Result;
 const MOST: u32 = 20;
 
 /// One browser, as it said it itself: contract.md, section 4, "push".
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Subscription {
     pub user_id: i64,
     /// In the server's database. When it has ended, nothing goes there any more.

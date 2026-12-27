@@ -39,6 +39,12 @@ export const fakePushService = (page: Page) => page.context().addInitScript(push
 /** The workspaces for which this browser has a subscription. */
 export const subscribed = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("fake-push:")).map((key) => key.slice("fake-push:".length)));
 
+/** The titles of the notifications that this browser shows, of all workspaces, once the page is done with what it does to them. Asked again and again, Chromium loses some. */
+export const shown = (page: Page) => page.evaluate(() => navigator.locks.request("moot.push", async () => {
+  const all = await Promise.all((await navigator.serviceWorker.getRegistrations()).map((one) => one.getNotifications()));
+  return all.flat().map(({ title }) => title);
+}));
+
 /** The worker of this workspace. */
 export async function workerOf(page: Page, workspace: string) {
   for (const worker of page.context().serviceWorkers()) if (new URL(await worker.evaluate("registration.scope")).pathname === `${workspace}/`) return worker;
