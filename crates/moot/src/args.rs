@@ -75,7 +75,8 @@ pub fn from_schema(input: &Map<String, Value>, positional: &[&str]) -> Vec<Arg> 
     let one = |(name, schema, shape): (&String, &Value, Shape)| {
         let mut arg = Arg::new(name.clone()).required(is_required(name));
         if let Some(help) = schema["description"].as_str() {
-            arg = arg.help(help.replace('\n', " "));
+            let forms = if shape == Shape::Time { " (2026-03-12, 3d, 12h)" } else { "" };
+            arg = arg.help(format!("{}{forms}", help.replace('\n', " ")));
         }
         let (shape, many) = match shape {
             Shape::List(one) => (*one, true),
@@ -132,7 +133,7 @@ mod tests {
                 "text": {"type": "string", "description": "Markdown,\nas you type it"},
                 "limit": {"type": "integer", "format": "uint32", "minimum": 0, "default": 200},
                 "thread": {"type": ["integer", "null"], "format": "int64"},
-                "from": {"type": ["integer", "null"], "format": "unix-ms"},
+                "from": {"type": ["integer", "null"], "format": "unix-ms", "description": "Only from then on"},
                 "notify_level": {"anyOf": [{"type": "string", "enum": ["all", "none"]}, {"type": "null"}]},
                 "private": {"type": "boolean", "default": false},
                 "credential": {"type": "object", "additionalProperties": true},
@@ -174,6 +175,12 @@ mod tests {
         ] {
             assert!(parse(&wrong.split(' ').collect::<Vec<_>>()).is_err(), "{wrong}");
         }
+    }
+
+    #[test]
+    fn the_help_says_how_a_time_is_typed() {
+        let help = Command::new("x").args(from_schema(&schema(), &["text"])).render_help().to_string();
+        assert!(help.contains("Only from then on (2026-03-12, 3d, 12h)"), "{help}");
     }
 
     #[test]

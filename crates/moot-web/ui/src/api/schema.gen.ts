@@ -1270,7 +1270,7 @@ export interface components {
              */
             thread?: number | null;
             /**
-             * @description Ids of files that you uploaded and have not sent yet, 10 at most. With one the text may be empty
+             * @description Ids of files that you uploaded and have not sent yet, 10 at most, in the order in which they are to stand. With one the text may be empty
              * @default []
              */
             files?: number[];
@@ -1653,7 +1653,7 @@ export interface components {
             last_reply_at: number | null;
             /** @description Up to 3 people who replied, latest first. */
             reply_user_ids: number[];
-            /** @description In the order they were uploaded. */
+            /** @description In the order in which `message.send` named them. */
             files: components["schemas"]["File"][];
             /** @description In the order each emoji was first used. */
             reactions: components["schemas"]["Reaction"][];

@@ -307,6 +307,12 @@ fn a_folder_that_cannot_be_written() {
     start(&data, give);
     assert_eq!(fs::read_dir(&data).unwrap().count(), 1, "it made something");
 
+    // One that was given to this user without what is in it.
+    mode(0o700);
+    File::create(data.join("server.db")).unwrap();
+    fs::set_permissions(data.join("server.db"), fs::Permissions::from_mode(0o400)).unwrap();
+    start(&data, give);
+
     // A command beside the server says so too, and not that there is no moot.
     mode(0o000);
     let (code, stdout, stderr) = run(home.path(), &["setup-link", "--data", data.to_str().unwrap()]);
@@ -1307,7 +1313,11 @@ async fn a_strange_project_folder() {
     // Nor to another machine.
     let lock = shop.hold("new\n192.168.1.5:9000\n");
     let away = "moot listens on 192.168.1.5:9000 here. Say so: --server http://192.168.1.5:9000";
-    asks.iter().for_each(|command| shop.fails(command, 6, away));
+    asks[1..].iter().for_each(|command| shop.fails(command, 6, away));
+    // `status` knows without asking.
+    let (code, stdout, stderr) = shop.run(&["status"]);
+    assert_eq!((code, stderr.as_str()), (Some(0), ""));
+    assert!(stdout.starts_with("moot runs at http://192.168.1.5:9000\nIts data is in "), "{stdout}");
     drop(lock);
 }
 

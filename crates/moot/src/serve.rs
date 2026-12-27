@@ -110,7 +110,12 @@ fn max_upload() -> Result<u64, String> {
 }
 
 /// Without a data folder: the demo.
-async fn serve(held: Option<(&Where, &Arc<Lock>)>, addr: &str, url: Option<String>, max_upload: u64) -> Result<(), String> {
+async fn serve(
+    held: Option<(&Where, &Arc<Lock>)>,
+    addr: &str,
+    url: Option<String>,
+    max_upload: u64,
+) -> Result<(), String> {
     let data = held.map(|(place, _)| place.data.as_path());
     let project = held.and_then(|(place, _)| place.project.clone());
     if let Some(data) = data.filter(|_| project.is_some()) {
@@ -262,7 +267,12 @@ impl Lock {
 fn can_write(data: &Path) -> io::Result<()> {
     let file = data.join("moot.lock.try");
     File::options().create(true).append(true).mode(0o600).open(&file)?;
-    fs::remove_file(file)
+    fs::remove_file(file)?;
+    // The folder can be given to somebody without what is in it.
+    match File::options().append(true).open(data.join("server.db")) {
+        Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
 }
 
 /// One line for whoever starts moot. hosting.md, section 3.

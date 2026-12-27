@@ -37,12 +37,14 @@ at the name where it was made.
    ```
 
    That runs until you close the terminal. To keep it running with systemd, as a user of its own, follow the five lines at the
-   top of `moot.service` in the same folder. On ARM the file is the one with `aarch64-linux`. On a Mac with Apple silicon it is
+   top of `moot.service` in the same folder. Do that before you open the setup link: with systemd moot keeps its data in
+   `/var/lib/moot`, and starts empty there. On ARM the file is the one with `aarch64-linux`. On a Mac with Apple silicon it is
    `aarch64-macos`, and `shasum -a 256 -c` checks it; use `curl`, because macOS stops what a browser downloaded.
 
-3. **Open the setup link** that `docker logs moot` shows. For a new one: `docker exec moot moot setup-link`. Without Docker, add
-   the address: `moot setup-link --url https://chat.example.com`. With systemd the link is in `journalctl -u moot`, and both this
-   command and `moot sign-in-link` need root and `--data /var/lib/moot`.
+3. **Open the setup link** that `docker logs moot` shows. For a new one: `docker exec moot moot setup-link`. Without Docker it is
+   in the terminal where moot started, and a new one needs the address:
+   `moot-0.5.0-x86_64-linux/moot setup-link --url https://chat.example.com`. With systemd the link is in `journalctl -u moot`, and
+   both this command and `moot sign-in-link` need root and `--data /var/lib/moot`.
 
 **When the name changes**, also from `localhost` to a real one, nothing is lost, but no passkey works at the new name. Stop moot
 (`docker rm --force moot`; the volume keeps everything) and start it with the new `MOOT_URL`. Make yourself a link with

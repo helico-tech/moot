@@ -281,6 +281,8 @@ async fn a_passkey_works_at_its_own_host_name() {
     let start = there.call("passkey.start", nothing()).await;
     assert_eq!(start["options"]["publicKey"]["excludeCredentials"], json!([]));
     assert_eq!(start["options"]["publicKey"]["rp"]["id"], "chat.example.com");
+    // Only at `localhost` there can be several, and the port in the name.
+    assert_eq!(start["options"]["publicKey"]["user"]["name"], "ada");
     let (new, _, _) = another(&there, "Named").await;
     sign_in(&local, &old).await;
     sign_in(&named, &new).await;

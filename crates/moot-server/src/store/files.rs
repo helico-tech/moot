@@ -67,14 +67,15 @@ pub fn file_for(tx: &Transaction, id: i64, user_id: i64) -> Result<Option<(File,
     Ok(may.then_some((file, sha256)))
 }
 
-/// Puts files on a message. `false`: one of them is not a loose upload of this person, and then the message must not be sent.
+/// Puts files on a message, in this order. `false`: one of them is not a loose upload of this person, and then the message must not be sent.
 pub fn attach(tx: &Transaction, message_id: i64, user_id: i64, files: &[i64]) -> Result<bool> {
     let sql = format!(
-        "UPDATE files AS f SET message_id = ?1 WHERE id = ?2 AND user_id = ?3 AND message_id IS NULL AND NOT {AVATAR}"
+        "UPDATE files AS f SET message_id = ?1, position = ?4
+         WHERE id = ?2 AND user_id = ?3 AND message_id IS NULL AND NOT {AVATAR}"
     );
     let mut attach = tx.prepare_cached(&sql)?;
-    for id in files {
-        if attach.execute([message_id, *id, user_id])? == 0 {
+    for (id, position) in files.iter().zip(0_i64..) {
+        if attach.execute([message_id, *id, user_id, position])? == 0 {
             return Ok(false);
         }
     }

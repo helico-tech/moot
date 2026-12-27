@@ -221,7 +221,7 @@ that cannot be looked into has none. **Without a `.moot` nothing in this section
 | `moot init` | makes `.moot` in the working folder and prints the folder and the address. It starts nothing. In a `.moot` that is there already it makes only what is missing, changes nothing, and prints the same | 0 |
 | `moot start` | starts the server in the background, waits until it listens, prints `moot runs at http://localhost:20417`, and `Set up moot: <link>` while nobody has. When it runs already: `moot already runs at …`, and on stderr when that is another version, as `status` does | 0; 1 when it did not start, with what it said |
 | `moot stop` | stops it and waits for that. When none runs it says so | 0; 6 when it still runs after 15 seconds |
-| `moot status` | `moot 0.5.0 runs at http://localhost:20417`, and the data folder. On stderr: that nobody has set it up yet; "This program is moot 0.6.0. To run that one: moot stop, then moot start." It asks the server (`server.info`) and opens no database, so it works beside a server of any version | 0; 6 when it does not run, is starting or stopping, or does not answer |
+| `moot status` | `moot 0.5.0 runs at http://localhost:20417`, and the data folder. On stderr: that nobody has set it up yet; "This program is moot 0.6.0. To run that one: moot stop, then moot start." It asks the server (`server.info`) and opens no database, so it works beside a server of any version. One at an address that is not loopback it does not ask: it prints the two lines without the version | 0; 6 when it does not run, is starting or stopping, or does not answer |
 | `moot logs` | prints `moot.log`; with `-f` it goes on until Ctrl+C, over restarts too. The server does not notice | 0; 4 when there is none yet |
 
 When `init` makes the folder it says on stderr: "Git skips .moot, other tools do not. Keep this folder out of iCloud, Dropbox and
@@ -580,6 +580,7 @@ CREATE TABLE files (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,      -- rows are really removed; an old link must not reach a new file
   user_id    INTEGER NOT NULL REFERENCES users (id), -- the uploader
   message_id INTEGER REFERENCES messages (id),       -- null until attached
+  position   INTEGER NOT NULL DEFAULT 0,             -- its place on the message: as message.send names them
   name       TEXT    NOT NULL,
   type       TEXT    NOT NULL,                       -- decided by the server (section 7)
   size       INTEGER NOT NULL,
@@ -814,7 +815,7 @@ struct Message {
   created_at: Time, edited_at: Time?, deleted_at: Time?,
   reply_count: u32, last_reply_at: Time?,
   reply_user_ids: Vec<Id>,        // up to 3 people who replied, latest first
-  files: Vec<File>,               // in upload order
+  files: Vec<File>,               // in the order message.send named them
   reactions: Vec<Reaction>,       // in the order each emoji was first used
   mentions: Vec<Id>,              // members named in the text, @channel written out: mark these
   notifies: Vec<Id>,              // everyone this message is for: count these (section 6)
@@ -1751,7 +1752,7 @@ only the SHA-256 of it. The one exception is an outgoing webhook's signing key.
 ### Rate and size limits
 
 A request whose headers take over 10 seconds is cut off, and one whose body takes over 30 is `invalid`: "The request
-broke off."
+broke off." For an upload the 30 seconds count between two pieces of it (section 7).
 
 Token buckets in memory: a bucket holds `size` and refills at the given rate. Empty: `rate_limited`.
 

@@ -23,7 +23,7 @@ const MESSAGE: &str = concat!(
            FROM reactions WHERE message_id = m.id GROUP BY emoji)),
     (SELECT json_group_array(",
     file_json!(),
-    " ORDER BY f.id) FROM files f WHERE f.message_id = m.id)"
+    " ORDER BY f.position) FROM files f WHERE f.message_id = m.id)"
 );
 /// A deleted one still shows when it has replies.
 const SHOWN: &str = "(m.deleted_at IS NULL OR m.reply_count > 0)";

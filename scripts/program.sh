@@ -38,9 +38,12 @@ COPYFILE_DISABLE=1 tar -C "$work/in" "${owner[@]}" -czf "$work/$name.tar.gz" "$n
 # ---- Try it: what comes out of the file, not what went in
 tar -C "$work/out" -xzf "$work/$name.tar.gz"
 moot="$work/out/$name/moot"
-if [ "${machine#*-}" = linux ] && readelf --program-headers --wide "$moot" | grep INTERP; then
-  echo "program: it needs a library of the system, so it does not run on every Linux" >&2
-  exit 1
+if [ "${machine#*-}" = linux ]; then
+  headers="$(readelf --program-headers --wide "$moot")" # by itself: without readelf the script ends here
+  if grep INTERP <<< "$headers"; then
+    echo "program: it needs a library of the system, so it does not run on every Linux" >&2
+    exit 1
+  fi
 fi
 [ "$("$moot" --version)" = "moot $version" ]
 "$moot" serve --demo --addr 127.0.0.1:0 > "$work/lines" &

@@ -270,7 +270,7 @@ pub struct Message {
     pub last_reply_at: Option<Time>,
     /// Up to 3 people who replied, latest first.
     pub reply_user_ids: Vec<i64>,
-    /// In the order they were uploaded.
+    /// In the order in which `message.send` named them.
     pub files: Vec<File>,
     /// In the order each emoji was first used.
     pub reactions: Vec<Reaction>,
@@ -663,7 +663,7 @@ pub struct SendMessage {
     pub text: String,
     /// A message's id: this answers it, in its thread
     pub thread: Option<i64>,
-    /// Ids of files that you uploaded and have not sent yet, 10 at most. With one the text may be empty
+    /// Ids of files that you uploaded and have not sent yet, 10 at most, in the order in which they are to stand. With one the text may be empty
     #[serde(default)]
     pub files: Vec<i64>,
     /// Any text of your own, up to 64 characters. The same one again sends nothing, and answers with the first message

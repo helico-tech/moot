@@ -321,6 +321,10 @@ async fn a_private_channel_leaves_no_trace() {
     ada.call("channel.add_member", json!({"channel": id, "user": dan.id})).await;
     assert_eq!(download(&dan, file).await.0, 200);
     ada.call("channel.remove_member", json!({"channel": id, "user": dan.id})).await;
+    let input =
+        json!({"channel": id, "text": "Nor this", "files": [ada.upload("nobody.txt", "text/plain", b"nobody").await]});
+    let second = ada.call("message.send", input).await;
+    ada.call("file.delete", json!({"file_id": second["files"][0]["id"]})).await;
     ada.call("channel.archive", json!({"channel": id})).await;
 
     let told = hers.up_to_now().await;
@@ -333,6 +337,8 @@ async fn a_private_channel_leaves_no_trace() {
         "message.created",
         "member.joined",
         "member.left",
+        "message.created",
+        "message.updated",
         "channel.archived",
     ];
     assert_eq!(told, all);

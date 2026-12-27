@@ -332,13 +332,14 @@ mod send {
         assert_eq!((e.status, e.message.as_str()), (400, "You can add 10 files at a time."));
         assert_eq!(e.field.as_deref(), Some("files"));
 
-        // Only files: then nobody has to write something. They stand in the order in which they were uploaded.
+        // Only files: then nobody has to write something. They stand in the order in which she names them.
         let mut events = ben.events().await;
-        let mut input = of(&files[..10]);
+        let named: Vec<_> = files[..10].iter().rev().copied().collect();
+        let mut input = of(&named);
         input["nonce"] = json!("a");
         let sent = ada.call("message.send", input.clone()).await;
         assert_eq!((&sent["text"], sent["files"].as_array().unwrap().len()), (&json!(""), 10));
-        for (file, i) in sent["files"].as_array().unwrap().iter().zip(1..) {
+        for (file, i) in sent["files"].as_array().unwrap().iter().zip((1..=10).rev()) {
             assert_eq!((&file["name"], &file["message_id"]), (&json!(format!("{i}.txt")), &sent["id"]));
             assert_eq!(file["url"], format!("/files/{}/{i}.txt", file["id"]));
         }

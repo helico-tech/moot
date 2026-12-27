@@ -3,6 +3,7 @@ CREATE TABLE files (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,      -- rows are really removed; an old link must not reach a new file
   user_id    INTEGER NOT NULL REFERENCES users (id), -- the uploader
   message_id INTEGER REFERENCES messages (id),       -- null until attached
+  position   INTEGER NOT NULL DEFAULT 0,             -- its place on the message: as message.send names them
   name       TEXT    NOT NULL,
   type       TEXT    NOT NULL,                       -- decided by the server (section 7)
   size       INTEGER NOT NULL,

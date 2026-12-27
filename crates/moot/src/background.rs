@@ -229,11 +229,20 @@ fn stop() -> Result<(), Failure> {
 
 fn status() -> Result<(), Failure> {
     let project = here(" If Homebrew runs your moot: brew services info moot")?;
+    let data = || say(&format!("Its data is in {}", project.data().display()));
+    // Somebody typed another address than one of this machine. A command does not ask there, but this one knows where it runs.
+    if let Some(Held { addr: Some(addr), .. }) = project.server()?
+        && !addr.ip().is_loopback()
+    {
+        say(&format!("moot runs at {}", home(None, &addr.to_string())));
+        data();
+        return Ok(());
+    }
     let addr = project.running()?;
     let info = ask(addr)?;
     let version = plain(info["version"].as_str().unwrap_or_default());
     say(&format!("moot {version} runs at {}", home(None, &addr.to_string())));
-    say(&format!("Its data is in {}", project.data().display()));
+    data();
     if info["needs_setup"] == true {
         log("Nobody has set it up yet. moot setup-link makes the link.");
     }
