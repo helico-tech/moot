@@ -5,6 +5,7 @@ import { changed, type Message } from "@/api/messages";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/toast";
+import { inWords } from "@/lib/files";
 
 type Props = Pick<ComponentProps<typeof Dialog>, "trigger" | "open" | "back"> & {
   /** What it says. */
@@ -49,5 +50,5 @@ export function DeleteMessage({ message, open, back, onClose }: RealProps) {
     onClose(true);
     changed(qc, { ...message, text: "", deleted_at: Date.now() });
   };
-  return <AskDelete text={message.text} open={open} back={back} onOpenChange={() => onClose(false)} onDelete={remove} />;
+  return <AskDelete text={inWords(message)} open={open} back={back} onOpenChange={() => onClose(false)} onDelete={remove} />;
 }

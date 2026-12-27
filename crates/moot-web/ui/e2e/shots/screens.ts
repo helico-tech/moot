@@ -203,9 +203,11 @@ const replyTo = (text: string) => async (page: Page) => {
 /** Tom answers in a thread of Mia while she is somewhere else, and then she goes there. */
 const threadNews = async (page: Page, server: TestServer) => {
   const api = callerOf(server, TOM), { id: channel } = await api("channel.show", { channel: "general" }), { items } = await api("message.list", { channel, limit: 60 });
+  const back = page.getByRole("button", { name: /^Back to your conversations/ }), phone = await back.isVisible();
+  // When she leaves before she has read `#website`, that one still counts.
+  await (phone ? page.getByRole("button", { name: "Back to your conversations, 1 new for you" }) : page.getByRole("link", { name: "website", exact: true })).waitFor();
   await api("message.send", { channel, thread: items.find(({ text }) => text === MINE)!.id, text: "The lamp is in. It looks great." });
-  const back = page.getByRole("button", { name: "Back to your conversations" });
-  if (await back.isVisible()) await back.click();
+  if (phone) await back.click();
   await page.getByRole("link", { name: "general, 1 new for you" }).click();
   await page.getByRole("button", { name: "New replies in a thread" }).waitFor();
 };
@@ -439,6 +441,9 @@ export const screens: Screen[] = [
     },
   },
   { id: "conversation/thread-open", path: threadOf(14), reach: inThread },
+  { id: "conversation/pictures", path: "/c/workshop", reach: (page) => page.getByRole("button", { name: "Open Coffee and a drawing.webp" }).waitFor() },
+  { id: "conversation/viewer", path: "/c/workshop", reach: async (page) => { await press(page, "Open Tandem at sunset.webp"); await page.getByRole("dialog", { name: "Tandem at sunset.webp" }).getByRole("img").evaluate((img: HTMLImageElement) => img.decode()); } },
+  { id: "conversation/files-failed", path: "/c/workshop", before: (page) => page.route("**/files/**", (route) => route.fulfill({ status: 404 })), reach: (page) => page.getByText("Can’t show this file").last().waitFor(), allow: [/404/] },
   { id: "conversation/thread-one", path: threadOf(1), reach: inThread },
   { id: "conversation/thread-empty", path: "/c/general", reach: replyTo(TOMS) },
   {
@@ -565,6 +570,14 @@ export const screens: Screen[] = [
   { id: "emoji/found", path: "/c/general", reach: pick("heart") },
   { id: "emoji/none", path: "/c/general", reach: pick("zzzz") },
   { id: "direct/one", path: "/", reach: direct("Tom Becker") },
+  {
+    id: "direct/files", path: "/",
+    reach: async (page) => {
+      // Once it is read it stands at its end, and moves no more by itself.
+      await Promise.all([page.waitForResponse(/channel\.mark_read$/), direct("Tom Becker")(page)]);
+      await page.getByRole("group", { name: "Files", exact: true }).evaluate((el) => el.scrollIntoView({ block: "center" }));
+    },
+  },
   { id: "direct/several", path: "/", reach: direct("Priya Nair, Jonas Weber") },
   { id: "direct/long-name", path: "/", reach: direct("Maximiliane von Hohenberg-Lichtenstein") },
   { id: "direct/deactivated", path: "/", reach: direct("Noor de Vries") },

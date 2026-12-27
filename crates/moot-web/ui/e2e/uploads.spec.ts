@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { box, message, send } from "./chat";
 import { expect, test } from "./fixtures";
 import { bytes, give, type Given, picture } from "./given";
@@ -20,7 +20,9 @@ async function pick(page: Page, files: Given[], label = "Add files") {
   await button(page, label).click();
   await (await chooser).setFiles(files);
 }
-const sent = (page: Page) => page.getByRole("log").getByRole("list", { name: "Files" }).getByRole("link");
+/** The files of the messages: cards, and pictures in their place. */
+const sent = (on: Page | Locator) => on.getByRole("log").getByRole("group", { name: "Files", exact: true }).locator("a, [data-slot=picture]");
+const names = (on: Page | Locator) => expect.poll(() => sent(on).evaluateAll((all) => all.map((one) => (one.querySelector("[title]") ?? one).getAttribute("title"))));
 const sha256 = (data: Buffer) => createHash("sha256").update(data).digest("hex");
 
 test("E3-01 a file that is picked, one that is pasted and one that is dropped go with the text @webkit", async ({ server }) => {
@@ -52,9 +54,9 @@ test("E3-01 a file that is picked, one that is pasted and one that is dropped go
   await expect(tiles(page)).toHaveCount(0);
   await expect(box(page)).toHaveValue("");
   await expect(message(page, "The plan, and how it looks.")).toBeVisible();
-  await expect(sent(his)).toHaveText(["frame plan.pdf400 KB", /^photo\.png/, /^wide\.png/]); // in the order in which they were added
+  await names(his).toEqual(["frame plan.pdf", "photo.png", "wide.png"]); // in the order in which they were added
   for (const [i, { buffer }] of [plan, photo, wide].entries()) {
-    const got = await his.context().request.get(server.url + (await sent(his).nth(i).getAttribute("href")));
+    const got = await his.context().request.get(await sent(his).nth(i).evaluate((one) => (one as HTMLAnchorElement).href ?? one.querySelector("img")!.src));
     expect(sha256(await got.body())).toBe(sha256(buffer));
   }
   // The browser has measured the pictures, so that there is room for them before they load.
@@ -72,13 +74,13 @@ test("E3-01 a file that is picked, one that is pasted and one that is dropped go
   await expect(tiles(page, "Reply in thread")).toHaveCount(1);
   await expect(tiles(page)).toHaveCount(0);
   await button(page, "Send to thread").click();
-  await expect(pane.getByRole("log").getByRole("link", { name: /wide\.png/ })).toHaveCount(2); // the one above is of the root
+  await names(pane).toEqual(["frame plan.pdf", "photo.png", "wide.png", "wide.png"]); // the first three are of the root
   const { id } = await mia.api("dm.open", { users: ["ben"] });
   await page.goto(`/c/${id}`);
   await pick(page, [photo]);
   await expect(tiles(page, "Message Ben Okafor")).toHaveCount(1);
   await button(page, "Send").click();
-  await expect(sent(page)).toHaveText([/^photo\.png/]);
+  await names(page).toEqual(["photo.png"]);
 });
 
 test.describe("with a limit of 1 MB", () => {
@@ -93,7 +95,7 @@ test.describe("with a limit of 1 MB", () => {
     await expect(box(page)).toHaveValue("Both of them.");
     await page.keyboard.press("Enter");
     await expect(message(page, "Both of them.")).toBeVisible();
-    await expect(sent(page)).toHaveText([/^small\.zip/]);
+    await names(page).toEqual(["small.zip"]);
     expect(asked).toEqual(["small.zip"]);
 
     // Ten at a time.
@@ -219,10 +221,10 @@ test("a message that did not go because of its file says so to who has left the 
   await page.route("**/api/v1/message.send", (route) => route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "Not now." } } }));
   await button(page, "Send").click();
   await expect(page.getByText("Not sent.")).toBeVisible();
-  await expect(sent(page)).toHaveText([/^a\.zip/]);
+  await names(page).toEqual(["a.zip"]);
   await page.unroute("**/api/v1/message.send");
   await page.reload();
-  await expect(sent(page)).toHaveText([/^a\.zip/]);
+  await names(page).toEqual(["a.zip"]);
   await button(page, "Try again").click();
   await expect(page.getByText("Not sent.")).toHaveCount(0);
   await expect(async () => expect((await mia.api("message.list", { channel: 1 })).items.map(({ text, files }) => [text, files.map(({ name }) => name)])).toEqual([["With the file.", ["a.zip"]]])).toPass();
@@ -240,7 +242,7 @@ test("a thread that goes leaves its files to the channel, and a text that is pas
   await expect(tiles(page)).toHaveCount(1);
   await expect(box(page)).toHaveValue("Here it is.");
   await box(page).press("Enter");
-  await expect(sent(page)).toHaveText([/^plan\.zip/]);
+  await names(page).toEqual(["plan.zip"]);
 });
 
 test("on a phone files are picked, sent and taken off with a finger", async ({ server }) => {
@@ -252,5 +254,5 @@ test("on a phone files are picked, sent and taken off with a finger", async ({ s
   await button(page, "Remove two.zip").tap();
   await expect(tiles(page)).toHaveCount(1);
   await send(page, "One");
-  await expect(sent(page)).toHaveText([/^one\.png/]);
+  await names(page).toEqual(["one.png"]);
 });

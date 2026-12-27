@@ -2328,6 +2328,57 @@
         }
       }
     },
+    "/{workspace}/api/v1/file.delete": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "file.delete",
+        "summary": "Deletes a file for everyone. You uploaded it, or you are an admin. A message that has nothing else goes with it.",
+        "tags": [
+          "file"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OneFile"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Nothing"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/{workspace}/api/v1/invite.create": {
       "parameters": [
         {

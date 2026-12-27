@@ -105,6 +105,15 @@ export class Person implements Who {
     this.api = callerOf(server, who, cookie);
   }
 
+  /** Puts a file on the server, for `files` of `message.send`. `query`: `width=1600&height=900` of a picture. */
+  async upload(name: string, type: string, body: string | Uint8Array<ArrayBuffer>, query = ""): Promise<Output<"file.show">> {
+    if (!this.#cookie) throw new Error(`${this.handle} has no session to upload with`);
+    const { url, workspace } = this.#server;
+    const answer = await fetch(`${url}${workspace}/api/v1/files?name=${encodeURIComponent(name)}&${query}`, { method: "POST", headers: { "content-type": type, origin: url, cookie: this.#cookie }, body });
+    if (!answer.ok) throw new Error(`upload as ${this.handle}: ${await answer.text()}`);
+    return (await answer.json()) as Output<"file.show">;
+  }
+
   /** A page of their own, signed in. A second one is another tab of the same browser; a phone is another device. */
   async open(path = "/", { size = "desktop" }: { size?: Size } = {}): Promise<Page> {
     if (!this.#devices.has(size)) this.#devices.set(size, this.#device(size));

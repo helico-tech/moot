@@ -170,6 +170,9 @@ macro_rules! operations {
                 /// One file: its name, its type, its size and where to download it.
                 /// moot file show 12
                 file.show(file_id): Query, Member, mcp: true, OneFile => File;
+                /// Deletes a file for everyone. You uploaded it, or you are an admin. A message that has nothing else goes with it.
+                /// moot file delete 12
+                file.delete(file_id): Destructive, Member, mcp: true, OneFile => Nothing;
                 /// Makes a link that lets people in.
                 /// moot invite create --days 7 --max-uses 10
                 invite.create(): Edit, Member, mcp: false, CreateInvite => NewInvite;

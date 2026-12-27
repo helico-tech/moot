@@ -53,7 +53,7 @@ export function Editor({ message, channel, boot, keyed, reopened = false, onDone
   };
   const save = async () => {
     if (left < 0 || sending) return;
-    if (!shown) return onEmpty();
+    if (!shown && !message.files.length) return onEmpty();
     if (shown === message.text) return leave();
     setSending(true);
     try {

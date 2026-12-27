@@ -1,10 +1,51 @@
-use moot_api::{ApiError, ErrorCode, File, OneFile};
+use moot_api::{ApiError, ErrorCode, EventBody, File, Nothing, OneFile, Role};
 
-use super::Cx;
-use crate::{App, store};
+use super::{Cx, invalid};
+use crate::store::{self, Out, Sent, Transaction};
+use crate::{App, auth};
 
 pub async fn show(app: &App, cx: &Cx, input: OneFile) -> Result<File, ApiError> {
     Ok(find(app, cx.caller()?.id, input.file_id).await?.0)
+}
+
+pub async fn delete(app: &App, cx: &Cx, input: OneFile) -> Result<Nothing, ApiError> {
+    let (caller, now) = (cx.caller()?, app.clock.now());
+    let (me, admin) = (caller.id, caller.role != Role::Member);
+    let app = app.clone();
+    let delete = move |tx: &Transaction, out: &mut Out| {
+        let (file, sha256) = store::file_for(tx, input.file_id, me)?.ok_or_else(gone)?;
+        if file.user_id != me && !admin {
+            let text = "Only an admin can do this, or the person who uploaded it.";
+            return Err(ApiError::new(ErrorCode::Forbidden, text).into());
+        }
+        if store::is_avatar(tx, file.id)? {
+            return Err(invalid("This is somebody’s picture. Change it in their profile.").into());
+        }
+        store::remove_file(tx, file.id)?;
+        // Of one that nobody has sent, nobody has heard.
+        let Some(id) = file.message_id else { return Ok(sha256) };
+        let left = store::message(tx, id)?;
+        let empty = left.text.is_empty() && left.files.is_empty();
+        if empty {
+            store::delete_message(tx, id, now)?;
+        }
+        let message = if empty { store::message(tx, id)? } else { left };
+        let (channel_id, thread) = (Some(message.channel_id), store::thread_of(tx, &message)?);
+        let body = if empty {
+            EventBody::MessageDeleted { message, thread }
+        } else {
+            EventBody::MessageUpdated { message, thread }
+        };
+        out.events.push(Sent { channel_id, user_id: None, body });
+        Ok(sha256)
+    };
+    // Also when whoever asks is gone in between: the bytes do not stay behind.
+    let to_the_end = auth::to_the_end(async move {
+        let sha256 = app.store.write(delete).await?;
+        app.files.remove(&app.store, vec![sha256]).await;
+        Ok(Nothing {})
+    });
+    to_the_end.await
 }
 
 /// A file that this person may read, and the sha256 of its bytes. The download asks here too.

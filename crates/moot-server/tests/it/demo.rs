@@ -296,3 +296,37 @@ async fn what_mia_is_signed_in_with() {
     // Now, three days ago and ten days ago.
     assert_eq!(sessions, ["mia|20", "mia|1|4320", "mia|14400"]);
 }
+
+/// Pictures of every shape, and each kind of file: testing.md, section 5.
+#[tokio::test]
+async fn the_files() {
+    let app = filled().await;
+    let sent = app.store.read(|tx| {
+        let mut sent = Vec::new();
+        for channel in store::channels_of(tx, 1)? {
+            for message in store::messages(tx, channel.id, None, Part::Newest, 1000)?.items {
+                if !message.files.is_empty() {
+                    sent.push((channel.name.clone().unwrap_or("dm".into()), message));
+                }
+            }
+        }
+        Ok(sent)
+    });
+    let sent = sent.await.unwrap();
+    let of = |name: &'static str| sent.iter().filter(move |(channel, _)| channel == name).map(|(_, message)| message);
+    let sizes = |m: &Message| m.files.iter().map(|f| f.width.zip(f.height).unwrap()).collect::<Vec<_>>();
+    let four = vec![(1600, 1000), (1200, 900), (900, 1200), (1200, 1200)];
+    let pictures: Vec<_> = of("workshop").map(sizes).collect();
+    assert_eq!(pictures, [vec![(1600, 900)], vec![(4000, 300)], vec![(900, 1200)], four]);
+    let mut kinds: Vec<Vec<_>> = of("dm").map(|m| m.files.iter().map(|f| f.r#type.as_str()).collect()).collect();
+    kinds.sort();
+    assert_eq!(kinds, [vec!["application/pdf", "application/zip", "audio/wav"], vec!["text/csv"]]);
+    assert!(of("dm").any(|m| m.files[0].name.chars().count() == 120));
+    // Whoever sent it uploaded it, just then.
+    assert!(sent.iter().all(|(_, m)| m.files.iter().all(|f| (f.user_id, f.created_at) == (m.user_id, m.created_at))));
+
+    // All of it is in the program.
+    let demo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("demo");
+    let size: u64 = std::fs::read_dir(demo).unwrap().map(|file| file.unwrap().metadata().unwrap().len()).sum();
+    assert!(size < 500_000, "the demo is {size} bytes");
+}

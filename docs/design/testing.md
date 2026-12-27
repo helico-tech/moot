@@ -621,7 +621,7 @@ me" — its label is cut off`.
 | `jump` (new) | things that move while the page settles | layout shift over 0.02 |
 | `focus` (new, desktop) | Tab through up to 60 stops: a stop with no visible ring, with a side of the ring cut off, hidden, or outside an open dialog | ring under 2 px or under 3:1. The composer may show it by a border that reaches 3:1 |
 | `edge` (new) | the left edges of header, messages, dividers and composer that are not on one line; names, text, the box of an edit, chips and thread lines that are not on one | more than 1 px |
-| `size` (new) | a part with another height or width than ui.md says: header 52; sidebar row 28; control 28, 32 or 40, phone 44; dialog 480, 400 or 560 | more than 1 px |
+| `size` (new) | a part with another height or width than ui.md says: header 52; sidebar row 28; control 28, 32 or 40, phone 44; dialog 480, 400 or 560 (not the image viewer, which has all of the window) | more than 1 px |
 | `type` (new) | text whose size, line height or weight is not in ui.md's table, or Inter not loaded. The row `code` is for the monospace font alone. Initials in an avatar and a message of only emoji are excepted | any |
 | `token` (new) | a colour or a corner radius that is no token | any |
 | `console` (new) | console errors, uncaught errors, content-security-policy reports, failed requests | any that `allow` does not name |

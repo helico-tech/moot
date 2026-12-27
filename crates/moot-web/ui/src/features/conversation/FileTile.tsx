@@ -1,19 +1,11 @@
 import { useState } from "react";
 import type { Upload } from "@/api/uploads";
 import { Button } from "@/components/ui/button";
-import { Icon, type IconName } from "@/components/ui/icon";
+import { FileName, iconOf } from "@/components/ui/file-name";
+import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
 import { Progress } from "@/components/ui/progress";
 import { size } from "@/lib/format";
-
-/** What a file is, at a glance. */
-export const iconOf = (type: string): IconName => (type.startsWith("image/") ? "image" : /^(video|audio)\//.test(type) ? "play" : "doc");
-
-/** The name of a file on one line. A long one that does not fit is cut before its ending. */
-export function FileName({ name }: { name: string }) {
-  const dot = name.lastIndexOf("."), at = name.length > 16 && dot > 0 && name.length - dot <= 10 ? dot : name.length; // a short one stays whole, for who hears it
-  return <span dir="auto" title={name} className="flex min-w-0 font-medium whitespace-pre"><span className="truncate">{name.slice(0, at)}</span>{name.slice(at)}</span>;
-}
 
 type Props = { upload: Upload; onAgain: () => void; onRemove: () => void };
 

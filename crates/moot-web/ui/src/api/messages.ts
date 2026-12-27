@@ -117,6 +117,14 @@ export const changed = (qc: QueryClient, message: Message) => onLists(qc, messag
   return known && (message.deleted_at !== null || at(known) < at(message)) ? patchPage(page, { type: "message.updated", at: 0, data: { message: withThread(message, known), thread: null } }) : page;
 });
 
+/** The same for a file of a message that I have deleted. When it was all that there was, the message is gone with it. */
+export const withoutFile = (qc: QueryClient, message: Message, file: number) => onLists(qc, message, (page) => {
+  const known = page.root?.id === message.id ? page.root : find(page, message.id);
+  if (!known?.files.some(({ id }) => id === file)) return page;
+  const files = known.files.filter(({ id }) => id !== file), gone = files.length === 0 && known.text === "";
+  return patchPage(page, { type: "message.updated", at: 0, data: { message: { ...known, files, ...(gone && { deleted_at: Date.now() }) }, thread: null } });
+});
+
 /** An event about messages, on every list that it is for. */
 export function patchLists(qc: QueryClient, event: Event) {
   recent.push(event);

@@ -31,7 +31,7 @@ enum Rule {
     InChannel,
     /// An admin. In a private channel only one who is in it.
     AdminWhoCanRead,
-    /// Who made the channel, and an admin who can read it.
+    /// Who made the channel or uploaded the file, and an admin who can read it.
     CreatorOrAdmin,
     /// Who wrote the message. An admin does not either.
     Author,
@@ -65,7 +65,7 @@ fn rule(id: &str) -> Rule {
         | "file.show" => Rule::CanRead,
         "channel.update" | "channel.add_member" | "channel.mark_read" | "channel.set_notify" | "message.send"
         | "message.react" | "message.unreact" => Rule::InChannel,
-        "channel.archive" | "channel.remove_member" => Rule::CreatorOrAdmin,
+        "channel.archive" | "channel.remove_member" | "file.delete" => Rule::CreatorOrAdmin,
         "message.edit" => Rule::Author,
         "message.delete" => Rule::AuthorOrAdmin,
         "channel.unarchive" => Rule::AdminWhoCanRead,

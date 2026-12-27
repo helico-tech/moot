@@ -249,7 +249,7 @@ One pane at a time. Each pane is a route, so the browser's back works. The arrow
 - The sidebar is the home page; your avatar moves to its top right and opens the same menu.
 - **Header:** ‹ ("Back to your conversations"), whose arrow stands on the gutter while its 44 px target begins at the edge of the screen, then icon and name as one button that opens the people page (in a direct message: the profile), bell, ⋯. The ⋯ sheet starts with the channel's name and full topic, then "People" with the count, then the menu of 5.3.
 - **The back arrow carries a pill** with the sum of the pills of all other conversations.
-- **Nothing needs a hover.** The sheet of a pressed message starts with its author, full date and time, and "Edited 09:25" on a line of its own when it was. Copy on code and Download on files are always visible.
+- **Nothing needs a hover.** The sheet of a pressed message starts with its author, full date and time, and "Edited 09:25" on a line of its own when it was. Copy on code and ⋯ on files are always visible; what a picture has there is in the viewer.
 - Every control measures 44 × 44 px or more. A smaller drawing sits inside it: a reaction (32 px high), an avatar beside a message (36 px). An author's name is not a control here; the avatar is.
 - Dialogs, menus, popovers and the emoji picker are bottom sheets (12 px top radius, a 36 × 4 px grab bar, height at most 90%). The text of a menu starts 16 px from the edge, that of a dialog 24 px, as on a desktop: a menu keeps the 16 px for its rows, whose ground goes to 8. The profile, the people list and search are full pages.
 - Safe areas come from `env(safe-area-inset-*)`. The viewport has `interactive-widget=resizes-content`; on iOS the shell's height follows `visualViewport.height`, so the composer sits on the keyboard.
@@ -640,7 +640,7 @@ The last press counts. A press elsewhere, a key, another page or another layer t
 | Invite people | Expires after (1, 7 or 30 days; default 7), People who can use it (1, 10, 100; default 10), "Create link". Then: the link in a `copy-field`, "Anyone with this link can join until 31 December, 10 people at most. It is shown only once.", "Done". When the link's host is `localhost`: a `warn` notice above it, because the link works only on this computer | `invite.create` |
 | New workspace | Name, Address (with the server's address as its prefix; suggested from the name), "Create workspace". For a server admin | `workspace.create`, opens it. Address taken or refused: field error. Closed before the answer comes: one stays where one is and the workspace is in the lists; what went wrong is a toast |
 | Keyboard shortcuts | the table of section 7 in two columns: what a key does, and the key | none |
-| Image viewer | the picture on `--scrim-image`, at most its own size; name, author, time; Download, ✕; arrows between the message's pictures | none |
+| Image viewer | all of the window: the picture on `--scrim-image`, at most its own size; name, author, time; for the uploader or an admin a bin (it asks), Download, ✕; arrows between the message's pictures, also with ← and →. On a phone the arrows are below the picture, with "1 of 4" between them. Esc, Back and a press beside the picture close it. When the picture that shows is deleted, the next one takes its place | `file.delete` |
 
 ### 5.10 Channel browser, `/channels`
 
@@ -804,13 +804,14 @@ two become one: `Today · New`.
 | Kind | Look |
 |---|---|
 | One picture | its shape, at most 400 × 320, 8 px radius, 1 px border; the space is reserved from its width and height, `--hover` until it loads; opens the viewer. Never under 80 px on a side (then cropped). Size not known: a box of 400 × 320, fitted inside |
-| Several pictures | squares of 160 px, cropped, 4 px apart, wrapping |
+| Several pictures | squares of 160 px, cropped, 4 px apart, wrapping; in a narrow column two side by side |
 | Video | the browser's player in a box of 400 × 225, black behind; nothing preloaded but its length |
 | Sound | the browser's player, 400 px wide |
-| PDF, others | a card up to 360 × 56: type icon (image for pictures, play for video and sound, doc for all else), name (cut in the middle, the ending stays), size, Download on hover. A PDF opens in a new tab |
-| Could not load | the card with "Can't show this file" |
+| PDF, others | a card up to 360 × 56: type icon (image for pictures, play for video and sound, doc for all else), name (cut in the middle, the ending stays), size, Download on hover. A press downloads it; a PDF opens in a new tab |
+| Could not load | in the room of the picture or the player, so that no line moves: type icon, name, "Can’t show this file" |
 
-⋯ on a file: Download, Delete file (`file.delete`; uploader or admin; asks).
+⋯ on a file, on hover, at the corner of a picture or a video and at the end of the rest: Download, Delete file (`file.delete`; uploader or admin; asks).
+On a touch screen it is always there, but not on a picture: there the viewer has both.
 
 **Typing.** `typing.start` at most every 3 s while the text in the channel's composer changes. Shown for 5 s after the last one, never your own: "Priya is typing…", "Priya and Tom are typing…", "Several people are typing…". The thread composer does not send it.
 
@@ -975,6 +976,9 @@ archive, access token, incoming webhook, outgoing webhook.
 | Message refused (the server) | Write something first. · Use at most {8000} characters. |
 | Delete message | Delete this message? · It goes away for everyone. |
 | Delete file | Delete {frame-plan.pdf}? · It goes away for everyone. |
+| Files of a message | Open {photo.png} · More about {frame-plan.pdf} · Download · Delete file · Can’t show this file |
+| Image viewer | Picture before · Next picture · {2} of {4} (its tooltips, and on a phone the count) |
+| File refused (the server) | That file is gone. · Only an admin can do this, or the person who uploaded it. · This is somebody’s picture. Change it in their profile. |
 | Remove a person | Remove {Lee} from #{money}? · They can come back only when someone adds them. |
 | Leave private channel | Leave #{money}? · You can come back only when someone adds you. (the last one in it: Nobody else is in it. Once you leave, nobody can read it any more.) |
 | Left | You left #{random}. · Undo |
