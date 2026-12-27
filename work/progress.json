@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-27T07:08:12.973Z",
+  "updated": "2026-12-27T07:08:44.674Z",
   "phase": "build",
-  "now": "",
+  "now": "0.4.0: tested whole and reviewed",
   "milestones": [
     {
       "id": "M0",
@@ -257,8 +257,80 @@
         {
           "id": "M2-08",
           "title": "Release 0.3.0",
-          "status": "doing",
+          "status": "done",
           "note": "release 0.3.0",
+          "ui": false,
+          "release": true
+        }
+      ]
+    },
+    {
+      "id": "M2.5",
+      "title": "Workspaces and passkeys",
+      "version": "0.4.0",
+      "status": "doing",
+      "release": null,
+      "gates": {
+        "ci": "pending",
+        "e2e": "pending",
+        "design": "pending",
+        "security": "pending"
+      },
+      "stories": [
+        {
+          "id": "M2.5-01",
+          "title": "A server with workspaces",
+          "status": "done",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M2.5-02",
+          "title": "Passkeys and sign-in links on the server",
+          "status": "done",
+          "note": "",
+          "ui": false
+        },
+        {
+          "id": "M2.5-03",
+          "title": "Set up, sign in and join without a password",
+          "status": "done",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M2.5-04",
+          "title": "Switch between workspaces, and make one",
+          "status": "done",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M2.5-05",
+          "title": "Join with the account you have",
+          "status": "done",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M2.5-06",
+          "title": "Your account, and the people on the server",
+          "status": "done",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M2.5-07",
+          "title": "What a host sees: HTTPS, a new name, the packages",
+          "status": "done",
+          "note": "",
+          "ui": true
+        },
+        {
+          "id": "M2.5-08",
+          "title": "Release 0.4.0",
+          "status": "todo",
+          "note": "",
           "ui": false,
           "release": true
         }
@@ -267,7 +339,7 @@
     {
       "id": "M3",
       "title": "Files and search",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "status": "todo",
       "release": null,
       "gates": {
@@ -307,7 +379,7 @@
         },
         {
           "id": "M3-05",
-          "title": "Release 0.4.0",
+          "title": "Release 0.5.0",
           "status": "todo",
           "note": "",
           "ui": false,
@@ -318,7 +390,7 @@
     {
       "id": "M4",
       "title": "Notifications",
-      "version": "0.5.0",
+      "version": "0.6.0",
       "status": "todo",
       "release": null,
       "gates": {
@@ -365,7 +437,7 @@
         },
         {
           "id": "M4-06",
-          "title": "Release 0.5.0",
+          "title": "Release 0.6.0",
           "status": "todo",
           "note": "",
           "ui": false,
@@ -376,7 +448,7 @@
     {
       "id": "M5",
       "title": "Agents and admin",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "status": "todo",
       "release": null,
       "gates": {
@@ -388,7 +460,7 @@
       "stories": [
         {
           "id": "M5-01",
-          "title": "Password and sessions",
+          "title": "Where you are signed in",
           "status": "todo",
           "note": "",
           "ui": true
@@ -396,13 +468,6 @@
         {
           "id": "M5-02",
           "title": "People and roles",
-          "status": "todo",
-          "note": "",
-          "ui": true
-        },
-        {
-          "id": "M5-03",
-          "title": "Reset links",
           "status": "todo",
           "note": "",
           "ui": true
@@ -443,8 +508,15 @@
           "ui": false
         },
         {
+          "id": "M5-10",
+          "title": "Sign in with a login provider",
+          "status": "todo",
+          "note": "",
+          "ui": true
+        },
+        {
           "id": "M5-09",
-          "title": "Release 0.6.0",
+          "title": "Release 0.7.0",
           "status": "todo",
           "note": "",
           "ui": false,
@@ -512,6 +584,10 @@
     }
   ],
   "log": [
+    {
+      "at": "2026-12-27T07:08:44.632Z",
+      "text": "M2-08 done"
+    },
     {
       "at": "2026-12-27T07:08:12.944Z",
       "text": "M2 released as v0.3.0, in Homebrew"
@@ -627,10 +703,6 @@
     {
       "at": "2026-12-26T05:49:02.375Z",
       "text": "M1 released as v0.2.0, in Homebrew"
-    },
-    {
-      "at": "2026-12-26T05:37:51.869Z",
-      "text": "M1 e2e pass"
     }
   ]
 }

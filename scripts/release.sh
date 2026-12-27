@@ -69,11 +69,12 @@ check() {
 }
 
 gate() { # its name, then the recipes that decide it
+  # MOOT_BROWSER: a script that runs a command when no other one has the browser. Only the tests wait for it, not the release.
   local name="$1" recipe
   shift
   for recipe in "$@"; do
     step "just $recipe"
-    just "$recipe" || {
+    ${MOOT_BROWSER:+"$MOOT_BROWSER"} just "$recipe" || {
       node scripts/progress.mjs gate "$milestone" "$name" fail
       stop "just $recipe failed"
     }
