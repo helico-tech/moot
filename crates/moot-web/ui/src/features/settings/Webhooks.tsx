@@ -151,6 +151,7 @@ function NewIncoming(props: Props) {
             <p>To try it, run this:</p>
             <CopyField block label="Command" value={`curl -d '{"text": "Hello"}' ${url}`} />
           </div>
+          <p>There is no signature to check: whoever has this address can post.</p>
         </>
       )}
     >
@@ -184,7 +185,10 @@ function NewOutgoing(props: Props) {
         <>
           <CopyField label="Signing secret" value={secret!} />
           <p>Copy it now. You won’t see it again.</p>
-          <p className="border-t pt-4">With it, the program at that address can check that an event is from moot: the header <Code>X-Moot-Signature</Code>.</p>
+          <p className="border-t pt-4">
+            With it, the program at that address checks that an event is from moot. Give a library for Standard Webhooks three things: this secret, the headers{" "}
+            <Code>webhook-id</Code>, <Code>webhook-timestamp</Code> and <Code>webhook-signature</Code>, and the body as it came.
+          </p>
         </>
       )}
     >

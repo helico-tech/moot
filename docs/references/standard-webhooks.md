@@ -32,6 +32,8 @@ rules of moot are in the [contract](../design/contract.md#outgoing).
 
 The [libraries](https://github.com/standard-webhooks/standard-webhooks/tree/main/libraries) take the secret with its `whsec_`, the three headers
 and **the body as it came**: one that was parsed and written again does not fit any more. They refuse a time more than 5 minutes away.
+On 27 December 2026 `standardwebhooks` 1.4.2 from npm took a delivery that a debug build of moot sent to it, and refused the same one with another
+body, another id and a time 400 seconds earlier.
 What they do not do is to leave out an event that came twice: that is what `webhook-id` is for.
 
 By hand:
