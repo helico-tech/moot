@@ -60,3 +60,4 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | M6-03 | [One person can fill the disk of the server with uploads](issues/upload-quota.md) |
 | when somebody has an account there | [Railway and Render](issues/railway-and-render.md) |
 | M5-07 | [Without the system's certificates moot says only "builder error"](issues/no-certificates.md) |
+| M5-09 | [With the keyboard of a phone open, the newest message is sometimes not in view](issues/keyboard-hides-the-newest.md) |

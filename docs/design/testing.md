@@ -969,7 +969,7 @@ looked up in the wrong place finds something.
 | one address, one account and one IPv6 /48 that each start more attempts than there can be of all together | only their own go; somebody who was at the fingerprint prompt meanwhile gets in |
 | `workspace.create` that waits for its turn while the session ends, or the role is taken away | 401, 403; no workspace |
 | a session that removes the passkey it was opened with, 11 minutes later, with `MOOT_URL` https and passkeys for localhost only | 403 with the field `session` |
-| `auth.start` and `auth.finish` with `Host: chat.example.com:9999`, another name or an IP address, with and without `X-Forwarded-Proto: https`; the same for each operation that contract.md names there | `invalid`; no attempt is kept and no link is used up; `open_at` in `server.info` names the right address, and is null at the two that count |
+| `auth.start` and `auth.finish` with `Host: chat.example.com:9999`, another name or an IP address, with and without `X-Forwarded-Proto: https`; the same for each operation that contract.md names there | `invalid`; no attempt is kept and no link is used up; `open_url` in `server.info` names the right address, and is null at the two that count |
 | `passkey.delete` for the only one that works here; for one of an old name with none of this name left; for that same one after a new one was made here | `conflict`, `conflict`, removed |
 | `setup.finish` twice at once | one account and one workspace |
 
