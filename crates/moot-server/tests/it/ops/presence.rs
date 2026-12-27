@@ -90,6 +90,8 @@ mod set {
         assert_eq!(his.up_to_now().await, [] as [Value; 0], "she has another one");
         // A reload.
         second.leave().await;
+        assert!(!second.broke().await);
+        assert_eq!(at_boot(&ben).await, json!([ada.id]), "whoever asks in between sees it");
         let mut third = ada.events().await;
         tokio::time::sleep(leave * 2).await;
         assert_eq!(his.up_to_now().await, [] as [Value; 0], "a reload shows");

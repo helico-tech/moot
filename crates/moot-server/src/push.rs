@@ -123,7 +123,8 @@ pub fn tell(app: &App, message_id: i64) {
         match app.store.read(move |tx| news(tx, id, &address, message_id)).await {
             Ok(Some((news, everyone))) => {
                 let news = Arc::new(news);
-                for to in everyone {
+                let now = app.clock.now();
+                for to in everyone.into_iter().filter(|to| !app.streams.is_looking(to.user_id, now)) {
                     tokio::spawn(deliver(app.clone(), news.clone(), to));
                 }
             }
@@ -135,7 +136,6 @@ pub fn tell(app: &App, message_id: i64) {
 
 /// What to tell, and which browsers. `None`: it is not for anybody who has one, or it is gone already.
 fn news(tx: &Transaction, id: i64, address: &str, message_id: i64) -> store::Result<Option<(News, Vec<Subscription>)>> {
-    // shortcut: it reaches who is looking at moot too, leave out who said `active` in the last 2 minutes when M4-02 is here
     let people = store::notified(tx, message_id)?;
     let everyone =
         people.into_iter().map(|user| store::subscriptions_of(tx, user)).collect::<store::Result<Vec<_>>>()?;
@@ -164,10 +164,14 @@ fn news(tx: &Transaction, id: i64, address: &str, message_id: i64) -> store::Res
 async fn deliver(app: App, news: Arc<News>, to: Subscription) {
     let Ok(_turn) = app.post.turns.acquire().await else { return };
     if let Err(why) = attempt(&app, &news, &to).await {
-        // Never the whole address.
-        let host = Url::parse(&to.endpoint).ok().and_then(|url| url.host_str().map(str::to_string));
-        log(format_args!("A push to {} failed: {why}", host.unwrap_or_default()));
+        log(failed(&to.endpoint, &why));
     }
+}
+
+/// The line in the log. Never the whole address: whoever knows it can send there.
+fn failed(endpoint: &str, why: &str) -> String {
+    let host = Url::parse(endpoint).ok().and_then(|url| url.host_str().map(str::to_string));
+    format!("A push to {} failed: {why}", host.unwrap_or_default())
 }
 
 async fn attempt(app: &App, news: &News, to: &Subscription) -> Result<(), String> {
@@ -265,11 +269,21 @@ fn plain(text: &str) -> String {
     text::line(&lines.collect::<Vec<_>>().join("\n").chars().filter(signs).collect::<String>())
 }
 
+/// Where the address after `](` ends: at its own bracket, so that `/wiki/Foo_(bar)` is whole. When none is, at the first one.
+fn address_end(link: &str) -> Option<usize> {
+    let mut open = 0;
+    let mut ends = link.match_indices(['(', ')']).filter(|(_, bracket)| {
+        open += if *bracket == "(" { 1 } else { -1 };
+        open == 0
+    });
+    ends.next().map(|(at, _)| at).or_else(|| link.find(')'))
+}
+
 /// `[the plan](https://…)` becomes `the plan`.
 fn labels(text: &str) -> String {
     let (mut out, mut rest) = (String::with_capacity(text.len()), text);
     while let Some(middle) = rest.find("](") {
-        let Some(end) = rest[middle..].find(')') else { break };
+        let Some(end) = address_end(&rest[middle..]) else { break };
         match rest[..middle].rfind('[') {
             Some(start) => {
                 // A picture is a link with a sign before it.
@@ -299,6 +313,8 @@ mod tests {
             ("see [the *plan*](https://x.nl/a?b=1) and [this](https://y.nl)", "see the plan and this"),
             ("![a rack](https://x.nl/a.png)!", "a rack!"),
             ("a](b) [c](d", "a](b) [c](d"),
+            ("[Foo](https://x.nl/wiki/Foo_(bar)), and (so) on", "Foo, and (so) on"),
+            ("[a](b(c) more", "a more"),
             ("[[a](b)", "[a"),
             ("```js\nlet a = 1;\n```", "js let a = 1;"),
             ("snake_case and 田中", "snake_case and 田中"),
@@ -364,6 +380,19 @@ mod tests {
         ] {
             assert_eq!(body(&message(text, files)), shown);
         }
+    }
+
+    #[tokio::test]
+    async fn the_log_names_the_host_and_never_the_address() {
+        // Nobody listens there.
+        let endpoint = "http://127.0.0.1:1/only-this-browser";
+        let refused = reason(Client::new().post(endpoint).send().await.unwrap_err());
+        for why in [&*refused, "500 Internal Server Error"] {
+            let line = failed(endpoint, why);
+            assert!(line.starts_with("A push to 127.0.0.1 failed: ") && line.ends_with(why), "{line}");
+            assert!(!line.contains("only-this-browser"), "{line}");
+        }
+        assert!(refused.contains("refused"), "{refused}");
     }
 
     #[test]

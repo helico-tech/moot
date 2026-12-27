@@ -133,6 +133,8 @@ mod show {
 }
 
 mod update {
+    use std::time::Duration;
+
     use serde_json::{Value, json};
 
     use crate::ops::{refused_without_a_session, types};
@@ -210,6 +212,47 @@ mod update {
         let own = bot.call("user.update", json!({"status": "Resting"})).await;
         assert_eq!((&own["user"]["id"], &own["user"]["status"]), (&json!(bot.id), &json!("Resting")));
         assert_eq!(s.ask_server("SELECT json(count(*)) FROM accounts WHERE name = 'Build bot'").await, 0);
+    }
+
+    /// Between the look at the accounts and the write in the workspace no account can change: else a bot could get the handle that
+    /// somebody has just taken, and of two new names an older one could be the last in the account.
+    #[tokio::test]
+    async fn the_accounts_stand_still_meanwhile() {
+        let s = TestServer::start().await;
+        let (ada, eve, bot) = (s.member("ada").await, s.outside("eve", false).await, s.bot("bot").await);
+        for (i, (client, input)) in
+            [(s.owner(), json!({"user": bot.id, "handle": "builds"})), (ada, json!({"name": "Ada L"}))]
+                .into_iter()
+                .enumerate()
+        {
+            // The workspace is busy, so that the write waits.
+            let (held, holds) = tokio::sync::oneshot::channel();
+            let (go, wait) = std::sync::mpsc::channel::<()>();
+            let store = s.app.store.clone();
+            let hold = move || {
+                let _ = held.send(());
+                let _ = wait.recv();
+                Ok(())
+            };
+            let busy = tokio::spawn(async move { store.write(move |_, _| hold()).await });
+            holds.await.unwrap();
+            let first = tokio::spawn(async move { client.call("user.update", input).await });
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let (her, handle) = (eve.clone(), format!("eve-{i}"));
+            let next = tokio::spawn(async move { her.call("account.update", json!({"handle": handle})).await });
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let taken = ["eve-0", "eve-1"][i];
+            let has_it = async || {
+                let all = s.ask_server("SELECT json_group_array(handle) FROM accounts").await;
+                all.as_array().unwrap().contains(&json!(taken))
+            };
+            assert!(!has_it().await, "it did not wait for its turn");
+            go.send(()).unwrap();
+            busy.await.unwrap().unwrap();
+            first.await.unwrap();
+            next.await.unwrap();
+            assert!(has_it().await);
+        }
     }
 
     #[tokio::test]

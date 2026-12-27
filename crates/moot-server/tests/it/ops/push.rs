@@ -354,7 +354,36 @@ mod sending {
             let link = format!("/test/c/{dm}?m={direct}");
             let says = json!({"title": "ben", "body": "Psst", "tag": tag(direct), "url": link});
             assert_eq!(service.next().await.says, says);
+            let file = ben.upload("plan.pdf", "application/pdf", b"%PDF-1.7 the plan").await;
+            say(&ben, json!({"channel": dm, "files": [file]})).await;
+            assert_eq!(service.next().await.says["body"], "Sent plan.pdf");
         }
+    }
+
+    /// Whoever looks at moot needs no push: until two minutes after the last word of a client of theirs, or until `away`.
+    #[tokio::test]
+    async fn who_is_looking_gets_none() {
+        let s = TestServer::start().await;
+        let mut service = Service::start().await;
+        let (ada, ben, cara) = (s.member("ada").await, s.member("ben").await, s.member("cara").await);
+        service.subscribe(&s.app, &ada, "ada").await;
+        service.subscribe(&s.app, &cara, "cara").await;
+        let all = json!({"channel": "general", "text": "@channel"});
+        let presence = async |state: &str| drop(ada.call("presence.set", json!({"state": state})).await);
+
+        presence("active").await;
+        s.clock().advance(Duration::from_millis(119_999));
+        say(&ben, all.clone()).await;
+        assert_eq!(service.next_for(1).await, ["cara"]);
+        service.is_quiet().await;
+        s.clock().advance(Duration::from_millis(1));
+        say(&ben, all.clone()).await;
+        assert_eq!(service.next_for(2).await, ["ada", "cara"]);
+
+        presence("active").await;
+        presence("away").await;
+        say(&ben, all).await;
+        assert_eq!(service.next_for(2).await, ["ada", "cara"]);
     }
 
     /// The table of "Who is notified" is tested in `ops/message.rs`; this is that the pushes follow it.
@@ -554,6 +583,22 @@ mod signing_out {
             say(&other.owner(), json!({"channel": "general", "text": "@channel"})).await;
             service.is_quiet().await;
         }
+    }
+
+    /// The push service says late that it knows nothing of the browser, and somebody has signed in there again since.
+    #[tokio::test]
+    async fn the_end_of_an_old_one_leaves_the_new_one() {
+        let s = TestServer::start().await;
+        let service = Service::start().await;
+        let ada = s.member("ada").await;
+        service.subscribe(&s.app, &ada, "ada").await;
+        let old = s.app.store.read(move |tx| store::subscriptions_of(tx, ada.id)).await.unwrap().remove(0);
+        service.subscribe(&s.app, &ada.with_session().await, "ada").await;
+        let end = async |one: Subscription| s.app.store.write(move |tx, _| store::end_subscription(tx, &one)).await;
+        end(old.clone()).await.unwrap();
+        assert_eq!(subscribed(&s).await, ["ada"]);
+        end(Subscription { session_id: old.session_id + 1, ..old }).await.unwrap();
+        assert_eq!(subscribed(&s).await.len(), 0);
     }
 
     /// The end of a session is written in another database, and a crash can come in between.

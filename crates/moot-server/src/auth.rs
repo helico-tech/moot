@@ -235,7 +235,7 @@ pub async fn touch(server: &Shared, app: Option<&App>, cx: &Cx) {
     match (&cx.asks, app) {
         (Asks { account: Some(SignedIn { session, used_at, .. }), .. }, _) if *used_at <= before => {
             let session = *session;
-            match server.accounts.write(move |tx, _| store::use_session(tx, session, now, before)).await {
+            match server.accounts.note(move |tx, _| store::use_session(tx, session, now, before)).await {
                 Ok(true) => {
                     if let Some(session) = &cx.browser.session {
                         cx.browser.keep(session);
@@ -250,7 +250,7 @@ pub async fn touch(server: &Shared, app: Option<&App>, cx: &Cx) {
             if used_at.is_none_or(|at| at <= before) =>
         {
             let id = *id;
-            if let Err(e) = app.store.write(move |tx, _| store::use_token(tx, id, now, before)).await {
+            if let Err(e) = app.store.note(move |tx, _| store::use_token(tx, id, now, before)).await {
                 failed(e);
             }
         }

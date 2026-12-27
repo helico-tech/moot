@@ -373,6 +373,7 @@ still change; after that never.
 
 Every connection sets `journal_mode=WAL`, `synchronous=FULL` and `fullfsync=ON` (an accepted message is on
 disk; macOS needs the second one, and it costs 3 ms a write), `foreign_keys=ON` and `busy_timeout=5000`.
+Only when a session or a token was used is noted with `synchronous=NORMAL`: a power cut may take that back, and nobody waits for it.
 
 **One server per folder.** `serve` opens `<data>/moot.lock` and calls `File::try_lock()`. When it is held it
 prints `Another moot is already using <folder>.` and exits 1 (from 0.5.0 after it has tried for a second). From 0.5.0 it writes in
@@ -1651,7 +1652,9 @@ Kept in memory; after a restart everyone is away until their client speaks. No t
 
 - A person is `active` when they have a stream open **and** a client said `active` in the last 10 minutes.
   Bots have no presence.
-- `away` takes effect at once. Losing the last stream takes effect after 10 seconds, so a reload does not show.
+- `away` takes effect at once. Losing the last stream without a word takes effect after 10 seconds, so a connection that
+  breaks off for a moment does not show. A page that closes has said `away`, because the pushes go out from then on: so for whoever
+  has no other tab a reload may show for as long as the new page takes to come.
 - Pushes have a shorter rule: they go out again 2 minutes after the last `active`, or at `away`
   ([who is notified](#who-is-notified)). The dot stays for the full 10.
 - The web app says `active` on start and on input (pointer, key, focus), at most once a minute, and `away`
@@ -1733,7 +1736,7 @@ only the SHA-256 of it. The one exception is an outgoing webhook's signing key.
 
 | Secret | Form | Works until |
 |---|---|---|
-| Session | cookie `moot_session` (`__Host-moot_session` on HTTPS; from 0.5.0 on plain HTTP with the port in `Host` behind it, when there is one: `moot_session_8484`, because a browser has one set of cookies for all ports of a name, and signing in to one moot would sign out of the other), one for all workspaces, `Path=/; HttpOnly; SameSite=Lax; Max-Age=7776000`, and `Secure` on HTTPS | 90 days after its last use. Use moves `last_used_at` and sends the cookie again, at most once an hour; when that write fails it is logged and the request goes on. Using a passkey in it, or making one, gives it a new secret. The server reads only the name that fits the request |
+| Session | cookie `moot_session` (`__Host-moot_session` on HTTPS; from 0.5.0 on plain HTTP with the port in `Host` behind it, when there is one: `moot_session_8484`, because a browser has one set of cookies for all ports of a name, and signing in to one moot would sign out of the other), one for all workspaces, `Path=/; HttpOnly; SameSite=Lax; Max-Age=7776000`, and `Secure` on HTTPS | 90 days after its last use. Use moves `last_used_at` and sends the cookie again, at most once an hour, without waiting for the disk: a power cut can take that back, and the next request notes it again. When that write fails it is logged and the request goes on. Using a passkey in it, or making one, gives it a new secret. The server reads only the name that fits the request |
 | API token | `moot_` + 43 characters, `Authorization: Bearer` | removed. It has its user's rights, in its workspace; in another one it is unknown |
 | Setup link | `<url>/setup#<token>` | setup is done, or a new link is made. `moot serve` makes and prints one at each start while there is no account; `moot setup-link` makes another. Only the latest works |
 | Invite link | `<url>/<workspace>/invite#<token>` | 1 to 30 days (7), 1 to 100 uses (10), or withdrawn |

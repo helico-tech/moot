@@ -25,6 +25,8 @@ const HEARD: usize = 4096;
 const STREAMS_OF_ONE_USER: usize = 20;
 /// So long somebody is there after a client of theirs said so, in milliseconds.
 const ACTIVE: i64 = 10 * 60_000;
+/// And so long they are looking at moot, and need no push.
+const LOOKING: i64 = 2 * 60_000;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Times {
@@ -91,6 +93,12 @@ impl Streams {
     /// What a client says of this person. [`App::active`] tells the others.
     pub fn say(&self, user_id: i64, active: Option<Time>) {
         self.lock().users.entry(user_id).or_default().said = active;
+    }
+
+    /// Whether a client of theirs said a moment ago that they are there. `away` ends it at once.
+    pub fn is_looking(&self, user_id: i64, now: Time) -> bool {
+        let said = self.lock().users.get(&user_id).and_then(|here| here.said);
+        said.is_some_and(|said| now.0 - said.0 < LOOKING)
     }
 
     /// For the made-up team: these are always there.

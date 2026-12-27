@@ -228,9 +228,28 @@ impl Store {
         self: &Arc<Self>,
         f: impl FnOnce(&Transaction, &mut Out) -> Result<T> + Send + 'static,
     ) -> Result<T> {
+        self.commit("FULL", f).await
+    }
+
+    /// The same, for what may be gone after a power cut: it does not wait for the disk, which is nearly all that a write
+    /// takes. It is on the disk with the next one that does.
+    pub async fn note<T: Send + 'static>(
+        self: &Arc<Self>,
+        f: impl FnOnce(&Transaction, &mut Out) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        self.commit("NORMAL", f).await
+    }
+
+    async fn commit<T: Send + 'static>(
+        self: &Arc<Self>,
+        synchronous: &'static str,
+        f: impl FnOnce(&Transaction, &mut Out) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
         let store = self.clone();
         blocking(move || {
             let mut conn = lock(&store.writer);
+            // Each one says it for itself, so that none takes it from the one before.
+            conn.pragma_update(None, "synchronous", synchronous)?;
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let mut out = Out::default();
             let value = f(&tx, &mut out)?;
@@ -454,6 +473,14 @@ mod tests {
             assert_eq!(get("foreign_keys"), 1);
             assert_eq!(get("busy_timeout"), 5000);
         }
+    }
+
+    #[tokio::test]
+    async fn only_a_note_does_not_wait_for_the_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("moot.db"), Kind::Workspace, Clock::default()).unwrap();
+        let level = |tx: &Transaction, _: &mut Out| Ok(tx.query_row("PRAGMA synchronous", [], |r| r.get::<_, i64>(0))?);
+        assert_eq!((store.note(level).await.unwrap(), store.write(level).await.unwrap()), (1, 2)); // NORMAL, FULL
     }
 
     /// The files of the next version: this one's, and one more.
