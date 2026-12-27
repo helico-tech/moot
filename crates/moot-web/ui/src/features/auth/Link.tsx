@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { ApiError, call } from "@/api/client";
 import { makePasskey } from "@/api/passkey";
+import { useAccount } from "@/app/account";
 import { Button } from "@/components/ui/button";
 import { Form } from "@/components/ui/field";
 import { Card, Submit } from "./Card";
@@ -37,6 +38,7 @@ export function Link() {
 /** Whoever came in with a link has no other way back yet. */
 function NewPasskey({ name }: { name: string }) {
   const navigate = useNavigate(), { press, busy, waits, notice } = usePress(), goOn = () => navigate("/", { replace: true });
+  useAccount(); // the notifications of whoever was signed in here before end now, also when this page is as far as it goes
   const make = () => press(async (asking) => {
     await call("passkey.finish", await asking(makePasskey(await call("passkey.start", {}))));
     goOn();

@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, expect, test, vi } from "vitest";
 import { BOOT, type Boot } from "./events";
-import { setNotify } from "./notify";
+import { setMyNotify, setNotify } from "./notify";
 
 /** The server's side: it holds each call until it is answered. */
 function server() {
@@ -43,4 +43,15 @@ test("of quick choices one is on its way at a time, and the last one counts", as
   await answer();
   await works;
   expect([asked, now()]).toEqual([["none", "mentions"], ["mentions", "all"]]);
+});
+
+test("my own level is that of the channels without one, and is undone when the server refuses", async () => {
+  const { asked, answer } = server(), qc = new QueryClient(), now = () => qc.getQueryData<Boot>(BOOT)!;
+  qc.setQueryData(BOOT, { me: { notify: "mentions" }, channels: [{ id: 1, me: { notify: null } }] });
+  const works = setMyNotify(qc, "all"), other = setNotify(qc, 1, "none"); // one does not wait for the other
+  expect([now().me.notify, now().channels[0]!.me!.notify]).toEqual(["all", "none"]);
+  await answer({ error: { code: "internal", message: "No." } }, 500);
+  await answer();
+  await Promise.all([works, other]);
+  expect([asked, now().me.notify, now().channels[0]!.me!.notify]).toEqual([["all", "none"], "mentions", "none"]);
 });

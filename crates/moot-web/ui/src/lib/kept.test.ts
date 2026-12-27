@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { belongTo, isOthers, keep, kept, keepTheme, lastWorkspace, unwrite, writtenIn } from "./kept";
+import { belongTo, isOthers, keep, kept, keptBy, keepTheme, lastWorkspace, unwrite, writtenIn } from "./kept";
 
 const TEST = { id: 3, address: "test" }, OTHER = { id: 4, address: "other" };
 const disk = new Map<string, string>();
@@ -30,6 +30,18 @@ test("each workspace has its own, and all of it goes when somebody else signs in
   expect([lastWorkspace(1), lastWorkspace(2)]).toEqual(["other", null]);
   belongTo(2, TEST);
   expect(all).toEqual({ "moot.theme": "dark", "moot.user": "2", "moot.workspace": "test" });
+});
+
+test("what an account keeps in any workspace is found from every page, and only as its own", () => {
+  whole();
+  belongTo(1, OTHER);
+  keep("push/other", "on");
+  belongTo(1, TEST);
+  keep("push/test", "off");
+  expect(keptBy(1, "push/other", "on")).toBe(true);
+  for (const [account, key] of [[2, "push/other"], [1, "push/test"], [1, "push/othe"], [1, "/other"]] as const) expect(keptBy(account, key, "on")).toBe(false);
+  belongTo(2, TEST);
+  expect(keptBy(1, "push/other", "on") || keptBy(2, "push/other", "on")).toBe(false);
 });
 
 test("a tab neither writes nor reads what is about a person once another tab has signed them out, or somebody else in", () => {

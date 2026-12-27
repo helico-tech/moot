@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { ApiError, call, upload, words } from "@/api/client";
 import { putUser } from "@/api/events";
-import { ACCOUNT, type Mine } from "@/app/account";
 import { useBoot } from "@/app/boot";
 import { setTheme, useTheme } from "@/app/theme";
 import { Unsaved } from "@/app/Unsaved";
@@ -14,17 +13,17 @@ import { FormNotice } from "@/components/ui/form-notice";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import { toast } from "@/components/ui/toast";
-import { Content } from "./Content";
+import { Content, OnlyHere } from "./Content";
 import { PICTURES, square } from "./picture";
 
 const THEMES = [{ value: "system", label: "System", icon: "screen" }, { value: "light", label: "Light", icon: "sun" }, { value: "dark", label: "Dark", icon: "moon" }] as const;
 
 /** `/settings/profile`: who you are in this workspace, and what holds for this browser alone. */
 export function Profile() {
-  const { workspace } = useBoot(), theme = useTheme(), mine = useQueryClient().getQueryData<Mine>(ACCOUNT);
+  const theme = useTheme();
   return (
     <Content>
-      {mine && mine.workspaces.items.length > 1 && <p className="mb-6 text-sm wrap-anywhere text-muted-foreground">For {workspace.name} only.</p>}
+      <OnlyHere />
       <You />
       <section className="mt-8 border-t pt-6">
         <h2 className="mb-4 text-sm font-semibold">On this device</h2>

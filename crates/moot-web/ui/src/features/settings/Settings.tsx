@@ -10,10 +10,11 @@ import { OutLink } from "@/components/ui/out-link";
 import { toast } from "@/components/ui/toast";
 import { base } from "@/lib/address";
 import { Content } from "./Content";
-import { ACCOUNT, INVITES, PROFILE, WORKSPACE } from "./pages";
+import { ACCOUNT, INVITES, NOTIFICATIONS, PROFILE, WORKSPACE } from "./pages";
 
 export { Account } from "./Account";
 export { Invites } from "./Invites";
+export { Notifications } from "./Notifications";
 export { Profile } from "./Profile";
 
 const DOCS = "https://github.com/helico-tech/moot#readme";
@@ -26,6 +27,7 @@ export function Settings() {
       <ul className="-mx-2 -my-2">
         <ListRow title={PROFILE.name} text="Your name, picture and status" to={PROFILE.to} onward />
         <ListRow title={ACCOUNT.name} text="Your handle, passkeys and devices" to={ACCOUNT.to} onward />
+        <ListRow title={NOTIFICATIONS.name} text="What you hear about, and on which device" to={NOTIFICATIONS.to} onward />
         <ListRow title={INVITES.name} text="Links that let people in" to={INVITES.to} onward />
         {isAdmin(boot) && <ListRow title={WORKSPACE.name} text={boot.workspace.name} to={WORKSPACE.to} onward />}
       </ul>

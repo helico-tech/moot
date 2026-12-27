@@ -1,0 +1,281 @@
+import type { Page } from "@playwright/test";
+import { message } from "./chat";
+import { expect, test, type TestServer } from "./fixtures";
+import type { Person } from "./person";
+import { signIn } from "./person";
+import { deliver, ENDPOINT, fakePushService, pressNotification, subscribed } from "./push";
+
+// Notifications on this device: ui.md, 5.13, "Notifications", and contract.md, section 6, "Who is notified".
+// Nobody writes to Ben once he has them on, or the server would send a push to a browser maker.
+
+test.use({ serviceWorkers: "allow" });
+
+const PAGE = "/settings/notifications";
+const toggle = (page: Page) => page.getByRole("switch", { name: "Show notifications on this device, even when moot is closed." });
+const about = (page: Page, name: string) => page.getByRole("radiogroup", { name: "Notify me about" }).getByRole("radio", { name, exact: true });
+const bell = (page: Page) => page.getByRole("main").getByRole("button", { name: "Notifications" });
+const choose = async (page: Page, name: string) => { await bell(page).click(); await page.getByRole("menuitemradio", { name, exact: true }).click(); };
+const BLOCKED = "Your browser blocks notifications from moot. Allow them in the browser’s site settings.";
+
+/** Their browser with a push service, and with leave to show notifications unless they still have to be `asked`. */
+async function device(person: Person, path = PAGE, asked = false) {
+  const page = await person.open("about:blank");
+  await fakePushService(page);
+  if (!asked) await page.context().grantPermissions(["notifications"]);
+  await page.goto(path);
+  return page;
+}
+/** Turns them on, and waits for the server too: the switch does not. */
+async function turnOn(page: Page, workspace = "/test") {
+  const told = page.waitForResponse(/\/api\/v1\/push\.subscribe$/);
+  await toggle(page).click();
+  await (await told).finished();
+  await expect(toggle(page)).toBeChecked();
+  expect(await subscribed(page)).toContain(`${workspace}/`);
+}
+const subscribes = (page: Page) => page.waitForRequest(/\/api\/v1\/push\.subscribe$/);
+
+/** Ben, who is in a second workspace too: `/other`. */
+async function inTwo(server: TestServer) {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await mia.api("workspace.create", { name: "Other", address: "other" });
+  const { url } = await mia.in("/other")("invite.create", {});
+  await ben.in("/other")("invite.join", { token: new URL(url).hash.slice(1) });
+  return { mia, ben };
+}
+
+test("E5-07 push", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  const { id } = await mia.api("message.send", { channel: 1, text: "The new rack is in." });
+  const page = await device(ben), asked = subscribes(page);
+  await expect(toggle(page)).not.toBeChecked();
+  await toggle(page).click();
+  expect((await asked).postDataJSON()).toMatchObject({ endpoint: ENDPOINT, p256dh: expect.stringMatching(/^B[\w-]{86}$/), auth: expect.stringMatching(/^[\w-]{22}$/) });
+  await expect(toggle(page)).toBeChecked();
+  await expect.poll(() => subscribed(page)).toEqual(["/test/"]);
+
+  const push = { title: "Mia Larsen in #general", body: "The new rack is in.", tag: `1-message-${id}`, url: `/test/c/1?m=${id}` };
+  expect(await deliver(page, "/test", push)).toEqual([push]);
+
+  // Pressing it brings the page to the message, without loading it again.
+  await page.evaluate(() => Object.assign(window, { same: true }));
+  expect(await pressNotification(page, "/test")).toEqual({ opened: [], left: 0 });
+  await expect(page).toHaveURL(server.at(`/c/1?m=${id}`));
+  await expect(message(page, "The new rack is in.")).toBeInViewport();
+  expect(await page.evaluate(() => "same" in window)).toBe(true);
+
+  // On after a reload too, and this session says it again: the server forgets a push together with its session.
+  const again = subscribes(page);
+  await page.goto(PAGE);
+  await again;
+  await expect(toggle(page)).toBeChecked();
+  const ends = page.waitForRequest(/\/api\/v1\/push\.unsubscribe$/);
+  await toggle(page).click();
+  expect((await ends).postDataJSON()).toEqual({ endpoint: ENDPOINT });
+  await expect(toggle(page)).not.toBeChecked();
+  await expect.poll(() => subscribed(page)).toEqual([]);
+});
+
+test("a notification opens a window when only another workspace is open, and the page there stays", async ({ server }) => {
+  const { ben } = await inTwo(server), page = await device(ben);
+  await turnOn(page);
+  await deliver(page, "/test", { title: "Mia Larsen · Test", body: "Hi", tag: "1-message-9", url: "/test/c/1?m=9" });
+  await page.goto(`${server.url}/other${PAGE}`);
+  await expect(toggle(page)).not.toBeChecked();
+  expect(await pressNotification(page, "/test")).toEqual({ opened: ["/test/c/1?m=9"], left: 0 });
+  await expect(page).toHaveURL(`${server.url}/other${PAGE}`);
+});
+
+test("E5-08 push for one workspace", async ({ server }) => {
+  const { ben } = await inTwo(server), page = await device(ben);
+  await expect(page.getByText("For Test only.")).toBeVisible();
+  await turnOn(page);
+  const other = await ben.open(`${server.url}/other${PAGE}`);
+  await expect(other.getByText("For Other only.")).toBeVisible();
+  await expect(toggle(other)).not.toBeChecked();
+  expect(await subscribed(other)).toEqual(["/test/"]);
+
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByRole("combobox").fill("Sign out");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Sign in to moot" })).toBeVisible();
+  await expect.poll(() => subscribed(page)).toEqual([]);
+
+  // Whoever signs in here next has turned nothing on, he himself neither.
+  await signIn(page.context(), server, ben);
+  await page.goto(PAGE);
+  await expect(toggle(page)).not.toBeChecked();
+});
+
+test("what somebody else had on in this browser goes", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await device(ben);
+  await turnOn(page);
+  // His session ends without a word to this page: it keeps what is his for when he is back. Then she comes.
+  await page.goto("about:blank");
+  await signIn(page.context(), server, mia);
+  const calls: string[] = [];
+  page.on("request", (request) => { if (request.url().includes("/push.")) calls.push(request.url()); });
+  await page.goto(PAGE);
+  await expect(toggle(page)).not.toBeChecked();
+  await expect.poll(() => subscribed(page)).toEqual([]);
+  expect(calls).toEqual([]);
+});
+
+/** Ben turns them on in both of his workspaces, and leaves without signing out. */
+async function leftOn(server: TestServer) {
+  const { mia, ben } = await inTwo(server), page = await device(ben);
+  await turnOn(page);
+  await page.goto(`${server.url}/other${PAGE}`);
+  await turnOn(page, "/other");
+  // The page of one workspace leaves alone what he has on in the other.
+  const again = subscribes(page);
+  await page.goto(PAGE);
+  await again;
+  expect((await subscribed(page)).sort()).toEqual(["/other/", "/test/"]);
+  return { mia, page };
+}
+
+test("somebody else signs in with a link: what was on goes in every workspace, also where they are not", async ({ server }) => {
+  const { page } = await leftOn(server);
+  await server.join("zoe", "Zoe Lind");
+  await page.goto(await server.link("zoe"));
+  await page.getByRole("button", { name: "Sign in on this device" }).click();
+  await expect(page.getByRole("heading", { name: "You’re signed in, Zoe" })).toBeVisible();
+  await expect.poll(() => subscribed(page)).toEqual([]);
+  await page.getByRole("button", { name: "Not on this device" }).click();
+  await expect(page).toHaveURL(server.at("/c/1"));
+  await page.goto(PAGE);
+  await expect(toggle(page)).not.toBeChecked();
+});
+
+test("what somebody else had on goes on a page of the server too", async ({ server }) => {
+  const { mia, page } = await leftOn(server);
+  await page.goto("about:blank");
+  await signIn(page.context(), server, mia);
+  await page.goto("/server/people");
+  await expect.poll(() => subscribed(page)).toEqual([]);
+});
+
+test("what somebody else had on goes on the next page when the first one was left before it was done", async ({ server }) => {
+  const { mia, page } = await leftOn(server), holds = await page.context().newPage();
+  await holds.goto(`${server.url}/healthz`);
+  await holds.evaluate(() => new Promise<void>((held) => { void navigator.locks.request("moot.push", () => { held(); return new Promise(() => {}); }); }));
+  await page.goto("about:blank");
+  await signIn(page.context(), server, mia);
+  await page.goto(PAGE);
+  await expect(toggle(page)).not.toBeChecked(); // what was his is forgotten here, and his subscriptions are still there
+  expect(await subscribed(page)).toHaveLength(2);
+  await page.goto("about:blank");
+  await holds.close();
+  await page.goto(PAGE);
+  await expect.poll(() => subscribed(page)).toEqual([]);
+});
+
+test("blocked: the page says why, and takes the switch away", async ({ server }) => {
+  const mia = await server.setup(), page = await device(mia, PAGE, true);
+  await toggle(page).focus();
+  await page.keyboard.press("Space"); // a headless browser refuses for whoever is asked
+  await expect(page.getByText(BLOCKED)).toBeVisible();
+  await expect(toggle(page)).toHaveCount(0);
+  await expect(page.getByRole("main")).toBeFocused();
+  // Allowed since, in the settings of the browser: the switch is back, without a reload.
+  await page.context().grantPermissions(["notifications"]);
+  await expect(toggle(page)).not.toBeChecked();
+});
+
+test("a server that does not answer turns nothing on, and nothing off", async ({ server }) => {
+  const mia = await server.setup(), page = await device(mia);
+  mia.expectErrors(/500/);
+  const fails = (op: string) => page.route(`**/api/v1/${op}`, (route) => route.fulfill({ status: 500, json: { error: { code: "internal", message: "It broke." } } }));
+  await fails("push.subscribe");
+  await toggle(page).click();
+  await expect(page.getByText("It broke.")).toBeVisible();
+  await expect(toggle(page)).not.toBeChecked();
+  expect(await subscribed(page)).toEqual([]);
+  await page.unroute("**/api/v1/push.subscribe");
+  await turnOn(page);
+  await fails("push.unsubscribe");
+  await toggle(page).click();
+  await expect(page.getByText("It broke.")).toHaveCount(1);
+  await expect(toggle(page)).toBeChecked();
+  expect(await subscribed(page)).toEqual(["/test/"]);
+});
+
+test("who leaves the page while it is on its way finds it done on the next one", async ({ server }) => {
+  const mia = await server.setup(), page = await device(mia);
+  /** Presses the switch, and leaves before the server has answered. */
+  const leave = async (op: string) => {
+    const asked = page.waitForRequest(`**/api/v1/${op}`);
+    await page.route(`**/api/v1/${op}`, () => {});
+    await toggle(page).click();
+    await asked;
+    await page.goto("/c/1");
+    await page.unroute(`**/api/v1/${op}`);
+    await page.goto(PAGE);
+  };
+  await leave("push.subscribe");
+  await expect(toggle(page)).toBeChecked();
+  expect(await subscribed(page)).toEqual(["/test/"]);
+  await leave("push.unsubscribe");
+  await expect(toggle(page)).not.toBeChecked();
+  await expect.poll(() => subscribed(page)).toEqual([]);
+});
+
+test("an iPhone has to have moot on its Home Screen first", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("about:blank", { size: "phone" });
+  await page.context().addInitScript(() => {
+    Reflect.deleteProperty(window, "PushManager");
+    Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1" });
+  });
+  await page.goto(PAGE);
+  await expect(page.getByText("Add moot to your Home Screen first: Share, then Add to Home Screen.")).toBeVisible();
+  await expect(toggle(page)).toHaveCount(0);
+  // The bell says the same.
+  await page.goto("/c/1");
+  await choose(page, "Every message");
+  await expect(page.getByText("Add moot to your Home Screen first: Share, then Add to Home Screen.")).toBeVisible();
+});
+
+test("your own level holds for every channel without one of its own, live", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await mia.api("channel.create", { name: "random" });
+  await ben.api("channel.join", { channel: "random" });
+  await ben.api("channel.set_notify", { channel: "random", notify: "all" });
+  const page = await ben.open(PAGE), second = await ben.open(PAGE);
+  await expect(about(page, "Mentions, direct messages and my threads")).toBeChecked();
+  await about(page, "Nothing").click();
+  for (const one of [page, second]) await expect(about(one, "Nothing")).toBeChecked();
+  await expect.poll(async () => (await ben.api("client.boot", {})).me.notify).toBe("none");
+  await page.goto("/c/1");
+  await bell(page).click();
+  await expect(page.getByRole("menuitemradio", { name: "Nothing" })).toBeChecked();
+  await page.goto("/c/random");
+  await bell(page).click();
+  await expect(page.getByRole("menu")).toContainText("Notify me about");
+  await expect(page.getByRole("menuitemradio", { name: "Every message" })).toBeChecked();
+});
+
+test("the bell turns pushes on for who wants to hear something, and says why when it cannot", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), his = await device(ben, "/c/1");
+  await choose(his, "Nothing");
+  const asked = subscribes(his);
+  await choose(his, "Every message");
+  await asked;
+  await expect.poll(() => subscribed(his)).toEqual(["/test/"]);
+
+  // Who has turned them off on this device has chosen that: the level is for the others.
+  await his.goto(PAGE);
+  await toggle(his).click();
+  await expect(toggle(his)).not.toBeChecked();
+  await expect.poll(() => subscribed(his)).toEqual([]);
+  await his.goto("/c/1");
+  let calls = 0;
+  his.on("request", (request) => { if (request.url().endsWith("/push.key")) calls++; });
+  await choose(his, "Mentions");
+  await expect.poll(async () => (await ben.api("channel.show", { channel: 1 })).me?.notify).toBe("mentions");
+  expect(calls).toBe(0);
+
+  const hers = await device(mia, "/c/1", true);
+  await choose(hers, "Mentions"); // it has that already, and she has not been asked yet
+  await expect(hers.getByText(BLOCKED)).toBeVisible();
+});

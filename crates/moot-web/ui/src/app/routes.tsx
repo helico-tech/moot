@@ -9,9 +9,9 @@ import { Profile } from "@/features/people/Profile";
 import { People as Accounts, Workspaces } from "@/features/server/pages";
 import { Search, SEARCH } from "@/features/search/pages";
 import { SearchSkeleton } from "@/features/search/SearchSkeleton";
-import { FormSkeleton } from "@/features/settings/FormSkeleton";
+import { FormSkeleton, NotificationsSkeleton } from "@/features/settings/FormSkeleton";
 import { InvitesSkeleton } from "@/features/settings/InvitesSkeleton";
-import { Account, ACCOUNT, Invites, INVITES, Profile as ProfileSettings, PROFILE, Settings, SETTINGS, WORKSPACE, Workspace } from "@/features/settings/pages";
+import { Account, ACCOUNT, Invites, INVITES, Notifications, NOTIFICATIONS, Profile as ProfileSettings, PROFILE, Settings, SETTINGS, WORKSPACE, Workspace } from "@/features/settings/pages";
 import { Thread } from "@/features/thread/Thread";
 import { base } from "@/lib/address";
 import { usePhone } from "@/lib/phone";
@@ -21,6 +21,7 @@ import { Home } from "./Home";
 import { NoPage, NotFound } from "./NotFound";
 import { HOME, Page } from "./Page";
 import { late, Pane } from "./Pane";
+import { PressedNotification } from "./push";
 import { PEOPLE, ServerShell, WORKSPACES } from "./ServerShell";
 import { Admins, Booted, Shell } from "./Shell";
 
@@ -78,6 +79,7 @@ const OfWorkspace = () => (
         <Route path={SETTINGS.to} element={<AllSettings />} />
         <Route path={PROFILE.to} element={<Page title={PROFILE.name} back={SETTINGS} loading={<FormSkeleton picture />}><ProfileSettings /></Page>} />
         <Route path={ACCOUNT.to} element={<Page title={ACCOUNT.name} back={SETTINGS} loading={<FormSkeleton />}><Account /></Page>} />
+        <Route path={NOTIFICATIONS.to} element={<Page title={NOTIFICATIONS.name} back={SETTINGS} loading={<NotificationsSkeleton />}><Notifications /></Page>} />
         <Route path={INVITES.to} element={<Page title={INVITES.name} back={SETTINGS} loading={<InvitesSkeleton />}><Invites /></Page>} />
         <Route element={<Admins />}>
           <Route path={WORKSPACE.to} element={<Page title={WORKSPACE.name} back={SETTINGS} loading={<FormSkeleton />}><Workspace /></Page>} />
@@ -92,5 +94,5 @@ const OfWorkspace = () => (
 export function Pages() {
   const at = base();
   // No transitions: until React comes to one, the page that somebody has left stays, and what comes in there counts as read.
-  return <BrowserRouter basename={at || "/"} useTransitions={false}><Guarded><Pane whole>{at ? <OfWorkspace /> : <OfServer />}</Pane></Guarded></BrowserRouter>;
+  return <BrowserRouter basename={at || "/"} useTransitions={false}><Guarded><PressedNotification /><Pane whole>{at ? <OfWorkspace /> : <OfServer />}</Pane></Guarded></BrowserRouter>;
 }

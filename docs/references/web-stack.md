@@ -1134,10 +1134,9 @@ An effect must not return what `scrollIntoView` does: in newer browsers that is 
 
 `public/manifest.webmanifest`. No Vite plugin.
 
-Since this was tried, a server has several workspaces (M2.5). The manifest stays as it is: the app is the server. The worker is
-registered once per workspace, with `register("/sw.js", { scope: "/harbour-bikes/" })`: a scope below the script's own folder is
-allowed, and each registration has its own subscription. Not tried yet. Then `navigator.serviceWorker.ready` gives the one of the
-page's own workspace, and `openApp` looks for a window whose address starts with the scope.
+The manifest is for the server, which is one app. The worker is registered once per workspace, with
+`register("/sw.js", { scope: "/harbour-bikes/" })`: a scope below the script's own folder is allowed, and each registration has its
+own subscription.
 
 ```json
 {
@@ -1158,53 +1157,20 @@ page's own workspace, and `openApp` looks for a window whose address starts with
 }
 ```
 
-`public/sw.js`. Serve it with `Cache-Control: no-cache`.
+[`public/sw.js`](../../crates/moot-web/ui/public/sw.js) is the worker, served with `Cache-Control: no-cache`: pushes only, no fetch
+handler and no cache. [`app/push.ts`](../../crates/moot-web/ui/src/app/push.ts) is the page's side. What M4-04 found:
 
-```js
-// Push only. No fetch handler and no cache: moot needs its server (docs/vision.md).
-self.addEventListener("install", () => self.skipWaiting());
-self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
-
-self.addEventListener("push", (event) => {
-  const { title, body, url, tag } = event.data.json();
-  // Always show something: browsers drop a subscription whose pushes stay silent.
-  event.waitUntil(self.registration.showNotification(title, { body, tag, icon: "/icon-192.png", badge: "/badge-96.png", data: { url } }));
-});
-
-self.addEventListener("notificationclick", (event) => {
-  event.notification.close();
-  event.waitUntil(openApp(event.notification.data.url));
-});
-
-async function openApp(url) {
-  const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-  const app = windows.find((w) => w.visibilityState === "visible") ?? windows[0];
-  if (!app) return self.clients.openWindow(url);
-  await app.focus();
-  app.postMessage({ type: "open", url }); // the page routes; no reload
-}
-```
-
-`app/push.ts`:
-
-```ts
-/** After sign-in. Safe to call again: the browser keeps one registration per scope. */
-export async function startWorker(open: (url: string) => void) {
-  if (!("serviceWorker" in navigator)) return; // plain HTTP that is not localhost
-  navigator.serviceWorker.addEventListener("message", (e: MessageEvent<{ type: string; url: string }>) => {
-    if (e.data.type === "open") open(e.data.url);
-  });
-  await navigator.serviceWorker.register("/sw.js");
-}
-
-/** From a click: browsers refuse to ask for permission otherwise. `key` is push.key's answer. */
-export async function subscribe(key: string): Promise<PushSubscriptionJSON | null> {
-  if ((await Notification.requestPermission()) !== "granted") return null;
-  const worker = await navigator.serviceWorker.ready;
-  const sub = await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-  return sub.toJSON();
-}
-```
+- **Not `navigator.serviceWorker.ready`.** It waits for a worker of the address that the page was loaded at. The home page on a phone
+  is `/harbour-bikes`, which is outside the scope `/harbour-bikes/`, so there it waits without end, also after the router has gone on.
+  What `register()` gives is the right one; before `subscribe` it has to be `activated`.
+- For the same reason the worker finds a window with `includeUncontrolled: true` and the path, and not by what it controls.
+- `requestPermission()` comes first in the press, before anything is waited for: Safari and Firefox refuse it later.
+- `subscribe` with another key than that of the subscription which is there fails. The old one goes first.
+- moot remembers `on` or `off` per account and workspace (`lib/kept.ts`), so the switch is right at once. Each load of the page tells
+  the server the subscription again when it is on: the server forgets it with the session.
+- Each page that knows who is signed in, one of the server too, looks at the subscriptions of every workspace (`getRegistrations()`).
+  One that this account did not turn on goes: somebody else had it and did not sign out, and the server would go on sending to it.
+- One change at a time, over all tabs, with `navigator.locks`.
 
 Proven in full Chromium, before the maskable icon and the badge were added: the manifest has no errors, the page is
 installable, a push sent through the browser's
@@ -1255,6 +1221,9 @@ npx playwright install chromium webkit
 - With `serviceWorkers: "block"` the browser logs the warning `Service Worker registration blocked by Playwright` on
   every page. A "no console output" check must allow exactly that text. The push test asks for
   `browser.newContext({ serviceWorkers: "allow" })`.
+- The permission starts as `default`, and `requestPermission()` answers `denied` at once. `grantPermissions(["notifications"])` on
+  the context allows it, also for a page that is open. `e2e/push.ts` has the browser maker's push service, and gives the worker a push.
+- With `serviceWorkers: "block"`, `register()` gives nothing: `undefined`, and no error.
 - Do not poll `getNotifications()` right after a push: Chromium then lost the notification in 9 of 20 runs. Wrap
   `registration.showNotification` in the worker and wait for it; 28 of 28 runs were right.
 - Without "block", WebKit sends a page's requests through the worker, and `page.route` does not see them.
