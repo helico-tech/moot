@@ -114,6 +114,14 @@ export class Server {
   pause() { this.#child?.kill("SIGSTOP"); }
   resume() { this.#child?.kill("SIGCONT"); }
 
+  /** It ends at once, as when the power goes: every connection breaks where it is. */
+  async crash() {
+    const child = this.#child;
+    this.#child = undefined;
+    child?.kill("SIGKILL");
+    await this.#ended;
+  }
+
   /** As a service manager stops it. Fails when the process did not end well, or had ended before. */
   async stop() {
     const child = this.#child;

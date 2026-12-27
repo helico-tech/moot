@@ -58,17 +58,11 @@ export const pathOf = (op: Op, base: string) => `${op in OF_SERVER ? "" : base}/
 /** How long to wait before a call that was signed out goes out once more, in ms. By then the browser has the new cookie, if there is one. */
 export const COOKIE = 200;
 
-export async function call<O extends Op>(op: O, input: Input<O>, signal?: AbortSignal): Promise<Output<O>> {
-  const ask = () => fetch(pathOf(op, base()), {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(input),
-    signal: signal ?? null,
-  }).catch((e: unknown) => { throw signal?.aborted ? e : new ApiError(0); });
+/** Asks for something, and once more when the answer is that nobody is signed in. */
+async function answerTo<T>(ask: () => Promise<Response>, canBeOut = true) {
   let res = await ask();
-  // To auth.finish it is a passkey that moot does not know. To all others the cookie is an old one: a passkey that was used in another tab
-  // has just changed it, or nobody is signed in any more.
-  const isOut = () => res.status === 401 && op !== "auth.finish";
+  // The cookie is an old one: a passkey that was used in another tab has just changed it, or nobody is signed in any more.
+  const isOut = () => res.status === 401 && canBeOut;
   if (isOut()) {
     await new Promise((later) => setTimeout(later, COOKIE));
     res = await ask();
@@ -76,5 +70,38 @@ export async function call<O extends Op>(op: O, input: Input<O>, signal?: AbortS
   const body: unknown = await res.json().catch(() => null);
   if (isOut()) for (const heard of signedOut) heard();
   if (!res.ok || body === null) throw new ApiError(res.status, (body as Schema<"ErrorBody"> | null)?.error);
-  return body as Output<O>;
+  return body as T;
+}
+
+export const call = <O extends Op>(op: O, input: Input<O>, signal?: AbortSignal) => answerTo<Output<O>>(() => fetch(pathOf(op, base()), {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify(input),
+  signal: signal ?? null,
+}).catch((e: unknown) => { throw signal?.aborted ? e : new ApiError(0); }), op !== "auth.finish"); // to that one it is a passkey that moot does not know
+
+/** The width and the height of a picture as it is shown, turned the way the photo says. Nothing for what this browser cannot show. */
+async function measured(file: Blob): Promise<Record<string, string>> {
+  if (!file.type.startsWith("image/")) return {};
+  try {
+    const picture = await createImageBitmap(file), { width, height } = picture;
+    picture.close();
+    return { width: `${width}`, height: `${height}` };
+  } catch { return {}; }
+}
+
+/** Uploads a file, for a message that is sent later. `told`: how much of it is on its way, from 0 to 1. `fetch` does not say that. */
+export async function upload(file: File, told: (part: number) => void, signal: AbortSignal) {
+  const url = `${base()}/api/v1/files?${new URLSearchParams({ name: file.name, ...(await measured(file)) })}`;
+  return answerTo<Schema<"File">>(() => new Promise((done, fail) => {
+    signal.throwIfAborted();
+    const ask = new XMLHttpRequest();
+    ask.open("POST", url);
+    ask.upload.onprogress = ({ loaded, total }) => told(total ? loaded / total : 1);
+    ask.onload = () => done(new Response(ask.responseText, { status: ask.status }));
+    ask.onerror = () => fail(new ApiError(0));
+    ask.onabort = () => fail(signal.reason);
+    signal.addEventListener("abort", () => ask.abort());
+    ask.send(file);
+  }));
 }

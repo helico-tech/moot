@@ -72,6 +72,12 @@ export const watchLayout = (context: BrowserContext) => context.addInitScript(()
   (window as WithShifts).mootShifts = () => { keep(observer.takeRecords()); return all.splice(0); };
 });
 
+/** Leaves out of `jump` what has moved until now: for a state that a person makes the page grow into, when the browser cannot tell that it was a person. */
+export const forgetShifts = (page: Page) => page.evaluate(async () => {
+  for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame); // the last change is on the screen, and in the list
+  (window as WithShifts).mootShifts?.();
+});
+
 /** Everything that is wrong with the page as it stands. It changes nothing; `focusScan` does. */
 export async function uxScan(page: Page, { inter = true }: Options = {}): Promise<Finding[]> {
   const axe = await new AxeBuilder({ page })

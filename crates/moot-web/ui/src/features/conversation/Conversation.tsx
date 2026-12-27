@@ -20,6 +20,7 @@ import { names } from "@/lib/format";
 import { keep, kept } from "@/lib/kept";
 import { usePaneLink } from "@/lib/pane";
 import { useNarrow, usePhone } from "@/lib/phone";
+import { cn } from "@/lib/utils";
 import { bringBack, type Channel as Of, channelIcon, forYou, join, nameOf, others, people as peopleOf, setLast, takesText, useChannel } from "./channels";
 import { after, Composer, type ComposerHandle, draftKey } from "./Composer";
 import { ConversationFrame } from "./ConversationSkeleton";
@@ -93,7 +94,7 @@ function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
         fill
         title={nameOf(channel, boot)}
         back={{ ...BACK, count: forYou(boot, channel.id) }}
-        className={open ? BEHIND : undefined}
+        className={cn("relative" /* for what is dropped on it */, open && BEHIND)}
         header={direct ? <DirectHeader channel={channel} boot={boot} opens={opens} /> : phone ? (
           // All of it is the way to the people.
           <div className="-mr-3 flex min-w-0 flex-1 items-center justify-between">

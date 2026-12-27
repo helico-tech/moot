@@ -234,3 +234,15 @@ test("a reply waits for its thread, and not for the channel", async () => {
   await settle();
   expect([unsent(), sent(), thread(7)]).toEqual([[], [], ["a reply", "another"]]);
 });
+
+test("its files go with it and are there after a reload, but no address that somebody made up", async () => {
+  const file = { id: 5, user_id: ME, message_id: null, name: "plan.pdf", type: "application/pdf", size: 9, width: null, height: null, url: "/files/5/plan.pdf", created_at: 1 };
+  const before = browser(), asked = server() as (Held & { files: number[] })[], files = (qc: QueryClient) => qc.getQueryData<Unsent[]>(["unsent"])!.map((one) => one.files);
+  send(before.qc, ME, 1, "", undefined, [file]);
+  expect([asked[0]!.files, files(before.qc), files(browser().qc)]).toEqual([[5], [[file]], [[file]]]);
+
+  for (const junk of [{ ...file, url: "javascript:alert(1)" }, { ...file, url: "//example.com/x" }, { ...file, id: "5" }, null]) {
+    disk.set("moot.3.unsent", JSON.stringify([{ nonce: "a", text: "x", channel: 1, at: 1, files: [junk] }]));
+    expect(browser().unsent()).toEqual([]);
+  }
+});

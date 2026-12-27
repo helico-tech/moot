@@ -43,7 +43,7 @@ export function RightPane({ title, of, alone = false, before, to, link, children
     <aside
       aria-label={alone ? title : `${title} in ${of}`}
       tabIndex={-1}
-      className="flex min-h-0 flex-col bg-background pb-[env(safe-area-inset-bottom)] outline-none max-lg:absolute max-lg:inset-0 max-lg:z-20 lg:w-100 lg:shrink-0 lg:border-l"
+      className="flex min-h-0 flex-col bg-background pb-[env(safe-area-inset-bottom)] outline-none max-lg:absolute max-lg:inset-0 max-lg:z-20 lg:relative lg:w-100 lg:shrink-0 lg:border-l"
     >
       <header data-slot="page-header" className="flex h-13 shrink-0 items-center gap-1 border-b px-(--gutter)">
         {before && <IconButton icon="chevron-left" label={`Back to ${before.label}`} onClick={() => navigate(-1)} className={cn(ARROW, "-ml-2")} />}

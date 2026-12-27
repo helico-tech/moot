@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { use, useRef } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { drop, useUnsent } from "@/api/unsent";
+import { moveFiles } from "@/api/uploads";
 import { useBoot } from "@/app/boot";
 import { useLeave } from "@/app/Page";
 import { RightPane } from "@/app/RightPane";
@@ -34,6 +35,7 @@ function Replies({ channel, root }: { channel: Channel; root: number }) {
     drop(qc, unsent.map(({ nonce }) => nonce));
     keep(draft, "");
     if (texts.length > 0) rescue(texts.join("\n\n"));
+    moveFiles(draft, draftKey(channel.id), unsent.flatMap(({ files }) => files));
     leave();
   };
   return (

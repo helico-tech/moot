@@ -18,6 +18,7 @@ import { usePhone } from "@/lib/phone";
 import { QUICK } from "@/lib/recent";
 import { cn } from "@/lib/utils";
 import { EmojiPicker } from "./EmojiPicker";
+import { FileLinks } from "./FileLinks";
 import { type Reacting, Reactions } from "./Reactions";
 
 const JOINS = 5 * 60_000;
@@ -131,6 +132,7 @@ export const Message = memo(function Message({ message, author, joined, stop, li
         )}
         {gone ? <p className="text-base text-faint italic">This message was deleted.</p>
           : editor || <Reach value={inside}><MessageText text={text} edited={edited_at} named={live ? message.mentions : undefined} className={cn(sending && "animate-sending text-muted-foreground")} /></Reach>}
+        {!gone && message.files.length > 0 && <Reach value={inside}><FileLinks files={message.files} /></Reach>}
         {!gone && reacting && message.reactions.length > 0 && <Reach value={inside}><Reactions message={message} whose={whose} adds={does && writes} {...reacting} /></Reach>}
         <Reach value={inside}>{children}</Reach>
       </div>

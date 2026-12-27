@@ -1,6 +1,7 @@
 import { type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject, useId } from "react";
 import type { Boot } from "@/api/events";
 import { BareTextarea } from "@/components/ui/textarea";
+import { pastesFiles } from "@/lib/drop";
 import { pressed } from "@/lib/keys";
 import { onTouch } from "@/lib/phone";
 import { block, length } from "@/lib/text";
@@ -25,6 +26,8 @@ type Props = {
   text: string;
   onText: (text: string) => void;
   onSubmit: () => void;
+  /** Files, when that is what somebody pastes. */
+  onFiles?: (data: DataTransfer) => void;
   /** Before the box does anything with a key. */
   onKey?: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
   /** What is offered while one writes a name. */
@@ -34,6 +37,8 @@ type Props = {
   boot: Limit;
   box: RefObject<HTMLTextAreaElement | null>;
   className?: string;
+  /** In the box, over the text. */
+  above?: ReactNode;
   /** Its buttons. */
   children: ReactNode;
   /** What stands on the line below it. The counter takes its place when there are few characters left. */
@@ -43,7 +48,7 @@ type Props = {
 };
 
 /** The box that one writes Markdown in: a new message, or one that is changed. */
-export function WriteBox({ label, placeholder, text, onText, onSubmit, onKey, completing, busy = false, boot, box, className, children, below, lineClass }: Props) {
+export function WriteBox({ label, placeholder, text, onText, onSubmit, onFiles, onKey, completing, busy = false, boot, box, className, above, children, below, lineClass }: Props) {
   const told = useId(), { left, near } = measure(text, boot), over = -left;
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -82,6 +87,7 @@ export function WriteBox({ label, placeholder, text, onText, onSubmit, onKey, co
         onMouseDown={onMouseDown}
         className={cn("relative flex cursor-text flex-col rounded-lg border border-input bg-card transition-colors has-[textarea:focus]:border-control", className)}
       >
+        {above}
         <BareTextarea
           ref={box}
           dir="auto"
@@ -91,6 +97,11 @@ export function WriteBox({ label, placeholder, text, onText, onSubmit, onKey, co
           aria-describedby={near ? told : undefined}
           placeholder={placeholder}
           onChange={(event) => { onText(event.target.value); completing?.look(true, (event.nativeEvent as InputEvent).data); }}
+          onPaste={(event) => {
+            if (busy || !onFiles || !pastesFiles(event.clipboardData)) return;
+            event.preventDefault();
+            onFiles(event.clipboardData);
+          }}
           onSelect={() => completing?.look(false)}
           onBlur={completing?.close}
           {...completing?.aria}

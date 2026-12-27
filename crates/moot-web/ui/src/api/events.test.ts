@@ -3,6 +3,7 @@ import { expect, test, vi } from "vitest";
 import type { Schema } from "./client";
 import { listKey } from "./messages";
 import { applyEvent, backoff, BOOT, type Boot, CHANNELS, type Event, MEMBERS, putChannel, startOver } from "./events";
+import { moveFiles, sendWith } from "./uploads";
 
 const user = (id: number, name: string): Schema<"User"> => ({
   id, kind: "human", handle: name.toLowerCase(), name, role: "member", status: "", avatar_url: null, created_at: 1, deactivated_at: null,
@@ -122,10 +123,14 @@ test("who is out of a private channel keeps nothing of it, and who is out of a p
     const qc = new QueryClient(), of = (id: number) => [listKey(id), [...MEMBERS, id]];
     qc.setQueryData<Boot>(BOOT, start);
     for (const key of [...of(1), ...of(2)]) qc.setQueryData(key, { items: [] });
+    for (const id of [1, 2]) moveFiles("draft.9", `draft.${id}`, [{ id, name: "plan.pdf" } as Schema<"File">]); // on a message that is being written
     applyEvent(qc, left({ ...channel(1, "general"), kind }, 2)); // somebody else
     expect(of(1).every((key) => qc.getQueryData(key)), kind).toBe(true);
     applyEvent(qc, left({ ...channel(1, "general"), kind }, 1));
     expect([1, 2].map((id) => of(id).every((key) => qc.getQueryData(key))), kind).toEqual(rest);
+    const files: boolean[] = [];
+    for (const id of [1, 2]) sendWith(`draft.${id}`, (all) => files.push(all.length > 0));
+    expect(files, kind).toEqual(rest);
   }
 });
 

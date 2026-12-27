@@ -4,6 +4,7 @@ import { isOthers, unwrite, writtenIn } from "@/lib/kept";
 import { againIn, ApiError, call, COOKIE, type Schema } from "./client";
 import { catchUp, listKey, type Message, patchLists, readAgain } from "./messages";
 import { arrived, dropAll, UNSENT, unsentIn } from "./unsent";
+import { dropUploads } from "./uploads";
 
 export type Event = Schema<"Event">;
 export type Boot = Schema<"Boot">;
@@ -207,6 +208,7 @@ export function dropChannel(qc: QueryClient, channel: number) {
 
 function wipe(qc: QueryClient, channel: number) {
   dropAll(qc, channel);
+  dropUploads(channel);
   unwrite(channel);
 }
 
