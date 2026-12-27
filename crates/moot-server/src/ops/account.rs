@@ -1,17 +1,23 @@
 use std::sync::Arc;
 
 use moot_api::{
-    Account, AccountShown, ApiError, ErrorCode, Level, List, ListAccounts, MakeSignInLink, Me, MyWorkspace, Nothing,
-    Notify, ServerAccount, SetServerAdmin, SignInLink, Time, UpdateAccount,
+    Account, AccountShown, AccountToken, ApiError, CreateAccountToken, Done, ErrorCode, Level, List, ListAccounts,
+    MakeSignInLink, Me, MyWorkspace, NewAccountToken, Nothing, Notify, RevokeAccountToken, ServerAccount,
+    SetServerAdmin, SignInLink, Time, UpdateAccount,
 };
 
-use super::{Cx, Page};
+use super::{Cx, Page, token};
 use crate::auth::SignedIn;
 use crate::folder::settle;
-use crate::{App, Server, auth, log, store, text};
+use crate::store::View;
+use crate::{App, Server, auth, log, store, text, time};
 
 /// The most workspaces in one answer.
 const MOST: u32 = 1000;
+/// How many access tokens of the server one account can have.
+const MOST_TOKENS: u32 = 10;
+/// How many handles are kept for one account. Else somebody takes many, and nobody else can have them.
+const MOST_OLD_HANDLES: usize = 5;
 
 pub async fn show(server: &Server, cx: &Cx, _: Nothing) -> Result<AccountShown, ApiError> {
     let me = cx.account()?;
@@ -49,16 +55,25 @@ pub async fn update(server: &Server, cx: &Cx, input: UpdateAccount) -> Result<Ac
     auth::to_the_end(async move {
         let _turn = server.turn.clone().lock_owned().await;
         let now = server.clock.now();
+        let of_a_bot = is_of_a_bot(&server, me.uid, &handle).await?;
         let written = server.accounts.write(move |tx, _| {
             auth::still_there(tx, &me, now)?;
-            match store::account_with(tx, &handle)? {
-                None => store::set_handle(tx, me.id, &handle)?,
-                Some(id) if id == me.id => {}
-                Some(_) => {
-                    return Err(ApiError::new(ErrorCode::Conflict, "That handle is taken.").at("handle").into());
+            if store::account(tx, me.id)?.handle != handle {
+                if of_a_bot || !store::handle_is_free(tx, &handle, Some(me.id), now)? {
+                    return Err(taken().into());
                 }
+                let old = store::old_handles(tx, me.id, now)?;
+                let is_back = old.iter().any(|(old, _)| *old == handle);
+                if let Some((_, until)) = old.first().filter(|_| old.len() >= MOST_OLD_HANDLES && !is_back) {
+                    let day = time::day(*until, now);
+                    let text = format!(
+                        "You changed your handle 5 times this month. Take an old one back, or wait until {day}."
+                    );
+                    return Err(ApiError::new(ErrorCode::Conflict, text).at("handle").into());
+                }
+                store::change_handle(tx, me.id, &handle, now)?;
             }
-            Ok((store::account(tx, me.id)?, store::handles(tx)?))
+            Ok((store::account(tx, me.id)?, store::handles(tx, now)?))
         });
         let (account, handles) = written.await?;
         let handles = Arc::new(handles);
@@ -75,6 +90,24 @@ pub async fn update(server: &Server, cx: &Cx, input: UpdateAccount) -> Result<Ac
         Ok(account)
     })
     .await
+}
+
+fn taken() -> ApiError {
+    ApiError::new(ErrorCode::Conflict, "That handle is taken.").at("handle")
+}
+
+/// Whether a bot has this handle in a workspace that this account is in, or was. What is meant for the bot would go to them.
+async fn is_of_a_bot(server: &Server, uid: store::Uid, handle: &str) -> Result<bool, ApiError> {
+    for app in server.workspaces() {
+        let handle = handle.to_string();
+        let is_one = app
+            .store
+            .read(move |tx| Ok(store::known_here(tx, &uid)?.is_some() && store::is_handle_of_bot(tx, &handle)?));
+        if is_one.await? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 pub async fn list(server: &Server, _: &Cx, input: ListAccounts) -> Result<List<ServerAccount>, ApiError> {
@@ -96,6 +129,8 @@ pub async fn set_admin(server: &Server, cx: &Cx, input: SetServerAdmin) -> Resul
             store::remove_sign_in_links(tx)?;
         }
         store::set_server_admin(tx, before.id, server_admin)?;
+        // What may manage does another thing from now on than what its person said yes to.
+        store::forget_account_manage(tx, before.id)?;
         Ok((store::account(tx, before.id)?, Some(by.handle)))
     });
     let (account, by) = written.await?;
@@ -122,9 +157,98 @@ fn who_becomes_admin(
     Ok((by, account))
 }
 
+/// With a name as it is kept, and with the days that one who may manage has.
+fn cleaned(input: CreateAccountToken) -> Result<CreateAccountToken, ApiError> {
+    let manage_days = token::days(input.may, input.manage_days)?;
+    let name = text::name(&input.name).map_err(|e| e.at("name"))?;
+    Ok(CreateAccountToken { name, manage_days, ..input })
+}
+
+/// Whose it is, when they can have one more.
+fn has_room(tx: &store::Transaction, me: &SignedIn, now: Time) -> store::Result<Account> {
+    auth::still_there(tx, me, now)?;
+    if store::account_tokens(tx, me.id, View { now, mine: None })?.len() >= MOST_TOKENS as usize {
+        let text = format!("There are already {MOST_TOKENS} tokens. Revoke one first.");
+        return Err(ApiError::new(ErrorCode::Conflict, text).into());
+    }
+    store::account(tx, me.id)
+}
+
+pub async fn create_token(server: &Server, cx: &Cx, input: CreateAccountToken) -> Result<NewAccountToken, ApiError> {
+    let (me, now, input) = (cx.account()?.clone(), server.clock.now(), cleaned(input)?);
+    let secret = format!("moot_server_{}", auth::secret()?);
+    let hash = auth::hash(&secret);
+    let made = server.accounts.write(move |tx, _| {
+        has_room(tx, &me, now)?;
+        let manage_until = token::until(input.manage_days, now);
+        let new =
+            store::NewAccountToken { account_id: me.id, name: &input.name, hash: &hash, may: input.may, manage_until };
+        let id = store::add_account_token(tx, &new, now)?;
+        store::account_token(tx, me.id, id, View { now, mine: None })
+    });
+    Ok(NewAccountToken { token: made.await?, secret })
+}
+
+pub async fn list_tokens(server: &Server, cx: &Cx, _: Nothing) -> Result<List<AccountToken>, ApiError> {
+    let (me, now) = (cx.account()?.clone(), server.clock.now());
+    let items = server.accounts.read(move |tx| store::account_tokens(tx, me.id, View { now, mine: id_of(&me) }));
+    let items = items.await?;
+    // There are never more than fit on one page.
+    Ok(List { count: items.len() as u32, limit: MOST_TOKENS, truncated: false, next_cursor: None, items })
+}
+
+pub async fn revoke_token(server: &Server, cx: &Cx, input: RevokeAccountToken) -> Result<Done, ApiError> {
+    let (me, now) = (cx.account()?.clone(), server.clock.now());
+    let revoked = server.accounts.write(move |tx, _| {
+        auth::still_there(tx, &me, now)?;
+        store::remove_account_token(tx, own_token(tx, &me, &input, now)?.id)
+    });
+    revoked.await?;
+    Ok(Done {})
+}
+
+/// Of the token that somebody came with.
+fn id_of(me: &SignedIn) -> Option<i64> {
+    me.token().map(|key| key.id)
+}
+
+/// The token that somebody means: without an id the one that they ask with.
+fn own_token(
+    tx: &store::Transaction,
+    me: &SignedIn,
+    input: &RevokeAccountToken,
+    now: Time,
+) -> store::Result<AccountToken> {
+    let mine = id_of(me);
+    let id = input.token_id.or(mine).ok_or_else(token::which_one)?;
+    store::account_token(tx, me.id, id, View { now, mine })
+}
+
 pub mod asks {
     use super::*;
     use crate::ops::question::Asked;
+
+    pub async fn create_token(server: &Server, cx: &Cx, input: CreateAccountToken) -> Result<Asked, ApiError> {
+        let (me, now, input) = (cx.account()?.clone(), server.clock.now(), cleaned(input)?);
+        let asked = server.accounts.read(move |tx| {
+            let of = has_room(tx, &me, now)?.handle;
+            let may = token::what_it_may(input.may, input.manage_days, now);
+            let line = format!("{}, for @{of}, {may}", text::quoted(&input.name));
+            Asked::new(input, Some(vec![line]))
+        });
+        Ok(asked.await?)
+    }
+
+    pub async fn revoke_token(server: &Server, cx: &Cx, input: RevokeAccountToken) -> Result<Asked, ApiError> {
+        let (me, now) = (cx.account()?.clone(), server.clock.now());
+        let asked = server.accounts.read(move |tx| {
+            let found = own_token(tx, &me, &input, now)?;
+            let of = store::account(tx, me.id)?.handle;
+            let lines = token::lines(&found.name, &of, found.last_used_at, found.current, now);
+            Asked::new(RevokeAccountToken { token_id: Some(found.id), ..input }, Some(lines))
+        });
+        Ok(asked.await?)
+    }
 
     pub async fn set_admin(server: &Server, cx: &Cx, input: SetServerAdmin) -> Result<Asked, ApiError> {
         let (me, now) = (cx.account()?.clone(), server.clock.now());
@@ -189,10 +313,10 @@ pub async fn sign_in_link(server: &Server, cx: &Cx, input: MakeSignInLink) -> Re
     let site = server.sites().first().unwrap_or(cx.site(server)?);
     let (token, now) = (auth::secret()?, server.clock.now());
     let url = format!("{}/link#{token}", site.address());
-    let hash = auth::hash(&token);
+    let (hash, for_program) = (auth::hash(&token), cx.browser.for_program);
     let made = server.accounts.write(move |tx, _| {
         let (by, of) = whose_link(tx, &me, input.account.as_deref(), now)?;
-        Ok((store::add_sign_in_link(tx, of.id, Some(me.id), &hash, now)?, by.handle, of.handle))
+        Ok((store::add_sign_in_link(tx, of.id, Some(me.id), for_program, &hash, now)?, by.handle, of.handle))
     });
     let (expires_at, by, handle) = made.await?;
     log(format_args!("@{by} made a sign-in link for @{handle}"));

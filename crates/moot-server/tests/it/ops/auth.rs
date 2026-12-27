@@ -275,6 +275,7 @@ mod demo {
 
 mod logout {
     use axum::http::Method;
+    use moot_api::May;
     use moot_server::store::newest_seq;
     use serde_json::json;
 
@@ -313,13 +314,30 @@ mod logout {
         assert_eq!(sign_out(&other).await, "__Host-moot_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure");
     }
 
+    /// A program ends its own token. The browsers and the links are not its own.
+    #[tokio::test]
+    async fn with_a_token() {
+        let s = TestServer::start().await;
+        let ada = s.member("ada").await;
+        s.sign_in_token(&ada).await;
+        for may in [May::Read, May::Manage] {
+            let (token, other) = (ada.with_server_token(may).await, ada.with_server_token(may).await);
+            let res = token.raw(token.request(Method::POST, "/api/v1/auth.logout").json(&nothing())).await;
+            assert_eq!((res.status().as_u16(), res.headers().get("set-cookie")), (200, None));
+            assert_eq!(token.fails("account.show", nothing()).await.status, 401);
+            other.call("account.show", nothing()).await;
+        }
+        ada.call("client.boot", nothing()).await;
+        assert_eq!(s.ask_server("SELECT json(count(*)) FROM links").await, 1);
+    }
+
     #[tokio::test]
     async fn refused() {
         let s = TestServer::start().await;
         let ada = s.member("ada").await;
         for (client, status, message) in [
             (s.nobody(), 401, "Sign in to go on."),
-            // A token belongs to a user of one workspace.
+            // One of a workspace is nobody here.
             (ada.with_token().await, 401, "Sign in to go on."),
             (s.bot("bot").await, 401, "Sign in to go on."),
         ] {

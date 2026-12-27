@@ -1,6 +1,7 @@
 //! The only SQL. A file per kind of thing; the functions take the transaction they run in. Those of `accounts` and
 //! `workspaces` are for the server's database, the others for that of one workspace.
 
+mod account_tokens;
 mod accounts;
 mod channels;
 mod events;
@@ -32,13 +33,17 @@ use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use tokio::sync::broadcast;
 
 use crate::{Clock, log};
+pub use account_tokens::{
+    NewAccountToken, account_of_token, account_token, account_tokens, add_account_token, forget_account_manage,
+    remove_account_token, remove_account_tokens, use_account_token,
+};
 pub use accounts::{
     Account, Handles, NewAccount, SESSIONS, Uid, account, account_at, account_with, add_account, add_session,
-    add_setup_link, add_sign_in_link, all_accounts, connect_to_provider, connected_to, disconnect_from_provider,
-    end_old_sessions, end_other_sessions, end_session, handles, has_accounts, is_last_server_admin, is_server_admin,
-    is_setup_link, remove_setup_link, remove_sign_in_links, remove_sign_in_links_of, renew_session, session,
-    session_hash, sessions, set_handle, set_name, set_server_admin, set_verified_at, still_signed_in, use_session,
-    use_sign_in_link,
+    add_setup_link, add_sign_in_link, all_accounts, change_handle, connect_to_provider, connected_to,
+    disconnect_from_provider, end_old_sessions, end_other_sessions, end_session, handle_is_free, handles, has_accounts,
+    is_last_server_admin, is_server_admin, is_setup_link, old_handles, remove_setup_link, remove_sign_in_links,
+    remove_sign_in_links_of, renew_session, session, session_hash, sessions, set_name, set_server_admin,
+    set_verified_at, still_signed_in, use_session, use_sign_in_link,
 };
 pub use channels::{
     Door, add_channel, add_dm, add_member, archive, can_read, channel, channel_for, channels, channels_of, dm, dm_key,
@@ -62,8 +67,9 @@ pub use passkeys::{
     use_passkey,
 };
 pub use people::{
-    NewUser, add_user, deactivate, demo_people, handle_changes, is_deactivated, is_handle_taken, is_last_owner,
-    known_here, me, people, reactivate, set_handles, set_profile, set_role, uid_of, user, user_of_account, users,
+    NewUser, add_user, deactivate, demo_people, handle_changes, is_deactivated, is_handle_of_bot, is_handle_taken,
+    is_last_owner, known_here, me, people, reactivate, set_handles, set_profile, set_role, uid_of, user,
+    user_of_account, users,
 };
 pub use push::{
     Subscription, add_subscription, end_subscription, end_subscriptions, push_key, remove_subscription,
@@ -96,7 +102,10 @@ impl Kind {
     /// File number N brings `PRAGMA user_version` to N.
     fn migrations(self) -> &'static [&'static str] {
         match self {
-            Self::Server => &[include_str!("../../migrations/server/0001_start.sql")],
+            Self::Server => &[
+                include_str!("../../migrations/server/0001_start.sql"),
+                include_str!("../../migrations/server/0002_tokens.sql"),
+            ],
             Self::Workspace => &[
                 include_str!("../../migrations/workspace/0001_start.sql"),
                 include_str!("../../migrations/workspace/0002_files.sql"),
@@ -343,6 +352,8 @@ pub fn clean_up(tx: &Transaction, now: Time) -> Result<Vec<String>> {
 /// The same in the server's database.
 pub fn clean_up_accounts(tx: &Transaction, now: Time) -> Result<()> {
     accounts::remove_old_sessions(tx, now)?;
+    accounts::remove_old_handles(tx, now)?;
+    account_tokens::remove_old_account_tokens(tx, now)?;
     accounts::remove_old_links(tx, now)
 }
 

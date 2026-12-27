@@ -772,7 +772,8 @@ mod create_bot {
         let asked = tokio::spawn(async move { olga.fails("user.create_bot", bot("stock", "Stock")).await });
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert!(!asked.is_finished(), "it did not wait");
-        s.server.accounts.write(move |tx, _| store::set_handle(tx, ada.account, "stock")).await.unwrap();
+        let now = s.clock().now();
+        s.server.accounts.write(move |tx, _| store::change_handle(tx, ada.account, "stock", now)).await.unwrap();
         drop(turn);
         assert_eq!(asked.await.unwrap().status, 409);
     }

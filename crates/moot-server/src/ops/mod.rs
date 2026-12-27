@@ -29,22 +29,23 @@ use std::net::IpAddr;
 use std::pin::Pin;
 
 use moot_api::{
-    Account, AccountShown, AllowDone, AllowShown, AnswerAllow, ApiError, ArchiveChannel, AskProvider, Boot, Channel,
-    CreateBot, CreateChannel, CreateInvite, CreatePasskey, CreateToken, CreateWebhook, CreateWorkspace, DeactivateUser,
-    DeleteFile, DeleteMessage, DeletePasskey, DeleteWebhook, Done, DownloadFile, EditMessage, ErrorCode, EventPage,
-    File, FileDownload, FileUpload, Finish, FinishPasskey, Invite, InviteLink, InviteShown, KeepPasskey, KeepPush,
-    LeaveChannel, List, ListAccounts, ListChannels, ListEvents, ListMembers, ListMessages, ListTokens, ListUsers,
-    MakeSignInLink, MarkRead, May, Me, Member, Membership, Message, MessagePage, MyWorkspace, NewInvite, NewToken,
-    NewWebhook, Nothing, OPS, OneChannel, OneChat, OneFile, OneMember, OneMessage, OneUser, OnlyQuestion, OpenDm,
-    Passkey, PickDemoPerson, PushKey, ReactToMessage, RevokeInvite, RevokeSession, RevokeToken, Right, Role, STEPS,
-    Scope, SearchMessages, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetPresence,
-    SetRole, SetServerAdmin, SetupDone, ShowAllow, SignInLink, Start, StartInvite, StartSetup, ToProvider, Token,
-    UnsubscribePush, UpdateAccount, UpdateChannel, UpdatePasskey, UpdateUser, UpdateWorkspace, UploadFile, UseProvider,
-    UseSignInLink, User, UserKind, UserRef, Webhook, Who, Workspace,
+    Account, AccountShown, AccountToken, AllowDone, AllowShown, AnswerAllow, ApiError, ArchiveChannel, AskProvider,
+    Boot, Channel, CreateAccountToken, CreateBot, CreateChannel, CreateInvite, CreatePasskey, CreateToken,
+    CreateWebhook, CreateWorkspace, DeactivateUser, DeleteFile, DeleteMessage, DeletePasskey, DeleteWebhook, Done,
+    DownloadFile, EditMessage, ErrorCode, EventPage, File, FileDownload, FileUpload, Finish, FinishPasskey, Invite,
+    InviteLink, InviteShown, KeepPasskey, KeepPush, LeaveChannel, List, ListAccounts, ListChannels, ListEvents,
+    ListMembers, ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead, May, Me, Member, Membership, Message,
+    MessagePage, MyWorkspace, NewAccountToken, NewInvite, NewToken, NewWebhook, Nothing, OPS, OneChannel, OneChat,
+    OneFile, OneMember, OneMessage, OneUser, OnlyQuestion, OpenDm, Passkey, PickDemoPerson, PushKey, ReactToMessage,
+    RevokeAccountToken, RevokeInvite, RevokeSession, RevokeToken, Right, Role, STEPS, Scope, SearchMessages,
+    SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetPresence, SetRole, SetServerAdmin,
+    SetupDone, ShowAllow, SignInLink, Start, StartInvite, StartSetup, ToProvider, Token, UnsubscribePush,
+    UpdateAccount, UpdateChannel, UpdatePasskey, UpdateUser, UpdateWorkspace, UploadFile, UseProvider, UseSignInLink,
+    User, UserKind, UserRef, Webhook, Who, Workspace,
 };
 use serde_json::Value;
 
-use crate::auth::{Asks, Browser, Caller, SignedIn, sign_in_first, touch};
+use crate::auth::{Asks, Browser, Caller, SignedIn, browsers_only, sign_in_first, touch};
 use crate::passkeys::{self, Site};
 use crate::{App, Server, Shared, VERSION, log, store};
 pub(crate) use allow::did;
@@ -63,10 +64,10 @@ pub struct Cx {
 }
 
 impl Cx {
-    /// Who is signed in on the server.
+    /// Who somebody is on the server.
     pub fn account(&self) -> Result<&SignedIn, ApiError> {
         let Asks { account, caller } = &self.asks;
-        // To the server a token is nobody. In a workspace it is somebody, and still not enough.
+        // A token of a workspace is somebody in it, and still not enough.
         account.as_ref().ok_or_else(|| if caller.is_some() { browsers_only() } else { sign_in_first() })
     }
 
@@ -310,10 +311,6 @@ pub fn elsewhere(op: &Row) -> ApiError {
     ApiError::new(ErrorCode::NoOperation, text)
 }
 
-fn browsers_only() -> ApiError {
-    ApiError::new(ErrorCode::Forbidden, "Only a browser can do this.")
-}
-
 const ADMINS: &str = "Only an admin can do this.";
 
 fn admit(cx: &Cx, who: Who) -> Result<(), ApiError> {
@@ -341,12 +338,18 @@ async fn people_only(app: &App, user: i64) -> Result<(), ApiError> {
 
 /// Whether what they came with may do this: contract.md, section 1, "What a token may do".
 fn key_opens(cx: &Cx, op: &Row, input: Option<&Value>) -> Result<(), ApiError> {
-    let Some((caller, mine)) = cx.asks.caller.as_ref().and_then(|caller| Some((caller, caller.token()?))) else {
-        return Ok(());
+    let of_the_server = cx.asks.account.as_ref().and_then(SignedIn::token);
+    let of_a_workspace = cx.asks.caller.as_ref().and_then(|caller| Some((caller, caller.token()?)));
+    let (may, mine, ends) = match (of_the_server, of_a_workspace) {
+        // What a page of the server and its browser say to each other is nothing for a program.
+        (Some(_), _) if op.right.is_none() => return Err(browsers_only()),
+        (Some(key), _) => (key.may, key.id, "account.revoke_token"),
+        (None, Some((caller, _))) if caller.is_bot && op.needs_a_person() => {
+            return Err(ApiError::new(ErrorCode::Forbidden, "A bot cannot do this."));
+        }
+        (None, Some((caller, mine))) => (caller.may, mine, "token.revoke"),
+        (None, None) => return Ok(()),
     };
-    if caller.is_bot && op.needs_a_person() {
-        return Err(ApiError::new(ErrorCode::Forbidden, "A bot cannot do this."));
-    }
     let least = match op.right {
         Some(Right::Read) => May::Read,
         // A step too: `presence.set` shows its person to others, and keeps their phone silent.
@@ -355,11 +358,13 @@ fn key_opens(cx: &Cx, op: &Row, input: Option<&Value>) -> Result<(), ApiError> {
     };
     // Every token may end itself, so signing out always works.
     let named = input.map(|input| &input["token_id"]);
-    let ends_itself = op.id == "token.revoke" && named.is_some_and(|id| id.is_null() || id.as_i64() == Some(mine));
-    if caller.may < least && !ends_itself {
-        return Err(caller.token_may_not());
+    let ends_itself = op.id == ends && named.is_some_and(|id| id.is_null() || id.as_i64() == Some(mine));
+    match (of_the_server, of_a_workspace) {
+        _ if may >= least || ends_itself => Ok(()),
+        (Some(key), _) => Err(key.may_not()),
+        (None, Some((caller, _))) => Err(caller.token_may_not()),
+        (None, None) => Ok(()),
     }
-    Ok(())
 }
 
 pub fn invalid(message: impl Into<String>) -> ApiError {
@@ -405,7 +410,7 @@ mod tests {
     use moot_api::Time;
 
     use super::*;
-    use crate::auth::Key;
+    use crate::auth::{Key, OpenSession, With};
 
     #[test]
     fn admit_asks_for_a_session_and_then_for_the_role() {
@@ -414,10 +419,8 @@ mod tests {
                 id: 1,
                 uid: [1; 16],
                 server_admin,
-                session: 1,
-                used_at: Time(0),
-                verified_at: Time(0),
-                passkey: None,
+                with: With::Session(OpenSession { id: 1, verified_at: Time(0), passkey: None }),
+                used_at: Some(Time(0)),
                 hash: [0; 32],
             });
             let caller = role.map(|role| Caller::new(1, 1, role, Key::Session(1), May::Manage, None));

@@ -551,7 +551,8 @@ async fn every_question_has_names() {
                 }
                 ["token_id"] => {
                     names.extend(["“laptop”", "@olga"].map(String::from));
-                    Some(olga.call("token.create", json!({"name": "laptop"})).await["token"]["id"].clone())
+                    let create = if op.scope == Scope::Server { "account.create_token" } else { "token.create" };
+                    Some(olga.call(create, json!({"name": "laptop"})).await["token"]["id"].clone())
                 }
                 ["webhook_id"] => {
                     names.extend(["“Deploys”", "#general"].map(String::from));
@@ -564,7 +565,11 @@ async fn every_question_has_names() {
             }
             let input = Value::Object(input);
 
-            let program = olga.with_token_that(May::Manage).await;
+            let of_the_server = op.scope == Scope::Server;
+            let program = match of_the_server {
+                true => olga.with_server_token(May::Manage).await,
+                false => olga.with_token_that(May::Manage).await,
+            };
             let before = s.app.store.read(newest_seq).await.unwrap();
             if public && ["channel.leave", "channel.add_member"].contains(&op.id) {
                 let res = olga.raw(olga.request(Method::POST, &olga.path(op.id)).json(&input)).await;
@@ -572,16 +577,20 @@ async fn every_question_has_names() {
                 continue;
             }
             let about = olga.asks(op.id, input.clone()).await;
-            assert_eq!((&about["action"], &about["workspace"]), (&json!(op.summary()), &json!("Test")));
+            assert_eq!(
+                (&about["action"], &about["workspace"]),
+                (&json!(op.summary()), &json!((!of_the_server).then_some("Test")))
+            );
             let lines = about["lines"].to_string();
             assert!(!names.is_empty() && names.iter().all(|name| lines.contains(name)), "{names:?} in {lines}");
             // The sentence has the words of the server only. A terminal asks with the same ones: `asks_first` in `crates/moot`.
             let words: About = serde_json::from_value(about.clone()).unwrap();
             let e = olga.fails(op.id, with(&input, "sure", json!(false))).await;
             assert_eq!(e.message, format!("{} Nothing happened yet. Send sure when you mean it.", words.question()));
-            assert!(words.below().last().unwrap() == "In Test.");
+            assert_eq!(words.below().last().unwrap() == "In Test.", !of_the_server);
 
-            let tools = mcp::connect(&program).await;
+            let path = if of_the_server { "/mcp" } else { "/test/mcp" };
+            let tools = mcp::connect_to(&program, path).await;
             let call = CallToolRequestParams::new(op.tool);
             let answer = tools.call_tool(call.with_arguments(input.as_object().cloned().unwrap())).await.unwrap();
             assert_eq!(answer.structured_content.unwrap()["error"]["about"], about);
@@ -591,7 +600,7 @@ async fn every_question_has_names() {
             asked += 1;
         }
     }
-    assert_eq!(asked, 10);
+    assert_eq!(asked, 11);
 }
 
 /// The same input with one more field.

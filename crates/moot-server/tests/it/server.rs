@@ -142,7 +142,11 @@ impl TestServer {
     pub async fn sign_in_token(&self, client: &Client) -> String {
         let token = auth::secret().unwrap();
         let (id, hash, now) = (client.account, auth::hash(&token), self.clock().now());
-        self.server.accounts.write(move |tx, _| store::add_sign_in_link(tx, id, None, &hash, now)).await.unwrap();
+        self.server
+            .accounts
+            .write(move |tx, _| store::add_sign_in_link(tx, id, None, false, &hash, now))
+            .await
+            .unwrap();
         token
     }
 
@@ -317,7 +321,7 @@ async fn ask(store: &std::sync::Arc<Store>, sql: &'static str) -> Value {
 async fn account(server: &Server, handle: &str) -> (i64, Uid) {
     let (handle, now) = (handle.to_string(), server.clock.now());
     let account = server.accounts.write(move |tx, _| {
-        if let Some((&uid, _)) = store::handles(tx)?.iter().find(|(_, name)| **name == handle) {
+        if let Some((&uid, _)) = store::handles(tx, now)?.of.iter().find(|(_, name)| **name == handle) {
             return Ok((tx.query_row("SELECT id FROM accounts WHERE uid = ?1", [&uid[..]], |r| r.get(0))?, uid));
         }
         let (uid, server_admin) = (auth::uid()?, !store::has_accounts(tx)?);
@@ -456,6 +460,19 @@ impl Client {
             store::add_token(tx, &new, now)
         };
         self.store().write(add).await.unwrap();
+        self.clone().without("cookie").without("sec-fetch-site").with("authorization", &format!("Bearer {token}"))
+    }
+
+    /// The same person with a token of the server that may do this. To manage it has 7 days.
+    pub async fn with_server_token(&self, may: May) -> Self {
+        let token = format!("moot_server_{}", auth::secret().unwrap());
+        let (account_id, hash, now) = (self.account, auth::hash(&token), self.server.clock.now());
+        let manage_until = (may == May::Manage).then_some(Time(now.0 + 7 * 86_400_000));
+        let add = move |tx: &store::Transaction, _: &mut store::Out| {
+            let new = store::NewAccountToken { account_id, name: "a test", hash: &hash, may, manage_until };
+            store::add_account_token(tx, &new, now)
+        };
+        self.server.accounts.write(add).await.unwrap();
         self.clone().without("cookie").without("sec-fetch-site").with("authorization", &format!("Bearer {token}"))
     }
 

@@ -48,8 +48,10 @@ async fn a_wrong_token_is_a_401() {
         ("/test/mcp", nobody.clone().with("authorization", "Bearer moot_nothing")),
         ("/test/mcp", nobody.clone().with("authorization", "Bearer")),
         ("/test/mcp", nobody.with("authorization", &format!("Bearer {cookie}"))),
-        // The server takes none: that of a workspace is as wrong there.
+        // Each opens one door.
         ("/mcp", ada.with_token().await),
+        ("/test/mcp", ada.with_server_token(May::Manage).await),
+        ("/mcp", s.nobody().with("authorization", "Bearer moot_server_not-a-real-token")),
     ];
     for (path, client) in wrong {
         for method in [Method::POST, Method::GET] {
@@ -126,6 +128,23 @@ async fn the_tools_are_good_for_an_hour() {
         let page = json!(page);
         assert_eq!((&page["ttlMs"], &page["cacheScope"]), (&json!(3_600_000), &json!("public")));
     }
+}
+
+/// An agent of somebody who runs the server. The new workspace is another door, and this opens only the one.
+#[tokio::test]
+async fn an_agent_makes_a_workspace() {
+    let s = TestServer::start().await;
+    let agent = s.owner().with_server_token(May::Manage).await;
+    let tools = connect_to(&agent, "/mcp").await;
+    let input = json!({"name": "Paint Shop", "address": "paint-shop"}).as_object().cloned().unwrap();
+    let made = tools.call_tool(CallToolRequestParams::new("workspace_create").with_arguments(input)).await.unwrap();
+    assert_eq!(made.is_error, Some(false));
+    let made = made.structured_content.unwrap();
+    assert_eq!((&made["address"], &made["role"]), (&json!("paint-shop"), &json!("owner")));
+    let there = s.owner().at("paint-shop");
+    assert_eq!(there.call("client.boot", nothing()).await["workspace"]["name"], "Paint Shop");
+    let res = agent.raw(agent.request(Method::POST, "/paint-shop/mcp").json(&nothing())).await;
+    assert_eq!(res.status(), 401);
 }
 
 /// testing.md, section 9.5.

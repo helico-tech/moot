@@ -139,7 +139,7 @@ pub mod asks {
 
 pub async fn revoke_session(server: &Server, cx: &Cx, input: RevokeSession) -> Result<Done, ApiError> {
     let (me, now, id) = (cx.account()?.clone(), server.clock.now(), input.session_id);
-    let current = id == me.session;
+    let current = me.session_id() == Some(id);
     let end = server.accounts.write(move |tx, out| {
         auth::still_there(tx, &me, now)?;
         own(tx, &me, id, now)?;
@@ -158,7 +158,14 @@ pub async fn revoke_session(server: &Server, cx: &Cx, input: RevokeSession) -> R
 }
 
 pub async fn logout(server: &Server, cx: &Cx, _: Nothing) -> Result<Done, ApiError> {
-    let (session, id) = (cx.account()?.session, cx.account()?.id);
+    let me = cx.account()?;
+    // A program ends its own key and nothing else: the links are of the browsers.
+    if let Some(key) = me.token() {
+        let id = key.id;
+        server.accounts.write(move |tx, _| store::remove_account_token(tx, id)).await?;
+        return Ok(Done {});
+    }
+    let (session, id) = (me.session()?.id, me.id);
     let end = server.accounts.write(move |tx, out| {
         store::end_session(tx, session)?;
         // They may have been made in it, on a computer that others use too.

@@ -214,13 +214,13 @@ async fn an_answer_without_a_key_has_a_way_in() {
             (Method::POST, "/nowhere/api/v1/client.boot", "/nowhere/settings/tokens"),
             (Method::POST, "/test/api/v1/files?name=a.txt", "/test/settings/tokens"),
             (Method::GET, "/test/files/1/a.txt", "/test/settings/tokens"),
-            (Method::POST, "/api/v1/account.show", "/login"),
+            (Method::POST, "/api/v1/account.show", "/account/tokens"),
         ] {
             assert_eq!(way(&client, method, path).await, (401, json!(format!("{here}{page}"))), "{path}");
         }
     }
     // Without a token one gets in there, and hears it from each tool: `mcp_says_what_http_says` compares them.
-    for (path, page) in [("/test/mcp", "/test/settings/tokens"), ("/mcp", "/login")] {
+    for (path, page) in [("/test/mcp", "/test/settings/tokens"), ("/mcp", "/account/tokens")] {
         let answer = way(&dead(s.nobody()), Method::POST, path).await;
         assert_eq!(answer, (401, json!(format!("{here}{page}"))), "{path}");
     }

@@ -6,25 +6,46 @@ use moot_api::{
 use super::{ADMINS, Cx, invalid};
 use crate::auth::Caller;
 use crate::store::{self, Transaction, View};
-use crate::{App, auth, text};
+use crate::{App, auth, text, time};
 
 /// How many one person or bot can have.
 const MOST: u32 = 50;
 const DAY: i64 = 86_400_000;
 
+/// For how many days one may manage. Nothing for one that may not.
+pub fn days(may: May, typed: Option<u32>) -> Result<Option<u32>, ApiError> {
+    match (may, typed) {
+        (May::Manage, days) => Ok(Some(days.unwrap_or(7))),
+        (_, Some(_)) => Err(invalid("Only a token that may manage has days.").at("manage_days")),
+        _ => Ok(None),
+    }
+}
+
 /// With a name as it is kept, and with the days that one who may manage has.
 fn cleaned(input: CreateToken) -> Result<CreateToken, ApiError> {
-    let manage_days = match (input.may, input.manage_days) {
-        (May::Manage, days) => Some(days.unwrap_or(7)),
-        (_, Some(_)) => return Err(invalid("Only a token that may manage has days.").at("manage_days")),
-        _ => None,
-    };
+    let manage_days = days(input.may, input.manage_days)?;
     let name = text::name(&input.name).map_err(|e| e.at("name"))?;
     Ok(CreateToken { name, manage_days, ..input })
 }
 
-fn until(input: &CreateToken, now: Time) -> Option<Time> {
-    input.manage_days.map(|days| Time(now.0 + i64::from(days) * DAY))
+pub fn until(manage_days: Option<u32>, now: Time) -> Option<Time> {
+    manage_days.map(|days| Time(now.0 + i64::from(days) * DAY))
+}
+
+/// For whoever is asked about a new one: contract.md, section 1, "Asking first".
+pub fn what_it_may(may: May, manage_days: Option<u32>, now: Time) -> String {
+    match (may, until(manage_days, now)) {
+        (May::Read, _) => "may read".into(),
+        (May::Manage, Some(at)) => format!("may manage until {}", time::day(at, now)),
+        _ => "may write".into(),
+    }
+}
+
+/// And about one that would end: its name, whose it is, and when it was last used.
+pub fn lines(name: &str, of: &str, last_used_at: Option<Time>, current: bool, now: Time) -> Vec<String> {
+    let used = last_used_at.map_or("never used".into(), |at| format!("last used {}", time::ago(at, now)));
+    let own = current.then(|| "This is the one that you are using.".into());
+    [format!("{}, of @{of}, {used}", text::quoted(name))].into_iter().chain(own).collect()
 }
 
 /// Whom a new token would act as, when it can be made.
@@ -51,7 +72,7 @@ pub async fn create(app: &App, cx: &Cx, input: CreateToken) -> Result<NewToken, 
     let input = cleaned(input)?;
     let secret = format!("moot_{}", auth::secret()?);
     let (hash, now) = (auth::hash(&secret), app.clock.now());
-    let manage_until = until(&input, now);
+    let manage_until = until(input.manage_days, now);
     let made = app.store.write(move |tx, _| {
         let of = who_gets_one(tx, &caller, &input, now)?.id;
         let new = store::NewToken {
@@ -102,17 +123,12 @@ pub async fn revoke(app: &App, cx: &Cx, input: RevokeToken) -> Result<Done, ApiE
 pub mod asks {
     use super::*;
     use crate::ops::question::Asked;
-    use crate::time;
 
     pub async fn create(app: &App, cx: &Cx, input: CreateToken) -> Result<Asked, ApiError> {
         let (caller, now, input) = (cx.caller()?.clone(), app.clock.now(), cleaned(input)?);
         let asked = app.store.read(move |tx| {
             let of = who_gets_one(tx, &caller, &input, now)?;
-            let may = match (input.may, until(&input, now)) {
-                (May::Read, _) => "may read".into(),
-                (May::Manage, Some(at)) => format!("may manage until {}", time::day(at, now)),
-                _ => "may write".into(),
-            };
+            let may = what_it_may(input.may, input.manage_days, now);
             let line = format!("{}, for @{}, {may}", text::quoted(&input.name), of.handle);
             Asked::new(CreateToken { user: Some(UserRef::Id(of.id)), ..input }, Some(vec![line]))
         });
@@ -124,19 +140,22 @@ pub mod asks {
         let asked = app.store.read(move |tx| {
             let token = theirs(tx, &caller, &input, now)?;
             let of = store::user(tx, &UserRef::Id(token.user_id))?.handle;
-            let used = token.last_used_at.map_or("never used".into(), |at| format!("last used {}", time::ago(at, now)));
-            let line = format!("{}, of @{of}, {used}", text::quoted(&token.name));
-            let own = token.current.then(|| "This is the one that you are using.".into());
-            Asked::new(RevokeToken { token_id: Some(token.id), ..input }, Some([line].into_iter().chain(own).collect()))
+            let lines = lines(&token.name, &of, token.last_used_at, token.current, now);
+            Asked::new(RevokeToken { token_id: Some(token.id), ..input }, Some(lines))
         });
         Ok(asked.await?)
     }
 }
 
+/// Whoever is in a browser asks with none.
+pub fn which_one() -> ApiError {
+    invalid("token_id is missing. It is a whole number.").at("token_id")
+}
+
 /// The token that somebody may take away: without an id the one that they ask with.
 fn theirs(tx: &Transaction, caller: &Caller, input: &RevokeToken, now: Time) -> store::Result<Token> {
     let id = input.token_id.or(caller.token());
-    let id = id.ok_or_else(|| invalid("token_id is missing. It is a whole number.").at("token_id"))?;
+    let id = id.ok_or_else(which_one)?;
     let token = store::token(tx, id, View { now, mine: caller.token() })?;
     whose(tx, caller, Some(&UserRef::Id(token.user_id)), now).map_err(|e| match e {
         store::Error::Api(e) if e.code == ErrorCode::Forbidden => store::no_token(),

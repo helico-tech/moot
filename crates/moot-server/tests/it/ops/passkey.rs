@@ -14,6 +14,7 @@ async fn refused_without_a_session(id: &str, input: Value) {
 }
 
 mod create {
+    use moot_api::May;
     use serde_json::json;
 
     use crate::ops::is;
@@ -38,6 +39,10 @@ mod create {
     async fn refused() {
         super::refused_without_a_session("passkey.create", nothing()).await;
         let s = TestServer::start().await;
+        // A program needs one that may manage, and then a person makes it on their page.
+        let bea = s.member("bea").await;
+        crate::ops::needs_another_key(bea.with_server_token(May::Write).await.fails("passkey.create", nothing()).await);
+        bea.with_server_token(May::Manage).await.needs_a_yes("passkey.create", nothing()).await;
         let mut ada = s.member("ada").await;
         for i in 0..20 {
             ada = another(&ada, &format!("Number {i}")).await.2;

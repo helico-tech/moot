@@ -187,10 +187,12 @@ pub async fn let_in(
         let _turn = app.turn.clone().lock_owned().await;
         // It took a while to get here: somebody else may have had the last use, or the handle.
         works(&app, token).await?;
+        no_bot(&app, &handle).await?;
+        let now = app.clock.now();
         let account = app.accounts.write(move |tx, out| {
-            free(tx, &handle)?;
+            free(tx, &handle, now)?;
             let account = add_person(tx, out, (uid, &handle, &name), false, &way, &opening)?;
-            Ok((account, store::handles(tx)?))
+            Ok((account, store::handles(tx, now)?))
         });
         let (account, handles) = account.await?;
         app.step().await;
@@ -210,7 +212,7 @@ pub async fn join(server: &Server, cx: &Cx, input: InviteLink) -> Result<MyWorks
         let (id, uid, now) = (me.id, me.uid, app.clock.now());
         let account = app.accounts.read(move |tx| {
             auth::still_there(tx, &me, now)?;
-            Ok((store::account(tx, id)?, store::handles(tx)?))
+            Ok((store::account(tx, id)?, store::handles(tx, now)?))
         });
         let (account, handles) = account.await?;
         bring_in(&app, token, uid, account, handles).await?;
@@ -259,8 +261,9 @@ async fn may_come(app: &App, input: &StartInvite) -> Result<([u8; 32], String, S
     let handle = text::handle(&input.handle).map_err(|e| e.at("handle"))?;
     let token = auth::hash(&input.token);
     works(app, token).await?;
-    let wanted = handle.clone();
-    app.accounts.read(move |tx| free(tx, &wanted)).await?;
+    no_bot(app, &handle).await?;
+    let (wanted, now) = (handle.clone(), app.clock.now());
+    app.accounts.read(move |tx| free(tx, &wanted, now)).await?;
     Ok((token, handle, name))
 }
 
@@ -270,9 +273,18 @@ async fn works(app: &App, token: [u8; 32]) -> Result<(), ApiError> {
     Ok(app.store.read(move |tx| store::invite_behind(tx, &token, now).map(drop)).await?)
 }
 
-/// Whether no account has this handle. A bot that has it gives way.
-fn free(tx: &Transaction, handle: &str) -> store::Result<()> {
-    if store::account_with(tx, handle)?.is_some() {
+/// Whether no bot of the workspace has this handle: else what is meant for the bot goes to them.
+async fn no_bot(app: &App, handle: &str) -> Result<(), ApiError> {
+    let wanted = handle.to_string();
+    if app.store.read(move |tx| store::is_handle_of_bot(tx, &wanted)).await? {
+        return Err(ApiError::new(ErrorCode::Conflict, "That handle is taken.").at("handle"));
+    }
+    Ok(())
+}
+
+/// Whether no account has this handle, and it is not kept for one.
+fn free(tx: &Transaction, handle: &str, now: Time) -> store::Result<()> {
+    if !store::handle_is_free(tx, handle, None, now)? {
         let text = "That handle is taken. If it is yours, sign in.";
         return Err(ApiError::new(ErrorCode::Conflict, text).at("handle").into());
     }

@@ -84,7 +84,7 @@ async fn everyone_is_who_the_database_says() {
         let (account, caller) = (asks.account.unwrap(), asks.caller.unwrap());
         assert_eq!((account.id, account.server_admin), (person.account, false));
         assert_eq!((caller.id, caller.workspace, caller.role, caller.person), (person.id, s.app.id, role, role));
-        assert_eq!(caller.key, Key::Session(account.session));
+        assert_eq!(caller.key, Key::Session(account.session_id().unwrap()));
 
         // The same person elsewhere: an account, and no more.
         for app in [Some(&other.app), None] {

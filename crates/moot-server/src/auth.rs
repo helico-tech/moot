@@ -20,23 +20,81 @@ const HOUR: i64 = 3_600_000;
 /// How long somebody who showed a passkey or a link can hand out their account.
 pub const FRESH: i64 = 10 * 60_000;
 
-/// Somebody with an account, in a browser with its session.
+/// Somebody with an account, at the server or in a workspace.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SignedIn {
     /// Of the account.
     pub id: i64,
     pub uid: Uid,
     pub server_admin: bool,
-    /// The id of the session.
-    pub session: i64,
-    /// When the session was last used, to the hour.
-    pub used_at: Time,
+    pub with: With,
+    /// When the key was last used, to the hour. `None`: never.
+    pub used_at: Option<Time>,
+    /// Of the secret that they came with: see [`hash`].
+    pub hash: [u8; 32],
+}
+
+/// What somebody with an account came with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum With {
+    /// A browser.
+    Session(OpenSession),
+    /// A program, with a token of the server: contract.md, section 1, "A token of the server".
+    Token(AccountKey),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OpenSession {
+    pub id: i64,
     /// When a passkey or a link was last shown in it.
     pub verified_at: Time,
     /// The passkey that it was last opened with. `None`: it was a link.
     pub passkey: Option<i64>,
-    /// Of the secret that they came with: see [`hash`].
-    pub hash: [u8; 32],
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountKey {
+    pub id: i64,
+    pub may: May,
+    /// Where one makes another one. `None`: nobody knows at which address people open moot.
+    pub page: Option<Box<str>>,
+}
+
+impl SignedIn {
+    /// The session of their browser. A token has none, and what asks for it is nothing for a program.
+    pub fn session(&self) -> Result<&OpenSession, ApiError> {
+        match &self.with {
+            With::Session(session) => Ok(session),
+            With::Token(_) => Err(browsers_only()),
+        }
+    }
+
+    pub fn session_id(&self) -> Option<i64> {
+        self.session().ok().map(|session| session.id)
+    }
+
+    pub fn token(&self) -> Option<&AccountKey> {
+        match &self.with {
+            With::Session(_) => None,
+            With::Token(key) => Some(key),
+        }
+    }
+}
+
+impl AccountKey {
+    pub fn may_not(&self) -> ApiError {
+        token_may_not(self.page.as_deref(), "at /account/tokens")
+    }
+}
+
+fn token_may_not(page: Option<&str>, place: &str) -> ApiError {
+    let at = page.map_or_else(|| format!(" in the web app, {place}."), |page| format!(": {page}"));
+    let e = ApiError::new(ErrorCode::Forbidden, format!("This token may not do that. Make one that can{at}"));
+    ApiError { open_url: page.map(Into::into), ..e }
+}
+
+pub fn browsers_only() -> ApiError {
+    ApiError::new(ErrorCode::Forbidden, "Only a browser can do this.")
 }
 
 /// Somebody in a workspace: a person or a bot.
@@ -85,13 +143,11 @@ impl Caller {
     }
 
     pub fn token_may_not(&self) -> ApiError {
-        let text = match &self.page {
-            _ if self.is_bot => "An admin makes another one under Settings, Bots.".into(),
-            Some(page) => format!("Make one that can: {page}"),
-            None => "Make one that can in the web app, under Settings, Access tokens.".into(),
-        };
-        let open_url = self.page.clone().filter(|_| !self.is_bot);
-        ApiError { open_url, ..ApiError::new(ErrorCode::Forbidden, format!("This token may not do that. {text}")) }
+        if self.is_bot {
+            let text = "This token may not do that. An admin makes another one under Settings, Bots.";
+            return ApiError::new(ErrorCode::Forbidden, text);
+        }
+        token_may_not(self.page.as_deref(), "under Settings, Access tokens")
     }
 }
 
@@ -107,7 +163,7 @@ pub enum Key {
 /// Who asks.
 #[derive(Debug, Clone, Default)]
 pub struct Asks {
-    /// `None`: nobody is signed in, or they came with a token.
+    /// `None`: nobody is signed in, or they came with a token of a workspace.
     pub account: Option<SignedIn>,
     /// Who they are in the workspace that they ask. `None`: they are not in it, or it was the server that they asked.
     pub caller: Option<Caller>,
@@ -143,12 +199,19 @@ pub struct Browser {
     pub bearer: Option<[u8; 32]>,
     /// Over what it came. At `/mcp` that says so.
     pub how: AskedHow,
+    /// Whether a person says yes here to what a program asked for: then the answer goes to that.
+    pub for_program: bool,
     /// With the session cookie.
     sent: OnceLock<HeaderMap>,
     tie: OnceLock<HeaderValue>,
 }
 
 impl Browser {
+    /// The same one, while its person says yes to what somebody else asked for.
+    pub fn saying_yes_for(&self, for_program: bool) -> Self {
+        Self { for_program, ..self.clone() }
+    }
+
     pub fn of(server: &Shared, headers: &HeaderMap) -> Self {
         let user_agent = headers.get(header::USER_AGENT).map(|v| String::from_utf8_lossy(v.as_bytes()));
         let user_agent: String = user_agent.unwrap_or_default().chars().take(300).collect();
@@ -172,6 +235,7 @@ impl Browser {
             user_agent,
             bearer,
             how,
+            for_program: false,
             sent: OnceLock::new(),
             tie: OnceLock::new(),
         }
@@ -259,7 +323,7 @@ pub fn hash(secret: &str) -> [u8; 32] {
 }
 
 /// Who is behind a request to the server or to a workspace. One that comes with a cookie must come from moot's own pages, else
-/// it is `forbidden`. One with a bearer token may come from anywhere: its cookie is ignored, and to the server it is nobody.
+/// it is `forbidden`. One with a bearer token may come from anywhere: its cookie is ignored.
 pub async fn identify(server: &Shared, app: Option<&App>, headers: &HeaderMap) -> Result<Asks, ApiError> {
     if bearer(headers).is_none() && session_cookie(server, headers).is_some() && !same_origin(headers) {
         return Err(another_site());
@@ -270,8 +334,7 @@ pub async fn identify(server: &Shared, app: Option<&App>, headers: &HeaderMap) -
 /// The same, wherever it comes from. Only for what changes nothing and hands out nothing that another site could read.
 pub async fn who(server: &Shared, app: Option<&App>, headers: &HeaderMap) -> Result<Asks, ApiError> {
     if bearer(headers).is_some() {
-        let Some(app) = app else { return Ok(Asks::default()) };
-        return Ok(Asks { account: None, caller: token_caller(app, headers).await? });
+        return by_token(server, app, headers).await;
     }
     let account = signed_in(server, headers).await?;
     let caller = match (app, &account) {
@@ -280,6 +343,22 @@ pub async fn who(server: &Shared, app: Option<&App>, headers: &HeaderMap) -> Res
     };
     Ok(Asks { account, caller })
 }
+
+/// Who is behind the bearer token of a request, and never behind its cookie. Each token opens one door: that of its workspace, or the
+/// server's.
+pub async fn by_token(server: &Shared, app: Option<&App>, headers: &HeaderMap) -> Result<Asks, ApiError> {
+    if let Some(app) = app {
+        return Ok(Asks { account: None, caller: token_caller(app, headers).await? });
+    }
+    let Some(token) = bearer(headers) else { return Ok(Asks::default()) };
+    let (hash, now) = (hash(token), server.clock.now());
+    let page = address_of(server, headers).map(|address| (address + ACCOUNT_TOKENS).into());
+    let account = server.accounts.read(move |tx| store::account_of_token(tx, page, &hash, now)).await?;
+    Ok(Asks { account, caller: None })
+}
+
+/// The page of the access tokens of the server.
+const ACCOUNT_TOKENS: &str = "/account/tokens";
 
 /// Whose session cookie a request has, wherever it comes from. By itself only for the way back from the login provider, which is
 /// another site: there the attempt says that it is meant.
@@ -291,7 +370,7 @@ pub async fn signed_in(server: &Shared, headers: &HeaderMap) -> Result<Option<Si
 
 /// Who somebody with an account is in a workspace. `None`: they are not in it.
 pub async fn caller(app: &App, account: &SignedIn) -> Result<Option<Caller>, ApiError> {
-    let (uid, key, used_at) = (account.uid, Key::Session(account.session), Some(account.used_at));
+    let (uid, key, used_at) = (account.uid, Key::Session(account.session()?.id), account.used_at);
     let user = app.store.read(move |tx| store::user_of_account(tx, &uid)).await?;
     Ok(user.map(|(id, role)| Caller::new(id, app.id, role, key, May::Manage, used_at)))
 }
@@ -345,17 +424,21 @@ pub async fn still(app: &App, account: Option<&SignedIn>, who: &Caller) -> Resul
 pub async fn touch(server: &Shared, app: Option<&App>, cx: &Cx) {
     let now = server.clock.now();
     let before = Time(now.0 - HOUR);
-    let failed = |e| log(format_args!("Cannot note that a session was used: {e}"));
+    let failed = |e| log(format_args!("Cannot note that a session or a token was used: {e}"));
     match (&cx.asks, app) {
-        (Asks { account: Some(SignedIn { session, used_at, .. }), .. }, _) if *used_at <= before => {
-            let session = *session;
-            match server.accounts.note(move |tx, _| store::use_session(tx, session, now, before)).await {
+        (Asks { account: Some(me), .. }, _) if me.used_at.is_none_or(|at| at <= before) => {
+            let (session, hash) = (me.session_id(), me.hash);
+            let used = server.accounts.note(move |tx, _| match session {
+                Some(session) => store::use_session(tx, session, now, before),
+                None => store::use_account_token(tx, &hash, now, before).map(|()| false),
+            });
+            match used.await {
                 Ok(true) => {
                     if let Some(session) = &cx.browser.session {
                         cx.browser.keep(session);
                     }
                 }
-                // Another call was first, or it has just ended.
+                // Another call was first, or it has just ended. Or it is a token, whose program keeps it by itself.
                 Ok(false) => {}
                 Err(e) => failed(e),
             }
@@ -382,14 +465,15 @@ pub struct Opening {
     hash: [u8; 32],
     user_agent: String,
     now: Time,
-    /// The session that the browser has already.
-    was: Option<SignedIn>,
+    /// The session that the browser has already, and whose it is.
+    was: Option<(i64, i64)>,
 }
 
 impl Opening {
     pub fn of(server: &Shared, cx: &Cx) -> Result<(String, Self), ApiError> {
         let (secret, now) = (secret()?, server.clock.now());
-        let (user_agent, was) = (cx.browser.user_agent.clone(), cx.asks.account.clone());
+        let was = cx.asks.account.as_ref().and_then(|me| Some((me.session_id()?, me.id)));
+        let user_agent = cx.browser.user_agent.clone();
         Ok((secret.clone(), Self { hash: hash(&secret), user_agent, now, was }))
     }
 
@@ -397,8 +481,8 @@ impl Opening {
     /// cookie is worth nothing. One of somebody else stays as it is.
     pub fn open(&self, tx: &Transaction, out: &mut Out, account_id: i64, passkey: Option<i64>) -> store::Result<()> {
         let Self { hash, user_agent, now, was } = self;
-        if let Some(was) = was.as_ref().filter(|was| was.id == account_id)
-            && store::renew_session(tx, was.session, hash, passkey, *now)?
+        if let Some((session, _)) = was.filter(|(_, of)| *of == account_id)
+            && store::renew_session(tx, session, hash, passkey, *now)?
         {
             // A stream that was opened with a copy of the old cookie goes too.
             out.check.push(account_id);
@@ -498,18 +582,19 @@ pub async fn fresh(server: &Shared, cx: &Cx) -> Result<(), ApiError> {
         return Ok(());
     }
     let me = cx.account()?;
+    let session = me.session()?;
     cx.site(server)?;
-    if me.verified_at.0 >= server.clock.now().0 - FRESH {
+    if session.verified_at.0 >= server.clock.now().0 - FRESH {
         return Ok(());
     }
     match (shows(server, me).await?, &server.provider) {
         (Shows::Provider, Some(provider)) => Err(provider_first(provider.name())),
-        (Shows::OldProvider, _) if me.passkey.is_none() => {
+        (Shows::OldProvider, _) if session.passkey.is_none() => {
             let text = "Ask a server admin for a sign-in link to do this.";
             Err(ApiError::new(ErrorCode::Forbidden, text))
         }
         // They came in with a link.
-        (Shows::Nothing, _) if me.passkey.is_none() => Ok(()),
+        (Shows::Nothing, _) if session.passkey.is_none() => Ok(()),
         _ => Err(passkey_first()),
     }
 }
@@ -525,9 +610,20 @@ pub fn provider_first(name: &str) -> ApiError {
     ApiError { prove: Some(Prove::Provider), ..e }
 }
 
-/// Whether the session that asks is still there, in the transaction that depends on it: it may have been ended since.
+/// Whether the key that asks is still there, in the transaction that depends on it: it may have been ended since. A token has to be one
+/// that still may as much as when it was let in.
 pub fn still_there(tx: &Transaction, me: &SignedIn, now: Time) -> store::Result<()> {
-    if store::still_signed_in(tx, me.session, now)? { Ok(()) } else { Err(sign_in_first().into()) }
+    let is_there = match &me.with {
+        With::Session(session) => store::still_signed_in(tx, session.id, now)?,
+        // By its hash: a later one can have its id.
+        With::Token(key) => {
+            match store::account_of_token(tx, None, &me.hash, now)?.as_ref().and_then(SignedIn::token) {
+                Some(now_is) if now_is.may < key.may => return Err(key.may_not().into()),
+                now_is => now_is.is_some(),
+            }
+        }
+    };
+    if is_there { Ok(()) } else { Err(sign_in_first().into()) }
 }
 
 /// Runs something that has more than one step. A client that goes away does not stop it between two of them.
@@ -563,13 +659,13 @@ pub fn another_site() -> ApiError {
 }
 
 /// For whoever has no key, or one that does not work any more: where a person finds a way in. It is made of what was asked, and of nothing
-/// that the server knows. `path`: in a workspace, that is where one makes a token; at the server one signs in.
+/// that the server knows. `path`: what was asked, the server or a workspace. In both that is where one makes a token.
 pub fn with_way_in(e: ApiError, server: &Shared, headers: &HeaderMap, path: &str) -> ApiError {
     if e.code != ErrorCode::Unauthorized {
         return e;
     }
     let page = match path.split('/').nth(1) {
-        Some("api" | "mcp") | None => "/login".into(),
+        Some("api" | "mcp") | None => ACCOUNT_TOKENS.into(),
         Some(workspace) => format!("/{workspace}/settings/tokens"),
     };
     ApiError { open_url: address_of(server, headers).map(|address| (address + &page).into()), ..e }

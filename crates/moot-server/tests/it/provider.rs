@@ -592,6 +592,8 @@ async fn an_invite_can_end_on_the_way() {
     cara.call("account.update", json!({"handle": "ben"})).await;
     assert_eq!(come_back(&browser, &small.sign_in(&at, "8")).await.0, "/test/invite?provider=failed");
     cara.call("account.update", json!({"handle": "cara"})).await;
+    // It is kept for her now, so he wants another one.
+    let input = json!({"token": token, "handle": "benny", "name": "Ben"});
     // Whoever is connected with an account comes in with that, and gets no second one.
     let (to, again) = through(&small, &s.nobody(), "invite.use_provider", input.clone(), "7").await;
     assert_eq!((to.as_str(), who(&again).await), ("/test/invite", json!("cara")));

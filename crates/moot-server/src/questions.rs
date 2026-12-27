@@ -27,6 +27,12 @@ pub enum By {
         user: i64,
         workspace: i64,
     },
+    /// One of the server, and the account it acts as.
+    AccountToken {
+        id: i64,
+        hash: [u8; 32],
+        account: i64,
+    },
 }
 
 /// Where it stands.

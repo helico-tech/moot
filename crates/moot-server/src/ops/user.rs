@@ -37,7 +37,7 @@ pub async fn update(app: &App, cx: &Cx, input: UpdateUser) -> Result<Me, ApiErro
         // The handles of the accounts stand still meanwhile, and of two new names the last one is the account's.
         let _turn = if name.is_some() || handle.is_some() { Some(app.turn.clone().lock_owned().await) } else { None };
         let of_an_account = match handle.clone() {
-            Some(handle) => app.accounts.read(move |tx| store::account_with(tx, &handle)).await?.is_some(),
+            Some(handle) => !app.accounts.read(move |tx| store::handle_is_free(tx, &handle, None, now)).await?,
             None => false,
         };
         let new_name = name.clone();
@@ -298,7 +298,7 @@ pub async fn create_bot(app: &App, cx: &Cx, input: CreateBot) -> Result<User, Ap
         // The handles of the accounts stand still meanwhile: no bot gets one of those, also not of somebody who is not in here.
         let _turn = app.turn.clone().lock_owned().await;
         let wanted = handle.clone();
-        let of_an_account = app.accounts.read(move |tx| store::account_with(tx, &wanted)).await?.is_some();
+        let of_an_account = !app.accounts.read(move |tx| store::handle_is_free(tx, &wanted, None, now)).await?;
         let room = app.clone();
         let bot = app.store.write(move |tx, out| {
             if of_an_account || store::is_handle_taken(tx, &handle, None)? {

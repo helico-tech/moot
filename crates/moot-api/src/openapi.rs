@@ -123,17 +123,14 @@ fn build() -> (Value, Vec<String>) {
         });
         if who == Who::Anyone {
             post["security"] = json!([]);
+        } else if scope == Scope::Server && more.get("x-step-of").is_some() {
+            post["security"] = json!([{"session": []}]);
         }
         if let (Some(post), Value::Object(more)) = (post.as_object_mut(), more) {
             post.extend(more);
         }
         let (path, item) = match scope {
-            Scope::Server => {
-                if who != Who::Anyone {
-                    post["security"] = json!([{"session": []}]);
-                }
-                (format!("/api/v1/{id}"), json!({"post": post}))
-            }
+            Scope::Server => (format!("/api/v1/{id}"), json!({"post": post})),
             Scope::Workspace => {
                 let address =
                     json!([{"name": "workspace", "in": "path", "required": true, "schema": {"type": "string"}}]);
@@ -169,7 +166,11 @@ fn build() -> (Value, Vec<String>) {
         "components": {
             "schemas": schemas,
             "securitySchemes": {
-                "token": {"type": "http", "scheme": "bearer"},
+                "token": {
+                    "type": "http", "scheme": "bearer",
+                    "description": "Each opens one door. For a path with a workspace in it: one made there, `moot_…`. For the others: one \
+                        of the server, `moot_server_…`.",
+                },
                 "session": {
                     "type": "apiKey", "in": "cookie", "name": "moot_session",
                     "description": "On plain HTTP with the port of the address behind it, when there is one: \

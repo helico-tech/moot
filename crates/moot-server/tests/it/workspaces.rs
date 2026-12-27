@@ -201,38 +201,22 @@ async fn who_is_taken_out_of_one_stays_in_the_other() {
     assert_eq!(both, json!([1, 2]));
 }
 
-#[tokio::test]
-async fn a_bot_gives_way_to_who_joins() {
-    let s = TestServer::start().await;
-    let (bot, second) = (s.bot("ben").await, s.bot("ben-2").await);
-    let mut hers = s.owner().events().await;
-    let token = s.owner().invite(nothing()).await;
-    let input = json!({"token": token, "handle": "ben", "name": "Ben"});
-    let (_, ben) = come_in(&s.nobody(), "invite", input).await;
-    assert_eq!(ben.call("client.boot", nothing()).await["me"]["user"]["handle"], "ben");
-    // It has another one, that nobody had, and the same token.
-    let told = hers.up_to_now().await;
-    assert_eq!(types(&told), ["user.updated", "user.created", "member.joined"]);
-    let user = &told[0]["data"]["user"];
-    assert_eq!((&user["id"], &user["handle"], &user["kind"]), (&json!(bot.id), &json!("ben-3"), &json!("bot")));
-    assert_eq!(bot.call("client.boot", nothing()).await["me"]["user"], *user);
-    assert_eq!(second.call("client.boot", nothing()).await["me"]["user"]["handle"], "ben-2");
-}
-
-/// The same for somebody who had the handle before the bot, elsewhere.
+/// Somebody who had the handle before the bot, elsewhere. Whoever makes an account does not get it: `invite::finish`.
 #[tokio::test]
 async fn a_bot_gives_way_to_an_account_that_joins() {
     let s = TestServer::start().await;
     let ben = s.workspace("other").await.member("ben").await;
-    let bot = s.bot("ben").await;
+    let (bot, second) = (s.bot("ben").await, s.bot("ben-2").await);
     let mut hers = s.owner().events().await;
     let token = s.owner().invite(nothing()).await;
     assert_eq!(ben.call("invite.join", s.link(&token)).await["address"], "test");
     let told = hers.up_to_now().await;
     assert_eq!(types(&told), ["user.updated", "user.created", "member.joined"]);
     let user = &told[0]["data"]["user"];
-    assert_eq!((&user["id"], &user["handle"]), (&json!(bot.id), &json!("ben-2")));
+    // It has another one, that nobody had, and the same token.
+    assert_eq!((&user["id"], &user["handle"], &user["kind"]), (&json!(bot.id), &json!("ben-3"), &json!("bot")));
     assert_eq!(bot.call("client.boot", nothing()).await["me"]["user"], *user);
+    assert_eq!(second.call("client.boot", nothing()).await["me"]["user"]["handle"], "ben-2");
     assert_eq!(ben.at("other").call("client.boot", nothing()).await["me"]["user"]["handle"], "ben");
 }
 
@@ -365,7 +349,6 @@ mod between_two_databases {
         for step in 1..=3 {
             println!("after step {step}");
             let s = TestServer::start().await;
-            s.bot("ben").await;
             let token = s.owner().invite(json!({"max_uses": 2})).await;
             let input = |handle: &str| json!({"token": token, "handle": handle, "name": "Ben"});
             let nobody = s.nobody();
@@ -376,14 +359,14 @@ mod between_two_databases {
             let people = "SELECT json_group_array(handle) FROM (SELECT handle FROM users ORDER BY id)";
             let uses = s.ask("SELECT json(uses) FROM invites").await;
             if step == 1 {
-                // An account and nothing more: they are in no workspace, and nobody there has moved for them.
+                // An account and nothing more: they are in no workspace.
                 assert_eq!(workspaces_of(&ben).await, [""; 0]);
                 assert_eq!(ben.fails("client.boot", nothing()).await.message, NO_WORKSPACE);
-                assert_eq!((s.ask(people).await, uses), (json!(["olga", "ben"]), json!(0)));
+                assert_eq!((s.ask(people).await, uses), (json!(["olga"]), json!(0)));
             } else {
                 assert_eq!(workspaces_of(&ben).await, ["test"]);
                 assert_eq!(ben.call("client.boot", nothing()).await["me"]["user"]["handle"], "ben");
-                assert_eq!((s.ask(people).await, uses), (json!(["olga", "ben-2", "ben"]), json!(1)));
+                assert_eq!((s.ask(people).await, uses), (json!(["olga", "ben"]), json!(1)));
             }
             come_in(&s.nobody(), "invite", input("cara")).await;
         }
@@ -485,19 +468,15 @@ mod between_two_databases {
             // Out of this one, and she is still shown there.
             zoo.member("ada").await;
             zoo.app.store.write(|tx, _| store::deactivate(tx, 2, Time(1))).await.unwrap();
-            dock.bot("ada-l").await;
             let s = stopped(s, &ada, "account.update", &json!({"handle": "ada-l"}), step).await;
 
             let ada = s.outside("ada-l", false).await;
             assert_eq!(ada.account, 4, "the same account");
-            for (place, bot) in [("test", None), ("dock", Some("ada-l-2")), ("zoo", None)] {
+            for place in ["test", "dock", "zoo"] {
                 let people = s.server.at(place).store.read(|tx| store::users(tx, 0, 100)).await.unwrap();
                 let handles: Vec<_> = people.iter().map(|user| user.handle.as_str()).collect();
                 let owner = if place == "test" { "olga".to_string() } else { format!("olga-{place}") };
-                assert_eq!(
-                    handles,
-                    [Some(owner.as_str()), Some("ada-l"), bot].into_iter().flatten().collect::<Vec<_>>()
-                );
+                assert_eq!(handles, [owner.as_str(), "ada-l"]);
             }
             assert_eq!(ada.call("client.boot", nothing()).await["me"]["user"]["handle"], "ada-l");
         }
@@ -513,6 +492,8 @@ mod between_two_databases {
         for (who, handle) in [("ada", "away"), ("ben", "ada"), ("away", "ben")] {
             let client = s.outside(who, false).await;
             s = stopped(s, &client, "account.update", &json!({"handle": handle}), 1).await;
+            // Until then the old one is kept for who had it.
+            s.clock().advance(Duration::from_secs(30 * 86_400));
         }
         let people = "SELECT json_group_array(name || ' ' || handle) FROM (SELECT * FROM users ORDER BY id)";
         assert_eq!(s.ask(people).await, json!(["olga olga", "ada ben", "ben ada"]));

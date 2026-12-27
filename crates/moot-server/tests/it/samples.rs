@@ -10,6 +10,7 @@ pub fn sample(id: &str) -> Value {
         | "auth.logout"
         | "auth.list_sessions"
         | "account.show"
+        | "account.list_tokens"
         | "workspace.list"
         | "client.boot"
         | "invite.list"
@@ -36,6 +37,9 @@ pub fn sample(id: &str) -> Value {
         "auth.revoke_session" => json!({"session_id": 999_999}),
         "account.update" => json!({"handle": "a-new-one"}),
         "account.list" => json!({"limit": 2}),
+        "account.create_token" => json!({"name": "laptop"}),
+        // Nobody has this one.
+        "account.revoke_token" => json!({"token_id": 999_999}),
         "account.set_admin" => json!({"account": "olga", "server_admin": true}),
         "passkey.finish" => json!({"attempt": "nothing", "credential": {}, "name": "A test"}),
         "passkey.update" => json!({"passkey_id": 1, "name": "The old laptop"}),

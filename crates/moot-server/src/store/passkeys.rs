@@ -59,12 +59,13 @@ pub fn credential_ids(tx: &Transaction, account_id: i64, host: &str) -> Result<V
 pub fn passkeys(tx: &Transaction, me: &SignedIn, here: Option<&str>) -> Result<Vec<Passkey>> {
     let sql = "SELECT id, name, host, created_at, last_used_at FROM passkeys WHERE account_id = ?1
                ORDER BY last_used_at DESC, id DESC";
+    let opened_with = me.session().ok().and_then(|session| session.passkey);
     let one = |r: &Row| {
         let (id, host): (i64, String) = (r.get(0)?, r.get(2)?);
         Ok(Passkey {
             id,
             name: r.get(1)?,
-            current: me.passkey == Some(id),
+            current: opened_with == Some(id),
             works_here: here == Some(host.as_str()),
             host,
             created_at: Time(r.get(3)?),

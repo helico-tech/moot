@@ -82,7 +82,8 @@ impl Server {
                 log(format_args!("{} is of no workspace of this server. It stays as it is.", unknown.display()));
             }
         }
-        let handles = Arc::new(self.accounts.read(store::handles).await?);
+        let now = self.clock.now();
+        let handles = Arc::new(self.accounts.read(move |tx| store::handles(tx, now)).await?);
         for place in places {
             let file = folder.join(place.id.to_string()).join(WORKSPACE_DB);
             let app = self.app(
@@ -103,7 +104,7 @@ impl Server {
                     Ok((store::people(tx)?, store::workspace(tx)?.name))
                 })
                 .await?;
-            let unknown: Vec<_> = people.iter().filter(|(uid, ..)| !handles.contains_key(uid)).collect();
+            let unknown: Vec<_> = people.iter().filter(|(uid, ..)| !handles.of.contains_key(uid)).collect();
             if !unknown.is_empty() {
                 let who = unknown.iter().map(|(_, handle, _)| format!("@{handle}")).collect::<Vec<_>>().join(", ");
                 log(format_args!("In /{} there are people without an account on this server: {who}", place.address));

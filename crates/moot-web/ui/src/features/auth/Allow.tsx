@@ -25,10 +25,13 @@ type Shown = Output<"allow.show">;
 type Done = Output<"allow.answer">;
 
 const PAGE = "/account/allow";
+/** Where those of the server are. */
+const ACCOUNT_TOKENS = "/account/tokens";
 const HOW: Record<string, string> = { cli: "from the command line", mcp: "over MCP", http: "over HTTP", web: "in a browser" };
 /** The secret that the answer has, for the program alone: what it is, and what to do when the program did not get it. */
 const GIVES: Record<string, { what: string; undo: string; at?: string } | undefined> = {
   "token.create": { what: "token", undo: "revoke the new token", at: TOKENS.to },
+  "account.create_token": { what: "token", undo: "revoke the new token", at: ACCOUNT_TOKENS },
   "invite.create": { what: "invite link", undo: "revoke the new link", at: INVITES.to },
   "webhook.create": { what: "webhook’s secret", undo: "delete the new webhook", at: WEBHOOKS.to },
   "account.sign_in_link": { what: "sign-in link", undo: "make a new one, and this one stops working" },
@@ -78,7 +81,7 @@ const Name = ({ children }: { children: string }) => <strong className="font-sem
 
 function Gets({ shown: { operation, workspace_address }, by }: { shown: Shown; by: NonNullable<Shown["asked_with"]> }) {
   const { what, undo, at } = GIVES[operation]!;
-  return <><Name>{by.name}</Name> gets the new {what} now. If it does not, {at ? <TextLink href={`/${workspace_address}${at}`}>{undo}</TextLink> : undo}.</>;
+  return <><Name>{by.name}</Name> gets the new {what} now. If it does not, {at ? <TextLink href={`${workspace_address ? `/${workspace_address}` : ""}${at}`}>{undo}</TextLink> : undo}.</>;
 }
 
 function PasskeyFirst({ made }: { made: () => Promise<void> }) {
@@ -130,7 +133,7 @@ function Asked({ shown, mine, secret, goes, said, again }: AskedProps) {
         <div className="flex flex-col gap-1 text-pretty wrap-anywhere text-muted-foreground">
           <p>Asked <Ago at={asked_at} /> {HOW[asked_how]}, from {asked_from}.</p>
           {by && <p><Name>{by.name}</Name> is an access token of yours, made on {date(by.created_at)}.</p>}
-          <p>Did you not ask for this? Then say no, and {by ? <TextLink href={`/${by.workspace_address}${TOKENS.to}`}>revoke it</TextLink> : home ? <TextLink href={`/${home}${ACCOUNT.to}`}>{account}</TextLink> : account}.</p>
+          <p>Did you not ask for this? Then say no, and {by ? <TextLink href={by.workspace_address ? `/${by.workspace_address}${TOKENS.to}` : ACCOUNT_TOKENS}>revoke it</TextLink> : home ? <TextLink href={`/${home}${ACCOUNT.to}`}>{account}</TextLink> : account}.</p>
         </div>
         {gives && asked_how === "mcp" && <FormNotice>The agent will see the new {gives.what}, and it stays in its conversation.</FormNotice>}
         {goes ? <Goes shown={shown} mine={mine} secret={secret} said={said} again={again} /> : <YesOrNo shown={shown} secret={secret} said={said} again={again} changed={changed} setChanged={setChanged} />}

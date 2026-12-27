@@ -448,8 +448,10 @@ async fn finish(server: &Server, cx: &Cx, aim: Aim, who: Identity, asked_at: Opt
             }
         }
         Aim::Connect { session, to, question } => {
-            let (me, now) =
-                (cx.asks.account.clone().filter(|me| me.session == session).ok_or(Why::Late)?, server.clock.now());
+            let (me, now) = (
+                cx.asks.account.clone().filter(|me| me.session_id() == Some(session)).ok_or(Why::Late)?,
+                server.clock.now(),
+            );
             let connected = server.accounts.write(move |tx, _| {
                 still_there(tx, &me, now)?;
                 if store::account_at(tx, &who)?.is_some_and(|other| other != me.id) {
@@ -467,7 +469,7 @@ async fn finish(server: &Server, cx: &Cx, aim: Aim, who: Identity, asked_at: Opt
             Ok(to)
         }
         Aim::Again { session, to, question } => {
-            let me = cx.asks.account.as_ref().filter(|me| me.session == session).ok_or(Why::Late)?;
+            let me = cx.asks.account.as_ref().filter(|me| me.session_id() == Some(session)).ok_or(Why::Late)?;
             let (id, there) = (me.id, who.clone());
             if server.accounts.read(move |tx| store::account_at(tx, &there)).await? != Some(id) {
                 return Err(Why::Other);

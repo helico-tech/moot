@@ -1,26 +1,35 @@
 //! The server's database: the people, and what they are signed in with.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub use moot_api::Account;
 use moot_api::{ApiError, ErrorCode, ServerAccount, Session, Time};
 use rusqlite::{OptionalExtension, Row, Transaction, params};
 
 use super::Result;
-use crate::auth::SignedIn;
+use crate::auth::{OpenSession, SignedIn, With};
 use crate::provider::Identity;
 
 /// A session that is not used for this long has ended.
 pub(super) const SESSION: i64 = 90 * 86_400_000;
 /// A sign-in link that nobody used in this time has ended.
 const LINK: i64 = 3_600_000;
+/// The same for one that a program asked for: it stands in a conversation or a terminal.
+const LINK_FOR_PROGRAM: i64 = 10 * 60_000;
+/// How long a handle that somebody gave up is kept for them.
+const KEPT: i64 = 30 * 86_400_000;
 /// How many sessions one account has.
 pub const SESSIONS: u32 = 50;
 
 /// What a workspace knows an account by: random, so that no number of another backup can be taken for it.
 pub type Uid = [u8; 16];
-/// The handle of every account.
-pub type Handles = HashMap<Uid, String>;
+/// Every handle that is of an account, or kept for one.
+#[derive(Debug, Default)]
+pub struct Handles {
+    pub of: HashMap<Uid, String>,
+    /// Those that somebody gave up not long ago.
+    pub kept: HashSet<String>,
+}
 
 pub struct NewAccount<'a> {
     pub uid: Uid,
@@ -75,8 +84,35 @@ pub fn all_accounts(tx: &Transaction, after: i64, most: u32) -> Result<Vec<Serve
     Ok(all)
 }
 
-pub fn set_handle(tx: &Transaction, id: i64, handle: &str) -> Result<()> {
+/// Gives an account another handle, one that [`handle_is_free`] for it. The one that it had is kept for it for 30 days.
+pub fn change_handle(tx: &Transaction, id: i64, handle: &str, now: Time) -> Result<()> {
+    tx.execute("DELETE FROM old_handles WHERE handle = ?1", [handle])?;
+    tx.execute(
+        "INSERT OR REPLACE INTO old_handles (handle, account_id, until) SELECT handle, id, ?2 FROM accounts WHERE id = ?1",
+        [id, now.0 + KEPT],
+    )?;
     tx.execute("UPDATE accounts SET handle = ?2 WHERE id = ?1", params![id, handle])?;
+    Ok(())
+}
+
+/// Whether nobody has this handle, and it is not kept for somebody. `but`: the account that wants it.
+pub fn handle_is_free(tx: &Transaction, handle: &str, but: Option<i64>, now: Time) -> Result<bool> {
+    let sql = "SELECT 1 FROM accounts WHERE handle = ?1 AND id IS NOT ?2
+               UNION ALL SELECT 1 FROM old_handles WHERE handle = ?1 AND account_id IS NOT ?2 AND until > ?3";
+    Ok(!tx.prepare_cached(sql)?.exists(params![handle, but, now.0])?)
+}
+
+/// The handles that are kept for an account, each with its last moment, the first to go first.
+pub fn old_handles(tx: &Transaction, id: i64, now: Time) -> Result<Vec<(String, Time)>> {
+    let sql = "SELECT handle, until FROM old_handles WHERE account_id = ?1 AND until > ?2 ORDER BY until, handle";
+    let mut all = tx.prepare_cached(sql)?;
+    let one = |r: &Row| Ok((r.get(0)?, Time(r.get(1)?)));
+    Ok(all.query_map([id, now.0], one)?.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Those that are free again.
+pub(super) fn remove_old_handles(tx: &Transaction, now: Time) -> Result<()> {
+    tx.execute("DELETE FROM old_handles WHERE until <= ?1", [now.0])?;
     Ok(())
 }
 
@@ -139,9 +175,11 @@ pub fn has_accounts(tx: &Transaction) -> Result<bool> {
 }
 
 // shortcut: reads every account, look up only those that a workspace asks for when a server has tens of thousands
-pub fn handles(tx: &Transaction) -> Result<Handles> {
+pub fn handles(tx: &Transaction, now: Time) -> Result<Handles> {
     let mut all = tx.prepare_cached("SELECT uid, handle FROM accounts")?;
-    Ok(all.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)
+    let of = all.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+    let mut kept = tx.prepare_cached("SELECT handle FROM old_handles WHERE until > ?1")?;
+    Ok(Handles { of, kept: kept.query_map([now.0], |r| r.get(0))?.collect::<rusqlite::Result<_>>()? })
 }
 
 /// `hash` is that of the cookie's value: see [`crate::auth::hash`]. `passkey`: the one that was shown.
@@ -183,10 +221,8 @@ pub fn session(tx: &Transaction, hash: &[u8; 32], now: Time) -> Result<Option<Si
             id: r.get(0)?,
             uid: r.get(1)?,
             server_admin: r.get(2)?,
-            session: r.get(3)?,
-            used_at: Time(r.get(4)?),
-            verified_at: Time(r.get(5)?),
-            passkey: r.get(6)?,
+            with: With::Session(OpenSession { id: r.get(3)?, verified_at: Time(r.get(5)?), passkey: r.get(6)? }),
+            used_at: Some(Time(r.get(4)?)),
             hash: r.get(7)?,
         })
     };
@@ -234,7 +270,7 @@ pub fn sessions(tx: &Transaction, me: &SignedIn, now: Time) -> Result<Vec<Sessio
             passkey_id: r.get(2)?,
             created_at: Time(r.get(3)?),
             last_used_at: Time(r.get(4)?),
-            current: id == me.session,
+            current: me.session_id() == Some(id),
         })
     };
     Ok(tx.prepare_cached(sql)?.query_map([me.id, now.0 - SESSION], one)?.collect::<rusqlite::Result<_>>()?)
@@ -273,15 +309,16 @@ pub fn remove_setup_link(tx: &Transaction) -> Result<()> {
 }
 
 /// Makes this the one sign-in link of an account, and says until when it works. `hash` is that of its token. `made_by`: nobody
-/// when it was made on the server itself.
+/// when it was made on the server itself. `for_program`: a token asked for it.
 pub fn add_sign_in_link(
     tx: &Transaction,
     account_id: i64,
     made_by: Option<i64>,
+    for_program: bool,
     hash: &[u8; 32],
     now: Time,
 ) -> Result<Time> {
-    let expires_at = Time(now.0 + LINK);
+    let expires_at = Time(now.0 + if for_program { LINK_FOR_PROGRAM } else { LINK });
     tx.execute("DELETE FROM links WHERE kind = 'sign_in' AND account_id = ?1", [account_id])?;
     tx.execute(
         "INSERT INTO links (kind, hash, account_id, made_by, created_at, expires_at)

@@ -181,6 +181,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/account.list_tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * List your access tokens of the server
+         * @description It says when each was last used, and never shows the token itself.
+         */
+        post: operations["account.list_tokens"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account.create_token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create an access token of the server
+         * @description A program that has it acts as you at the server, as far as you choose with may. It opens no workspace. It is shown only once. It ends when nobody uses it for 90 days. Needs a token that may manage, and a person who says yes in the browser with a passkey.
+         */
+        post: operations["account.create_token"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account.revoke_token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke an access token of the server
+         * @description Whatever uses it stops working at once. Needs a token that may manage.
+         */
+        post: operations["account.revoke_token"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth.list_sessions": {
         parameters: {
             query?: never;
@@ -1781,6 +1841,40 @@ export interface components {
             /** @description Who asked and has a link already: the question of that answer */
             question?: string | null;
         };
+        CreateAccountToken: {
+            /** @description What it is for, such as laptop */
+            name: string;
+            /**
+             * @description read: only look. write: also change your own things. manage: all that you may do yourself
+             * @default write
+             */
+            may?: components["schemas"]["May"];
+            /**
+             * Format: uint32
+             * @description For manage: for how many days. After that it can still write
+             * @default 7
+             */
+            manage_days?: number | null;
+            /** @description Who asked and has a link already: the question of that answer */
+            question?: string | null;
+        };
+        /**
+         * @description What a token may do. With the first two it has the rights of a member, whatever its person is.
+         * @enum {string}
+         */
+        May: "read" | "write" | "manage";
+        RevokeAccountToken: {
+            /**
+             * Format: int64
+             * @description The token: its id [default: the one that you use now]
+             */
+            token_id?: number | null;
+            /**
+             * @description Yes, do it. Without it the answer says what would happen, and nothing does
+             * @default false
+             */
+            sure?: boolean;
+        };
         RevokeSession: {
             /**
              * Format: int64
@@ -2231,11 +2325,6 @@ export interface components {
             /** @description Who asked and has a link already: the question of that answer */
             question?: string | null;
         };
-        /**
-         * @description What a token may do. With the first two it has the rights of a member, whatever its person is.
-         * @enum {string}
-         */
-        May: "read" | "write" | "manage";
         RevokeToken: {
             /**
              * Format: int64
@@ -2819,6 +2908,55 @@ export interface components {
             /** @description Whom it signs in. */
             handle: string;
         };
+        AccountTokenList: {
+            items: components["schemas"]["AccountToken"][];
+            /**
+             * Format: uint32
+             * @description The length of `items`.
+             */
+            count: number;
+            /**
+             * Format: uint32
+             * @description The most there could be.
+             */
+            limit: number;
+            /** @description Whether more exist. */
+            truncated: boolean;
+            /** @description Send it back as `cursor` for the next page. `null` on the last one. */
+            next_cursor: string | null;
+        };
+        /** @description What a program signs in with at the server, for your account. It opens no workspace. The secret itself is told once, when it is made. */
+        AccountToken: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** @description What it may do now. Today: `read`, `write`, `manage`. More can come. */
+            may: string;
+            /**
+             * Format: unix-ms
+             * @description Until then it may manage, and from then on it can write. `null` when it may not.
+             */
+            manage_until: number | null;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            created_at: number;
+            /**
+             * Format: unix-ms
+             * @description To the hour. `null`: never.
+             */
+            last_used_at: number | null;
+            /** @description Whether it is the one that you ask with. */
+            current: boolean;
+        };
+        NewAccountToken: {
+            token: components["schemas"]["AccountToken"];
+            /** @description What the program sends: `Authorization: Bearer moot_server_…`. It is told only here. */
+            secret: string;
+        };
+        /** @description It is done, and there is nothing to say. */
+        Done: Record<string, never>;
         SessionList: {
             items: components["schemas"]["Session"][];
             /**
@@ -2860,8 +2998,6 @@ export interface components {
             /** @description Whether it is the one that asks. */
             current: boolean;
         };
-        /** @description It is done, and there is nothing to say. */
-        Done: Record<string, never>;
         PasskeyList: {
             items: components["schemas"]["Passkey"][];
             /**
@@ -2888,7 +3024,7 @@ export interface components {
             current: boolean;
             /** @description The host name it was made at. It works nowhere else. */
             host: string;
-            /** @description Whether that is the one that this was asked at. */
+            /** @description Whether that is the one that this was asked at. For a token: the one where people open moot. */
             works_here: boolean;
             /**
              * Format: unix-ms
@@ -3332,8 +3468,8 @@ export interface components {
              * @description Unix milliseconds, UTC.
              */
             created_at: number;
-            /** @description Of the workspace where it is. */
-            workspace_address: string;
+            /** @description Of the workspace where it is. `null`: it is one of the server. */
+            workspace_address: string | null;
         };
         /** @description What came of a yes or a no. */
         AllowDone: {
@@ -4094,6 +4230,105 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Account"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "account.list_tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Nothing"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountTokenList"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "account.create_token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAccountToken"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewAccountToken"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "account.revoke_token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevokeAccountToken"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Done"];
                 };
             };
             /** @description Not done */

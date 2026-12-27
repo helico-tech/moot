@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use axum::http::Method;
 use moot_api::{May, OPS, Right, STEPS, Who};
-use moot_server::store::Store;
+use moot_server::store::{self, Store};
 use serde_json::{Value, json};
 use tokio::join;
 use tokio::time::sleep;
@@ -337,6 +337,7 @@ async fn an_older_session_has_to_show_a_passkey_again() {
             ("passkey.delete", json!({"passkey_id": second["id"]})),
             ("account.sign_in_link", nothing()),
             ("account.set_admin", json!({"account": "ben", "server_admin": true})),
+            ("account.create_token", json!({"name": "laptop"})),
             ("token.create", json!({"name": "laptop"})),
             ("invite.create", nothing()),
             ("user.set_role", json!({"user": "ben", "role": "admin"})),
@@ -365,6 +366,7 @@ async fn an_older_session_has_to_show_a_passkey_again() {
         }
         assert_eq!(count(&s, PASSKEYS).await, 2);
         assert_eq!(s.ask("SELECT json(count(*)) FROM tokens").await, 0);
+        assert_eq!(count(&s, "SELECT json(count(*)) FROM tokens").await, 0);
 
         // The same server at the other of its addresses, with a copy of the cookie: `Host` is what somebody wrote.
         if browser.header("host") != "chat.example.com" {
@@ -993,6 +995,9 @@ mod questions {
         assert_eq!(asked["about"]["lines"], json!(["@ben, “ben”: from member to admin"]));
         let pressed = yes(&mia, &key, &asked).await;
         ben.call("account.update", json!({"handle": "benny"})).await;
+        // It is kept for Ben longer than a question is open. So this is by hand, and the workspace hears of it after that.
+        let now = s.clock().now();
+        s.server.accounts.write(move |tx, _| store::change_handle(tx, eve.account, "ben", now)).await.unwrap();
         eve.call("account.update", json!({"handle": "ben"})).await;
         is(mia.fails("allow.answer", pressed).await, 409, CHANGED);
         assert_eq!(role().await, json!(["member", "member"]));
@@ -1341,6 +1346,7 @@ async fn a_session_that_ends_meanwhile_leaves_no_way_in() {
         ("eve", "account.update"),
         ("fay", "auth.revoke_session"),
         ("gus", "workspace.create"),
+        ("ida", "account.create_token"),
     ] {
         let ada = s.member(handle).await;
         let (_, first, ada) = another(&ada, "First").await;
@@ -1353,6 +1359,7 @@ async fn a_session_that_ends_meanwhile_leaves_no_way_in() {
             "passkey.delete" => json!({"passkey_id": first["id"]}),
             "account.set_admin" => json!({"account": "ada", "server_admin": true}),
             "account.update" => json!({"handle": "somebody"}),
+            "account.create_token" => json!({"name": "laptop"}),
             "workspace.create" => json!({"name": "Harbour", "address": "harbour"}),
             "auth.revoke_session" => json!({"session_id": count(&s, "SELECT json(max(id)) FROM sessions").await}),
             _ => nothing(),
@@ -1364,6 +1371,7 @@ async fn a_session_that_ends_meanwhile_leaves_no_way_in() {
         is(meanwhile(&s.server.accounts, &ada, op, input, "DELETE FROM sessions").await, 401, "Sign in to go on.");
         assert_eq!(count(&s, PASSKEYS).await, had, "{op}");
         assert_eq!(count(&s, "SELECT json(count(*)) FROM links").await, 0, "{op}");
+        assert_eq!(count(&s, "SELECT json(count(*)) FROM tokens").await, 0, "{op}");
         assert_eq!(count(&s, "SELECT json(count(*)) FROM workspaces").await, 1, "{op}");
     }
 
@@ -1428,8 +1436,8 @@ async fn no_secret_is_in_the_databases() {
     }
 }
 
-/// Of a question and its answer, of a link that is open and one that was used, of an access token, of an incoming webhook, of three sessions, and of a passkey that was made and used.
-async fn secrets_of(s: &TestServer) -> [String; 17] {
+/// Of a question and its answer, of a link that is open and one that was used, of an access token of the workspace and one of the server, of an incoming webhook, of three sessions, and of a passkey that was made and used.
+async fn secrets_of(s: &TestServer) -> [String; 18] {
     let ada = s.member("ada").await;
     let link = ada.call("account.sign_in_link", nothing()).await["url"].as_str().unwrap().to_string();
     let link = link.split_once('#').unwrap().1.to_string();
@@ -1446,6 +1454,9 @@ async fn secrets_of(s: &TestServer) -> [String; 17] {
     let token = text(&ada.call("token.create", json!({"name": "laptop"})).await["secret"]);
     let program = ada.clone().without("cookie").with("authorization", &format!("Bearer {token}"));
     program.call("client.boot", nothing()).await;
+    let of_the_server = text(&ada.call("account.create_token", json!({"name": "laptop"})).await["secret"]);
+    let program = program.with("authorization", &format!("Bearer {of_the_server}"));
+    program.call("account.show", nothing()).await;
     let (hook, _) = hooks::incoming(&s.owner(), json!("general")).await;
     hooks::post(s, &hook, r#"{"text": "built"}"#).await.unwrap();
     // Of a question: that of its link, that of who asked, and the one that is in its answer.
@@ -1461,6 +1472,7 @@ async fn secrets_of(s: &TestServer) -> [String; 17] {
         link,
         used,
         token,
+        of_the_server,
         cookie(&olga),
         cookie(&ada),
         cookie(&again),
@@ -1472,6 +1484,221 @@ async fn secrets_of(s: &TestServer) -> [String; 17] {
         text(&shown["credential"]["response"]["clientDataJSON"]),
         text(&start["options"]["publicKey"]["challenge"]),
     ]
+}
+
+mod tokens_of_the_server {
+    use super::*;
+
+    /// Somebody with a passkey who may do everything, and her program with a token of the server.
+    async fn mia(s: &TestServer) -> (Passkey, Client, Client) {
+        let (key, _, mia) = another(&s.host("mia").await, "Mine").await;
+        let program = mia.with_server_token(May::Manage).await;
+        (key, mia, program)
+    }
+
+    fn with(secret: &str, client: &Client) -> Client {
+        client.clone().without("cookie").with("authorization", &format!("Bearer {secret}"))
+    }
+
+    /// However it ends, from then on it is nobody.
+    #[tokio::test]
+    async fn each_way_to_end() {
+        for end in ["revoked", "logged out", "a passkey removed", "90 days", "somebody else’s passkey"] {
+            println!("{end}"); // shown when it fails
+            let s = TestServer::start().await;
+            let (_, mia, program) = mia(&s).await;
+            let of_the_workspace = mia.with_token().await;
+            let ben = s.member("ben").await.with_server_token(May::Read).await;
+            assert!(works(&program).await && works(&ben).await);
+            match end {
+                "revoked" => {
+                    let id = mia.call("account.list_tokens", nothing()).await["items"][0]["id"].clone();
+                    mia.call("account.revoke_token", json!({"token_id": id})).await;
+                }
+                "logged out" => drop(program.call("auth.logout", nothing()).await),
+                "90 days" => s.clock().advance(90 * 24 * 60 * MINUTE),
+                "a passkey removed" => {
+                    let (_, second, mia) = another(&mia, "Second").await;
+                    mia.call("passkey.delete", json!({"passkey_id": second["id"]})).await;
+                }
+                _ => {
+                    let (_, one, ada) = another(&s.member("ada").await, "First").await;
+                    let (_, _, ada) = another(&ada, "Second").await;
+                    ada.call("passkey.delete", json!({"passkey_id": one["id"]})).await;
+                }
+            }
+            assert_eq!(works(&program).await, end == "somebody else’s passkey");
+            assert_eq!(works(&ben).await, end != "90 days");
+            if end != "90 days" {
+                // Those of the workspace go on.
+                of_the_workspace.call("client.boot", nothing()).await;
+            }
+            if end == "revoked" || end == "logged out" {
+                mia.call("client.boot", nothing()).await;
+            }
+        }
+    }
+
+    /// Each secret opens one door, and in one way.
+    #[tokio::test]
+    async fn one_door() {
+        let s = TestServer::start().await;
+        let (_, mia, _) = mia(&s).await;
+        let sessions = count(&s, SESSIONS).await;
+        let secret = mia.call("account.create_token", json!({"name": "laptop"})).await["secret"].clone();
+        let secret = secret.as_str().unwrap();
+        assert!(secret.starts_with("moot_server_") && secret.len() == 12 + 43, "{secret}");
+        let token = with(secret, &mia);
+        assert!(works(&token).await);
+        // As a cookie, a cookie as a token, and without what stands before it.
+        assert!(!works(&mia.clone().with_cookie(secret)).await);
+        assert!(!works(&with(&mia.secret(), &mia)).await);
+        assert!(!works(&with(&secret[12..], &mia)).await);
+        // At a workspace, where its owner is an admin. And one of the workspace at the server.
+        is(token.fails("client.boot", nothing()).await, 401, "Sign in to go on.");
+        is(token.fails("workspace.update", json!({"name": "X"})).await, 401, "Sign in to go on.");
+        assert!(!works(&mia.with_token_that(May::Manage).await).await);
+        // It goes before a cookie, as everywhere.
+        let both = mia.clone().with("authorization", "Bearer moot_server_not-a-real-token");
+        assert!(!works(&both).await);
+        // It is never a session.
+        assert_eq!(count(&s, SESSIONS).await, sessions);
+    }
+
+    /// What somebody is, is looked up each time, and again in the transaction that writes.
+    #[tokio::test]
+    async fn one_that_ends_while_it_waits() {
+        let s = TestServer::start().await;
+        let input = json!({"name": "Harbour", "address": "harbour"});
+        for (sql, status, message) in [
+            ("DELETE FROM tokens", 401, "Sign in to go on."),
+            ("UPDATE tokens SET last_used_at = 1", 401, "Sign in to go on."),
+            ("UPDATE tokens SET manage_until = 1", 403, "This token may not do that. Make one that can"),
+            ("UPDATE accounts SET server_admin = 0", 403, "Only a server admin can do this."),
+        ] {
+            let root = s.outside("root", true).await.with_server_token(May::Manage).await;
+            let e = meanwhile(&s.server.accounts, &root, "workspace.create", input.clone(), sql).await;
+            assert!(e.status == status && e.message.starts_with(message), "{sql}: {e:?}");
+            assert_eq!(count(&s, "SELECT json(count(*)) FROM workspaces").await, 1, "{sql}");
+        }
+        // The address is free.
+        s.outside("root", true).await.with_server_token(May::Manage).await.call("workspace.create", input).await;
+    }
+
+    /// Somebody has a copy of it, and tries to be the only one who is left: each session is for its owner to end, with her passkey.
+    #[tokio::test]
+    async fn a_thief_ends_no_session() {
+        let s = TestServer::start().await;
+        let (key, mia, thief) = mia(&s).await;
+        let (other, passkey) = (mia.with_session().await, mia.call("passkey.list", nothing()).await);
+        let mut asked = Vec::new();
+        let list = thief.call("auth.list_sessions", nothing()).await;
+        let ids: Vec<_> = list["items"].as_array().unwrap().iter().map(|one| one["id"].clone()).collect();
+        assert!(ids.len() >= 2 && list["items"].as_array().unwrap().iter().all(|one| one["current"] == false));
+        for id in &ids {
+            asked.push(thief.needs_a_yes("auth.revoke_session", json!({"session_id": id})).await);
+        }
+        let input = json!({"passkey_id": passkey["items"][0]["id"]});
+        is(thief.fails("passkey.delete", input).await, 409, "This is your last passkey here. Add another one first.");
+        asked.push(thief.needs_a_yes("account.create_token", json!({"name": "mine"})).await);
+        thief.needs_a_yes("account.sign_in_link", nothing()).await;
+        assert!(works(&mia).await && works(&other).await);
+
+        // She signs in, sees it, and ends it.
+        let mia = sign_in(&s.nobody(), &key).await;
+        let tokens = mia.call("account.list_tokens", nothing()).await;
+        assert_eq!(tokens["count"], 1);
+        mia.call("account.revoke_token", json!({"token_id": tokens["items"][0]["id"]})).await;
+        for one in &asked {
+            let e = mia.fails("allow.show", json!({"secret": secret_of(one)})).await;
+            is(e, 410, "This question is over. Ask again from where you came.");
+        }
+        is(thief.fails("auth.revoke_session", json!({"session_id": ids[0]})).await, 401, "Sign in to go on.");
+        assert!(works(&mia).await && works(&other).await);
+        assert_eq!(count(&s, "SELECT json(count(*)) FROM links").await, 0);
+    }
+
+    /// What it asked for is its own end, and it still hears that it was done.
+    #[tokio::test]
+    async fn it_goes_with_what_it_asked_for() {
+        let s = TestServer::start().await;
+        let (key, mia, program) = mia(&s).await;
+        let (_, second, mia) = another(&mia, "Second").await;
+        let other = mia.with_session().await;
+        let mut input = json!({"passkey_id": second["id"]});
+        let asked = program.needs_a_yes("passkey.delete", input.clone()).await;
+        let line = "“Second”. It signs you out everywhere but here, and your access tokens of the server end.";
+        assert_eq!(asked["about"]["lines"], json!([line]));
+        assert_eq!(asked["about"]["workspace"], json!(null));
+        let shown = mia.call("allow.show", json!({"secret": secret_of(&asked)})).await;
+        assert_eq!((&shown["workspace_name"], &shown["lines"]), (&json!(null), &json!([line])));
+        assert_eq!(shown["asked_with"]["name"], "a test");
+        assert_eq!(shown["asked_with"]["workspace_address"], json!(null));
+        let (told, mia) = says_yes(&mia, &key, &asked).await;
+        assert_eq!(told["outcome"], "done");
+        assert!(works(&mia).await && !works(&other).await && !works(&program).await);
+        input["question"] = asked["question"].clone();
+        assert_eq!(program.call("passkey.delete", input).await, nothing());
+        assert_eq!(mia.call("passkey.list", nothing()).await["count"], 1);
+    }
+
+    #[tokio::test]
+    async fn it_goes_with_the_login_provider() {
+        let (s, small) = provider::server().await;
+        let ben = provider::with_a_passkey(&s, "ben").await;
+        let (key, _, ben) = another(&ben, "Mine").await;
+        let ben = provider::through(&small, &ben, "provider.start", nothing(), "9").await.1;
+        let program = ben.with_server_token(May::Manage).await;
+        let asked = program.needs_a_yes("provider.disconnect", nothing()).await;
+        let (told, ben) = says_yes(&ben, &key, &asked).await;
+        assert_eq!(told["outcome"], "done");
+        assert_eq!(ben.call("account.show", nothing()).await["connected"], false);
+        assert!(!works(&program).await);
+        assert_eq!(program.call("provider.disconnect", json!({"question": asked["question"]})).await, nothing());
+    }
+
+    /// It is in a conversation or a terminal, so it is good for a short time only.
+    #[tokio::test]
+    async fn a_link_that_it_asked_for() {
+        for (minutes, status) in [(9, 200), (11, 410)] {
+            let s = TestServer::start().await;
+            let (key, mia, program) = mia(&s).await;
+            s.member("tom").await;
+            let mut input = json!({"account": "tom"});
+            let asked = program.needs_a_yes("account.sign_in_link", input.clone()).await;
+            let now = s.clock().now().0;
+            says_yes(&mia, &key, &asked).await;
+            input["question"] = asked["question"].clone();
+            let made = program.call("account.sign_in_link", input).await;
+            assert_eq!((&made["handle"], &made["expires_at"]), (&json!("tom"), &json!(now + 10 * 60_000)));
+            s.clock().advance(minutes * MINUTE);
+            let token = json!({"token": made["url"].as_str().unwrap().split_once("/link#").unwrap().1});
+            let res = s.nobody().raw(s.nobody().request(Method::POST, "/api/v1/auth.use_link").json(&token)).await;
+            assert_eq!(res.status(), status);
+        }
+    }
+
+    /// One that she gave away as a member would be an admin's from now on, and the other way round.
+    #[tokio::test]
+    async fn a_server_admin_or_not_ends_the_managing() {
+        let s = TestServer::start().await;
+        let eve = s.member("eve").await;
+        for server_admin in [true, false] {
+            let gave = eve.with_server_token(May::Manage).await;
+            gave.needs_a_yes("account.sign_in_link", nothing()).await;
+            let set = json!({"account": "eve", "server_admin": server_admin});
+            s.owner().call("account.set_admin", set.clone()).await;
+            let e = gave.fails("account.sign_in_link", nothing()).await;
+            assert!(e.message.starts_with("This token may not do that. "), "{}", e.message);
+            gave.call("account.update", json!({"handle": "eve"})).await;
+            let list = eve.call("account.list_tokens", nothing()).await;
+            assert!(list["items"].as_array().unwrap().iter().all(|one| one["may"] == "write"), "{list}");
+            // The same once more changes nobody's.
+            let new = eve.with_server_token(May::Manage).await;
+            s.owner().call("account.set_admin", set).await;
+            new.needs_a_yes("account.sign_in_link", nothing()).await;
+        }
+    }
 }
 
 /// Nobody finds out who is here by asking.

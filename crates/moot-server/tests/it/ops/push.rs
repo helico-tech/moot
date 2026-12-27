@@ -92,7 +92,8 @@ impl Service {
     async fn subscribe(&self, app: &App, client: &Client, who: &str) {
         let hash = auth::hash(client.header("cookie").split_once('=').unwrap().1);
         let now = app.clock.now();
-        let session = app.accounts.read(move |tx| store::session(tx, &hash, now)).await.unwrap().unwrap().session;
+        let session =
+            app.accounts.read(move |tx| store::session(tx, &hash, now)).await.unwrap().unwrap().session_id().unwrap();
         let browser = self.browser(who);
         let new = Subscription {
             user_id: client.id,

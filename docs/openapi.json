@@ -57,12 +57,7 @@
             }
           }
         },
-        "description": "Only server admins can. You see names, addresses and how many people there are, not what is in them. One that was deleted stays in the list until it is gone. Needs a token that may manage.",
-        "security": [
-          {
-            "session": []
-          }
-        ]
+        "description": "Only server admins can. You see names, addresses and how many people there are, not what is in them. One that was deleted stays in the list until it is gone. Needs a token that may manage."
       }
     },
     "/api/v1/workspace.create": {
@@ -104,12 +99,7 @@
             }
           }
         },
-        "description": "Only server admins can. To write in it from a terminal, create an access token there first: that of the server opens no workspace. Needs a token that may manage.",
-        "security": [
-          {
-            "session": []
-          }
-        ]
+        "description": "Only server admins can. To write in it from a terminal, create an access token there first: that of the server opens no workspace. Needs a token that may manage."
       }
     },
     "/api/v1/invite.show": {
@@ -193,12 +183,7 @@
             }
           }
         },
-        "description": "You join with the account that you have. Without one, open the link in the browser and make it there. Needs a token that may manage.",
-        "security": [
-          {
-            "session": []
-          }
-        ]
+        "description": "You join with the account that you have. Without one, open the link in the browser and make it there. Needs a token that may manage."
       }
     },
     "/api/v1/account.list": {
@@ -240,12 +225,7 @@
             }
           }
         },
-        "description": "Only server admins can. Needs a token that may manage.",
-        "security": [
-          {
-            "session": []
-          }
-        ]
+        "description": "Only server admins can. Needs a token that may manage."
       }
     },
     "/api/v1/account.show": {
@@ -287,12 +267,7 @@
             }
           }
         },
-        "description": "It says what is new in each, and which one was deleted.",
-        "security": [
-          {
-            "session": []
-          }
-        ]
+        "description": "It says what is new in each, and which one was deleted."
       }
     },
     "/api/v1/account.update": {
@@ -334,12 +309,7 @@
             }
           }
         },
-        "description": "For 30 days nobody else can take the old one, and you can take it back.",
-        "security": [
-          {
-            "session": []
-          }
-        ]
+        "description": "For 30 days nobody else can take the old one, and you can take it back."
       }
     },
     "/api/v1/account.sign_in_link": {
@@ -381,12 +351,7 @@
             }
           }
         },
-        "description": "It works for an hour, or for 10 minutes when a program asked for it. The one before stops working. A server admin can create one for anybody. Needs a token that may manage, and a person who says yes in the browser with a passkey.",
-        "security": [
-          {
-            "session": []
-          }
-        ]
+        "description": "It works for an hour, or for 10 minutes when a program asked for it. The one before stops working. A server admin can create one for anybody. Needs a token that may manage, and a person who says yes in the browser with a passkey."
       }
     },
     "/api/v1/account.set_admin": {
@@ -428,12 +393,133 @@
             }
           }
         },
-        "description": "Only server admins can. The last one stays one. Their tokens that may manage can only write from then on. Taking it away also ends every open sign-in link of the server. Needs a token that may manage, and a person who says yes in the browser with a passkey.",
-        "security": [
-          {
-            "session": []
+        "description": "Only server admins can. The last one stays one. Their tokens that may manage can only write from then on. Taking it away also ends every open sign-in link of the server. Needs a token that may manage, and a person who says yes in the browser with a passkey."
+      }
+    },
+    "/api/v1/account.list_tokens": {
+      "post": {
+        "operationId": "account.list_tokens",
+        "summary": "List your access tokens of the server",
+        "tags": [
+          "account"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Nothing"
+              }
+            }
           }
-        ]
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountTokenList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "description": "It says when each was last used, and never shows the token itself."
+      }
+    },
+    "/api/v1/account.create_token": {
+      "post": {
+        "operationId": "account.create_token",
+        "summary": "Create an access token of the server",
+        "tags": [
+          "account"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAccountToken"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewAccountToken"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "description": "A program that has it acts as you at the server, as far as you choose with may. It opens no workspace. It is shown only once. It ends when nobody uses it for 90 days. Needs a token that may manage, and a person who says yes in the browser with a passkey."
+      }
+    },
+    "/api/v1/account.revoke_token": {
+      "post": {
+        "operationId": "account.revoke_token",
+        "summary": "Revoke an access token of the server",
+        "tags": [
+          "account"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeAccountToken"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "description": "Whatever uses it stops working at once. Needs a token that may manage."
       }
     },
     "/api/v1/auth.list_sessions": {
@@ -474,12 +560,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ]
+        }
       }
     },
     "/api/v1/auth.revoke_session": {
@@ -521,12 +602,7 @@
             }
           }
         },
-        "description": "It is then signed out of all workspaces. An open sign-in link of yours stops working too. Needs a token that may manage, and a person who says yes in the browser with a passkey.",
-        "security": [
-          {
-            "session": []
-          }
-        ]
+        "description": "It is then signed out of all workspaces. An open sign-in link of yours stops working too. Needs a token that may manage, and a person who says yes in the browser with a passkey."
       }
     },
     "/api/v1/auth.logout": {
@@ -568,12 +644,7 @@
             }
           }
         },
-        "description": "A browser is then signed out of all workspaces. A token of the server ends, and those of your workspaces go on working.",
-        "security": [
-          {
-            "session": []
-          }
-        ]
+        "description": "A browser is then signed out of all workspaces. A token of the server ends, and those of your workspaces go on working."
       }
     },
     "/api/v1/passkey.list": {
@@ -614,12 +685,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ]
+        }
       }
     },
     "/api/v1/passkey.create": {
@@ -661,12 +727,7 @@
             }
           }
         },
-        "description": "Needs a token that may manage, and a person who does it in the browser.",
-        "security": [
-          {
-            "session": []
-          }
-        ]
+        "description": "Needs a token that may manage, and a person who does it in the browser."
       }
     },
     "/api/v1/passkey.update": {
@@ -707,12 +768,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ]
+        }
       }
     },
     "/api/v1/passkey.delete": {
@@ -754,12 +810,7 @@
             }
           }
         },
-        "description": "One that works at the address where you say yes always stays. Your access tokens of the server end, also the one that asked. Those of your workspaces go on working. Needs a token that may manage, and a person who says yes in the browser with a passkey.",
-        "security": [
-          {
-            "session": []
-          }
-        ]
+        "description": "One that works at the address where you say yes always stays. Your access tokens of the server end, also the one that asked. Those of your workspaces go on working. Needs a token that may manage, and a person who says yes in the browser with a passkey."
       }
     },
     "/api/v1/provider.connect": {
@@ -801,12 +852,7 @@
             }
           }
         },
-        "description": "Then you can sign in with it too. Needs a token that may manage, and a person who does it in the browser.",
-        "security": [
-          {
-            "session": []
-          }
-        ]
+        "description": "Then you can sign in with it too. Needs a token that may manage, and a person who does it in the browser."
       }
     },
     "/api/v1/provider.disconnect": {
@@ -848,12 +894,7 @@
             }
           }
         },
-        "description": "It signs you out everywhere else, and ends your access tokens of the server, also the one that asked. You need a passkey first. Needs a token that may manage, and a person who says yes in the browser with a passkey.",
-        "security": [
-          {
-            "session": []
-          }
-        ]
+        "description": "It signs you out everywhere else, and ends your access tokens of the server, also the one that asked. You need a passkey first. Needs a token that may manage, and a person who says yes in the browser with a passkey."
       }
     },
     "/api/v1/server.info": {
@@ -3726,12 +3767,12 @@
             }
           }
         },
-        "x-step-of": "/account/allow",
         "security": [
           {
             "session": []
           }
-        ]
+        ],
+        "x-step-of": "/account/allow"
       }
     },
     "/api/v1/allow.answer": {
@@ -3773,12 +3814,12 @@
             }
           }
         },
-        "x-step-of": "/account/allow",
         "security": [
           {
             "session": []
           }
-        ]
+        ],
+        "x-step-of": "/account/allow"
       }
     },
     "/api/v1/passkey.start": {
@@ -3820,12 +3861,12 @@
             }
           }
         },
-        "x-step-of": "passkey.create",
         "security": [
           {
             "session": []
           }
-        ]
+        ],
+        "x-step-of": "passkey.create"
       }
     },
     "/api/v1/passkey.finish": {
@@ -3867,12 +3908,12 @@
             }
           }
         },
-        "x-step-of": "passkey.create",
         "security": [
           {
             "session": []
           }
-        ]
+        ],
+        "x-step-of": "passkey.create"
       }
     },
     "/api/v1/provider.start": {
@@ -3914,12 +3955,12 @@
             }
           }
         },
-        "x-step-of": "provider.connect",
         "security": [
           {
             "session": []
           }
-        ]
+        ],
+        "x-step-of": "provider.connect"
       }
     },
     "/api/v1/provider.again": {
@@ -3961,12 +4002,12 @@
             }
           }
         },
-        "x-step-of": "provider.connect",
         "security": [
           {
             "session": []
           }
-        ]
+        ],
+        "x-step-of": "provider.connect"
       }
     },
     "/{workspace}/api/v1/invite.start": {
@@ -4402,6 +4443,70 @@
           "account",
           "server_admin"
         ]
+      },
+      "CreateAccountToken": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "What it is for, such as laptop"
+          },
+          "may": {
+            "$ref": "#/components/schemas/May",
+            "description": "read: only look. write: also change your own things. manage: all that you may do yourself",
+            "default": "write"
+          },
+          "manage_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 1,
+            "description": "For manage: for how many days. After that it can still write",
+            "maximum": 90,
+            "default": 7
+          },
+          "question": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who asked and has a link already: the question of that answer"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "May": {
+        "type": "string",
+        "enum": [
+          "read",
+          "write",
+          "manage"
+        ],
+        "description": "What a token may do. With the first two it has the rights of a member, whatever its person is."
+      },
+      "RevokeAccountToken": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "token_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The token: its id [default: the one that you use now]"
+          },
+          "sure": {
+            "type": "boolean",
+            "description": "Yes, do it. Without it the answer says what would happen, and nothing does",
+            "default": false
+          }
+        }
       },
       "RevokeSession": {
         "type": "object",
@@ -5445,15 +5550,6 @@
         "required": [
           "name"
         ]
-      },
-      "May": {
-        "type": "string",
-        "enum": [
-          "read",
-          "write",
-          "manage"
-        ],
-        "description": "What a token may do. With the first two it has the rights of a member, whatever its person is."
       },
       "RevokeToken": {
         "type": "object",
@@ -6878,6 +6974,123 @@
         ],
         "description": "A link that signs one browser in, once."
       },
+      "AccountTokenList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountToken"
+            }
+          },
+          "count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The length of `items`."
+          },
+          "limit": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The most there could be."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "Whether more exist."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Send it back as `cursor` for the next page. `null` on the last one."
+          }
+        },
+        "required": [
+          "items",
+          "count",
+          "limit",
+          "truncated",
+          "next_cursor"
+        ]
+      },
+      "AccountToken": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "may": {
+            "type": "string",
+            "description": "What it may do now. Today: `read`, `write`, `manage`. More can come.",
+            "x-values": [
+              "read",
+              "write",
+              "manage"
+            ]
+          },
+          "manage_until": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "unix-ms",
+            "description": "Until then it may manage, and from then on it can write. `null` when it may not."
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          },
+          "last_used_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "unix-ms",
+            "description": "To the hour. `null`: never."
+          },
+          "current": {
+            "type": "boolean",
+            "description": "Whether it is the one that you ask with."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "may",
+          "manage_until",
+          "created_at",
+          "last_used_at",
+          "current"
+        ],
+        "description": "What a program signs in with at the server, for your account. It opens no workspace. The secret itself is told once, when it is made."
+      },
+      "NewAccountToken": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "$ref": "#/components/schemas/AccountToken"
+          },
+          "secret": {
+            "type": "string",
+            "description": "What the program sends: `Authorization: Bearer moot_server_…`. It is told only here."
+          }
+        },
+        "required": [
+          "token",
+          "secret"
+        ]
+      },
+      "Done": {
+        "type": "object",
+        "description": "It is done, and there is nothing to say."
+      },
       "SessionList": {
         "type": "object",
         "properties": {
@@ -6963,10 +7176,6 @@
         ],
         "description": "A browser where you are signed in."
       },
-      "Done": {
-        "type": "object",
-        "description": "It is done, and there is nothing to say."
-      },
       "PasskeyList": {
         "type": "object",
         "properties": {
@@ -7028,7 +7237,7 @@
           },
           "works_here": {
             "type": "boolean",
-            "description": "Whether that is the one that this was asked at."
+            "description": "Whether that is the one that this was asked at. For a token: the one where people open moot."
           },
           "created_at": {
             "type": "integer",
@@ -8161,8 +8370,11 @@
             "description": "Unix milliseconds, UTC."
           },
           "workspace_address": {
-            "type": "string",
-            "description": "Of the workspace where it is."
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Of the workspace where it is. `null`: it is one of the server."
           }
         },
         "required": [
@@ -9209,7 +9421,8 @@
     "securitySchemes": {
       "token": {
         "type": "http",
-        "scheme": "bearer"
+        "scheme": "bearer",
+        "description": "Each opens one door. For a path with a workspace in it: one made there, `moot_…`. For the others: one of the server, `moot_server_…`."
       },
       "session": {
         "type": "apiKey",

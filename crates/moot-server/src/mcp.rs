@@ -101,21 +101,17 @@ pub async fn admit(
         return Err(auth::another_site().into());
     }
     let app = (scope == Scope::Workspace).then(|| server.at(first_part(req.uri().path())));
-    let caller = match &app {
-        Some(app) => auth::token_caller(app, req.headers()).await?,
-        // To the server a token is nobody.
-        None => None,
-    };
+    let asks = auth::by_token(&server, app.as_ref(), req.headers()).await?;
     let address = auth::address(&server, req.headers(), peer.ip());
     let mut browser = Browser::of(&server, req.headers());
     browser.how = AskedHow::Mcp;
     // One that has ended can still fetch what somebody allowed it. To all else it is nobody.
     let waits = || browser.bearer.is_some_and(|token| server.questions.waits_for(&token, server.clock.now()));
-    if caller.is_none() && auth::has_token(req.headers()) && !waits() {
+    if asks.account.is_none() && asks.caller.is_none() && auth::has_token(req.headers()) && !waits() {
         let e = auth::with_way_in(auth::sign_in_first(), &server, req.headers(), req.uri().path());
         return Ok(([(WWW_AUTHENTICATE, "Bearer")], Fail::from(e)).into_response());
     }
-    req.extensions_mut().insert(Call { app, asks: Asks { account: None, caller }, address, browser });
+    req.extensions_mut().insert(Call { app, asks, address, browser });
     Ok(next.run(req).await)
 }
 

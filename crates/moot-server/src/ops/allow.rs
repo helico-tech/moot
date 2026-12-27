@@ -9,7 +9,7 @@ use serde_json::{Map, Value};
 
 use super::question::{Asked, about, what_it_hit};
 use super::{Cx, Place, Row, admit, auth as signing_in, run};
-use crate::auth::{self, Asks, Caller, Key, Shows, SignedIn};
+use crate::auth::{self, Asks, Caller, Key, Shows, SignedIn, With};
 use crate::passkeys::{self, Site, What, Whose};
 use crate::questions::{self, By, Question, Seen, State};
 use crate::store::{self, View};
@@ -18,7 +18,10 @@ use crate::{App, Server, Shared, log};
 /// Who asks, by the key that they came with.
 fn by(cx: &Cx) -> Option<By> {
     match &cx.asks {
-        Asks { account: Some(me), .. } => Some(By::Session(me.session)),
+        Asks { account: Some(me), .. } => Some(match &me.with {
+            With::Session(session) => By::Session(session.id),
+            With::Token(key) => By::AccountToken { id: key.id, hash: me.hash, account: me.id },
+        }),
         Asks { caller: Some(Caller { id, workspace, key: Key::Token(token), .. }), .. } => {
             Some(By::Token { id: *token, hash: cx.browser.bearer?, user: *id, workspace: *workspace })
         }
@@ -67,7 +70,8 @@ pub async fn meant(place: &Place, cx: &Cx, op: &Row, fields: Map<String, Value>)
         };
         return if is_same { found.answer(question) } else { Err(questions::another()) };
     }
-    let is_program = cx.asks.caller.as_ref().is_some_and(|caller| caller.token().is_some());
+    let by = by(cx);
+    let is_program = matches!(by, Some(By::Token { .. } | By::AccountToken { .. }));
     let needs_fresh = op.right == Some(Right::Passkey) && !is_program;
     if needs_fresh && !shared.demo {
         // Nothing of this kind is done where nobody can show a passkey.
@@ -81,7 +85,7 @@ pub async fn meant(place: &Place, cx: &Cx, op: &Row, fields: Map<String, Value>)
         auth::fresh(shared, cx).await?;
         return run(place, cx, op, found.input).await;
     }
-    let by = by(cx).ok_or_else(auth::sign_in_first)?;
+    let by = by.ok_or_else(auth::sign_in_first)?;
     let (uid, asked_with) = who_asks(shared, app, cx, by).await?;
     let new = questions::New {
         uid,
@@ -97,7 +101,7 @@ pub async fn meant(place: &Place, cx: &Cx, op: &Row, fields: Map<String, Value>)
         typed,
     };
     // Where people open moot and can sign in, wherever the program asked. A browser stays where it is signed in.
-    let here = cx.browser.site.as_ref().filter(|_| matches!(by, By::Session(_)));
+    let here = cx.browser.site.as_ref().filter(|_| !is_program);
     let address = here.or(shared.sites().first()).map_or_else(|| shared.open_url(), Site::address);
     Err(shared.questions.ask(&address, new, shared.clock.now())?)
 }
@@ -118,12 +122,24 @@ async fn who_asks(
                 Ok((store::uid_of(tx, user)?, token))
             });
             let (uid, token) = found.await?;
-            let asked_with =
-                AskedWith { token_id: id, name: token.name, created_at: token.created_at, workspace_address };
+            let asked_with = AskedWith {
+                token_id: id,
+                name: token.name,
+                created_at: token.created_at,
+                workspace_address: Some(workspace_address),
+            };
             Ok((uid.ok_or_else(auth::sign_in_first)?, Some(asked_with)))
         }
-        // The server knows no token yet.
-        (By::Token { .. }, None) => Err(auth::sign_in_first()),
+        (By::AccountToken { id, account, .. }, None) => {
+            let now = shared.clock.now();
+            let token = shared.accounts.read(move |tx| store::account_token(tx, account, id, View { now, mine: None }));
+            let token = token.await?;
+            let asked_with =
+                AskedWith { token_id: id, name: token.name, created_at: token.created_at, workspace_address: None };
+            Ok((cx.account()?.uid, Some(asked_with)))
+        }
+        // Each token opens one door, so these two never come.
+        (By::Token { .. }, None) | (By::AccountToken { .. }, Some(_)) => Err(auth::sign_in_first()),
     }
 }
 
@@ -138,7 +154,11 @@ async fn may_still_ask(server: &Server, question: &Question) -> Result<(), ApiEr
             let token = app.store.read(move |tx| store::token_caller(tx, workspace, None, &hash, now)).await?;
             app.id == workspace && token.is_some_and(|token| token.may == May::Manage)
         }
-        (By::Token { .. }, None) => false,
+        (By::AccountToken { hash, .. }, None) => {
+            let token = server.accounts.read(move |tx| store::account_of_token(tx, None, &hash, now)).await?;
+            token.as_ref().and_then(SignedIn::token).is_some_and(|key| key.may == May::Manage)
+        }
+        (By::Token { .. }, None) | (By::AccountToken { .. }, Some(_)) => false,
     };
     if may { Ok(()) } else { Err(questions::page_over()) }
 }
@@ -157,7 +177,8 @@ async fn at_the_page(server: &Server, cx: &Cx, me: &SignedIn, question: &Questio
         }
     };
     let asks = Asks { account: Some(me.clone()), caller };
-    Ok((place, Cx { asks, address: cx.address, browser: cx.browser.clone() }))
+    let browser = cx.browser.saying_yes_for(!matches!(question.by, By::Session(_)));
+    Ok((place, Cx { asks, address: cx.address, browser }))
 }
 
 /// What the row would do by now, with the ids that the question has.
@@ -190,7 +211,7 @@ async fn proof(server: &Server, me: &SignedIn, question: &Question) -> Result<Pr
     }
     Ok(match auth::shows(server, me).await? {
         Shows::Passkey => Proof::Passkey,
-        Shows::Provider if question.proved == Some(me.session) => Proof::None,
+        Shows::Provider if question.proved == me.session_id() => Proof::None,
         Shows::Provider => Proof::Provider,
         // The first passkey of somebody can only be made without one.
         Shows::Nothing | Shows::OldProvider if question.op.right == Some(Right::Browser) => Proof::None,
@@ -225,7 +246,7 @@ pub async fn show(server: &Server, cx: &Cx, input: ShowAllow) -> Result<AllowSho
         }
         State::No => return Ok(AllowShown { outcome: Some(AllowOutcome::No), ..shown }),
         // In this browser: the page was loaded again, or it came back from the login provider.
-        State::Going(session) if *session == me.session => shown.outcome = Some(AllowOutcome::Go),
+        State::Going(session) if me.session_id() == Some(*session) => shown.outcome = Some(AllowOutcome::Go),
         // Somebody pressed in another tab just now.
         State::Running => return Err(questions::page_over()),
         State::Open | State::Going(_) => {}
@@ -261,7 +282,7 @@ pub async fn show(server: &Server, cx: &Cx, input: ShowAllow) -> Result<AllowSho
         Proof::Passkey => {
             let site = cx.site(server)?;
             let (options, state) = passkeys::ask_for_one(site)?;
-            let what = What::Allow { question: question.link, session: me.session, seen, state };
+            let what = What::Allow { question: question.link, session: me.session()?.id, seen, state };
             let attempt = server.attempts.add(Whose::of(cx), site, what, now)?;
             shown.prove = Some(Prove::Passkey);
             shown.start = Some(Start { attempt, options });
@@ -300,7 +321,9 @@ pub async fn answer(server: &Server, cx: &Cx, input: AnswerAllow) -> Result<Allo
             passkeys::check_size(&credential)?;
             // Only the challenge that this page got for this question, and never one of signing in.
             let (seen, state) = match server.attempts.take(&attempt, site, now)? {
-                What::Allow { question: of, session, seen, state } if of == question.link && session == me.session => {
+                What::Allow { question: of, session, seen, state }
+                    if of == question.link && me.session_id() == Some(session) =>
+                {
                     (seen, state)
                 }
                 _ => return Err(passkeys::too_late()),
@@ -331,7 +354,7 @@ fn changed() -> ApiError {
 async fn settle(server: &Server, cx: &Cx, me: SignedIn, question: Question, seen: Seen) -> Result<AllowDone, ApiError> {
     let (place, inner) = at_the_page(server, cx, &me, &question).await?;
     let is_going = question.op.right == Some(Right::Browser);
-    let next = if is_going { State::Going(me.session) } else { State::Running };
+    let next = if is_going { State::Going(me.session()?.id) } else { State::Running };
     if !server.questions.start(&question.link, next, server.clock.now()) {
         return Err(questions::page_over());
     }
@@ -367,6 +390,7 @@ async fn done(place: &Place, cx: &Cx, question: &Question, answer: Result<Value,
         let asker = match question.by {
             By::Session(id) => format!("session {id}"),
             By::Token { id, user, .. } => format!("token {id} of user {user}"),
+            By::AccountToken { id, .. } => format!("token {id} of the server"),
         };
         let account = cx.asks.account.as_ref().map(|me| me.id).unwrap_or_default();
         log(format_args!("{what}, asked by {asker}, allowed by account {account}"));
@@ -380,7 +404,7 @@ pub fn going(server: &Shared, app: Option<&App>, cx: &Cx, secret: &str, op: &str
     let found = server.questions.behind(secret, &me.uid, server.clock.now()).filter(|one| {
         one.op.id == op
             && one.workspace.as_ref().map(|(id, _)| *id) == app.map(|app| app.id)
-            && matches!(one.state, State::Going(session) if session == me.session)
+            && matches!(one.state, State::Going(session) if me.session_id() == Some(session))
     });
     found.ok_or_else(questions::page_over)
 }

@@ -99,13 +99,13 @@ pub fn handle_changes(tx: &Transaction, accounts: &Handles, coming: Option<&str>
     let mut all = tx.prepare_cached("SELECT id, account, handle FROM users ORDER BY id")?;
     let all = all.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
     let all = all.collect::<rusqlite::Result<Vec<(i64, Option<Uid>, String)>>>()?;
-    let theirs = |account: &Option<Uid>| account.and_then(|uid| accounts.get(&uid));
+    let theirs = |account: &Option<Uid>| account.and_then(|uid| accounts.of.get(&uid));
 
     let people = all.iter().filter_map(|(_, account, _)| theirs(account));
     let people: HashSet<&str> = people.map(String::as_str).chain(coming).collect();
     // Every handle that is not free: those of before too, so that nobody gets the old one of somebody else.
-    let mut taken: HashSet<String> =
-        accounts.values().chain(all.iter().map(|(_, _, handle)| handle)).cloned().collect();
+    let here = all.iter().map(|(_, _, handle)| handle);
+    let mut taken: HashSet<String> = accounts.of.values().chain(&accounts.kept).chain(here).cloned().collect();
     let mut changes = Vec::new();
     for (id, account, handle) in &all {
         let next = match theirs(account) {
@@ -197,6 +197,11 @@ pub fn user_of_account(tx: &Transaction, uid: &Uid) -> Result<Option<(i64, Role)
 pub fn known_here(tx: &Transaction, uid: &Uid) -> Result<Option<(i64, bool)>> {
     let sql = "SELECT id, deactivated_at IS NULL FROM users WHERE account = ?1";
     Ok(tx.prepare_cached(sql)?.query_row([uid], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
+}
+
+/// Whether a bot here has this handle, a deactivated one too. Somebody who asks for it does not get it.
+pub fn is_handle_of_bot(tx: &Transaction, handle: &str) -> Result<bool> {
+    Ok(tx.prepare_cached("SELECT 1 FROM users WHERE handle = ?1 AND kind = 'bot'")?.exists([handle])?)
 }
 
 /// Everybody who has an account and is in this workspace, for the page of the demo that asks who to be.

@@ -264,6 +264,32 @@ async fn what_destroys_has_a_bucket_for_each_key() {
     waits(&bea, "message.delete", delete(old[60]), 10).await;
 }
 
+/// The same at the server: there is little to destroy, and a bucket for each key all the same.
+#[tokio::test]
+async fn what_destroys_has_a_bucket_at_the_server() {
+    let s = counting(Options::default()).await;
+    let bea = s.member("bea").await.keeping();
+    let token = bea.with_server_token(May::Manage).await;
+    let revoke = async |client: &Client| {
+        bea.with_server_token(May::Read).await;
+        let id = s.ask_server("SELECT json(max(id)) FROM tokens").await;
+        client
+            .raw(
+                client
+                    .request(axum::http::Method::POST, "/api/v1/account.revoke_token")
+                    .json(&json!({"token_id": id, "sure": true})),
+            )
+            .await
+    };
+    for _ in 0..30 {
+        assert_eq!(revoke(&token).await.status(), 200);
+    }
+    assert_eq!(revoke(&token).await.status(), 429);
+    // What does not destroy goes on, and so does her browser.
+    token.call("account.show", nothing()).await;
+    assert_eq!(revoke(&bea).await.status(), 200);
+}
+
 /// Whoever puts a team in a private channel destroys nothing, and can go on writing. A program that does it can be a thief's.
 #[tokio::test]
 async fn a_team_fits_in_a_private_channel() {

@@ -65,7 +65,7 @@ export async function signIn(context: BrowserContext, server: Server, who = MIA)
 type Asks = { [O in Op]: string extends keyof Input<O> ? never : "sure" extends keyof Input<O> ? O : never }[Op];
 const ASKS: Record<Asks, true> = {
   "message.delete": true, "file.delete": true, "channel.archive": true, "channel.leave": true, "channel.add_member": true, "channel.remove_member": true,
-  "user.deactivate": true, "token.revoke": true, "invite.revoke": true, "webhook.delete": true,
+  "user.deactivate": true, "token.revoke": true, "account.revoke_token": true, "invite.revoke": true, "webhook.delete": true,
 };
 
 /** Calls operations as this person, without a browser, and means what they do. `cookie`: the session that they have. */

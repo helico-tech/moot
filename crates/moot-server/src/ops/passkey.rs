@@ -4,7 +4,7 @@ use moot_api::{
 
 use super::allow::{did, going};
 use super::{Cx, Place};
-use crate::auth::{Opening, SignedIn, still_there};
+use crate::auth::{OpenSession, Opening, SignedIn, With, still_there};
 use crate::passkeys::{self, What, Whose};
 use crate::store::{self, Transaction};
 use crate::{Server, push, text};
@@ -23,12 +23,13 @@ pub async fn start(server: &Server, cx: &Cx, _: Nothing) -> Result<Start, ApiErr
         })
         .await?;
     let (options, made) = passkeys::ask_for_new(site, &me.uid, &account.handle, &account.name, have)?;
-    let what = What::Another { session: me.session, made };
+    let what = What::Another { session: me.session()?.id, made };
     Ok(Start { attempt: server.attempts.add(Whose::of(cx), site, what, server.clock.now())?, options })
 }
 
 pub async fn finish(server: &Server, cx: &Cx, input: KeepPasskey) -> Result<Passkey, ApiError> {
     let (site, me) = (cx.site(server)?, cx.account()?.clone());
+    let was = *me.session()?;
     // For who asked for it: with the name that they gave it, if they did.
     let question = input.secret.map(|secret| going(server, None, cx, &secret, "passkey.create")).transpose()?;
     let asked = question.as_ref().and_then(|one| one.input["name"].as_str()).map(String::from);
@@ -36,7 +37,7 @@ pub async fn finish(server: &Server, cx: &Cx, input: KeepPasskey) -> Result<Pass
     passkeys::check_size(&input.credential)?;
     let now = server.clock.now();
     let made = match server.attempts.take(&input.attempt, site, now)? {
-        What::Another { session, made } if session == me.session => made,
+        What::Another { session, made } if session == was.id => made,
         _ => return Err(passkeys::too_late()),
     };
     let new = passkeys::new_one(site, &made, input.credential, name)?;
@@ -46,7 +47,8 @@ pub async fn finish(server: &Server, cx: &Cx, input: KeepPasskey) -> Result<Pass
         room(tx, &me)?;
         let id = store::add_passkey(tx, me.id, &new, now)?;
         opening.open(tx, out, me.id, Some(id))?;
-        own(tx, &SignedIn { passkey: Some(id), ..me }, Some(&new.host), id)
+        let with = With::Session(OpenSession { passkey: Some(id), ..was });
+        own(tx, &SignedIn { with, ..me }, Some(&new.host), id)
     });
     let passkey = passkey.await?;
     cx.browser.keep(&session);
@@ -57,15 +59,17 @@ pub async fn finish(server: &Server, cx: &Cx, input: KeepPasskey) -> Result<Pass
 }
 
 pub async fn list(server: &Server, cx: &Cx, _: Nothing) -> Result<List<Passkey>, ApiError> {
-    let (me, here) = (cx.account()?.clone(), here(cx));
+    let (me, here) = (cx.account()?.clone(), here(server, cx));
     let items = server.accounts.read(move |tx| store::passkeys(tx, &me, here.as_deref())).await?;
     Ok(List { count: items.len() as u32, limit: MOST, truncated: false, next_cursor: None, items })
 }
 
 pub async fn update(server: &Server, cx: &Cx, input: UpdatePasskey) -> Result<Passkey, ApiError> {
-    let (me, here, id) = (cx.account()?.clone(), here(cx), input.passkey_id);
+    let (me, here, id) = (cx.account()?.clone(), here(server, cx), input.passkey_id);
+    let now = server.clock.now();
     let name = text::name(&input.name).map_err(|e| e.at("name"))?;
     let renamed = server.accounts.write(move |tx, _| {
+        still_there(tx, &me, now)?;
         own(tx, &me, here.as_deref(), id)?;
         store::rename_passkey(tx, id, &name)?;
         own(tx, &me, here.as_deref(), id)
@@ -75,7 +79,7 @@ pub async fn update(server: &Server, cx: &Cx, input: UpdatePasskey) -> Result<Pa
 
 pub async fn delete(server: &Server, cx: &Cx, input: DeletePasskey) -> Result<Done, ApiError> {
     let me = cx.account()?.clone();
-    let (here, id, now) = (here(cx), input.passkey_id, server.clock.now());
+    let (here, id, now) = (here(server, cx), input.passkey_id, server.clock.now());
     let removed = server.accounts.write(move |tx, out| {
         still_there(tx, &me, now)?;
         removable(tx, &me, here.as_deref(), id)?;
@@ -111,28 +115,34 @@ pub mod asks {
     }
 
     pub async fn delete(server: &Server, cx: &Cx, input: DeletePasskey) -> Result<Asked, ApiError> {
-        let (me, here) = (cx.account()?.clone(), here(cx));
+        let (me, here) = (cx.account()?.clone(), here(server, cx));
         let asked = server.accounts.read(move |tx| {
             let passkey = removable(tx, &me, here.as_deref(), input.passkey_id)?;
-            let line = format!("{}. It signs you out everywhere but here.", text::quoted(&passkey.name));
+            let line = format!("{}. {ENDS}", text::quoted(&passkey.name));
             Asked::new(input, Some(vec![line]))
         });
         Ok(asked.await?)
     }
 }
 
+/// What [`only_here`] does, for whoever has to say yes to it.
+pub const ENDS: &str = "It signs you out everywhere but here, and your access tokens of the server end.";
+
 /// For whoever takes away one of their ways in. Whoever had it can have used a link in the same browser, or have made some, for others
-/// too when this is a server admin: what a session was opened with first is not kept, so all others end.
+/// too when this is a server admin, or tokens: what a session was opened with first is not kept, so all others end.
 pub fn only_here(tx: &Transaction, out: &mut store::Out, me: &SignedIn) -> store::Result<()> {
-    store::end_other_sessions(tx, me.id, me.session)?;
+    store::end_other_sessions(tx, me.id, me.session()?.id)?;
     store::remove_sign_in_links_of(tx, me.id)?;
+    store::remove_account_tokens(tx, me.id)?;
     out.check.push(me.id);
     Ok(())
 }
 
-/// The host name that was asked, when passkeys work there.
-pub fn here(cx: &Cx) -> Option<String> {
-    cx.browser.site.as_ref().map(|site| site.host().to_string())
+/// The host name that was asked, when passkeys work there. For a program it is that of the page where a person says yes.
+pub fn here(server: &Server, cx: &Cx) -> Option<String> {
+    let is_program = cx.asks.account.as_ref().is_some_and(|me| me.token().is_some());
+    let site = if is_program { server.sites().first() } else { cx.browser.site.as_ref() };
+    site.map(|site| site.host().to_string())
 }
 
 /// The passkey with this id, if it is theirs.

@@ -216,8 +216,8 @@ pub struct AskedWith {
     pub token_id: i64,
     pub name: String,
     pub created_at: Time,
-    /// Of the workspace where it is.
-    pub workspace_address: String,
+    /// Of the workspace where it is. `null`: it is one of the server.
+    pub workspace_address: Option<String>,
 }
 
 /// Over what a question came: the command line, MCP, HTTP, or a page of the web app.
@@ -258,7 +258,7 @@ pub struct Passkey {
     pub current: bool,
     /// The host name it was made at. It works nowhere else.
     pub host: String,
-    /// Whether that is the one that this was asked at.
+    /// Whether that is the one that this was asked at. For a token: the one where people open moot.
     pub works_here: bool,
     pub created_at: Time,
     pub last_used_at: Time,
@@ -495,6 +495,22 @@ pub struct Token {
     pub current: bool,
 }
 
+/// What a program signs in with at the server, for your account. It opens no workspace. The secret itself is told once, when it is made.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct AccountToken {
+    pub id: i64,
+    pub name: String,
+    /// What it may do now.
+    pub may: May,
+    /// Until then it may manage, and from then on it can write. `null` when it may not.
+    pub manage_until: Option<Time>,
+    pub created_at: Time,
+    /// To the hour. `null`: never.
+    pub last_used_at: Option<Time>,
+    /// Whether it is the one that you ask with.
+    pub current: bool,
+}
+
 /// What a token may do. With the first two it has the rights of a member, whatever its person is.
 // `Serialize` puts the default into the schema. In this order: each may do what the one before it may.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
@@ -510,6 +526,13 @@ pub enum May {
 pub struct NewToken {
     pub token: Token,
     /// What the program sends: `Authorization: Bearer moot_…`. It is told only here.
+    pub secret: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct NewAccountToken {
+    pub token: AccountToken,
+    /// What the program sends: `Authorization: Bearer moot_server_…`. It is told only here.
     pub secret: String,
 }
 
@@ -1347,6 +1370,31 @@ pub struct CreateToken {
     pub manage_days: Option<u32>,
     /// Who asked and has a link already: the question of that answer
     pub question: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreateAccountToken {
+    /// What it is for, such as laptop
+    pub name: String,
+    /// read: only look. write: also change your own things. manage: all that you may do yourself
+    #[serde(default)]
+    pub may: May,
+    /// For manage: for how many days. After that it can still write
+    #[schemars(range(min = 1, max = 90), extend("default" = 7))]
+    pub manage_days: Option<u32>,
+    /// Who asked and has a link already: the question of that answer
+    pub question: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RevokeAccountToken {
+    /// The token: its id [default: the one that you use now]
+    pub token_id: Option<i64>,
+    /// Yes, do it. Without it the answer says what would happen, and nothing does
+    #[serde(default)]
+    pub sure: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]

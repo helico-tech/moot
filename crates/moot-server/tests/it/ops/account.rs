@@ -198,11 +198,14 @@ mod sign_in_link {
 }
 
 mod update {
-    use moot_server::store::newest_seq;
+    use std::time::Duration;
+
+    use moot_api::May;
+    use moot_server::store::{self, newest_seq};
     use serde_json::json;
 
     use crate::ops::types;
-    use crate::server::{TestServer, nothing};
+    use crate::server::{ApiError, Options, TestServer, nothing};
 
     const TAKEN: &str = "That handle is taken.";
 
@@ -212,7 +215,6 @@ mod update {
         let s = TestServer::start().await;
         let (other, third) = (s.workspace("other").await, s.workspace("third").await);
         let (ada, there) = (s.member("ada").await, other.member("ada").await);
-        s.bot("ada-l").await;
         third.bot("ada-l").await;
         let (mut here, mut elsewhere) = (s.owner().events().await, other.owner().events().await);
         let mut nowhere = third.owner().events().await;
@@ -222,14 +224,12 @@ mod update {
         let account = ada.call("account.update", json!({"handle": " @Ada-L "})).await;
         assert_eq!((&account["handle"], &account["id"]), (&json!("ada-l"), &json!(ada.account)));
         assert_eq!(ada.call("account.show", nothing()).await["account"], account);
-        // The bot that has it gives way, where she is. Where she is not, it has nothing to do with her.
         let told = here.up_to_now().await;
-        assert_eq!(types(&told), ["user.updated"; 2]);
-        let mut handles: Vec<_> = told.iter().map(|e| e["data"]["user"]["handle"].as_str().unwrap()).collect();
-        handles.sort_unstable();
-        assert_eq!(handles, ["ada-l", "ada-l-2"]);
+        assert_eq!(types(&told), ["user.updated"]);
+        assert_eq!(told[0]["data"]["user"]["handle"], "ada-l");
         let told = elsewhere.next("user.updated").await;
         assert_eq!((&told["data"]["user"]["id"], &told["data"]["user"]["handle"]), (&json!(there.id), &json!("ada-l")));
+        // A bot has it there. She is not in it, so that has nothing to do with her.
         assert!(nowhere.up_to_now().await.is_empty());
         for client in [&ada, &there] {
             assert_eq!(client.call("client.boot", nothing()).await["me"]["user"]["handle"], "ada-l");
@@ -254,7 +254,100 @@ mod update {
         assert_eq!(s.owner().call("user.show", json!({"user": gus.id})).await["handle"], "august");
         // Without any workspace too.
         let root = s.outside("root", true).await;
-        assert_eq!(root.call("account.update", json!({"handle": "gus"})).await["handle"], "gus");
+        assert_eq!(root.call("account.update", json!({"handle": "roo"})).await["handle"], "roo");
+    }
+
+    fn is_taken(e: ApiError) {
+        let got = (e.status, e.code.as_str(), e.message.as_str(), e.field.as_deref());
+        assert_eq!(got, (409, "conflict", TAKEN, Some("handle")));
+    }
+
+    /// Else what is meant for the bot goes to them: “@deploy, the key is …”.
+    #[tokio::test]
+    async fn a_bot_keeps_its_handle() {
+        let s = TestServer::start().await;
+        let (ada, gus) = (s.member("ada").await, s.gone("gus").await);
+        let (stock, old) = (s.bot("stock").await, s.bot("old").await);
+        s.owner().call("user.deactivate", json!({"user": old.id})).await;
+        for client in [&ada, &gus, &ada.with_server_token(May::Write).await] {
+            for handle in ["stock", "@Stock", "old"] {
+                is_taken(client.fails("account.update", json!({"handle": handle})).await);
+            }
+        }
+        assert_eq!(s.owner().call("user.show", json!({"user": stock.id})).await["handle"], "stock");
+
+        // Whoever is not in that workspace does not hear of it, and has it. When they come in, the bot gives way.
+        let eve = s.outside("eve", false).await;
+        eve.call("account.update", json!({"handle": "stock"})).await;
+        eve.call("invite.join", s.link(&s.owner().invite(nothing()).await)).await;
+        assert_eq!(eve.call("client.boot", nothing()).await["me"]["user"]["handle"], "stock");
+        assert_eq!(s.owner().call("user.show", json!({"user": stock.id})).await["handle"], "stock-2");
+    }
+
+    /// Else somebody else gets what was meant for her. For 30 days, and then it is free.
+    #[tokio::test]
+    async fn an_old_one_is_kept() {
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        let to = |handle: &str| json!({"handle": handle});
+        ada.call("account.update", to("ada-l")).await;
+        is_taken(ben.fails("account.update", to("ada")).await);
+        let bot = json!({"handle": "ada", "name": "Ada"});
+        is_taken(s.owner().fails("user.create_bot", bot.clone()).await);
+        let robot = s.bot("robot").await;
+        is_taken(s.owner().fails("user.update", json!({"user": robot.id, "handle": "ada"})).await);
+        let hook = json!({"kind": "incoming", "name": "Ada", "channel": "general"});
+        let made = s.owner().call("webhook.create", hook).await;
+        let id = made["webhook"]["user_id"].clone();
+        assert_eq!(s.owner().call("user.show", json!({"user": id})).await["handle"], "ada-2");
+        let token = s.owner().invite(nothing()).await;
+        let new = json!({"token": token, "handle": "ada", "name": "Ada"});
+        let e = s.nobody().fails("invite.start", new.clone()).await;
+        assert_eq!((e.status, e.message.as_str()), (409, "That handle is taken. If it is yours, sign in."));
+        // She can take it back, and then the other one is kept.
+        ada.call("account.update", to("ada")).await;
+        is_taken(ben.fails("account.update", to("ada-l")).await);
+        ada.call("account.update", to("ada-l")).await;
+
+        s.clock().advance(Duration::from_secs(30 * 86_400 - 1));
+        let ben = ben.with_session().await;
+        is_taken(ben.fails("account.update", to("ada")).await);
+        s.clock().advance(Duration::from_secs(1));
+        ben.call("account.update", to("ada")).await;
+        let kept = "SELECT json_group_array(handle ORDER BY handle) FROM old_handles";
+        assert_eq!(s.ask_server(kept).await, json!(["ben"]));
+        s.clock().advance(Duration::from_secs(30 * 86_400));
+        let now = s.clock().now();
+        s.server.accounts.write(move |tx, _| store::clean_up_accounts(tx, now)).await.unwrap();
+        assert_eq!(s.ask_server(kept).await, json!([]));
+    }
+
+    /// Else somebody collects them, and nobody else can have one.
+    #[tokio::test]
+    async fn the_sixth_change() {
+        let s = TestServer::with(Options { now: Some(1_796_299_200_000), ..Default::default() }).await;
+        let ada = s.member("ada").await;
+        let to = |handle: &str| json!({"handle": handle});
+        for n in 1..=5 {
+            ada.call("account.update", to(&format!("ada-{n}"))).await;
+            s.clock().advance(Duration::from_secs(86_400));
+        }
+        let refused = async || {
+            let e = ada.fails("account.update", to("ada-6")).await;
+            // 3 December, and 30 days.
+            let text =
+                "You changed your handle 5 times this month. Take an old one back, or wait until 2 January 2027.";
+            let got = (e.status, e.code.as_str(), e.message.as_str(), e.field.as_deref());
+            assert_eq!(got, (409, "conflict", text, Some("handle")));
+        };
+        refused().await;
+        // The same one again is no change, and an old one makes no new one.
+        ada.call("account.update", to("ada-5")).await;
+        ada.call("account.update", to("ada-2")).await;
+        refused().await;
+        assert_eq!(ada.call("account.show", nothing()).await["account"]["handle"], "ada-2");
+        s.clock().advance(Duration::from_secs(25 * 86_400));
+        ada.with_session().await.call("account.update", to("ada-6")).await;
     }
 
     #[tokio::test]
@@ -281,9 +374,7 @@ mod update {
         s.workspace("other").await.member("ben").await;
         let mut events = ada.events().await;
         for taken in ["olga", "ben", "@Ben"] {
-            let e = ada.fails("account.update", json!({"handle": taken})).await;
-            let got = (e.status, e.code.as_str(), e.message.as_str(), e.field.as_deref());
-            assert_eq!(got, (409, "conflict", TAKEN, Some("handle")));
+            is_taken(ada.fails("account.update", json!({"handle": taken})).await);
         }
         for client in [s.nobody(), ada.with_token().await, s.bot("bot").await] {
             assert_eq!(client.fails("account.update", json!({"handle": "new"})).await.status, 401);
@@ -452,6 +543,241 @@ mod set_admin {
             json!({"account": "olga", "server_admin": "yes"}),
         ] {
             assert_eq!(s.owner().fails("account.set_admin", wrong).await.code, "invalid");
+        }
+    }
+}
+
+mod create_token {
+    use moot_api::May;
+    use moot_server::auth;
+    use serde_json::json;
+
+    use crate::ops::is;
+    use crate::server::{Client, Options, TestServer, nothing};
+    use crate::signing_in::{another, says_yes};
+
+    /// Whoever has this secret, and nothing else.
+    fn program(client: &Client, secret: &str) -> Client {
+        client.clone().without("cookie").with("authorization", &format!("Bearer {secret}"))
+    }
+
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        // Everybody with an account, also who is in no workspace.
+        for person in [s.member("ada").await, s.outside("eve", false).await] {
+            let made = person.call("account.create_token", json!({"name": "  my   laptop "})).await;
+            let token = json!({
+                "id": made["token"]["id"], "name": "my laptop", "may": "write", "manage_until": null,
+                "created_at": s.clock().now().0, "last_used_at": null, "current": false,
+            });
+            assert_eq!(made["token"], token);
+            let program = program(&person, made["secret"].as_str().unwrap());
+            assert_eq!(program.call("account.show", nothing()).await["account"]["id"], person.account);
+            assert_eq!(person.call("account.list_tokens", nothing()).await["count"], 1);
+        }
+        let input = json!({"name": "agent", "may": "manage", "manage_days": 30});
+        let made = s.owner().call("account.create_token", input).await;
+        assert_eq!(made["token"]["manage_until"], s.clock().now().0 + 30 * 86_400_000);
+        let hash = auth::hash(made["secret"].as_str().unwrap()).map(|b| format!("{b:02X}")).concat();
+        assert_eq!(s.ask_server("SELECT json_array(hex(hash)) FROM tokens WHERE id = 3").await, json!([hash]));
+    }
+
+    /// The days are over: then it writes, and says so.
+    #[tokio::test]
+    async fn the_days() {
+        let s = TestServer::start().await;
+        let made = s.owner().call("account.create_token", json!({"name": "agent", "may": "manage"})).await;
+        let agent = program(&s.owner(), made["secret"].as_str().unwrap());
+        agent.call("account.list", nothing()).await;
+        s.clock().advance(std::time::Duration::from_secs(7 * 86_400));
+        let page = format!("http://localhost:{}/account/tokens", s.addr.port());
+        let text = format!("This token may not do that. Make one that can: {page}");
+        is(agent.fails("account.list", nothing()).await, 403, &text);
+        let shown = agent.call("account.list_tokens", nothing()).await["items"][0].clone();
+        assert_eq!((&shown["may"], &shown["manage_until"]), (&json!("write"), &json!(null)));
+        agent.call("account.update", json!({"handle": "olga-k"})).await;
+    }
+
+    /// A program that makes another one: a person says yes, and it gets the secret.
+    #[tokio::test]
+    async fn asked_for_by_a_program() {
+        let s = TestServer::with(Options { now: Some(1_796_299_200_000), ..Default::default() }).await;
+        let (key, _, ada) = another(&s.member("ada").await, "Mine").await;
+        let program = ada.with_server_token(May::Manage).await;
+        let mut input = json!({"name": "agent", "may": "manage", "manage_days": 2});
+        let asked = program.needs_a_yes("account.create_token", input.clone()).await;
+        assert_eq!(asked["about"]["lines"], json!(["“agent”, for @ada, may manage until 5 December"]));
+        assert_eq!(s.ask_server("SELECT json(count(*)) FROM tokens").await, 1);
+        says_yes(&ada, &key, &asked).await;
+        input["question"] = asked["question"].clone();
+        let made = program.call("account.create_token", input).await;
+        assert!(made["secret"].as_str().unwrap().starts_with("moot_server_"), "{made}");
+        assert_eq!(s.ask_server("SELECT json(count(*)) FROM tokens").await, 2);
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        let s = TestServer::start().await;
+        let ada = s.member("ada").await;
+        for client in [s.nobody(), ada.with_token_that(May::Manage).await, s.bot("bot").await] {
+            is(client.fails("account.create_token", json!({"name": "laptop"})).await, 401, "Sign in to go on.");
+        }
+        for n in 1..=10 {
+            ada.call("account.create_token", json!({"name": format!("Number {n}")})).await;
+        }
+        let e = ada.fails("account.create_token", json!({"name": "laptop"})).await;
+        assert_eq!(e.code, "conflict");
+        is(e, 409, "There are already 10 tokens. Revoke one first.");
+        s.member("ben").await.call("account.create_token", json!({"name": "his"})).await;
+        ada.call("account.revoke_token", json!({"token_id": 1})).await;
+        ada.call("account.create_token", json!({"name": "laptop"})).await;
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        let s = TestServer::start().await;
+        for (wrong, field) in [
+            (nothing(), "name"),
+            (json!({"name": " \u{200b}"}), "name"),
+            (json!({"name": "x", "may": "admin"}), "may"),
+            (json!({"name": "x", "manage_days": 3}), "manage_days"),
+            (json!({"name": "x", "may": "manage", "manage_days": 0}), "manage_days"),
+            (json!({"name": "x", "may": "manage", "manage_days": 91}), "manage_days"),
+            (json!({"name": "x", "user": "bot"}), "user"),
+        ] {
+            let e = s.owner().fails("account.create_token", wrong.clone()).await;
+            assert_eq!((e.status, e.field.as_deref()), (400, Some(field)), "{wrong}");
+        }
+        let e = s.owner().fails("account.create_token", json!({"name": "x", "question": "nothing"})).await;
+        assert_eq!((e.status, e.field.as_deref()), (410, Some("question")));
+    }
+}
+
+mod list_tokens {
+    use moot_api::May;
+    use serde_json::json;
+
+    use crate::ops::is;
+    use crate::server::{TestServer, nothing};
+
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        let empty = json!({"items": [], "count": 0, "limit": 10, "truncated": false, "next_cursor": null});
+        assert_eq!(ada.call("account.list_tokens", nothing()).await, empty);
+        ada.with_server_token(May::Manage).await;
+        let reads = ada.with_server_token(May::Read).await;
+        ben.with_server_token(May::Write).await;
+        // Her own only, the oldest first, and which one asks. The use is noted once it has its answer.
+        let item = |id: i64, may: &str, used: Option<i64>, current: bool| {
+            let now = s.clock().now().0;
+            let until = (may == "manage").then_some(now + 7 * 86_400_000);
+            json!({
+                "id": id, "name": "a test", "may": may, "manage_until": until, "created_at": now, "last_used_at": used,
+                "current": current,
+            })
+        };
+        let now = s.clock().now().0;
+        let list = reads.call("account.list_tokens", nothing()).await;
+        assert_eq!(list["items"], json!([item(1, "manage", None, false), item(2, "read", None, true)]));
+        let list = ada.call("account.list_tokens", nothing()).await;
+        assert_eq!(list["items"], json!([item(1, "manage", None, false), item(2, "read", Some(now), false)]));
+        // Those of the workspace are none of these.
+        ada.with_token().await;
+        assert_eq!(ada.call("account.list_tokens", nothing()).await["count"], 2);
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        let s = TestServer::start().await;
+        for client in [s.nobody(), s.owner().with_token().await, s.bot("bot").await] {
+            is(client.fails("account.list_tokens", nothing()).await, 401, "Sign in to go on.");
+        }
+    }
+}
+
+mod revoke_token {
+    use moot_api::May;
+    use rmcp::model::CallToolRequestParams;
+    use serde_json::json;
+
+    use crate::mcp;
+    use crate::ops::is;
+    use crate::server::{TestServer, nothing};
+
+    const NONE: &str = "That token doesn’t exist.";
+
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let ada = s.member("ada").await;
+        let (one, two) = (ada.with_server_token(May::Read).await, ada.with_server_token(May::Read).await);
+        let tools = mcp::connect_to(&one, "/mcp").await;
+        tools.call_tool(CallToolRequestParams::new("account_show")).await.unwrap();
+        assert_eq!(ada.call("account.revoke_token", json!({"token_id": 1})).await, nothing());
+        assert_eq!(one.fails("account.show", nothing()).await.status, 401);
+        assert!(tools.call_tool(CallToolRequestParams::new("account_show")).await.is_err(), "MCP still lets it in");
+        two.call("account.show", nothing()).await;
+        is(ada.fails("account.revoke_token", json!({"token_id": 1})).await, 404, NONE);
+    }
+
+    /// Whatever it may do, and it need not know its id.
+    #[tokio::test]
+    async fn itself() {
+        let s = TestServer::start().await;
+        let ada = s.member("ada").await;
+        for may in [May::Read, May::Write, May::Manage] {
+            for by_id in [false, true] {
+                let program = ada.with_server_token(may).await;
+                let all = program.call("account.list_tokens", nothing()).await["items"].clone();
+                let input = if by_id { json!({"token_id": all[0]["id"]}) } else { nothing() };
+                let lines = [
+                    "“a test”, of @ada, last used in the last hour".to_string(),
+                    "This is the one that you are using.".into(),
+                ];
+                assert_eq!(program.asks("account.revoke_token", input.clone()).await["lines"], json!(lines));
+                assert_eq!(program.call("account.revoke_token", input).await, nothing());
+                assert_eq!(program.fails("account.show", nothing()).await.status, 401);
+            }
+        }
+        // And no other one, unless it may manage.
+        let (reads, manages) = (ada.with_server_token(May::Read).await, ada.with_server_token(May::Manage).await);
+        ada.with_server_token(May::Read).await;
+        let last = json!({"token_id": 3});
+        crate::ops::needs_another_key(reads.fails("account.revoke_token", last.clone()).await);
+        assert_eq!(
+            manages.asks("account.revoke_token", last.clone()).await["lines"],
+            json!(["“a test”, of @ada, never used"])
+        );
+        manages.call("account.revoke_token", last).await;
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        let hers = ada.with_server_token(May::Read).await;
+        let input = json!({"token_id": 1});
+        for client in [s.nobody(), ada.with_token_that(May::Manage).await] {
+            is(client.fails("account.revoke_token", input.clone()).await, 401, "Sign in to go on.");
+        }
+        // A server admin neither: it is nobody else’s.
+        for client in [&ben, &s.owner(), &ben.with_server_token(May::Manage).await] {
+            is(client.fails("account.revoke_token", input.clone()).await, 404, NONE);
+        }
+        hers.call("account.show", nothing()).await;
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        let s = TestServer::start().await;
+        // A browser has none.
+        let e = s.owner().fails("account.revoke_token", nothing()).await;
+        assert_eq!((e.status, e.field.as_deref()), (400, Some("token_id")));
+        for wrong in [json!({"token_id": "1"}), json!({"token_id": 1, "x": 1})] {
+            assert_eq!(s.owner().fails("account.revoke_token", wrong).await.code, "invalid");
         }
     }
 }

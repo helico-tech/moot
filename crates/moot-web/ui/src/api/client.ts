@@ -13,7 +13,7 @@ const OF_SERVER: Record<ServerOp, true> = {
   "setup.start": true, "setup.finish": true,
   "auth.start": true, "auth.finish": true, "auth.use_link": true, "auth.use_provider": true, "auth.demo": true, "auth.logout": true,
   "auth.list_sessions": true, "auth.revoke_session": true,
-  "account.show": true, "account.update": true, "account.sign_in_link": true, "account.list": true, "account.set_admin": true,
+  "account.show": true, "account.update": true, "account.sign_in_link": true, "account.list": true, "account.set_admin": true, "account.list_tokens": true, "account.create_token": true, "account.revoke_token": true,
   "passkey.start": true, "passkey.finish": true, "passkey.create": true, "passkey.list": true, "passkey.update": true, "passkey.delete": true,
   "provider.connect": true, "provider.start": true, "provider.again": true, "provider.disconnect": true,
   "workspace.list": true, "workspace.create": true,

@@ -8,6 +8,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::{Cx, Place, Row, elsewhere, invalid};
+use crate::auth::Asks;
 use crate::{App, Server, store, time};
 
 /// What a call would do, looked up before it does it.
@@ -89,7 +90,7 @@ pub async fn meant(place: &Place, cx: &Cx, op: &Row, fields: Map<String, Value>)
     // An edit keeps nothing of the old text. And whoever lets a team into a channel destroys nothing; a program that does it can be a thief's.
     let is_kind = |cx: &Cx| Ok::<_, ApiError>(op.id == "channel.add_member" && cx.caller()?.token().is_none());
     if shared.limits && (asked && !is_kind(cx)? || op.id == "message.edit") {
-        shared.buckets.check_destroys(cx.caller()?)?;
+        shared.buckets.check_destroys(cx)?;
     }
     Ok((input, asked))
 }
@@ -114,13 +115,17 @@ fn sure_first(about: About) -> ApiError {
 /// For the log, once a token did what destroys something, or what only one that may manage can: when, who, with which token, and what it
 /// hit. Ids and handles, and never a text or a name.
 pub async fn line(place: &Place, cx: &Cx, op: &Row, asked: bool, input: &Value) -> Option<String> {
-    let caller = cx.asks.caller.as_ref()?;
-    let token = caller.token()?;
+    let by = match &cx.asks {
+        Asks { account: Some(me), .. } => format!("account {} with token {} of the server", me.id, me.token()?.id),
+        Asks { caller, .. } => {
+            let caller = caller.as_ref()?;
+            format!("user {} with token {}", caller.id, caller.token()?)
+        }
+    };
     if !asked && op.right != Some(Right::Manage) {
         return None;
     }
-    let (user, what) = (caller.id, what_it_hit(place, cx, op, input).await);
-    Some(format!("{what}, by user {user} with token {token}"))
+    Some(format!("{}, by {by}", what_it_hit(place, cx, op, input).await))
 }
 
 /// When, where, what, and to whom or to what.

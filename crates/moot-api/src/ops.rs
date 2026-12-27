@@ -6,18 +6,18 @@ use schemars::{Schema, SchemaGenerator};
 use serde_json::{Map, Value};
 
 use crate::{
-    Account, AccountShown, AllowDone, AllowShown, AnswerAllow, ArchiveChannel, AskProvider, Boot, Channel, CreateBot,
-    CreateChannel, CreateInvite, CreatePasskey, CreateToken, CreateWebhook, CreateWorkspace, DeactivateUser,
-    DeleteFile, DeleteMessage, DeletePasskey, DeleteWebhook, Done, DownloadFile, EditMessage, EventPage, File,
-    FileDownload, FileUpload, Finish, FinishPasskey, Invite, InviteLink, InviteShown, KeepPasskey, KeepPush,
-    LeaveChannel, List, ListAccounts, ListChannels, ListEvents, ListMembers, ListMessages, ListTokens, ListUsers,
-    MakeSignInLink, MarkRead, Me, Member, Membership, Message, MessagePage, MyWorkspace, NewInvite, NewToken,
-    NewWebhook, Nothing, OneChannel, OneChat, OneFile, OneMember, OneMessage, OneUser, OnlyQuestion, OpenDm, Passkey,
-    PickDemoPerson, PushKey, ReactToMessage, RevokeInvite, RevokeSession, RevokeToken, SearchMessages, SendMessage,
-    ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetPresence, SetRole, SetServerAdmin, SetupDone,
-    ShowAllow, SignInLink, Start, StartInvite, StartSetup, ToProvider, Token, UnsubscribePush, UpdateAccount,
-    UpdateChannel, UpdatePasskey, UpdateUser, UpdateWorkspace, UploadFile, UseProvider, UseSignInLink, User, Webhook,
-    Workspace,
+    Account, AccountShown, AccountToken, AllowDone, AllowShown, AnswerAllow, ArchiveChannel, AskProvider, Boot,
+    Channel, CreateAccountToken, CreateBot, CreateChannel, CreateInvite, CreatePasskey, CreateToken, CreateWebhook,
+    CreateWorkspace, DeactivateUser, DeleteFile, DeleteMessage, DeletePasskey, DeleteWebhook, Done, DownloadFile,
+    EditMessage, EventPage, File, FileDownload, FileUpload, Finish, FinishPasskey, Invite, InviteLink, InviteShown,
+    KeepPasskey, KeepPush, LeaveChannel, List, ListAccounts, ListChannels, ListEvents, ListMembers, ListMessages,
+    ListTokens, ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership, Message, MessagePage, MyWorkspace,
+    NewAccountToken, NewInvite, NewToken, NewWebhook, Nothing, OneChannel, OneChat, OneFile, OneMember, OneMessage,
+    OneUser, OnlyQuestion, OpenDm, Passkey, PickDemoPerson, PushKey, ReactToMessage, RevokeAccountToken, RevokeInvite,
+    RevokeSession, RevokeToken, SearchMessages, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session,
+    SetNotify, SetPresence, SetRole, SetServerAdmin, SetupDone, ShowAllow, SignInLink, Start, StartInvite, StartSetup,
+    ToProvider, Token, UnsubscribePush, UpdateAccount, UpdateChannel, UpdatePasskey, UpdateUser, UpdateWorkspace,
+    UploadFile, UseProvider, UseSignInLink, User, Webhook, Workspace,
 };
 
 /// The table. Give it the name of a macro; that macro gets every row, those of the server and those of a workspace apart.
@@ -66,6 +66,18 @@ macro_rules! operations {
                 /// Only server admins can. The last one stays one. Their tokens that may manage can only write from then on. Taking it away also ends every open sign-in link of the server.
                 /// $ moot account set-admin tom yes
                 account.set_admin(account, server_admin): Edit, ServerAdmin, passkey, same, SetServerAdmin => Account;
+                /// List your access tokens of the server
+                /// It says when each was last used, and never shows the token itself.
+                /// $ moot account list-tokens
+                account.list_tokens(): Query, Account, read, same, Nothing => List<AccountToken>;
+                /// Create an access token of the server
+                /// A program that has it acts as you at the server, as far as you choose with may. It opens no workspace. It is shown only once. It ends when nobody uses it for 90 days.
+                /// $ moot account create-token laptop --may manage
+                account.create_token(name): Edit, Account, passkey, another, CreateAccountToken => NewAccountToken;
+                /// Revoke an access token of the server
+                /// Whatever uses it stops working at once.
+                /// $ moot account revoke-token 3
+                account.revoke_token(token_id): Destructive, Account, manage, refused, RevokeAccountToken => Done;
                 /// List the browsers where you are signed in
                 /// $ moot auth list-sessions
                 auth.list_sessions(): Query, Account, read, same, Nothing => List<Session>;
@@ -375,7 +387,7 @@ pub enum Kind {
 /// Where an operation is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
-    /// `/api/v1/<id>`: about accounts, for a browser with its session. A token is nobody there.
+    /// `/api/v1/<id>`: about accounts, for a browser with its session and for a token of the server. One of a workspace is nobody there.
     Server,
     /// `/<workspace>/api/v1/<id>`
     Workspace,
@@ -386,7 +398,7 @@ pub enum Scope {
 pub enum Who {
     /// Also without signing in.
     Anyone,
-    /// Everyone who has an account and a session.
+    /// Everyone who has an account.
     Account,
     /// Whoever runs the server.
     ServerAdmin,

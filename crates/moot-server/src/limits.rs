@@ -10,7 +10,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::{Instant, timeout};
 
 use crate::auth;
-use crate::auth::{Asks, Caller};
+use crate::auth::{Asks, Caller, SignedIn};
 use crate::ops::Cx;
 
 /// A bucket holds `size`, and gets one back each `every`.
@@ -55,10 +55,14 @@ enum Key {
     Session(i64),
     /// The workspace, and the token in it.
     Token(i64, i64),
+    /// One of the server.
+    AccountToken(i64),
     /// What this session destroys.
     SessionDestroys(i64),
     /// The same for a token.
     TokenDestroys(i64, i64),
+    /// The same for one of the server.
+    AccountTokenDestroys(i64),
     /// The workspace, and the user in it who makes something.
     Maker(i64, i64),
     Nobody(IpAddr),
@@ -98,7 +102,7 @@ impl Limits {
             UPLOAD if let Some(caller) = caller => (Key::Uploader(caller.workspace, caller.id), FILES),
             _ => {
                 let whose = match (account, caller) {
-                    (Some(account), _) => Key::Session(account.session),
+                    (Some(me), _) => key_of(me, Key::Session, Key::AccountToken),
                     (None, Some(Caller { workspace, key: auth::Key::Token(id), .. })) => Key::Token(*workspace, *id),
                     _ => Key::Nobody(from),
                 };
@@ -115,10 +119,11 @@ impl Limits {
 
     /// Takes one for something that is about to be destroyed. For each key, and not for each person: else a thief who keeps it empty would
     /// keep the owner from revoking the stolen token.
-    pub fn check_destroys(&self, caller: &Caller) -> Result<(), ApiError> {
-        let key = match caller.key {
-            auth::Key::Session(id) => Key::SessionDestroys(id),
-            auth::Key::Token(id) => Key::TokenDestroys(caller.workspace, id),
+    pub fn check_destroys(&self, cx: &Cx) -> Result<(), ApiError> {
+        let key = match (&cx.asks.account, &cx.asks.caller) {
+            (Some(me), _) => key_of(me, Key::SessionDestroys, Key::AccountTokenDestroys),
+            (None, Some(Caller { workspace, key: auth::Key::Token(id), .. })) => Key::TokenDestroys(*workspace, *id),
+            _ => Key::Nobody(cx.address),
         };
         self.take(key, DESTROYS)
     }
@@ -131,6 +136,14 @@ impl Limits {
     fn take(&self, key: Key, rate: Rate) -> Result<(), ApiError> {
         let mut buckets = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         buckets.take(key, rate, Instant::now()).map_err(too_many)
+    }
+}
+
+/// The bucket of somebody with an account, by what they came with.
+fn key_of(me: &SignedIn, session: fn(i64) -> Key, token: fn(i64) -> Key) -> Key {
+    match &me.with {
+        auth::With::Session(open) => session(open.id),
+        auth::With::Token(key) => token(key.id),
     }
 }
 

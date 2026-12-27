@@ -80,7 +80,8 @@ fn rule(id: &str) -> Rule {
         "provider.connect" | "provider.start" | "provider.again" | "provider.disconnect" => {
             Rule::AccountWith("This server has no login provider.")
         }
-        "account.sign_in_link" | "passkey.start" | "passkey.list" => Rule::Account,
+        "account.sign_in_link" | "passkey.start" | "passkey.list" | "account.create_token" | "account.list_tokens" => Rule::Account,
+        "account.revoke_token" => Rule::AccountWith("That token doesn’t exist."),
         "passkey.create" => Rule::AccountWith("Somebody has to say yes to this in the browser. "),
         "allow.show" | "allow.answer" => Rule::AccountWith("This question is over. Ask again from where you came."),
         "passkey.finish" => Rule::AccountWith("That took too long. Try again."),
@@ -264,7 +265,7 @@ async fn every_operation_lets_in_who_may_call_it() {
                 Rule::Anyone => drop(caller.call(op.id, sample(op.id)).await),
                 Rule::Account | Rule::AccountWith(_) | Rule::ServerAdmin if no_session => {
                     let e = refused(&s, caller, op.id, sample(op.id)).await;
-                    // To the server a token is nobody.
+                    // To the server a token of a workspace is nobody.
                     let why = (401, "unauthorized", "Sign in to go on.");
                     assert_eq!((e.status, e.code.as_str(), e.message.as_str()), why);
                 }
@@ -472,7 +473,7 @@ async fn mcp_says_what_http_says() {
         let host = s.addr.to_string();
         let caller = caller.clone().with("host", &host);
         let mut places = vec![(Scope::Workspace, mcp::connect(&caller).await)];
-        // To the server every token is a wrong one.
+        // To the server each of these is a wrong one: the next test has the right ones.
         if *name == "nobody" {
             places.push((Scope::Server, mcp::connect_to(&caller, "/mcp").await));
         }
@@ -574,6 +575,103 @@ async fn mcp_says_what_http_says() {
     assert!(by_the_key > 60, "only {by_the_key} times the key was what said no");
     // Three rows that a member may ask for, and the two of an admin, where the owner in the sample is not for an admin to change.
     assert_eq!(asked, 3 + 4 + 4, "somebody has to say yes");
+}
+
+/// The same for a token of the server, of somebody who runs it and of somebody who does not: every row and every step there, and every one
+/// of a workspace, where it is nobody.
+#[tokio::test]
+async fn a_token_of_the_server_does_what_its_level_may() {
+    let s = TestServer::start().await;
+    let host = s.addr.to_string();
+    let (mut worked, mut by_the_key, mut asked) = (0, 0, 0);
+    // The second is an owner of the workspace too, and that opens nothing there.
+    for (admin, person) in [(false, s.member("ada").await), (true, s.owner())] {
+        for may in [May::Read, May::Write, May::Manage] {
+            for op in all() {
+                println!("{} as {admin} with {may:?}", op.id); // shown when it fails
+                let mut input = sample(op.id);
+                if input.get("url").is_some() && op.scope == Scope::Server {
+                    input["url"] = json!(format!("http://{host}/test/invite#nothing"));
+                }
+                match op.id {
+                    "account.set_admin" => input["account"] = json!("ada"),
+                    "account.update" => input["handle"] = json!(if admin { "olga" } else { "ada" }),
+                    "workspace.create" => input["address"] = json!(format!("w-{worked}")),
+                    _ => {}
+                }
+                let input = sure(op.id, input);
+                // A new one each time: some end it.
+                let caller = person.with_server_token(may).await.with("host", &host);
+                let res = caller.raw(caller.request(Method::POST, &caller.path(op.id)).json(&input)).await;
+                let (status, http) = (res.status().as_u16(), res.json::<Value>().await.unwrap());
+                let (code, says) = (&http["error"]["code"], http["error"]["message"].as_str().unwrap_or_default());
+                let Some(right) = op.right else {
+                    if op.scope == Scope::Server {
+                        assert_eq!((status, says), (403, BROWSER));
+                    } else {
+                        // `invite.start` is for whoever has the link, and that is wrong here.
+                        assert!(status == 401 || op.who == Who::Anyone, "{http}");
+                    }
+                    continue;
+                };
+                if op.scope == Scope::Workspace {
+                    assert_eq!((status, says), (401, "Sign in to go on."));
+                    continue;
+                }
+                let least = match right {
+                    Right::Read => May::Read,
+                    Right::Write => May::Write,
+                    Right::Manage | Right::Passkey | Right::Browser => May::Manage,
+                };
+                let page = format!("http://{host}/account/tokens");
+                let rule = rule(op.id);
+                match status {
+                    _ if op.who == Who::ServerAdmin && !admin => {
+                        assert_eq!((status, says), (403, "Only a server admin can do this."));
+                    }
+                    _ if may < least && op.who != Who::Anyone => {
+                        assert_eq!(says, format!("This token may not do that. Make one that can: {page}"));
+                        assert_eq!((status, &http["error"]["open_url"]), (403, &json!(page)));
+                        by_the_key += 1;
+                    }
+                    403 if code == "needs_person" => {
+                        assert!(matches!(right, Right::Passkey | Right::Browser), "{http}");
+                        asked += 1;
+                    }
+                    200 => {
+                        assert!(!matches!(right, Right::Passkey | Right::Browser), "it was done without a yes: {http}");
+                        assert!(matches!(rule, Rule::Anyone | Rule::Account | Rule::ServerAdmin), "{rule:?}");
+                        worked += 1;
+                    }
+                    _ => match rule {
+                        Rule::AccountWith(why) | Rule::AnyoneWith(why) => assert!(says.starts_with(why), "{http}"),
+                        _ => panic!("{http}"),
+                    },
+                }
+                if op.id == "account.update" || op.id == "auth.logout" || code == "needs_person" {
+                    continue;
+                }
+                // And the same as a tool: contract.md, section 1, "The same in all three".
+                let caller = person.with_server_token(may).await.with("host", &host);
+                let mut input = input;
+                if op.id == "workspace.create" {
+                    input["address"] = json!(format!("m-{worked}"));
+                }
+                let over_mcp = tool(&mcp::connect_to(&caller, "/mcp").await, op_tool(op.id), input).await;
+                assert_eq!(over_mcp["isError"], status != 200, "{http}, {over_mcp}");
+                if status != 200 {
+                    assert_eq!(over_mcp["structuredContent"], http);
+                }
+                // There is room for 10.
+                s.server.accounts.write(|tx, _| Ok(tx.execute_batch("DELETE FROM tokens")?)).await.unwrap();
+            }
+        }
+    }
+    assert!(worked > 40 && by_the_key > 25 && asked >= 6, "{worked}, {by_the_key}, {asked}");
+}
+
+fn op_tool(id: &str) -> &'static str {
+    OPS.iter().find(|op| op.id == id).unwrap().tool
 }
 
 /// What an admin may do because they are one, to a thing of somebody else. Without a key that may manage they are a member, and hear that

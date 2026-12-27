@@ -73,7 +73,7 @@ async fn incoming(
     let webhook = auth::to_the_end(async move {
         // The handles of the accounts stand still meanwhile: the bot gets none of those, also not of somebody who is not in here.
         let _turn = app.turn.clone().lock_owned().await;
-        let accounts = app.accounts.read(store::handles).await?;
+        let accounts = app.accounts.read(move |tx| store::handles(tx, now)).await?;
         let webhook = app.store.write(move |tx, out| {
             let me = may(tx, &caller, now)?;
             let (channel, _) = where_to(tx, &channel, me)?;
@@ -206,13 +206,14 @@ fn room(tx: &Transaction) -> store::Result<()> {
     Ok(())
 }
 
-/// The handle for a bot that is called so, one that nobody here and no account has.
+/// The handle for a bot that is called so, one that nobody here and no account has, and that is kept for none.
 fn free_handle(tx: &Transaction, accounts: &Handles, name: &str) -> store::Result<String> {
     let wanted = text::handle_of(name);
     let (mut handle, mut n) = (wanted.clone(), 1);
     // Fails for a word that means everybody.
     while text::handle(&handle).is_err()
-        || accounts.values().any(|taken| *taken == handle)
+        || accounts.of.values().any(|taken| *taken == handle)
+        || accounts.kept.contains(&handle)
         || store::is_handle_taken(tx, &handle, None)?
     {
         n += 1;

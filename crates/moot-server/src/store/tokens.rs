@@ -6,7 +6,7 @@ use super::{Error, Result, is_deactivated};
 use crate::auth::{self, Caller, Key};
 
 /// How long that of a person works after its last use: 90 days, as a session. That of a bot stays: a program can run once in a quarter.
-const UNUSED: i64 = 90 * 86_400_000;
+pub(super) const UNUSED: i64 = 90 * 86_400_000;
 
 /// Whether token `t` of user `u` works. `:since`: 90 days ago. That of a bot does for as long as whoever made it is an active admin:
 /// they know the secret.
@@ -14,7 +14,7 @@ const WORKS: &str = "CASE u.kind WHEN 'human' THEN ifnull(t.last_used_at, t.crea
     SELECT 1 FROM users maker WHERE maker.id = t.created_by AND maker.role <> 'member' AND maker.deactivated_at IS NULL) END";
 
 /// What token `t` may do at `:now`. Its days are over at `manage_until`, and then it can write.
-const MAY: &str = "CASE WHEN t.may = 'manage' AND t.manage_until <= :now THEN 'write' ELSE t.may END";
+pub(super) const MAY: &str = "CASE WHEN t.may = 'manage' AND t.manage_until <= :now THEN 'write' ELSE t.may END";
 
 /// What a `Token` is made from, in the order `token_of` reads it. `:mine`: the one that they ask with.
 const TOKEN: &str =
@@ -35,7 +35,7 @@ fn token_of(r: &Row) -> rusqlite::Result<Token> {
     })
 }
 
-fn may_text(may: May) -> &'static str {
+pub(super) fn may_text(may: May) -> &'static str {
     match may {
         May::Read => "read",
         May::Write => "write",
@@ -43,7 +43,7 @@ fn may_text(may: May) -> &'static str {
     }
 }
 
-fn may_of(text: &str) -> May {
+pub(super) fn may_of(text: &str) -> May {
     match text {
         "manage" => May::Manage,
         "write" => May::Write,

@@ -53,6 +53,10 @@ async fn case(id: &str, s: &TestServer, small: &provider::Small) -> (Client, Val
         "account.update" => json!({"handle": "olga-k"}),
         "account.sign_in_link" | "auth.logout" | "push.subscribe" => nothing(),
         "account.set_admin" => json!({"account": "ada", "server_admin": true}),
+        "account.create_token" => json!({"name": "laptop"}),
+        "account.revoke_token" => {
+            json!({"token_id": olga.call("account.create_token", json!({"name": "laptop"})).await["token"]["id"]})
+        }
         "auth.revoke_session" => {
             let other = olga.with_session().await;
             let list = other.call("auth.list_sessions", nothing()).await;

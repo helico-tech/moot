@@ -464,6 +464,22 @@ mod age {
         assert!(works(&listens).await && works(&loads).await && works(&opens).await);
     }
 
+    /// Those of the server have the same 90 days, and a clean-up of their own.
+    #[tokio::test]
+    async fn those_of_the_server() {
+        let s = TestServer::start().await;
+        let ada = s.member("ada").await;
+        let (never, used) = (ada.with_server_token(May::Read).await, ada.with_server_token(May::Read).await);
+        s.clock().advance(80 * DAY);
+        used.call("account.show", nothing()).await;
+        s.clock().advance(10 * DAY);
+        assert_eq!(never.fails("account.show", nothing()).await.status, 401);
+        used.call("account.show", nothing()).await;
+        let now = s.clock().now();
+        s.server.accounts.write(move |tx, _| moot_server::store::clean_up_accounts(tx, now)).await.unwrap();
+        assert_eq!(s.ask_server("SELECT json_group_array(id) FROM tokens").await, json!([2]));
+    }
+
     /// The hourly clean-up takes them away. Until then they do not work either.
     #[tokio::test]
     async fn the_clean_up() {

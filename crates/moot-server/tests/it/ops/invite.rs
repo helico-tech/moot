@@ -455,7 +455,6 @@ mod finish {
     use serde_json::{Value, json};
     use tokio::join;
 
-    use crate::ops::types;
     use crate::passkey::Passkey;
     use crate::server::{TestServer, nothing};
     use crate::signing_in::{come_in, new_person, sign_in};
@@ -523,17 +522,28 @@ mod finish {
     }
 
     #[tokio::test]
-    async fn a_bot_with_the_handle_gives_way() {
+    async fn a_bot_keeps_its_handle() {
         let s = TestServer::start().await;
-        let bot = s.bot("ben").await;
-        let mut hers = s.owner().events().await;
-        let token = s.owner().invite(nothing()).await;
-        let (_, ben) = come_in(&s.nobody(), "invite", input(&token, "ben")).await;
-        assert_eq!(ben.call("client.boot", nothing()).await["me"]["user"]["handle"], "ben");
-        // It heard nothing more than the others.
-        let told = hers.up_to_now().await;
-        assert_eq!(types(&told), ["user.updated", "user.created", "member.joined"]);
-        assert_eq!(told[0]["data"]["user"]["id"], bot.id);
+        let token = s.owner().invite(json!({"max_uses": 1})).await;
+        // Both somebody who begins now, and somebody who began before there was a bot.
+        let (_, made) = ready(&s, &token, "stock").await;
+        let bot = s.bot("stock").await;
+        for deactivated in [false, true] {
+            if deactivated {
+                s.owner().call("user.deactivate", json!({"user": bot.id})).await;
+            }
+            let e = s.nobody().fails("invite.start", input(&token, "stock")).await;
+            assert_eq!((e.status, e.message.as_str()), (409, "That handle is taken."));
+            assert_eq!(e.field.as_deref(), Some("handle"));
+        }
+        assert_eq!(s.nobody().fails("invite.finish", made).await.message, "That handle is taken.");
+        assert_eq!(s.owner().call("user.show", json!({"user": bot.id})).await["handle"], "stock");
+        assert_eq!(s.ask_server("SELECT json(count(*)) FROM accounts").await, 1);
+        // It costs no use, and in another workspace nobody knows that bot.
+        let there = s.workspace("other").await;
+        let elsewhere = there.owner().invite(nothing()).await;
+        come_in(&there.nobody(), "invite", input(&elsewhere, "stock")).await;
+        come_in(&s.nobody(), "invite", input(&token, "ben")).await;
     }
 
     #[tokio::test]
