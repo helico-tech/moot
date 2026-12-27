@@ -159,6 +159,11 @@ site: _binary _browser
     for shot in {{site_shots}}; do cp target/shots/$shot-light.png target/shots/$shot-dark.png site/public/shots/; done
     cd {{ui}} && npm run site
 
+# The program to download, for the kind of machine this runs on, into target/programs/
+program: _npm
+    cd {{ui}} && npm run build
+    scripts/program.sh
+
 # Release a version from main, for example `just release 0.2.0`
 release version:
     scripts/release.sh {{version}}
@@ -231,10 +236,11 @@ Vite proxies `^/([a-z][a-z0-9-]*/)?api/v1/` (with `ws: true`), `^/[a-z][a-z0-9-]
 | Workflow | Runs on | Does |
 |---|---|---|
 | `ci.yml` | pull requests, `main` | tests; publishes nothing |
-| `release.yml` | a tag `v*` | the image and the GitHub release |
+| `release.yml` | a tag `v*` | the image, the programs to download, the GitHub release |
 
 A tag does not repeat the tests. `release.yml` refuses a commit whose `ci` run on `main` did not pass.
-Everything runs on Linux. The release script runs `just ci` and the browser tests on the owner's Mac, and there also
+Everything runs on Linux, but for the program for the Mac, which is built on one.
+The release script runs `just ci` and the browser tests on the owner's Mac, and there also
 `just speed`: the speed budgets are not measured on shared machines. Only a job that fails uploads its pictures and
 traces, for three days, because the free storage for them is small. The builder pushes once per story, not per commit.
 
@@ -356,6 +362,36 @@ jobs:
           cache-to: type=gha,mode=max
       - run: deploy/docker/smoke.sh moot:ci
       - run: MOOT_HOST=chat.example.com docker compose -f deploy/compose/docker-compose.yml config --quiet   # from M6
+
+  # The program to download, when what can break only there has changed: a library, which has to build with musl too, or how
+  # it is made. A release changes Cargo.lock as well, so it is tried before each tag.
+  program:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: changed
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |   # without a commit to compare with, git fails, and it is built
+          git diff --quiet "$BEFORE" HEAD -- Cargo.lock .github/workflows scripts/program.sh deploy/systemd ||
+            echo yes=true >> "$GITHUB_OUTPUT"
+      - if: steps.changed.outputs.yes
+        run: rustup toolchain install
+      - if: steps.changed.outputs.yes
+        uses: extractions/setup-just@v4
+      - if: steps.changed.outputs.yes
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: crates/moot-web/ui/package-lock.json
+      - if: steps.changed.outputs.yes
+        run: sudo apt-get update && sudo apt-get install --yes musl-tools
+      - if: steps.changed.outputs.yes
+        run: just program
 ```
 
 `.github/workflows/release.yml`:
@@ -452,8 +488,35 @@ jobs:
           path: ${{ runner.temp }}/digests/*
           if-no-files-found: error
 
+  # The programs to download. Each is built, packed and started on its own kind of machine.
+  program:
+    needs: check
+    strategy:
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install   # the one in rust-toolchain.toml
+      - uses: extractions/setup-just@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: crates/moot-web/ui/package-lock.json
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install --yes musl-tools
+      - run: just program
+      - uses: actions/upload-artifact@v7
+        with:
+          name: program-${{ strategy.job-index }}
+          path: target/programs/*.tar.gz
+          retention-days: 3
+          if-no-files-found: error
+
   manifest:
-    needs: image
+    needs: [image, program]   # no version of the image without the programs
     permissions:
       contents: read
       packages: write
@@ -493,14 +556,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Make the GitHub release from CHANGELOG.md
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: program-*
+          path: programs
+          merge-multiple: true
+      - name: Make the GitHub release from CHANGELOG.md, with the programs
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="${GITHUB_REF_NAME#v}"
           awk -v v="$version" '/^## /{on = ($2 == v); next} on' CHANGELOG.md > notes.md
           grep -q '[^[:space:]]' notes.md || { echo "::error::no section $version in CHANGELOG.md"; exit 1; }
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "moot $version" --notes-file notes.md
+          cd programs   # sha256sum fails when one of the three is missing, and then there is no release
+          sha256sum "moot-$version-"{x86_64-linux,aarch64-linux,aarch64-macos}.tar.gz > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "moot $version" --notes-file ../notes.md SHA256SUMS ./*.tar.gz
 ```
 
 **Once, by hand, after 0.1.0:** GitHub makes a new package private, also for a public repository. The
@@ -703,6 +773,7 @@ back, so the next run finds a clean tree.
    sed -i.bak "/^\[workspace.package\]/,/^\[/ s/^version = .*/version = \"$version\"/" Cargo.toml && rm Cargo.toml.bak
    cargo update --workspace --offline          # moot's own crates in Cargo.lock
    just gen                                    # the OpenAPI document carries the version
+   sed -i.bak -E "s/(moot-|\/v)[0-9]+\.[0-9]+\.[0-9]+/\1$version/g" README.md && rm README.md.bak   # what it says to download
    UPDATE_DB=1 cargo test --quiet -p moot-server --test it old_databases_open   # writes tests/data/v0.4.0/
    ```
 4. **Close the changelog section.**
@@ -715,7 +786,8 @@ back, so the next run finds a clean tree.
    `git push origin main`.
 6. **Wait for `ci.yml`** on that commit (`wait_for` below). The tag comes after, because it can never move.
 7. **Tag.** `git tag -a v0.2.0 -m "moot 0.2.0"`, `git push origin v0.2.0`.
-8. **Wait for `release.yml`.** It pushes the image and makes the GitHub release.
+8. **Wait for `release.yml`.** It pushes the image, builds the programs to download, and makes the GitHub release with them
+   and `SHA256SUMS`. When one of them is missing there is no release, and no version of the image.
 9. **Update the tap** as in section 5.
 10. **Upgrade this Mac.** `brew tap` when it is not tapped yet, `brew update`, then `brew upgrade` (the first
     time `brew install`) and `brew test`, each with `helico-tech/tap/moot`. `HOMEBREW_NO_ASK=1` is set: Homebrew else asks
@@ -962,6 +1034,7 @@ Where it can run, and what each place needs, is in [hosting.md](hosting.md). Thi
 | Homebrew | `~/Library/Application Support/moot` | `$(brew --prefix)/var/log/moot.log` (not rotated) |
 | Docker | the volume `moot-data`, at `/data` | `docker compose logs moot` |
 | By hand | the same on a Mac; `~/.local/share/moot` on Linux | the terminal |
+| `moot.service` (0.5.0) | `/var/lib/moot` | `journalctl -u moot` |
 | `moot init` in a project (0.5.0) | `.moot/data` there | `.moot/moot.log`, and `moot logs -f` |
 
 It holds `server.db`, `nowhere.db` (empty, and new at each start), `moot.lock`, and for each workspace `workspaces/<id>/` with `moot.db` and `files/` (`<id>.new/` while it is being made); beside each database a
@@ -1066,7 +1139,8 @@ people are in `server.db`. Open tabs get a `reset` ([contract.md](contract.md#th
   `before-0.4.0/` in the data folder ([contract.md](contract.md#a-folder-from-before-040)). To look at it:
   `moot serve --data <folder>/before-0.4.0` with a moot from before 0.4.0. To be rid of it, delete that folder.
 - Open tabs reconnect and offer to reload ([ui.md](ui.md)).
-- Docker: `docker compose pull && docker compose up --detach`. Homebrew: section 5. In a project folder: `moot stop`, then
+- Docker: `docker compose pull && docker compose up --detach`. Homebrew: section 5. With systemd: put the
+  new program in the place of the old one with `install`, then `systemctl restart moot`. In a project folder: `moot stop`, then
   `moot start`; until then it goes on with the old program, and `moot status` says so.
 
 ### A moot for one project

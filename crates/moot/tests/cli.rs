@@ -1,7 +1,7 @@
 //! Runs the built `moot`, as a person does.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // clippy.toml covers `#[test]` functions, not their helpers
 
-use std::fs;
+use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
@@ -263,6 +263,46 @@ async fn a_newer_database_is_refused() {
     assert!(error.starts_with("This data is from a newer moot (database version 1000, this moot knows "), "{error}");
     refused(out, &error);
     assert!(fs::read(&file).unwrap() == before, "the file changed");
+}
+
+/// hosting.md, section 3: the folder, the user and what to do, on one line.
+#[test]
+fn a_folder_that_cannot_be_written() {
+    let id = |what| text(Command::new("id").arg(what).output().unwrap().stdout).trim().to_string();
+    let home = tempfile::tempdir().unwrap();
+    let data = home.path().join("data");
+    let mode = |mode| fs::set_permissions(&data, fs::Permissions::from_mode(mode)).unwrap();
+    let start = |data: &Path, give: &str| {
+        let out = must_end(moot(home.path()).args(["serve", "--addr", "127.0.0.1:0", "--data"]).arg(data));
+        let why = format!(
+            "moot cannot write in {}. It runs as the user {} ({}). {give} to that user, or name another folder with \
+             --data.\n",
+            data.display(),
+            id("-un"),
+            id("-u")
+        );
+        refused(out, &why);
+    };
+    fs::create_dir(&data).unwrap();
+    mode(0o500);
+    let give = "Give the folder and what is in it";
+    start(&data, give);
+    start(&data.join("moot"), "Make the folder and give it");
+    assert_eq!(fs::read_dir(&data).unwrap().count(), 0, "it made something");
+    // One that this user could write in once.
+    mode(0o700);
+    File::create(data.join("moot.lock")).unwrap();
+    mode(0o500);
+    start(&data, give);
+    assert_eq!(fs::read_dir(&data).unwrap().count(), 1, "it made something");
+
+    // A command beside the server says so too, and not that there is no moot.
+    mode(0o000);
+    let (code, stdout, stderr) = run(home.path(), &["setup-link", "--data", data.to_str().unwrap()]);
+    assert_eq!((code, stdout.as_str()), (Some(1), ""));
+    let why = format!("Cannot open {}: ", data.join("server.db").display());
+    assert!(stderr.starts_with(&why) && stderr.lines().count() == 1, "{stderr}");
+    mode(0o700);
 }
 
 /// Which files are missed is tested in `moot-server`: here that it ends there.

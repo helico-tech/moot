@@ -319,7 +319,8 @@ pub fn beside(data: &Path, settings: &Settings) -> Result<Option<Arc<Store>>> {
     if data.join(WORKSPACE_DB).exists() {
         return Err(Error::Other("This folder is from before 0.4.0. Run moot serve on it once.".into()));
     }
-    if !file.exists() {
+    // Not `exists`: that takes a folder that this user may not look into for an empty one.
+    if !file.try_exists().map_err(|e| Error::Other(format!("Cannot open {}: {e}", file.display())))? {
         return Ok(None);
     }
     Store::beside(&file, Kind::Server, settings.clock.clone()).map(Some)

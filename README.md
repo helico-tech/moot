@@ -27,8 +27,22 @@ at the name where it was made.
      -e MOOT_URL=https://chat.example.com ghcr.io/helico-tech/moot
    ```
 
+   Or without Docker: download it, check it, unpack it, start it. It is one file, and runs on any Linux.
+
+   ```sh
+   curl -fLO "https://github.com/helico-tech/moot/releases/download/v0.5.0/{moot-0.5.0-x86_64-linux.tar.gz,SHA256SUMS}"
+   grep x86_64-linux SHA256SUMS | sha256sum -c
+   tar -xzf moot-0.5.0-x86_64-linux.tar.gz
+   MOOT_URL=https://chat.example.com moot-0.5.0-x86_64-linux/moot serve
+   ```
+
+   That runs until you close the terminal. To keep it running with systemd, as a user of its own, follow the five lines at the
+   top of `moot.service` in the same folder. On ARM the file is the one with `aarch64-linux`. On a Mac with Apple silicon it is
+   `aarch64-macos`, and `shasum -a 256 -c` checks it; use `curl`, because macOS stops what a browser downloaded.
+
 3. **Open the setup link** that `docker logs moot` shows. For a new one: `docker exec moot moot setup-link`. Without Docker, add
-   the address: `moot setup-link --url https://chat.example.com`.
+   the address: `moot setup-link --url https://chat.example.com`. With systemd the link is in `journalctl -u moot`, and both this
+   command and `moot sign-in-link` need root and `--data /var/lib/moot`.
 
 **When the name changes**, also from `localhost` to a real one, nothing is lost, but no passkey works at the new name. Stop moot
 (`docker rm --force moot`; the volume keeps everything) and start it with the new `MOOT_URL`. Make yourself a link with

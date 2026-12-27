@@ -112,3 +112,33 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - run: deploy/docker/smoke.sh moot:ci
+
+  # The program to download, when what can break only there has changed: a library, which has to build with musl too, or how
+  # it is made. A release changes Cargo.lock as well, so it is tried before each tag.
+  program:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: changed
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |   # without a commit to compare with, git fails, and it is built
+          git diff --quiet "$BEFORE" HEAD -- Cargo.lock .github/workflows scripts/program.sh deploy/systemd ||
+            echo yes=true >> "$GITHUB_OUTPUT"
+      - if: steps.changed.outputs.yes
+        run: rustup toolchain install
+      - if: steps.changed.outputs.yes
+        uses: extractions/setup-just@v4
+      - if: steps.changed.outputs.yes
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: crates/moot-web/ui/package-lock.json
+      - if: steps.changed.outputs.yes
+        run: sudo apt-get update && sudo apt-get install --yes musl-tools
+      - if: steps.changed.outputs.yes
+        run: just program

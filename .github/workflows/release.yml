@@ -89,8 +89,35 @@ jobs:
           path: ${{ runner.temp }}/digests/*
           if-no-files-found: error
 
+  # The programs to download. Each is built, packed and started on its own kind of machine.
+  program:
+    needs: check
+    strategy:
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install   # the one in rust-toolchain.toml
+      - uses: extractions/setup-just@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: crates/moot-web/ui/package-lock.json
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install --yes musl-tools
+      - run: just program
+      - uses: actions/upload-artifact@v7
+        with:
+          name: program-${{ strategy.job-index }}
+          path: target/programs/*.tar.gz
+          retention-days: 3
+          if-no-files-found: error
+
   manifest:
-    needs: image
+    needs: [image, program]   # no version of the image without the programs
     permissions:
       contents: read
       packages: write
@@ -130,11 +157,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Make the GitHub release from CHANGELOG.md
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: program-*
+          path: programs
+          merge-multiple: true
+      - name: Make the GitHub release from CHANGELOG.md, with the programs
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="${GITHUB_REF_NAME#v}"
           awk -v v="$version" '/^## /{on = ($2 == v); next} on' CHANGELOG.md > notes.md
           grep -q '[^[:space:]]' notes.md || { echo "::error::no section $version in CHANGELOG.md"; exit 1; }
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "moot $version" --notes-file notes.md
+          cd programs   # sha256sum fails when one of the three is missing, and then there is no release
+          sha256sum "moot-$version-"{x86_64-linux,aarch64-linux,aarch64-macos}.tar.gz > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "moot $version" --notes-file ../notes.md SHA256SUMS ./*.tar.gz
