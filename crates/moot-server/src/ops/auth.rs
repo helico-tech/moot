@@ -5,7 +5,7 @@ use moot_api::{
 use super::Cx;
 use crate::auth::Opening;
 use crate::passkeys::{self, What, Whose};
-use crate::{Server, auth, store, text};
+use crate::{Server, auth, push, store, text};
 
 pub async fn start(server: &Server, cx: &Cx, _: Nothing) -> Result<Start, ApiError> {
     let site = cx.site(server)?;
@@ -97,6 +97,7 @@ pub async fn revoke_session(server: &Server, cx: &Cx, input: RevokeSession) -> R
         Ok(())
     });
     end.await?;
+    push::end_old(server).await;
     if current {
         cx.browser.forget();
     }
@@ -113,6 +114,7 @@ pub async fn logout(server: &Server, cx: &Cx, _: Nothing) -> Result<Nothing, Api
         Ok(())
     });
     end.await?;
+    push::end_old(server).await;
     cx.browser.forget();
     Ok(Nothing {})
 }

@@ -1183,10 +1183,19 @@ pub fn request(private: &str, contact: &str, sub: &Subscription, body: &str) -> 
 }
 ```
 
-The time to live is the crate's default, 12 hours. The private key is `ES256KeyPair::generate().to_bytes()` as base64url, made
-once per server. `contact` was
+The time to live is the crate's default, 12 hours. The private key is `ES256KeyPair::generate().to_bytes()`, 32 bytes, made
+once per workspace. `contact` was
 an `https://` URL in the test; `mailto:` was not tried. The test decrypts the body with the browser's key and checks the
-signature. Nothing was sent.
+signature.
+
+What M4-03 found when it sent them, with `reqwest`:
+
+- Give `reqwest` the endpoint as it is stored, with the headers and the body of the request above. The check of the host in
+  `push.subscribe` reads it with `reqwest::Url` too: two parsers can see two hosts in one address.
+- Browsers give the keys without `=`, so the decoder takes none.
+- No redirects (`redirect::Policy::none()`), and `without_url()` on an error before it goes to the log: whoever knows an endpoint can
+  send there.
+- Google and Mozilla answer 404 or 410 to a made-up endpoint, over TLS with a signature as above. A real subscription was not tried.
 
 ## The web app in the binary
 
@@ -1306,7 +1315,7 @@ Measured on an earlier draft of about the same size: rows 2 to 4.
 | `field` in the error for a wrong type or a missing field | serde does not give it |
 | A browser on HTTPS, `X-Forwarded-Proto`, a proxy in front | needs HTTPS |
 | Uploads, downloads, `/hooks/{token}`, outgoing webhooks, 4 hashes at a time | not written |
-| A real push service; sending the request | the request is built only |
+| A push that a real browser gets | made-up endpoints were refused as they should be; the owner tries a real one before 0.6.0 |
 | Real browsers; Claude and other MCP apps | only the clients named above |
 | Power loss | `synchronous = FULL` and `fullfsync` are set (3.0 ms a commit, 4.1 ms at the 95th percentile); nobody pulled a plug |
 | The lock file, the copy before a migration, rate limits, `presence` | not written |

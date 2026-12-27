@@ -12,6 +12,7 @@ mod mcp;
 mod mentions;
 mod ops;
 mod passkeys;
+mod push;
 pub mod store;
 mod text;
 
@@ -71,6 +72,8 @@ pub struct Shared {
     turn: Arc<Mutex<()>>,
     /// After how many steps a test stops: see [`Shared::step`]. 0: never.
     pub stop_after: Arc<AtomicUsize>,
+    /// What sends the pushes.
+    post: Arc<push::Post>,
     /// True once the server stops: every stream then closes.
     pub stopping: watch::Sender<bool>,
 }
@@ -94,6 +97,7 @@ impl Shared {
             demo: false,
             turn: Default::default(),
             stop_after: Default::default(),
+            post: Default::default(),
             stopping: watch::Sender::new(false),
         }
     }

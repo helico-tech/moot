@@ -8,10 +8,11 @@ use crate::{
     Account, AccountShown, Boot, Channel, CreateChannel, CreateInvite, CreateWorkspace, EditMessage, File, Finish,
     FinishPasskey, Invite, InviteShown, JoinInvite, List, ListAccounts, ListChannels, ListMembers, ListMessages,
     ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership, Message, MessagePage, MyWorkspace, NewInvite, Nothing,
-    OneChannel, OneFile, OneMember, OneMessage, OpenDm, Passkey, PickDemoPerson, ReactToMessage, RemovePasskey,
-    RenamePasskey, RevokeInvite, RevokeSession, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session,
-    SetNotify, SetServerAdmin, SetupDone, ShowInvite, ShowUser, SignInLink, Start, StartInvite, StartSetup,
-    UpdateAccount, UpdateChannel, UpdateUser, UpdateWorkspace, UseSignInLink, User, Workspace,
+    OneChannel, OneFile, OneMember, OneMessage, OpenDm, Passkey, PickDemoPerson, PushKey, ReactToMessage,
+    RemovePasskey, RenamePasskey, RevokeInvite, RevokeSession, SendMessage, ServerAccount, ServerInfo, ServerWorkspace,
+    Session, SetNotify, SetServerAdmin, SetupDone, ShowInvite, ShowUser, SignInLink, Start, StartInvite, StartSetup,
+    SubscribePush, UnsubscribePush, UpdateAccount, UpdateChannel, UpdateUser, UpdateWorkspace, UseSignInLink, User,
+    Workspace,
 };
 
 /// The table. Give it the name of a macro; that macro gets every row, those of the server and those of a workspace apart.
@@ -173,6 +174,15 @@ macro_rules! operations {
                 /// One file: its name, its type, its size and where to download it.
                 /// moot file show 12
                 file.show(file_id): Query, Member, mcp: true, OneFile => File;
+                /// The public key that a browser subscribes to this workspace's pushes with.
+                /// moot push key
+                push.key(): Query, Member, mcp: false, Nothing => PushKey;
+                /// Sends pushes to this browser, for as long as you are signed in there.
+                /// moot push subscribe --endpoint https://fcm.googleapis.com/fcm/send/… --p256dh BNc… --auth tBH…
+                push.subscribe(): Edit, Member, mcp: false, SubscribePush => Nothing;
+                /// Sends no more pushes to this browser.
+                /// moot push unsubscribe --endpoint https://fcm.googleapis.com/fcm/send/…
+                push.unsubscribe(): Edit, Member, mcp: false, UnsubscribePush => Nothing;
                 /// Makes a link that lets people in.
                 /// moot invite create --days 7 --max-uses 10
                 invite.create(): Edit, Member, mcp: false, CreateInvite => NewInvite;
