@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-26T12:07:19.149Z",
+  "updated": "2026-12-27T06:52:32.855Z",
   "phase": "build",
-  "now": "M2 gate: ci, e2e and shots passed",
+  "now": "Releasing 0.3.0: pushing the commit",
   "milestones": [
     {
       "id": "M0",
@@ -198,7 +198,7 @@
       "gates": {
         "ci": "pass",
         "e2e": "pass",
-        "design": "fail",
+        "design": "pass",
         "security": "pass"
       },
       "stories": [
@@ -254,8 +254,8 @@
         {
           "id": "M2-08",
           "title": "Release 0.3.0",
-          "status": "todo",
-          "note": "",
+          "status": "doing",
+          "note": "release 0.3.0",
           "ui": false,
           "release": true
         }
@@ -510,6 +510,22 @@
   ],
   "log": [
     {
+      "at": "2026-12-27T06:52:20.770Z",
+      "text": "M2 e2e pass"
+    },
+    {
+      "at": "2026-12-27T06:44:53.467Z",
+      "text": "M2 ci pass"
+    },
+    {
+      "at": "2026-12-27T06:44:05.814Z",
+      "text": "M2-08 doing: release 0.3.0"
+    },
+    {
+      "at": "2026-12-27T06:43:53.821Z",
+      "text": "M2 design pass"
+    },
+    {
       "at": "2026-12-26T12:07:19.148Z",
       "text": "M2 security pass"
     },
@@ -612,22 +628,6 @@
     {
       "at": "2026-12-26T05:32:37.626Z",
       "text": "M1 ci pass"
-    },
-    {
-      "at": "2026-12-26T05:32:17.270Z",
-      "text": "M1 design pass"
-    },
-    {
-      "at": "2026-12-26T05:32:17.244Z",
-      "text": "M1-11 doing"
-    },
-    {
-      "at": "2026-12-25T20:43:58.759Z",
-      "text": "M1 security pass"
-    },
-    {
-      "at": "2026-12-25T20:43:58.736Z",
-      "text": "M1 design fail"
     }
   ]
 }
