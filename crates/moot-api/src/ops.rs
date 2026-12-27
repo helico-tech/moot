@@ -5,11 +5,11 @@ use schemars::{Schema, SchemaGenerator};
 use serde_json::{Map, Value};
 
 use crate::{
-    Account, AccountShown, Boot, Channel, CreateChannel, CreateInvite, CreateToken, CreateWorkspace, EditMessage,
-    EventPage, Finish, FinishPasskey, Invite, InviteShown, JoinInvite, List, ListAccounts, ListChannels, ListEvents,
-    ListMembers, ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead, Member, Membership, Message,
-    MessagePage, MyWorkspace, NewInvite, NewToken, Nothing, OneChannel, OneMember, OneMessage, OpenDm, Passkey,
-    PickDemoPerson, ReactToMessage, RemovePasskey, RenamePasskey, RevokeInvite, RevokeSession, RevokeToken,
+    Account, AccountShown, Boot, Channel, CreateBot, CreateChannel, CreateInvite, CreateToken, CreateWorkspace,
+    EditMessage, EventPage, Finish, FinishPasskey, Invite, InviteShown, JoinInvite, List, ListAccounts, ListChannels,
+    ListEvents, ListMembers, ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead, Member, Membership,
+    Message, MessagePage, MyWorkspace, NewInvite, NewToken, Nothing, OneChannel, OneMember, OneMessage, OpenDm,
+    Passkey, PickDemoPerson, ReactToMessage, RemovePasskey, RenamePasskey, RevokeInvite, RevokeSession, RevokeToken,
     SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetServerAdmin, SetupDone, ShowInvite,
     ShowUser, SignInLink, Start, StartInvite, StartSetup, Token, UpdateAccount, UpdateChannel, UpdateWorkspace,
     UseSignInLink, User, Workspace,
@@ -108,6 +108,9 @@ macro_rules! operations {
                 /// One person or bot.
                 /// moot user show mia
                 user.show(user): Query, Member, mcp: true, ShowUser => User;
+                /// Makes a bot: a user for a program, without an account. It is in no channel yet.
+                /// moot user create-bot stock-bot "Stock bot"
+                user.create_bot(handle, name): Edit, Admin, mcp: false, CreateBot => User;
                 /// Makes an access token: a program that has it acts as you, in this workspace. It is told only once.
                 /// moot token create laptop
                 token.create(name): Edit, Member, mcp: false, CreateToken => NewToken;

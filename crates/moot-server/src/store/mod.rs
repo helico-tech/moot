@@ -52,8 +52,8 @@ pub use passkeys::{
     use_passkey,
 };
 pub use people::{
-    NewUser, add_token, add_user, deactivate, demo_people, handle_changes, is_deactivated, known_here, me, people,
-    set_handles, set_status, still_has_token, token_caller, use_token, user, user_of_account, users,
+    NewUser, add_token, add_user, deactivate, demo_people, handle_changes, has_handle, is_deactivated, known_here, me,
+    people, set_handles, set_status, still_has_token, token_caller, use_token, user, user_of_account, users,
 };
 pub use reactions::{add_reaction, remove_reaction};
 pub use tokens::{no_token, remove_token, token, tokens_of};

@@ -557,7 +557,7 @@ test.describe("with the demo team", () => {
     await expect(system).toBeVisible(); // it loads after the frame of the page
     await page.keyboard.press(tab);
     await expect(system).toBeFocused();
-    for (const name of ["Workspace", "Invites", "Access tokens", "Account", "On this device", "Back to chat"]) {
+    for (const name of ["Workspace", "Bots", "Invites", "Access tokens", "Account", "On this device", "Back to chat"]) {
       await page.keyboard.press(`Shift+${tab}`);
       await expect(page.getByRole("link", { name })).toBeFocused();
     }
@@ -771,7 +771,7 @@ test.describe("with the demo team", () => {
     expect(await page.evaluate(() => (window as { busy?: boolean }).busy)).toBe(false);
   });
 
-  for (const path of ["/", "/c/general", "/channels", "/settings", "/settings/invites", "/settings/tokens", "/settings/workspace", "/nothing/here"]) test(`the three layouts hold, and the window itself never scrolls: ${path}`, async ({ page }) => {
+  for (const path of ["/", "/c/general", "/channels", "/settings", "/settings/bots", "/settings/invites", "/settings/tokens", "/settings/workspace", "/nothing/here"]) test(`the three layouts hold, and the window itself never scrolls: ${path}`, async ({ page }) => {
     for (const [width, height] of [[1920, 1080], [1100, 900], [1099, 900], [700, 900], [699, 900], [390, 844], [320, 568], [844, 200]] as const) {
       await page.setViewportSize({ width, height });
       await page.goto(path);

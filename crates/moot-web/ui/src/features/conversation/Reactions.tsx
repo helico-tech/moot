@@ -4,6 +4,7 @@ import { Avatar, type Face } from "@/components/ui/avatar";
 import { ListRow } from "@/components/ui/list-row";
 import { AddReaction, Reaction } from "@/components/ui/reaction";
 import { Sheet } from "@/components/ui/sheet";
+import { Tag } from "@/components/ui/tag";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useHold } from "@/lib/hold";
 import { EmojiPicker } from "./EmojiPicker";
@@ -51,7 +52,7 @@ export function Reactions({ message, whose, adds, ...by }: Props) {
           <ul>
             {held?.user_ids.map((id) => {
               const user = by.people.get(id), open = user && onPerson && (() => { setListed({ ...listed, open: false }); onPerson(id); });
-              return <ListRow key={id} start={user && <Avatar user={user} />} title={user?.name ?? "Somebody"} tags={id === by.me && <span className="self-baseline text-xs text-faint">You</span>} onClick={open} />;
+              return <ListRow key={id} start={user && <Avatar user={user} />} title={user?.name ?? "Somebody"} tags={id === by.me ? <span className="self-baseline text-xs text-faint">You</span> : user?.kind === "bot" && <Tag>Bot</Tag>} onClick={open} />;
             })}
           </ul>
         </Sheet>

@@ -473,6 +473,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/{workspace}/api/v1/user.create_bot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Makes a bot: a user for a program, without an account. It is in no channel yet. */
+        post: operations["user.create_bot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/{workspace}/api/v1/token.create": {
         parameters: {
             query?: never;
@@ -1197,6 +1216,12 @@ export interface components {
         };
         /** @description A person's or a bot's id, or their handle. */
         UserRef: number | string;
+        CreateBot: {
+            /** @description What people type after @ to mention it */
+            handle: string;
+            /** @description What stands above its messages */
+            name: string;
+        };
         CreateToken: {
             /** @description What it is for, such as "laptop" */
             name: string;
@@ -3163,6 +3188,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ShowUser"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "user.create_bot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateBot"];
             };
         };
         responses: {

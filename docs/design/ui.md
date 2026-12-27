@@ -332,12 +332,13 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `sheet` | bottom | phone only |
 | `palette` | | a field with a `command-list` below it, on top of the page; on a phone a page of its own, with an arrow that closes it. The field has the focus at once, so nothing is lost of what is typed right behind the keys |
 | `skip-link` | | "Skip to the conversation": the first stop of Tab, and seen only while it has the focus |
-| `command-list` | palette, `@` `#` `:` completions | 36 px rows, first one highlighted with `--selected`; matched letters 600, in the handle 500 and in `--text`. In a narrow row, here and in a `combobox`, the handle is cut before the name, and left out when less than 48 px of it would show. For `:` a row is the character and its short name |
+| `command-list` | palette, `@` `#` `:` completions | 36 px rows, first one highlighted with `--selected`; matched letters 600, in the handle 500 and in `--text`. In a narrow row, here and in a `combobox`, the handle is cut before the name, and left out when less than 48 px of it would show. For `:` a row is the character and its short name. A bot has its tag at the end |
 | `toast` | `info`, `error`; optional action | top centre of the main area, 8 px under the header (under the `page-bar` when there is one, and on the home page of a phone under the search box), on every size, so it never covers the composer. While a dialog is open: 8 px under the top of the window, and the dialog, the sheet or a phone's palette makes room below them, so that a toast lies on none of it. 5 s, errors 10 s and a ✕, "Close notice", because what is open has a "Close" of its own; at most 3. The same error again takes the place of the first one, unless its action leads somewhere else |
 | `page-bar` | `warn`, `info` | 36 px. In a conversation it lies over the top of the list, under the header, and moves nothing; on other pages it pushes content down. Its button is in `--link` on `info`, and in `--text` on `warn`. On a phone its text and button are `small`, so that the longest line fits |
 | `nav-item` | channel, person, action; `selected`, `unread`, `quiet`, `unsent` | 28 px high, icon 16 or avatar 20 in a 20 px column, 8 px gap |
 | `section-label` | with an action button | 28 px high, 8 px above |
 | `list-row` | one line 44 (phone, with actions: 56), two lines 56; actions right | hairline between rows, which takes no height and is as wide as what is in the row, while the hover reaches 8 px further; optional press; hover when there is something to press. What is new behind it shows as in the sidebar: weight 600 and a `count-pill`, and 400 when there is nothing new, so that the two are told apart. A row that leads a step further into the settings, or to another workspace, ends in a chevron |
+| `card` | | somebody or something with rows of its own: `--surface`, a `--border` line, radius 8. On top a face, the name in weight 600 with its tag, and a line about it; what belongs to it below a hairline. Cards stand 16 apart |
 | `copy-field` | one line, block | read-only value on `--code` with a `--border-strong` line, Copy button; becomes "Copied" with a tick for 2 s. Where the browser does not let moot copy, the text is selected and the button says "Press ⌘C" or "Press Ctrl C", and on a touch screen "Hold to copy" |
 | `progress` | 2 px line | uploads |
 | `spinner` | 14, 20 | |
@@ -369,6 +370,7 @@ Built from these in `features/`: `message`, `message-list`, `composer`, `file-ti
 | People, settings lists | 6 `list-row`s with a circle and two lines; no circle where the rows have no face. A button above the rows has its place too, or is there already |
 | Profile | a 72 px circle and 3 lines |
 | Search, channel browser | 4 rows of their own height |
+| Bots | the button, and one card with one token |
 | Account | the passkeys, 2 rows. What stands below them comes with them: nobody knows how high they will be. The same for People below the workspaces of the server, on a phone |
 | Settings form | a label line and a 32 px block (phone: 44) per field |
 | Invite page | the mark, a title, a line, 2 fields, the hint below the last, and the button |
@@ -527,7 +529,7 @@ Priya is typing…                                  Shift+Enter for a new line
 | Part | What |
 |---|---|
 | Header, channel | `#` or lock, name (`title`), the tag "Archived" when it is, topic (`small`, one line, "…", full text in a tooltip); people button with the count (opens the people pane), bell (notify menu), ⋯ |
-| Header, direct message | avatar 28 with presence, name (opens the profile), status text; with more people: the first one's avatar, names, people button. The people pane has no "Add people" there, because the people never change. Bell, ⋯ (Copy link only) |
+| Header, direct message | avatar 28 with presence, name (opens the profile), the tag "Bot" for one, status text; with more people: the first one's avatar, names, people button. The people pane has no "Add people" there, because the people never change. Bell, ⋯ (Copy link only) |
 | Channel menu ⋯ | Add people, Edit channel, Copy link, then Leave channel, Archive channel (admin or creator) or Bring it back (admin, archived). In `#general`, which everyone is in: Invite people, Edit channel, Copy link, and nothing else |
 | Bell menu | "Notify me about", radio: Every message, Mentions, Nothing → `channel.set_notify`. Until there are notifications (M4-04) the label is "Follow" and a hint below the choices says that there are none yet. On a phone the sheet starts with the name of the conversation. It opens at the level that holds: the channel's, or else yours. The icon is bell-off for Nothing. No bell where nobody can write: not in the channel, archived, or everyone else is deactivated |
 | Messages | `message.list`, 50 at a time. Behaviour in section 6 |
@@ -717,7 +719,7 @@ Workspace
 On a phone a table row keeps its first two facts and puts actions behind ⋯.
 
 Until Profile is there (M4), `/settings` itself is the page "On this device", under "You" in the navigation. On a phone, which has no
-navigation, rows below it lead to Account (from M2.5), Access tokens, Invites and, for an admin, to Workspace.
+navigation, rows below it lead to Account (from M2.5), Access tokens, Invites and, for an admin, to Bots and Workspace.
 
 **Server settings**, `/server`. The same page with its own navigation, "Workspaces" and "People", and "‹ Back to Harbour Bikes"
 (or "‹ Back" when one is in none).
@@ -1014,7 +1016,10 @@ archive, access token, incoming webhook, outgoing webhook.
 | Revoke invite | Revoke this invite? · Made by {Priya Nair}, {0 of 1 used}, ends {in 21 hours}. Nobody can join with it any more. |
 | Delete webhook | Delete “{Workshop bot}”? · Its address stops working at once. (outgoing: Events are no longer sent to {address}.) |
 | Leaving with changes | Leave without saving? · Leave · Stay |
-| Bots none | No bots yet · A bot is an account for a program. It posts with a token. |
+| Bots none | No bots yet · A bot is an account for a program. It posts with a token. (With bots, above them, and: For {Harbour Bikes} only. In a card without a token: No tokens yet) |
+| New bot | New bot · It is in no channel at first. Add it where it should post. · Name · It stands above what the bot writes. · Handle · People use it to mention the bot. · Create · then as a new access token, which is called “First token” · {Stock bot} is there, but it has no token. Make one with “New token”. (when only that failed) |
+| New token for a bot | New token for {Stock bot} · then as a new access token |
+| Bots, on a phone in Settings | Accounts for programs |
 | Webhooks none | No webhooks yet · Let another tool post into a channel, or send moot’s events to an address. |
 | Invites none | No open invites · Create a link and send it to someone. |
 | Invites failed | Can’t load the invites · Check your connection and try again. |

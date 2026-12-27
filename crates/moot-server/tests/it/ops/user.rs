@@ -131,3 +131,114 @@ mod show {
         }
     }
 }
+
+mod create_bot {
+    use std::time::Duration;
+
+    use moot_server::store;
+    use serde_json::{Value, json};
+
+    use crate::ops::{is, refused_without_a_session, types};
+    use crate::server::{TestServer, nothing};
+
+    fn bot(handle: &str, name: &str) -> Value {
+        json!({"handle": handle, "name": name})
+    }
+
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.admin("ben").await);
+        let mut hers = ada.events().await;
+        let made = ben.call("user.create_bot", bot(" @Stock-Bot ", "  Stock   bot ")).await;
+        let user = json!({
+            "id": made["id"], "kind": "bot", "handle": "stock-bot", "name": "Stock bot", "role": "member", "status": "",
+            "avatar_url": null, "created_at": s.clock().now().0, "deactivated_at": null,
+        });
+        assert_eq!(made, user);
+        let told = hers.up_to_now().await;
+        assert_eq!((types(&told), &told[0]["data"]["user"]), (vec!["user.created"], &made));
+        // An admin's token can do it too.
+        s.owner().with_token().await.call("user.create_bot", bot("other", "Other")).await;
+
+        // It is in no channel, has no account, and no token until somebody makes one.
+        assert_eq!(s.ask("SELECT json(count(*)) FROM members WHERE user_id > 3").await, 0);
+        assert_eq!(s.ask("SELECT json(count(*)) FROM users WHERE kind = 'bot' AND account IS NULL").await, 2);
+        assert_eq!(s.ask_server("SELECT json(count(*)) FROM accounts").await, 3);
+        assert_eq!(ben.call("token.list", json!({"user": "stock-bot"})).await["count"], 0);
+
+        // Then it is one like the others: it joins a public channel by itself, and people add it to a private one.
+        let program = s.user(made["id"].as_i64().unwrap()).await;
+        let boot = program.call("client.boot", nothing()).await;
+        assert_eq!((&boot["me"]["user"], &boot["channels"]), (&made, &json!([])));
+        program.call("channel.join", json!({"channel": "general"})).await;
+        let said = program.call("message.send", json!({"channel": "general", "text": "12 left"})).await;
+        assert_eq!(said["user_id"], made["id"]);
+        ada.call("channel.create", json!({"name": "money", "kind": "private"})).await;
+        ada.call("channel.add_member", json!({"channel": "money", "user": "stock-bot"})).await;
+        program.call("message.send", json!({"channel": "money", "text": "Here too"})).await;
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        refused_without_a_session("user.create_bot", bot("stock", "Stock")).await;
+        let s = TestServer::start().await;
+        for client in [s.member("ada").await, s.bot("bot").await] {
+            is(client.fails("user.create_bot", bot("stock", "Stock")).await, 403, "Only an admin can do this.");
+        }
+    }
+
+    /// Of somebody here, of a bot, of who is out, and of who has an account and is not here.
+    #[tokio::test]
+    async fn a_handle_that_somebody_has() {
+        let s = TestServer::start().await;
+        let (olga, _, _) = (s.owner(), s.bot("bot").await, s.gone("gus").await);
+        s.workspace("other").await.member("dora").await;
+        s.outside("eli", false).await;
+        let mut events = olga.events().await;
+        for handle in ["olga", "bot", "gus", "dora", "eli", "@Eli"] {
+            let e = olga.fails("user.create_bot", bot(handle, "Stock")).await;
+            let got = (e.status, e.message.as_str(), e.field.as_deref());
+            assert_eq!(got, (409, "That handle is taken.", Some("handle")), "{handle}");
+        }
+        // A bot of another workspace is nobody here.
+        olga.call("user.create_bot", bot("stock", "Stock")).await;
+        s.workspace("third").await.owner().call("user.create_bot", bot("stock", "Stock")).await;
+        assert_eq!(types(&events.up_to_now().await), ["user.created"]);
+    }
+
+    /// Whoever gives an account its handle holds the turn: the bot is made after it, and not between its two steps.
+    #[tokio::test]
+    async fn waits_for_a_handle_that_is_on_its_way() {
+        let s = TestServer::start().await;
+        let ada = s.member("ada").await;
+        let turn = s.server.turn.clone().lock_owned().await;
+        let olga = s.owner();
+        let asked = tokio::spawn(async move { olga.fails("user.create_bot", bot("stock", "Stock")).await });
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(!asked.is_finished(), "it did not wait");
+        s.server.accounts.write(move |tx, _| store::set_handle(tx, ada.account, "stock")).await.unwrap();
+        drop(turn);
+        assert_eq!(asked.await.unwrap().status, 409);
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        let s = TestServer::start().await;
+        for (input, message, field) in [
+            (bot("", "Stock"), "Enter a handle.", "handle"),
+            (bot("stock bot", "Stock"), "Use letters, numbers, dots, dashes and underscores.", "handle"),
+            (bot("2nd", "Stock"), "Start with a letter, and end with a letter or a number.", "handle"),
+            (bot("channel", "Stock"), "That handle is taken.", "handle"),
+            (bot("stock", " \u{200b}"), "Enter a name.", "name"),
+        ] {
+            let e = s.owner().fails("user.create_bot", input).await;
+            assert_eq!((e.status, e.message.as_str(), e.field.as_deref()), (400, message, Some(field)));
+        }
+        let long = "x".repeat(81);
+        for wrong in [nothing(), json!({"handle": "stock"}), bot("stock", &long), json!({"handle": 1, "name": "x"})] {
+            assert_eq!(s.owner().fails("user.create_bot", wrong).await.code, "invalid");
+        }
+        assert_eq!(s.ask("SELECT json(count(*)) FROM users").await, 1);
+    }
+}

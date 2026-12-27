@@ -63,6 +63,11 @@ pub fn user(tx: &Transaction, who: &UserRef) -> Result<User> {
     user.ok_or_else(|| ApiError::new(ErrorCode::NotFound, "That person doesn’t exist.").into())
 }
 
+/// Whether anybody here has this handle, a bot or somebody who is out of it too.
+pub fn has_handle(tx: &Transaction, handle: &str) -> Result<bool> {
+    Ok(tx.prepare_cached("SELECT 1 FROM users WHERE handle = ?1")?.exists([handle])?)
+}
+
 /// A user, as they see themselves.
 pub fn me(tx: &Transaction, user_id: i64) -> Result<Me> {
     let sql = format!("SELECT {USER}, notify FROM users WHERE id = ?1");
@@ -204,11 +209,17 @@ pub fn demo_people(tx: &Transaction) -> Result<Vec<DemoPerson>> {
     Ok(all.query_map([], person)?.collect::<rusqlite::Result<_>>()?)
 }
 
+/// Whether token `t` of user `u` works. That of a bot does for as long as whoever made it is an active admin: they know the secret.
+const WORKS: &str = "(u.kind = 'human' OR EXISTS (
+    SELECT 1 FROM users maker WHERE maker.id = t.created_by AND maker.role <> 'member' AND maker.deactivated_at IS NULL))";
+
 /// Whom this token acts as, while it works.
 /// `workspace` is the id of the one that this is the database of.
 pub fn token_caller(tx: &Transaction, workspace: i64, hash: &[u8; 32]) -> Result<Option<Caller>> {
-    let sql = "SELECT u.id, u.role, t.id, t.last_used_at FROM tokens t JOIN users u ON u.id = t.user_id
-               WHERE t.hash = ?1 AND u.deactivated_at IS NULL";
+    let sql = format!(
+        "SELECT u.id, u.role, t.id, t.last_used_at FROM tokens t JOIN users u ON u.id = t.user_id
+         WHERE t.hash = ?1 AND u.deactivated_at IS NULL AND {WORKS}"
+    );
     let caller = |r: &Row| {
         let used_at = r.get::<_, Option<i64>>(3)?.map(Time);
         Ok(Caller {
@@ -219,12 +230,13 @@ pub fn token_caller(tx: &Transaction, workspace: i64, hash: &[u8; 32]) -> Result
             used_at,
         })
     };
-    Ok(tx.prepare_cached(sql)?.query_row([hash], caller).optional()?)
+    Ok(tx.prepare_cached(&sql)?.query_row([hash], caller).optional()?)
 }
 
-/// Whether this token is still there.
+/// Whether this token is still there, and works.
 pub fn still_has_token(tx: &Transaction, id: i64) -> Result<bool> {
-    Ok(tx.prepare_cached("SELECT 1 FROM tokens WHERE id = ?1")?.exists([id])?)
+    let sql = format!("SELECT 1 FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.id = ?1 AND {WORKS}");
+    Ok(tx.prepare_cached(&sql)?.exists([id])?)
 }
 
 fn role_of(text: &str) -> Role {

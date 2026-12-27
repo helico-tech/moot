@@ -4,7 +4,7 @@ import { isAdmin } from "@/app/boot";
 import { HOME } from "@/app/Page";
 import { NavItem } from "@/components/ui/nav-item";
 import { SectionLabel } from "@/components/ui/section-label";
-import { ACCOUNT, DEVICE, INVITES, TOKENS, WORKSPACE } from "./pages";
+import { ACCOUNT, BOTS, DEVICE, INVITES, TOKENS, WORKSPACE } from "./pages";
 
 /** What the sidebar is in settings. A phone has no room for it: there `/settings` leads to the other pages, and the arrow in the header out. */
 export function SettingsNav({ boot }: { boot: Boot | undefined }) {
@@ -16,7 +16,7 @@ export function SettingsNav({ boot }: { boot: Boot | undefined }) {
       <SectionLabel>You</SectionLabel>
       {page(DEVICE)}
       {page(ACCOUNT)}
-      {boot && <>{page(TOKENS)}<SectionLabel>Workspace</SectionLabel>{page(INVITES)}{isAdmin(boot) && page(WORKSPACE)}</>}
+      {boot && <>{page(TOKENS)}<SectionLabel>Workspace</SectionLabel>{page(INVITES)}{isAdmin(boot) && <>{page(BOTS)}{page(WORKSPACE)}</>}</>}
     </nav>
   );
 }

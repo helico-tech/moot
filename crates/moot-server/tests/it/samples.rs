@@ -37,6 +37,7 @@ pub fn sample(id: &str) -> Value {
         "workspace.update" => json!({"name": "Test"}),
         "user.list" => json!({"limit": 2}),
         "user.show" => json!({"user": "@olga"}),
+        "user.create_bot" => json!({"handle": "stock-bot", "name": "Stock bot"}),
         "token.create" => json!({"name": "laptop"}),
         "token.list" => json!({}),
         // Nobody has this one.

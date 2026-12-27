@@ -376,7 +376,9 @@ impl Client {
     pub async fn with_token(&self) -> Self {
         let token = format!("moot_{}", auth::secret().unwrap());
         let (id, hash, now) = (self.id, auth::hash(&token), self.server.clock.now());
-        self.store().write(move |tx, _| store::add_token(tx, id, "a test", &hash, id, now)).await.unwrap();
+        // That of a bot was made by the owner.
+        let by = if self.account == 0 { 1 } else { id };
+        self.store().write(move |tx, _| store::add_token(tx, id, "a test", &hash, by, now)).await.unwrap();
         self.clone().without("cookie").without("sec-fetch-site").with("authorization", &format!("Bearer {token}"))
     }
 

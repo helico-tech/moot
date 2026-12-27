@@ -65,7 +65,7 @@ fn rule(id: &str) -> Rule {
         "client.boot" | "event.list" | "user.list" | "user.show" | "channel.create" | "channel.list" | "dm.open" => {
             Rule::SignedIn
         }
-        "workspace.update" => Rule::Admin,
+        "workspace.update" | "user.create_bot" => Rule::Admin,
         "channel.show" | "channel.members" | "channel.join" | "channel.leave" | "message.list" | "message.show" => {
             Rule::CanRead
         }
@@ -294,9 +294,11 @@ async fn every_operation_lets_in_who_may_call_it() {
                 }
                 Rule::SignedIn | Rule::Admin => {
                     let mut input = sample(op.id);
-                    // Two channels cannot have one name.
-                    if op.id == "channel.create" {
-                        input["name"] = json!(format!("by-{name}"));
+                    // Two channels cannot have one name, and two bots not one handle.
+                    match op.id {
+                        "channel.create" => input["name"] = json!(format!("by-{name}")),
+                        "user.create_bot" => input["handle"] = json!(format!("bot-of-{name}")),
+                        _ => {}
                     }
                     caller.call(op.id, input).await;
                 }
