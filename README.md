@@ -2,12 +2,25 @@
 
 Team chat a small team hosts for itself.
 
-Version 0.2.0 is the first one a team can talk on: public channels, messages with Markdown, invites, and a connection that comes back by
-itself. Unread counts, threads, reactions, mentions and direct messages come with 0.3.0.
+What works in version 0.5.0:
+
+- **Talk.** Public and private channels, direct messages, threads, reactions, mentions and messages with Markdown. You see what is new
+  and what is for you, and choose what you hear of each channel. In the browser, on a desktop and on a phone.
+- **Several teams on one server.** Each has a workspace with its own address, channels and people. You have one account for all of
+  them, and go from one to another in a menu.
+- **Files.** Paste, drop or pick pictures and documents, up to 50 MB each. Pictures, films and sound show in the conversation.
+- **Search.** Find any message that you may read, by its words, channel, person and time.
+- **No passwords.** You sign in with a passkey: your finger, your face or a PIN. People come in with an invite link.
+
+Not there yet: files and search, notifications while moot is closed, and access tokens, which most commands, scripts and MCP need.
+[What comes when](work/queue.md) has the versions.
+
+**From 0.3.0 or older** nothing is carried over: 0.4.0 starts new. What was there stays, untouched, in the folder `before-0.4.0` in
+the data folder.
 
 ## Look at it
 
-With Docker. It prints a link: open that to name your workspace and make your account.
+With Docker. It prints a link: open that to name your workspace, choose its address and make your account.
 
 ```sh
 docker run --rm -p 127.0.0.1:8484:8484 -v moot-data:/data ghcr.io/helico-tech/moot

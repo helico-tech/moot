@@ -65,6 +65,8 @@ test("the budgets hold", async ({ page, context, server, browser }) => {
   rows.push({ what: "start to /healthz, demo, slowest of 5", measured: Math.max(...starts), budget: 300, unit: "ms" });
 
   await page.goto("/", { waitUntil: "networkidle" });
+  // It comes when the browser is idle, and on a busy machine that can be after the network was.
+  await page.waitForFunction(() => performance.getEntriesByType("resource").some(({ name }) => name.includes("/later-parts")));
   // Without what comes behind it: the dialogs, and what only they need. Theirs is the first of those files.
   const files = await page.evaluate(() => {
     const all = performance.getEntriesByType("resource") as PerformanceResourceTiming[], later = all.find(({ name }) => name.includes("/later-parts"));

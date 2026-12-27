@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-27T11:02:13.189Z",
+  "updated": "2026-12-27T11:40:11.710Z",
   "phase": "build",
-  "now": "M4-05: an app on the phone: bringing M4-01 to M4-04 together",
+  "now": "M4-05: reading the phone screens, and the whole end-to-end run",
   "milestones": [
     {
       "id": "M0",
@@ -272,7 +272,7 @@
       "release": null,
       "gates": {
         "ci": "pass",
-        "e2e": "pass",
+        "e2e": "fail",
         "design": "pass",
         "security": "pass"
       },
@@ -329,7 +329,7 @@
         {
           "id": "M2.5-08",
           "title": "Release 0.4.0",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": false,
           "release": true
@@ -510,14 +510,14 @@
         {
           "id": "M5-08",
           "title": "MCP and the Claude skill",
-          "status": "doing",
+          "status": "review",
           "note": "",
           "ui": false
         },
         {
           "id": "M5-10",
           "title": "Sign in with a login provider",
-          "status": "doing",
+          "status": "review",
           "note": "",
           "ui": true
         },
@@ -663,6 +663,26 @@
   ],
   "log": [
     {
+      "at": "2026-12-27T11:39:59.440Z",
+      "text": "M2.5 e2e fail"
+    },
+    {
+      "at": "2026-12-27T11:30:03.338Z",
+      "text": "M2.5 ci pass"
+    },
+    {
+      "at": "2026-12-27T11:29:54.543Z",
+      "text": "M5-10 review"
+    },
+    {
+      "at": "2026-12-27T11:05:19.712Z",
+      "text": "M5-08 review"
+    },
+    {
+      "at": "2026-12-27T11:03:02.959Z",
+      "text": "M2.5-08 doing"
+    },
+    {
       "at": "2026-12-27T11:02:13.187Z",
       "text": "M2.5 design pass"
     },
@@ -761,26 +781,6 @@
     {
       "at": "2026-12-27T09:15:21.607Z",
       "text": "M5-04 review"
-    },
-    {
-      "at": "2026-12-27T09:14:42.132Z",
-      "text": "M4-02 doing"
-    },
-    {
-      "at": "2026-12-27T09:10:46.805Z",
-      "text": "M2.5 ci pass"
-    },
-    {
-      "at": "2026-12-27T09:07:28.597Z",
-      "text": "M3-04 doing"
-    },
-    {
-      "at": "2026-12-27T09:05:06.185Z",
-      "text": "M3-07 review"
-    },
-    {
-      "at": "2026-12-27T09:03:19.586Z",
-      "text": "M4-01 doing"
     }
   ]
 }
