@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-27T15:42:21.844Z",
+  "updated": "2026-12-27T16:19:16.686Z",
   "phase": "build",
-  "now": "M3 gate: the e2e test is fixed, all browser tests pass",
+  "now": "M3 gate: ci, e2e and shots pass",
   "milestones": [
     {
       "id": "M0",
@@ -347,9 +347,9 @@
       "release": null,
       "gates": {
         "ci": "pass",
-        "e2e": "fail",
-        "design": "pending",
-        "security": "pending"
+        "e2e": "pass",
+        "design": "fail",
+        "security": "pass"
       },
       "stories": [
         {
@@ -666,6 +666,22 @@
   ],
   "log": [
     {
+      "at": "2026-12-27T16:19:16.685Z",
+      "text": "M3 security pass"
+    },
+    {
+      "at": "2026-12-27T16:19:16.643Z",
+      "text": "M3 design fail"
+    },
+    {
+      "at": "2026-12-27T15:49:24.891Z",
+      "text": "M3 e2e pass"
+    },
+    {
+      "at": "2026-12-27T15:44:01.463Z",
+      "text": "M3 ci pass"
+    },
+    {
       "at": "2026-12-27T15:28:25.733Z",
       "text": "M3 e2e fail"
     },
@@ -768,22 +784,6 @@
     {
       "at": "2026-12-27T11:02:13.187Z",
       "text": "M2.5 design pass"
-    },
-    {
-      "at": "2026-12-27T11:01:07.772Z",
-      "text": "M2.5 security pass"
-    },
-    {
-      "at": "2026-12-27T11:01:07.722Z",
-      "text": "M2.5 design fail"
-    },
-    {
-      "at": "2026-12-27T11:00:56.411Z",
-      "text": "M4-05 doing"
-    },
-    {
-      "at": "2026-12-27T10:58:05.294Z",
-      "text": "M4-04 review"
     }
   ]
 }
