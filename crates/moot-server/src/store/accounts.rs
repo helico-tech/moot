@@ -10,7 +10,7 @@ use super::Result;
 use crate::auth::SignedIn;
 
 /// A session that is not used for this long has ended.
-const SESSION: i64 = 90 * 86_400_000;
+pub(super) const SESSION: i64 = 90 * 86_400_000;
 /// A sign-in link that nobody used in this time has ended.
 const LINK: i64 = 3_600_000;
 /// How many sessions one account has.

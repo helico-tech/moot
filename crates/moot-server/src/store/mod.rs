@@ -8,6 +8,7 @@ mod invites;
 mod messages;
 mod passkeys;
 mod people;
+mod push;
 mod reactions;
 mod workspaces;
 
@@ -54,10 +55,14 @@ pub use people::{
     NewUser, add_token, add_user, deactivate, demo_people, handle_changes, is_deactivated, known_here, me, people,
     set_handles, set_status, still_has_token, token_caller, use_token, user, user_of_account, users,
 };
+pub use push::{
+    Subscription, add_subscription, end_subscription, end_subscriptions, push_key, remove_subscription, set_push_key,
+    subscribed_sessions, subscriptions_of,
+};
 pub use reactions::{add_reaction, remove_reaction};
 pub use workspaces::{
     Place, add_membership, add_workspace, all_workspaces, call_workspace, make_ready, remove_unready, set_memberships,
-    workspaces, workspaces_in, workspaces_of,
+    workspaces, workspaces_in, workspaces_of, workspaces_of_session,
 };
 
 /// Which of the two kinds of database: contract.md, section 2.
@@ -74,7 +79,10 @@ impl Kind {
     fn migrations(self) -> &'static [&'static str] {
         match self {
             Self::Server => &[include_str!("../../migrations/server/0001_start.sql")],
-            Self::Workspace => &[include_str!("../../migrations/workspace/0001_start.sql")],
+            Self::Workspace => &[
+                include_str!("../../migrations/workspace/0001_start.sql"),
+                include_str!("../../migrations/workspace/0003_push.sql"),
+            ],
         }
     }
 }

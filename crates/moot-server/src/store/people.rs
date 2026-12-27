@@ -145,8 +145,9 @@ pub fn set_status(tx: &Transaction, user_id: i64, status: &str) -> Result<()> {
     Ok(())
 }
 
-/// From here on this workspace does not exist for them.
+/// From here on this workspace does not exist for them, and nothing of it reaches their devices.
 pub fn deactivate(tx: &Transaction, user_id: i64, now: Time) -> Result<()> {
+    super::push::remove_subscriptions_of(tx, user_id)?;
     tx.execute("UPDATE users SET deactivated_at = ?2 WHERE id = ?1", params![user_id, now.0])?;
     Ok(())
 }

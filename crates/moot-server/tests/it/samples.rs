@@ -2,6 +2,8 @@
 
 use serde_json::{Value, json};
 
+use crate::ops::push::Browser;
+
 pub fn sample(id: &str) -> Value {
     match id {
         "server.info"
@@ -14,7 +16,8 @@ pub fn sample(id: &str) -> Value {
         | "auth.start"
         | "account.sign_in_link"
         | "passkey.start"
-        | "passkey.list" => json!({}),
+        | "passkey.list"
+        | "push.key" => json!({}),
         "setup.start" => json!({
             "token": "nothing", "workspace_name": "Test", "workspace_address": "test", "handle": "olga", "name": "Olga",
         }),
@@ -52,6 +55,8 @@ pub fn sample(id: &str) -> Value {
         "message.show" | "message.delete" => json!({"message_id": 1}),
         "message.edit" => json!({"message_id": 1, "text": "Hello again"}),
         "message.react" | "message.unreact" => json!({"message_id": 1, "emoji": "🎉"}),
+        "push.subscribe" => Browser::at("https://fcm.googleapis.com/fcm/send/test").input(),
+        "push.unsubscribe" => json!({"endpoint": "https://fcm.googleapis.com/fcm/send/test"}),
         "invite.create" => json!({"days": 1, "max_uses": 1}),
         // The first one that is made.
         "invite.revoke" => json!({"invite_id": 1}),

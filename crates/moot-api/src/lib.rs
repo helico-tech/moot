@@ -15,8 +15,9 @@ pub use types::{
     DemoPerson, EditMessage, File, Finish, FinishPasskey, Invite, InviteShown, JoinInvite, List, ListAccounts,
     ListChannels, ListMembers, ListMessages, ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership, Message,
     MessagePage, MyWorkspace, NewChannelKind, NewInvite, Nothing, Notify, OneChannel, OneMember, OneMessage, OpenDm,
-    Passkey, PickDemoPerson, ReactToMessage, Reaction, RemovePasskey, RenamePasskey, RevokeInvite, RevokeSession, Role,
-    SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetServerAdmin, SetupDone, ShowInvite,
-    ShowUser, SignInLink, Standing, Start, StartInvite, StartSetup, ThreadState, Time, UpdateAccount, UpdateChannel,
-    UpdateWorkspace, UseSignInLink, User, UserKind, UserRef, Workspace,
+    Passkey, PickDemoPerson, PushKey, ReactToMessage, Reaction, RemovePasskey, RenamePasskey, RevokeInvite,
+    RevokeSession, Role, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetServerAdmin,
+    SetupDone, ShowInvite, ShowUser, SignInLink, Standing, Start, StartInvite, StartSetup, SubscribePush, ThreadState,
+    Time, UnsubscribePush, UpdateAccount, UpdateChannel, UpdateWorkspace, UseSignInLink, User, UserKind, UserRef,
+    Workspace,
 };

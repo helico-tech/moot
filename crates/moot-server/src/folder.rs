@@ -10,7 +10,7 @@ use moot_api::{Account, EventBody, UserRef};
 
 use crate::ops::first_things;
 use crate::store::{self, Error, Handles, Kind, Out, Result, Sent, Store, Transaction, Uid};
-use crate::{App, Server, Settings, Shared, log};
+use crate::{App, Server, Settings, Shared, log, push};
 
 /// The server's database.
 pub const SERVER_DB: &str = "server.db";
@@ -95,6 +95,7 @@ impl Server {
                 .store
                 .write(move |tx, out| {
                     settle(tx, out, &accounts, None)?;
+                    push::make_key(tx)?;
                     Ok((store::people(tx)?, store::workspace(tx)?.name))
                 })
                 .await?;

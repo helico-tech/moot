@@ -17,7 +17,7 @@ fn too_long(max: usize) -> ApiError {
 }
 
 /// One line: no control or invisible characters, single spaces, none at the ends.
-fn line(text: &str) -> String {
+pub fn line(text: &str) -> String {
     let hidden = |c: char| {
         c.is_control() || matches!(c, '\u{200b}' | '\u{feff}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
     };

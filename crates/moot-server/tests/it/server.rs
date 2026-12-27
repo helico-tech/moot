@@ -397,6 +397,11 @@ impl Client {
         Self { address: address.into(), ..self.clone() }
     }
 
+    /// The same browser, where they are another user.
+    pub fn with_id(self, id: i64) -> Self {
+        Self { id, ..self }
+    }
+
     /// The same client with another header, in the place of an earlier one of that name.
     pub fn with(mut self, name: &'static str, value: &str) -> Self {
         self.headers.insert(HeaderName::from_static(name), HeaderValue::from_bytes(value.as_bytes()).unwrap());

@@ -8,6 +8,7 @@ mod dm;
 mod invite;
 mod message;
 mod passkey;
+pub mod push;
 mod server;
 mod setup;
 mod user;
