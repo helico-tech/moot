@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-27T14:02:12.899Z",
+  "updated": "2026-12-27T14:10:05.684Z",
   "phase": "build",
   "now": "",
   "milestones": [
@@ -355,42 +355,42 @@
         {
           "id": "M3-01",
           "title": "Files on the server",
-          "status": "review",
+          "status": "done",
           "note": "",
           "ui": false
         },
         {
           "id": "M3-02",
           "title": "Add files to a message",
-          "status": "review",
+          "status": "done",
           "note": "",
           "ui": true
         },
         {
           "id": "M3-03",
           "title": "Files in a conversation",
-          "status": "review",
+          "status": "done",
           "note": "",
           "ui": true
         },
         {
           "id": "M3-04",
           "title": "Search",
-          "status": "review",
+          "status": "done",
           "note": "",
           "ui": true
         },
         {
           "id": "M3-06",
           "title": "A program to download",
-          "status": "review",
+          "status": "done",
           "note": "",
           "ui": false
         },
         {
           "id": "M3-07",
           "title": "moot in a project folder",
-          "status": "review",
+          "status": "done",
           "note": "",
           "ui": false
         },
@@ -666,6 +666,30 @@
   ],
   "log": [
     {
+      "at": "2026-12-27T14:10:05.683Z",
+      "text": "M3-07 done"
+    },
+    {
+      "at": "2026-12-27T14:10:05.650Z",
+      "text": "M3-06 done"
+    },
+    {
+      "at": "2026-12-27T14:10:05.618Z",
+      "text": "M3-04 done"
+    },
+    {
+      "at": "2026-12-27T14:10:05.582Z",
+      "text": "M3-03 done"
+    },
+    {
+      "at": "2026-12-27T14:10:05.547Z",
+      "text": "M3-02 done"
+    },
+    {
+      "at": "2026-12-27T14:10:05.508Z",
+      "text": "M3-01 done"
+    },
+    {
       "at": "2026-12-27T14:02:12.898Z",
       "text": "M2.5-08 done"
     },
@@ -760,30 +784,6 @@
     {
       "at": "2026-12-27T10:27:00.395Z",
       "text": "M3-03 review"
-    },
-    {
-      "at": "2026-12-27T10:25:11.665Z",
-      "text": "M2.5 ci pass"
-    },
-    {
-      "at": "2026-12-27T10:20:10.950Z",
-      "text": "M3-02 review"
-    },
-    {
-      "at": "2026-12-27T10:16:13.429Z",
-      "text": "M4-02 review"
-    },
-    {
-      "at": "2026-12-27T10:08:57.419Z",
-      "text": "M4-04 doing"
-    },
-    {
-      "at": "2026-12-27T10:06:10.916Z",
-      "text": "M4-03 review"
-    },
-    {
-      "at": "2026-12-27T09:59:23.406Z",
-      "text": "M5-06 review"
     }
   ]
 }
