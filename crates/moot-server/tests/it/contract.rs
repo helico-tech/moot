@@ -173,7 +173,7 @@ async fn old_databases_open() {
                 input["message_id"] = owner.call("message.send", sample("message.send")).await["id"].clone();
             }
             // Nor a file.
-            if op.id == "file.show" {
+            if ["file.show", "file.download"].contains(&op.id) {
                 input["file_id"] = json!(owner.upload("plan.pdf", "application/pdf", b"%PDF-1.7").await);
             }
             owner.call(op.id, input).await;
@@ -711,7 +711,14 @@ async fn every_row_is_a_tool() {
         let details = op.details();
         let text =
             if details.is_empty() { format!("{}.", op.summary()) } else { format!("{}. {details}", op.summary()) };
-        json!({"name": op.id.replace('.', "_"), "description": text, "inputSchema": op.input_schema(), "annotations": hints})
+        let mut tool = json!({
+            "name": op.id.replace('.', "_"), "description": text, "inputSchema": op.input_schema(), "annotations": hints,
+        });
+        // Else Claude Code puts a long text into a file.
+        if op.id == "file.download" {
+            tool["_meta"] = json!({"anthropic/maxResultSizeChars": 50_000});
+        }
+        tool
     };
     let page = doc("design/contract.md");
     let quote =

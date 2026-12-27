@@ -95,14 +95,14 @@ fn rule(id: &str) -> Rule {
         // Themselves: who may change whom is in `ops/user.rs`.
         "user.update" => Rule::SignedIn,
         "client.boot" | "event.list" | "user.list" | "user.show" | "channel.create" | "channel.list" | "dm.open"
-        | "message.search" | "push.key" | "invite.create" | "token.create"
+        | "message.search" | "push.key" | "invite.create" | "token.create" | "file.upload"
         // Of one that is not theirs it says the same, and changes nothing: `ops/push.rs`.
         | "push.unsubscribe" => Rule::SignedIn,
         "presence.set" => Rule::Person,
         "workspace.update" | "user.create_bot" | "user.deactivate" | "user.reactivate" => Rule::Admin,
         "user.set_role" | "webhook.create" | "webhook.list" | "webhook.delete" => Rule::Admin,
         "channel.show" | "channel.list_members" | "channel.join" | "channel.leave" | "message.list" | "message.show"
-        | "file.show" => Rule::CanRead,
+        | "file.show" | "file.download" => Rule::CanRead,
         "channel.update" | "channel.add_member" | "channel.mark_read" | "channel.set_notify" | "message.send"
         | "message.react" | "message.unreact" | "typing.start" => Rule::InChannel,
         "channel.archive" | "channel.remove_member" | "file.delete" => Rule::CreatorOrAdmin,

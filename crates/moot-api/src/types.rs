@@ -884,6 +884,7 @@ pub struct UpdateUser {
     /// The new status, such as At the workshop. "" takes it away
     pub status: Option<String>,
     /// The new picture: the id of a PNG, JPEG, GIF or WebP that you uploaded, 2 MB at most
+    #[schemars(extend("format" = "upload"))]
     pub avatar_id: Option<i64>,
     /// Take the picture away
     #[serde(default)]
@@ -1043,6 +1044,7 @@ pub struct SendMessage {
     pub thread_id: Option<i64>,
     /// A file that you uploaded and have not sent yet: its id. Up to 10, in this order
     #[serde(default)]
+    #[schemars(extend("format" = "upload"))]
     pub file_ids: Vec<i64>,
     /// A text of your own, up to 64 characters, new for each message. A second try with the same one sends nothing new
     pub nonce: Option<String>,
@@ -1053,6 +1055,57 @@ pub struct SendMessage {
 pub struct OneFile {
     /// The file: its id
     pub file_id: i64,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UploadFile {
+    /// What to call the file
+    pub name: String,
+    /// The file itself in base64, at most 180 KB of it
+    pub content: Option<String>,
+    /// Its type, such as image/png. The file itself decides first
+    pub r#type: Option<String>,
+    /// The size of a picture in pixels, so that it gets its place before it is there
+    #[schemars(range(min = 1, max = 65535))]
+    pub width: Option<u16>,
+    /// The size of a picture in pixels, so that it gets its place before it is there
+    #[schemars(range(min = 1, max = 65535))]
+    pub height: Option<u16>,
+}
+
+/// Either the file, or where to send it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FileUpload {
+    /// When it was in the call.
+    pub file: Option<File>,
+    /// Else: takes the bytes of the file as the body of a `POST`, once, and asks for no key. It answers with the `File`.
+    pub upload_url: Option<String>,
+    /// When `upload_url` ends.
+    pub expires_at: Option<Time>,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DownloadFile {
+    /// The file: its id
+    pub file_id: i64,
+    /// Put the file in the answer too: a picture of at most 1 MB, or 40,000 characters of anything else
+    #[serde(default)]
+    pub inline: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FileDownload {
+    pub file: File,
+    /// Gives the bytes of the file, and asks for no key.
+    pub download_url: String,
+    /// When `download_url` ends.
+    pub expires_at: Time,
+    /// The file itself, when `inline` asked for it. Over MCP it stands beside this and not in it.
+    pub content: Option<String>,
+    /// Whether `content` is base64, and not the text itself.
+    pub content_is_base64: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

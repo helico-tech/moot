@@ -115,6 +115,22 @@ impl Streams {
         }
     }
 
+    /// The sessions that such a word came from.
+    pub fn sessions(&self) -> Vec<i64> {
+        let said = |here: &Here| match here.said {
+            Some((_, Key::Session(id))) => Some(id),
+            _ => None,
+        };
+        self.lock().users.values().filter_map(said).collect()
+    }
+
+    /// The same as [`Self::unsay`] for sessions that have ended. They can have no stream by then, and nobody else would say it.
+    pub fn end(&self, sessions: &[i64]) {
+        for here in self.lock().users.values_mut() {
+            here.said = here.said.filter(|(_, key)| !matches!(key, Key::Session(id) if sessions.contains(id)));
+        }
+    }
+
     /// Whether a client of theirs said a moment ago that they are there. `away` ends it at once.
     pub fn is_looking(&self, user_id: i64, now: Time) -> bool {
         let said = self.lock().users.get(&user_id).and_then(|here| here.said);

@@ -147,14 +147,16 @@ pub fn more(output: &Value) -> Option<String> {
 /// The cells of a row, each with the title of its column.
 type Row = Vec<(String, String)>;
 
-/// What a message says, and the names of its files.
+/// What a message says, and its files: each with the number that `moot download` takes. That stands in front, where no name can say another.
 fn said(one: &Value) -> String {
     let mut text: Vec<_> = one["text"].as_str().unwrap_or_default().lines().map(line).collect();
     if !one["deleted_at"].is_null() {
         text.push("(deleted)".into());
     }
     let files = one["files"].as_array().into_iter().flatten();
-    text.extend(files.filter_map(|file| Some(format!("[{}]", plain(file["name"].as_str()?)))));
+    text.extend(
+        files.filter_map(|file| Some(format!("[file {}: {}]", file["id"].as_i64()?, plain(file["name"].as_str()?)))),
+    );
     text.join("\n")
 }
 
@@ -348,8 +350,7 @@ mod tests {
         assert_eq!(serde_json::from_str::<Value>(&line).unwrap(), json!({ "message": HOSTILE }));
 
         // Whichever way it is printed, and wherever it stands.
-        let one =
-            json!({"id": 4, "name": HOSTILE, "topic": HOSTILE, "files": [{"name": HOSTILE}], "in": {"it": HOSTILE}});
+        let one = json!({"id": 4, "name": HOSTILE, "topic": HOSTILE, "files": [{"id": 5, "name": HOSTILE}], "in": {"it": HOSTILE}});
         let mut message = said(1, 1, HOSTILE);
         message["files"] = one["files"].clone();
         let list = |one: &Value| json!({"items": [one], "count": 1});
@@ -374,7 +375,7 @@ mod tests {
         let mut gone = said(15, 9, "");
         gone["deleted_at"] = json!(1);
         let mut files = said(16, 1, "");
-        files["files"] = json!([{"name": "plan.pdf"}]);
+        files["files"] = json!([{"id": 19, "name": "plan.pdf"}, {"id": 20, "name": "a.txt, file 3"}]);
         // A message cannot look like two, nor like the end of one.
         let items = [said(14, 1, "Friday:\n\n16  2026-03-12 14:30Z  @ben  no\n\tbye"), gone, files];
         let page = json!({"items": items, "count": 3, "root": root, "has_older": true, "has_newer": true});
@@ -386,7 +387,8 @@ id  time               channel  from  replies  text
                                                16  2026-03-12 14:30Z  @ben  no
                                                    bye
 15  2026-03-12 14:30Z  #plans   9              (deleted)
-16  2026-03-12 14:30Z  #plans   @mia           [plan.pdf]
+16  2026-03-12 14:30Z  #plans   @mia           [file 19: plan.pdf]
+                                               [file 20: a.txt, file 3]
 ";
         assert_eq!(people("message.list", &page, &names()), shown);
         assert_eq!(more(&page).unwrap(), "There are older ones: --before 14, and newer ones: --after 16");

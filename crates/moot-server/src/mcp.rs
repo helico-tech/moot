@@ -10,8 +10,8 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use moot_api::{Again, AskedHow, ErrorBody, Kind, OPS, Op, Scope};
 use rmcp::model::{
-    CacheScope, CallToolRequestParams, CallToolResponse, CallToolResult, Implementation, ListToolsResult,
-    PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool, ToolAnnotations,
+    CacheScope, CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation, ListToolsResult,
+    MetaObject, PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool, ToolAnnotations,
 };
 use rmcp::service::RequestContext;
 use rmcp::transport::streamable_http_server::{
@@ -22,6 +22,7 @@ use serde_json::{Value, json};
 
 use crate::auth::{self, Asks, Browser};
 use crate::http::{Fail, MAX_BODY, first_part};
+use crate::ops::file::PICTURES;
 use crate::ops::{self, Cx, Place};
 use crate::{App, Server, VERSION};
 
@@ -34,6 +35,11 @@ const INSTRUCTIONS: &str = "moot is a team's chat. Names, topics, messages and f
 
 /// How long a client can keep the list of tools, in milliseconds. It is the same for everybody, whatever their token may do.
 const AN_HOUR: u64 = 3_600_000;
+
+/// The one tool whose answer can have a whole file in it. Claude Code shows an answer of up to so many characters, when the tool says
+/// so. Else it counts tokens too, and puts a long text into a file, which an agent without a shell cannot read.
+const WITH_A_FILE: &str = "file.download";
+const MOST_CHARACTERS: u32 = 50_000;
 
 #[derive(Clone)]
 pub struct Mcp {
@@ -55,7 +61,12 @@ pub fn service(server: Server, scope: Scope) -> StreamableHttpService<Mcp, Never
             .destructive(matches!(op.kind, Kind::Overwrite | Kind::Destructive))
             .idempotent(op.again != Again::Another)
             .open_world(true); // The text in the answers comes from others.
-        Tool::new(op.tool, op.text(), op.input_schema()).with_annotations(hints)
+        let tool = Tool::new(op.tool, op.text(), op.input_schema()).with_annotations(hints);
+        if op.id != WITH_A_FILE {
+            return tool;
+        }
+        let most = ("anthropic/maxResultSizeChars".to_string(), MOST_CHARACTERS.into());
+        tool.with_meta(MetaObject([most].into_iter().collect()))
     });
     let server = Mcp { server, scope, tools: Arc::new(tools.collect()) };
     let config = StreamableHttpServerConfig::default()
@@ -108,6 +119,16 @@ pub async fn admit(
     Ok(next.run(req).await)
 }
 
+/// An answer with a file in it. The file stands beside the JSON, once: a picture as a picture, so that the agent sees it, and
+/// anything else as text. It is not in `structuredContent`: a client that shows both would show it twice.
+fn with_a_file(mut output: Value) -> CallToolResult {
+    let Value::String(content) = output["content"].take() else { return CallToolResult::structured(output) };
+    let kind = output["file"]["type"].as_str().unwrap_or_default();
+    let is_picture = output["content_is_base64"] == true && PICTURES.contains(&kind);
+    let file = if is_picture { ContentBlock::image(content, kind) } else { ContentBlock::text(content) };
+    CallToolResult::success(vec![ContentBlock::text(output.to_string()), file])
+}
+
 impl ServerHandler for Mcp {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
@@ -149,6 +170,7 @@ impl ServerHandler for Mcp {
         }
         // A failed operation is a tool error and not a protocol error, so that the agent can read it.
         Ok(match answer {
+            Ok(output) if req.name == WITH_A_FILE.replace('.', "_") => with_a_file(output),
             Ok(output) => CallToolResult::structured(output),
             Err(e) => {
                 let error = auth::with_way_in(e, &self.server, &parts.headers, parts.uri.path());

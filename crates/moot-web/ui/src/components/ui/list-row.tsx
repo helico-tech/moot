@@ -7,7 +7,7 @@ import { Loading, Skeleton } from "./skeleton";
 
 type Props = {
   title: string;
-  /** The title goes on in a next line where there is no room, and the row grows with it. */
+  /** Nothing is cut off: the title and the second line go on in a next line where there is no room, and the row grows with them. */
   whole?: boolean;
   /** An avatar or an icon, before the title. */
   start?: ReactNode;
@@ -49,7 +49,7 @@ export function ListRow({ title, whole = false, start, tags, text, wrong, action
             <span aria-hidden={news && true} title={title} className={cn("self-baseline", whole ? "wrap-anywhere" : "truncate", !news ? "font-medium" : news.unread && "font-semibold")}>{title}</span>
             {tags}
           </span>
-          {wrong !== undefined ? <span className="block text-xs text-pretty text-destructive">{wrong}</span> : text !== undefined && <span title={text} className="block truncate text-xs text-muted-foreground">{text}</span>}
+          {wrong !== undefined ? <span className="block text-xs text-pretty wrap-anywhere text-destructive">{wrong}</span> : text !== undefined && <span title={text} className={cn("block text-xs text-muted-foreground", whole ? "wrap-anywhere" : "truncate")}>{text}</span>}
         </span>
         {news && <span aria-hidden="true" className="contents"><CountPill count={news.count} /></span>}
         {onward && <Icon name="chevron-right" className="text-muted-foreground" />}

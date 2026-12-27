@@ -31,16 +31,16 @@ use std::pin::Pin;
 use moot_api::{
     Account, AccountShown, AllowDone, AllowShown, AnswerAllow, ApiError, ArchiveChannel, AskProvider, Boot, Channel,
     CreateBot, CreateChannel, CreateInvite, CreatePasskey, CreateToken, CreateWebhook, CreateWorkspace, DeactivateUser,
-    DeleteFile, DeleteMessage, DeletePasskey, DeleteWebhook, Done, EditMessage, ErrorCode, EventPage, File, Finish,
-    FinishPasskey, Invite, InviteLink, InviteShown, KeepPasskey, KeepPush, LeaveChannel, List, ListAccounts,
-    ListChannels, ListEvents, ListMembers, ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead, May, Me,
-    Member, Membership, Message, MessagePage, MyWorkspace, NewInvite, NewToken, NewWebhook, Nothing, OPS, OneChannel,
-    OneChat, OneFile, OneMember, OneMessage, OneUser, OnlyQuestion, OpenDm, Passkey, PickDemoPerson, PushKey,
-    ReactToMessage, RevokeInvite, RevokeSession, RevokeToken, Right, Role, STEPS, Scope, SearchMessages, SendMessage,
-    ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetPresence, SetRole, SetServerAdmin, SetupDone,
-    ShowAllow, SignInLink, Start, StartInvite, StartSetup, ToProvider, Token, UnsubscribePush, UpdateAccount,
-    UpdateChannel, UpdatePasskey, UpdateUser, UpdateWorkspace, UseProvider, UseSignInLink, User, UserKind, UserRef,
-    Webhook, Who, Workspace,
+    DeleteFile, DeleteMessage, DeletePasskey, DeleteWebhook, Done, DownloadFile, EditMessage, ErrorCode, EventPage,
+    File, FileDownload, FileUpload, Finish, FinishPasskey, Invite, InviteLink, InviteShown, KeepPasskey, KeepPush,
+    LeaveChannel, List, ListAccounts, ListChannels, ListEvents, ListMembers, ListMessages, ListTokens, ListUsers,
+    MakeSignInLink, MarkRead, May, Me, Member, Membership, Message, MessagePage, MyWorkspace, NewInvite, NewToken,
+    NewWebhook, Nothing, OPS, OneChannel, OneChat, OneFile, OneMember, OneMessage, OneUser, OnlyQuestion, OpenDm,
+    Passkey, PickDemoPerson, PushKey, ReactToMessage, RevokeInvite, RevokeSession, RevokeToken, Right, Role, STEPS,
+    Scope, SearchMessages, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetPresence,
+    SetRole, SetServerAdmin, SetupDone, ShowAllow, SignInLink, Start, StartInvite, StartSetup, ToProvider, Token,
+    UnsubscribePush, UpdateAccount, UpdateChannel, UpdatePasskey, UpdateUser, UpdateWorkspace, UploadFile, UseProvider,
+    UseSignInLink, User, UserKind, UserRef, Webhook, Who, Workspace,
 };
 use serde_json::Value;
 

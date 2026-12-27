@@ -29,7 +29,7 @@ type Props = {
   children?: ReactNode;
 };
 
-/** On top of the page, which waits. On a phone a sheet. A press beside it closes it, unless it asks something, was typed in, or shows what is shown once. Going to another page closes it. */
+/** On top of the page, which waits. On a phone a sheet. What is in it scrolls between its title and its buttons, and where there is no room for that, all of it does. A press beside it closes it, unless it asks something, was typed in, or shows what is shown once. Going to another page closes it. */
 export function Dialog({ title, kind = "form", text, trigger, open, onOpenChange, once = false, back, onSubmit, buttons, children }: Props) {
   const body = useRef<HTMLDivElement>(null), popup = useRef<HTMLDivElement>(null);
   const left = useLeaves(popup, () => onOpenChange?.(false));
@@ -82,7 +82,7 @@ export function Dialog({ title, kind = "form", text, trigger, open, onOpenChange
           initialFocus={() => firstControl(body.current) ?? (kind === "form" || onTouch() ? popup.current : true)}
           finalFocus={back && (() => left(back()))}
           className={cn(
-            "fixed inset-x-0 top-(--dialog-top) z-50 mx-auto flex max-h-(--dialog-height) flex-col rounded-xl border bg-popover py-6 text-sm shadow-lg outline-none transition-[opacity,translate] duration-(--base) data-ending-style:opacity-0 data-ending-style:duration-(--fast) data-starting-style:-translate-y-1 data-starting-style:opacity-0 max-sm:top-auto max-sm:bottom-(--keyboard) max-sm:sheet max-sm:pb-[max(24px,var(--safe-bottom))]",
+            "fixed inset-x-0 top-(--dialog-top) z-50 mx-auto flex max-h-(--dialog-height) flex-col rounded-xl border bg-popover py-6 text-sm shadow-lg outline-none transition-[opacity,translate] duration-(--base) data-ending-style:opacity-0 data-ending-style:duration-(--fast) data-starting-style:-translate-y-1 data-starting-style:opacity-0 max-sm:top-auto max-sm:bottom-(--keyboard) max-sm:sheet max-sm:pb-[max(24px,var(--safe-bottom))] low:block low:scroll-py-2 low:overflow-y-auto",
             kind === "confirm" ? "w-100" : "w-120",
           )}
         >

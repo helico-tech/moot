@@ -3,6 +3,7 @@
 mod args;
 mod background;
 mod cli;
+mod files;
 mod help;
 mod links;
 mod login;

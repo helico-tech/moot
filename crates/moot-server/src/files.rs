@@ -23,6 +23,7 @@ use tokio::sync::OwnedSemaphorePermit;
 use tokio::task::{JoinHandle, spawn_blocking};
 use tokio::time::timeout;
 
+use crate::addresses::{self, Addresses, Claim, Coming};
 use crate::auth::{self, Browser};
 use crate::folder::{make_folder, sync};
 use crate::http::{At, Fail, Id, broke_off, frame};
@@ -52,6 +53,8 @@ pub struct Files {
     coming: limits::AtOnce,
     /// And who downloads how many.
     going: limits::AtOnce,
+    /// Where bytes go in and out without a session or a token.
+    pub addresses: Addresses,
 }
 
 /// An upload on its way. Dropped, it leaves nothing.
@@ -221,6 +224,15 @@ impl Files {
         // Looks again whether they have a row, when nobody can write one.
         self.remove(store, old.into_iter().filter(|sha256| !named.contains(sha256)).collect()).await;
         Ok(())
+    }
+
+    /// All of a file, in memory. For one that is known to be small.
+    pub async fn whole(&self, sha256: &str, size: u64) -> Result<Bytes, ApiError> {
+        let body = self.read(sha256, 0, size, None).await.map_err(|e| {
+            log(format_args!("Cannot read a file: {e}"));
+            if e.kind() == io::ErrorKind::NotFound { gone() } else { failed(e) }
+        })?;
+        axum::body::to_bytes(body, size as usize).await.map_err(|e| failed(io::Error::other(e)))
     }
 
     /// So many bytes of a file, from this one on. `place`: held until the last one is out.
@@ -400,16 +412,21 @@ fn found(head: &[u8]) -> Option<&'static str> {
     })
 }
 
-/// The type of a file: what its first bytes are, and else what the client says, as long as nothing is shown because of that.
-fn kind(head: &[u8], said: Option<&str>) -> String {
-    let said = said.and_then(|said| said.split(';').next()).unwrap_or_default().trim().to_ascii_lowercase();
+/// What a client says of the type of a file: `text/plain`, when it has the form of one. What `curl` says of all that it sends is none.
+pub fn said(text: &str) -> Option<String> {
+    let said = text.split(';').next().unwrap_or_default().trim().to_ascii_lowercase();
     let token =
         |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$&-^_.+".contains(&b));
     let fine = said.len() <= 127 && said.split_once('/').is_some_and(|(kind, sub)| token(kind) && token(sub));
-    match found(head) {
-        Some(kind) => kind.into(),
-        None if fine && !SHOWN.contains(&said.as_str()) && said != "text/html" => said,
-        None => "application/octet-stream".into(),
+    (fine && said != "application/x-www-form-urlencoded").then_some(said)
+}
+
+/// The type of a file: what its first bytes are, and else what the client says, as long as nothing is shown because of that.
+fn kind(head: &[u8], said: Option<&str>) -> String {
+    match (found(head), said.and_then(self::said)) {
+        (Some(kind), _) => kind.into(),
+        (None, Some(said)) if !SHOWN.contains(&said.as_str()) && said != "text/html" => said,
+        _ => "application/octet-stream".into(),
     }
 }
 
@@ -423,7 +440,8 @@ pub fn size(bytes: u64) -> String {
     format!("{} {unit}", (count * 10.0).round() / 10.0)
 }
 
-/// `POST /<workspace>/api/v1/files?name=plan.pdf`: the bytes are the body.
+/// `POST /<workspace>/api/v1/files?name=plan.pdf`: the bytes are the body. With `?key=…` it is an address of `file.upload`: who sends it
+/// and what they say of the file is known then, and what the request says of either does not count.
 pub async fn upload(
     At(app): At,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -432,16 +450,24 @@ pub async fn upload(
     headers: HeaderMap,
     mut body: Body,
 ) -> Result<Response, Fail> {
-    let asks = auth::identify(&app, Some(&app), &headers).await;
-    let taken = match asks {
-        Err(e) => Err(e),
-        Ok(asks) => {
-            let address = auth::address(&app, &headers, peer.ip());
-            let cx = Cx { asks, address, browser: Browser::of(&app, &headers) };
-            let file = take(&app, &cx, &asked, &headers, &mut body).await;
-            auth::touch(&app, Some(&app), &cx).await;
-            file.map(|file| (file, cx.browser.headers()))
-        }
+    let (address, browser) = (auth::address(&app, &headers, peer.ip()), Browser::of(&app, &headers));
+    let taken = match asked.get("key") {
+        Some(key) => match Claim::of(&app, key).await {
+            Err(e) => Err(e),
+            Ok(claim) => {
+                let cx = Cx { asks: claim.asks.clone(), address, browser };
+                take(&app, &cx, Some(claim), &asked, &headers, &mut body).await.map(|file| (file, HeaderMap::new()))
+            }
+        },
+        None => match auth::identify(&app, Some(&app), &headers).await {
+            Err(e) => Err(e),
+            Ok(asks) => {
+                let cx = Cx { asks, address, browser };
+                let file = take(&app, &cx, None, &asked, &headers, &mut body).await;
+                auth::touch(&app, Some(&app), &cx).await;
+                file.map(|file| (file, cx.browser.headers()))
+            }
+        },
     };
     match taken {
         Ok((file, more)) => Ok(([(header::CACHE_CONTROL, "no-store")], more, Json(file)).into_response()),
@@ -464,6 +490,7 @@ pub async fn upload(
 async fn take(
     app: &App,
     cx: &Cx,
+    claim: Option<Claim>,
     asked: &HashMap<String, String>,
     headers: &HeaderMap,
     body: &mut Body,
@@ -481,11 +508,24 @@ async fn take(
     }
     let me = caller.id;
     let _place = if app.limits { Some(app.files.coming.enter(me, limits::UPLOADS)?) } else { None };
-    let name = asked.get("name").ok_or_else(|| invalid("Say what the file is called: ?name=plan.pdf.").at("name"))?;
-    let name = text::file_name(name);
     let header = |name| headers.get(name).and_then(|v: &HeaderValue| v.to_str().ok());
+    let kind = header(header::CONTENT_TYPE).unwrap_or_default();
+    // Not every `multipart/`: a browser says `multipart/related` of a web page that was saved as one file.
+    if said(kind).as_deref() == Some("multipart/form-data") {
+        let text = "Send the bytes of the file as the body, not as a form: curl --data-binary @plan.pdf";
+        return Err(invalid(text));
+    }
+    let Coming { name, said, shown } = match &claim {
+        Some(claim) => claim.coming.clone(),
+        None => {
+            let name = asked.get("name");
+            let name = name.ok_or_else(|| invalid("Say what the file is called: ?name=plan.pdf.").at("name"))?;
+            let side = |name: &str| asked.get(name)?.parse::<u16>().ok().filter(|side| *side > 0);
+            Coming { name: text::file_name(name), said: said(kind), shown: side("width").zip(side("height")) }
+        }
+    };
     let limit = app.max_upload;
-    let too_big = || ApiError::new(ErrorCode::TooLarge, format!("{name} is too big. The limit is {}.", size(limit)));
+    let too_big = || too_big(&name, limit);
     if header(header::CONTENT_LENGTH).and_then(|v| v.parse().ok()).is_some_and(|length: u64| length > limit) {
         return Err(too_big());
     }
@@ -499,13 +539,27 @@ async fn take(
         part = part.push(&data).await?;
     }
     if part.size == 0 {
-        return Err(invalid("This file is empty."));
+        return Err(empty());
     }
-    let side = |name: &str| asked.get(name)?.parse::<u16>().ok().filter(|side| *side > 0);
-    let (app, said) = (app.clone(), header(header::CONTENT_TYPE).map(String::from));
-    let shown = side("width").zip(side("height"));
+    let app = app.clone();
     // From here on it does not matter whether the client is still there.
-    auth::to_the_end(async move { keep(&app, me, part, name, said.as_deref(), shown).await }).await
+    let to_the_end = auth::to_the_end(async move {
+        let mut claim = claim;
+        let file = keep(&app, me, part, name, said.as_deref(), shown).await?;
+        if let Some(claim) = &mut claim {
+            claim.used_up();
+        }
+        Ok(file)
+    });
+    to_the_end.await
+}
+
+fn too_big(name: &str, limit: u64) -> ApiError {
+    ApiError::new(ErrorCode::TooLarge, format!("{name} is too big. The limit is {}.", size(limit)))
+}
+
+fn empty() -> ApiError {
+    invalid("This file is empty.")
 }
 
 /// All of it has come in. `said`: its type, as the client has it.
@@ -524,27 +578,47 @@ async fn keep(
     app.files.keep(&app.store, part, me, file, app.clock.now()).await
 }
 
-/// An upload of somebody in the made-up team.
-pub async fn made_up(
+/// The same for a file that is in memory already: one that came with a call, or that somebody in the made-up team has.
+pub async fn add(
     app: &App,
     me: i64,
     name: &str,
     bytes: &[u8],
-    said: &str,
+    said: Option<&str>,
     shown: Option<(u16, u16)>,
 ) -> Result<File, ApiError> {
+    let name = text::file_name(name);
+    if bytes.is_empty() {
+        return Err(empty());
+    }
+    if bytes.len() as u64 > app.max_upload {
+        return Err(too_big(&name, app.max_upload));
+    }
     let part = app.files.begin().await?.push(bytes).await?;
-    keep(app, me, part, text::file_name(name), Some(said), shown).await
+    keep(app, me, part, name, said, shown).await
 }
 
-/// `GET /<workspace>/files/{id}/{name}`: any name gives the file.
-pub async fn download(At(app): At, id: Id, uri: Uri, headers: HeaderMap) -> Result<Response, Fail> {
-    // Not whether it comes from our own pages: on plain HTTP a browser does not say that of an image, and this changes nothing.
-    let asks = auth::who(&app, Some(&app), &headers).await?;
-    let caller = asks.caller().map_err(|e| auth::with_way_in(e, &app, &headers, uri.path()))?;
-    let me = caller.id;
-    auth::use_token(&app, caller, caller.used_at).await;
-    let id = id.ok().and_then(|path| path.get("id")?.parse().ok()).ok_or_else(gone)?;
+/// `GET /<workspace>/files/{id}/{name}`: any name gives the file. With `?key=…` it is an address of `file.download`.
+pub async fn download(
+    At(app): At,
+    id: Id,
+    Query(asked): Query<HashMap<String, String>>,
+    uri: Uri,
+    headers: HeaderMap,
+) -> Result<Response, Fail> {
+    let id = id.ok().and_then(|path| path.get("id")?.parse().ok());
+    let me = match asked.get("key") {
+        // No file has this number.
+        Some(key) => addresses::downloads(&app, key, id.unwrap_or_default()).await?.caller()?.id,
+        None => {
+            // Not whether it comes from our own pages: on plain HTTP a browser does not say that of an image, and this changes nothing.
+            let asks = auth::who(&app, Some(&app), &headers).await?;
+            let caller = asks.caller().map_err(|e| auth::with_way_in(e, &app, &headers, uri.path()))?;
+            auth::use_token(&app, caller, caller.used_at).await;
+            caller.id
+        }
+    };
+    let id = id.ok_or_else(gone)?;
     let (file, sha256) = find(&app, me, id).await?;
 
     let tag = format!("\"{sha256}\"");
@@ -628,16 +702,15 @@ enum Range {
     Bad,
 }
 
-/// `bytes=0-499`, `bytes=500-` or `bytes=-500`: the last 500.
+/// `bytes=0-499`, `bytes=500-` or `bytes=-500`: the last 500. In another unit it asks for nothing that moot knows, so it gets all of it.
 fn range(asked: &str, size: u64) -> Range {
     // More than one part: the whole file is a right answer too.
     if asked.contains(',') {
         return Range::Whole;
     }
     let number = |text: &str| if text.bytes().all(|b| b.is_ascii_digit()) { text.parse::<u64>().ok() } else { None };
-    let Some((from, to)) = asked.trim().strip_prefix("bytes=").and_then(|part| part.split_once('-')) else {
-        return Range::Bad;
-    };
+    let Some(part) = asked.trim().strip_prefix("bytes=") else { return Range::Whole };
+    let Some((from, to)) = part.split_once('-') else { return Range::Bad };
     let (start, end) = match (number(from), number(to)) {
         (Some(start), Some(last)) if start <= last => (start, size.min(last.saturating_add(1))),
         (Some(start), None) if to.is_empty() => (start, size),
@@ -682,6 +755,7 @@ mod tests {
             (b"hi", Some("text/"), "application/octet-stream"),
             (b"hi", Some("a/b/c"), "application/octet-stream"),
             (b"hi", Some("te xt/plain"), "application/octet-stream"),
+            (b"hi", Some("application/x-www-form-urlencoded"), "application/octet-stream"),
             (b"hi", Some(&format!("a/{}", "b".repeat(126))), "application/octet-stream"),
             (b"", None, "application/octet-stream"),
         ] {
@@ -708,8 +782,9 @@ mod tests {
             ("bytes=+1-2", Range::Bad),
             ("bytes=a-b", Range::Bad),
             ("bytes=99999999999999999999-", Range::Bad),
-            ("lines=1-2", Range::Bad),
-            ("", Range::Bad),
+            ("bytes=2", Range::Bad),
+            ("lines=1-2", Range::Whole),
+            ("", Range::Whole),
         ] {
             assert_eq!(range(asked, 10), is, "{asked}");
         }

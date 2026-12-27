@@ -393,6 +393,8 @@ async fn one_person_sends_ten_files_at_once() {
     for client in [&ada, &ada.with_token().await] {
         assert_eq!(refused(post(client, "?name=a", None, "hi").await).await, (429, words.into()));
     }
+    let address = takes(&ada, json!({"name": "a"})).await;
+    assert_eq!(refused(send(&s, &address, "hi").await).await, (429, words.into()));
     ben.upload("hi.txt", "text/plain", b"hi").await;
     // One that ends makes room, whether it came whole or not.
     drop(open.pop());
@@ -847,4 +849,307 @@ async fn the_demo_takes_files_too() {
     mia.call("message.delete", json!({"message_id": sent["id"]})).await;
     assert_eq!(get(&mia, &format!("/harbour-bikes/files/{id}/hi.txt"), &[]).await.status(), 404);
     assert_eq!(fs::read_dir(s.dir()).unwrap().count(), 0);
+}
+
+/// What stands behind the server in a whole address, with its key.
+fn path_of(url: &Value) -> String {
+    let url = reqwest::Url::parse(url.as_str().unwrap_or_else(|| panic!("no address: {url}"))).unwrap();
+    format!("{}?{}", url.path(), url.query().unwrap())
+}
+
+/// A new address that takes a file.
+async fn takes(client: &Client, input: Value) -> String {
+    path_of(&client.call("file.upload", input).await["upload_url"])
+}
+
+/// And one that gives a file.
+async fn gives(client: &Client, id: i64) -> String {
+    path_of(&client.call("file.download", json!({"file_id": id})).await["download_url"])
+}
+
+/// Bytes to an address, as `curl --data-binary` sends them: without any key, and with a type that is not true.
+async fn send(s: &TestServer, path: &str, body: impl Into<reqwest::Body>) -> Response {
+    let form = "application/x-www-form-urlencoded";
+    s.nobody().raw(s.nobody().request(Method::POST, path).header("content-type", form).body(body)).await
+}
+
+fn ended() -> (u16, String) {
+    (410, "This address has ended. Ask for a new one.".into())
+}
+
+/// contract.md, section 7: whoever has the address needs nothing else, and it takes one file.
+#[tokio::test]
+async fn an_address_takes_one_file() {
+    let s = TestServer::with(Options { max_upload: 1_000_000, ..Default::default() }).await;
+    let ada = s.member("ada").await.with_token().await;
+    let path = takes(&ada, json!({"name": "Frame.png", "width": 1600, "height": 1200})).await;
+    // What is refused keeps nothing, and the address waits for the file.
+    assert_eq!(refused(send(&s, &path, "").await).await, (400, "This file is empty.".into()));
+    let too_big = (413, "Frame.png is too big. The limit is 1 MB.".to_string());
+    assert_eq!(refused(send(&s, &path, vec![b'a'; 1_000_001]).await).await, too_big);
+    let key = path.split_once("?key=").unwrap().1;
+    let mut tcp = TcpStream::connect(s.addr).await.unwrap();
+    let head = format!("POST {path} HTTP/1.1\r\nhost: x\r\ncontent-length: 9000000000\r\n\r\n");
+    tcp.write_all(head.as_bytes()).await.unwrap();
+    assert!(answer(&mut tcp).await.starts_with("HTTP/1.1 413 "));
+    assert_eq!((on_disk(&s).len(), rows(&s).await), (0, json!(0)));
+
+    // What the request says of the file does not count, nor do the cookie and the token of somebody else, nor where it comes from.
+    let ben = s.member("ben").await.with("sec-fetch-site", "cross-site").with("authorization", "Bearer moot_nothing");
+    let query = format!("?name=other.txt&width=1&height=1&key={key}");
+    let res = post(&ben, &query, Some("text/plain"), PNG).await;
+    assert_eq!((res.status().as_u16(), header(&res, "cache-control")), (200, "no-store"));
+    assert!(res.headers().get("set-cookie").is_none());
+    let file: Value = res.json().await.unwrap();
+    let expected = json!({
+        "id": 1, "user_id": ada.id, "message_id": null, "name": "Frame.png", "type": "image/png",
+        "size": PNG.len(), "width": 1600, "height": 1200, "url": "/test/files/1/Frame.png",
+        "created_at": s.clock().now(),
+    });
+    assert_eq!(file, expected);
+    assert_eq!(refused(send(&s, &path, "hi").await).await, ended());
+
+    // Two at the same moment.
+    let path = takes(&ada, json!({"name": "a"})).await;
+    let (one, two) = tokio::join!(send(&s, &path, "one"), send(&s, &path, "two"));
+    let mut both = [one.status().as_u16(), two.status().as_u16()];
+    both.sort_unstable();
+    assert_eq!((both, rows(&s).await), ([200, 410], json!(2)));
+
+    // One that never was, one for the other direction, and one of another workspace: all the same, also where no workspace is.
+    let other = s.workspace("other").await;
+    let theirs = takes(&other.owner(), json!({"name": "a"})).await.replace("/other/", "/test/");
+    let down = gives(&ada, 1).await;
+    let wrong = format!("/test/api/v1/files?key={}", down.split_once("?key=").unwrap().1);
+    let nowhere = takes(&ada, json!({"name": "a"})).await.replace("/test/", "/nowhere/");
+    for path in [theirs, wrong, nowhere, "/test/api/v1/files?key=".into(), "/test/api/v1/files?name=a&key=x".into()] {
+        assert_eq!(refused(send(&s, &path, "hi").await).await, ended(), "{path}");
+    }
+    assert_eq!(rows(&s).await, 2);
+}
+
+#[tokio::test]
+async fn an_address_gives_one_file_as_the_person_would_get_it() {
+    let s = TestServer::start().await;
+    let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+    let (id, other) = (ada.upload("a.png", "", PNG).await, ada.upload("b", "", b"b").await);
+    let path = gives(&ada, id).await;
+    // As often as one likes, with the same headers, and whoever else is signed in.
+    for client in [&s.nobody(), &ben, &ben.with_token().await, &ada] {
+        let res = get(client, &path, &[]).await;
+        let mut hers = get(&ada, &format!("/test/files/{id}/a.png"), &[]).await.headers().clone();
+        assert_eq!(res.status(), 200);
+        for (name, value) in hers.drain().filter_map(|(name, value)| Some((name?, value))).filter(|(n, _)| n != "date")
+        {
+            assert_eq!(res.headers().get(&name), Some(&value), "{name}");
+        }
+        assert_eq!(res.bytes().await.unwrap(), PNG);
+    }
+    let res = get(&s.nobody(), &path, &[("range", "bytes=0-1")]).await;
+    assert_eq!((res.status().as_u16(), res.bytes().await.unwrap().as_ref()), (206, &PNG[..2]));
+    // Another unit than bytes is none that moot knows, so it gives all of it.
+    let res = get(&s.nobody(), &path, &[("range", "lines=0-1")]).await;
+    assert_eq!((res.status().as_u16(), res.bytes().await.unwrap().as_ref()), (200, PNG));
+
+    // The number of another file, no number, and an address that takes a file.
+    let key = path.split_once("?key=").unwrap().1;
+    let up = takes(&ada, json!({"name": "a"})).await.split_once("?key=").unwrap().1.to_string();
+    for path in [
+        format!("/test/files/{other}/b?key={key}"),
+        format!("/test/files/999/b?key={key}"),
+        format!("/test/files/x/b?key={key}"),
+        format!("/nowhere/files/{id}/a.png?key={key}"),
+        format!("/test/files/{id}/a.png?key={up}"),
+        format!("/test/files/{id}/a.png?key="),
+    ] {
+        // Also for who could read it: the address says who asks.
+        for client in [&s.nobody(), &ada] {
+            assert_eq!(refused(get(client, &path, &[]).await).await, ended(), "{path}");
+        }
+    }
+    // A deleted file is gone, as for everybody.
+    ada.call("file.delete", json!({"file_id": id})).await;
+    assert_eq!(refused(get(&s.nobody(), &path, &[]).await).await, (404, GONE.into()));
+}
+
+/// Both kinds end after 10 minutes, and with what whoever asked for them came with.
+#[tokio::test]
+async fn an_address_ends() {
+    let s = TestServer::start().await;
+    let (olga, ada) = (s.owner(), s.member("ada").await);
+    let id = ada.upload("a", "", PNG).await;
+    ada.call("message.send", json!({"channel": "general", "file_ids": [id]})).await;
+    let both = async |client: &Client| (takes(client, json!({"name": "a"})).await, gives(client, id).await);
+    let over = async |s: &TestServer, (up, down): &(String, String), why: &str| {
+        assert_eq!(refused(send(s, up, "hi").await).await, ended(), "{why}");
+        assert_eq!(refused(get(&s.nobody(), down, &[]).await).await, ended(), "{why}");
+    };
+
+    let (early, late) = (both(&ada).await, both(&ada).await);
+    s.clock().advance(Duration::from_millis(599_999));
+    assert_eq!(send(&s, &early.0, "hi").await.status(), 200);
+    assert_eq!(get(&s.nobody(), &early.1, &[]).await.status(), 200);
+    s.clock().advance(Duration::from_millis(1));
+    over(&s, &late, "10 minutes").await;
+
+    let made = ada.call("token.create", json!({"name": "agent"})).await;
+    let bearer = format!("Bearer {}", made["secret"].as_str().unwrap());
+    let agent = ada.clone().without("cookie").with("authorization", &bearer);
+    let (hers, his) = (both(&ada).await, both(&agent).await);
+    ada.call("token.revoke", json!({"token_id": made["token"]["id"]})).await;
+    over(&s, &his, "its token was revoked").await;
+    // Only what came with that token.
+    assert_eq!(get(&s.nobody(), &hers.1, &[]).await.status(), 200);
+    let there = both(&ada.with_session().await).await;
+    let session = ada.with_session().await;
+    let out = both(&session).await;
+    session.call("auth.logout", nothing()).await;
+    over(&s, &out, "signed out").await;
+    assert_eq!(send(&s, &there.0, "hi").await.status(), 200, "another session");
+
+    let robot = s.bot("robot").await;
+    let its = both(&robot).await;
+    let hers = both(&ada).await;
+    for user in ["ada", "robot"] {
+        olga.call("user.deactivate", json!({"user": user})).await;
+    }
+    over(&s, &hers, "she is out").await;
+    over(&s, &its, "it is out").await;
+
+    // Whoever may not read the file any more gets nothing for it. An address that takes one is not about a channel.
+    let ben = s.member("ben").await;
+    let secret = s.private("secret", &[olga.id, ben.id]).await;
+    let hidden = olga.upload("hidden", "", PNG).await;
+    olga.call("message.send", json!({"channel": secret, "file_ids": [hidden]})).await;
+    let (up, down) = (takes(&ben, json!({"name": "a"})).await, gives(&ben, hidden).await);
+    assert_eq!(get(&s.nobody(), &down, &[]).await.status(), 200);
+    olga.call("channel.remove_member", json!({"channel": secret, "user": "ben"})).await;
+    assert_eq!(refused(get(&s.nobody(), &down, &[]).await).await, (404, GONE.into()));
+    assert_eq!(send(&s, &up, "hi").await.status(), 200);
+
+    // They are in memory only.
+    let left = both(&ben).await;
+    let s = s.restart().await;
+    over(&s, &left, "a restart").await;
+}
+
+/// The same tries as with a session: testing.md, section 9.3.
+#[tokio::test]
+async fn an_address_is_no_way_around_the_checks() {
+    let s = TestServer::start().await;
+    let ada = s.member("ada").await;
+    let long = "é".repeat(300) + ".pdf";
+    let end = "é".repeat(196) + ".pdf";
+    for (typed, name) in [
+        ("../../x", "x"),
+        ("a/b", "b"),
+        ("C:\\x", "x"),
+        ("a\0b", "ab"),
+        ("a\r\nSet-Cookie: x=1", "a Set-Cookie: x=1"),
+        ("..", "file"),
+        ("", "file"),
+        (&long, &end),
+    ] {
+        let file: Value = send(&s, &takes(&ada, json!({"name": typed})).await, "hi").await.json().await.unwrap();
+        assert_eq!(file["name"], name, "{typed:?}");
+        let res = get(&s.nobody(), &gives(&ada, file["id"].as_i64().unwrap()).await, &[]).await;
+        assert_eq!((res.status().as_u16(), res.headers().get("set-cookie")), (200, None), "{typed:?}");
+        let way = header(&res, "content-disposition");
+        assert!(way.is_ascii() && way.starts_with("attachment; filename=\""), "{way}");
+        assert_eq!(way.matches('"').count(), 2, "{way}");
+    }
+    assert_eq!(on_disk(&s), [HI]);
+
+    let page = &b"<!doctype html><script>window.pwned=1</script>"[..];
+    let svg = &b"<svg xmlns=\"http://www.w3.org/2000/svg\"><script>window.pwned=1</script></svg>"[..];
+    let binary = "application/octet-stream";
+    for (bytes, said, kind, served, way) in [
+        (page, "image/png", binary, binary, "attachment"),
+        (page, "text/html", binary, binary, "attachment"),
+        (&b"GIF89a/*<script>*/=1;alert(1)"[..], "text/javascript", "image/gif", "image/gif", "inline"),
+        (svg, "image/svg+xml", "image/svg+xml", binary, "attachment"),
+        (b"notes", "text/plain", "text/plain", binary, "attachment"),
+        (b"notes", "a type", binary, binary, "attachment"),
+    ] {
+        let path = takes(&ada, json!({"name": "a", "type": said, "width": 5, "height": 5})).await;
+        let file: Value = send(&s, &path, bytes).await.json().await.unwrap();
+        assert_eq!((&file["type"], file["width"] == 5), (&json!(kind), kind.starts_with("image/")), "{said}");
+        let res = get(&s.nobody(), &gives(&ada, file["id"].as_i64().unwrap()).await, &[]).await;
+        assert_eq!(header(&res, "content-type"), served, "{said}");
+        assert!(header(&res, "content-disposition").starts_with(way), "{said}");
+        assert!(header(&res, "content-security-policy").ends_with("; sandbox"));
+        assert_eq!(header(&res, "x-content-type-options"), "nosniff");
+    }
+
+    // A line that breaks half way leaves nothing, and the address takes the file at the second try.
+    let (path, before) = (takes(&ada, json!({"name": "a"})).await, on_disk(&s).len());
+    let mut tcp = TcpStream::connect(s.addr).await.unwrap();
+    let head = format!("POST {path} HTTP/1.1\r\nhost: x\r\ncontent-length: 9000000\r\n\r\n");
+    tcp.write_all(&[head.into_bytes(), vec![b'a'; 0x80000]].concat()).await.unwrap();
+    let becomes = async |count: usize| {
+        for _ in 0..500 {
+            if on_disk(&s).len() == count {
+                return;
+            }
+            sleep(Duration::from_millis(10)).await;
+        }
+        panic!("{:?}", on_disk(&s));
+    };
+    becomes(before + 1).await;
+    assert_eq!(refused(send(&s, &path, "hi").await).await, ended(), "it is in use");
+    drop(tcp);
+    becomes(before).await;
+    let mut tries = 0;
+    while send(&s, &path, "hi").await.status() != 200 {
+        tries += 1;
+        assert!(tries < 100, "the address does not come back");
+        sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// `curl -F file=@plan.pdf` is how most people send a file. The form itself is none.
+#[tokio::test]
+async fn a_form_is_refused() {
+    let s = TestServer::start().await;
+    let ada = s.member("ada").await;
+    let form =
+        "--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"plan.pdf\"\r\n\r\n%PDF-1.7\r\n--x--\r\n";
+    let how = "Send the bytes of the file as the body, not as a form: curl --data-binary @plan.pdf";
+    let path = takes(&ada, json!({"name": "plan.pdf"})).await;
+    let key = path.split_once('?').unwrap().1;
+    for query in ["?name=plan.pdf".to_string(), format!("?{key}")] {
+        for kind in ["multipart/form-data; boundary=x", "Multipart/Form-Data"] {
+            assert_eq!(refused(post(&ada, &query, Some(kind), form).await).await, (400, how.into()), "{query}");
+        }
+    }
+    assert_eq!((on_disk(&s).len(), rows(&s).await), (0, json!(0)));
+    // A web page that was saved as one file is none, whatever its parts look like.
+    let file: Value = post(&ada, "?name=page.mhtml", Some("multipart/related"), form).await.json().await.unwrap();
+    assert_eq!((&file["name"], &file["type"]), (&json!("page.mhtml"), &json!("multipart/related")));
+    // The address still takes the file, and what `curl --data-binary` says by itself is no type.
+    let form = Some("application/x-www-form-urlencoded");
+    for query in [format!("?{key}"), "?name=notes".into()] {
+        let file: Value = post(&ada, &query, form, "a=b&c").await.json().await.unwrap();
+        assert_eq!(file["type"], "application/octet-stream", "{query}");
+        let got = ada.call("file.download", json!({"file_id": file["id"], "inline": true})).await;
+        assert_eq!((&got["content"], &got["content_is_base64"]), (&json!("a=b&c"), &json!(false)));
+    }
+}
+
+/// Else somebody fills the memory of the server with them.
+#[tokio::test]
+async fn one_person_has_a_thousand_addresses() {
+    let s = TestServer::start().await;
+    let (ada, ben) = (s.member("ada").await.keeping(), s.member("ben").await);
+    let his = takes(&ben, json!({"name": "a"})).await;
+    let first = takes(&ada, json!({"name": "a"})).await;
+    s.clock().advance(Duration::from_millis(1));
+    let second = takes(&ada, json!({"name": "a"})).await;
+    for _ in 0..999 {
+        takes(&ada, json!({"name": "a"})).await;
+    }
+    assert_eq!(refused(send(&s, &first, "hi").await).await, ended());
+    for path in [second, his] {
+        assert_eq!(send(&s, &path, "hi").await.status(), 200);
+    }
 }

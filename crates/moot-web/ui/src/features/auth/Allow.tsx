@@ -30,7 +30,7 @@ const HOW: Record<string, string> = { cli: "from the command line", mcp: "over M
 const GIVES: Record<string, { what: string; undo: string; at?: string } | undefined> = {
   "token.create": { what: "token", undo: "revoke the new token", at: TOKENS.to },
   "invite.create": { what: "invite link", undo: "revoke the new link", at: INVITES.to },
-  "webhook.create": { what: "webhook address", undo: "delete the new webhook", at: WEBHOOKS.to },
+  "webhook.create": { what: "webhook’s secret", undo: "delete the new webhook", at: WEBHOOKS.to },
   "account.sign_in_link": { what: "sign-in link", undo: "make a new one, and this one stops working" },
 };
 
@@ -113,12 +113,14 @@ type AskedProps = { shown: Shown; mine: Mine | undefined; secret: string; /** So
 
 function Asked({ shown, mine, secret, goes, said, again }: AskedProps) {
   const { workspace_name, lines, asked_with: by, asked_how, asked_from, asked_at, operation, action } = shown, gives = GIVES[operation];
-  const [changed, setChanged] = useState<Changed>(); // it stands above what is new, and not at the buttons
+  const [changed, setChanged] = useState<Changed>(), notice = useRef<HTMLDivElement>(null); // it stands above what is new, and not at the buttons
   const home = mine && (lastOf(mine) ?? mine.workspaces[0])?.address, account = "look where you are signed in";
+  // After the buttons below, which came into view for the same reason. Where not both have room it is this one.
+  useEffect(() => { notice.current?.scrollIntoView({ block: "nearest" }); }, [changed]);
   return (
     <Card title={`${by ? short(by.name) : "A browser where you are signed in"} asks: ${action}`}>
       <div className="flex flex-col gap-4 text-sm">
-        {changed && !goes && <div key={changed.times} ref={intoView}><FormNotice kind="error">{changed.text}</FormNotice></div>}
+        {changed && !goes && <div key={changed.times} ref={notice}><FormNotice kind="error">{changed.text}</FormNotice></div>}
         {(workspace_name || lines.length > 0) && (
           <div className="flex flex-col gap-1 rounded-lg border bg-card px-4 py-3 wrap-anywhere">
             {workspace_name && <p className="text-muted-foreground">In {workspace_name}</p>}
@@ -143,7 +145,6 @@ const Buttons = ({ long = false, children }: { long?: boolean; children: ReactNo
 type DoesProps = Omit<AskedProps, "goes" | "mine">;
 /** The question is another one than the page showed. `times`: the same words again are said again. */
 type Changed = { text: string; times: number };
-const intoView = (notice: HTMLElement | null) => notice?.scrollIntoView({ block: "nearest" });
 
 /** Says yes or no. What went wrong can have used up the challenge, or it is not the same question any more: so it is read again. */
 const answers = ({ secret, said, again }: DoesProps) => async (input: Omit<Input<"allow.answer">, "secret">) => {
@@ -162,7 +163,11 @@ function YesOrNo({ changed, setChanged, ...does }: DoesProps & { changed: Change
   // Enter says no.
   useEffect(() => { no.current?.focus(); }, []);
   // Also when there is something else to read first.
-  useEffect(() => { if (changed) no.current?.focus({ preventScroll: true }); }, [changed]);
+  useEffect(() => {
+    if (!changed) return;
+    no.current?.focus({ preventScroll: true });
+    no.current?.scrollIntoView({ block: "nearest" });
+  }, [changed]);
 
   const isChanged = (error: unknown) => {
     const is = error instanceof ApiError && error.code === "conflict";
@@ -179,7 +184,7 @@ function YesOrNo({ changed, setChanged, ...does }: DoesProps & { changed: Change
     <>
       {notice}
       <Buttons>
-        <Button ref={no} size="lg" wraps loading={busy !== undefined && !yes} disabled={waits || (busy !== undefined && yes)} onClick={refuse}>No</Button>
+        <Button ref={no} size="lg" wraps className="scroll-mb-2" loading={busy !== undefined && !yes} disabled={waits || (busy !== undefined && yes)} onClick={refuse}>No</Button>
         <Button variant="primary" size="lg" wraps={prove === "provider"} loading={busy !== undefined && yes} disabled={waits || (busy !== undefined && !yes)} onClick={allow}>
           {prove === "provider" ? `Sign in with ${provider}` : busy === "browser" ? "Look at your browser…" : "Allow"}
         </Button>

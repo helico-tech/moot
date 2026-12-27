@@ -450,6 +450,16 @@ test("two outgoing webhooks to one host are told apart, also when one is deleted
   await expect(rows(page, "Outgoing")).toHaveText([/^Build board/, /^127/]);
 });
 
+test("a long host stands there to its end, with who made it", async ({ server }) => {
+  const mia = await server.setup(), url = `https://hooks.slack.com.${"services.".repeat(10)}x.evil-collector.example/a`;
+  await mia.api("webhook.create", { kind: "outgoing", url, name: "Slack" });
+  for (const size of ["desktop", "phone"] as const) {
+    const page = await mia.open("/settings/webhooks", { size }), line = rows(page, "Outgoing").getByText(/evil-collector\.example · Made by you, /);
+    await expect(line).toBeVisible();
+    expect(await line.evaluate((one) => one.scrollWidth <= one.clientWidth), size).toBe(true);
+  }
+});
+
 test.describe("the webhooks of the demo", () => {
   test.use({ serve: { kind: "team" } });
   const HOST = "status.harbour-bikes.example";

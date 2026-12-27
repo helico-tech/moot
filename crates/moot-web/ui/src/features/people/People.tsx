@@ -21,7 +21,7 @@ import { toast } from "@/components/ui/toast";
 import { Ask } from "@/features/channels/Ask";
 import { nameOf, presenceOf, useChannel } from "@/features/conversation/channels";
 import { useFinder } from "@/lib/find";
-import { usePhone } from "@/lib/phone";
+import { onTouch, usePhone } from "@/lib/phone";
 import { useMembers } from "./members";
 
 /** Up to this many one sees at a glance, without a field to look for somebody. */
@@ -41,9 +41,10 @@ function List({ channel }: { channel: Schema<"Channel"> }) {
   const qc = useQueryClient(), { contains } = useFinder(), [typed, setTyped] = useState(""), { data, error, refetch } = useMembers(channel.id);
   const box = useRef<HTMLDivElement>(null), [asked, setAsked] = useState<Person>(), [asks, setAsks] = useState(false), gone = useRef(false), phone = usePhone();
 
-  // Who is there comes first, and who looks is there. While somebody points at a row, or is on one, no other takes its place.
+  // Who is there comes first, and who looks is there. While somebody points at a row, or is on one, no other takes its place. A finger says nothing
+  // before it presses: there the order stays until the page opens again, and only the dots change.
   const { active_user_ids: active } = boot, [first, setFirst] = useState(active);
-  const order = () => { if (!box.current!.matches(":hover, :focus-within, :has([data-popup-open])")) setFirst(active); };
+  const order = () => { if (!onTouch() && !box.current!.matches(":hover, :focus-within, :has([data-popup-open])")) setFirst(active); };
   useEffect(order, [active]);
 
   // Who is in a direct message never changes.
@@ -123,7 +124,7 @@ function List({ channel }: { channel: Schema<"Channel"> }) {
                 start={<Avatar user={user} presence={presenceOf(user, boot)} />}
                 title={user.name}
                 tags={user.kind === "bot" ? <Tag>Bot</Tag> : <span className="sr-only">{presenceOf(user, boot)}</span>}
-                text={`@${user.handle}`}
+                text={[`@${user.handle}`, user.status].filter(Boolean).join(" · ")}
                 actions={runs && user.id !== me.user.id && more(user)}
                 lined={adds}
                 className="group/person"

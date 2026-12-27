@@ -54,7 +54,7 @@ test("E7-16 a person says yes", async ({ page, server, expectErrors }) => {
   expect((await shows).postDataJSON()).toMatchObject({ allow: true, credential: { type: "public-key" } });
   await expect(heading(page, "Done.")).toBeVisible();
   await expect(main(page)).toContainText("You can close this page.");
-  await expect(main(page)).toContainText("laptop gets the new webhook address now. If it does not, delete the new webhook.");
+  await expect(main(page)).toContainText("laptop gets the new webhook’s secret now. If it does not, delete the new webhook.");
   await expect(main(page)).toBeFocused();
   const done = await page.content();
 
@@ -121,6 +121,10 @@ test("what goes wrong on the page where one says yes", async ({ server }) => {
   await device.refuse(false);
 
   // The channel has another name since she looked: she sees that one, and nothing was done.
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 844, height: 390 }); // a phone on its side: the notice pushes the buttons down
+  await page.reload();
+  await expect(button(page, "Allow")).toBeInViewport({ ratio: 1 });
   const { items } = await mia.api("channel.list", {}), { id } = items.find(({ name }) => name === "deploys")!;
   await mia.api("channel.update", { channel: id, name: "releases" });
   mia.expectErrors(/409/, /502/);
@@ -128,8 +132,9 @@ test("what goes wrong on the page where one says yes", async ({ server }) => {
   await expect(page.getByRole("alert")).toHaveText("This changed since you looked. Look again.");
   // Above what is new. Another Enter is no yes to something that nobody has read.
   await expect(main(page)).toContainText(/Look again\.In Test“Deploys”, into #releases/);
-  await expect(page.getByRole("alert")).toBeInViewport();
+  for (const all of [page.getByRole("alert"), button(page, "No"), button(page, "Allow")]) await expect(all).toBeInViewport({ ratio: 1 });
   await expect(button(page, "No")).toBeFocused();
+  await page.setViewportSize(size);
   expect((await mia.api("webhook.list", {})).items).toEqual([]);
 
   // It is refused by the time that she says yes, and the program hears that too.

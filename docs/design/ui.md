@@ -221,7 +221,7 @@ smile, device, sun, moon, play. `more` is drawn with a 2 px stroke. New ones:
 | Message text | at most 680 | left aligned; the row and its hover go edge to edge |
 | Code blocks, tables | at most 800 | they scroll sideways inside |
 | Settings content | at most 720 | left aligned, 32 px from the navigation, and so is the title in its header |
-| Dialog | 480 | 400 for confirmations, 560 for the palette; top at 12vh, height at most 76vh, the body scrolls. Where toasts need more than that above it, it starts 8 px below them |
+| Dialog | 480 | 400 for confirmations, 560 for the palette; top at 12vh, height at most 76vh, the body scrolls. Where toasts need more than that above it, it starts 8 px below them. In less than 272 px of height, as on a phone on its side beside its keyboard, it starts 8 px from the top, takes all but 8 px of the rest, and scrolls as a whole, with its title and its buttons: else nothing would be left for the field |
 
 The page never scrolls; only the lists do.
 
@@ -247,7 +247,7 @@ One pane at a time. Each pane is a route, so the browser's back works. The arrow
 ```
 
 - The sidebar is the home page; your avatar moves to its top right and opens the same menu.
-- **Header:** ‹ ("Back to your conversations"), whose arrow stands on the gutter while its 44 px target begins at the edge of the screen, then icon and name as one button that opens the people page (in a direct message: the profile), bell, ⋯. The ⋯ sheet starts with the channel's name and full topic, then "People" with the count, then the menu of 5.3.
+- **Header:** ‹ ("Back to your conversations"), whose arrow stands on the gutter while its 44 px target begins at the edge of the screen, then icon and name as one button that opens the people page (in a direct message: the profile, and a status stands below the name), bell, ⋯. The ⋯ sheet starts with the channel's name and full topic, then "People" with the count, then the menu of 5.3.
 - **The back arrow carries a pill** with the sum of the pills of all other conversations.
 - **Nothing needs a hover.** The sheet of a pressed message starts with its author, full date and time, and "Edited 09:25" on a line of its own when it was. Copy on code and ⋯ on files are always visible; what a picture has there is in the viewer.
 - Every control measures 44 × 44 px or more. A smaller drawing sits inside it: a reaction (32 px high), an avatar beside a message (36 px). An author's name is not a control here; the avatar is.
@@ -255,6 +255,7 @@ One pane at a time. Each pane is a route, so the browser's back works. The arrow
 - Safe areas come from `env(safe-area-inset-*)`. The viewport has `interactive-widget=resizes-content`; on iOS the shell's height follows `visualViewport.height` (`lib/screen.ts`), so the composer sits on the keyboard, and so does a sheet. Beside a keyboard there is no home bar to stay clear of.
 - **How pages slide:** from one page to another, whatever leads there: a press, the arrow, or the browser's Back, but not when the browser has shown that itself under a finger that swiped. Never from one conversation to another (section 2, "Never animated"). A toast stays where it is. A browser without view transitions shows the next page at once.
 - Text fields are 16 px, so iOS does not zoom. Nothing scrolls sideways except code blocks and tables.
+- **A phone on its side** is 700 px and wider: it has the layout and the sizes of a desktop, and so has a tablet. Only the text in fields is 16 px on every touch screen.
 
 ### Routes
 
@@ -291,7 +292,8 @@ Kept in the browser (`localStorage`, prefix `moot.`): `theme`, `user` (the id of
 (the address of the last one). For each workspace, with its id in the name (`moot.3.last`):
 `last` (conversation), `draft.<channel>` and `draft.<channel>.<root>`, `edit.<channel>.<message>` (a change that is not saved),
 `unsent` (messages the server has not taken), `emoji` (recent), `push/<address>` (notifications `on` or `off` here). Signing out clears all but `theme`, for every workspace, and the notifications of moot that this device still shows.
-So does the sign-in of somebody else. In the
+So does the sign-in of somebody else. When the session was ended from another device, only those notifications go, and the rest waits for
+whoever comes back; when moot is closed there, they go once it opens. In the
 tab alone (`sessionStorage`): the link of `/setup`, `/link` and `/invite`, and what was typed there, until there is an account; that of `/account/allow`, until the tab is closed: a reload still says "Done."
 
 ## 4. Components
@@ -317,7 +319,7 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `select` | `md` | list as wide as the trigger; phone: sheet |
 | `filter` | nothing picked, something picked | a button that says what holds: "In: any channel". Picked: `--hover` behind it and the value in 500. It opens a `menu` with a radio group, or for many choices a `popover` with a `command-list`, where the one that holds has a tick |
 | `combobox` | one, many (chosen ones as chips, `--hover` with a `--border-strong` line; a bot has its tag). A single one has its icon or face before its name | people and channels. What starts with the text comes first, and matched letters are 600, as in a `command-list`. The first match is highlighted, and nobody while the field is empty, until an arrow key or the mouse goes to a row. Enter picks the highlighted one, and so do Tab, which then goes on, and the button of the form, which then sends it. Typed text that nobody was picked for stays when the list closes, and the form does not go without it. When it matches somebody, Enter and the button open the closed list again. When it matches nothing they close the list, and the field shows its error; with somebody picked already the error is that nobody matches. The list opens 8 below the field, clear of its ring; above it only when there is no room. In a dialog on a phone the sheet grows once to have that room, and stays so. A hint or an error stands in it, 4 below the field as always, and does not show while the list is over it |
-| `checkbox`, `radio-group`, `switch` | one size | unchecked in `--control`; the whole label is the target |
+| `checkbox`, `radio-group`, `switch` | one size | unchecked in `--control`; the whole label is the target. On a phone it has 10 px above and below its text, and at least 44 px |
 | `segmented` | 2 to 3 options | theme. On a phone as wide as a field |
 | `out-link` | | to a page that is not ours: `--link`, underlined, with the external icon; opens in a new tab |
 | `text-button` | | does something from inside a line of text: `--link`, underlined. While it works presses are ignored |
@@ -545,7 +547,7 @@ Priya is typing…                                  Shift+Enter for a new line
 | Header, channel | `#` or lock, name (`title`), the tag "Archived" when it is, topic (`small`, one line, "…", full text in a tooltip); people button with the count (opens the people pane), bell (notify menu), ⋯ |
 | Header, direct message | avatar 28 with presence, name (opens the profile), the tag "Bot" for one, status text; with more people: the first one's avatar, names, people button. The people pane has no "Add people" there, because the people never change. Bell, ⋯ (Copy link only) |
 | Channel menu ⋯ | Add people, Edit channel, Copy link, then Leave channel (a private one asks), Archive channel (admin or creator; asks) or Bring it back (admin, archived). In `#general`, which everyone is in: Invite people, Edit channel, Copy link, and nothing else |
-| Bell menu | "Notify me about", radio: Every message, Mentions, Nothing → `channel.set_notify`. Every message and Mentions also turn notifications on for this device when they are off, which asks for the permission, or a toast says why they cannot be. Not when you turned them off here yourself. On a phone the sheet starts with the name of the conversation. It opens at the level that holds: the channel's, or else yours. The icon is bell-off for Nothing. No bell where nobody can write: not in the channel, archived, or everyone else is deactivated |
+| Bell menu | "Notify me about", radio: Every message, Mentions, Nothing → `channel.set_notify`. Every message and Mentions also turn notifications on for this device when they are off, which asks for the permission, or a toast says why they cannot be. Not when you turned them off here yourself. While this device shows none, the menu says so below a line, with "Turn on notifications", or why they cannot be: the level alone would look as if they came. On a phone the sheet starts with the name of the conversation. It opens at the level that holds: the channel's, or else yours. The icon is bell-off for Nothing. No bell where nobody can write: not in the channel, archived, or everyone else is deactivated |
 | Messages | `message.list`, 50 at a time. Behaviour in section 6 |
 | Start of the conversation | when no older message exists: the avatar at 48 px (a channel: its icon at 24 px in a 48 px `--hover` circle), name as `hero`, one sentence, topic, and buttons "Add people" and "Edit channel" (channels only). In `#general`: "Invite people" (primary for an admin) and "Edit channel" |
 | Under the composer | a 24 px line that is always there: who is typing on the left; on the right "Shift+Enter for a new line" while there is text, and "Waiting for the upload. Esc to cancel" while a message waits for its files. On a phone there is no such line: who is typing lies over the bottom of the list, 24 px high, on `--bg`, just above the composer, and moves nothing: the list leaves that room below the newest message |
@@ -620,7 +622,7 @@ A few replies stand at the top. There are no day lines: a time from another day 
 ### 5.8 People and profile
 
 **People pane** (`channel.list_members`): a filter field when there are more than 10, "Add people" row first, 56 px high like the others (in `#general`: "Invite people"), then two-line rows: avatar with
-presence (from M4), name, handle; active first (from M4), then by name. A row opens the profile. On hover ⋯, on a touch screen always: "Remove from channel"
+presence (from M4), name, and handle with the status behind it; active first (from M4), then by name. While somebody points at a row, or is on one, nobody changes places; on a touch screen not until the page opens again. A row opens the profile. On hover ⋯, on a touch screen always: "Remove from channel"
 (`channel.remove_member`, admin or creator; asks for private channels; not in `#general`, and not on your own row: that is "Leave channel"). Who only looks at a channel, or at an archived one, has no "Add people". The header says "People" and the channel's
 name; the people button of the conversation closes the pane too. The pane takes the focus as a whole: who opens it wants to
 read, and on a phone a keyboard would cover the list. The filter finds a part of a name or a handle, without capitals and accents.
@@ -730,12 +732,13 @@ Workspace
 | People | search; rows: avatar, name, handle, role tag, "Message" (`dm.open`); "Invite people". Admins also get ⋯: Make admin or Make member, Deactivate (asks), and a "Deactivated" group with Reactivate. The menu says what a new role does to their tokens, and the group as what somebody comes back. A bot has "Message" only: the rest is on Bots. An owner also gets Make owner, and ⋯ on other owners | `user.list`, `user.set_role`, `user.deactivate`, `user.reactivate` | as a member, as an admin, very many. Your own row has no ⋯; for an admin an owner's row has none |
 | Invites | for everyone; an admin sees all, others their own. "New invite" above the rows. A row: "Made by Tom Becker" or "Made by you", below it "3 of 10 used · Ends in 6 days" (on the last day in hours, in the last hour in minutes), and "Revoke" (asks). After it the first control of the page has the focus | `invite.list`, `invite.create`, `invite.revoke` | none open |
 | Bots | one card per bot: avatar, name, handle, its tokens (name, what it may do, last used, Revoke), "New token" with Read or Write, ⋯ Edit (Name, Handle, Picture), Deactivate (asks); "New bot" (Name, Handle) then its first token, shown once. The bot of an incoming webhook has no tokens: its card says so and leads to Webhooks, and its ⋯ has Edit alone, because it goes with its webhook | `user.list`, `user.create_bot`, `user.update`, `token.*`, `user.deactivate`, `webhook.list` | none yet, just made |
-| Webhooks | "New webhook" opens a menu: Incoming webhook, Outgoing webhook. Two groups, each only when it has a row. "Incoming": name, channel; when its maker is no longer an active admin, in `--danger` behind the channel: "#deploys · Stopped, because Tom is no longer an admin. Make a new one." "Outgoing": its name (on a phone whole, in as many lines as it needs), which is the host that it sends to when nobody gave it one; "Made by Tom, 2 March, 09:20", with the host before it when the name is another: "status.example.com · Made by …". Never the whole address. "Stopped, because …" in the same way. Delete (asks). "New incoming webhook": Name, Channel → its address, shown once, with a `curl` line, and that nothing is signed. "New outgoing webhook": Address, with the hint "It gets everything that happens in public channels." → its signing secret, shown once, and how one checks the signature | `webhook.list`, `webhook.create`, `webhook.delete` | none yet, just made, stopped |
+| Webhooks | "New webhook" opens a menu: Incoming webhook, Outgoing webhook. Two groups, each only when it has a row. "Incoming": name, channel; when its maker is no longer an active admin, in `--danger` behind the channel: "#deploys · Stopped, because Tom is no longer an admin. Make a new one." "Outgoing": all of it whole, in as many lines as it needs, because whose a host is stands at its end. Its name, which is the host that it sends to when nobody gave it one; "Made by Tom, 2 March, 09:20", with the host before it when the name is another: "status.example.com · Made by …". Never the whole address. "Stopped, because …" in the same way. Delete (asks). "New incoming webhook": Name, Channel → its address, shown once, with a `curl` line, and that nothing is signed. "New outgoing webhook": Address, with the hint "It gets everything that happens in public channels." → its signing secret, shown once, and how one checks the signature | `webhook.list`, `webhook.create`, `webhook.delete` | none yet, just made, stopped |
 | Workspace | Name, "Save changes"; its address as text; version and a link to the docs | `workspace.update` | saved |
 
 On a phone a table row keeps its first two facts and puts actions behind ⋯.
 
 `/settings` is Profile. On a phone, which has no navigation, it is the list: Profile, Account, Notifications, Access tokens, People, Invites and, for an admin, Bots, Webhooks and Workspace.
+The arrow leads back to that list, but from Profile to where one pressed "Set a status" or "Edit profile".
 
 A picture that somebody picks, and one that they remove, shows on the page alone until "Save changes", as what they type does. Whoever leaves
 with changes is asked first, whatever way they go: a link, the browser's Back, the palette, signing out. Before it loads another
@@ -810,7 +813,7 @@ Did you not ask for this? Then say no, and revoke it.
 | loading | the card with a skeleton |
 | nothing to show a passkey with | Make a passkey first, with the button "Make a passkey". Then the question again |
 | done, refused, no | a title and one sentence, no button |
-| changed | a notice above the lines, which are the new ones. Allow is there again, and No has the focus |
+| changed | a notice above the lines, which are the new ones. Allow is there again, and No has the focus. The buttons and the notice are both in view; where not both have room, the notice |
 | over, or somebody else's | the title "This question is over." and one sentence. In both cases also who is signed in, and the way out: signing in as somebody else comes back to the question |
 | not loaded | says so, with "Try again" |
 
@@ -872,7 +875,7 @@ two become one: `Today · New`.
 ⋯ on a file, on hover, at the corner of a picture or a video and at the end of the rest: Download, Delete file (`file.delete`; uploader or admin; asks).
 On a touch screen it is always there, but not on a picture: there the viewer has both.
 
-**Typing.** `typing.start` at most every 3 s while the text in the channel's composer changes. Shown for 5 s after the last one, never your own: "Priya is typing…", "Priya and Tom are typing…", "Several people are typing…". The thread composer does not send it.
+**Typing.** `typing.start` at most every 3 s while the text in the channel's composer changes. Shown for 5 s after the last one, never your own: "Priya is typing…", "Priya and Tom are typing…", "Several people are typing…". A name that has no room is cut by itself: the other one and the rest of the line stay. The thread composer does not send it.
 
 **Presence.** `presence.set` `active` at the start and on a key, a pointer or focus, at most once a minute; `away` when the tab is hidden or closed. The server makes a person away 10 minutes after the last `active` (contract, Presence). No setting.
 
@@ -1074,15 +1077,15 @@ archive, access token, incoming webhook, outgoing webhook.
 | Person not found, or deactivated (the server, and the profile) | That person doesn’t exist. · {Noor de Vries} is deactivated. |
 | Role too low (the server) | Only an admin can do this. |
 | Not for this channel (the server) | Join #{website} first. · #{website} is archived. · Only an admin can do this, or the person who made #{website}. · Only the person who wrote it can do this. · Only an admin can do this, or the person who wrote it. · Everyone starts in #{general}. Nobody can leave it. · Everyone starts in #{general}. It stays open. · This is a direct message. |
-| Bell | Notifications · Notify me about · Every message · Mentions · Nothing · {general}, quiet (its row, for a screen reader) |
-| Back arrow of a pane, of a conversation | Back to #{general}, Back to {Tom Becker}, Back to People · Back to your conversations, {2} new for you · Back to the search (from a result) |
+| Bell | Notifications · Notify me about · Every message · Mentions · Nothing · Notifications are off on this device. · Turn on notifications · {general}, quiet (its row, for a screen reader) |
+| Back arrow of a pane, of a conversation | Back to #{general}, Back to {Tom Becker}, Back to People, Back (from Profile in the settings to one’s own profile) · Back to your conversations, {2} new for you · Back to the search (from a result) |
 | Profile page | Change picture · Remove · Status: What you are doing, such as “At the workshop”. · Save changes · On this device · Theme · Set a status (your menu) · Edit profile (your own profile) |
 | Picture refused (the page, the server) | That picture can’t be opened. Use a PNG, JPEG, GIF or WebP picture. · Use a PNG, JPEG, GIF or WebP picture. · That picture is too big. The limit is 2 MB. · Give a picture, or take it away. Not both. |
 | Somebody else’s profile (the server) | Only they can change this. |
 | Workspace page | Save changes · moot {1.4.2} · Documentation |
 | Push off / on | Show notifications on this device, even when moot is closed. |
-| Push blocked | Your browser blocks notifications from moot. Allow them in the browser’s site settings. |
-| Push on iPhone | Add moot to your Home Screen first: Share, then Add to Home Screen. |
+| Push blocked | Your browser blocks notifications from moot. Allow them in the browser’s site settings. · on an iPhone or iPad: Notifications from moot are turned off on this device. Turn them on in the Settings app, under Notifications, moot. |
+| Push on iPhone | To get notifications on this device, add moot to your Home Screen: Share, then Add to Home Screen. Then open it there and turn them on. |
 | Push, a browser without it · failed | This browser can’t show notifications from moot. · Can’t turn on notifications on this device. Try again. |
 | What a token may do | What it may do · Read: Read what a member can read · Write: Also write messages, and change what is yours · Manage: Do everything that you may do. For the big things it still asks you (that of a bot has the first two: Also write messages, and change what is its own) · Manage for {7} days. After that it can still write. (one: 1 day) · Enter a number from 1 to 90. (in the lists) Read · Write · Manage until {3 January} |
 | Token that may not (the server) | This token may not do that. Make one that can: {https://chat.example.com/harbour-bikes/settings/tokens} · (a bot’s) This token may not do that. An admin makes another one under Settings, Bots. |
@@ -1100,7 +1103,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | The same, in a terminal | Say yes in the browser: {link} · You can stop waiting with Ctrl+C. The question stays for 10 minutes. (without a terminal) Then run this: `moot {…} --question {…}` |
 | Allow | {laptop} asks: {Create an access token} · In {Harbour Bikes} · Asked {1 minute} ago {over MCP}, from {203.0.113.9}. (from the command line, over HTTP, in a browser) · {laptop} is an access token of yours, made on {3 December}. · Did you not ask for this? Then say no, and revoke it. (the last two words are a link) · No · Allow · Sign in with {Harbour ID} |
 | Allow, asked in a browser | A browser where you are signed in asks: {Make one more passkey} · Did you not ask for this? Then say no, and look where you are signed in. |
-| Allow, a secret for an agent | The agent will see the new {token}, and it stays in its conversation. (token, invite link, webhook address, sign-in link) |
+| Allow, a secret for an agent | The agent will see the new {token}, and it stays in its conversation. (token, invite link, webhook’s secret, sign-in link) |
 | Allow, done | Done. · You can close this page. · {laptop} gets the new {token} now. If it does not, revoke the new token. (an invite: revoke the new link. A webhook: delete the new webhook. A sign-in link: make a new one, and this one stops working.) |
 | Allow, refused · no | That didn’t work. (with what the server said) · Nothing happened. · You can close this page. |
 | Allow, changed · over | This changed since you looked. Look again. · This question is over. Ask again from where you came. · You’re signed in as {Mia Larsen} ({@mia}). Is the question for another account? Sign in with that one. · Not you? Sign out |

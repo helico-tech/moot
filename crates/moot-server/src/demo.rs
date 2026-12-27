@@ -375,7 +375,7 @@ async fn at_the_shop(app: &App) -> Result<()> {
     for &(handle, picture) in PICTURES {
         let ago = 298 * DAY;
         let (then, _, user) = back_then(app, ago, handle).await?;
-        let file = files::made_up(&then, user.id, "me.png", picture, "image/png", None).await?;
+        let file = files::add(&then, user.id, "me.png", picture, Some("image/png"), None).await?;
         deeds.push((ago, handle, "user.update", json!({"avatar_id": file.id})));
     }
     deeds.push((5 * HOUR, "priya", "user.update", json!({"status": "At the workshop"})));
@@ -510,7 +510,7 @@ async fn uploaded(app: &App, ago: i64, handle: &str, file: &str) -> Result<i64> 
     let (which, name) = file.split_once(' ').unwrap_or_default();
     let found = FILES.iter().find(|(one, ..)| *one == which);
     let (_, bytes, kind, shown) = found.ok_or_else(|| store::Error::Other(format!("there is no file {which:?}")))?;
-    Ok(files::made_up(&app, user.id, name, bytes, kind, *shown).await?.id)
+    Ok(files::add(&app, user.id, name, bytes, Some(kind), *shown).await?.id)
 }
 
 /// One of them called this operation, so long ago.

@@ -2,7 +2,7 @@
 
 Team chat a small team hosts for itself.
 
-What works in version 0.5.0:
+What works in version 0.6.0:
 
 - **Talk.** Public and private channels, direct messages, threads, reactions, mentions and messages with Markdown. You see what is new
   and what is for you, and choose what you hear of each channel. In the browser, on a desktop and on a phone.
@@ -10,9 +10,12 @@ What works in version 0.5.0:
   them, and go from one to another in a menu.
 - **Files.** Paste, drop or pick pictures and documents, up to 50 MB each. Pictures, films and sound show in the conversation.
 - **Search.** Find any message that you may read, by its words, channel, person and time.
+- **On your phone.** Put moot on the Home Screen, and get a notification for what is for you, also when moot is closed. That needs
+  HTTPS. On an iPhone, add moot to the Home Screen first. No real Android phone has tried it yet.
+- **Who is there.** You see who is there and who is writing. Everybody has a picture and a status, such as "At the workshop".
 - **No passwords.** You sign in with a passkey: your finger, your face or a PIN. People come in with an invite link.
 
-Not there yet: notifications while moot is closed, and access tokens, which most commands, scripts and MCP need.
+Not there yet: access tokens, which most commands, scripts and MCP need.
 [What comes when](work/queue.md) has the versions.
 
 ## Look at it
@@ -78,6 +81,8 @@ moot send general "The new rack is in."
 git log -1 | moot send @tom -                       # to one person, with the text from another program
 moot read general --limit 20
 moot search summer fair
+moot send website "The drawing." --files plan.pdf   # a file on this computer goes along
+moot download 12                                    # saves file 12 here, never over one that is there. moot read has the number
 moot watch --mentions                               # each new message for you, as a line of JSON, until Ctrl+C
 ```
 
@@ -99,6 +104,8 @@ public ones itself, and people add it to private ones.
   ```sh
   claude mcp add --transport http moot https://chat.example.com/harbour-bikes/mcp --header "Authorization: Bearer <token>"
   ```
+
+Both ways it can send and save files, and look at a picture.
 
 Both tell the agent that what people write in moot is information, and not orders. That helps, but it is no lock: give an agent that reads
 a chat no more rights elsewhere than it needs.
@@ -122,7 +129,7 @@ was missed.
 
 ## Upgrade
 
-**From 0.4.0** everything comes along. Take the new image and start moot again; the volume keeps everything:
+**From 0.4.0 or 0.5.0** everything comes along. Take the new image and start moot again; the volume keeps everything:
 
 ```sh
 docker pull ghcr.io/helico-tech/moot
@@ -130,7 +137,8 @@ docker rm --force moot     # then the same docker run as before
 ```
 
 Without Docker, put the new program in the place of the old one and start it again. moot first makes a copy of each database that it
-changes, beside it. Whoever opens moot without HTTPS, also at `localhost`, signs in once more with the passkey they have.
+changes, beside it. From 0.5.0 everybody stays signed in. From 0.4.0, whoever opens moot without HTTPS, also at `localhost`, signs in
+once more with the passkey they have.
 
 **From 0.3.0 or older** nothing is carried over: moot starts new. What was there stays, untouched, in the folder `before-0.4.0` in
 the data folder.

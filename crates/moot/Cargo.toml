@@ -17,6 +17,7 @@ moot-web.workspace = true
 axum.workspace = true
 clap.workspace = true
 futures-util.workspace = true
+hyper.workspace = true
 reqwest.workspace = true
 rpassword.workspace = true
 serde_json.workspace = true

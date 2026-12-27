@@ -543,7 +543,7 @@ Today the bytes go over two routes, and no operation says so. A terminal cannot 
 
 **`file.download`**
 
-- In: `<file_id>: Id, inline: bool = false`. Out: `{file: File, download_url: string, expires_at: Time, content: string?}`. Who: whoever can read it. Right: `read`.
+- In: `<file_id>: Id, inline: bool = false`. Out: `{file: File, download_url: string, expires_at: Time, content: string?, content_is_base64: bool}`. Who: whoever can read it. Right: `read`.
 - `download_url` gives the bytes for 10 minutes and asks for no key. It ends with the key that asked for it, and looks again each time whether that person can read the file.
 - Both addresses are whole, with `https://` or `http://` in front, so `curl` takes them as they are. `File.url` is another thing: a path from the root of the server, for whoever has a key.
 - With `inline` the file is in the answer: a picture (PNG, JPEG, GIF or WebP) of up to 1 MB, and anything else of up to 40,000 characters, as text or in base64. Claude Code puts a result of more than 50,000 characters into a file, and one of more than 25,000 tokens too, and an agent without a shell cannot read that. So the whole answer stays below, and the tool says `_meta: {"anthropic/maxResultSizeChars": 50000}`: then it goes by the characters alone, also for a text in Japanese. Over MCP it is there once, a picture as a picture and a text as text, so the agent sees it, and `content` is null in the JSON beside it. Text is what is valid UTF-8 without control characters, but for tabs and line breaks, whatever its type says. Else `invalid`, field `inline`, "This file is too big for that. Use the download_url."
@@ -555,7 +555,7 @@ Today the bytes go over two routes, and no operation says so. A terminal cannot 
 | Agent with a shell | `file_upload`, then `curl --data-binary @plan.pdf '<upload_url>'`, then `message_send` with the id | `file_download`, then `curl -o plan.pdf '<download_url>'` |
 | Agent without a shell | `file_upload` with `content` | `file_download` with `inline` |
 
-**A form is refused.** `curl -F file=@plan.pdf` is how most people send a file, and today moot keeps the form itself, under the right name. `multipart/…` gets `invalid`: "Send the bytes of the file as the body, not as a form: curl --data-binary @plan.pdf". What `curl --data-binary` says by itself, `application/x-www-form-urlencoded`,
+**A form is refused.** `curl -F file=@plan.pdf` is how most people send a file, and today moot keeps the form itself, under the right name. `multipart/form-data` gets `invalid`: "Send the bytes of the file as the body, not as a form: curl --data-binary @plan.pdf". What `curl --data-binary` says by itself, `application/x-www-form-urlencoded`,
 counts as no type.
 
 For the web app nothing changes. The two routes stay, and also take such an address. A part of an address that is a key is never in the log.
@@ -924,7 +924,7 @@ moot dm open mia
 | Operation | Right | First line | Details |
 |---|---|---|---|
 | `file.show` | `read` | Show the name, type, size and address of a file | To get the file itself, use file.download. |
-| `file.upload` | `write` | Upload a file, to send it with a message | One that is in no message goes after 24 hours. A small file can be in the call itself. Else the answer has an address that takes the file, once, for 10 minutes. *moot sends the file there itself.* |
+| `file.upload` | `write` | Upload a file, to send it with a message | One that is in no message goes after 24 hours. A small file can be in the call itself. Else the answer has an address: POST the bytes of the file there, once, within 10 minutes. *moot sends the file there itself.* |
 | `file.download` | `read` | Get a file | The answer has an address that gives the file, for 10 minutes. *moot saves it here under its own name, and never writes over a file that is there.* |
 | `file.delete` | `write` | Delete a file for everyone | Only who uploaded it and admins can. A message with nothing else in it goes too, and nobody can bring it back. |
 

@@ -59,6 +59,9 @@ for (const [height, width, covers] of [[844, 390, 336], [568, 320, 253]] as cons
     const page = await mia.open("/c/1", { size: "phone" }), list = page.getByRole("log");
     await page.setViewportSize({ width, height });
     const sits = async (at: number) => {
+      // No keyboard closes and opens again between two pictures of the screen. The list would then hear of neither.
+      await page.evaluate(async () => { for (let frame = 0; frame < 2; frame++) await new Promise(requestAnimationFrame); });
+      await expect(message(page, "number 20")).toBeInViewport({ ratio: 1 }); // it can be out of the page for one of them
       await expect.poll(() => bottom(composer(page))).toBeLessThanOrEqual(at);
       expect(await bottom(composer(page))).toBeGreaterThan(at - 20);
       await expect.poll(() => bottom(message(page, "number 20"))).toBeLessThanOrEqual((await composer(page).boundingBox())!.y);
@@ -180,6 +183,74 @@ for (const [height, width, covers] of [[844, 390, 336], [568, 320, 253]] as cons
   });
 }
 
+test("on its side, beside the keyboard, a dialog scrolls as a whole and shows the field that has the focus @webkit", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/c/1", { size: "phone" });
+  await page.setViewportSize({ width: 844, height: 390 });
+  await button(page, "New channel").tap();
+  const dialog = page.getByRole("dialog", { name: "New channel" }), create = dialog.getByRole("button", { name: "Create channel" });
+  /** All of it: what the dialog itself cuts off counts too, and so does what lies under the keyboard. */
+  const inSight = async (what: Locator) => {
+    await expect(what).toBeInViewport({ ratio: 1 });
+    expect(await bottom(what)).toBeLessThanOrEqual(190);
+  };
+  await expect(create).toBeInViewport({ ratio: 1 });
+  for (const name of ["Name", "Topic"]) {
+    const field = dialog.getByRole("textbox", { name: new RegExp(`^${name}`) });
+    await field.tap();
+    // An iPhone lays the keyboard over the page.
+    await keyboard(page, 200);
+    await inSight(field);
+    await create.scrollIntoViewIfNeeded();
+    await inSight(create);
+    await keyboard(page, 0);
+    // On Android the page gets lower, and the browser brings the field into view.
+    await page.setViewportSize({ width: 844, height: 190 });
+    await field.scrollIntoViewIfNeeded();
+    await inSight(field);
+    await page.setViewportSize({ width: 844, height: 390 });
+  }
+});
+
+test("text fields are 16 px on a phone on its side too, so that iOS does not zoom", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/c/1", { size: "phone" }), size = (field: Locator) => field.evaluate((el) => getComputedStyle(el).fontSize);
+  await page.setViewportSize({ width: 844, height: 390 });
+  expect(await size(box(page))).toBe("16px");
+  await page.goto("/settings/profile");
+  for (const field of await page.getByRole("textbox").all()) expect(await size(field)).toBe("16px");
+  await expect(page.getByRole("textbox")).toHaveCount(2);
+});
+
+test("the arrow of Profile leads back to where one came from", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/", { size: "phone" });
+  await button(page, "Mia Larsen").tap();
+  await page.getByRole("menuitem", { name: "Set a status" }).tap();
+  await page.getByRole("textbox", { name: "Status" }).fill("At the oven");
+  await button(page, "Save changes").tap();
+  await expect(page.getByText("Saved.")).toBeVisible();
+  await button(page, "Back to chat").tap();
+  await expect(page).toHaveURL(server.at("/"));
+  await expect(page.getByRole("link", { name: "general" })).toBeVisible();
+  // From her own profile, in the pane.
+  await page.goto("/c/1/u/1");
+  await button(page, "Edit profile").tap();
+  await button(page, "Back").tap();
+  await expect(page).toHaveURL(server.at("/c/1/u/1"));
+  // And from the list of settings there.
+  await page.goto("/settings");
+  await page.getByRole("link", { name: "Profile" }).tap();
+  await button(page, "Back to settings").tap();
+  await expect(page).toHaveURL(server.at("/settings"));
+});
+
+test("on a phone a status shows where one looks who is there", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await ben.api("user.update", { status: "At the market until noon" });
+  const { id } = await mia.api("dm.open", { users: ["ben"] }), page = await mia.open(`/c/${id}`, { size: "phone" });
+  await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toContainText("At the market until noon");
+  await page.goto("/c/1/people");
+  await expect(page.getByRole("complementary").getByRole("listitem").filter({ hasText: "Ben Okafor" })).toContainText("@ben · At the market until noon");
+});
+
 test("on a phone what opens slides in from the right, and Back slides it out", async ({ server }) => {
   const mia = await server.setup();
   await mia.api("message.send", { channel: 1, text: "A question" });
@@ -194,7 +265,7 @@ test("on a phone what opens slides in from the right, and Back slides it out", a
           const { pseudoElement } = move.effect as KeyframeEffect, frame = (move.effect as KeyframeEffect).getKeyframes().find(({ translate, opacity }) => translate === "100%" || opacity === "0")!;
           if (move.animationName.startsWith("page-")) slides.push(`${/-(old|new)\(/.exec(pseudoElement!)![1]} ${frame.translate ? "moves" : "fades"} ${frame.offset ? "away" : "in"} in ${move.effect!.getTiming().duration}`);
         }
-      });
+      }, () => {}); // another one came in its place before it began
       return one;
     };
   });

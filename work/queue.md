@@ -49,8 +49,8 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | M3 | [What the design review of M2.5 left: minor and polish](issues/M2.5-design-polish.md). Each goes with the story that touches the file |
 | M3 | [In the channel nothing leads to a reply that was not sent](issues/unsent-reply.md) |
 | M4 | [What the design review of M3 left: minor and polish](issues/M3-design-polish.md). Each goes with the story that touches the file |
+| M5 | [What the review of M4 left: minor and polish](issues/M4-design-polish.md). Each goes with the story that touches the file |
 | M4 | [The UX scan does not see a loading line that runs off the screen](issues/scan-skeletons.md) |
-| M4-06 | [The WebKit tests of 0.6.0 have never run](issues/webkit-first-run-m4.md) |
 | M6-03 | [`moot watch` does not go through a proxy](issues/watch-through-a-proxy.md) |
 | M5-09 | [The commands below a new token cannot be copied with a button](issues/copy-the-commands.md) |
 | M5-09 | [The page where one says yes does not say until when](issues/allow-says-until-when.md) |
@@ -60,7 +60,6 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | M6-03 | [One person can fill the disk of the server with uploads](issues/upload-quota.md) |
 | when somebody has an account there | [Railway and Render](issues/railway-and-render.md) |
 | M5-07 | [Without the system's certificates moot says only "builder error"](issues/no-certificates.md) |
-| M5-09 | [With the keyboard of a phone open, the newest message is sometimes not in view](issues/keyboard-hides-the-newest.md) |
 | the next change that takes away or renames something in an answer | [A page from before an upgrade can meet answers that it cannot read](issues/old-page-new-answers.md) |
 | when somebody runs moot in such a network | [A server that reaches the internet only through a proxy cannot send webhooks](issues/webhooks-behind-a-proxy.md) |
 | M6-03 | [A webhook can reach an address that moot cannot see as its own](issues/addresses-that-moot-cannot-see.md) |

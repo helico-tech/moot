@@ -67,6 +67,13 @@ function AllSettings() {
   return <Page title="Settings" back={HOME} loading={<ListSkeleton rows={3} className="px-2 py-4" />}><Settings /></Page>;
 }
 
+/** `/settings/profile`: "Set a status" and "Edit profile" lead there too, and then the arrow leads back to where one pressed that. */
+function ProfilePage() {
+  const from = (useLocation().state as { from?: string } | null)?.from;
+  const back = !from || from.startsWith(SETTINGS.to) ? SETTINGS : from === HOME.to ? HOME : { label: "Back", to: from };
+  return <Page title={PROFILE.name} back={back} loading={<FormSkeleton picture />}><ProfileSettings /></Page>;
+}
+
 /** Those of a workspace. Their addresses leave out the workspace's own, which the router puts in front. */
 const OfWorkspace = () => (
   <Routes>
@@ -82,7 +89,7 @@ const OfWorkspace = () => (
         <Route path="/channels" element={<Channels />} />
         <Route path={SEARCH} element={<Page title="Search" back={HOME} loading={<SearchSkeleton />}><Search /></Page>} />
         <Route path={SETTINGS.to} element={<AllSettings />} />
-        <Route path={PROFILE.to} element={<Page title={PROFILE.name} back={SETTINGS} loading={<FormSkeleton picture />}><ProfileSettings /></Page>} />
+        <Route path={PROFILE.to} element={<ProfilePage />} />
         <Route path={ACCOUNT.to} element={<Page title={ACCOUNT.name} back={SETTINGS} loading={<FormSkeleton />}><Account /></Page>} />
         <Route path={NOTIFICATIONS.to} element={<Page title={NOTIFICATIONS.name} back={SETTINGS} loading={<NotificationsSkeleton />}><Notifications /></Page>} />
         <Route path={TOKENS.to} element={<Page title={TOKENS.name} back={SETTINGS} loading={<TokensSkeleton />}><Tokens /></Page>} />

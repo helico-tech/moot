@@ -101,6 +101,7 @@ async fn case(id: &str, s: &TestServer, small: &provider::Small) -> (Client, Val
             plans
         }
         "dm.open" => json!({"users": ["ada"]}),
+        "file.upload" => json!({"name": "plan.pdf", "content": "JVBERi0xLjc="}),
         "file.delete" => json!({"file_id": olga.upload("plan.pdf", "application/pdf", b"%PDF-1.7").await}),
         "user.create_bot" => json!({"handle": "stock-bot", "name": "Stock bot"}),
         "user.update" => json!({"status": "At the workshop"}),

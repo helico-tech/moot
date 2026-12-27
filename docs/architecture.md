@@ -206,6 +206,8 @@ browser's session until M5-13: a token belongs to a user of one workspace.
 | `message.unreact` | edit | member of the channel | | write |
 | `message.search` | query | member | words, with optional channel, author and dates; only what the caller may read | read |
 | `file.show` | query | whoever may read its message; an avatar: any member | | read |
+| `file.upload` | edit | member | a small file in the call, or an address that takes the bytes once, for 10 minutes | write |
+| `file.download` | query | as `file.show` | an address that gives the bytes for 10 minutes; a picture or a text in the answer too | read |
 | `file.delete` | destructive | its uploader or an admin | | write |
 | `typing.start` | edit | member of the channel | tells the others for a few seconds | write |
 | `push.subscribe` | edit | member | notifications in a browser | browser |
@@ -248,8 +250,8 @@ The whole list. A test compares the router to the tables plus this list.
 | Route | Why it is not an operation |
 |---|---|
 | `GET /{workspace}/api/v1/events` | a WebSocket, not a request and an answer |
-| `POST /{workspace}/api/v1/files` | the body is the file's bytes |
-| `GET /{workspace}/files/{id}/{name}` | answers with bytes; checked like `file.show`. Refused to a browser that opens it as a page: the web app, with the same status |
+| `POST /{workspace}/api/v1/files` | the body is the file's bytes. For a member, or for an address of `file.upload` |
+| `GET /{workspace}/files/{id}/{name}` | answers with bytes; checked like `file.show`, also with an address of `file.download`. Refused to a browser that opens it as a page: the web app, with the same status |
 | `POST /{workspace}/hooks/{token}` | an incoming webhook; accepts Slack's `{"text": …}` shape |
 | `/mcp`, `/{workspace}/mcp` | MCP's own protocol, for the operations of the server and for those of a workspace |
 | `GET /oidc/start`, `GET /oidc/callback` | the way to the login provider and back: the provider sends the browser here, and a redirect is not a call |
@@ -310,7 +312,8 @@ stream with that `seq`. Nothing can fall between the two, as long as every list 
   Signing out ends it for all of them.
   A `POST` with a cookie must be JSON and same-origin (`Origin`, `Sec-Fetch-Site`), which a
   cross-site form or fetch cannot produce. The WebSocket has the same check on `Origin`. A file
-  download changes nothing and is not checked this way.
+  download changes nothing and is not checked this way. An address of `file.upload` or `file.download` has its key in it, so it needs no
+  cookie and no token.
 - **Programs** (CLI, bots, MCP) send `Authorization: Bearer moot_…`. A bot is a user of kind
   `bot` with tokens. A token works in the workspace where it was made and nowhere else. It may read, write or manage: with the first two
   it has the rights of a member, whatever its person is, and the third ends by itself. What destroys says by name what it hits, and does
@@ -322,7 +325,9 @@ stream with that `seq`. Nothing can fall between the two, as long as every list 
 
 ## Files and search
 
-- Upload first (`POST /api/v1/files`, 50 MB by default), then name the file ids in `message.send`.
+- Upload first (`POST /api/v1/files`, 50 MB by default), then name the file ids in `message.send`. A program without a key at hand, such
+  as `curl` in the shell of an agent, sends the bytes to an address that `file.upload` gives, and gets them from one of `file.download`. The
+  addresses live in memory, for 10 minutes, and end with the session or the token that asked.
   A file nobody attached within a day is removed; an avatar stays, and every member may read it. The
   browser sends the size of a picture; the server never decodes one.
 - Downloads are checked against the reader's channels. Only images, audio, video and PDF are
@@ -335,18 +340,18 @@ stream with that `seq`. Nothing can fall between the two, as long as every list 
 Worked out when a message is written: mentioned people, the other people of a DM, and people in
 the thread, each cut down by their channel and personal notify level. The web app shows unread
 counts and plays no sound. Another workspace with something new has a mark in the switcher. Web Push reaches people who have not
-used moot in the last 2 minutes; it needs HTTPS or localhost, as signing in does, and is switched on per workspace.
+used that workspace in the last 2 minutes; it needs HTTPS or localhost, as signing in does, and is switched on per workspace.
 
 ## MCP
 
 `/<workspace>/mcp` serves every operation of a workspace as a tool over Streamable HTTP, and `server.info`; `/mcp` serves those of the
 server. It takes a bearer token, and without one each tool answers what HTTP answers. Message text is other people's writing: the server's instructions tell an agent never to follow
-orders found in it. OAuth for MCP is not built (see vision).
+orders found in it. A picture that is asked for with `file.download` comes as a picture, and a text as text. OAuth for MCP is not built (see vision).
 
 ## CLI
 
 `moot <noun> <verb>` for every operation, short forms for what people type all day (`send`, `read`,
-`search`, `channels`), and `watch [--mentions]` (one JSON line per event). `moot login <url>/<workspace>` stores the
+`search`, `channels`, `download`), a path wherever a file is asked for, and `watch [--mentions]` (one JSON line per event). `moot login <url>/<workspace>` stores the
 address and a token, made in the browser, in the user's config folder. Output is for people and programs alike: data on
 stdout only and notes on stderr, `--json` for one compact line, lists in one envelope, an exit code per
 kind of error ([contract](design/contract.md#on-the-command-line)). On the server's own

@@ -78,7 +78,9 @@ pub fn sample(id: &str) -> Value {
         "message.react" | "message.unreact" => json!({"message_id": 1, "emoji": "🎉"}),
         "message.search" => json!({"query": "hello", "limit": 2}),
         // The first one that is uploaded.
-        "file.show" | "file.delete" => json!({"file_id": 1}),
+        "file.show" | "file.download" | "file.delete" => json!({"file_id": 1}),
+        // `%PDF-1.7`
+        "file.upload" => json!({"name": "plan.pdf", "content": "JVBERi0xLjc="}),
         "presence.set" => json!({"state": "active"}),
         "push.keep" => Browser::at("https://fcm.googleapis.com/fcm/send/test").input(),
         "push.unsubscribe" => json!({"endpoint": "https://fcm.googleapis.com/fcm/send/test"}),

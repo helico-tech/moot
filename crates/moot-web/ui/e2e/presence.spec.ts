@@ -39,6 +39,13 @@ test("E2-05 typing", async ({ server }) => {
   await expect(message(phone, "I am here")).toBeVisible();
   expect(await typing(phone, "Mia Larsen is typing…").count()).toBe(0);
 
+  // A long name is cut by itself: the short one beside it stays, and so does the rest of the line.
+  const max = await server.join("max", "Maximiliane von Hohenberg-Lichtenstein"), tom = await server.join("tom", "Tom Becker");
+  for (const one of [max, tom]) await one.api("typing.start", { channel: 1 });
+  await expect(typing(phone, "Maximiliane von Hohenberg-Lichtenstein and Tom Becker are typing…")).toBeInViewport();
+  const parts = await phone.getByRole("main").getByRole("paragraph").filter({ hasText: /are typing…$/ }).locator("span").evaluateAll((all) => all.map((el) => [el.textContent, el.scrollWidth > el.clientWidth]));
+  expect(parts).toEqual([["Maximiliane von Hohenberg-Lichtenstein", true], [" and ", false], ["Tom Becker", false], [" are typing…", false]]);
+
   // Of a thread nobody hears.
   await expect(typing(his, "Cara Lind is typing…")).toHaveCount(0, { timeout: 7_000 });
   told = 0;
@@ -85,4 +92,17 @@ test("E2-06 presence", async ({ server }) => {
 
   await ben.open("/c/1");
   await expect(row(hers)).toHaveAccessibleName("Ben Okafor, active");
+});
+
+test("on a phone nobody in the list of people changes places under the finger", async ({ server }) => {
+  const mia = await server.setup(), ada = await server.join("ada", "Ada Berg"), ben = await server.join("ben", "Ben Okafor");
+  const phone = await mia.open("/c/1/people", { size: "phone" });
+  await expect(people(phone)).toHaveText([/Mia Larsenactive/, /Ada Bergaway/, /Ben Okaforaway/]);
+  await ben.open("/c/1");
+  await expect(people(phone)).toHaveText([/Mia Larsenactive/, /Ada Bergaway/, /Ben Okaforactive/]);
+  await (await ada.open("/c/1")).close();
+  // The next time it opens it starts with who is there.
+  await phone.getByRole("button", { name: "Back to #general" }).tap();
+  await phone.getByRole("main").getByRole("button", { name: /general/ }).first().tap();
+  await expect(people(phone).first()).toHaveText(/Ben Okaforactive/);
 });

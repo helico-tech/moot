@@ -6,7 +6,7 @@ import type { Boot } from "@/api/events";
 import { listKey, loadNewer, loadOlder, lookAgain, type Message as Of, type Page, readPage, readRun } from "@/api/messages";
 import { react } from "@/api/reactions";
 import { firstNew, markRead, nothingNew } from "@/api/read";
-import { drop, inOrder, listed, sendAgain, type Unsent, useUnsent } from "@/api/unsent";
+import { drop, inOrder, listed, sendAgain, type Unsent, useUnsent, useWritten } from "@/api/unsent";
 import { isAdmin } from "@/app/boot";
 import { hasBar, useConnection } from "@/app/connection";
 import { useImageViewer } from "@/app/later";
@@ -155,7 +155,7 @@ export function Messages(props: Props) {
   });
 
   // Who writes goes to the end, wherever they were reading. Where the list is missing that is a reason to ask for it again.
-  const unsent = useUnsent(id, user, thread), last = Math.max(0, ...unsent.map((one) => one.id)), [written, setWritten] = useState(last);
+  const unsent = useUnsent(id, user, thread), last = useWritten(id, thread), [written, setWritten] = useState(last);
   if (last > written) {
     setWritten(last);
     setView({ round: view.round, wrote: true });

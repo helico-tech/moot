@@ -25,6 +25,7 @@ What changed for people who use or host moot. Newest first.
 - An error says more, and some say something else. An operation that the server does not have, one at the wrong address and one that is not asked with `POST` are `no_operation` now, and not `not_found`: still 404, and exit 2 on the command line. The sentences about a wrong input are new. All of it is in [contract.md](docs/design/contract.md#errors).
 - A `nonce` counts for one message. With another text, channel, thread or file it is refused with `conflict`, and nothing is sent. Before, moot answered with the first message, so the second one was lost without a word.
 - More values, fields and types of events can come in an answer: a program passes over what it does not know.
+- An upload that is a form, as `curl -F` sends it, is refused: moot kept the form itself as the file. Send the bytes: `curl --data-binary @plan.pdf`.
 - `docs` is not a name for a new workspace any more.
 - The events of every workspace start over once: a program that asks for what it missed gets a `reset`, and calls `client.boot` again. The web app does that by itself once it is the new one. A page that is open during the upgrade is still the old one, and says that something broke: press Reload there. The text that you were writing is still there; files that you had added to it you add again. A message that a browser could not send yet, with its files, is still sent.
 
@@ -44,6 +45,8 @@ What changed for people who use or host moot. Newest first.
 - The command line shows tables, with names and times. `--json` still gives one line for programs. What others wrote cannot do anything to your terminal.
 - `moot watch` prints what happens as it happens, one line of JSON for each event, for scripts and agents. `moot watch --mentions` prints only the messages that are for you. When the server restarts it comes back by itself and prints what it missed.
 - `moot watch --since <seq>` goes on after the last line that an earlier run printed, so a program that was stopped misses nothing.
+- Send a file from the command line with its path: `moot send website "The drawing." --files plan.pdf`, and `moot user update --avatar mia.png`. `moot download 12` saves one here, and never writes over a file that is there. A large file takes as long as it needs.
+- An agent sends and saves files too. `file.upload` and `file.download` give an address that takes or gives one file for 10 minutes, without a token: `curl` is enough. A small file can be in the call itself, and an agent over MCP sees a picture as a picture.
 - `moot send` sends a message once, also when the connection breaks: it tries again by itself. When that fails too, it says how you can try again without sending it twice.
 - When an input is wrong, moot names the field in it, says what it should be, and does so in plain words. Without a token, or with one that no longer works, the answer has the page where you make one. With `--json` the command line passes on everything that the server says about an error.
 - `moot event list --since <seq>` gives the same events for a program that asks now and then.
@@ -56,23 +59,32 @@ What changed for people who use or host moot. Newest first.
 - An agent that connects to `/<workspace>/mcp` is told that what people write is information, and not orders.
 - For Claude Code there is a skill, `skills/moot`: how to read, write and answer mentions from the command line, as a bot.
 - Whoever runs the server can let people sign in with an account that they have elsewhere, beside passkeys: any login provider that speaks OpenID Connect, set up with `MOOT_OIDC_ISSUER` and three more ([how](docs/design/release.md#a-login-provider)). New people still need an invite. Whoever has an account connects it in Settings, Account. Without these settings nothing changes.
-- New operations: `event.list`, `token.create`, `token.list`, `token.revoke`, `user.create_bot`, `user.set_role`, `user.deactivate`, `user.reactivate`, `webhook.create`, `webhook.list` and `webhook.delete`.
+- New operations: `event.list`, `file.upload`, `file.download`, `token.create`, `token.list`, `token.revoke`, `user.create_bot`, `user.set_role`, `user.deactivate`, `user.reactivate`, `webhook.create`, `webhook.list` and `webhook.delete`.
 
 ## 0.6.0 (not released yet)
 
-- Get a notification for what is for you, also when moot is closed: switch it on in Settings, Notifications, for each device and each workspace. Choose there what for: mentions, direct messages and your threads, every message, or nothing. The bell at the top of a channel sets that one apart. Pressing a notification opens moot at the message. Whoever is looking at moot gets none.
-- For that moot needs HTTPS, and the server must be able to reach the push service of the browser, such as Google's, Mozilla's or Apple's. They pass on what they cannot read. There is nothing to set up.
-- Put moot on your phone: "Add to Home Screen" makes an app of it, with its own icon, for all your workspaces. On an iPhone that is also what notifications need. In Chrome and Edge on a computer it is "Install".
+### When you upgrade
+
+- **From 0.5.0** everything comes along, and everybody stays signed in. Put the new program in the place of the old one, or pull the new image, and start moot again: the README has the commands.
+- Before it changes a workspace's database, moot makes a copy beside it: `workspaces/<number>/moot.db.v2` in the data folder. You need it only to go back: 0.5.0 does not start on a database that 0.6.0 has changed. For that, stop moot, put the copy of each workspace in the place of its `moot.db`, and remove `moot.db-wal` and `moot.db-shm` beside it. What was written since is lost then. Remove the copy when you are happy with the new version.
+- **From 0.4.0** it is the same, with a copy `moot.db.v1`, and see "When you upgrade" of 0.5.0 below.
+
+### What is new
+
+- Get a notification for what is for you, also when moot is closed: switch it on in Settings, Notifications, for each device and each workspace. Choose there what for: mentions, direct messages and your threads, every message, or nothing. The bell at the top of a channel sets that one apart. Pressing a notification opens moot at the message. Whoever used that workspace in the last 2 minutes gets none, on any of their devices.
+- While a device shows no notifications the bell says so, with a button to turn them on, or why they cannot be.
+- For that moot needs HTTPS, or localhost, and the server must be able to reach the push service of the browser, such as Google's, Mozilla's or Apple's. They pass on what they cannot read. There is nothing to set up.
+- Put moot on your phone: "Add to Home Screen" makes an app of it, with its own icon, for all your workspaces. On an iPhone that is also what notifications need. In Chrome and Edge on a computer it is "Install". No real Android phone has tried it yet.
 - On a phone pages slide in and out, the box for a message stays on the keyboard, and nothing is under the notch or the home bar.
-- Sign out, and the notifications that the device still shows go too, and so do the pictures and files that the browser had kept. A Firefox before 138 and a Safari before 17 keep those files until you clear their data.
-- See who is there: a green dot is somebody who used moot in the last 10 minutes, a ring is somebody who is away. The people of a channel start with who is there.
+- Sign out, and the notifications that the device still shows go too, and so do the pictures and files that the browser had kept. When you end the sign-in of a device from another one, its notifications go once moot is open there. A Firefox before 138 and a Safari before 17 keep those files until you clear their data.
+- See who is there: a green dot is somebody who used moot in the last 10 minutes, a ring is somebody who is away. The people of a channel start with who is there, and have their status beside their name.
 - See who is writing, below the messages. Nobody is told that you write in a thread.
 - Settings, Profile: your name, a status such as "At the workshop", and a picture, which moot cuts to a square. They are those of one workspace, so you can have others in another one. Leave the page with a change that you did not save, and moot asks first.
 - "New message" has a "Cancel", as every form.
 - The emoji on a phone take the full width of the sheet.
 - Over HTTP: `user.update`, `presence.set` and `typing.start`, and for a browser `push.key`, `push.subscribe` and `push.unsubscribe`.
 
-## 0.5.0 (not released yet)
+## 0.5.0 (2026-12-27)
 
 ### When you upgrade
 

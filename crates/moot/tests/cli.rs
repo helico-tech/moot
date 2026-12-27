@@ -739,6 +739,26 @@ async fn no_secret_is_written_down() {
         assert!(start.elapsed() < Duration::from_secs(10), "the log says nothing of the outgoing webhook");
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
+    // The addresses that take and give a file: used, sent as what they are not, and with a database that is broken.
+    let made = async |op: &str, input: Value, field: &str| {
+        let made: Value = post(&server, op, &second, input.to_string()).await.json().await.unwrap();
+        made[field].as_str().unwrap_or_else(|| panic!("{made}")).to_string()
+    };
+    let bytes = |to: &str| reqwest::Client::new().post(to).body("the plan").send();
+    let up = made("file.upload", json!({"name": "plan.txt"}), "upload_url").await;
+    let file: Value = bytes(&up).await.unwrap().json().await.unwrap();
+    assert_eq!(bytes(&up).await.unwrap().status(), 410);
+    let open_up = made("file.upload", json!({"name": "plan.txt"}), "upload_url").await;
+    let down = made("file.download", json!({"file_id": file["id"]}), "download_url").await;
+    assert_eq!(reqwest::get(&down).await.unwrap().text().await.unwrap(), "the plan");
+    let key_of = |url: &str| url.split_once("?key=").unwrap().1.to_string();
+    let (up, open_up, down) = ((key_of(&up), up), (key_of(&open_up), open_up), (key_of(&down), down));
+    for (key, _) in [&up, &open_up, &down] {
+        assert_eq!(post(&server, key, &second, "{}".into()).await.status(), 404);
+    }
+    workspace.write(|tx, _| Ok(tx.execute_batch("ALTER TABLE files RENAME COLUMN name TO x")?)).await.unwrap();
+    assert_eq!(bytes(&open_up.1).await.unwrap().status(), 500);
+    assert_eq!(reqwest::get(&down.1).await.unwrap().status(), 500);
     workspace.write(|tx, _| Ok(tx.execute_batch("ALTER TABLE webhooks RENAME COLUMN hash TO x")?)).await.unwrap();
     assert_eq!(built(format!("{hooks}/{into}")).await.unwrap().status(), 500);
     drop(workspace);
@@ -748,21 +768,9 @@ async fn no_secret_is_written_down() {
 
     let setup = link.split_once('#').unwrap().1;
     let passkey = "what a passkey says";
-    let secrets = [
-        setup,
-        invite,
-        sign_in_link,
-        link_used,
-        attempt,
-        passkey,
-        &token,
-        into,
-        wrong,
-        "a broken token",
-        &manages,
-        question,
-        page,
-    ];
+    let (up, open_up, down) = (up.0.as_str(), open_up.0.as_str(), down.0.as_str());
+    let of_links = [setup, invite, sign_in_link, link_used, attempt, passkey, &token, into, wrong, "a broken token"];
+    let secrets = [&of_links[..], &[&manages, question, page, up, open_up, down]].concat();
     let cookies = [&first, &second, &ben].map(|cookie| cookie.split_once('=').unwrap().1);
     // While it runs, what is new is in the second file. The end moves it into the first.
     drop(store);
@@ -1662,12 +1670,8 @@ fn a_newer_server() {
     assert_eq!(got["retryable"], true);
 }
 
-/// contract.md, section 1, "A second try": a proxy that breaks the line after the server has done it.
-#[tokio::test]
-async fn sent_once() {
-    let home = tempfile::tempdir().unwrap();
-    let home = home.path();
-    let (server, cookie, _) = signed_in(home).await;
+/// A proxy before this server, that breaks the line after a message was sent, as often as the number says. `answers`: what the server may say.
+fn breaks_sends(server: &Server, answers: &'static [&'static str]) -> (String, Arc<AtomicUsize>) {
     let (breaks, addr) = (Arc::new(AtomicUsize::new(0)), server.addr.clone());
     let left = Arc::clone(&breaks);
     let proxy = stand_in(move |asked| {
@@ -1677,11 +1681,22 @@ async fn sent_once() {
         there.write_all(&[&asked[..end], b"connection: close\r\n", &asked[end..]].concat()).unwrap();
         let mut answer = Vec::new();
         there.read_to_end(&mut answer).unwrap();
-        assert!(answer.starts_with(b"HTTP/1.1 200"), "{}", String::from_utf8_lossy(&answer));
+        let known = answers.iter().any(|status| answer.starts_with(format!("HTTP/1.1 {status}").as_bytes()));
+        assert!(known, "{}", String::from_utf8_lossy(&answer));
         let is_send = asked.starts_with(b"POST /harbour-bikes/api/v1/message.send ");
         let breaks = is_send && left.try_update(Relaxed, Relaxed, |left| left.checked_sub(1)).is_ok();
         if breaks { Vec::new() } else { answer }
     });
+    (proxy, breaks)
+}
+
+/// contract.md, section 1, "A second try": a proxy that breaks the line after the server has done it.
+#[tokio::test]
+async fn sent_once() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let (server, cookie, _) = signed_in(home).await;
+    let (proxy, breaks) = breaks_sends(&server, &["200"]);
     let there = format!("{proxy}/harbour-bikes");
     assert_eq!(login(home, &there, &token(&server, &cookie).await).0, Some(0));
     let texts = || {
@@ -1733,6 +1748,257 @@ async fn sent_once() {
     let (code, _, stderr) = run(home, &["send", "general", "five", "--server", "http://127.0.0.1:1/test"]);
     assert_eq!(code, Some(6), "{stderr}");
     assert!(!stderr.contains("sent"), "{stderr}");
+}
+
+/// The same with a file on this computer: it is there once too, and so is the message.
+#[tokio::test]
+async fn sent_once_with_a_file() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let (server, cookie, _) = signed_in(home).await;
+    let (proxy, breaks) = breaks_sends(&server, &["200", "409"]);
+    assert_eq!(login(home, &format!("{proxy}/harbour-bikes"), &token(&server, &cookie).await).0, Some(0));
+    for name in ["plan.txt", "list.txt"] {
+        fs::write(home.join(name), format!("this is {name}")).unwrap();
+    }
+    let error = |args: &[&str]| {
+        let (code, stdout, stderr) = run(home, args);
+        assert_eq!(stdout, "");
+        (code, serde_json::from_str::<Value>(&stderr).unwrap()["error"].take())
+    };
+    let messages = || {
+        let log: Value = serde_json::from_str(&run(home, &["read", "general", "--json"]).1).unwrap();
+        log["items"].as_array().unwrap().iter().filter(|one| one["text"] == "The plans.").cloned().collect::<Vec<_>>()
+    };
+
+    let command = ["send", "general", "The plans.", "--json", "--files", "plan.txt", "--files", "list.txt"];
+    breaks.store(2, Relaxed);
+    let (code, first) = error(&command);
+    assert_eq!((code, &first["retryable"]), (Some(6), &json!(false)));
+    let how =
+        first["message"].as_str().unwrap().split_once(" It may have been sent. To try again, add --nonce ").unwrap().1;
+    let (nonce, rest) = how.split_once(" to the same command, and write --files ").unwrap();
+    let ids = rest.strip_suffix(" in place of the paths.").unwrap();
+    let sent = messages();
+    assert_eq!(sent.len(), 1);
+    let of_files = |message: &Value| -> Vec<(String, String)> {
+        let files = message["files"].as_array().unwrap().iter();
+        files.map(|file| (file["id"].to_string(), file["name"].as_str().unwrap().into())).collect()
+    };
+    let (one, two) = ids.split_once(',').unwrap();
+    assert_eq!(of_files(&sent[0]), [(one.into(), "plan.txt".into()), (two.into(), "list.txt".to_string())]);
+
+    // What the error names: the same message, and still one.
+    let (code, again, stderr) =
+        run(home, &["send", "general", "The plans.", "--json", "--nonce", nonce, "--files", ids]);
+    assert_eq!((code, stderr.as_str()), (Some(0), ""));
+    assert_eq!(serde_json::from_str::<Value>(&again).unwrap()["id"], sent[0]["id"]);
+    // Whoever leaves the paths there hears which message it is.
+    let (code, conflict) = error(&[&command[..], &["--nonce", nonce]].concat());
+    assert_eq!((code, &conflict["code"]), (Some(5), &json!("conflict")));
+    assert!(conflict["message"].as_str().unwrap().contains(&sent[0]["id"].to_string()), "{conflict}");
+    assert_eq!(messages(), sent);
+
+    // With a nonce of one's own the ids are all that changes.
+    breaks.store(2, Relaxed);
+    let (_, own) = error(&["send", "general", "Mine.", "--json", "--nonce", "mine-1", "--files", "plan.txt"]);
+    let own = own["message"].as_str().unwrap();
+    assert!(own.contains(" To try again, write --files ") && !own.contains("--nonce"), "{own}");
+    server.end("-TERM").await;
+}
+
+/// contract.md, section 1: a field that takes an upload takes a path, and `moot download` never leaves the folder or writes over a file.
+#[tokio::test]
+async fn a_file_there_and_back() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let (_server, _, _) = signed_in(home).await;
+    let ok = |args: &[&str]| {
+        let (code, stdout, stderr) = run(home, args);
+        assert_eq!((code, stderr.as_str()), (Some(0), ""), "{args:?}");
+        stdout
+    };
+    let json = |args: &[&str]| serde_json::from_str::<Value>(&ok(&[args, &["--json"][..]].concat())).unwrap();
+    let work = home.join("work");
+    fs::create_dir(&work).unwrap();
+    // Not text, and longer than one piece.
+    let plan: Vec<u8> = b"%PDF-1.7\n".iter().copied().chain((0..300_000_u32).map(|n| (n * 7 % 251) as u8)).collect();
+    fs::write(work.join("plan.pdf"), &plan).unwrap();
+    fs::write(work.join("notes.md"), "# Notes").unwrap();
+    fs::write(home.join("12"), "twelve").unwrap();
+
+    // Paths and ids beside each other, in the order that was typed.
+    let notes = json(&["file", "upload", "work/notes.md"]);
+    assert_eq!((&notes["upload_url"], &notes["expires_at"]), (&json!(null), &json!(null)));
+    let notes_id = notes["file"]["id"].to_string();
+    let sent = json(&["send", "general", "Two.", "--files", "work/plan.pdf", "--files", &notes_id, "--files", "./12"]);
+    let files = sent["files"].as_array().unwrap();
+    let about: Vec<_> =
+        files.iter().map(|file| (file["name"].as_str().unwrap(), file["type"].as_str().unwrap())).collect();
+    let unknown = "application/octet-stream";
+    assert_eq!(about, [("plan.pdf", "application/pdf"), ("notes.md", "text/markdown"), ("12", unknown)]);
+    let plan_id = files[0]["id"].to_string();
+    // Somebody at a terminal sees which number to give to `moot download`.
+    for args in [&["read", "general"][..], &["message", "show", &sent["id"].to_string()]] {
+        let shown = ok(args);
+        assert!(shown.contains(&format!("[file {plan_id}: plan.pdf]")), "{shown}");
+    }
+
+    // Here, with its own name; elsewhere; in a folder; and on stdout.
+    assert_eq!(ok(&["download", &plan_id]), "plan.pdf\n");
+    assert!(fs::read(home.join("plan.pdf")).unwrap() == plan);
+    let saved = json(&["file", "download", &plan_id, "work/new.pdf"]);
+    assert_eq!((&saved["path"], &saved["file"]["id"]), (&json!("work/new.pdf"), &files[0]["id"]));
+    assert!(fs::read(work.join("new.pdf")).unwrap() == plan);
+    assert_eq!(ok(&["download", &files[2]["id"].to_string(), "work"]), "work/12\n");
+    let out = moot(home).args(["download", &plan_id, "-"]).output().unwrap();
+    assert!(out.status.success() && out.stdout == plan && out.stderr.is_empty());
+    let inline = json(&["download", &notes_id, "--inline"]);
+    assert_eq!((&inline["content"], home.join("notes.md").exists()), (&json!("# Notes"), false));
+
+    // What is there stays, whichever way it is named, and also a link to nowhere.
+    fs::write(home.join("plan.pdf"), "mine").unwrap();
+    std::os::unix::fs::symlink(home.join("elsewhere"), home.join("link")).unwrap();
+    let there = format!("There is already a plan.pdf here. Say where to save it: moot download {plan_id} <path>\n");
+    assert_eq!(run(home, &["download", &plan_id]), (Some(5), String::new(), there));
+    for path in ["plan.pdf", "link", "work/plan.pdf"] {
+        let (code, _, stderr) = run(home, &["download", &plan_id, path]);
+        let says = format!("There is already a {path}, and moot never writes over a file. Say another path.\n");
+        assert_eq!((code, stderr), (Some(5), says));
+    }
+    assert_eq!(run(home, &["download", &plan_id, "."]).0, Some(5));
+    assert_eq!(fs::read_to_string(home.join("plan.pdf")).unwrap(), "mine");
+    assert!(!home.join("elsewhere").exists());
+    assert_eq!(run(home, &["download", &plan_id, "nowhere/x.pdf"]).0, Some(2));
+
+    // Names that somebody else chose.
+    fs::write(home.join(".zshrc"), "mine too").unwrap();
+    for (name, here) in [("../x", "x"), (".zshrc", "zshrc"), ("..", "file")] {
+        let id = json(&["file", "upload", name, "--content", "aGk="])["file"]["id"].to_string();
+        let shown = ok(&["download", &id, "work"]);
+        assert_eq!(shown, format!("work/{here}\n"), "{name}");
+        assert_eq!(fs::read_to_string(work.join(here)).unwrap(), "hi");
+    }
+    assert!(!home.join("x").exists());
+    assert_eq!(fs::read_to_string(home.join(".zshrc")).unwrap(), "mine too");
+
+    // A picture for oneself. Its size is not said, and the bytes decide what it is.
+    let picture = [b"\x89PNG\r\n\x1a\n".as_slice(), &[0; 40]].concat();
+    fs::write(home.join("mia.png"), &picture).unwrap();
+    let mia = json(&["user", "update", "--avatar", "mia.png"]);
+    assert!(mia["user"]["avatar_url"].as_str().is_some_and(|url| url.contains("/files/")), "{mia}");
+
+    // Nothing is sent before all of it can be read.
+    let next = || json(&["file", "upload", "work/notes.md"])["file"]["id"].as_i64().unwrap();
+    let before = next();
+    for (path, why) in [
+        ("nothing.pdf", "Cannot read nothing.pdf: there is no such file."),
+        ("work", "work is a folder. Send a file."),
+        ("/dev/null", "/dev/null is not a file."),
+    ] {
+        let (code, _, stderr) = run(home, &["send", "general", "x", "--files", "plan.pdf", "--files", path, "--json"]);
+        let error = serde_json::from_str::<Value>(&stderr).unwrap()["error"].take();
+        assert_eq!((code, &error["message"], &error["field"]), (Some(2), &json!(why), &json!("file_ids")));
+    }
+    assert_eq!(next(), before + 1, "something was uploaded");
+    // What the server refuses while it still comes is said, and not that the line broke. The limit is 50 MB.
+    File::create(home.join("big.mov")).unwrap().set_len(50_000_001).unwrap();
+    let (code, _, stderr) = run(home, &["file", "upload", "big.mov"]);
+    assert_eq!((code, stderr.as_str()), (Some(2), "big.mov is too big. The limit is 50 MB.\n"));
+    let (code, _, stderr) = run(home, &["file", "upload", "nothing.pdf"]);
+    assert_eq!((code, stderr.as_str()), (Some(2), "Cannot read nothing.pdf: there is no such file.\n"));
+}
+
+/// contract.md, section 1: no clock runs on the whole of a file. Only one that stands still is given up.
+#[test]
+fn a_slow_file() {
+    const SIZE: usize = 6_000_000;
+    const STILL: Duration = Duration::from_millis(1000);
+    /// A server for one file: it moves a tenth of it, waits, and so on, up to this many tenths.
+    fn slow(tenths: usize) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let there = url.clone();
+        let serve = move |client: TcpStream| {
+            let mut client = BufReader::new(client);
+            let (mut head, mut size) = (String::new(), 0);
+            while !head.ends_with("\r\n\r\n") {
+                let start = head.len();
+                assert!(client.read_line(&mut head).unwrap() > 0, "{head}");
+                if let Some(says) = head[start..].to_lowercase().strip_prefix("content-length: ") {
+                    size = says.trim().parse().unwrap();
+                }
+            }
+            let file = json!({"id": 1, "name": "big.bin", "type": "application/octet-stream", "size": SIZE});
+            let mut tenth = vec![7; SIZE / 10];
+            if head.starts_with("POST /test/api/v1/file.") {
+                client.read_exact(&mut vec![0; size]).unwrap();
+                let output = json!({
+                    "file": file, "expires_at": 1, "upload_url": format!("{there}/test/api/v1/files?key=x"),
+                    "download_url": format!("{there}/test/files/1/big.bin?key=x"),
+                });
+                client.get_mut().write_all(&answer("200 OK", &output.to_string())).unwrap();
+            } else if head.starts_with("POST /test/api/v1/files?key=x ") {
+                assert!(size == SIZE && !head.contains("authorization"), "{head}");
+                for _ in 0..tenths {
+                    thread::sleep(STILL / 4);
+                    client.read_exact(&mut tenth).unwrap();
+                }
+                if tenths < 10 {
+                    thread::sleep(STILL * 30);
+                }
+                client.get_mut().write_all(&answer("200 OK", &file.to_string())).unwrap();
+            } else {
+                assert!(head.starts_with("GET /test/files/1/big.bin?key=x "), "{head}");
+                let start = format!("HTTP/1.1 200 OK\r\ncontent-length: {SIZE}\r\nconnection: close\r\n\r\n");
+                client.get_mut().write_all(start.as_bytes()).unwrap();
+                for _ in 0..tenths {
+                    thread::sleep(STILL / 4);
+                    client.get_mut().write_all(&tenth).unwrap();
+                }
+                if tenths < 10 {
+                    thread::sleep(STILL * 30);
+                }
+            }
+        };
+        thread::spawn(move || {
+            for client in listener.incoming() {
+                let (serve, client) = (serve.clone(), client.unwrap());
+                thread::spawn(move || serve(client));
+            }
+        });
+        url
+    }
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    fs::write(home.join("up.bin"), vec![7; SIZE]).unwrap();
+    let run = |url: &str, args: &[&str]| {
+        let there = format!("{url}/test");
+        fs::create_dir_all(home.join(".config/moot")).unwrap();
+        let logins = json!({"last": there, "logins": {&there: "moot_not-a-real-token"}}).to_string();
+        fs::write(home.join(".config/moot/logins.json"), logins).unwrap();
+        let start = Instant::now();
+        let out = moot(home).args(args).env("MOOT_TEST_STALL", STILL.as_millis().to_string()).output().unwrap();
+        (out.status.code(), text(out.stdout), text(out.stderr), start.elapsed())
+    };
+
+    let whole = slow(10);
+    let (code, _, stderr, took) = run(&whole, &["file", "upload", "up.bin"]);
+    assert!(code == Some(0) && took > STILL * 2, "{took:?} {stderr}");
+    let (code, stdout, stderr, took) = run(&whole, &["download", "1"]);
+    assert!(code == Some(0) && took > STILL * 2, "{took:?} {stderr}");
+    assert_eq!(stdout, "big.bin\n");
+    assert!(fs::read(home.join("big.bin")).unwrap() == fs::read(home.join("up.bin")).unwrap());
+
+    fs::remove_file(home.join("big.bin")).unwrap();
+    let stops = slow(3);
+    let says = format!("The line to moot at {stops}/test stopped: nothing moved for 1 seconds.\n");
+    for args in [&["file", "upload", "up.bin"][..], &["download", "1"]] {
+        let (code, stdout, stderr, took) = run(&stops, args);
+        assert_eq!((code, stdout.as_str(), stderr.as_str()), (Some(6), "", says.as_str()));
+        assert!(took < STILL * 20, "{took:?}");
+    }
+    assert!(!home.join("big.bin").exists(), "half of it stayed");
 }
 
 /// An address where a connection never comes about, as behind a firewall. Here it is one that never answers the start of TLS.

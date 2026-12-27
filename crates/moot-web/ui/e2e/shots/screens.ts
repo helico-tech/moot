@@ -392,7 +392,7 @@ export const screens: Screen[] = [
     at: "server",
     before: (page) => page.route("**/api/v1/account.show", async (route) => {
       const response = await route.fetch(), mine = (await response.json()) as Output<"account.show">;
-      await route.fulfill({ response, json: { ...mine, workspaces: { ...mine.workspaces, items: [] } } });
+      await route.fulfill({ response, json: { ...mine, workspaces: [] } satisfies Output<"account.show"> });
     }),
   },
   { id: "invite/empty", path: inviteLink(), as: "nobody", allow: [/401/] },
@@ -787,7 +787,7 @@ export const screens: Screen[] = [
       Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1" });
       delete (window as Partial<Window & { PushManager: unknown }>).PushManager;
     }),
-    reach: (page) => page.getByText("Add moot to your Home Screen first").waitFor(),
+    reach: (page) => page.getByText("add moot to your Home Screen").waitFor(),
   },
   { id: "settings/people", path: "/settings/people" },
   { id: "settings/people-member", path: "/settings/people", as: PRIYA },

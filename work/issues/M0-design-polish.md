@@ -2,7 +2,7 @@
 
 **Found in** the review of M0, [M0.md](../design-review/M0.md). **Pick up with** the next story that touches the file.
 
-40 problems are left. None is a blocker or major: the two majors that are open are in the record, and wait for the owner. An id names the round
+39 problems are left. None is a blocker or major: the two majors that are open are in the record, and wait for the owner. An id names the round
 and the finding; several ids are one problem that was found more than once. Where a line says that ui.md changes, change the page in the
 same commit. When a problem is fixed, take its line out, and delete this file with the last one.
 
@@ -45,8 +45,6 @@ same commit. When a problem is fixed, take its line out, and delete this file wi
   and lower, not where its hint stands. **Do:** the label's column, at the hint's distance.
 - **kit/controls**, phone, both themes (minor; R1-03). The options of a radio group are unevenly spaced after one with a hint.
   **Do:** the same space below an option with a hint.
-- **`components/ui/choice.tsx`**, phone (minor; R1-74). When a label takes two lines, the hint lies over the second. **Do:**
-  `max-sm:py-2.5` beside `max-sm:min-h-11`.
 - **kit/controls, kit/dialog**, every size and theme (polish; R1-16, R2-11). The ring of a field takes all 4 px between it and its
   label or error. **Do:** draw the ring on the border, or make the gap 8 px.
 - **kit/controls**, desktop, both themes (polish; R2-39). The list of a select opens 4 px below its field, that of a combobox 8

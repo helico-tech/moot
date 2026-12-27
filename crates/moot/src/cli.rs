@@ -15,6 +15,7 @@ use reqwest::redirect::Policy;
 use serde_json::{Map, Value, json};
 
 use crate::args::{self, kebab};
+use crate::files;
 use crate::help;
 use crate::login::Logins;
 use crate::project::Project;
@@ -25,11 +26,20 @@ use crate::show::{self, Names, plain};
 pub const HERE: &str = "http://localhost:8484";
 
 /// What people type all day: an operation under a short name, with its texts and its arguments.
-const SHORT: [(&str, &str, &[&str]); 4] = [
+const SHORT: [(&str, &str, &[&str]); 5] = [
     ("read", "message.list", &["moot read website --limit 20", "moot read website --thread 4210"]),
     ("search", "message.search", &["moot search bike rack", "moot search invoice --author tom --from 7d"]),
-    ("send", "message.send", &["moot send website \"The new rack is in.\"", "git log -1 | moot send @tom -"]),
+    (
+        "send",
+        "message.send",
+        &[
+            "moot send website \"The new rack is in.\"",
+            "git log -1 | moot send @tom -",
+            "moot send website \"The drawing.\" --files plan.pdf",
+        ],
+    ),
     ("channels", "channel.list", &["moot channels"]),
+    ("download", "file.download", &["moot download 12", "moot download 12 plans/new.pdf"]),
 ];
 
 fn op(id: &str) -> Option<&'static Op> {
@@ -69,7 +79,12 @@ fn long(op: &Op) -> String {
 
 fn command(op: &Op, name: &str, details: &str, examples: &[&str]) -> Command {
     let command = Command::new(name.to_string()).about(op.summary());
-    let command = command.args(args::from_schema(&op.input_schema(), op.positional)).arg(as_json());
+    let mut command = command.args(args::from_schema(op.id, &op.input_schema(), op.positional)).arg(as_json());
+    // Where the file goes is of this computer, so the server does not know it.
+    if op.id == "file.download" {
+        let text = "Where to save it. - prints it [default: its own name, in this folder]";
+        command = command.arg(Arg::new("path").index(op.positional.len() + 1).help(text));
+    }
     help::page(command, details, examples, true)
 }
 
@@ -93,8 +108,18 @@ pub fn run(name: &str, args: &ArgMatches) -> ExitCode {
         if input["text"] == "-" {
             input["text"] = stdin()?.into();
         }
+        let ids = files::send_paths(&client, op, &mut input).await?;
         let output = match op.id {
-            "message.send" => send(&client, input).await?,
+            "message.send" => send(&client, input, &ids).await?,
+            // With `content` the name is only a name.
+            "file.upload" if input["content"].is_null() => files::upload(&client, input).await?,
+            "file.download" => {
+                let path = args.get_one::<String>("path").map(String::as_str);
+                match files::download(&client, op, input, path).await? {
+                    Some(output) => output,
+                    None => return Ok((String::new(), None)),
+                }
+            }
             _ => match client.call(op.id, &input).await {
                 Err(e) if !as_json && e.link().is_some() => ask_a_person(&client, op.id, input, e).await?,
                 Err(e) if !as_json && at_a_terminal() => {
@@ -112,6 +137,9 @@ pub fn run(name: &str, args: &ArgMatches) -> ExitCode {
         };
         if as_json {
             return Ok((show::json(&output) + "\n", None));
+        }
+        if let ("file.download", Some(path)) = (op.id, output["path"].as_str()) {
+            return Ok((plain(path) + "\n", None));
         }
         let names = match op.id {
             "client.boot" => Names::of(&output),
@@ -341,20 +369,26 @@ pub struct Client {
 
 impl Client {
     pub fn new(address: Address, token: Option<String>) -> Result<Self, Failure> {
-        let http = reqwest::Client::builder();
-        // To a proxy `localhost` is itself. And it would see the token, or the secret in a link.
-        let http = if address.is_local() { http.no_proxy() } else { http };
-        let http = http
-            // So that whoever is asked to say yes sees that a terminal asked.
-            .user_agent(concat!("moot/", env!("CARGO_PKG_VERSION")))
-            // The shorter one, so that an address where nobody answers is known as one where nothing was sent.
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(30))
-            // moot never sends one, and it could lead to another server, with the token.
-            .redirect(Policy::none())
-            .build()
-            .map_err(|e| Failure::here(ErrorCode::Internal, e.to_string()))?;
+        let http = http(&address, Some(Duration::from_secs(30)))?;
         Ok(Self { http, address, token })
+    }
+
+    /// For the bytes of a file: whoever uses it looks whether they move.
+    pub fn without_a_clock(&self) -> Result<reqwest::Client, Failure> {
+        http(&self.address, None)
+    }
+
+    /// A whole address of this server that an operation gave. It is asked where this client asks, whatever name `MOOT_URL` puts in
+    /// there: so its key goes to no other server.
+    pub fn behind_the_same(&self, given: &Value) -> Result<reqwest::Url, Failure> {
+        let given = given.as_str().and_then(|url| reqwest::Url::parse(url).ok());
+        let url = given.zip(reqwest::Url::parse(self.address.real()).ok()).map(|(given, mut here)| {
+            here.set_path(given.path());
+            here.set_query(given.query());
+            here
+        });
+        let text = format!("What answers at {} gives no address for a file.", self.address.url);
+        url.ok_or_else(|| Failure::here(ErrorCode::Internal, text))
     }
 
     /// With what `moot login` stored for exactly this address: that of a workspace is not for its server, nor for another one.
@@ -369,25 +403,31 @@ impl Client {
     }
 
     pub async fn call(&self, id: &str, input: &Value) -> Result<Value, Failure> {
-        let (Self { http, address, token }, url) = (self, &self.address.url);
-        let away = |e: reqwest::Error| {
-            let unsure = !e.is_connect();
-            let mut cause: &dyn Error = &e;
-            while let Some(deeper) = cause.source() {
-                cause = deeper;
-            }
-            // The library says "deadline has elapsed" for some of them.
-            let cause = if e.is_timeout() { "it did not answer in time".into() } else { cause.to_string() };
-            let text = format!("Can’t reach moot at {url}: {cause}. Is it running? --server names another one.");
-            Failure { unsure, ..Failure::here(ErrorCode::Unavailable, text) }
-        };
-        let mut request = http.post(format!("{}/api/v1/{id}", address.real())).json(input);
-        if let Some(token) = token {
+        let mut request = self.http.post(format!("{}/api/v1/{id}", self.address.real())).json(input);
+        if let Some(token) = &self.token {
             request = request.bearer_auth(token);
         }
-        let answer = request.send().await.map_err(away)?;
+        self.read(request.send().await.map_err(|e| self.away(&e))?).await
+    }
+
+    /// No answer came, or not all of it.
+    pub fn away(&self, e: &reqwest::Error) -> Failure {
+        let mut cause: &dyn Error = e;
+        while let Some(deeper) = cause.source() {
+            cause = deeper;
+        }
+        // The library says "deadline has elapsed" for some of them.
+        let cause = if e.is_timeout() { "it did not answer in time".into() } else { cause.to_string() };
+        let url = &self.address.url;
+        let text = format!("Can’t reach moot at {url}: {cause}. Is it running? --server names another one.");
+        Failure { unsure: !e.is_connect(), ..Failure::here(ErrorCode::Unavailable, text) }
+    }
+
+    /// What the server answered, or why it did not do it.
+    pub async fn read(&self, answer: reqwest::Response) -> Result<Value, Failure> {
+        let (Self { token, .. }, url) = (self, &self.address.url);
         let status = answer.status();
-        let body = answer.bytes().await.map_err(away)?;
+        let body = answer.bytes().await.map_err(|e| self.away(&e))?;
         if status == 200
             && let Ok(output) = serde_json::from_slice(&body)
         {
@@ -408,6 +448,22 @@ impl Client {
             }
         })
     }
+}
+
+/// `whole`: how long a request and its answer may take together.
+fn http(address: &Address, whole: Option<Duration>) -> Result<reqwest::Client, Failure> {
+    // So that whoever is asked to say yes sees that a terminal asked.
+    let http = reqwest::Client::builder().user_agent(concat!("moot/", env!("CARGO_PKG_VERSION")));
+    // To a proxy `localhost` is itself. And it would see the token, or the secret in a link.
+    let http = if address.is_local() { http.no_proxy() } else { http };
+    let http = match whole {
+        Some(whole) => http.timeout(whole),
+        None => http,
+    };
+    // The shorter one, so that an address where nobody answers is known as one where nothing was sent.
+    let http = http.connect_timeout(Duration::from_secs(10));
+    // moot never sends one, and it could lead to another server, with the token.
+    http.redirect(Policy::none()).build().map_err(|e| Failure::here(ErrorCode::Internal, e.to_string()))
 }
 
 /// What a command could not do, and why.
@@ -433,7 +489,7 @@ impl Failure {
     }
 
     /// Which field is at fault.
-    fn at(mut self, field: &str) -> Self {
+    pub fn at(mut self, field: &str) -> Self {
         self.error.insert("field".into(), field.into());
         self
     }
@@ -527,8 +583,9 @@ fn exit_of(status: u16) -> u8 {
     }
 }
 
-/// Sends a message, and once more when the line broke. The nonce makes that one message.
-async fn send(client: &Client, mut input: Value) -> Result<Value, Failure> {
+/// Sends a message, and once more when the line broke. The nonce makes that one message. `ids`: of its files, when a path was typed for
+/// one of them. The same command again would upload that file once more, and with another file it is another message.
+async fn send(client: &Client, mut input: Value, ids: &[i64]) -> Result<Value, Failure> {
     let typed = input["nonce"].is_string();
     if !typed {
         let random = auth::uid().map_err(|e| Failure::here(ErrorCode::Internal, e.message))?;
@@ -543,12 +600,17 @@ async fn send(client: &Client, mut input: Value) -> Result<Value, Failure> {
         Err(e) if !matches!(e.status, Some(400 | 403 | 404 | 409 | 413)) => e,
         done => return done,
     };
-    let how = match input["nonce"].as_str() {
-        Some(nonce) if !typed => format!("To try again, add --nonce {nonce} to the same command."),
-        _ => "The same command again does not send it twice.".into(),
+    let ids = ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+    let how = match (input["nonce"].as_str().filter(|_| !typed), ids.as_str()) {
+        (Some(nonce), "") => format!("To try again, add --nonce {nonce} to the same command."),
+        (Some(nonce), ids) => format!(
+            "To try again, add --nonce {nonce} to the same command, and write --files {ids} in place of the paths."
+        ),
+        (None, "") => "The same command again does not send it twice.".into(),
+        (None, ids) => format!("To try again, write --files {ids} in place of the paths in the same command."),
     };
     let message = format!("{} It may have been sent. {how}", e.message());
-    Err(Failure { twice: !typed, ..e.saying(message) })
+    Err(Failure { twice: !typed || !ids.is_empty(), ..e.saying(message) })
 }
 
 /// What clap found wrong with the command line. Also the way out of `--help` and `--version`.
@@ -681,7 +743,8 @@ mod tests {
     /// A place or a flag for each field and nothing else, and all that the schema says of it.
     fn has_every_field(op: &Op, command: &Command) {
         let (id, properties) = (op.id, properties(op));
-        let own = ["json", "server", "help"];
+        let own = ["json", "server", "help", "path"];
+        assert_eq!(command.get_arguments().any(|arg| arg.get_id() == "path"), id == "file.download", "{id}");
         let typed = command.get_arguments().map(|arg| arg.get_id().as_str()).filter(|name| !own.contains(name));
         let fields: BTreeSet<_> = properties.keys().map(String::as_str).collect();
         assert_eq!(
@@ -714,7 +777,9 @@ mod tests {
                 one.try_get_matches_from(typed).is_ok()
             };
             let is_text = text.contains(r#""type":"string""#) || text.contains(r#"["string","null"]"#);
-            if text.contains(r#""enum""#) || !is_text {
+            // Where an upload goes, a path does too.
+            let is_upload = field["format"] == "upload";
+            if text.contains(r#""enum""#) || !is_text && !is_upload {
                 assert!(!takes("neither-of-them"), "{id}: {name} takes anything");
             }
             if !text.contains(r#""enum""#) && text.contains("integer") {

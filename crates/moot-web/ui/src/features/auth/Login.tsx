@@ -1,8 +1,9 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useLayoutEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { call, type Schema } from "@/api/client";
 import { showPasskey } from "@/api/passkey";
 import type { Way } from "@/app/boot";
+import { hidePushes } from "@/app/push";
 import { useServer } from "@/app/server";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,7 @@ import { leaveFor, useCameBack, WithProvider } from "./provider";
 export function Login() {
   const { needsSetup, demo } = useServer(), navigate = useNavigate(), way = useLocation().state as Way | null;
   const [saves, setSaves] = useState(false);
+  useLayoutEffect(() => { hidePushes().catch(() => {}); }, []); // a browser that keeps nothing: then there are none
   if (needsSetup) return <Card title="This server isn’t set up yet" text={<>Open the setup link it printed, or run <Command>setup-link</Command></>} />;
 
   // Only seen when the browser saves the file: one that it shows takes the place of this page.

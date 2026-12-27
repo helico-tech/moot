@@ -84,7 +84,7 @@ export function Webhooks() {
         key={one.id}
         start={incoming && <Avatar user={bot ?? { id: one.id, name: one.name, kind: "bot" }} />}
         title={title}
-        whole={!incoming && phone}
+        whole={!incoming} // whose a host is stands at its end
         text={text}
         wrong={wrong}
         actions={phone ? (
