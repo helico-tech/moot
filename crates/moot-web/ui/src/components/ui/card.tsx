@@ -26,7 +26,7 @@ export const Card = ({ start, title, tags, text, actions, children }: Props) => 
         </div>
         <p title={text} className="truncate text-xs text-muted-foreground">{text}</p>
       </div>
-      {actions && <div className="-mr-2 flex shrink-0 max-sm:mr-0">{actions}</div>}
+      {actions && <div className="-mr-2 flex shrink-0 max-sm:-my-1 max-sm:mr-0">{actions}</div>}
     </div>
     <div className="border-t">{children}</div>
   </li>
