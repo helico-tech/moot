@@ -1,4 +1,5 @@
-import { BrowserRouter, Navigate, Route, Routes } from "react-router";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router";
+import { ListSkeleton } from "@/components/ui/list-row";
 import { CardSkeleton } from "@/features/auth/Card";
 import { Invite, Link, Login, Setup } from "@/features/auth/pages";
 import { Channels } from "@/features/channels/Channels";
@@ -8,10 +9,12 @@ import { Profile } from "@/features/people/Profile";
 import { People as Accounts, Workspaces } from "@/features/server/pages";
 import { FormSkeleton } from "@/features/settings/FormSkeleton";
 import { InvitesSkeleton } from "@/features/settings/InvitesSkeleton";
-import { Account, ACCOUNT, DEVICE, Invites, INVITES, Settings, SETTINGS, WORKSPACE, Workspace } from "@/features/settings/pages";
+import { Account, ACCOUNT, Invites, INVITES, Profile as ProfileSettings, PROFILE, Settings, SETTINGS, WORKSPACE, Workspace } from "@/features/settings/pages";
 import { Thread } from "@/features/thread/Thread";
 import { base } from "@/lib/address";
+import { usePhone } from "@/lib/phone";
 import { Entrance } from "./Entrance";
+import { Guarded } from "./Guarded";
 import { Home } from "./Home";
 import { NoPage, NotFound } from "./NotFound";
 import { HOME, Page } from "./Page";
@@ -49,6 +52,13 @@ const OfServer = () => (
   </Routes>
 );
 
+/** `/settings`: the list on a phone, and the first page in a wider window, which has the list beside it. */
+function AllSettings() {
+  const { state } = useLocation();
+  if (!usePhone()) return <Navigate to={PROFILE.to} replace state={state} />;
+  return <Page title="Settings" back={HOME} loading={<ListSkeleton rows={3} className="px-2 py-4" />}><Settings /></Page>;
+}
+
 /** Those of a workspace. Their addresses leave out the workspace's own, which the router puts in front. */
 const OfWorkspace = () => (
   <Routes>
@@ -62,7 +72,8 @@ const OfWorkspace = () => (
           <Route path="u/:user" element={<Profile />} />
         </Route>
         <Route path="/channels" element={<Channels />} />
-        <Route path={DEVICE.to} element={<Page title="Settings" back={HOME} loading={<FormSkeleton heading />}><Settings /></Page>} />
+        <Route path={SETTINGS.to} element={<AllSettings />} />
+        <Route path={PROFILE.to} element={<Page title={PROFILE.name} back={SETTINGS} loading={<FormSkeleton picture />}><ProfileSettings /></Page>} />
         <Route path={ACCOUNT.to} element={<Page title={ACCOUNT.name} back={SETTINGS} loading={<FormSkeleton />}><Account /></Page>} />
         <Route path={INVITES.to} element={<Page title={INVITES.name} back={SETTINGS} loading={<InvitesSkeleton />}><Invites /></Page>} />
         <Route element={<Admins />}>
@@ -78,5 +89,5 @@ const OfWorkspace = () => (
 export function Pages() {
   const at = base();
   // No transitions: until React comes to one, the page that somebody has left stays, and what comes in there counts as read.
-  return <BrowserRouter basename={at || "/"} useTransitions={false}><Pane whole>{at ? <OfWorkspace /> : <OfServer />}</Pane></BrowserRouter>;
+  return <BrowserRouter basename={at || "/"} useTransitions={false}><Guarded><Pane whole>{at ? <OfWorkspace /> : <OfServer />}</Pane></Guarded></BrowserRouter>;
 }

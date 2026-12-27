@@ -1,5 +1,6 @@
 //! Who may call what: every operation, called by every kind of caller.
 
+use axum::http::Method;
 use moot_api::{ChannelKind, Kind, OPS, Role, Scope, Who};
 use moot_server::store::newest_seq;
 use rmcp::model::CallToolRequestParams;
@@ -58,11 +59,12 @@ fn rule(id: &str) -> Rule {
         "auth.logout" | "auth.sessions" | "account.show" | "account.update" => Rule::Account,
         "account.list" | "account.set_admin" | "workspace.list" | "workspace.create" => Rule::ServerAdmin,
         "invite.create" => Rule::WithASession,
+        // Themselves: who may change whom is in `ops/user.rs`.
+        "user.update" => Rule::SignedIn,
         "client.boot" | "user.list" | "user.show" | "channel.create" | "channel.list" | "dm.open" => Rule::SignedIn,
         "workspace.update" => Rule::Admin,
-        "channel.show" | "channel.members" | "channel.join" | "channel.leave" | "message.list" | "message.show" => {
-            Rule::CanRead
-        }
+        "channel.show" | "channel.members" | "channel.join" | "channel.leave" | "message.list" | "message.show"
+        | "file.show" => Rule::CanRead,
         "channel.update" | "channel.add_member" | "channel.mark_read" | "channel.set_notify" | "message.send"
         | "message.react" | "message.unreact" => Rule::InChannel,
         "channel.archive" | "channel.remove_member" => Rule::CreatorOrAdmin,
@@ -113,11 +115,17 @@ async fn every_operation_lets_in_who_may_call_it() {
         let public = s.channel(ChannelKind::Public, &format!("open-{}", op.tool), &ids).await;
         let secret = s.private(&format!("secret-{}", op.tool), &ids).await;
         let of_message = sample(op.id).get("message_id").is_some();
+        let of_file = sample(op.id).get("file_id").is_some();
         for (name, caller) in &callers {
             println!("{} as {name}", op.id); // shown when the call below fails
             // What asks for a message gets a new one in each of them: a deleted one is gone for the next caller. The author
             // wrote both.
-            let mut messages = Vec::new();
+            let (mut messages, mut files) = (Vec::new(), Vec::new());
+            for channel in [public, secret].into_iter().filter(|_| of_file) {
+                let id = author.upload("plan.pdf", "application/pdf", b"%PDF-1.7").await;
+                author.call("message.send", json!({"channel": channel, "files": [id]})).await;
+                files.push((channel, id));
+            }
             for channel in [public, secret].into_iter().filter(|_| of_message) {
                 let sent = author.call("message.send", json!({"channel": channel, "text": "Hello"})).await;
                 messages.push((channel, sent["id"].as_i64().unwrap()));
@@ -132,6 +140,8 @@ async fn every_operation_lets_in_who_may_call_it() {
                 let mut input = sample(op.id);
                 if of_message {
                     input["message_id"] = json!(messages.iter().find(|m| m.0 == channel).map_or(999, |m| m.1));
+                } else if of_file {
+                    input["file_id"] = json!(files.iter().find(|f| f.0 == channel).map_or(999, |f| f.1));
                 } else {
                     input["channel"] = json!(channel);
                 }
@@ -306,8 +316,11 @@ async fn a_private_channel_leaves_no_trace() {
     let made = json!({"name": "takeover", "kind": "private", "topic": "Nobody may know"});
     let id = ada.call("channel.create", made).await["id"].clone();
     ada.call("channel.update", json!({"channel": id, "name": "merger", "topic": "Still nobody"})).await;
-    let said = ada.call("message.send", json!({"channel": id, "text": "Nobody hears this"})).await["id"].clone();
+    let file = ada.upload("merger.pdf", "application/pdf", b"%PDF-1.7 nobody").await;
+    let input = json!({"channel": id, "text": "Nobody hears this", "files": [file]});
+    let said = ada.call("message.send", input).await["id"].clone();
     ada.call("channel.add_member", json!({"channel": id, "user": dan.id})).await;
+    assert_eq!(download(&dan, file).await.0, 200);
     ada.call("channel.remove_member", json!({"channel": id, "user": dan.id})).await;
     ada.call("channel.archive", json!({"channel": id})).await;
 
@@ -325,6 +338,17 @@ async fn a_private_channel_leaves_no_trace() {
     ];
     assert_eq!(told, all);
     no_trace(&outsiders, heard, &[id.clone(), json!("merger")], &said, &["takeover", "merger", "nobody"]).await;
+    // Dan could read it, and has none of it any more.
+    for outsider in outsiders.iter().chain([&dan]) {
+        for client in [outsider, &outsider.with_token().await] {
+            let hidden = download(client, file).await;
+            assert_eq!((hidden.0, &hidden), (404, &download(client, 999).await), "it says that the file exists");
+            let none = client.fails("file.show", json!({"file_id": 999})).await;
+            assert_eq!(client.fails("file.show", json!({"file_id": file})).await, none);
+        }
+    }
+    assert_eq!(download(&s.nobody(), file).await.0, 401);
+    assert_eq!(download(&ada, file).await.0, 200);
 
     // And when she has left it, it is gone for her too: nobody can reach it any more.
     ada.call("channel.leave", json!({"channel": id})).await;
@@ -337,6 +361,13 @@ async fn a_private_channel_leaves_no_trace() {
     let gone = ada.fails("message.show", json!({"message_id": said})).await;
     assert_eq!(gone, ada.fails("message.show", json!({"message_id": 999})).await);
     assert_eq!(ada.call("channel.list", json!({"archived": true})).await["count"], 1);
+    assert_eq!(download(&ada, file).await.0, 404);
+}
+
+/// What the address of a file says, but for its headers.
+async fn download(client: &Client, id: i64) -> (u16, String) {
+    let res = client.raw(client.request(Method::GET, &format!("/test/files/{id}/merger.pdf"))).await;
+    (res.status().as_u16(), res.text().await.unwrap())
 }
 
 /// The same for a direct message: it does not exist for anyone who is not in it, an admin and the owner too.

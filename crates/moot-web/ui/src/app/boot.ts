@@ -6,6 +6,7 @@ import { applyEvent, BOOT, type Boot, connect, readFailed, startOver, tidy } fro
 import { toast } from "@/components/ui/toast";
 import { base, goTo, within } from "@/lib/address";
 import { belongTo, forget, inUse, isOthers } from "@/lib/kept";
+import { leaving as asked, letGo } from "@/lib/unsaved";
 import { ACCOUNT, type Mine, useAccount } from "./account";
 import { type Connection, useTrouble } from "./connection";
 
@@ -53,6 +54,7 @@ let left = false;
 function leave() {
   if (!left) {
     left = true;
+    letGo();
     document.documentElement.hidden = true; // the new page can take a while to come
     location.reload();
   }
@@ -132,7 +134,7 @@ export function useStart(): Start {
   };
   const nowhere = error instanceof ApiError && error.status === 404;
   const connection = { trouble, retryAt, outdated, tryNow: () => stream.current?.now() };
-  return { boot, mine, askMine: () => void askMine(), failed: !boot && error !== null, end: end ?? (nowhere ? "not here" : undefined), connection, again: () => void refetch(), signOut: () => void signOut() };
+  return { boot, mine, askMine: () => void askMine(), failed: !boot && error !== null, end: end ?? (nowhere ? "not here" : undefined), connection, again: () => void refetch(), signOut: () => asked(() => void signOut()) };
 }
 
 /** What signs this browser out, for a page inside the shell. */

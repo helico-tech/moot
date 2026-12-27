@@ -412,6 +412,25 @@ async fn disk_full() {
         assert_eq!((&body["error"]["code"], &body["error"]["message"]), (&json!("unavailable"), &json!(text)));
     }
     assert!(full > 0, "the database is not full");
+    // A file without a row does not stay either.
+    let files = s.dir().join("workspaces/1/files");
+    let mut uploads = 0;
+    let refused = loop {
+        let path = format!("/test/api/v1/files?name={}{uploads}", "x".repeat(190));
+        let res = ada.raw(ada.request(Method::POST, &path).body(format!("file {uploads}"))).await;
+        if res.status() != 200 {
+            break res;
+        }
+        uploads += 1;
+        assert!(uploads < 100, "there is always room for a file");
+    };
+    assert_eq!(refused.status(), 503);
+    let body: Value = refused.json().await.unwrap();
+    let text = "The server’s disk is full. Ask the person who runs it to make room.";
+    assert_eq!((&body["error"]["code"], &body["error"]["message"]), (&json!("unavailable"), &json!(text)));
+    let folders = std::fs::read_dir(files).unwrap().map(|folder| folder.unwrap().path());
+    assert_eq!(folders.map(|folder| std::fs::read_dir(folder).unwrap().count()).sum::<usize>(), uploads);
+    assert_eq!(s.ask("SELECT json(count(*)) FROM files").await, uploads);
     let before = ada.call("message.list", json!({"channel": "general"})).await["items"].as_array().unwrap().len();
     assert_eq!(before, 1 + 3 - full);
 

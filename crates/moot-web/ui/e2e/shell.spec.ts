@@ -137,7 +137,7 @@ test("a part of the app that does not load says so in its pane, and the rest wor
   await page.getByRole("button", { name: "Test", exact: true }).click();
   await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
   await expect(broken).toBeVisible();
-  await expect(main.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
+  await expect(main.getByRole("heading", { name: "Profile", level: 1 })).toBeVisible();
   expect(opened, "one reload, in case the server has a newer app").toBe(2);
   await button(page, "Try again").click();
   await expect(main).toBeFocused();
@@ -549,15 +549,15 @@ test.describe("with the demo team", () => {
     for (let steps = 0; steps < 4; steps++) await page.keyboard.press("ArrowDown");
     await expect(menu.getByRole("menuitem", { name: "Settings", exact: true })).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(server.at("/settings"));
-    await expect(page).toHaveTitle("(2) Settings · Harbour Bikes");
+    await expect(page).toHaveURL(server.at("/settings/profile"));
+    await expect(page).toHaveTitle("(2) Profile · Harbour Bikes");
     await expect(menu).toHaveCount(0);
     await expect(main).toBeFocused(); // what was pressed is gone
-    const system = page.getByRole("radio", { name: "System" });
-    await expect(system).toBeVisible(); // it loads after the frame of the page
+    const first = page.getByRole("button", { name: "Change picture" });
+    await expect(first).toBeVisible(); // it loads after the frame of the page
     await page.keyboard.press(tab);
-    await expect(system).toBeFocused();
-    for (const name of ["Workspace", "Invites", "Account", "On this device", "Back to chat"]) {
+    await expect(first).toBeFocused();
+    for (const name of ["Workspace", "Invites", "Account", "Profile", "Back to chat"]) {
       await page.keyboard.press(`Shift+${tab}`);
       await expect(page.getByRole("link", { name })).toBeFocused();
     }
@@ -611,7 +611,7 @@ test.describe("with the demo team", () => {
 
   test("the focus is not lost when the window crosses to the other layout", async ({ page }) => {
     await page.goto("/settings");
-    const main = page.getByRole("main"), arrow = page.getByRole("button", { name: "Back to chat" });
+    const main = page.getByRole("main"), arrow = page.getByRole("button", { name: "Back to settings" });
     await expect(page.getByRole("radio", { name: "System" })).toBeVisible();
     await page.keyboard.press("Tab"); // nobody has pressed anything, so the page starts at its top
     await expect(page.getByRole("link", { name: "Back to chat" })).toBeFocused();
@@ -771,7 +771,7 @@ test.describe("with the demo team", () => {
     expect(await page.evaluate(() => (window as { busy?: boolean }).busy)).toBe(false);
   });
 
-  for (const path of ["/", "/c/general", "/channels", "/settings", "/settings/invites", "/settings/workspace", "/nothing/here"]) test(`the three layouts hold, and the window itself never scrolls: ${path}`, async ({ page }) => {
+  for (const path of ["/", "/c/general", "/channels", "/settings", "/settings/profile", "/settings/invites", "/settings/workspace", "/nothing/here"]) test(`the three layouts hold, and the window itself never scrolls: ${path}`, async ({ page }) => {
     for (const [width, height] of [[1920, 1080], [1100, 900], [1099, 900], [700, 900], [699, 900], [390, 844], [320, 568], [844, 200]] as const) {
       await page.setViewportSize({ width, height });
       await page.goto(path);

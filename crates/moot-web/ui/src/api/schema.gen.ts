@@ -454,6 +454,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/{workspace}/api/v1/user.update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Changes your name, status, picture or what you hear of. An admin can change a bot, and its handle. */
+        post: operations["user.update"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/{workspace}/api/v1/channel.create": {
         parameters: {
             query?: never;
@@ -853,6 +872,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/{workspace}/api/v1/file.show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** One file: its name, its type, its size and where to download it. */
+        post: operations["file.show"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/{workspace}/api/v1/invite.create": {
         parameters: {
             query?: never;
@@ -1108,6 +1146,33 @@ export interface components {
         };
         /** @description A person's or a bot's id, or their handle. */
         UserRef: number | string;
+        UpdateUser: {
+            /** @description The new name, in this workspace */
+            name?: string | null;
+            /** @description A new handle for a bot. People change theirs in their account */
+            handle?: string | null;
+            /** @description What they are doing. An empty one takes the status away */
+            status?: string | null;
+            /**
+             * Format: int64
+             * @description The id of a picture that you have uploaded: PNG, JPEG, GIF or WebP, at most 2 MB
+             */
+            avatar?: number | null;
+            /**
+             * @description Takes the picture away
+             * @default false
+             */
+            remove_avatar?: boolean;
+            /** @description What to hear of in channels without a level of their own: every message, only what is for you, or nothing */
+            notify?: components["schemas"]["Notify"] | null;
+            /** @description A bot, when you are an admin. Without it: you */
+            user?: components["schemas"]["UserRef"] | null;
+        };
+        /**
+         * @description Which messages somebody hears of.
+         * @enum {string}
+         */
+        Notify: "all" | "mentions" | "none";
         CreateChannel: {
             /** @description Letters, numbers, dashes and underscores */
             name: string;
@@ -1190,11 +1255,6 @@ export interface components {
             /** @description Every message, only what is for you, or nothing. Without it: your level for all channels */
             notify?: components["schemas"]["Notify"] | null;
         };
-        /**
-         * @description Which messages somebody hears of.
-         * @enum {string}
-         */
-        Notify: "all" | "mentions" | "none";
         OpenDm: {
             /** @description Their handles, or their ids: 1 to 8. You are in it anyway */
             users: components["schemas"]["UserRef"][];
@@ -1212,6 +1272,11 @@ export interface components {
              * @description A message's id: this answers it, in its thread
              */
             thread?: number | null;
+            /**
+             * @description Ids of files that you uploaded and have not sent yet, 10 at most. With one the text may be empty
+             * @default []
+             */
+            files?: number[];
             /** @description Any text of your own, up to 64 characters. The same one again sends nothing, and answers with the first message */
             nonce?: string | null;
         };
@@ -1270,6 +1335,10 @@ export interface components {
             message_id: number;
             /** @description One emoji: 🎉 */
             emoji: string;
+        };
+        OneFile: {
+            /** Format: int64 */
+            file_id: number;
         };
         CreateInvite: {
             /**
@@ -2982,6 +3051,41 @@ export interface operations {
             };
         };
     };
+    "user.update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateUser"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     "channel.create": {
         parameters: {
             query?: never;
@@ -3704,6 +3808,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Message"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "file.show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OneFile"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["File"];
                 };
             };
             /** @description Not done */

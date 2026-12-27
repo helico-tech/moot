@@ -8,7 +8,9 @@ use crate::ops::invalid;
 const MAX_NAME: usize = 80;
 const MAX_HANDLE: usize = 32;
 const MAX_TOPIC: usize = 300;
+const MAX_STATUS: usize = 80;
 pub const MAX_MESSAGE: usize = 8_000;
+const MAX_FILE: usize = 200;
 const MAX_NONCE: usize = 64;
 const MAX_EMOJI: usize = 32; // bytes
 
@@ -36,14 +38,41 @@ fn block(text: &str) -> String {
     shown[start..].into()
 }
 
-/// The text of a message, and what to say when there is none.
-pub fn message(text: &str, empty: &str) -> Result<String, ApiError> {
+/// The text of a message. It may be empty: only a message without files needs one.
+pub fn message(text: &str) -> Result<String, ApiError> {
     let text = block(text);
-    match text.chars().count() {
-        0 => Err(invalid(empty)),
-        1..=MAX_MESSAGE => Ok(text),
-        _ => Err(too_long(MAX_MESSAGE)),
+    if text.chars().count() > MAX_MESSAGE { Err(too_long(MAX_MESSAGE)) } else { Ok(text) }
+}
+
+/// What somebody calls a file, without the folder that it was in. It is never refused, and never a path.
+pub fn file_name(text: &str) -> String {
+    let name = line(text.rsplit(['/', '\\']).next().unwrap_or_default());
+    if matches!(name.as_str(), "" | "." | "..") {
+        return "file".into();
     }
+    let cut = |text: &str, most: usize| text.chars().take(most).collect::<String>();
+    if name.chars().count() <= MAX_FILE {
+        return name;
+    }
+    match name.rsplit_once('.') {
+        // What is longer than this is no ending.
+        Some((start, end)) if end.chars().count() <= 20 => {
+            format!("{}.{end}", cut(start, MAX_FILE - 1 - end.chars().count()))
+        }
+        _ => cut(&name, MAX_FILE),
+    }
+}
+
+/// As it stands in one part of a path, and in `filename*` of a header.
+pub fn percent_encoded(text: &str) -> String {
+    let mut all = String::new();
+    for b in text.bytes() {
+        match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => all.push(b.into()),
+            _ => all.push_str(&format!("%{b:02X}")),
+        }
+    }
+    all
 }
 
 /// What a client marks its own message with. It is taken as it is.
@@ -77,6 +106,12 @@ pub fn name(text: &str) -> Result<String, ApiError> {
 pub fn topic(text: &str) -> Result<String, ApiError> {
     let topic = line(text);
     if topic.chars().count() > MAX_TOPIC { Err(too_long(MAX_TOPIC)) } else { Ok(topic) }
+}
+
+/// What somebody is doing. It may be empty.
+pub fn status(text: &str) -> Result<String, ApiError> {
+    let status = line(text);
+    if status.chars().count() > MAX_STATUS { Err(too_long(MAX_STATUS)) } else { Ok(status) }
 }
 
 /// The name of a channel, without its `#`: contract.md, section 6, "Channel names".
@@ -205,6 +240,32 @@ mod tests {
         ] {
             assert_eq!(super::block(typed), block, "{typed:?}");
         }
+    }
+
+    #[test]
+    fn a_file_name_is_no_path() {
+        let long = |n: usize, end: &str| "é".repeat(n) + end;
+        for (typed, name) in [
+            ("plan.pdf", "plan.pdf"),
+            ("../../x", "x"),
+            ("a/b", "b"),
+            ("C:\\x", "x"),
+            ("a\0b", "ab"),
+            ("a\r\nSet-Cookie: x=1", "a Set-Cookie: x=1"),
+            ("\u{202e}gnp.exe", "gnp.exe"),
+            ("", "file"),
+            ("a/", "file"),
+            (" .. ", "file"),
+            (".", "file"),
+            (".env", ".env"),
+            (&long(196, ".pdf"), &long(196, ".pdf")),
+            (&long(300, ".pdf"), &long(196, ".pdf")),
+            (&long(300, ""), &long(200, "")),
+            (&("a.".to_string() + &long(300, "")), &("a.".to_string() + &long(198, ""))),
+        ] {
+            assert_eq!(file_name(typed), name, "{typed:?}");
+        }
+        assert_eq!(percent_encoded("Plan ü/%\"'.pdf"), "Plan%20%C3%BC%2F%25%22%27.pdf");
     }
 
     #[test]

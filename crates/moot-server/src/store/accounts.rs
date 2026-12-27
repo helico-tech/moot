@@ -77,6 +77,12 @@ pub fn set_handle(tx: &Transaction, id: i64, handle: &str) -> Result<()> {
     Ok(())
 }
 
+/// The name that this account starts with in its next workspace.
+pub fn set_name(tx: &Transaction, uid: &Uid, name: &str) -> Result<()> {
+    tx.execute("UPDATE accounts SET name = ?2 WHERE uid = ?1", params![uid, name])?;
+    Ok(())
+}
+
 pub fn set_server_admin(tx: &Transaction, id: i64, server_admin: bool) -> Result<()> {
     tx.execute("UPDATE accounts SET server_admin = ?2 WHERE id = ?1", params![id, server_admin])?;
     Ok(())

@@ -75,6 +75,19 @@ async fn the_team() {
     ];
     assert_eq!(people(&app).await, team);
 
+    // Four have a drawn picture, which everybody may read.
+    let pictured = app.store.read(|tx| {
+        let all = store::users(tx, 0, 100)?.into_iter().filter(|user| user.avatar_url.is_some());
+        let mut found = Vec::new();
+        for user in all {
+            let (file, _) = store::file_for(tx, store::avatar_of(tx, user.id)?.unwrap(), 9)?.unwrap();
+            found.push((user.handle, file.r#type));
+        }
+        Ok(found)
+    });
+    let png = |handle: &str| (handle.to_string(), "image/png".to_string());
+    assert_eq!(pictured.await.unwrap(), ["mia", "tom", "priya", "jonas"].map(png));
+
     // Everyone has an account, the bot aside. Mia runs the server, and Noor is in no workspace any more. Mia and Tom are in
     // the other one too, and Vera only there.
     let accounts = app.accounts.read(|tx| {

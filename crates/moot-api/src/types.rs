@@ -570,6 +570,26 @@ pub struct ShowUser {
     pub user: UserRef,
 }
 
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateUser {
+    /// The new name, in this workspace
+    pub name: Option<String>,
+    /// A new handle for a bot. People change theirs in their account
+    pub handle: Option<String>,
+    /// What they are doing. An empty one takes the status away
+    pub status: Option<String>,
+    /// The id of a picture that you have uploaded: PNG, JPEG, GIF or WebP, at most 2 MB
+    pub avatar: Option<i64>,
+    /// Takes the picture away
+    #[serde(default)]
+    pub remove_avatar: bool,
+    /// What to hear of in channels without a level of their own: every message, only what is for you, or nothing
+    pub notify: Option<Notify>,
+    /// A bot, when you are an admin. Without it: you
+    pub user: Option<UserRef>,
+}
+
 /// Who can read a new channel: everyone, or only the people in it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
@@ -663,8 +683,17 @@ pub struct SendMessage {
     pub text: String,
     /// A message's id: this answers it, in its thread
     pub thread: Option<i64>,
+    /// Ids of files that you uploaded and have not sent yet, 10 at most. With one the text may be empty
+    #[serde(default)]
+    pub files: Vec<i64>,
     /// Any text of your own, up to 64 characters. The same one again sends nothing, and answers with the first message
     pub nonce: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OneFile {
+    pub file_id: i64,
 }
 
 /// How many messages are read when nobody says so.
