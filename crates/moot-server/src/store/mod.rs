@@ -9,6 +9,7 @@ mod messages;
 mod passkeys;
 mod people;
 mod reactions;
+mod tokens;
 mod workspaces;
 
 use std::fmt;
@@ -55,6 +56,7 @@ pub use people::{
     set_handles, set_status, still_has_token, token_caller, use_token, user, user_of_account, users,
 };
 pub use reactions::{add_reaction, remove_reaction};
+pub use tokens::{no_token, remove_token, token, tokens_of};
 pub use workspaces::{
     Place, add_membership, add_workspace, all_workspaces, call_workspace, make_ready, remove_unready, set_memberships,
     workspaces, workspaces_in, workspaces_of,

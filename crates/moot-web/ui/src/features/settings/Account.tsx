@@ -198,7 +198,7 @@ function Passkeys({ list }: { list: List<Passkey> }) {
           <Rename key={one.id} one={one} open={ask === "rename"} onClose={() => setAsk(undefined)} back={back} />
           <Ask
             title={`Remove “${one.name}”?`}
-            text="You can’t sign in with it any more, and you are signed out everywhere but here. Sign-in links that you made and nobody has used stop too."
+            text="You can’t sign in with it any more, and you are signed out everywhere but here. Sign-in links that you made and nobody has used stop too. Access tokens go on working. Look at them in each workspace."
             verb="Remove"
             open={ask === "remove"}
             onClose={() => setAsk(undefined)}
@@ -287,5 +287,9 @@ function Sessions({ list }: { list: List<Session> }) {
       />
     );
   };
-  return <Group title="Where you are signed in" of={list} what="where you are signed in" row={row} />;
+  return (
+    <Group title="Where you are signed in" of={list} what="where you are signed in" row={row}>
+      <p className="mt-4 text-sm text-pretty text-muted-foreground">Access tokens go on working. Look at them in each workspace.</p>
+    </Group>
+  );
 }
