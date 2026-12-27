@@ -334,7 +334,7 @@ test("another tool posts through an incoming webhook, until it is deleted", asyn
   await expect(shown(page, "Address")).toHaveText(new RegExp(`^${server.url}/test/hooks/[\\w-]{43}$`));
   await expect(button(page, "Copy").first()).toBeFocused();
   await expect(dialog(page, "incoming")).toContainText("Copy it now. You won’t see it again.");
-  await expect(dialog(page, "incoming")).toContainText("There is no signature to check: whoever has this address can post.");
+  await expect(dialog(page, "incoming")).toContainText("Keep this address secret: whoever has it can post. There is no signature to check.");
   const url = (await shown(page, "Address").textContent())!;
   await expect(shown(page, "Command")).toHaveText(`curl -d '{"text": "Hello"}' ${url}`);
   await page.mouse.click(5, 5); // it does not close, because nobody has copied it yet
@@ -400,6 +400,7 @@ test("an outgoing webhook tells another program, and one that is down slows nobo
     await page.keyboard.press("Enter");
     await expect(shown(page, "Signing secret")).toHaveText(/^whsec_[\w+/]{43}=$/);
     await expect(dialog(page, "outgoing")).toContainText("the headers webhook-id, webhook-timestamp and webhook-signature, and the body as it came");
+    await expect(page.getByRole("link", { name: "What Standard Webhooks is" })).toHaveAttribute("href", "https://www.standardwebhooks.com");
     const secret = (await shown(page, "Signing secret").textContent())!;
     await button(page, "Done").click();
     await expect(rows(page, "Outgoing")).toHaveText([/^localhostMade by you, \d+\s\w+, .*Delete$/]); // and not the whole address: that is often a secret
@@ -459,7 +460,7 @@ test.describe("the webhooks of the demo", () => {
     await expect(field).toHaveAccessibleDescription("Only an admin of this workspace who is a server admin too can send to an address in the server’s own network.");
     await field.fill("http://169.254.169.254/a");
     await page.keyboard.press("Enter");
-    await expect(field).toHaveAccessibleDescription("moot sends nothing to a link-local address.");
+    await expect(field).toHaveAccessibleDescription("moot can’t send to an address that starts with 169.254 or fe80. Use another one.");
     await button(page, "Cancel").click();
     await expect(rows(page, "Outgoing")).toHaveCount(1);
     await tom.close();

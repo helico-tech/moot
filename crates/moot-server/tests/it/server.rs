@@ -51,9 +51,12 @@ pub struct Options {
     pub real_pushes: bool,
     /// Where the names of outgoing webhooks lead. Without it only `localhost` leads anywhere: no test asks the internet.
     pub names: Option<Names>,
+    /// From which address the machine sends to that of a webhook. Without it: as the machine says.
+    pub sends_from: Option<SendsFrom>,
 }
 
 type Names = Arc<dyn Fn(&str) -> Vec<IpAddr> + Send + Sync>;
+type SendsFrom = Arc<dyn Fn(IpAddr) -> Option<IpAddr> + Send + Sync>;
 
 /// A running server, and its workspace at `/test`.
 pub struct TestServer {
@@ -332,6 +335,7 @@ async fn run(
         any_push_service: !o.real_pushes,
         url: o.url.clone(),
         provider: o.provider.clone(),
+        from: o.sends_from.clone(),
         names: Some(o.names.clone().unwrap_or_else(|| {
             Arc::new(|name| if name == "localhost" { vec![Ipv4Addr::LOCALHOST.into()] } else { Vec::new() })
         })),

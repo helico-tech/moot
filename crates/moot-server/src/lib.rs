@@ -52,6 +52,8 @@ pub struct Settings {
     pub any_push_service: bool,
     /// Where the names of the outgoing webhooks lead. `None`: as the machine says. Only a test has its own.
     pub names: Option<hooks::Names>,
+    /// From which address the machine sends to that of an outgoing webhook. `None`: as the machine says. Only a test has its own.
+    pub from: Option<hooks::SendsFrom>,
     /// `MOOT_MAX_UPLOAD`: the most bytes in one file.
     pub max_upload: u64,
     /// `MOOT_OIDC_…`: where people can sign in too.
@@ -67,6 +69,7 @@ impl Default for Settings {
             times: Default::default(),
             any_push_service: false,
             names: None,
+            from: None,
             max_upload: 50_000_000,
             provider: None,
         }
@@ -180,6 +183,7 @@ impl Server {
             store,
             streams: Default::default(),
             files: Default::default(),
+            look_ups: Default::default(),
             shared: shared.clone(),
         };
         Self { shared, workspaces: Default::default(), nowhere: Arc::new(nowhere), folder }
@@ -219,6 +223,7 @@ impl Server {
             store,
             streams: Default::default(),
             files: Arc::new(Files::new(folder)),
+            look_ups: Default::default(),
             shared: self.shared.clone(),
         }
     }
@@ -234,6 +239,7 @@ pub struct App {
     pub streams: Arc<events::Streams>,
     /// The bytes that people uploaded.
     pub files: Arc<Files>,
+    pub look_ups: hooks::LookUps,
     pub shared: Shared,
 }
 

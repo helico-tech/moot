@@ -275,8 +275,17 @@ async fn every_operation_says_where() {
 #[tokio::test]
 async fn the_demo_is_only_the_demo() {
     // Everything that a flag or a variable can set. One more does not compile here before it is in the list below.
-    let Settings { clock: _, url: _, limits: _, times: _, any_push_service: _, names: _, max_upload: _, provider: _ } =
-        Settings::default();
+    let Settings {
+        clock: _,
+        url: _,
+        limits: _,
+        times: _,
+        any_push_service: _,
+        names: _,
+        from: _,
+        max_upload: _,
+        provider: _,
+    } = Settings::default();
     let url = |url: &str| Some(url.to_string());
     for options in [
         Options::default(),

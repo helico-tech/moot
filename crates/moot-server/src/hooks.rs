@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::error::Error;
 use std::io;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -17,7 +17,8 @@ use reqwest::redirect::Policy;
 use serde_json::{Value, json};
 use sha2::Sha256;
 use tokio::net::lookup_host;
-use tokio::task::JoinHandle;
+use tokio::sync::Semaphore;
+use tokio::task::{JoinHandle, spawn_blocking};
 use tokio::time::{sleep, timeout};
 
 use crate::auth::{self, Asks, Browser, Caller, Key};
@@ -200,7 +201,7 @@ async fn send(app: &App, http: &reqwest::Client, to: &Checked, webhook: i64, eve
         None => false,
     };
     let found = look_up(app, &url).await.map_err(|e| format!("its host was not found: {e}"))?;
-    to.set(allowed(found, inside).map_err(|why| why.trim_end_matches('.'))?);
+    to.set(allowed(found, inside, |ip| from(app, ip)).map_err(|why| why.trim_end_matches('.'))?);
 
     let (id, time, secret) = (format!("{webhook}-{}", event.seq), app.clock.now().0 / 1000, event.secret.clone());
     let body = body(app, event);
@@ -248,32 +249,86 @@ pub type Names = Arc<dyn Fn(&str) -> Vec<IpAddr> + Send + Sync>;
 /// How long a name may take.
 const LOOK_UP: Duration = Duration::from_secs(5);
 
+/// How many names one workspace looks up at once. Each holds a thread for as long as the machine waits for an answer, and the
+/// databases of all workspaces work on the same threads.
+const LOOK_UPS: usize = 8;
+
+/// The turns of a workspace to look a name up.
+#[derive(Clone, Debug)]
+pub struct LookUps(Arc<Semaphore>);
+
+impl Default for LookUps {
+    fn default() -> Self {
+        Self(Arc::new(Semaphore::new(LOOK_UPS)))
+    }
+}
+
 /// The addresses of a host, whatever they are. One in numbers is its own.
 async fn look_up(app: &App, url: &Url) -> io::Result<Vec<IpAddr>> {
     let host = url.host_str().unwrap_or_default();
     if let Ok(ip) = host.trim_matches(['[', ']']).parse() {
         return Ok(vec![ip]);
     }
-    let found: Vec<IpAddr> = match &app.names {
-        // The made-up team asks nobody.
-        _ if app.demo => Vec::new(),
-        Some(names) => names(host),
-        None => {
-            let found = timeout(LOOK_UP, lookup_host((host, 0))).await.map_err(|_| io::ErrorKind::TimedOut)??;
-            found.map(|at| at.ip()).collect()
-        }
-    };
+    // The made-up team asks nobody.
+    if app.demo {
+        return Err(io::ErrorKind::NotFound.into());
+    }
+    let (host, names, turns) = (host.to_string(), app.names.clone(), app.look_ups.0.clone());
+    let found = timeout(LOOK_UP, async {
+        let turn = turns.acquire_owned().await.map_err(io::Error::other)?;
+        // A task of its own, which has the turn until the thread is free again, also when nobody waits for the answer any more.
+        let found = tokio::spawn(async move {
+            let _turn = turn;
+            match names {
+                Some(names) => Ok(spawn_blocking(move || names(&host)).await?),
+                None => lookup_host((host, 0)).await.map(|found| found.map(|at| at.ip()).collect::<Vec<_>>()),
+            }
+        });
+        found.await?
+    });
+    let found = found.await.map_err(|_| io::ErrorKind::TimedOut)??;
     if found.is_empty() { Err(io::ErrorKind::NotFound.into()) } else { Ok(found) }
 }
 
-/// Those of a host that events may go to: the open internet, and all others only when `inside`. Else why not.
+/// From which address of its own the machine sends to another one, in a test.
+pub type SendsFrom = Arc<dyn Fn(IpAddr) -> Option<IpAddr> + Send + Sync>;
+
+/// From which address of its own the machine sends to this one. `None`: there is no way to it now, so nothing gets there either.
+fn from(app: &App, to: IpAddr) -> Option<IpAddr> {
+    app.from.as_ref().map_or_else(|| sent_from(to), |from| from(to))
+}
+
+/// As the machine says. A UDP socket only chooses the way: nothing is sent, and the port is any but 0.
+fn sent_from(to: IpAddr) -> Option<IpAddr> {
+    let any = if to.is_ipv4() { Ipv4Addr::UNSPECIFIED.into() } else { IpAddr::from(Ipv6Addr::UNSPECIFIED) };
+    let socket = UdpSocket::bind((any, 0)).ok()?;
+    socket.connect((to, 9)).ok()?;
+    Some(socket.local_addr().ok()?.ip())
+}
+
+/// Whether both can be in one network, with a router that keeps others out: a site gets a /48 at most, and of IPv4 seldom more than a /24.
+fn is_near(a: IpAddr, b: IpAddr) -> bool {
+    match (a, b) {
+        (IpAddr::V4(a), IpAddr::V4(b)) => a.octets()[..3] == b.octets()[..3],
+        (IpAddr::V6(a), IpAddr::V6(b)) => a.segments()[..3] == b.segments()[..3],
+        _ => false,
+    }
+}
+
+/// Those of a host that events may go to: the open internet, and all others only when `inside`. Else why not. `from` says from which
+/// address the machine sends to one: with a global address it is itself in the open internet, and so are those beside it.
 // shortcut: no list of allowed addresses, upgrade when a host asks for one
-fn allowed(mut found: Vec<IpAddr>, inside: bool) -> Result<Vec<IpAddr>, &'static str> {
+fn allowed(
+    mut found: Vec<IpAddr>,
+    inside: bool,
+    from: impl Fn(IpAddr) -> Option<IpAddr>,
+) -> Result<Vec<IpAddr>, &'static str> {
     found.retain(|ip| !is_link_local(*ip));
     if found.is_empty() {
-        return Err("moot sends nothing to a link-local address.");
+        return Err("moot can’t send to an address that starts with 169.254 or fe80. Use another one.");
     }
-    found.retain(|ip| inside || is_open(*ip));
+    let is_beside = |ip| from(ip).is_some_and(|own| is_near(own, ip));
+    found.retain(|ip| inside || is_open(*ip) && !is_beside(*ip) && !is_beside(meant(*ip)));
     if found.is_empty() {
         return Err(
             "Only an admin of this workspace who is a server admin too can send to an address in the server’s own network.",
@@ -285,7 +340,7 @@ fn allowed(mut found: Vec<IpAddr>, inside: bool) -> Result<Vec<IpAddr>, &'static
 /// Whether an outgoing webhook can have this address. A name that is not found is no mistake: the receiver may come later.
 pub async fn check(app: &App, url: &Url, by_a_server_admin: bool) -> Result<(), ApiError> {
     let Ok(found) = look_up(app, url).await else { return Ok(()) };
-    allowed(found, by_a_server_admin).map(drop).map_err(invalid)
+    allowed(found, by_a_server_admin, |ip| from(app, ip)).map(drop).map_err(invalid)
 }
 
 /// The IPv4 address that is meant, when there is one in it.
@@ -426,7 +481,7 @@ mod tests {
         ] {
             let ip = open.parse().unwrap();
             assert!(is_open(ip) && !is_link_local(ip), "{open}");
-            assert_eq!(allowed(vec![ip], false).unwrap(), [ip]);
+            assert_eq!(allowed(vec![ip], false, |_| None).unwrap(), [ip]);
         }
         for inside in [
             "0.0.0.0",
@@ -471,11 +526,11 @@ mod tests {
             let ip = inside.parse().unwrap();
             assert!(!is_open(ip) && !is_link_local(ip), "{inside}");
             assert!(
-                allowed(vec![ip], false)
+                allowed(vec![ip], false, |_| None)
                     .unwrap_err()
                     .starts_with("Only an admin of this workspace who is a server admin")
             );
-            assert_eq!(allowed(vec![ip], true).unwrap(), [ip]);
+            assert_eq!(allowed(vec![ip], true, |_| None).unwrap(), [ip]);
         }
         for nobody in [
             "169.254.0.0",
@@ -487,13 +542,43 @@ mod tests {
             "2002:a9fe:a9fe::",
         ] {
             for inside in [false, true] {
-                let why = allowed(vec![nobody.parse().unwrap()], inside).unwrap_err();
-                assert_eq!(why, "moot sends nothing to a link-local address.", "{nobody}");
+                let why = allowed(vec![nobody.parse().unwrap()], inside, |_| None).unwrap_err();
+                assert_eq!(
+                    why, "moot can’t send to an address that starts with 169.254 or fe80. Use another one.",
+                    "{nobody}"
+                );
             }
         }
         // Of a name with several, what may be reached.
         let all = ["169.254.169.254", "10.0.0.1", "1.1.1.1"].map(|ip| ip.parse().unwrap());
-        assert_eq!(allowed(all.to_vec(), false).unwrap(), all[2..]);
-        assert_eq!(allowed(all.to_vec(), true).unwrap(), all[1..]);
+        assert_eq!(allowed(all.to_vec(), false, |_| None).unwrap(), all[2..]);
+        assert_eq!(allowed(all.to_vec(), true, |_| None).unwrap(), all[1..]);
+    }
+
+    /// The machine has 2600:db7:1:2::3 and 11.0.7.3 here.
+    #[test]
+    fn the_machine_itself_and_those_beside_it_are_inside() {
+        let from = |to: IpAddr| Some(if to.is_ipv4() { "11.0.7.3" } else { "2600:db7:1:2::3" }.parse().unwrap());
+        for (to, is_inside) in [
+            ("2600:db7:1:2::3", true),
+            ("2600:db7:1:2:ffff::1", true),
+            ("2600:db7:1:ffff::1", true),
+            ("2600:db7:2::3", false),
+            ("2600:db7:0:2::3", false),
+            ("11.0.7.3", true),
+            ("11.0.7.255", true),
+            ("11.0.8.3", false),
+            ("::ffff:11.0.7.3", true),
+            ("64:ff9b::11.0.7.3", true),
+            ("2002:b00:703::1", true),
+            ("::ffff:11.0.8.3", false),
+        ] {
+            let ip: IpAddr = to.parse().unwrap();
+            assert_eq!(allowed(vec![ip], false, from).is_err(), is_inside, "{to}");
+            assert_eq!(allowed(vec![ip], true, from).unwrap(), [ip]);
+        }
+        // What the machine says of an address of its own, the only one that every machine has.
+        let own = "127.0.0.1".parse().unwrap();
+        assert_eq!(sent_from(own), Some(own));
     }
 }

@@ -3,6 +3,7 @@
 
 use std::collections::VecDeque;
 use std::net::IpAddr;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -745,7 +746,7 @@ async fn it_stops_with_its_maker() {
 
 const INSIDE: &str =
     "Only an admin of this workspace who is a server admin too can send to an address in the server’s own network.";
-const NOBODY: &str = "moot sends nothing to a link-local address.";
+const NOBODY: &str = "moot can’t send to an address that starts with 169.254 or fe80. Use another one.";
 
 /// Not into the network of the host: contract.md, section 8, "Where it may send".
 #[tokio::test]
@@ -788,6 +789,56 @@ async fn only_a_server_admin_sends_into_the_network_of_the_server() {
     let e = outside.fails("webhook.create", json!({"kind": "outgoing", "url": "http://127.0.0.1:1/"})).await;
     assert_eq!(e.status, 404);
     assert_eq!(s.ask("SELECT json(count(*)) FROM webhooks").await, 0);
+}
+
+/// The machine has an address that the whole world knows, and so has the one beside it. A router keeps others away from both.
+#[tokio::test]
+async fn an_address_of_the_machine_itself_is_inside_too() {
+    let from = |to: IpAddr| Some(if to.is_ipv4() { "11.0.7.3" } else { "2600:db7:1:2::3" }.parse().unwrap());
+    let beside: Vec<IpAddr> = vec!["2600:db7:1:2::4".parse().unwrap(), "11.0.7.3".parse().unwrap()];
+    let names = Some(Arc::new(move |_: &str| beside.clone()) as _);
+    let s = TestServer::with(Options { names, sends_from: Some(Arc::new(from)), ..Default::default() }).await;
+    let (cleo, ben) = (s.admin("cleo").await, s.host("ben").await);
+    for host in ["[2600:db7:1:2::3]", "[2600:db7:1:2::4]", "11.0.7.3", "[::ffff:11.0.7.3]", "chat.example.com"] {
+        let input = json!({"kind": "outgoing", "url": format!("http://{host}:1/")});
+        let e = cleo.fails("webhook.create", input.clone()).await;
+        assert_eq!((e.status, e.message.as_str(), e.field.as_deref()), (400, INSIDE, Some("url")), "{host}");
+        // Nothing is sent there: nothing happens in a public channel.
+        ben.call("webhook.create", input).await;
+    }
+    cleo.call("webhook.create", json!({"kind": "outgoing", "url": "http://[2600:db7:2::3]:1/"})).await;
+}
+
+/// Each name that is looked up holds a thread until the machine has an answer, and the databases work on the same threads.
+#[tokio::test]
+async fn names_that_nobody_answers_hold_few_threads() {
+    let asked = Arc::new(AtomicUsize::new(0));
+    let (count, (done, wait)) = (asked.clone(), std::sync::mpsc::channel::<()>());
+    let wait = Mutex::new(wait);
+    let names = Some(Arc::new(move |_: &str| {
+        count.fetch_add(1, Ordering::SeqCst);
+        // Until the test is over, also when it fails.
+        let _ = wait.lock().unwrap().recv();
+        Vec::new()
+    }) as _);
+    let s = TestServer::with(Options { names, ..Default::default() }).await;
+    let cleo = s.admin("cleo").await;
+    // Whoever asks does not wait for it: the thread does.
+    for _ in 0..2 {
+        let calls = (0..20).map(|n| {
+            let (cleo, url) = (cleo.clone(), format!("http://slow-{n}.example.com/"));
+            tokio::spawn(async move {
+                let input = json!({"kind": "outgoing", "url": url});
+                let _ = timeout(Duration::from_millis(300), cleo.call("webhook.create", input)).await;
+            })
+        });
+        for call in calls.collect::<Vec<_>>() {
+            call.await.unwrap();
+        }
+    }
+    let asked = asked.load(Ordering::SeqCst);
+    drop(done);
+    assert_eq!(asked, 8);
 }
 
 /// Whoever made it runs the server no more.

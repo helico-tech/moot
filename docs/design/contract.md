@@ -2180,13 +2180,18 @@ too can send to an address in the server’s own network."
   `169.254/16`, `172.16/12`, `192.0.0/24`, `192.0.2/24`, `192.168/16`, `198.18/15`, `198.51.100/24`, `203.0.113/24` and `224/3`. For IPv6
   only `2000::/3` without `2001:db8::/32`. An IPv4 address inside an IPv6 one (`::ffff:0:0/96`, `64:ff9b::/96`, `2002::/16`) counts as
   the IPv4 one.
-- **Link-local addresses are for nobody**, for there a cloud keeps its keys: "moot sends nothing to a link-local address."
+- **The machine itself and those beside it are inside too, also with an address of the open internet.** With IPv6 every machine at home
+  or in an office has one, and only the router keeps others out. moot asks the machine from which address of its own it would send to
+  this one. When both begin with the same 48 bits (IPv6) or 24 bits (IPv4), it counts as inside. An address that the machine does not
+  know as its own, such as that of its router or of the host of its container, [is not seen](../../work/issues/addresses-that-moot-cannot-see.md).
+- **Link-local addresses are for nobody**, for there a cloud keeps its keys: "moot can’t send to an address that starts with 169.254 or fe80. Use another one."
 - **It is looked up at each delivery**, for a name can lead somewhere else tomorrow, and with the rights that the maker has then. The
   server connects to an address that it has looked at, and to no other one of that name. It keeps no connection for the next event, and
   goes through no proxy, whatever `HTTPS_PROXY` says: there it could not see where an event goes. When it may not send, the delivery fails
   like any other.
 - `webhook.create` looks the name up too, so that one hears it at once. A name that is not found, or not within 5 seconds, is taken: the
-  receiver may come later.
+  receiver may come later. A workspace looks up 8 names at once, and the others wait: a name that nobody answers for holds a thread that
+  the databases need.
 - There is no setting. It would open the network for the admins of every workspace, also of those that come later.
   `shortcut: no list of allowed addresses, upgrade when a host asks for one`.
 
