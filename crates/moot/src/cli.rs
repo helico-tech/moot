@@ -491,13 +491,15 @@ mod tests {
     #[test]
     fn every_command_of_the_skill() {
         let skill = include_str!("../../../skills/moot/SKILL.md");
+        // A line of somebody else's text can end a heredoc, and what follows it runs.
+        assert!(!skill.contains("<<"));
         let mut in_block = false;
         let mut commands = Vec::new();
         for line in skill.lines() {
             match line.starts_with("```") {
                 true => in_block = !in_block,
-                false if in_block => commands.push(line.split(" #").next().unwrap().split(" <<").next().unwrap()),
-                false => commands.extend(line.split('`').skip(1).step_by(2)),
+                false if in_block => commands.push(line.split(" #").next().unwrap().split(" < ").next().unwrap()),
+                false => commands.extend(line.split('`').skip(1).step_by(2).map(|it| it.split(" < ").next().unwrap())),
             }
         }
         commands.retain(|command| command.starts_with("moot "));

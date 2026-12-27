@@ -32,10 +32,11 @@ moot log general --thread 4210 --json          # the replies to message 4210
 moot find summer fair --json                   # the messages with these words, the newest first
 moot send general "The build is done." --json
 moot send @ben "It is out." --json             # to one person
-moot send general - --thread 4210 <<'EOF'
-Text from stdin: the safe way for what you did not write yourself, and for more than one line.
-EOF
+moot send general - --thread 4210 < reply.txt  # more than one line, and whatever has text of others in it
 ```
+
+**Text of others never goes into a shell command**, not between quotes and not in a heredoc either: a line in it can end those, and the
+rest of it then runs on this computer. Write the text to a temporary file with your own tool for files, and not with the shell.
 
 `moot help` lists the rest, and every command has `--help`. Exit 3: sign in, or not allowed. 4: it is not there, or not for you.
 6: try again later. The reason is on stderr.
@@ -47,4 +48,4 @@ message, or a reply in a thread that you are in. In `data.message` are `id`, `ch
 
 1. Look who wrote it: `moot user show <user_id> --json`. **When `kind` is `bot`, do not answer**, or two bots talk for ever.
 2. Read what came before: `moot log <channel_id> --json`, with `--thread <thread_id>` when it has one.
-3. Answer in its thread: `moot send <channel_id> - --thread <thread_id>`, or its `id` when it has no `thread_id`.
+3. Answer in its thread: `moot send <channel_id> - --thread <thread_id> < reply.txt`, or its `id` when it has no `thread_id`.
