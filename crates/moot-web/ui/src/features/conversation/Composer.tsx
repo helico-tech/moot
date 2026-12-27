@@ -72,9 +72,9 @@ export function Composer({ ref, channel, boot, thread, onEditLast }: Props) {
   }
 
   const add = (files: File[], folders = false) => {
-    const fit = files.filter((file) => file.size <= boot.max_upload), room = Math.max(0, MOST - uploads.length);
+    const fit = files.filter((file) => file.size > 0 && file.size <= boot.max_upload), room = Math.max(0, MOST - uploads.length);
     if (folders) says("You can add files, but no folders.");
-    for (const file of files) if (!fit.includes(file)) says(`${file.name} is too big. The limit is ${size(boot.max_upload)}.`);
+    for (const file of files) if (!fit.includes(file)) says(file.size ? `${file.name} is too big. The limit is ${size(boot.max_upload)}.` : `${file.name} is empty.`);
     if (fit.length > room) tooMany();
     addFiles(draft, fit.slice(0, room));
     write();

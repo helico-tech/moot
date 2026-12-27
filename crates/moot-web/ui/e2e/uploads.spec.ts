@@ -89,8 +89,8 @@ test.describe("with a limit of 1 MB", () => {
     const mia = await server.setup(), page = await mia.open("/c/1"), asked: string[] = [];
     page.on("request", (request) => { if (request.url().includes("/api/v1/files")) asked.push(new URL(request.url()).searchParams.get("name")!); });
     await box(page).fill("Both of them.");
-    await pick(page, [bytes("film.mp4", 2_000_000), bytes("small.zip", 1000)]);
-    await expect(page.getByRole("alert")).toContainText("film.mp4 is too big. The limit is 1 MB.");
+    await pick(page, [bytes("film.mp4", 2_000_000), bytes("small.zip", 1000), bytes("nothing.txt", 0)]);
+    for (const why of ["film.mp4 is too big. The limit is 1 MB.", "nothing.txt is empty."]) await expect(page.getByRole("alert").filter({ hasText: why })).toBeVisible();
     await expect(tiles(page)).toHaveCount(1);
     await expect(box(page)).toHaveValue("Both of them.");
     await page.keyboard.press("Enter");
