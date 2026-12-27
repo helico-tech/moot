@@ -36,7 +36,7 @@ use files::Files;
 use passkeys::{Attempts, Site};
 use provider::Provider;
 use store::{Kind, Store};
-pub use text::OURS;
+pub use text::{OURS, unseen};
 
 /// Of the server, and so of every surface.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -1118,11 +1118,14 @@ async fn a_form_is_refused() {
     let path = takes(&ada, json!({"name": "plan.pdf"})).await;
     let key = path.split_once('?').unwrap().1;
     for query in ["?name=plan.pdf".to_string(), format!("?{key}")] {
-        for kind in ["multipart/form-data; boundary=x", "Multipart/Mixed"] {
+        for kind in ["multipart/form-data; boundary=x", "Multipart/Form-Data"] {
             assert_eq!(refused(post(&ada, &query, Some(kind), form).await).await, (400, how.into()), "{query}");
         }
     }
     assert_eq!((on_disk(&s).len(), rows(&s).await), (0, json!(0)));
+    // A web page that was saved as one file is none, whatever its parts look like.
+    let file: Value = post(&ada, "?name=page.mhtml", Some("multipart/related"), form).await.json().await.unwrap();
+    assert_eq!((&file["name"], &file["type"]), (&json!("page.mhtml"), &json!("multipart/related")));
     // The address still takes the file, and what `curl --data-binary` says by itself is no type.
     let form = Some("application/x-www-form-urlencoded");
     for query in [format!("?{key}"), "?name=notes".into()] {

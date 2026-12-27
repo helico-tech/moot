@@ -202,7 +202,7 @@ macro_rules! operations {
                 /// $ moot file upload plan.pdf
                 file.upload(name): Edit, Member, write, another, UploadFile => FileUpload;
                 /// Get a file
-                /// The answer has an address that gives the file, for 10 minutes.
+                /// The answer has an address that gives the file, for 10 minutes. The id of a file stands with it in its message.
                 /// $ moot file download 12
                 /// $ moot file download 12 plans/new.pdf
                 file.download(file_id): Query, Member, read, same, DownloadFile => FileDownload;

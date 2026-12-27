@@ -510,7 +510,8 @@ async fn take(
     let _place = if app.limits { Some(app.files.coming.enter(me, limits::UPLOADS)?) } else { None };
     let header = |name| headers.get(name).and_then(|v: &HeaderValue| v.to_str().ok());
     let kind = header(header::CONTENT_TYPE).unwrap_or_default();
-    if kind.trim_start().get(..10).is_some_and(|start| start.eq_ignore_ascii_case("multipart/")) {
+    // Not every `multipart/`: a browser says `multipart/related` of a web page that was saved as one file.
+    if said(kind).as_deref() == Some("multipart/form-data") {
         let text = "Send the bytes of the file as the body, not as a form: curl --data-binary @plan.pdf";
         return Err(invalid(text));
     }

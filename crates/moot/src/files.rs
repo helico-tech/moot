@@ -12,6 +12,7 @@ use std::time::Duration;
 use axum::body::{Bytes, HttpBody};
 use hyper::body::{Frame, SizeHint};
 use moot_api::{ErrorCode, Op};
+use moot_server::unseen;
 use reqwest::header::CONTENT_TYPE;
 use reqwest::{Body, Response, Url};
 use serde_json::{Map, Value};
@@ -325,15 +326,10 @@ async fn save(client: &Client, from: Url, mut write: impl FnMut(&[u8]) -> io::Re
 }
 
 /// What a file is called here. Somebody else gave it the name: so it is never a path, never hidden, and nothing in it does something to a
-/// terminal or to the order of the letters.
+/// terminal or to the order of the letters. A sign that nobody sees would hide the dot in front of it, and some disks pass over it.
 fn own_name(given: &str) -> String {
-    let hidden = |c: char| {
-        c.is_control()
-            || matches!(c, '\u{61c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{feff}')
-            || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}')
-    };
     let last = given.rsplit(['/', '\\']).next().unwrap_or_default();
-    let name: String = last.chars().filter(|c| !hidden(*c)).collect();
+    let name: String = last.chars().filter(|c| !c.is_control() && !unseen(*c)).collect();
     let name = name.trim_start_matches(|c: char| c == '.' || c.is_whitespace()).trim_end();
     if name.is_empty() {
         return "file".into();
@@ -370,6 +366,9 @@ mod tests {
             ("a\0b\u{1b}[2J.txt", "ab[2J.txt"),
             ("\u{202e}gnp.exe", "gnp.exe"),
             ("\u{202e}.zshrc", "zshrc"),
+            ("\u{200c}.zshrc", "zshrc"),
+            ("\u{200d}.git", "git"),
+            (".\u{ad}\u{e0001}.\u{3164}env", "env"),
             ("12", "12"),
             ("x.", "x."),
             (long.as_str(), cut.as_str()),

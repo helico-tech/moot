@@ -1714,6 +1714,11 @@ async fn a_file_there_and_back() {
     let unknown = "application/octet-stream";
     assert_eq!(about, [("plan.pdf", "application/pdf"), ("notes.md", "text/markdown"), ("12", unknown)]);
     let plan_id = files[0]["id"].to_string();
+    // Somebody at a terminal sees which number to give to `moot download`.
+    for args in [&["read", "general"][..], &["message", "show", &sent["id"].to_string()]] {
+        let shown = ok(args);
+        assert!(shown.contains(&format!("[file {plan_id}: plan.pdf]")), "{shown}");
+    }
 
     // Here, with its own name; elsewhere; in a folder; and on stdout.
     assert_eq!(ok(&["download", &plan_id]), "plan.pdf\n");

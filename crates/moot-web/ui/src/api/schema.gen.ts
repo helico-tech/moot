@@ -892,7 +892,7 @@ export interface paths {
         put?: never;
         /**
          * Get a file
-         * @description The answer has an address that gives the file, for 10 minutes.
+         * @description The answer has an address that gives the file, for 10 minutes. The id of a file stands with it in its message.
          */
         post: operations["file.download"];
         delete?: never;

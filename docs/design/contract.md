@@ -468,7 +468,7 @@ moot looks first whether it can read every one of them, then uploads them and se
 | `moot download 12` | saves the file in this folder, under its own name, and prints the path. With `--json` the answer of the operation, and `path` beside it |
 | `moot download 12 plans/new.pdf` | saves it there. A folder that is there gets it under its own name. `-` prints the bytes and nothing else |
 | `moot download 12 --inline` | without a path it saves nothing, and prints the answer with `content` |
-| Its own name | was given by somebody else. So: only what follows the last `/` or `\`, without control characters and characters that turn a line around, without dots in front, cut to 200 bytes; with nothing left it is `file` |
+| Its own name | was given by somebody else. So: only what follows the last `/` or `\`, without control characters and others that nobody sees or that turn a line around, without dots in front, cut to 200 bytes; with nothing left it is `file` |
 | A file that is there | is never written over: "There is already a plan.pdf here. Say where to save it: moot download 12 <path>", `conflict`, exit 5. With a path of your own: "There is already a plans/new.pdf, and moot never writes over a file. Say another path." |
 | When it breaks off | nothing half stays |
 
@@ -500,7 +500,8 @@ event only when `--since` is given too: whoever keeps a place has to know that i
 server that cannot be reached end it, with 6: the address may be wrong.
 
 For people an answer is a table, or one field per line; ids of people and channels are shown as their names (one more call of
-`client.boot`), a time as `2026-03-12 14:30Z`. A list that goes on says on stderr which flag gives the rest.
+`client.boot`), a time as `2026-03-12 14:30Z`. A message has its files below its text, each with the number that `moot download` takes:
+`[file 12: plan.pdf]`. A list that goes on says on stderr which flag gives the rest.
 
 ### In a project folder
 
@@ -2399,7 +2400,7 @@ nobody but the sender.
 | Case | Answer |
 |---|---|
 | no `name`, or an empty body | `invalid` |
-| a form: a `Content-Type` that starts with `multipart/` | `invalid`, "Send the bytes of the file as the body, not as a form: curl --data-binary @plan.pdf". Else moot would keep the form itself |
+| a form: the `Content-Type` `multipart/form-data` | `invalid`, "Send the bytes of the file as the body, not as a form: curl --data-binary @plan.pdf". Else moot would keep the form itself. Any other `multipart/` is a type like all others: a browser says `multipart/related` of a page.mhtml |
 | over the limit: a `Content-Length` that says so, or counted while reading | `too_large`, "plan.pdf is too big. The limit is 50 MB."; the connection closes |
 | the connection breaks, or nothing comes for 30 seconds | nothing is kept. How long all of it takes does not matter: a large file on a slow line needs its time |
 | the disk fills up | `unavailable`, with the message of section 1; the part in `files/tmp` is removed at once |

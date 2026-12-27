@@ -79,7 +79,7 @@ git log -1 | moot send @tom -                       # to one person, with the te
 moot read general --limit 20
 moot search summer fair
 moot send website "The drawing." --files plan.pdf   # a file on this computer goes along
-moot download 12                                    # saves file 12 here, and never writes over one that is there
+moot download 12                                    # saves file 12 here, never over one that is there. moot read has the number
 moot watch --mentions                               # each new message for you, as a line of JSON, until Ctrl+C
 ```
 

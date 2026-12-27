@@ -555,7 +555,7 @@ Today the bytes go over two routes, and no operation says so. A terminal cannot 
 | Agent with a shell | `file_upload`, then `curl --data-binary @plan.pdf '<upload_url>'`, then `message_send` with the id | `file_download`, then `curl -o plan.pdf '<download_url>'` |
 | Agent without a shell | `file_upload` with `content` | `file_download` with `inline` |
 
-**A form is refused.** `curl -F file=@plan.pdf` is how most people send a file, and today moot keeps the form itself, under the right name. `multipart/…` gets `invalid`: "Send the bytes of the file as the body, not as a form: curl --data-binary @plan.pdf". What `curl --data-binary` says by itself, `application/x-www-form-urlencoded`,
+**A form is refused.** `curl -F file=@plan.pdf` is how most people send a file, and today moot keeps the form itself, under the right name. `multipart/form-data` gets `invalid`: "Send the bytes of the file as the body, not as a form: curl --data-binary @plan.pdf". What `curl --data-binary` says by itself, `application/x-www-form-urlencoded`,
 counts as no type.
 
 For the web app nothing changes. The two routes stay, and also take such an address. A part of an address that is a key is never in the log.
