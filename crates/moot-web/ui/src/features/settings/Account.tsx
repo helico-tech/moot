@@ -181,7 +181,7 @@ function Passkeys({ list }: { list: List<Passkey> }) {
       <div className="mt-4 flex flex-col gap-4">
         {notice}
         {list.data && !list.data.items.some(({ works_here }) => works_here) && <p className="text-sm text-pretty text-muted-foreground">Make a passkey, so that you can sign in here again.</p>}
-        <div className="flex flex-wrap gap-2 max-sm:flex-col">
+        <div className="flex flex-wrap gap-2">
           {!list.data?.items.some(({ current }) => current) && <Button icon="key" loading={busy !== undefined} onClick={make}>{busy === "browser" ? "Look at your browser…" : "Make a passkey here"}</Button>}
           <Button icon="device" loading={making} onClick={(event) => void add(event)}>Add a device</Button>
         </div>
