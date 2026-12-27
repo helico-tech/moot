@@ -114,6 +114,7 @@ if ! grep -qxF "$tag" <<< "$tags"; then
     just gen
     sed -i.bak -E "s/(moot-|\/v)[0-9]+\.[0-9]+\.[0-9]+/\1$version/g" README.md && rm README.md.bak # what it says to download
     UPDATE_DB=1 cargo test --quiet -p moot-server --test it old_databases_open
+    cargo test --quiet --workspace --locked # a test may read the version, and step 2 had the old one
     sed -i.bak "s/^## Unreleased\$/## Unreleased\\
 \\
 ## $version ($(date +%F))/" CHANGELOG.md && rm CHANGELOG.md.bak

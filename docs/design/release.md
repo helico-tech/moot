@@ -775,6 +775,7 @@ back, so the next run finds a clean tree.
    just gen                                    # the OpenAPI document carries the version
    sed -i.bak -E "s/(moot-|\/v)[0-9]+\.[0-9]+\.[0-9]+/\1$version/g" README.md && rm README.md.bak   # what it says to download
    UPDATE_DB=1 cargo test --quiet -p moot-server --test it old_databases_open   # writes tests/data/v0.4.0/
+   cargo test --quiet --workspace --locked     # a test may read the version, and step 2 had the old one
    ```
 4. **Close the changelog section.**
    ```sh
