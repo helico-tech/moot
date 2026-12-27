@@ -73,7 +73,7 @@ async fn send(client: &Client, id: &str, kind: &str, body: impl Into<reqwest::Bo
 #[tokio::test]
 async fn junk_gets_an_answer() {
     let s = TestServer::start().await;
-    let mut olga = s.owner();
+    let mut olga = s.owner().keeping(); // thousands of calls: a connection for each would use up the ports of the machine
     let mut stream = olga.events().await;
     for op in OPS {
         for body in bodies() {
