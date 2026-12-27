@@ -427,7 +427,7 @@ address). They show one of three notices in its place, the first that fits:
 | What is wrong | How the page knows |
 |---|---|
 | The address: plain HTTP that is not localhost, or an IP address | `isSecureContext` is false, or the host is an address of numbers. (`127.0.0.1` goes to `localhost` by itself; contract, section 6.) |
-| Another address than moot's own: HTTPS is in front, but `MOOT_URL` is not set or has another name | `open_at` in `server.info` is not null. The address in the notice is a link to the same page there, with what was behind `#` |
+| Another address than moot's own: HTTPS is in front, but `MOOT_URL` is not set or has another name | `open_url` in `server.info` is not null. The address in the notice is a link to the same page there, with what was behind `#` |
 | The browser is too old | there is no `PublicKeyCredential`, or it lacks `parseCreationOptionsFromJSON` |
 
 **Use your passkey again.** Any call can answer that a fresh passkey is needed (`forbidden`, field `session`). One place in the
@@ -611,14 +611,14 @@ keywords. Name and short name of the highlighted emoji under the grid. Picking c
 ### 5.7 Thread pane
 
 Header: "Thread", the channel's name (a link, `small`), ✕. Then the root message in full, a divider "4 replies", the replies,
-and a composer "Reply…" that sends `message.send` with `thread`. Reads `message.list` for that thread. Opens at the newest reply.
+and a composer "Reply…" that sends `message.send` with `thread_id`. Reads `message.list` for that thread. Opens at the newest reply.
 States: no replies yet (the divider says "No replies yet"; composer focused), loading, failed, many (loads older on scroll,
 "Jump to latest" works), root deleted (its placeholder stays), root not found (closes with a toast, and so it does when a deleted root loses its last reply; what was written there, half or not sent, goes to the message box of the channel, after what is there), not a member (no composer, the join bar; the channel beside it has one too, so this button says "Join channel to reply" and is primary only where the thread lies over the channel).
 A few replies stand at the top. There are no day lines: a time from another day has its date. The channel's name leads to the root in the channel. The address of a reply gives way to that of its root.
 
 ### 5.8 People and profile
 
-**People pane** (`channel.members`): a filter field when there are more than 10, "Add people" row first, 56 px high like the others (in `#general`: "Invite people"), then two-line rows: avatar with
+**People pane** (`channel.list_members`): a filter field when there are more than 10, "Add people" row first, 56 px high like the others (in `#general`: "Invite people"), then two-line rows: avatar with
 presence (from M4), name, handle; active first (from M4), then by name. A row opens the profile. On hover ⋯, on a touch screen always: "Remove from channel"
 (`channel.remove_member`, admin or creator; asks for private channels; not in `#general`, and not on your own row: that is "Leave channel"). Who only looks at a channel, or at an archived one, has no "Add people". The header says "People" and the channel's
 name; the people button of the conversation closes the pane too. The pane takes the focus as a whole: who opens it wants to
@@ -674,7 +674,7 @@ The field looks in names and topics. A row opens the channel, joined or not. Dat
 └───────────────────────────────────────────────────────┘
 ```
 
-Opened with Mod+F (pressed again inside the field, the browser's own search opens) or the last row of the palette. `search.messages`,
+Opened with Mod+F (pressed again inside the field, the browser's own search opens) or the last row of the palette. `message.search`,
 newest first, 250 ms after typing, from 2 letters. Found words on `--mark`; at most 3 lines of text. In: one channel. From: one
 person. When: any time, last 7 days, last 30 days, last year. A result opens its message in the conversation (`?m=`), or its
 thread. Up, Down and Enter work from the field: Down goes to the first result and from one to the next, Up back to the field, and Enter in the field
@@ -729,7 +729,7 @@ Workspace
 | People | search; rows: avatar, name, handle, role tag, "Message" (`dm.open`); "Invite people". Admins also get ⋯: Make admin or Make member, Deactivate (asks), and a "Deactivated" group with Reactivate. A bot has "Message" only: the rest is on Bots. An owner also gets Make owner, and ⋯ on other owners | `user.list`, `user.set_role`, `user.deactivate`, `user.reactivate` | as a member, as an admin, very many. Your own row has no ⋯; for an admin an owner's row has none |
 | Invites | for everyone; an admin sees all, others their own. "New invite" above the rows. A row: "Made by Tom Becker" or "Made by you", below it "3 of 10 used · Ends in 6 days" (on the last day in hours, in the last hour in minutes), and "Revoke" (asks). After it the first control of the page has the focus | `invite.list`, `invite.create`, `invite.revoke` | none open |
 | Bots | one card per bot: avatar, name, handle, its tokens (name, last used, Revoke), "New token", ⋯ Edit (Name, Handle, Picture), Deactivate (asks); "New bot" (Name, Handle) then its first token, shown once. The bot of an incoming webhook has no tokens: its card says so and leads to Webhooks, and its ⋯ has Edit alone, because it goes with its webhook | `user.list`, `user.create_bot`, `user.update`, `token.*`, `user.deactivate`, `webhook.list` | none yet, just made |
-| Webhooks | "New webhook" opens a menu: Incoming webhook, Outgoing webhook. Two groups, each only when it has a row. "Incoming": name, channel; when its maker is no longer an active admin, in `--danger` behind the channel: "#deploys · Stopped, because Tom is no longer an admin. Make a new one." "Outgoing": address (on a phone whole, in as many lines as it needs), "Made by Tom"; and "Stopped, because …" in the same way. Delete (asks). "New incoming webhook": Name, Channel → its address, shown once, with a `curl` line. "New outgoing webhook": Address, with the hint "It gets everything that happens in public channels." → its signing secret, shown once | `webhook.list`, `webhook.create`, `webhook.delete` | none yet, just made, stopped |
+| Webhooks | "New webhook" opens a menu: Incoming webhook, Outgoing webhook. Two groups, each only when it has a row. "Incoming": name, channel; when its maker is no longer an active admin, in `--danger` behind the channel: "#deploys · Stopped, because Tom is no longer an admin. Make a new one." "Outgoing": the host that it sends to (on a phone whole, in as many lines as it needs), never the whole address, "Made by Tom"; and "Stopped, because …" in the same way. Delete (asks). "New incoming webhook": Name, Channel → its address, shown once, with a `curl` line. "New outgoing webhook": Address, with the hint "It gets everything that happens in public channels." → its signing secret, shown once | `webhook.list`, `webhook.create`, `webhook.delete` | none yet, just made, stopped |
 | Workspace | Name, "Save changes"; its address as text; version and a link to the docs | `workspace.update` | saved |
 
 On a phone a table row keeps its first two facts and puts actions behind ⋯.
@@ -1057,7 +1057,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | For one workspace | For {Harbour Bikes} only. |
 | Revoke token | Revoke “{laptop}”? · Anything using it stops working at once. |
 | Revoke invite | Revoke this invite? · Made by {Priya Nair}, {0 of 1 used}, ends {in 21 hours}. Nobody can join with it any more. |
-| Delete webhook | Delete “{Workshop bot}”? · Its address stops working at once. (outgoing: Events are no longer sent to {address}.) |
+| Delete webhook | Delete “{Workshop bot}”? · Its address stops working at once. (outgoing: Events are no longer sent to {status.example.com}.) |
 | Leaving with changes | Leave without saving? · What you changed here is lost. · Leave · Stay |
 | Bots none | No bots yet · A bot is an account for a program. It posts with a token. (With bots, above them, and: For {Harbour Bikes} only. In a card without a token: No tokens yet. In that of a webhook’s bot: Posts for a webhook, and has no tokens. See the webhooks) |
 | New bot | New bot · It is in no channel at first. Add it where it should post. · Name · It stands above what the bot writes. · Handle · People use it to mention the bot. · Create · then as a new access token, which is called “First token” · {Stock bot} is there, but it has no token. Make one with “New token”. (when only that failed) |
@@ -1264,8 +1264,8 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `search/filtered` | then From: Tom, last 30 days | M3 |
 | `search/filter-open` | the From list | M3 |
 | `search/none` | `zzz` with a filter | M3 |
-| `search/loading` | `search.messages` held back | M3 |
-| `search/failed` | `search.messages` answers 500 | M3 |
+| `search/loading` | `message.search` held back | M3 |
+| `search/failed` | `message.search` answers 500 | M3 |
 | `palette/empty` | Mod+K (phone: the search box) | M1 |
 | `palette/typed` | `ma` | M1 |
 | `palette/none` | `zzz` | M1 |
@@ -1423,7 +1423,7 @@ Each line is needed by a behaviour above. If the contract page differs, one of t
 | `invite.create`, `token.create`, `webhook.create` answer with the secret once; lists never do | "shown once" |
 | Limits: message length and upload size in `client.boot` | counter, hints |
 | `account.show`: my workspaces with address, name, whether something is unread, and how much is for me | switcher, the dot, `/` |
-| `server.info`: `open_at`, when passkeys do not work at the address of the page | the signed-out pages |
+| `server.info`: `open_url`, when passkeys do not work at the address of the page | the signed-out pages |
 | `forbidden` with the field `session` when a passkey is needed first, and with `provider` when it is the login provider | "Use your passkey again" and "Sign in with {Harbour ID} again", in one place |
 | `server.info`: `provider`, its name; `account.show`: `connected` | the signed-out pages, Account |
 | `Passkey.works_here` and `Passkey.current`; `invite.show`: whether I am in, out or neither; for a server admin the workspaces of each person | Account, the invite page, Server settings |

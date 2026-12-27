@@ -1,7 +1,7 @@
 # M6 Release (1.0.0)
 
-**Goal.** Someone who has never spoken to us finds moot, runs it for their team, and trusts it with their messages. No new operation and no new
-screen.
+**Goal.** Someone who has never spoken to us finds moot, runs it for their team, and trusts it with their messages. No new operation, and no new
+screen in moot itself.
 
 **At the end a person can** read what moot is at moot.helico.app, find there how to run it with what they have, start it behind HTTPS with one compose file, back it up while it runs, put a
 backup back, and upgrade without losing a message.
@@ -18,9 +18,11 @@ Every story also meets "Done means" in [AGENTS.md](../../AGENTS.md).
 | M6-04 | The full design pass | yes |
 | M6-05 | The product site and the README | yes |
 | M6-07 | The deploy page | yes |
+| M6-08 | The docs and the API on the site | yes |
 | M6-06 | Release 1.0.0 | |
 
-M6-07 came later and is built before M6-06, which keeps its number.
+M6-07 and M6-08 came later and are built before M6-06, which keeps its number. How the pages of M6-08 are made is in
+[the API docs](../api-docs.md).
 
 ## M6-01 Backup and restore
 
@@ -170,11 +172,40 @@ M6-07 came later and is built before M6-06, which keeps its number.
 - `e2e/shots/site.spec.ts`, through `just site`.
 - By hand: the places above. The results go into the story's commit.
 
+## M6-08 The docs and the API on the site
+
+**Goal.** Somebody who wants to build something with moot reads how on moot.helico.app, and nothing there is untrue for the newest release.
+
+**Depends on:** M5-22, M6-05, M6-07
+
+**Done when**
+
+- [ ] release 6, 9 and 10 and ui 9 have it before the code, in the first commit.
+- [ ] `scripts/docs.mjs` makes `/api`, a page for each operation, `/api/events`, `/api/errors` and `/api/types` from the document and the examples into `site/public/`. They are not in git. `just ci` runs it, and it fails on a link that leads nowhere. Front page, `/deploy`, "Docs" and "API" link to each other.
+- [ ] `/api/message.send` works as an address on Cloudflare, with the dot. This is tried first. If it does not, each page gets a folder of its own.
+- [ ] `/docs` has the six pages: start here, sign in, follow what happens, make a bot, webhooks, files.
+- [ ] Every command and program on them runs in `just e2e`, against the real program.
+- [ ] Each page is there as Markdown too, and `/llms.txt` lists them all. They are enough: an agent that gets only that address sends a message to a demo server, and makes a bot that answers in a channel.
+- [ ] Everything but the search works without JavaScript. The search finds an operation by its name, by a word of its text and by a field.
+- [ ] A page says of which version it is, and "Since" at what came after 1.0.0.
+- [ ] The release script makes the pages from the tag and deploys the site at every release.
+- [ ] Settings, Access tokens links to `/api`.
+- [ ] The visual designer read the pictures. No blocker and no major is open.
+
+**Test**
+
+- `e2e/docs.spec.ts`: the blocks of the six pages, in order. Seen to fail with a wrong command, a wrong `out`, a name that is not in the table and a block of another kind.
+- `e2e/shots/site.spec.ts`, through `just site`: `/docs`, `/docs/webhooks`, `/api`, `/api/message.send`, `/api/workspace.delete` and `/api/events` in both sizes and themes; no dead link on any page; no request to another host; the page of `message.send` with JavaScript off.
+- `scripts/docs.mjs`, a unit test of "Since" with two documents.
+- Screens: `settings/tokens` again
+- By hand, before the release: an agent in an empty folder, with nothing but the address of `/llms.txt`, that of a demo server and a token. It sends a message, and then makes the bot of "Make a bot", which answers somebody else. What it asked, tried and got wrong stands in the story, and what the pages lacked is added.
+- By hand: after the deploy, `curl` of `/api/message.send`, its `.md` and `/llms.txt`.
+
 ## M6-06 Release 1.0.0
 
 **Goal.** moot 1.0.0 is out, runs on the owner's Mac, and is ready for others.
 
-**Depends on:** M6-01 to M6-05, M6-07
+**Depends on:** M6-01 to M6-05, M6-07, M6-08
 
 **Done when**
 

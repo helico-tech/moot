@@ -46,7 +46,7 @@ crates/moot-server/tests/it/
   server.rs      TestServer, Client, Events
   samples.rs     one valid input per operation
   contract.rs  access.rs  hostile.rs  events.rs  files.rs  mcp.rs
-  upgrades.rs    the copy before a migration, going back to it, and a folder from before 0.4.0
+  upgrades.rs    the copy before a migration, going back to it, a folder from before 0.4.0, and one from before 0.7.0
   workspaces.rs  two workspaces side by side: section 9.6, and what a crash between two databases leaves (2.6)
   passkey.rs     an authenticator in software, about 40 lines (passkeys.md)
   signing_in.rs  passkeys and sign-in links across the operations: sections 9.5 and 9.6
@@ -139,6 +139,8 @@ Each is one test. The failure message says what to do.
 | `every_operation_is_in_the_spine` | id, kind and the MCP column against the table in `docs/architecture.md`. Until M6 the document may list more than the code; from M6 they are equal |
 | `mcp_tools_are_the_flagged_operations` | `tools/list` against the `mcp: yes` rows, both ways, with the hints and the instructions of contract.md, section 1 |
 | `every_operation_has_a_cli_command` (in `crates/moot`) | the clap tree against the table, both ways; `--help` of each prints an example; `debug_assert()` on the whole tree, hand-made commands included |
+| `names_have_the_form` | every field of the document against the rules of contract 1, "Names": a whole number is named as an id (`id`, `…_id`, `…_ids`, `…_by`), is a time, or stands in the test's list of places, counts and sizes; what ends in `_at` is a time; what ends in `url` is a text; what ends in `_by` is an id |
+| `no_list_is_closed` | no answer and no event in the document has an `enum`, or an object that takes no other field. The `type` of an event with a name is the one exception |
 | `openapi_is_current` | the generated document against `docs/openapi.json`, byte for byte; says "run just gen". With `UPDATE_OPENAPI=1` it writes the file instead: that is what `just gen` calls |
 | `types_are_current` (in `just ci`) | generates `schema.gen.ts` into a temporary file and compares |
 | `only_store_names_rusqlite` | no `rusqlite` in any `.rs` file outside `crates/moot-server/src/store/`, nor in any other `Cargo.toml` than `moot-server`'s and the workspace's |
@@ -861,7 +863,7 @@ The event stream is accepted everywhere and then closes with 4401: `signed out` 
 say 404 for the workspace (contract.md, section 5).
 
 The same matrix covers the ways around operations: `GET /files/{id}/{name}`, the event stream,
-`client.boot`, `event.list`, `search.messages` and MCP. For each, `outsider` finds no trace of a private
+`client.boot`, `event.list`, `message.search` and MCP. For each, `outsider` finds no trace of a private
 channel: not its name, its members, its messages, its files or its count. An outgoing webhook never carries an event
 of a private channel or a DM, and stops when its maker is no longer an admin. A push goes only to people the
 message is for, and who may still read it when its turn comes.
@@ -961,14 +963,14 @@ looked up in the wrong place finds something.
 | a passkey of Ben with the user id of Mia | 401 |
 | `passkey.finish` in another session than its `start` | refused |
 | a credential that is registered already, for another account | `conflict` |
-| `passkey.start`, `passkey.remove`, `account.sign_in_link`, `account.set_admin`, `token.create` 11 minutes after the last passkey | 403 with the field `session` |
+| `passkey.start`, `passkey.delete`, `account.sign_in_link`, `account.set_admin`, `token.create` 11 minutes after the last passkey | 403 with the field `session` |
 | the same with a copied cookie and `Host: localhost:<port>`, on a server with an https `MOOT_URL`: a session that a passkey opened, and one that a link opened, of an account with a passkey for the real name | 403 with the field `session` |
 | a copy of the cookie from before "use your passkey again", and one from before a passkey was made in that session | 401 from then on, and a stream that was opened with it closes with 1001 `new cookie`; the browser's own cookie works, and its stream comes back |
 | one address, one account and one IPv6 /48 that each start more attempts than there can be of all together | only their own go; somebody who was at the fingerprint prompt meanwhile gets in |
 | `workspace.create` that waits for its turn while the session ends, or the role is taken away | 401, 403; no workspace |
 | a session that removes the passkey it was opened with, 11 minutes later, with `MOOT_URL` https and passkeys for localhost only | 403 with the field `session` |
 | `auth.start` and `auth.finish` with `Host: chat.example.com:9999`, another name or an IP address, with and without `X-Forwarded-Proto: https`; the same for each operation that contract.md names there | `invalid`; no attempt is kept and no link is used up; `open_at` in `server.info` names the right address, and is null at the two that count |
-| `passkey.remove` for the only one that works here; for one of an old name with none of this name left; for that same one after a new one was made here | `conflict`, `conflict`, removed |
+| `passkey.delete` for the only one that works here; for one of an old name with none of this name left; for that same one after a new one was made here | `conflict`, `conflict`, removed |
 | `setup.finish` twice at once | one account and one workspace |
 
 ### 9.7 A login provider
@@ -1008,7 +1010,7 @@ Two data sets: the demo, and "large", filled through the store in a few seconds:
 | `client.boot`, 95th percentile | demo, large | 20 ms, 50 ms |
 | `message.send`, 95th percentile | large | 10 ms |
 | `message.list` of 50, newest and in the middle | large | 10 ms |
-| `search.messages`, a common and a rare word | large | 50 ms |
+| `message.search`, a common and a rare word | large | 50 ms |
 | 50 streams open, 20 messages a second for 30 s from all 30 people: from send to the last stream, 95th percentile | large | 200 ms, none lost |
 | the server's memory at the end of that | large | 150 MB |
 | Enter in one browser to shown in another, 95th percentile of 20 | demo | 150 ms |

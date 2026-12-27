@@ -69,7 +69,7 @@ no service to start.
 
 ## Recipes
 
-**Add an operation.** 1. Input, output and the row in `moot-api`, under `server` or `workspace`. 2. The handler in
+**Add an operation.** 1. Input, output and the row in `moot-api`, under `server` or `workspace`, with [names that can stay](docs/design/contract.md#names). 2. The handler in
 `moot-server/src/ops/<noun>.rs`, with its events. 3. A test through the router: the good path, who
 may not call it, bad input. 4. `just gen`. 5. Use it from the web app if a screen needs it.
 

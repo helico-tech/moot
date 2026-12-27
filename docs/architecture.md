@@ -149,7 +149,7 @@ names them.
 | `auth.use_provider` | edit | anyone | the way to the login provider, to sign in | no |
 | `auth.demo` | edit | anyone, in the demo only | signs in as one of the made-up people | no |
 | `auth.logout` | edit | account | ends this session, for all workspaces | no |
-| `auth.sessions` | query | account | my sessions | no |
+| `auth.list_sessions` | query | account | my sessions | no |
 | `auth.revoke_session` | destructive | account | ends one of my sessions | no |
 | `account.show` | query | account | me, and my workspaces with what is new in each | no |
 | `account.update` | edit | account | my handle, in all workspaces | no |
@@ -159,8 +159,8 @@ names them.
 | `passkey.start` | edit | account | what the browser needs to make one more | no |
 | `passkey.finish` | edit | account | keeps it | no |
 | `passkey.list` | query | account | my passkeys | no |
-| `passkey.rename` | edit | account | | no |
-| `passkey.remove` | destructive | account | never the last one | no |
+| `passkey.update` | edit | account | | no |
+| `passkey.delete` | destructive | account | never the last one | no |
 | `provider.connect` | edit | account | the way to the login provider, to connect my account there | no |
 | `provider.again` | edit | account | the same, to show that it is me | no |
 | `provider.disconnect` | destructive | account | never without a passkey | no |
@@ -200,20 +200,20 @@ names them.
 | `channel.unarchive` | edit | admin | | yes |
 | `channel.join` | edit | member | public channels | yes |
 | `channel.leave` | edit | member of it | | yes |
-| `channel.members` | query | member of it (anyone for public) | | yes |
+| `channel.list_members` | query | member of it (anyone for public) | | yes |
 | `channel.add_member` | edit | member of it | | yes |
 | `channel.remove_member` | destructive | admin or its creator | | yes |
 | `channel.mark_read` | edit | member of it | up to a message | yes |
 | `channel.set_notify` | edit | member of it | `all`, `mentions`, `none` | yes |
 | `dm.open` | edit | member | the DM with these people, made if new | yes |
-| `message.send` | edit | member of the channel | text, optional `thread`, optional files | yes |
+| `message.send` | edit | member of the channel | text, optional `thread_id`, optional files | yes |
 | `message.list` | query | member of the channel (anyone for public) | a page by `before`, `after` or `around`; or one thread | yes |
 | `message.show` | query | as above | | yes |
 | `message.edit` | edit | its author | | yes |
 | `message.delete` | destructive | its author or an admin | | yes |
 | `message.react` | edit | member of the channel | | yes |
 | `message.unreact` | edit | member of the channel | | yes |
-| `search.messages` | query | member | words, with optional channel, author and dates; only what the caller may read | yes |
+| `message.search` | query | member | words, with optional channel, author and dates; only what the caller may read | yes |
 | `file.show` | query | whoever may read its message; an avatar: any member | | yes |
 | `file.delete` | destructive | its uploader or an admin | | yes |
 | `typing.start` | edit | member of the channel | tells the others for a few seconds | no |

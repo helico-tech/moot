@@ -17,6 +17,9 @@ The order of the work. One milestone at a time, its stories from top to bottom, 
 
 The last story of a milestone is its release. `progress.json` marks it with `"release": true`, and it runs after the milestone's gates.
 
+M5-11 to M5-22 and M6-08 follow [the plan for the whole API](full-api.md), with [how its documentation is made](api-docs.md) and
+[the review behind it](api-review.md).
+
 The epics decide what lands when. The design pages say what it is, and name the same milestones.
 
 ## Only the owner can do
@@ -45,7 +48,6 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | M3 | [What the design review of M2 left: minor and polish](issues/M2-design-polish.md). Each goes with the story that touches the file |
 | M3 | [What the design review of M2.5 left: minor and polish](issues/M2.5-design-polish.md). Each goes with the story that touches the file |
 | M3 | [In the channel nothing leads to a reply that was not sent](issues/unsent-reply.md) |
-| M3 | [Sending a message is close to its budget](issues/message-send-speed.md) |
 | M4 | [What the design review of M3 left: minor and polish](issues/M3-design-polish.md). Each goes with the story that touches the file |
 | M4 | [The UX scan does not see a loading line that runs off the screen](issues/scan-skeletons.md) |
 | M4-06 | [The WebKit tests of 0.6.0 have never run](issues/webkit-first-run-m4.md) |

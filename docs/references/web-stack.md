@@ -915,7 +915,7 @@ export async function send(qc: QueryClient, me: number, channel: number, thread:
   show({
     id: Number.MAX_SAFE_INTEGER - 1e6 + ++sent, // after every real message, in the order sent
     channel_id: channel, user_id: me, text, thread_id: thread, nonce, created_at: at, edited_at: null, deleted_at: null,
-    reply_count: 0, last_reply_at: null, reply_user_ids: [], reactions: [], mentions: [], notifies: [],
+    reply_count: 0, last_reply_at: null, reply_user_ids: [], reactions: [], named_user_ids: [], for_user_ids: [],
   });
   show(await call("message.send", { channel, thread, text, nonce }));
 }

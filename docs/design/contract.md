@@ -31,8 +31,8 @@ In the rest of this page a path that belongs to a workspace is written without t
 - Each row of the operation table is under `server` or `workspace`. Calling one at the other's address is 404 `not_found`,
   "message.send belongs to a workspace: POST /<workspace>/api/v1/message.send."
 - **The address of a workspace** is 2 to 32 of `a-z`, `0-9` and `-`, starts with a letter and does not end with `-`. The server
-  lower-cases it. It is unique on the server. These are refused, because the server or a later version has them: `account`, `api`,
-  `assets`, `files`, `healthz`, `hooks`, `invite`, `kit`, `link`, `login`, `mcp`, `new`, `oidc`, `server`, `settings`, `setup`,
+  lower-cases it. It is unique on the server. These are refused, because the server has them, or a later version may: `account`, `api`,
+  `assets`, `docs`, `files`, `healthz`, `hooks`, `invite`, `kit`, `link`, `login`, `mcp`, `new`, `oidc`, `server`, `settings`, `setup`,
   `static`, `workspaces`. A test compares the list with the first part of every route of the server and every page of the app. A
   file of the app has a dot in its name, so it is never in the way.
 - **An address stays.** One picks it when the workspace is made, and there is no way to change it: links in messages, webhooks,
@@ -48,10 +48,11 @@ In the rest of this page a path that belongs to a workspace is written without t
 
 - `POST /api/v1/<noun>.<verb>` with a JSON object. An empty body counts as `{}`. The answer is always
   a JSON object: 200 with the output, or an error status with the error body. An operation with
-  nothing to say answers `{}`.
+  nothing to say answers `{}`. In the document that is the type `Done`: it can get fields one day.
 - `Content-Type: application/json` is required. An unknown field in the input is `invalid`: it is
   usually a typo.
-- Any other method or path under `/api/`, and `/api` itself, is 404 `not_found`; under `/<workspace>/api` too.
+- Any other method or path under `/api/`, and `/api` itself, is 404 `not_found`; under `/<workspace>/api` too. So is `/files/…` without a
+  workspace: else a program would get the page of the web app there, with 200, and save it as the file.
 - Answers carry `Cache-Control: no-store`. Every answer of the server, also a file and a page, carries
   `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`.
 - In an output every field is always there, `null` when it has no value. One exception: `Channel.me`
@@ -80,6 +81,32 @@ another, and gets what its person may see there.
 
 A binary built without the web app answers with one page that says how to build it, under
 `default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'`.
+
+### Names
+
+One word means one thing. A test, `names_have_the_form`, looks at every field of the OpenAPI document.
+
+| Rule | So |
+|---|---|
+| **An id says so,** in an input as in an answer | `id`, `thread_id`, `file_ids`. A noun alone (`channel`, `user`, `author`) takes a name too |
+| **An address ends in `url`,** and is joined to the address of the server as every library does it: it is whole, or a path from the root of the server | `File.url` is `/harbour-bikes/files/12/plan.pdf`; `open_url`, `post_url` |
+| **`_at` is a time** | `created_at`. What ends has `expires_at` |
+| **`_by` is the id of a user.** Else the name says what it is | `created_by`; `invited_by_name` |
+| **What is for somebody and who is named are two things** | `for_user_ids` is everyone a message is for: `mention_count` counts those, the level `mentions` is about them, and so is `moot watch --mentions`. `named_user_ids` is who is named in its text |
+| **`member_count` counts people and bots, `people_count` only people** | |
+| **A yes or no says what it does** | `include_archived`, `only_unsent`, `remove_avatar` |
+| **The second half of an operation starts with a verb** | `channel.list_members`. `delete` is for good, `revoke` ends a key |
+| **What one reads one can write back** | the level of a channel is `default` in an answer too, and never `null` |
+
+The places `before`, `after`, `around`, `since`, `seq` and `counted_to` are numbers too: a place in the messages or in the events, where
+nothing has to be.
+
+### What can be added
+
+**More operations, fields, types of events, codes and other values can come.** So the document closes nothing in an answer: a list of
+values, such as the kinds of a channel or the codes of an error, is a plain `string` there, with the values of today in its text and in
+`x-values`, and every object can get more fields. A client passes over a field and a type of event that it does not know. In an input a list
+is an `enum`, and an unknown field is refused: there a program wants to know what it can send. A test, `no_list_is_closed`, holds it.
 
 ### Ids, references, times
 
@@ -134,10 +161,12 @@ Every list has one envelope. The API answers with it and the CLI prints it:
 - `limit` above the maximum is lowered to it, and the answer says what was used. `0` is `invalid`.
 - Lists are in id order, oldest first, unless the operation says otherwise. Items added meanwhile
   never make a page skip or repeat an old item.
-- `auth.sessions`, `passkey.list`, `workspace.list`, `invite.list`, `token.list` and `webhook.list` are short by rule (section 6,
+- `auth.list_sessions`, `passkey.list`, `workspace.list`, `invite.list`, `token.list` and `webhook.list` are short by rule (section 6,
   limits). They take no `limit` and no `cursor` and return everything.
-- `message.list` and `event.list` page by id, not by cursor. They have `items`, `count`, `limit` and
-  `truncated`, and their own fields instead of `next_cursor`.
+- `message.list` and `event.list` page by id, not by cursor: a list goes one way, but messages go two ways from any place, and events go on
+  for ever. Both have `items`, `count` and `limit`. For the rest `message.list` has `has_older` and `has_newer`, and `event.list` has
+  `truncated` and `seq`.
+- `account.show.workspaces` is no list of this kind but a plain array, as those in `client.boot` are.
 
 ### Errors
 
@@ -163,7 +192,7 @@ the same.
 | `internal` | 500 | 1 | a bug; the details are in the server's log only |
 | `unavailable` | 503 | 6 | the database is busy, the server is stopping, or the disk is full ("The server’s disk is full. Ask the person who runs it to make room."); try again |
 
-The list is closed. The CLI uses exit 2 for its own usage errors, 3 when nobody is signed in, and 6
+More codes can come ([above](#what-can-be-added)). A client that does not know one goes by the HTTP status and shows the message. The CLI uses exit 2 for its own usage errors, 3 when nobody is signed in, and 6
 when it cannot reach the server. With `--json` it prints an error as one line on stderr:
 `{"error":{"code","message","field","status","retryable"}}`, `retryable` for exit 6 only. `status` is the HTTP status, and
 `null` when the error is not from the server. A usage error is `invalid` then, and a server that cannot be reached `unavailable`.
@@ -182,7 +211,7 @@ In section 4 an input in angle brackets is positional in the CLI; every other on
 | `moot send <channel> <text>` | `message.send`. With `@handle` instead of a channel: `dm.open`, then `message.send` |
 | `moot log <channel>` | `message.list`; `--thread <id>` for one thread |
 | `moot channels` | `channel.list` |
-| `moot find <words>` | `search.messages` |
+| `moot find <words>` | `message.search` |
 
 `--server <url>` says which workspace a command asks: `https://chat.example.com/harbour-bikes`, before or after the command. It is
 the one global flag. Without a workspace in it (its default is `http://localhost:8484`) only `moot server info` works; everything
@@ -385,6 +414,7 @@ whole, with columns that later milestones use.
 | M3 Files and search | `workspace/0002_files.sql` | `files`, `users.avatar_file_id`, `messages_fts` and its triggers |
 | M4 Notifications | `workspace/0003_push.sql` | `push_subscriptions`, `workspace.push_key` |
 | M5 Agents and admin | `workspace/0004_webhooks.sql` | `webhooks` |
+| | `workspace/0005_place.sql` | `workspace.server_id`, `workspace.address` |
 | M6 Release | none | |
 
 The files start again at 1 with M2.5, because nothing is carried over from before. Until 0.4.0 is released its two first files may
@@ -667,6 +697,15 @@ CREATE TABLE webhooks (
 ) STRICT;
 ```
 
+```sql
+-- workspace/0005_place.sql
+ALTER TABLE workspace ADD COLUMN server_id INTEGER;  -- workspaces.id and .address in server.db, for the answers and the addresses of
+ALTER TABLE workspace ADD COLUMN address   TEXT;     -- files. Null in a folder of before 0.7.0, until the server has opened it
+```
+
+**When the server opens a folder whose row does not say its id and its address,** it writes both and starts the events over, in one transaction
+([below](#stored-events)). That is once, at the first start with 0.7.0. The types inside events changed with it.
+
 ### Accounts and users
 
 - `users.account` is the account's 16 random bytes and not its number. After a backup is put back, the two databases can be of
@@ -755,7 +794,8 @@ webhooks are removed.
 
 ## 3. Types
 
-Rust-like. `T?` is `Option<T>`. JSON names are the field names; enums are lower-case strings.
+Rust-like. `T?` is `Option<T>`. JSON names are the field names; enums are lower-case strings, and in an answer more values
+[can come](#what-can-be-added).
 
 ```rust
 type Id = i64;  type Time = i64;  type Emoji = String;
@@ -764,13 +804,14 @@ enum Role        { Owner, Admin, Member }
 enum UserKind    { Human, Bot }
 enum ChannelKind { Public, Private, Dm }
 enum Notify      { All, Mentions, None }
+enum Level       { All, Mentions, None, Default }   // of one channel. default: what Me.notify says
 enum Presence    { Active, Away }
 
 struct List<T> { items: Vec<T>, count: u32, limit: u32, truncated: bool, next_cursor: String? }
 
 struct ServerInfo {
   version: String, needs_setup: bool,
-  open_at: String?,               // null where passkeys work; else the address to open instead (section 6)
+  open_url: String?,              // null where passkeys work; else the address to open instead (section 6)
   provider: String?,              // what the host calls the login provider; null without one
   demo: Vec<DemoPerson>?,         // null, except for serve --demo
 }
@@ -784,7 +825,13 @@ struct MyWorkspace {
   mention_count: u32,             // over all my channels there that are not on `none`; stops at 100
 }
 
-struct ServerWorkspace { id: Id, address: String, name: String, member_count: u32, created_at: Time }  // people, not bots
+struct ServerWorkspace { id: Id, address: String, name: String, people_count: u32, created_at: Time }
+
+struct ServerAccount {
+  id: Id, handle: String, name: String, server_admin: bool, created_at: Time,   // as in Account
+  workspace_addresses: Vec<String>,                   // those that they are in
+  last_used_at: Time?,                                // of their last session
+}
 
 struct Passkey {
   id: Id, name: String,
@@ -797,12 +844,15 @@ struct Start { attempt: String, options: Json }   // what navigator.credentials 
 
 struct ToProvider { url: String }                 // a path of this server: the page goes there
 
-struct Workspace { name: String, general_id: Id, created_at: Time }
+struct Workspace {
+  id: Id, address: String,        // on the server: what a browser keeps for it is under this id
+  name: String, general_channel_id: Id, created_at: Time,
+}
 
 struct User {
   id: Id, kind: UserKind, handle: String, name: String, role: Role,
   status: String,                 // "" when not set
-  avatar_url: String?,            // "/files/12/anna.png", from the workspace's address
+  avatar_url: String?,            // "/harbour-bikes/files/12/anna.png", from the root of the server
   created_at: Time,
   deactivated_at: Time?,          // set: not let in here, not offered for mentions, old messages stay
 }
@@ -824,7 +874,7 @@ struct Channel {
 struct Membership {               // the caller's own; nobody sees another person's
   channel_id: Id,
   last_read_id: Id,
-  notify: Notify?,                // null: use Me.notify
+  notify: Level,                  // default: use Me.notify
   unread_count: u32,              // 0 to 100; 100 means "100 or more" (section 6)
   mention_count: u32,             // the same
   unread_thread_ids: Vec<Id>,     // roots of the threads with replies in mention_count: where to take the person
@@ -843,8 +893,8 @@ struct Message {
   reply_user_ids: Vec<Id>,        // up to 3 people who replied, latest first
   files: Vec<File>,               // in the order message.send named them
   reactions: Vec<Reaction>,       // in the order each emoji was first used
-  mentions: Vec<Id>,              // members named in the text, @channel written out: mark these
-  notifies: Vec<Id>,              // everyone this message is for: count these (section 6)
+  named_user_ids: Vec<Id>,        // named in the text, @channel written out: mark these
+  for_user_ids: Vec<Id>,          // look here to know whether a message is for you: count these (section 6)
 }
 
 struct ThreadState { id: Id, reply_count: u32, last_reply_at: Time?, reply_user_ids: Vec<Id> }  // id: the root
@@ -854,7 +904,7 @@ struct Reaction { emoji: Emoji, user_ids: Vec<Id> }   // in the order they react
 struct File {
   id: Id, user_id: Id, message_id: Id?, name: String, type: String, size: u64,
   width: u32?, height: u32?,      // images: what the browser that uploaded it measured, turned the way the photo says
-  url: String,                    // "/files/12/plan.pdf", from the workspace's address
+  url: String,                    // "/harbour-bikes/files/12/plan.pdf", from the root of the server
   created_at: Time,
 }
 
@@ -867,15 +917,15 @@ struct Token { id: Id, user_id: Id, name: String, created_by: Id, created_at: Ti
 struct Webhook {
   id: Id, kind: "incoming" | "outgoing", name: String, channel_id: Id?,   // channel_id: incoming only
   user_id: Id?,                                   // incoming: its bot
-  url: String?,                                   // outgoing
+  host: String?,                                  // outgoing: where the events go. Never the whole address
   created_by: Id, created_at: Time,
 }
 
-struct Event { seq: Id?, type: String, at: Time, data: <by type, section 5> }
+struct Event { seq: Id?, type: String, at: Time, data: <by type, section 5> }   // in the document a schema for each type: MessageCreatedEvent, …
+struct OtherEvent { seq: Id?, type: String, at: Time, data: Json }              // of a type that this list does not have
 
 struct Boot {
-  me: Me, workspace_id: Id,                           // on the server: what this browser keeps for it is under this id
-  workspace: Workspace, users: Vec<User>,             // everyone, deactivated too
+  me: Me, workspace: Workspace, users: Vec<User>,             // everyone, deactivated too
   channels: Vec<Channel>,                             // mine, archived and DMs too, each with `me`
   active_user_ids: Vec<Id>,                           // presence: every other person is away; bots have none
   seq: Id,                                            // open the stream with since = this
@@ -884,12 +934,12 @@ struct Boot {
 }
 
 struct MessagePage {
-  items: Vec<Message>, count: u32, limit: u32, truncated: bool,   // truncated = has_older || has_newer
+  items: Vec<Message>, count: u32, limit: u32,
   has_older: bool, has_newer: bool,
-  root: Message?,                                     // with `thread` only: the root message
+  root: Message?,                                     // with `thread_id` only: the root message
 }
 
-struct EventPage { items: Vec<Event>, count: u32, limit: u32, truncated: bool, seq: Id, reset: bool }
+struct EventPage { items: Vec<Event | OtherEvent>, count: u32, limit: u32, truncated: bool, seq: Id, reset: bool }
 ```
 
 `me` is left out and not `null` so that a client can lay a channel from an event over the one it has
@@ -998,7 +1048,7 @@ stored. [Passkeys](#passkeys) has the rules, and the errors that all of them hav
   admin can: they may have been made in that session, on a computer that others use too. What `moot sign-in-link` made for somebody
   else stays.
 
-**`auth.sessions`** — In: nothing. Out: `List<Session>`, last used first. Who: account; own sessions only.
+**`auth.list_sessions`** — In: nothing. Out: `List<Session>`, last used first. Who: account; own sessions only.
 
 **`auth.revoke_session`**
 - In: `<session_id>: Id`. Out: `{}`. Who: account; own sessions only, else `not_found`.
@@ -1006,7 +1056,7 @@ stored. [Passkeys](#passkeys) has the rules, and the errors that all of them hav
 
 ### account
 
-**`account.show`** — In: nothing. Out: `{account: Account, connected: bool, workspaces: List<MyWorkspace>}`, by name. Who: account.
+**`account.show`** — In: nothing. Out: `{account: Account, connected: bool, workspaces: [MyWorkspace]}`, by name. Who: account.
 `connected` is whether the account is connected with the login provider that the server has now. It asks each
 workspace of the account's memberships whether the person is active there, and leaves out where not. The web app asks at the
 start, when the tab is shown again, when the switcher opens, and once a minute while the tab is shown.
@@ -1017,17 +1067,20 @@ start, when the tab is shown again, when the switcher opens, and once a minute w
 - Each workspace of theirs gets `user.updated`. Old messages keep `@oldhandle` as plain text; it no longer leads to the person.
 
 **`account.sign_in_link`**
-- In: `<account_id>?: Id` (left out: me). Out: `{url: string, expires_at: Time}`, shown this once.
-- Who: account, for themselves; a server admin for anybody; fresh. Errors: `forbidden` for somebody else.
+- In: `<account>?: string`, a handle, with or without `@` (left out: me). Out: `{url: string, expires_at: Time, handle: string}`, shown this
+  once; `handle` says whose link it is.
+- **Never an id.** Somebody has one number as an account and another in each workspace, and they look alike. The handle is the same everywhere.
+- Who: account, for themselves; a server admin for anybody; fresh. Errors: `forbidden` for somebody else, whether there is somebody or not;
+  `not_found`, field `account`, "There is nobody called @tom on this server."
 - Replaces the earlier link of that account.
 - moot keeps who made it: when they sign out, end one of their sessions or remove a passkey, it stops working.
 
 **`account.list`** — In: `limit: u32 = 200` (at most 1000), `cursor?: string`. Out:
-`List<{account: Account, workspace_ids: [Id], last_used_at: Time?}>`; the time is that of their last session. Who: server admin.
+`List<ServerAccount>`. Who: server admin.
 
 **`account.set_admin`**
-- In: `<account_id>: Id`, `<server_admin>: bool`. Out: `Account`. Who: server admin; fresh.
-- Errors: `conflict` for the last one ("Make someone else a server admin first.").
+- In: `<account>: string`, a handle and no id, `<server_admin>: bool`. Out: `Account`. Who: server admin; fresh.
+- Errors: `not_found` as above; `conflict` for the last one ("Make someone else a server admin first.").
 - With `false` every open sign-in link of the server goes, in the same transaction. Whoever is no server admin any more may have
   made one for somebody else, and could come back with it.
 
@@ -1042,9 +1095,9 @@ start, when the tab is shown again, when the switcher opens, and once a minute w
 
 **`passkey.list`** — In: nothing. Out: `List<Passkey>`, last used first. Who: account; own only, as for the next two.
 
-**`passkey.rename`** — In: `<passkey_id>: Id`, `<name>: string`. Out: `Passkey`. Who: account.
+**`passkey.update`** — In: `<passkey_id>: Id`, `<name>: string`. Out: `Passkey`. Who: account.
 
-**`passkey.remove`**
+**`passkey.delete`**
 - In: `<passkey_id>: Id`. Out: `{}`. Who: account; fresh.
 - Errors: `conflict`, "This is your last passkey here. Add another one first.", unless one that works at the host name of this
   request is left. So one of an old host name can go once there is one of the new name.
@@ -1073,7 +1126,7 @@ All of them are `not_found`, "This server has no login provider.", without one.
 **`provider.disconnect`**
 - In: nothing. Out: `{}`. Who: account; fresh.
 - Errors: `conflict`, "Make a passkey first.", without a passkey that works at the host name of this request. Not connected: nothing changes.
-- Ends every other session and removes sign-in links as `passkey.remove` does, for the same reason.
+- Ends every other session and removes sign-in links as `passkey.delete` does, for the same reason.
 
 ### workspace, on the server
 
@@ -1105,8 +1158,8 @@ member; the ones they made, an admin all.
 **`invite.revoke`** — In: `<invite_id>: Id`. Out: `{}`. Who: member; one they made, an admin any; else
 `not_found`. Events: none. One that no longer works: nothing changes.
 
-**`invite.show`** — In: `token: string`. Out: `{workspace_name: string, invited_by: string, expires_at: Time, me: "none" | "in" | "out"}`
-(`invited_by` is a name; `me` is about the account signed in here: `in` when it is in already, `out` when it was taken out, else
+**`invite.show`** — In: `token: string`. Out: `{workspace_name: string, invited_by_name: string, expires_at: Time, me: "none" | "in" | "out"}`
+(`me` is about the account signed in here: `in` when it is in already, `out` when it was taken out, else
 `none`). Who: anyone with the link. Errors: `not_found`, also at an address without a workspace; `gone`, unless `me` is `in`.
 
 **`invite.start`** — In: `token: string`, `name: string`, `handle: string`. Out: `Start`. Who: anyone with the link. Errors:
@@ -1159,7 +1212,7 @@ deactivated users too. Who: member.
 **`user.show`** — In: `<user>: UserRef`. Out: `User`. Who: member.
 
 **`user.update`**
-- In: `name?: string`, `handle?: string` (a bot's), `status?: string` (`""` clears it), `avatar?: Id` (a file id),
+- In: `name?: string`, `handle?: string` (a bot's), `status?: string` (`""` clears it), `avatar_id?: Id` (a picture that you uploaded: its id),
   `remove_avatar: bool = false`, `notify?: Notify`, `user?: UserRef` (a bot; left out: me). Out: `Me`, of
   the user that changed.
 - Who: member for themselves; admin for a bot; another person is `forbidden`. A bot can change itself.
@@ -1224,9 +1277,9 @@ bot's; another person's is `forbidden`.
   a private one the caller cannot see: the name is all that gives away.
 - Events: `channel.created`; the creator becomes a member.
 
-**`channel.list`** — In: `archived: bool = false`, `limit: u32 = 200` (at most 1000), `cursor?: string`.
+**`channel.list`** — In: `include_archived: bool = false`, `limit: u32 = 200` (at most 1000), `cursor?: string`.
 Out: `List<Channel>`: every public channel, and the private ones and DMs the caller is in. `me` is there
-for the caller's own. Archived ones only with `archived`. Who: member.
+for the caller's own. The archived ones too with `include_archived`. Who: member.
 
 **`channel.show`** — In: `<channel>: ChannelRef`. Out: `Channel`. Who: can read.
 
@@ -1234,7 +1287,7 @@ for the caller's own. Archived ones only with `archived`. Who: member.
 Out: `Channel`. Who: in; not a DM; open. Errors: `conflict`, field `name`. Events: `channel.updated`.
 
 **`channel.archive`** — In: `<channel>: ChannelRef`. Out: `Channel`. Who: can read; not a DM; admin or its
-creator. Errors: `conflict` for the general channel (`workspace.general_id`). Events: `channel.archived`.
+creator. Errors: `conflict` for the general channel (`workspace.general_channel_id`). Events: `channel.archived`.
 An archived channel can be read, searched, left and marked read, and its messages can be deleted.
 Everything else that writes to it is `conflict`. Members stay members.
 
@@ -1250,7 +1303,7 @@ nothing changes. Events: the caller becomes a member.
 - Not in it: nothing changes. The read mark and the notify level are forgotten. When the last member of a
   private channel leaves, nobody can reach it any more; the web app says so first.
 
-**`channel.members`** — In: `<channel>: ChannelRef`, `limit: u32 = 200` (at most 1000), `cursor?: string`.
+**`channel.list_members`** — In: `<channel>: ChannelRef`, `limit: u32 = 200` (at most 1000), `cursor?: string`.
 Out: `List<Member>`, by user id, without the deactivated. Who: can read.
 
 **`channel.add_member`** — In: `<channel>: ChannelRef`, `<user>: UserRef`. Out: `Member`. Who: in; not a DM;
@@ -1265,7 +1318,7 @@ nothing changes. Yourself: the same as `channel.leave`.
 `Membership`. Who: in. Errors: `invalid` for a message of another channel. Events: `read.updated`. The mark
 only moves forward; an older message changes nothing. A reply's id and a deleted message's id are fine.
 
-**`channel.set_notify`** — In: `<channel>: ChannelRef`, `<notify>?: Notify` (left out: use my own level). Out:
+**`channel.set_notify`** — In: `<channel>: ChannelRef`, `<notify>?: Level` (left out: `default`). Out:
 `Membership`. Who: in. Events: `notify.updated`.
 
 ### dm
@@ -1281,13 +1334,14 @@ only moves forward; an older message changes nothing. A reply's id and a deleted
 ### message
 
 **`message.send`**
-- In: `channel: ChannelRef`, `<text>: string = ""`, `thread?: Id`, `files: [Id] = []`, `nonce?: string`.
+- In: `channel: ChannelRef`, `<text>: string = ""`, `thread_id?: Id`, `file_ids: [Id] = []`,
+  `nonce?: string`.
   Out: `Message`.
 - Who: in; open.
 - Errors: `invalid` with no text and no files; `not_found` for a thread that is not in this channel or
   whose root is gone, and for a file that is not the caller's own loose upload.
 - Events: `message.created`.
-- `thread` may be a reply's id: the reply goes to that reply's root. A deleted root that still shows
+- `thread_id` may be a reply's id: the reply goes to that reply's root. A deleted root that still shows
   (section 6) can be replied to.
 - `nonce` makes a retry safe: a second send with the same nonce by the same user returns the first
   message as it is now, and writes nothing. Is that in a channel that they can no longer read, it is
@@ -1297,7 +1351,7 @@ only moves forward; an older message changes nothing. A reply's id and a deleted
 - After the commit: push notifications (section 6), then `typing` is over for clients that see the
   message.
 
-**`message.list`** — In: `channel: ChannelRef`, `thread?: Id`, at most one of `before?: Id`, `after?: Id`,
+**`message.list`** — In: `channel: ChannelRef`, `thread_id?: Id`, at most one of `before?: Id`, `after?: Id`,
 `around?: Id`, `limit: u32 = 50` (at most 200). Out: `MessagePage`, oldest first. Who: can read. Rules:
 [message.list](#messagelist). Errors: `invalid` with two of the three; `not_found` for a thread that is
 not in this channel.
@@ -1311,7 +1365,7 @@ not in this channel.
 - Errors: `not_found` when deleted; `invalid` for empty text on a message without files ("Delete the
   message instead.").
 - Events: `message.updated`. The same text: nothing changes and `edited_at` stays.
-- No time limit. Files stay. `mentions` and `notifies` are worked out again, so badges follow, but an
+- No time limit. Files stay. `named_user_ids` and `for_user_ids` are worked out again, so badges follow, but an
   edit notifies nobody.
 
 **`message.delete`** — In: `<message_id>: Id`. Out: `{}`. Who: can read its channel; its author or an admin,
@@ -1325,9 +1379,7 @@ nothing changes. A reaction notifies nobody.
 **`message.unreact`** — In: `<message_id>: Id`, `<emoji>: string`. Out: `Message`. Who: in; open; own
 reactions only. Errors: `not_found` when deleted. Events: `reaction.removed`. Not there: nothing changes.
 
-### search
-
-**`search.messages`** — In: `<query>: string`, `channel?: ChannelRef`, `author?: UserRef`, `from?: Time`,
+**`message.search`** — In: `<query>: string`, `channel?: ChannelRef`, `author?: UserRef`, `from?: Time`,
 `to?: Time`, `limit: u32 = 20` (at most 100), `cursor?: string`. Out: `List<Message>`, newest first. Who:
 member; only messages in channels the caller can read. Rules: [search queries](#search-queries).
 
@@ -1337,8 +1389,8 @@ member; only messages in channels the caller can read. Rules: [search queries](#
 one with no message, its uploader; for an avatar, any signed-in user. Else `not_found`.
 
 **`file.delete`**
-- In: `<file_id>: Id`, `unsent: bool = false`. Out: `{}`. Who: `file.show`'s rule, and its uploader or an admin.
-- Errors: `invalid` for an avatar (use `user.update`); with `unsent`, `conflict` for one that is on a message. The web app takes files
+- In: `<file_id>: Id`, `only_unsent: bool = false`. Out: `{}`. Who: `file.show`'s rule, and its uploader or an admin.
+- Errors: `invalid` for an avatar (use `user.update`); with `only_unsent`, `conflict` for one that is on a message. The web app takes files
   off a message that is being written with it: another tab can have sent the same file in between.
 - Events: `message.updated`; or `message.deleted` when the message had no text and this was its last file:
   the message goes too. A loose upload: none. Works in an archived channel.
@@ -1372,7 +1424,7 @@ endpoint: nothing changes.
 
 **`webhook.create`**
 - In: `<kind>: "incoming" | "outgoing"`, `name?: string`, `channel?: ChannelRef`, `url?: string`. Out:
-  `{webhook: Webhook, url: string?, secret: string?}`, both shown this once: the URL to post to (incoming),
+  `{webhook: Webhook, post_url: string?, secret: string?}`, both shown this once: where the other tool posts (incoming),
   the signing key (outgoing).
 - Who: admin; with a session; with a channel: in (channel), open, not a DM.
 - Incoming: `name` and `channel` are required; `url` is `invalid`. Makes a bot with this name and joins it to
@@ -1384,7 +1436,8 @@ endpoint: nothing changes.
 - Errors: `conflict` at 50 webhooks.
 - Events: for an incoming one `user.created`, `member.joined`, `read.updated`; for an outgoing one none.
 
-**`webhook.list`** — In: nothing. Out: `List<Webhook>`. Who: admin. Never shows a secret or a posting URL.
+**`webhook.list`** — In: nothing. Out: `List<Webhook>`. Who: admin. It shows the host that an outgoing one sends to, and never a
+secret, a `post_url` or a whole address: that is often a secret itself.
 A webhook on a private channel shows the channel's id only.
 
 **`webhook.delete`** — In: `<webhook_id>: Id`. Out: `{}`. Who: admin. Events: `user.deactivated` for an
@@ -1429,7 +1482,7 @@ ORDER BY e.seq LIMIT 500;
 | `message.deleted` | the same; `message` is what is left of it | set | |
 | `reaction.added`, `reaction.removed` | `{channel_id, message_id, emoji, user_id}` | set | |
 | `channel.created`, `channel.updated`, `channel.archived`, `channel.unarchived` | `{channel: Channel}` | null for a public channel, else set | |
-| `member.joined`, `member.left` | `{channel: Channel, user_id: Id, by_id: Id}` (`by_id` = `user_id` when they did it themselves) | set | that person |
+| `member.joined`, `member.left` | `{channel: Channel, user_id: Id, by_user_id: Id}` (`by_user_id` = `user_id` when they did it themselves) | set | that person |
 | `user.created`, `user.updated`, `user.deactivated` | `{user: User}` | | |
 | `workspace.updated` | `{workspace: Workspace}` | | |
 | `read.updated` | `{membership: Membership}` | **null** | that person |
@@ -1442,13 +1495,16 @@ ORDER BY e.seq LIMIT 500;
   `UPDATE events SET payload = json_set(payload, '$.message', json(:message)) WHERE message_id = :id`.
   For the same reason a reply's event carries `ThreadState` and not the root message.
 - **A stored payload is sent as it was stored**, on the stream, by `event.list` and by a webhook. It never goes
-  through today's Rust types, so an event from an older version cannot fail to be read. A migration that
-  changes the shape of a type inside an event ends by starting the events over:
+  through today's Rust types, so an event from an older version cannot fail to be read.
+- **An event from before an upgrade can lack a field that came later.** Such a field is left out when it is empty, so the document does not
+  have it in `required`, and a client reads both. Only a version that takes away, renames or changes what a field means starts the events over,
+  as 0.7.0 does:
 
   ```sql
   INSERT INTO events (seq, at, type, payload)
     SELECT ifnull(max(e.seq), 0) + 1000000, CAST(unixepoch('subsec') * 1000 AS INTEGER), 'workspace.updated',
-           json_object('workspace', json_object('name', w.name, 'general_id', w.general_id, 'created_at', w.created_at))
+           json_object('workspace', json_object('id', w.server_id, 'address', w.address, 'name', w.name,
+             'general_channel_id', w.general_id, 'created_at', w.created_at))
     FROM workspace w LEFT JOIN events e;
   DELETE FROM events WHERE seq < (SELECT max(seq) FROM events);
   ```
@@ -1496,7 +1552,7 @@ than the one that this socket came with. It does the same with every ping. A dat
 
 | What | Which sockets look |
 |---|---|
-| `auth.logout`, `auth.revoke_session`, `passkey.remove`, `passkey.finish`; `auth.finish` and `auth.use_link` when they give a session a new secret, or end the oldest of 50 | those of the account, **in every workspace** |
+| `auth.logout`, `auth.revoke_session`, `passkey.delete`, `passkey.finish`; `auth.finish` and `auth.use_link` when they give a session a new secret, or end the oldest of 50 | those of the account, **in every workspace** |
 | `user.deactivate`, `token.revoke`, and `user.set_role` to member | those of the user, in this workspace; and those of the bots whose tokens went with it |
 
 `{"seq":812,"type":"ping","at":…,"data":{"version":"0.4.0"}}`: `seq` is as far as this socket has looked,
@@ -1524,7 +1580,7 @@ What a client must do:
   shows is in [ui.md, 5.14](ui.md#514-when-something-is-wrong).
 - Read every list after `client.boot` has answered, so its rows are not older than `seq`. After a `reset`: boot
   first, then every list on screen again.
-- Ignore types it does not know.
+- Ignore types it does not know. A value that it does not know, such as another kind of channel, stops nothing.
 - When `version` differs from the one in the first `client.boot` of this page load: offer to reload the page.
 - When `client.boot` answers `not_found`: the address is wrong, or one was taken out of the workspace. Show the page that ui.md, 5.14
   has for it.
@@ -1539,7 +1595,7 @@ What a client must do:
      Its `notify` counts only from `notify.updated`, whatever the counts say, and for a channel that you had no place in: another
      answer can have been read before you changed the level.
   2. `message.created` with an id above `counted_to`: set `counted_to` to it. Then, when it is by someone
-     else and not deleted: `unread_count` + 1 when `thread_id` is null; `mention_count` + 1 when `notifies`
+     else and not deleted: `unread_count` + 1 when `thread_id` is null; `mention_count` + 1 when `for_user_ids`
      has me, and then `thread_id`, if any, joins `unread_thread_ids`. Both counts stop at 100. An id at or
      below `counted_to` is in the counts already.
   3. `message.updated` or `message.deleted` with an id above `last_read_id`: call `channel.show`.
@@ -1550,7 +1606,7 @@ What a client must do:
 ### Mentions in text
 
 Used by the server when a message is written. The server decides. The web app makes a chip of an `@handle` only
-when that person's id is in `Message.mentions` (and of `@channel` outside a DM), so a name that leads to nobody
+when that person's id is in `Message.named_user_ids` (and of `@channel` outside a DM), so a name that leads to nobody
 in the channel stays plain text; while a message is still on its way it uses its own reading of these rules. Both
 sides test themselves with the table below; the `\@anna` row on the server only, because Markdown has already
 removed the backslash when the web app looks.
@@ -1589,8 +1645,8 @@ the first reason that fits. Only active members of the channel, never the author
 | `dm` | the channel is a DM: everyone in it |
 | `thread` | the message is a reply: the root's author, the authors of replies that are not deleted, and everyone with reason `user` on the root or a reply |
 
-`Message.mentions` is `user` and `channel`; `Message.notifies` is all four. `moot watch --mentions` prints
-`message.created` events whose `notifies` has me. Bots are told about messages by other bots; a bot that
+`Message.named_user_ids` is `user` and `channel`; `Message.for_user_ids` is all four. `moot watch --mentions` prints
+`message.created` events whose `for_user_ids` has me. Bots are told about messages by other bots; a bot that
 answers must skip authors of kind `bot`, or two of them talk for ever.
 
 Someone named who is not in the channel gets no row, and their name stays plain text.
@@ -1603,7 +1659,7 @@ own level is `mentions`.
 | The person, for a new message | `all` | `mentions` | `none` |
 |---|---|---|---|
 | wrote it, is deactivated, is not in the channel, or is a bot | no | no | no |
-| is in `notifies` (named, `@channel`, a DM, in the thread) | yes | yes | no |
+| is in `for_user_ids` (named, `@channel`, a DM, in the thread) | yes | yes | no |
 | is not, and it is a top-level message | yes | no | no |
 | is not, and it is a reply | no | no | no |
 
@@ -1672,7 +1728,7 @@ with `reply_count` above 0.
 
 `x` is a position: the message need not exist, or be in this channel. `has_older` and `has_newer` are looked
 up, also for an empty page. To open a search hit: for a top-level message `around` its id; for a reply,
-`around` its `thread_id` in the channel, and `thread` with `around` its id.
+`around` its `thread_id` in the channel, and `thread_id` with `around` its id.
 
 ### Search queries
 
@@ -1779,7 +1835,7 @@ HTTP.
   `passkey.start`, `passkey.finish`, `provider.again`, `invite.start`, `invite.finish`, `invite.use_provider`), and what needs a [fresh session](#a-fresh-session), is `invalid` at any other
   address: "Passkeys do not work at this address. Open moot at https://chat.example.com. Whoever runs it sets the address with
   MOOT_URL." (without a `MOOT_URL` that counts it names the one on `localhost`). A link is not used up by that. `server.info` has
-  that address in `open_at`, so a page knows it before anybody has typed anything. That matters most where HTTPS is in front and
+  that address in `open_url`, so a page knows it before anybody has typed anything. That matters most where HTTPS is in front and
   `MOOT_URL` was forgotten: the browser sees nothing wrong there.
 - **Every address that moot prints for this machine says `localhost`**, whatever loopback address it listens on.
 - **A page asked for at `http://127.0.0.1:<port>` or `http://[::1]:<port>`** is answered with 307 to the same path at
@@ -1852,7 +1908,7 @@ A session that was opened this way ends as any other. moot does not ask the prov
 
 ### A fresh session
 
-What hands an account to somebody (`passkey.start`, `passkey.remove`, `provider.connect`, `provider.disconnect`, `account.sign_in_link`, `account.set_admin`), and what goes
+What hands an account to somebody (`passkey.start`, `passkey.delete`, `provider.connect`, `provider.disconnect`, `account.sign_in_link`, `account.set_admin`), and what goes
 on after the session has ended (`token.create`), needs a session that showed a passkey, or came in with a link, in the last 10
 minutes (`sessions.verified_at`), or that the [login provider](#a-login-provider) says it asked for in that time. Otherwise somebody at an unlocked laptop could make the account theirs for good, or read along
 for good. The app then runs `auth.start` and `auth.finish` and calls the operation again.
@@ -1907,7 +1963,7 @@ Token buckets in memory: a bucket holds `size` and refills at the given rate. Em
 |---|---|---:|---|
 | `setup.*`, `auth.start`, `auth.finish`, `auth.use_link`, `auth.use_provider`, `passkey.start`, `passkey.finish`, `provider.connect`, `provider.again`, `invite.show`, `invite.start`, `invite.finish`, `invite.use_provider`, `invite.join` | address | 120 | 1 a second |
 | `message.send` | user of a workspace | 30 | 1 a second |
-| `search.messages` | user of a workspace | 20 | 2 a second |
+| `message.search` | user of a workspace | 20 | 2 a second |
 | uploads | user of a workspace | 60 | 1 a second |
 | `/hooks/{token}` | webhook | 30 | 1 a second |
 | every other operation | session or token, or the address when there is none | 300 | 20 a second |
@@ -1939,7 +1995,8 @@ There is no limit on what all uploads of a person or of a workspace take togethe
 ## 7. Files
 
 **Upload.** `POST /api/v1/files?name=plan.pdf`, the file's bytes as the body, one file per request. The
-answer is 200 with a `File` whose `message_id` is null. Signed in like an operation; with a cookie, the
+answer is 200 with a `File` whose `message_id` is null. Its `url` is a path from the root of the server, so a program joins it to that address, wherever it
+has it from: an answer, the stream, `event.list` or a webhook. Signed in like an operation; with a cookie, the
 same-origin rule applies, without the JSON rule.
 
 For a picture the browser adds `&width=1600&height=1200`: its size as shown, from `createImageBitmap`, which
@@ -2091,15 +2148,15 @@ The columns are about the account. Being an admin or owner of a workspace change
 | `auth.use_provider` | yes | yes | yes | no | who the provider says they are |
 | `auth.demo` | yes | yes | yes | no | the demo only |
 | `auth.logout` | no | yes | yes | no | |
-| `auth.sessions`, `auth.revoke_session` | no | yes | yes | no | own |
+| `auth.list_sessions`, `auth.revoke_session` | no | yes | yes | no | own |
 | `account.show`, `account.update` | no | yes | yes | no | own |
 | `account.sign_in_link` | no | own | yes | no | fresh |
 | `account.list` | no | no | yes | no | |
 | `account.set_admin` | no | no | yes | no | fresh; not the last one |
 | `passkey.start` | no | yes | yes | no | fresh; own |
 | `passkey.finish` | no | yes | yes | no | the session that started it |
-| `passkey.list`, `passkey.rename` | no | yes | yes | no | own |
-| `passkey.remove` | no | yes | yes | no | fresh; own; one that works here is left |
+| `passkey.list`, `passkey.update` | no | yes | yes | no | own |
+| `passkey.delete` | no | yes | yes | no | fresh; own; one that works here is left |
 | `provider.connect` | no | yes | yes | no | fresh; own; the session that started it |
 | `provider.again` | no | yes | yes | no | own; the session that started it |
 | `provider.disconnect` | no | yes | yes | no | fresh; own; a passkey that works here is left |
@@ -2139,7 +2196,7 @@ Somebody with an account who is not in the workspace, a server admin too, and a 
 | `channel.unarchive` | no | no | yes | no | can read |
 | `channel.join` | no | yes | yes | yes | can read; open |
 | `channel.leave` | no | yes | yes | yes | can read; not a DM; not general |
-| `channel.members` | no | yes | yes | yes | can read |
+| `channel.list_members` | no | yes | yes | yes | can read |
 | `channel.add_member` | no | yes | yes | yes | in; not a DM; open |
 | `channel.remove_member` | no | yes | yes | yes | can read; not a DM; admin or its creator; not general |
 | `channel.mark_read` | no | yes | yes | yes | in |
@@ -2152,7 +2209,7 @@ Somebody with an account who is not in the workspace, a server admin too, and a 
 | `message.delete` | no | yes | yes | yes | can read; its author or an admin |
 | `message.react` | no | yes | yes | yes | in; open |
 | `message.unreact` | no | yes | yes | yes | in; open; own |
-| `search.messages` | no | yes | yes | yes | can read, for every result |
+| `message.search` | no | yes | yes | yes | can read, for every result |
 | `file.show` | no | yes | yes | yes | can read its message's channel; loose: its uploader; avatar: all |
 | `file.delete` | no | yes | yes | yes | as `file.show`; its uploader or an admin |
 | `typing.start` | no | yes | yes | yes | in; open |
