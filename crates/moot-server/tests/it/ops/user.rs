@@ -214,6 +214,26 @@ mod update {
         assert_eq!(s.ask_server("SELECT json(count(*)) FROM accounts WHERE name = 'Build bot'").await, 0);
     }
 
+    /// The dialog sends the handle also when only the name is another one.
+    #[tokio::test]
+    async fn a_bot_keeps_a_handle_that_an_account_has_taken() {
+        let s = TestServer::start().await;
+        let bot = s.bot("bot").await;
+        s.member("ada").await;
+        let gus = s.workspace("other").await.member("gus").await;
+        gus.call("account.update", json!({"handle": "bot"})).await;
+        let olga = s.owner();
+        let me = olga.call("user.update", json!({"user": bot.id, "handle": "@Bot", "name": "Build bot"})).await;
+        assert_eq!([&me["user"]["handle"], &me["user"]["name"]], ["bot", "Build bot"]);
+        for taken in ["ada", "olga"] {
+            let e = olga.fails("user.update", json!({"user": bot.id, "handle": taken, "name": "Never"})).await;
+            assert_eq!((e.status, e.message.as_str()), (409, "That handle is taken."), "{taken}");
+        }
+        // Once it has let go of it, it is that of the account alone.
+        olga.call("user.update", json!({"user": bot.id, "handle": "builds"})).await;
+        assert_eq!(olga.fails("user.update", json!({"user": bot.id, "handle": "bot"})).await.status, 409);
+    }
+
     /// Between the look at the accounts and the write in the workspace no account can change: else a bot could get the handle that
     /// somebody has just taken, and of two new names an older one could be the last in the account.
     #[tokio::test]

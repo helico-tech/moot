@@ -52,7 +52,8 @@ pub async fn update(app: &App, cx: &Cx, input: UpdateUser) -> Result<Me, ApiErro
                 if before.user.kind == UserKind::Human {
                     return Err(invalid("Change your handle in your account.").at("handle").into());
                 }
-                if of_an_account || store::is_handle_taken(tx, &handle, Some(id))? {
+                // It keeps the one that it has, also when somebody elsewhere has taken that for their account since.
+                if handle != before.user.handle && (of_an_account || store::is_handle_taken(tx, &handle, Some(id))?) {
                     return Err(ApiError::new(ErrorCode::Conflict, "That handle is taken.").at("handle").into());
                 }
                 next.user.handle = handle;
