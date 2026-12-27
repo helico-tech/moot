@@ -1367,6 +1367,15 @@ export interface components {
             /** Format: int64 */
             file_id: number;
         };
+        DeleteFile: {
+            /** Format: int64 */
+            file_id: number;
+            /**
+             * @description Only when no message has it yet. One that was sent stays
+             * @default false
+             */
+            unsent?: boolean;
+        };
         CreateInvite: {
             /**
              * Format: uint32
@@ -3911,7 +3920,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["OneFile"];
+                "application/json": components["schemas"]["DeleteFile"];
             };
         };
         responses: {

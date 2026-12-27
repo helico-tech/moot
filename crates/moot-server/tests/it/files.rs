@@ -348,6 +348,79 @@ async fn a_slow_line_is_no_reason_to_stop() {
     assert!(answer(&mut tcp).await.starts_with("HTTP/1.1 200 "));
 }
 
+/// A download by hand, that nobody reads yet.
+async fn ask(s: &TestServer, client: &Client) -> TcpStream {
+    let mut tcp = TcpStream::connect(s.addr).await.unwrap();
+    let get = format!(
+        "GET /test/files/1/film.mp4 HTTP/1.1\r\nhost: {}\r\ncookie: {}\r\nconnection: close\r\n\r\n",
+        s.addr,
+        client.header("cookie")
+    );
+    tcp.write_all(get.as_bytes()).await.unwrap();
+    tcp
+}
+
+/// The same for who sends them, a byte now and then. Each upload holds two files for as long as it goes on.
+#[tokio::test]
+async fn one_person_sends_ten_files_at_once() {
+    let s = TestServer::with(Options { limits: true, ..Default::default() }).await;
+    let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+    let mut open = Vec::new();
+    for _ in 0..10 {
+        let mut tcp = start(&s, &ada, "content-length: 9").await;
+        tcp.write_all(b"a").await.unwrap();
+        open.push(tcp);
+    }
+    let becomes = async |count: usize| {
+        for _ in 0..500 {
+            if on_disk(&s).len() == count {
+                return;
+            }
+            sleep(Duration::from_millis(10)).await;
+        }
+        panic!("{:?}", on_disk(&s));
+    };
+    becomes(10).await;
+    // Not with a token of hers either, and nobody else is held up.
+    let words = "You have 10 files on their way already. Wait until one is there and try again.";
+    for client in [&ada, &ada.with_token().await] {
+        assert_eq!(refused(post(client, "?name=a", None, "hi").await).await, (429, words.into()));
+    }
+    ben.upload("hi.txt", "text/plain", b"hi").await;
+    // One that ends makes room, whether it came whole or not.
+    drop(open.pop());
+    open[0].write_all(&[b'a'; 8]).await.unwrap();
+    assert!(answer(&mut open[0]).await.starts_with("HTTP/1.1 200 "));
+    becomes(10).await;
+    for _ in 0..3 {
+        ada.upload("hi.txt", "text/plain", b"hi").await;
+    }
+}
+
+/// And for who asks for them. The next one waits a moment for its turn: a page with many pictures asks for each of them once.
+#[tokio::test]
+async fn one_person_gets_twenty_files_at_once() {
+    let times = Times { body: Duration::from_secs(1), ..Default::default() };
+    let s = TestServer::with(Options { limits: true, times, ..Default::default() }).await;
+    let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+    ada.upload("film.mp4", "video/mp4", &vec![b'a'; 20_000_000]).await;
+    ada.call("message.send", json!({"channel": "general", "files": [1]})).await;
+    let mut open = Vec::new();
+    for _ in 0..20 {
+        let mut tcp = ask(&s, &ada).await;
+        tcp.read_exact(&mut [0; 12]).await.unwrap();
+        open.push(tcp);
+    }
+    let words = "You have 20 files on their way already. Wait until one is there and try again.";
+    assert_eq!(refused(get(&ada, "/files/1/x", &[]).await).await, (429, words.into()));
+    assert_eq!(get(&ben, "/files/1/x", &[]).await.status(), 200);
+    let (res, ()) = tokio::join!(get(&ada, "/files/1/x", &[]), async {
+        sleep(Duration::from_millis(100)).await;
+        drop(open.pop());
+    });
+    assert_eq!(res.status(), 200);
+}
+
 /// Else one person who asks for files and reads none of them takes all the files that the server may have open.
 #[tokio::test]
 async fn a_download_that_nobody_reads_ends() {
@@ -357,16 +430,7 @@ async fn a_download_that_nobody_reads_ends() {
     let s = TestServer::with(Options { times, ..Default::default() }).await;
     let ada = s.member("ada").await;
     ada.upload("film.mp4", "video/mp4", &vec![b'a'; SIZE]).await;
-    let ask = async || {
-        let mut tcp = TcpStream::connect(s.addr).await.unwrap();
-        let get = format!(
-            "GET /test/files/1/film.mp4 HTTP/1.1\r\nhost: {}\r\ncookie: {}\r\nconnection: close\r\n\r\n",
-            s.addr,
-            ada.header("cookie")
-        );
-        tcp.write_all(get.as_bytes()).await.unwrap();
-        tcp
-    };
+    let ask = || ask(&s, &ada);
     // What is on its way still comes, and then nothing more.
     let mut idle = ask().await;
     sleep(answer * 4).await;
@@ -591,6 +655,46 @@ async fn a_file_whose_bytes_are_lost_is_gone() {
     // The same bytes again bring it back.
     ada.upload("hi.txt", "text/plain", b"hi").await;
     assert_eq!(get(&ada, &format!("/files/{id}/x"), &[]).await.status(), 200);
+}
+
+/// The data can have come with somebody else's files, and then the names in it are theirs too.
+#[tokio::test]
+async fn a_name_in_the_database_leads_to_no_other_file() {
+    let s = TestServer::start().await;
+    let ada = s.member("ada").await;
+    let thesis = s.dir().join("thesis.txt");
+    fs::write(&thesis, "thesis").unwrap();
+    let absolute = thesis.to_str().unwrap().to_string();
+    let names = [absolute.clone(), "../../thesis.txt".into(), "é".into(), String::new()];
+    let (me, now, mut files) = (ada.id, s.clock().now().0, Vec::new());
+    for sha256 in names {
+        // One that is deleted, one that goes with its message, and one that the clean-up finds.
+        for _ in 0..3 {
+            let (sql, name) = (
+                "INSERT INTO files (user_id, name, type, size, sha256, created_at) VALUES (?1, 'x', 'text/plain', 6, ?2, ?3)",
+                sha256.clone(),
+            );
+            let add = s.app.store.write(move |tx, _| {
+                tx.execute(sql, (me, name, now))?;
+                Ok(tx.last_insert_rowid())
+            });
+            files.push(add.await.unwrap());
+        }
+    }
+    for of in files.chunks(3) {
+        for id in of {
+            assert_eq!(refused(get(&ada, &format!("/files/{id}/x"), &[]).await).await, (404, GONE.into()));
+        }
+        ada.call("file.delete", json!({"file_id": of[0]})).await;
+        let sent = ada.call("message.send", json!({"channel": "general", "files": [of[1]]})).await;
+        ada.call("message.delete", json!({"message_id": sent["id"]})).await;
+        assert!(thesis.exists(), "{of:?}");
+    }
+    assert_eq!(rows(&s).await, 4);
+    s.clock().advance(25 * HOUR);
+    let s = s.restart().await;
+    ada.call("client.boot", nothing()).await;
+    assert_eq!((rows(&s).await, fs::read_to_string(s.dir().join("thesis.txt")).unwrap()), (json!(0), "thesis".into()));
 }
 
 /// Only its owner can look into it: the folder that moot is in may be open to others.

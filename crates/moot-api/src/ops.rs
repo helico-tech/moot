@@ -5,11 +5,11 @@ use schemars::{Schema, SchemaGenerator};
 use serde_json::{Map, Value};
 
 use crate::{
-    Account, AccountShown, Boot, Channel, CreateChannel, CreateInvite, CreateWorkspace, EditMessage, File, Finish,
-    FinishPasskey, Invite, InviteShown, JoinInvite, List, ListAccounts, ListChannels, ListMembers, ListMessages,
-    ListUsers, MakeSignInLink, MarkRead, Member, Membership, Message, MessagePage, MyWorkspace, NewInvite, Nothing,
-    OneChannel, OneFile, OneMember, OneMessage, OpenDm, Passkey, PickDemoPerson, ReactToMessage, RemovePasskey,
-    RenamePasskey, RevokeInvite, RevokeSession, SearchMessages, SendMessage, ServerAccount, ServerInfo,
+    Account, AccountShown, Boot, Channel, CreateChannel, CreateInvite, CreateWorkspace, DeleteFile, EditMessage, File,
+    Finish, FinishPasskey, Invite, InviteShown, JoinInvite, List, ListAccounts, ListChannels, ListMembers,
+    ListMessages, ListUsers, MakeSignInLink, MarkRead, Member, Membership, Message, MessagePage, MyWorkspace,
+    NewInvite, Nothing, OneChannel, OneFile, OneMember, OneMessage, OpenDm, Passkey, PickDemoPerson, ReactToMessage,
+    RemovePasskey, RenamePasskey, RevokeInvite, RevokeSession, SearchMessages, SendMessage, ServerAccount, ServerInfo,
     ServerWorkspace, Session, SetNotify, SetServerAdmin, SetupDone, ShowInvite, ShowUser, SignInLink, Start,
     StartInvite, StartSetup, UpdateAccount, UpdateChannel, UpdateWorkspace, UseSignInLink, User, Workspace,
 };
@@ -175,7 +175,7 @@ macro_rules! operations {
                 file.show(file_id): Query, Member, mcp: true, OneFile => File;
                 /// Deletes a file for everyone. You uploaded it, or you are an admin. A message that has nothing else goes with it.
                 /// moot file delete 12
-                file.delete(file_id): Destructive, Member, mcp: true, OneFile => Nothing;
+                file.delete(file_id): Destructive, Member, mcp: true, DeleteFile => Nothing;
                 /// Makes a link that lets people in.
                 /// moot invite create --days 7 --max-uses 10
                 invite.create(): Edit, Member, mcp: false, CreateInvite => NewInvite;

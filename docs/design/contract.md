@@ -320,6 +320,8 @@ With an older one it is refused, and `start` says why. A server that runs goes o
 - That is no proof: an archive can carry 0700, and so can a checkout with a strict umask. So no setting in it can send a command or a
   token away from this machine. The address is loopback or refused, there is no setting for a public one, and it never holds a
   token: those are in the config folder of the person, each for one address (M5-04).
+- The names in its database lead nowhere else: a file of moot is called by its sha256, 64 characters of `0-9a-f`. In any other name moot
+  neither reads nor removes anything, whatever path it is, and says so in the log ([section 7](#7-files)).
 - What it cannot tell: that the data in such a folder was made by somebody else, who may have put webhooks in it (from M5-07). Then
   `start` prints no setup link, and you have no account there. Stop it, and do not use that folder.
 
@@ -1275,8 +1277,9 @@ member; only messages in channels the caller can read. Rules: [search queries](#
 one with no message, its uploader; for an avatar, any signed-in user. Else `not_found`.
 
 **`file.delete`**
-- In: `<file_id>: Id`. Out: `{}`. Who: `file.show`'s rule, and its uploader or an admin.
-- Errors: `invalid` for an avatar (use `user.update`).
+- In: `<file_id>: Id`, `unsent: bool = false`. Out: `{}`. Who: `file.show`'s rule, and its uploader or an admin.
+- Errors: `invalid` for an avatar (use `user.update`); with `unsent`, `conflict` for one that is on a message. The web app takes files
+  off a message that is being written with it: another tab can have sent the same file in between.
 - Events: `message.updated`; or `message.deleted` when the message had no text and this was its last file:
   the message goes too. A loose upload: none. Works in an archived channel.
 
@@ -1792,6 +1795,8 @@ its /64. Tests can switch the buckets off ([testing.md](testing.md#22-testserver
 | push subscriptions of one user | 20, then the oldest goes |
 | webhooks of a workspace | 50 |
 | streams of one user, per workspace | 20 |
+| uploads of one user at the same time, per workspace | 10, then `rate_limited`. Each holds two open files for as long as its sender likes |
+| downloads of one user at the same time, per workspace | 20. The next one waits its turn, and after 30 seconds it is `rate_limited` |
 
 There is no limit on what all uploads of a person or of a workspace take together
 ([issue](../../work/issues/upload-quota.md)). A full disk stops the writes of every workspace on the server.
@@ -1818,7 +1823,7 @@ The limit is `MOOT_MAX_UPLOAD` in bytes, 50 000 000 by default; `serve` does not
 streamed to
 `files/tmp/<random>` and hashed on the way, never held in memory. Then it is synced to disk and moved to
 `files/<first two of sha256>/<sha256>` in the workspace's folder, and the row is written. The same bytes twice: two rows, one
-file.
+file. A name in a row that is not 64 characters of `0-9a-f` has no file: its download is "That file is gone.", and nothing is removed for it.
 
 **The name** is what follows the last `/` or `\`, cleaned as a line, cut to 200 characters keeping the
 extension. Empty, `.` or `..` becomes `file`. It is never used as a path.
@@ -1844,7 +1849,7 @@ said. If not: the request's `Content-Type`, unless it is missing, malformed, or 
 **Download.** `GET /files/{id}/{name}`, checked like `file.show`. `{name}` is only for people: any name gives
 the file. Errors have the JSON error body. A single `Range` is answered with 206, a bad one with 416: Safari
 plays no video without it. More than one range gets the whole file. With `If-Range`, a range counts only when the `ETag` is that one.
-`If-None-Match` gives 304. No rate limit counts it, and it does not move `last_used_at`.
+`If-None-Match` gives 304. No rate limit counts it, only [how many go on at once](#rate-and-size-limits), and it does not move `last_used_at`.
 
 | Header | Value |
 |---|---|

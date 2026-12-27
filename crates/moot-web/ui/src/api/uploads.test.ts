@@ -6,14 +6,16 @@ import { addFiles, dropUploads, type Fallen, moveFiles, onFallen, removeFile, se
 vi.mock("react", async (real) => ({ ...(await real<object>()), useSyncExternalStore: (_: unknown, now: () => unknown) => now() }));
 
 type Asked = { name: string; stopped: boolean; part: (loaded: number) => void; answer: () => void; refuse: (status: number) => void; lose: () => void };
-let asked: Asked[] = [], ids = 0, deleted: number[] = [];
+let asked: Asked[] = [], ids = 0, deleted: number[] = [], sent: number[] = []; // `sent`: on a message, whoever sent it
 
 beforeEach(() => {
   asked = [];
   ids = 0;
   deleted = [];
+  sent = [];
   vi.stubGlobal("fetch", (url: string, { body }: { body: string }) => {
-    if (url.endsWith("/file.delete")) deleted.push((JSON.parse(body) as { file_id: number }).file_id);
+    const { file_id, unsent } = JSON.parse(body) as { file_id: number; unsent?: boolean };
+    if (url.endsWith("/file.delete") && !(unsent && sent.includes(file_id))) deleted.push(file_id);
     return Promise.resolve(Response.json({}));
   });
   vi.stubGlobal("XMLHttpRequest", class {
@@ -107,6 +109,15 @@ test("the files of a thread that is gone go on in the channel, also the one on i
   await did(() => asked[1]!.answer());
   await did(() => asked[2]!.answer());
   expect([shows("draft.1"), asked.length]).toEqual([["c is 2", "sent is 90", "a is 1", "b is 3"], 3]);
+});
+
+test("a file that another tab has sent stays on its message", async () => {
+  const file = (id: number) => ({ id, name: "plan" } as Schema<"File">);
+  moveFiles("draft.1.7", "draft.1", [file(90), file(91), file(92)]);
+  sent = [90, 91];
+  await did(() => removeFile("draft.1", useUploads("draft.1").uploads[0]!.key));
+  await did(() => dropUploads(1));
+  expect([shows("draft.1"), deleted]).toEqual([[], [92]]);
 });
 
 test("when the one on its way from a thread that is gone is taken off, the next one starts", async () => {

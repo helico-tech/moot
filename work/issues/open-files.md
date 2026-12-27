@@ -7,11 +7,14 @@ From 0.4.0 on each workspace holds about a dozen more (its database, the `-wal`,
 as many: ten workspaces are 130.
 Past about 240 of them moot takes no new connection, and nobody new gets in. A team of twenty with three tabs and a phone each is at 80.
 What is new since M1-01: a request that is never finished holds its file for 10 seconds (headers) or 30 (body), and not for ever.
-From 0.5.0 on a download holds two: the connection and the file. One that nobody reads ends after 60 seconds. There is no limit on
-how many one person has at a time, so a member who opens a hundred of them again and again still keeps the others out.
+From 0.5.0 on a download holds two: the connection and the file. An upload too: the connection and its part in `tmp/`. An upload goes on
+for as long as a byte comes every 30 seconds, and a download for as long as its client takes something every 60. So one person has at
+most 10 uploads and 20 downloads at the same time in a workspace, and with the 20 streams that is 80 files. Four members who mean it,
+or one who opens connection after connection and asks for little on each, still keep the others out.
 
 **Do:** raise the limit. moot can do it itself at the start, up to the hard limit, with `setrlimit`: that is `unsafe`, so it needs a
 library such as rustix (an ADR). Or the formula does it: a service in Homebrew takes no such setting today, so look again. On Linux and in Docker the limit
 is far higher.
 
-**Test:** `moot serve` under `ulimit -n 256`, 300 streams, and `/healthz` still answers. The same with 100 downloads that nobody reads.
+**Test:** `moot serve` under `ulimit -n 256`, 300 streams, and `/healthz` still answers. The same with 100 downloads that nobody reads,
+and with 100 uploads that send one byte every 20 seconds, both from one member and from four.

@@ -2,11 +2,12 @@
 
 use std::collections::HashMap;
 use std::net::IpAddr;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use moot_api::{ApiError, ErrorCode};
-use tokio::time::Instant;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::time::{Instant, timeout};
 
 use crate::auth;
 use crate::auth::{Asks, Caller};
@@ -80,6 +81,40 @@ impl Limits {
         let mut buckets = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         buckets.take(key, rate, Instant::now()).map_err(too_many)
     }
+}
+
+/// How many files one person uploads at once. An upload takes as long as its sender likes, and holds two of the files that the
+/// server may have open: a service of macOS has 256 of them.
+pub const UPLOADS: usize = 10;
+/// How many one person downloads at once. More than a browser asks for by itself: that is 6, or as many as there are pictures on
+/// the screen when a proxy speaks HTTP/2 with it.
+pub const DOWNLOADS: usize = 20;
+
+/// Who has how many files on their way right now, by their id in the workspace.
+#[derive(Debug, Default)]
+pub struct AtOnce(Mutex<HashMap<i64, Arc<Semaphore>>>);
+
+impl AtOnce {
+    fn of(&self, user: i64, most: usize) -> Arc<Semaphore> {
+        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        all.entry(user).or_insert_with(|| Arc::new(Semaphore::new(most))).clone()
+    }
+
+    /// A place for one more, until what it returns is dropped.
+    pub fn enter(&self, user: i64, most: usize) -> Result<OwnedSemaphorePermit, ApiError> {
+        self.of(user, most).try_acquire_owned().map_err(|_| too_many_at_once(most))
+    }
+
+    /// The same for who can wait a moment: a page with many pictures asks for all of them, and does not ask again.
+    pub async fn wait(&self, user: i64, most: usize, longest: Duration) -> Result<OwnedSemaphorePermit, ApiError> {
+        let place = timeout(longest, self.of(user, most).acquire_owned()).await;
+        place.ok().and_then(Result::ok).ok_or_else(|| too_many_at_once(most))
+    }
+}
+
+fn too_many_at_once(most: usize) -> ApiError {
+    let message = format!("You have {most} files on their way already. Wait until one is there and try again.");
+    ApiError { retry_after: Some(10), ..ApiError::new(ErrorCode::RateLimited, message) }
 }
 
 /// `retry_after` is rounded up, so whoever waits that long gets through. The sentence is rounded up further: nobody counts

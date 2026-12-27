@@ -890,6 +890,9 @@ drive a terminal.
 | the connection drops half way; the disk fills up half way | no file and no row is left |
 | a file id of someone else's upload, or one already attached elsewhere, in `message.send` | refused as `not_found` |
 | the same bytes from two people; one deletes theirs | the other's still downloads |
+| a row in `files` whose `sha256` is `/home/…/thesis.txt` or `../../thesis.txt`: its download, `file.delete`, `message.delete`, the clean-up | "That file is gone."; the thesis is still there |
+| an 11th upload while ten go on that send a byte now and then; a 21st download | 429, the download after 30 seconds; nobody else is held up |
+| a file taken off a message in one tab after another tab has sent it | it stays on the message |
 | a download that nobody reads | the connection ends, and one that is read slowly comes whole |
 | the words of a deleted message and the name of its file, in the bytes of `moot.db` after a stop | not there |
 | a link or a named pipe anywhere in a `.moot`, also deep in `data/` | every command that would use it exits 2 and changes nothing (`cli.rs`) |

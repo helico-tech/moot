@@ -19,6 +19,7 @@ use axum::response::{IntoResponse, Response};
 use hyper::body::{Frame, SizeHint};
 use moot_api::{ApiError, ErrorCode, File, Time};
 use sha2::{Digest, Sha256};
+use tokio::sync::OwnedSemaphorePermit;
 use tokio::task::{JoinHandle, spawn_blocking};
 use tokio::time::timeout;
 
@@ -47,6 +48,10 @@ pub struct Files {
     /// Held while bytes get their place and their row, and while it is looked up whether bytes have a row and they go. So nobody
     /// takes away the bytes of an upload that has the same ones.
     turn: tokio::sync::Mutex<()>,
+    /// Who uploads how many of them right now.
+    coming: limits::AtOnce,
+    /// And who downloads how many.
+    going: limits::AtOnce,
 }
 
 /// An upload on its way. Dropped, it leaves nothing.
@@ -188,7 +193,14 @@ impl Files {
         };
         let removed = on_disk(move || {
             for sha256 in unnamed {
-                match fs::remove_file(path(&folder, &sha256)) {
+                let Some(path) = path(&folder, &sha256) else {
+                    let name: String = sha256.chars().take(200).collect();
+                    log(format_args!(
+                        "Nothing is removed for a file that the database calls {name:?}: moot gives no such name."
+                    ));
+                    continue;
+                };
+                match fs::remove_file(path) {
                     Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
                     _ => {}
                 }
@@ -211,30 +223,39 @@ impl Files {
         Ok(())
     }
 
-    /// So many bytes of a file, from this one on.
-    async fn read(&self, sha256: &str, start: u64, count: u64) -> io::Result<Body> {
+    /// So many bytes of a file, from this one on. `place`: held until the last one is out.
+    async fn read(
+        &self,
+        sha256: &str,
+        start: u64,
+        count: u64,
+        place: Option<OwnedSemaphorePermit>,
+    ) -> io::Result<Body> {
         let Some(folder) = &self.folder else {
             let all = self.memory().get(sha256).cloned().ok_or(io::ErrorKind::NotFound)?;
             return Ok(all.slice(start as usize..(start + count) as usize).into());
         };
-        let path = path(folder, sha256);
+        let path = path(folder, sha256).ok_or(io::ErrorKind::NotFound)?;
         let open = move || {
             let mut file = fs::File::open(path)?;
             file.seek(SeekFrom::Start(start))?;
             Ok::<_, io::Error>(file)
         };
         let file = spawn_blocking(open).await??;
-        Ok(Body::new(Pieces { left: count, next: Some(next_piece(file, count)) }))
+        Ok(Body::new(Pieces { left: count, next: Some(next_piece(file, count)), _place: place }))
     }
 }
 
-fn path(folder: &Path, sha256: &str) -> PathBuf {
-    folder.join(sha256.get(..2).unwrap_or_default()).join(sha256)
+/// `None`: moot has never given a file this name. The database can have come with somebody else's files, and with `../` or a `/`
+/// in front its names would lead to any file of whoever runs moot.
+fn path(folder: &Path, sha256: &str) -> Option<PathBuf> {
+    let ours = sha256.len() == 64 && sha256.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    ours.then(|| folder.join(&sha256[..2]).join(sha256))
 }
 
 /// Moves an upload to where its bytes stay. After a power cut they are still there: the row comes next.
 fn place(files: &Path, temp: &Temp, sha256: &str) -> io::Result<()> {
-    let to = path(files, sha256);
+    let to = path(files, sha256).ok_or(io::ErrorKind::InvalidInput)?;
     let folder = to.parent().unwrap_or(files);
     let new = !folder.exists();
     make_folder(folder)?;
@@ -272,8 +293,7 @@ fn old_bytes(files: &Path, before: i64) -> io::Result<Vec<String>> {
                     fs::remove_file(entry.path())?;
                 }
             } else if let Ok(sha256) = entry.file_name().into_string()
-                && sha256.len() == 64
-                && path(files, &sha256) == entry.path()
+                && path(files, &sha256) == Some(entry.path())
             {
                 old.push(sha256);
             }
@@ -299,6 +319,8 @@ fn failed(e: io::Error) -> ApiError {
 struct Pieces {
     left: u64,
     next: Option<Reading>,
+    /// One of those that this person can have at once.
+    _place: Option<OwnedSemaphorePermit>,
 }
 
 type Reading = JoinHandle<io::Result<(fs::File, Bytes)>>;
@@ -459,6 +481,7 @@ async fn take(
         app.buckets.check(cx, limits::UPLOAD)?;
     }
     let me = cx.caller()?.id;
+    let _place = if app.limits { Some(app.files.coming.enter(me, limits::UPLOADS)?) } else { None };
     let name = asked.get("name").ok_or_else(|| invalid("Say what the file is called: ?name=plan.pdf.").at("name"))?;
     let name = text::file_name(name);
     let header = |name| headers.get(name).and_then(|v: &HeaderValue| v.to_str().ok());
@@ -550,7 +573,11 @@ pub async fn download(At(app): At, id: Id, headers: HeaderMap) -> Result<Respons
             return Ok(res);
         }
     };
-    let body = app.files.read(&sha256, start, count).await.map_err(|e| {
+    let place = match app.limits {
+        true => Some(app.files.going.wait(me, limits::DOWNLOADS, app.times.body).await?),
+        false => None,
+    };
+    let body = app.files.read(&sha256, start, count, place).await.map_err(|e| {
         log(format_args!("Cannot read file {id} of /{}: {e}", app.address));
         // Nothing brings it back, and trying again does not help.
         if e.kind() == io::ErrorKind::NotFound { gone() } else { failed(e) }

@@ -1,4 +1,4 @@
-use moot_api::{ApiError, ErrorCode, EventBody, File, Nothing, OneFile, Role};
+use moot_api::{ApiError, DeleteFile, ErrorCode, EventBody, File, Nothing, OneFile, Role};
 
 use super::{Cx, invalid};
 use crate::store::{self, Out, Sent, Transaction};
@@ -8,7 +8,7 @@ pub async fn show(app: &App, cx: &Cx, input: OneFile) -> Result<File, ApiError> 
     Ok(find(app, cx.caller()?.id, input.file_id).await?.0)
 }
 
-pub async fn delete(app: &App, cx: &Cx, input: OneFile) -> Result<Nothing, ApiError> {
+pub async fn delete(app: &App, cx: &Cx, input: DeleteFile) -> Result<Nothing, ApiError> {
     let (caller, now) = (cx.caller()?, app.clock.now());
     let (me, admin) = (caller.id, caller.role != Role::Member);
     let app = app.clone();
@@ -20,6 +20,9 @@ pub async fn delete(app: &App, cx: &Cx, input: OneFile) -> Result<Nothing, ApiEr
         }
         if store::is_avatar(tx, file.id)? {
             return Err(invalid("This is somebody’s picture. Change it in their profile.").into());
+        }
+        if input.unsent && file.message_id.is_some() {
+            return Err(ApiError::new(ErrorCode::Conflict, "This file is on a message now, so it stays.").into());
         }
         store::remove_file(tx, file.id)?;
         // Of one that nobody has sent, nobody has heard.

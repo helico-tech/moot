@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useEffectEvent } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { IconButton } from "@/components/ui/icon-button";
 import { taken } from "@/lib/esc";
 import { useNarrow } from "@/lib/phone";
@@ -30,7 +30,7 @@ export const BEHIND = "max-lg:invisible";
 
 /** Beside the conversation, or over it when there is no room. It has a route of its own, so the browser's Back closes it too. */
 export function RightPane({ title, of, alone = false, before, to, link, children }: Props) {
-  const narrow = useNarrow(), navigate = useNavigate(), close = useLeave(to), Title = narrow ? "h1" : "h2";
+  const narrow = useNarrow(), navigate = useNavigate(), { state } = useLocation(), close = useLeave(to), Title = narrow ? "h1" : "h2";
   // A menu or a dialog above it stops its Esc before it gets here. That of an edit is on the window too, before this one or after it.
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     if (event.key === "Escape" && !event.isComposing && !taken.has(event) && !document.querySelector("article [data-slot=composer]")) close();
@@ -58,8 +58,8 @@ export function RightPane({ title, of, alone = false, before, to, link, children
         <div className="flex min-w-0 flex-1 items-baseline gap-2">
           <Title className="shrink-0 text-title">{title}</Title>
           {alone ? null : link === undefined ? <p title={of} className="truncate text-xs text-muted-foreground">{of}</p>
-            // The padding is for the finger and the mouse, and moves nothing.
-            : <Link to={link} replace title={of} className="-my-3.5 truncate py-3.5 text-xs text-muted-foreground hover:text-link hover:underline">{of}</Link>}
+            // The padding is for the finger and the mouse, and moves nothing. The conversation still knows the way back to the search.
+            : <Link to={link} replace state={state} title={of} className="-my-3.5 truncate py-3.5 text-xs text-muted-foreground hover:text-link hover:underline">{of}</Link>}
         </div>
       </header>
       {/* In a wide window it is beside this one, in the conversation. */}

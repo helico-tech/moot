@@ -109,6 +109,21 @@ mod delete {
         assert!(about.iter().all(|e| e["data"]["message"]["files"] == json!([])), "{about:?}");
     }
 
+    /// A browser that takes a file off a message it is writing: another tab can have sent the same one.
+    #[tokio::test]
+    async fn only_while_nobody_has_sent_it() {
+        let s = TestServer::start().await;
+        let ada = s.member("ada").await;
+        let id = ada.upload("plan.txt", "text/plain", b"plan").await;
+        let sent = ada.call("message.send", json!({"channel": "general", "files": [id]})).await;
+        let input = json!({"file_id": id, "unsent": true});
+        is(ada.fails("file.delete", input).await, 409, "This file is on a message now, so it stays.");
+        assert_eq!(ada.call("message.show", json!({"message_id": sent["id"]})).await, sent);
+        let loose = ada.upload("plan.txt", "text/plain", b"plan").await;
+        ada.call("file.delete", json!({"file_id": loose, "unsent": true})).await;
+        is(ada.fails("file.show", json!({"file_id": loose})).await, 404, "That file is gone.");
+    }
+
     /// An admin that of somebody else, also in an archived channel, and without being in it.
     #[tokio::test]
     async fn an_admin_takes_away_what_must_not_be_there() {

@@ -255,7 +255,8 @@ test("on a phone files are picked, sent and taken off with a finger", async ({ s
   await expect(progress(page)).toHaveCount(0);
   const gone = page.waitForResponse("**/api/v1/file.delete"); // the server had it already
   await button(page, "Remove two.zip").tap();
-  await expect(mia.api("file.show", (await gone).request().postDataJSON())).rejects.toThrow("not_found");
+  const { file_id } = (await gone).request().postDataJSON() as { file_id: number };
+  await expect(mia.api("file.show", { file_id })).rejects.toThrow("not_found");
   await expect(tiles(page)).toHaveCount(1);
   await send(page, "One");
   await names(page).toEqual(["one.png"]);
