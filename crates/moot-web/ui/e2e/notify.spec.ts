@@ -27,13 +27,13 @@ async function device(person: Person, path = PAGE, asked = false) {
 }
 /** Turns them on, and waits for the server too: the switch does not. */
 async function turnOn(page: Page, workspace = "/test") {
-  const told = page.waitForResponse(/\/api\/v1\/push\.subscribe$/);
+  const told = page.waitForResponse(/\/api\/v1\/push\.keep$/);
   await toggle(page).click();
   await (await told).finished();
   await expect(toggle(page)).toBeChecked();
   expect(await subscribed(page)).toContain(`${workspace}/`);
 }
-const subscribes = (page: Page) => page.waitForRequest(/\/api\/v1\/push\.subscribe$/);
+const subscribes = (page: Page) => page.waitForRequest(/\/api\/v1\/push\.keep$/);
 
 /** Ben, who is in a second workspace too: `/other`. */
 async function inTwo(server: TestServer) {
