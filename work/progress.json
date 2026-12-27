@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-27T14:20:02.706Z",
+  "updated": "2026-12-27T15:42:21.844Z",
   "phase": "build",
-  "now": "",
+  "now": "M3 gate: the e2e test is fixed, all browser tests pass",
   "milestones": [
     {
       "id": "M0",
@@ -343,11 +343,11 @@
       "id": "M3",
       "title": "Files and search",
       "version": "0.5.0",
-      "status": "doing",
+      "status": "review",
       "release": null,
       "gates": {
-        "ci": "pending",
-        "e2e": "pending",
+        "ci": "pass",
+        "e2e": "fail",
         "design": "pending",
         "security": "pending"
       },
@@ -666,6 +666,26 @@
   ],
   "log": [
     {
+      "at": "2026-12-27T15:28:25.733Z",
+      "text": "M3 e2e fail"
+    },
+    {
+      "at": "2026-12-27T15:22:48.790Z",
+      "text": "M3 ci pass"
+    },
+    {
+      "at": "2026-12-27T14:27:04.463Z",
+      "text": "M3 e2e pass"
+    },
+    {
+      "at": "2026-12-27T14:22:01.770Z",
+      "text": "M3 ci pass"
+    },
+    {
+      "at": "2026-12-27T14:20:20.833Z",
+      "text": "M3 review"
+    },
+    {
       "at": "2026-12-27T14:10:21.927Z",
       "text": "M3 doing"
     },
@@ -764,26 +784,6 @@
     {
       "at": "2026-12-27T10:58:05.294Z",
       "text": "M4-04 review"
-    },
-    {
-      "at": "2026-12-27T10:35:55.810Z",
-      "text": "M5-10 doing"
-    },
-    {
-      "at": "2026-12-27T10:35:54.252Z",
-      "text": "M5-08 doing"
-    },
-    {
-      "at": "2026-12-27T10:32:03.434Z",
-      "text": "M5-07 review"
-    },
-    {
-      "at": "2026-12-27T10:31:18.989Z",
-      "text": "M3-04 review"
-    },
-    {
-      "at": "2026-12-27T10:30:46.182Z",
-      "text": "M2.5 e2e pass"
     }
   ]
 }

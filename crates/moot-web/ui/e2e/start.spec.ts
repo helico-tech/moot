@@ -157,8 +157,8 @@ test("the address of a file when signed out leads to the sign-in page, and from 
   expect((await page.goto(server.at(shown.url)))!.status()).toBe(401);
   await expect(heading(page, "Sign in to moot")).toBeVisible();
   await enter(page).click();
+  await expect(page.locator("img")).toHaveJSProperty("naturalWidth", 60); // first: the address is there before the page is
   await expect(page).toHaveURL(server.at(shown.url));
-  await expect.poll(() => page.locator("img").evaluateAll((all) => all.map((img) => (img as HTMLImageElement).naturalWidth))).toEqual([60]);
 
   // One that the browser saves leaves the page where it is, and that goes on from there.
   await page.context().clearCookies();
