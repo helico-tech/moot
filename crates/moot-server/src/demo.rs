@@ -150,6 +150,9 @@ const SESSIONS: &[(&str, bool, i64, i64)] = &[
     ("Mozilla/5.0 (X11; Linux x86_64; rv:135.0) Gecko/20100101 Firefox/135.0", false, 40 * DAY, 10 * DAY),
 ];
 
+/// The access tokens of Mia: what each is called, how many days ago it was made, and how long ago it was last used.
+const TOKENS: &[(&str, i64, Option<i64>)] = &[("laptop", 60, Some(2 * HOUR)), ("stock-count script", 12, None)];
+
 /// What Mia is signed in with, so that her page has something to show.
 fn sign_in_mia(tx: &store::Transaction, account_id: i64, now: Time) -> Result<()> {
     let mut first = None;
@@ -196,9 +199,17 @@ pub async fn server(settings: Settings) -> Result<Server> {
     everyone.await?;
 
     let bikes = workspace(&server, "harbour-bikes", "Harbour Bikes", TEAM, start).await?;
-    let noor = bikes.store.write(|tx, _| {
+    let noor = bikes.store.write(move |tx, _| {
         let id = |handle: &str| store::user(tx, &UserRef::Handle(handle.into())).map(|user| user.id);
         store::set_status(tx, id("priya")?, "At the workshop")?;
+        let mia = id("mia")?;
+        for (n, &(name, made, used)) in (1..).zip(TOKENS) {
+            // The hash of nothing that anybody can send.
+            let token = store::add_token(tx, mia, name, &[n; 32], mia, Time(now.0 - made * DAY))?;
+            if let Some(used) = used {
+                store::use_token(tx, token, Time(now.0 - used), now)?;
+            }
+        }
         id("noor")
     });
     let noor = noor.await?;

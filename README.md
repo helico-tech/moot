@@ -40,6 +40,22 @@ at the name where it was made.
 To look around first, `docker run --rm -p 127.0.0.1:8484:8484 ghcr.io/helico-tech/moot serve --demo` shows a made-up team. Open
 http://localhost:8484 and pick who you want to be.
 
+## From the command line
+
+The same program is the command line. Make an access token in the browser, under Settings, Access tokens, and sign in with it once:
+
+```sh
+moot login https://chat.example.com/harbour-bikes   # asks for the token, and shows nothing of it
+moot channels
+moot send general "The new rack is in."
+git log -1 | moot send @ben -                       # to one person, with the text from another program
+moot log general --limit 20
+```
+
+Every command has `--help`, and `--json` for programs: then the answer is one line. `moot help` lists the rest: everything a workspace can do.
+`--server <url>` asks another workspace than the last one you signed in to. The token stays in `~/.config/moot`, in a file that only you can
+read, and it goes to no other address than its own.
+
 ## What it will be
 
 - One program and one folder of data, on a machine you pick. No other service, and no account anywhere else.

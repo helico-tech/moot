@@ -451,6 +451,7 @@ test.describe("with the demo team", () => {
       expect(far.filter((px) => px > 4), `${path}: ${far.map(Math.round).join(" ")}`).toEqual([]); // ui.md, section 11, item 24
     };
     await check(page, "invite.list", "/settings/invites", "main", "button:text('New invite'), li [title]");
+    await check(page, "token.list", "/settings/tokens", "main", "button:text('New token'), li [title]");
     await check(page, "channel.members", "/c/general/people", "aside", "ul[aria-label=People] :is([data-slot=avatar], [title])");
     await check(nobody, "invite.show", url, "main", "h1, h1 + p, label, [data-slot=input], [data-slot=field] p, form > p, button[type=submit]");
     expect(mia.watch.take()).toEqual([]);
