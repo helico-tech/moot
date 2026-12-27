@@ -1214,6 +1214,7 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `direct/several` | Priya and Jonas | M2 |
 | `direct/long-name` | Maximiliane | M2 |
 | `direct/right-to-left` | a new one with Omar | M2 |
+| `direct/bot` | a new one with the workshop bot | M5 |
 | `direct/deactivated` | Noor | M2 |
 | `direct/files` | Tom, at the PDF, ZIP and sound | M3 |
 | `composer/text` | four lines in `#general` | M1 |

@@ -646,6 +646,7 @@ export const screens: Screen[] = [
   },
   { id: "direct/several", path: "/", reach: direct("Priya Nair, Jonas Weber") },
   { id: "direct/long-name", path: "/", reach: direct("Maximiliane von Hohenberg-Lichtenstein") },
+  { id: "direct/bot", path: async (server) => `/c/${(await callerOf(server, MIA)("dm.open", { users: ["workshop-bot"] })).id}` },
   { id: "direct/deactivated", path: "/", reach: direct("Noor de Vries") },
   { id: "direct/right-to-left", path: "/", reach: async (page) => { await newMessage("عمر حداد")(page); await page.getByRole("button", { name: "Open" }).click(); await page.getByText("This is the start of your messages with").waitFor(); } },
   { id: "message-new/empty", path: "/", reach: newMessage() },

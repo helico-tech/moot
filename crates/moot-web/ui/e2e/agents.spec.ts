@@ -207,11 +207,12 @@ test("a new token shows also when the list of them fails meanwhile", async ({ se
   await button(page, "New bot").click();
   await field(page, "Name").fill("Stock bot");
   await button(page, "Create").click();
-  await expect(secret(page)).toHaveText(/^moot_.{43}$/);
-  await page.waitForTimeout(500);
+  await expect(page.getByText("Can’t load the bots")).toBeVisible(); // behind it
   await expect(secret(page)).toHaveText(/^moot_.{43}$/);
   await page.unroute("**/api/v1/token.list");
   await button(page, "Done").click();
+  await button(page, "Try again").click();
+  await expect(tokens(page, "Stock bot")).toHaveText([/^First token/]);
 });
 
 test("a bot needs a name, and a handle that nobody has", async ({ server }) => {
