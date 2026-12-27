@@ -104,17 +104,23 @@ mod create {
         let s = TestServer::start().await;
         let olga = s.owner();
         for (field, value, message) in [
-            ("days", 0, "Choose 1 to 30 days."),
-            ("days", 31, "Choose 1 to 30 days."),
-            ("max_uses", 0, "Choose 1 to 100 people."),
-            ("max_uses", 101, "Choose 1 to 100 people."),
+            ("days", 0, "days is 1 to 30."),
+            ("days", 31, "days is 1 to 30."),
+            ("max_uses", 0, "max_uses is 1 to 100."),
+            ("max_uses", 101, "max_uses is 1 to 100."),
         ] {
             let e = olga.fails("invite.create", json!({field: value})).await;
             let got = (e.status, e.code.as_str(), e.message.as_str(), e.field.as_deref());
             assert_eq!(got, (400, "invalid", message, Some(field)));
         }
-        for wrong in [json!({"days": -1}), json!({"days": 1.5}), json!({"max_uses": "10"}), json!({"uses": 0})] {
-            assert_eq!(olga.fails("invite.create", wrong).await.code, "invalid");
+        for (wrong, field) in [
+            (json!({"days": -1}), "days"),
+            (json!({"days": 1.5}), "days"),
+            (json!({"max_uses": "10"}), "max_uses"),
+            (json!({"uses": 0}), "uses"),
+        ] {
+            let e = olga.fails("invite.create", wrong).await;
+            assert_eq!((e.code.as_str(), e.field.as_deref()), ("invalid", Some(field)));
         }
         assert_eq!(olga.call("invite.list", nothing()).await["count"], 0);
         olga.invite(json!({"days": 30, "max_uses": 100})).await;

@@ -1002,7 +1002,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | Sidebar | Channels · Direct messages · Show {12} more |
 | Invite people | Expires after · 1 day, 7 days, 30 days · People who can use it · 1, 10, 100 · Create link |
 | Invite made | Anyone with this link can join until {31 December}, {10 people} at most. It is shown only once. (one: 1 person at most) · Done |
-| Invite, too many or not found (the server) | There are already 100 open invites. Revoke one first. · That invite doesn’t exist. · Choose 1 to 30 days. · Choose 1 to 100 people. |
+| Invite, too many or not found (the server) | There are already 100 open invites. Revoke one first. · That invite doesn’t exist. · days is 1 to 30. · max_uses is 1 to 100. |
 | Invite on this computer only | This link works only on this computer. Give moot an address with HTTPS that others can open, then make a new link. Below it the link "Run it for your team", to that part of the README |
 | Upload | {photo.png} is too big. The limit is {50 MB}. · {notes.txt} is empty. · Upload failed. · You can add 10 files at a time. {2} were left out. (one: 1 was left out.) · You can add files, but no folders. · Drop files to add them to #{general}. Drop files to add them to your message. Drop files to add them to your reply. · The server’s disk is full. Ask the person who runs it to make room. |
 | Deleted | This message was deleted. |
@@ -1413,7 +1413,7 @@ Each line is needed by a behaviour above. If the contract page differs, one of t
 | `channel.list`: number of people, topic, whether I am in it. Tokens and sessions: when last used | channel browser, settings |
 | `client.boot`, per channel: ids of the threads with replies for me after my read mark | "New replies in a thread" |
 | On a root message: reply count, last reply time, up to 3 people who replied | thread line |
-| `message.send` takes a `nonce` chosen by the client; the answer and the event carry it; the same nonce again answers with the first message | no double messages |
+| `message.send` takes a `nonce` chosen by the client; the answer and the event carry it; the same message with the same nonce again answers with the first one, and another message with it is refused | no double messages, and none that is lost |
 | Reactions on a message: emoji, user ids, in the order first used | chips and names |
 | A deleted root with replies stays in `message.list` with `deleted_at` set and no text | placeholder |
 | Presence is `active` or `away` (also with no page open); bots and deactivated people have none | dots |

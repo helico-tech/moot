@@ -14,7 +14,7 @@ use axum::body::{Body, Bytes, HttpBody};
 use axum::extract::rejection::{PathRejection, QueryRejection};
 use axum::extract::{ConnectInfo, FromRequestParts, Path, Query, State};
 use axum::http::request::Parts;
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{any, any_service, get, post};
 use axum::serve::Listener;
@@ -23,7 +23,7 @@ use hyper::server::conn::http1;
 use hyper::service::{Service, service_fn};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::service::TowerToHyperService;
-use moot_api::{ApiError, ErrorBody, ErrorCode};
+use moot_api::{ApiError, ErrorBody, ErrorCode, Scope, Who};
 use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::task::JoinSet;
@@ -60,6 +60,23 @@ async fn nothing() -> Fail {
     Fail(auth::nothing_here())
 }
 
+/// For an operation that this server does not have. What does not look like one is just a wrong address.
+fn no_such(id: &str) -> Fail {
+    let is_word = |word: &str| !word.is_empty() && word.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    let is_one = id.len() <= 64 && id.split_once('.').is_some_and(|(noun, verb)| is_word(noun) && is_word(verb));
+    Fail(if is_one { ops::no_operation(id) } else { auth::nothing_here() })
+}
+
+/// For a path that is there, but not with this method.
+async fn wrong_method(uri: Uri) -> Fail {
+    let Some((workspace, id)) = uri.path().split_once("/api/v1/") else { return nothing().await };
+    match ops::find(id) {
+        Some((op, _)) if (op.scope == Scope::Server) == workspace.is_empty() => Fail(ops::not_with_post(op)),
+        Some((op, _)) => Fail(ops::elsewhere(op)),
+        None => no_such(id),
+    }
+}
+
 /// The workspace that a path starts with. For an address that nobody has it is one that nobody is in, so whatever is asked
 /// there gets the answer of a workspace that one is not in.
 pub struct At(pub App);
@@ -78,10 +95,11 @@ async fn of_the_server(
     State(server): State<Server>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     id: Id,
+    uri: Uri,
     headers: HeaderMap,
     body: Body,
 ) -> Result<Response, Fail> {
-    operation(Place::Server(server), peer, id, headers, body).await
+    operation(Place::Server(server), peer, id, uri, headers, body).await
 }
 
 /// `POST /<workspace>/api/v1/<noun>.<verb>`: those of a workspace.
@@ -89,21 +107,29 @@ async fn of_a_workspace(
     At(app): At,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     id: Id,
+    uri: Uri,
     headers: HeaderMap,
     body: Body,
 ) -> Result<Response, Fail> {
-    operation(Place::Workspace(app), peer, id, headers, body).await
+    operation(Place::Workspace(app), peer, id, uri, headers, body).await
 }
 
 /// What stands in the path, by its name in the route.
 pub type Id = Result<Path<HashMap<String, String>>, PathRejection>;
 
-async fn operation(place: Place, peer: SocketAddr, id: Id, headers: HeaderMap, body: Body) -> Result<Response, Fail> {
+async fn operation(
+    place: Place,
+    peer: SocketAddr,
+    id: Id,
+    uri: Uri,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Response, Fail> {
     let (shared, app) = place.parts();
     // Before any refusal: a client that is still sending when the connection closes does not see the answer.
     let body = timeout(shared.times.body, read(body)).await.unwrap_or_else(|_| Err(broke_off()));
-    let row = id.ok().and_then(|Path(path)| ops::find(path.get("op")?));
-    let Some(row) = row else { return Err(nothing().await) };
+    let id = id.ok().and_then(|Path(mut path)| path.remove("op")).unwrap_or_default();
+    let row = ops::find(&id).ok_or_else(|| no_such(&id))?;
     let cx = Cx {
         asks: auth::identify(shared, app, &headers).await?,
         address: auth::address(shared, &headers, peer.ip()),
@@ -111,6 +137,8 @@ async fn operation(place: Place, peer: SocketAddr, id: Id, headers: HeaderMap, b
     };
     let mut res = match ops::call(&place, &cx, row, input(&headers, body)).await {
         Ok(output) => ([(header::CACHE_CONTROL, "no-store")], Json(output)).into_response(),
+        // Else it is a passkey that moot does not know.
+        Err(e) if row.0.who != Who::Anyone => Fail(auth::with_way_in(e, shared, &headers, uri.path())).into_response(),
         Err(e) => Fail(e).into_response(),
     };
     res.headers_mut().extend(cx.browser.headers());
@@ -224,7 +252,8 @@ fn input(headers: &HeaderMap, body: Result<Vec<u8>, ApiError>) -> Result<Value, 
     if body.is_empty() {
         return Ok(json!({}));
     }
-    serde_json::from_slice(&body).map_err(|e| invalid(format!("That is not JSON: {e}.")))
+    serde_json::from_slice(&body)
+        .map_err(|e| invalid(format!("That is not JSON. It goes wrong at line {}, column {}.", e.line(), e.column())))
 }
 
 async fn openapi() -> impl IntoResponse {
@@ -241,7 +270,7 @@ pub fn router(server: Server) -> Router {
         .route("/oidc/start", get(to_provider))
         .route("/oidc/callback", get(from_provider))
         .route("/api/v1/{op}", post(of_the_server))
-        .route("/api/v1/openapi.json", get(openapi))
+        .route("/api/v1/openapi.json", any(nothing).get(openapi))
         .route("/{workspace}/api/v1/{op}", post(of_a_workspace))
         .route("/{workspace}/api/v1/events", get(events::stream))
         .route("/{workspace}/api/v1/files", post(files::upload))
@@ -259,7 +288,7 @@ pub fn router(server: Server) -> Router {
         .route("/{workspace}/api", any(nothing))
         .route("/{workspace}/api/", any(nothing))
         .route("/{workspace}/api/{*rest}", any(nothing))
-        .method_not_allowed_fallback(nothing)
+        .method_not_allowed_fallback(wrong_method)
         .with_state(server)
 }
 

@@ -81,7 +81,10 @@ pub async fn admit(
             req.extensions_mut().insert(Call { app, asks, address, browser });
             Ok(next.run(req).await)
         }
-        None => Ok(([(WWW_AUTHENTICATE, "Bearer")], Fail::from(auth::sign_in_first())).into_response()),
+        None => {
+            let e = auth::with_way_in(auth::sign_in_first(), &server, req.headers(), req.uri().path());
+            Ok(([(WWW_AUTHENTICATE, "Bearer")], Fail::from(e)).into_response())
+        }
     }
 }
 

@@ -78,9 +78,10 @@ pub async fn no_such_channel(id: &str, mut input: Value) {
     for channel in [json!(null), json!([1]), json!({"id": 1}), json!(1.5)] {
         input["channel"] = channel;
         let e = olga.fails(id, input.clone()).await;
-        assert_eq!((e.status, e.code.as_str(), e.field), (400, "invalid", None), "{input}");
+        assert_eq!((e.status, e.code.as_str(), e.field.as_deref()), (400, "invalid", Some("channel")), "{input}");
     }
     input["channel"] = json!("general");
     input["no_such_field"] = json!(1);
-    assert_eq!(olga.fails(id, input).await.status, 400);
+    let e = olga.fails(id, input).await;
+    assert_eq!((e.status, e.field.as_deref()), (400, Some("no_such_field")));
 }

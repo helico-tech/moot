@@ -107,9 +107,15 @@ mod list {
         let s = TestServer::start().await;
         let olga = s.owner();
         let e = olga.fails("event.list", json!({"limit": 0})).await;
-        assert_eq!((e.status, e.message.as_str(), e.field.as_deref()), (400, "Ask for 1 or more.", Some("limit")));
-        for input in [json!({"since": "yesterday"}), json!({"since": 1.5}), json!({"limit": -1}), json!({"after": 1})] {
-            assert_eq!(olga.fails("event.list", input).await.status, 400);
+        assert_eq!((e.status, e.message.as_str(), e.field.as_deref()), (400, "limit is 1 or more.", Some("limit")));
+        for (input, field) in [
+            (json!({"since": "yesterday"}), "since"),
+            (json!({"since": 1.5}), "since"),
+            (json!({"limit": -1}), "limit"),
+            (json!({"after": 1}), "after"),
+        ] {
+            let e = olga.fails("event.list", input).await;
+            assert_eq!((e.status, e.field.as_deref()), (400, Some(field)));
         }
     }
 }

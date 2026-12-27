@@ -102,11 +102,10 @@ impl Browser {
     pub fn of(server: &Shared, headers: &HeaderMap) -> Self {
         let user_agent = headers.get(header::USER_AGENT).map(|v| String::from_utf8_lossy(v.as_bytes()));
         let https = is_https(server, headers);
-        let opened = text(headers, "host").map(|host| format!("{}://{host}", if https { "https" } else { "http" }));
         let (name, tie_name) = (cookie_name(COOKIE, https, headers), cookie_name(TIE, https, headers));
         Self {
             site: passkeys::site_of(server.sites(), headers).cloned(),
-            address: server.url.clone().or(opened),
+            address: address_of(server, headers),
             session: cookie(headers, &name).map(str::to_string),
             name,
             tied: cookie(headers, &tie_name).map(str::to_string),
@@ -466,11 +465,30 @@ pub fn address(server: &Shared, headers: &HeaderMap, peer: IpAddr) -> IpAddr {
     }
 }
 
+/// For whoever has no key, or one that does not work any more: where a person finds a way in. It is made of what was asked, and of nothing
+/// that the server knows. `path`: in a workspace, that is where one makes a token; at the server one signs in.
+pub fn with_way_in(e: ApiError, server: &Shared, headers: &HeaderMap, path: &str) -> ApiError {
+    if e.code != ErrorCode::Unauthorized {
+        return e;
+    }
+    let page = match path.split('/').nth(1) {
+        Some("api") | None => "/login".into(),
+        Some(workspace) => format!("/{workspace}/settings/tokens"),
+    };
+    ApiError { open_url: address_of(server, headers).map(|address| (address + &page).into()), ..e }
+}
+
+/// Where people open moot: `MOOT_URL`, or else where this request went.
+fn address_of(server: &Shared, headers: &HeaderMap) -> Option<String> {
+    let scheme = if is_https(server, headers) { "https" } else { "http" };
+    server.url.clone().or(text(headers, "host").map(|host| format!("{scheme}://{host}")))
+}
+
 pub fn sign_in_first() -> ApiError {
     ApiError::new(ErrorCode::Unauthorized, "Sign in to go on.")
 }
 
-/// For a path that has nothing, and for an operation that this server does not have.
+/// For a path that has nothing.
 pub fn nothing_here() -> ApiError {
     ApiError::new(ErrorCode::NotFound, "There is nothing here.")
 }

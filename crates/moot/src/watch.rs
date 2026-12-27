@@ -273,7 +273,7 @@ mod tests {
             ("deactivated", "There is no workspace here, or you are not in it.".into()),
         ] {
             let End::Stopped(Err(e)) = closed(4401, reason) else { panic!("{reason}: it goes on") };
-            assert_eq!((e.code(), e.message()), (ErrorCode::Unauthorized, &*says));
+            assert_eq!((e.code(), e.message()), (Some(ErrorCode::Unauthorized), &*says));
         }
         for (code, reason) in [(1000, "reset"), (4400, "bad since")] {
             assert!(matches!(closed(code, reason), End::Reset(_)), "{code}");

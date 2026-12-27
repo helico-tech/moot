@@ -46,14 +46,15 @@ pub use channels::{
 };
 pub use events::{Frame, Live, Out, Page, Sent, events_after, newest_seq, start_over};
 pub use files::{
-    NewFile, add_file, all_named, attach, avatar_of, file_for, is_avatar, is_named, loose_file, remove_file, set_avatar,
+    NewFile, add_file, all_named, attach, avatar_of, file_for, is_avatar, is_named, is_upload_of, loose_file,
+    remove_file, set_avatar,
 };
 pub use invites::{
     add_invite, count_use, find_invite, invite_behind, open_invites, revoke_invite, revoke_open_invites,
 };
 pub use messages::{
     Part, Search, add_message, channel_of_message, delete_message, edit_message, fts_query, message, message_for,
-    message_with_nonce, messages, newest_message, root_of, search, set_mentions, thread_of,
+    message_with_nonce, messages, newest_message, root_of, search, set_mentions, thread_of, thread_with,
 };
 pub use passkeys::{
     Known, add_passkey, credential_ids, known_passkey, passkey_hosts, passkeys, remove_passkey, rename_passkey,

@@ -14,7 +14,7 @@ use std::time::UNIX_EPOCH;
 use axum::Json;
 use axum::body::{Body, Bytes, HttpBody};
 use axum::extract::{ConnectInfo, Query};
-use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use hyper::body::{Frame, SizeHint};
 use moot_api::{ApiError, ErrorCode, File, Time};
@@ -428,6 +428,7 @@ pub async fn upload(
     At(app): At,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Query(asked): Query<HashMap<String, String>>,
+    uri: Uri,
     headers: HeaderMap,
     mut body: Body,
 ) -> Result<Response, Fail> {
@@ -455,7 +456,7 @@ pub async fn upload(
                     wasted += data.len();
                 }
             }));
-            Err(e.into())
+            Err(auth::with_way_in(e, &app, &headers, uri.path()).into())
         }
     }
 }
@@ -533,10 +534,10 @@ pub async fn made_up(
 }
 
 /// `GET /<workspace>/files/{id}/{name}`: any name gives the file.
-pub async fn download(At(app): At, id: Id, headers: HeaderMap) -> Result<Response, Fail> {
+pub async fn download(At(app): At, id: Id, uri: Uri, headers: HeaderMap) -> Result<Response, Fail> {
     // Not whether it comes from our own pages: on plain HTTP a browser does not say that of an image, and this changes nothing.
     let asks = auth::who(&app, Some(&app), &headers).await?;
-    let me = asks.caller()?.id;
+    let me = asks.caller().map_err(|e| auth::with_way_in(e, &app, &headers, uri.path()))?.id;
     let id = id.ok().and_then(|path| path.get("id")?.parse().ok()).ok_or_else(gone)?;
     let (file, sha256) = find(&app, me, id).await?;
 

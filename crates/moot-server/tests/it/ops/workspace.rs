@@ -266,11 +266,14 @@ mod update {
             assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (400, "invalid", message));
             assert_eq!(e.field.as_deref(), Some("name"));
         }
-        for input in
-            [nothing(), json!({"name": null}), json!({"name": 1}), json!({"name": "A", "general_channel_id": 2})]
-        {
+        for (input, field) in [
+            (nothing(), "name"),
+            (json!({"name": null}), "name"),
+            (json!({"name": 1}), "name"),
+            (json!({"name": "A", "general_channel_id": 2}), "general_channel_id"),
+        ] {
             let e = olga.fails("workspace.update", input).await;
-            assert_eq!((e.status, e.code.as_str(), e.field), (400, "invalid", None));
+            assert_eq!((e.status, e.code.as_str(), e.field.as_deref()), (400, "invalid", Some(field)));
         }
         assert_eq!(s.owner().call("client.boot", nothing()).await["workspace"]["name"], "Test");
         assert!(events.up_to_now().await.is_empty());

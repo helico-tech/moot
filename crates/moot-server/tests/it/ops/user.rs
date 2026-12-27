@@ -62,9 +62,9 @@ mod list {
             (json!({"cursor": ""}), Some("cursor")),
             (json!({"cursor": "olga"}), Some("cursor")),
             (json!({"cursor": "-1"}), Some("cursor")),
-            (json!({"limit": -1}), None),
-            (json!({"limit": "2"}), None),
-            (json!({"role": "admin"}), None),
+            (json!({"limit": -1}), Some("limit")),
+            (json!({"limit": "2"}), Some("limit")),
+            (json!({"role": "admin"}), Some("role")),
         ] {
             let e = ada.fails("user.list", input.clone()).await;
             assert_eq!((e.status, e.code.as_str(), e.field.as_deref()), (400, "invalid", field), "{input}");
@@ -123,11 +123,15 @@ mod show {
             );
         }
         let wrong = |user: Value| json!({"user": user});
-        for input in
-            [nothing(), wrong(json!(null)), wrong(json!(1.5)), wrong(json!(["ada"])), json!({"user": 1, "x": 1})]
-        {
+        for (input, field) in [
+            (nothing(), "user"),
+            (wrong(json!(null)), "user"),
+            (wrong(json!(1.5)), "user"),
+            (wrong(json!(["ada"])), "user"),
+            (json!({"user": 1, "x": 1}), "x"),
+        ] {
             let e = ada.fails("user.show", input.clone()).await;
-            assert_eq!((e.status, e.code.as_str(), e.field), (400, "invalid", None), "{input}");
+            assert_eq!((e.status, e.code.as_str(), e.field.as_deref()), (400, "invalid", Some(field)), "{input}");
         }
     }
 }
@@ -340,11 +344,14 @@ mod update {
                 assert_eq!(e.field.as_deref(), Some("handle"));
             }
         }
-        for input in
-            [json!({"notify": "some"}), json!({"role": "owner"}), json!({"avatar_id": "1"}), json!({"name": 1})]
-        {
+        for (input, field) in [
+            (json!({"notify": "some"}), "notify"),
+            (json!({"role": "owner"}), "role"),
+            (json!({"avatar_id": "1"}), "avatar_id"),
+            (json!({"name": 1}), "name"),
+        ] {
             let e = ada.fails("user.update", input).await;
-            assert_eq!((e.status, e.code.as_str(), e.field), (400, "invalid", None));
+            assert_eq!((e.status, e.code.as_str(), e.field.as_deref()), (400, "invalid", Some(field)));
         }
         let e = owner.fails("user.update", json!({"user": "nobody", "status": "x"})).await;
         assert_eq!((e.status, e.message.as_str()), (404, "That person doesn’t exist."));

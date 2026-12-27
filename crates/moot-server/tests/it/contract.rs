@@ -10,6 +10,7 @@ use axum::response::Response;
 use moot_api::{Kind, OPS, Op, Scope, Who};
 use moot_server::{OURS, Server, Settings, VERSION, http};
 use moot_web::{Asset, answer};
+use rmcp::model::CallToolRequestParams;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
@@ -254,10 +255,14 @@ async fn every_operation_says_where() {
     let (olga, nobody) = (s.owner(), s.nobody());
     for op in OPS {
         let (wrong, right) = match op.scope {
-            Scope::Server => (format!("/test/api/v1/{}", op.id), format!("the server: POST /api/v1/{}.", op.id)),
-            Scope::Workspace => {
-                (format!("/api/v1/{}", op.id), format!("a workspace: POST /<workspace>/api/v1/{}.", op.id))
-            }
+            Scope::Server => (
+                format!("/test/api/v1/{}", op.id),
+                format!("the server: POST /api/v1/{}. This is moot {VERSION}.", op.id),
+            ),
+            Scope::Workspace => (
+                format!("/api/v1/{}", op.id),
+                format!("a workspace: POST /<workspace>/api/v1/{}. This is moot {VERSION}.", op.id),
+            ),
         };
         // Whoever asks: it is about the address.
         for client in [&olga, &nobody] {
@@ -265,7 +270,7 @@ async fn every_operation_says_where() {
             assert_eq!(res.status(), 404, "{wrong}");
             let error = res.json::<Value>().await.unwrap()["error"].take();
             let expected = format!("{} belongs to {right}", op.id);
-            assert_eq!((&error["code"], &error["message"]), (&json!("not_found"), &json!(expected)));
+            assert_eq!((&error["code"], &error["message"]), (&json!("no_operation"), &json!(expected)));
         }
     }
 }
@@ -291,8 +296,11 @@ async fn the_demo_is_only_the_demo() {
         for client in [s.nobody(), s.nobody().with("host", "chat.example.com"), s.nobody().with("host", "10.0.0.1")] {
             for handle in ["olga", "mia"] {
                 let e = client.fails("auth.demo", json!({"handle": handle})).await;
-                assert_eq!(e, client.fails("auth.nothing", json!({"handle": handle})).await);
-                assert_eq!((e.status, e.message.as_str()), (404, "There is nothing here."));
+                let text = format!("This moot ({VERSION}) has no auth.demo. It may be older than your program.");
+                assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (404, "no_operation", text.as_str()));
+                let mut other = client.fails("auth.nothing", json!({"handle": handle})).await;
+                other.message = other.message.replace("auth.nothing", "auth.demo");
+                assert_eq!(e, other);
             }
             assert_eq!(client.call("server.info", json!({})).await["demo"], json!(null));
         }
@@ -438,6 +446,94 @@ fn every_operation_is_in_the_spine() {
     }
 }
 
+/// Each field of each input, with what it cannot be: contract.md, section 1, "Errors". Over HTTP, and over MCP where there is a tool.
+#[tokio::test]
+async fn every_field_is_checked() {
+    let s = TestServer::start().await;
+    let olga = s.owner().keeping();
+    let mcp = mcp::connect(&olga.with_token().await).await;
+    let refused = async |op: &Op, input: Value, field: &str| {
+        let e = olga.fails(op.id, input.clone()).await;
+        let what = format!("{} with {input}: {}", op.id, e.message);
+        assert_eq!((e.status, e.code.as_str(), e.field.as_deref()), (400, "invalid", Some(field)), "{what}");
+        assert!(e.message.contains(field), "{what}");
+        for word in ["i64", "u32", "variant", "deserialize", "expected", "untagged", "`"] {
+            assert!(!e.message.contains(word), "{what}");
+        }
+        if op.mcp {
+            let call = CallToolRequestParams::new(op.tool).with_arguments(input.as_object().cloned().unwrap());
+            let answer = mcp.call_tool(call).await.unwrap();
+            let error = &answer.structured_content.unwrap()["error"];
+            assert_eq!((&error["message"], &error["field"]), (&json!(e.message), &json!(field)), "{}", op.tool);
+        }
+    };
+    let values = [json!(7), json!(1.5), json!("x"), json!(true), json!([]), json!({})];
+    let is = |value: &Value, kind: &str| match kind {
+        "integer" => value.is_i64(),
+        "string" => value.is_string(),
+        "boolean" => value.is_boolean(),
+        "object" => value.is_object(),
+        _ => panic!("a new kind of field: {kind}"),
+    };
+    for op in OPS {
+        let schema = op.input_schema();
+        let with = |name: &str, value: Value| {
+            let mut input = sample(op.id);
+            input[name] = value;
+            input
+        };
+        refused(op, with("no_such_field", json!(1)), "no_such_field").await;
+        for (name, field) in schema.get("properties").and_then(Value::as_object).into_iter().flatten() {
+            let (types, many) = types_of(field);
+            assert!(!types.is_empty(), "{}: {name}", op.id);
+            for value in &values {
+                let fits = types.iter().any(|kind| is(value, kind));
+                if many {
+                    if !fits {
+                        refused(op, with(name, json!([value])), name).await;
+                    }
+                    if !value.is_array() {
+                        refused(op, with(name, value.clone()), name).await;
+                    }
+                } else if !fits {
+                    refused(op, with(name, value.clone()), name).await;
+                }
+            }
+            if field.to_string().contains("\"enum\"") {
+                refused(op, with(name, json!("no such word")), name).await;
+            }
+            // A number that is no id, no time and no place: how few and how many stand in the type.
+            if types.iter().eq(["integer"].iter())
+                && NUMBERS.contains(&name.as_str())
+                && !PLACES.contains(&name.as_str())
+            {
+                let (least, most) = (field["minimum"].as_i64().unwrap(), field["maximum"].as_i64());
+                let most = most.unwrap_or_else(|| panic!("{}: {name} has no `range` with a max", op.id));
+                assert!(least > 0, "{}: {name}", op.id);
+                refused(op, with(name, json!(least - 1)), name).await;
+                refused(op, with(name, json!(-1)), name).await;
+                for more in [most + 1, i64::MAX] {
+                    if name == "limit" {
+                        assert_eq!(olga.call(op.id, with(name, json!(more))).await["limit"], most, "{}", op.id);
+                    } else {
+                        refused(op, with(name, json!(more)), name).await;
+                    }
+                }
+            }
+        }
+        for name in schema.get("required").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+            // Left out, and `null`, which is the same.
+            let mut input = sample(op.id);
+            input.as_object_mut().unwrap().remove(name).unwrap();
+            refused(op, input, name).await;
+            refused(op, with(name, json!(null)), name).await;
+        }
+    }
+    // What somebody else typed does not come back at its full length.
+    let e = olga.fails("channel.list", json!({"x".repeat(200_000): 1})).await;
+    assert_eq!(e.field, Some("x".repeat(64)));
+}
+
 #[tokio::test]
 async fn mcp_tools_are_the_flagged_operations() {
     let s = TestServer::start().await;
@@ -497,6 +593,9 @@ fn types_of(field: &Value) -> (BTreeSet<&str>, bool) {
     types.remove("null");
     if types.contains("array") { (types_of(&field["items"]).0, true) } else { (types, false) }
 }
+
+/// Those of [`NUMBERS`] that say where, and not how many.
+const PLACES: [&str; 8] = ["after", "around", "before", "counted_to", "seq", "since", "from", "to"];
 
 /// Whole numbers that are no id and no time: a place in the events or the messages, how many there are, and how large.
 const NUMBERS: [&str; 24] = [

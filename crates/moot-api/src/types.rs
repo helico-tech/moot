@@ -485,7 +485,7 @@ pub struct List<T> {
 
 /// A person's or a bot's id, or their handle.
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
-#[serde(untagged, expecting = "expected somebody's id or their handle")]
+#[serde(untagged)]
 pub enum UserRef {
     Id(i64),
     Handle(String),
@@ -493,7 +493,7 @@ pub enum UserRef {
 
 /// A channel's id, or its name.
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
-#[serde(untagged, expecting = "expected a channel's id or its name")]
+#[serde(untagged)]
 pub enum ChannelRef {
     Id(i64),
     Name(String),
@@ -585,8 +585,9 @@ pub struct UpdateAccount {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListAccounts {
-    /// How many at once, 1000 at most
+    /// How many at once
     #[serde(default = "page")]
+    #[schemars(range(min = 1, max = 1000))]
     pub limit: u32,
     /// The next_cursor of the page before
     pub cursor: Option<String>,
@@ -663,8 +664,9 @@ fn page() -> u32 {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListUsers {
-    /// How many at once, 1000 at most
+    /// How many at once
     #[serde(default = "page")]
+    #[schemars(range(min = 1, max = 1000))]
     pub limit: u32,
     /// The next_cursor of the page before
     pub cursor: Option<String>,
@@ -743,8 +745,9 @@ pub struct ListChannels {
     /// Also the archived ones
     #[serde(default)]
     pub include_archived: bool,
-    /// How many at once, 1000 at most
+    /// How many at once
     #[serde(default = "page")]
+    #[schemars(range(min = 1, max = 1000))]
     pub limit: u32,
     /// The next_cursor of the page before
     pub cursor: Option<String>,
@@ -774,8 +777,9 @@ pub struct UpdateChannel {
 pub struct ListMembers {
     /// The channel's name, or its id
     pub channel: ChannelRef,
-    /// How many at once, 1000 at most
+    /// How many at once
     #[serde(default = "page")]
+    #[schemars(range(min = 1, max = 1000))]
     pub limit: u32,
     /// The next_cursor of the page before
     pub cursor: Option<String>,
@@ -811,7 +815,7 @@ pub struct SendMessage {
     /// Ids of files that you uploaded and have not sent yet, 10 at most, in the order in which they are to stand. With one the text may be empty
     #[serde(default)]
     pub file_ids: Vec<i64>,
-    /// Any text of your own, up to 64 characters. The same one again sends nothing, and answers with the first message
+    /// Any text of your own, up to 64 characters, another one for each message. With it the same message is sent only once
     pub nonce: Option<String>,
 }
 
@@ -848,8 +852,9 @@ pub struct ListMessages {
     pub after: Option<i64>,
     /// A message's id: that one, with those before and after it
     pub around: Option<i64>,
-    /// How many at once, 200 at most
+    /// How many at once
     #[serde(default = "fifty")]
+    #[schemars(range(min = 1, max = 200))]
     pub limit: u32,
 }
 
@@ -873,8 +878,9 @@ pub struct SearchMessages {
     pub from: Option<Time>,
     /// Only what was sent before this moment
     pub to: Option<Time>,
-    /// How many at once, 100 at most
+    /// How many at once
     #[serde(default = "twenty")]
+    #[schemars(range(min = 1, max = 100))]
     pub limit: u32,
     /// The `next_cursor` of the page before
     pub cursor: Option<String>,
@@ -910,8 +916,9 @@ fn hundred() -> u32 {
 pub struct ListEvents {
     /// The seq of the answer before: what happened after it. Without one: nothing yet, and the seq to go on from
     pub since: Option<i64>,
-    /// How many at once, 500 at most
+    /// How many at once
     #[serde(default = "hundred")]
+    #[schemars(range(min = 1, max = 500))]
     pub limit: u32,
 }
 
@@ -986,11 +993,13 @@ pub struct UnsubscribePush {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreateInvite {
-    /// How many days it works, 30 at most
+    /// How many days it works
     #[serde(default = "week")]
+    #[schemars(range(min = 1, max = 30))]
     pub days: u32,
-    /// How many people can use it, 100 at most
+    /// How many people can use it
     #[serde(default = "ten")]
+    #[schemars(range(min = 1, max = 100))]
     pub max_uses: u32,
 }
 

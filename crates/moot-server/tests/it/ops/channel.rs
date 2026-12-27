@@ -70,9 +70,13 @@ mod create {
             assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (400, "invalid", message));
             assert_eq!(e.field.as_deref(), Some(field));
         }
-        for input in [nothing(), json!({"name": "plans", "kind": "dm"}), json!({"name": "plans", "members": [1]})] {
+        for (input, field) in [
+            (nothing(), "name"),
+            (json!({"name": "plans", "kind": "dm"}), "kind"),
+            (json!({"name": "plans", "members": [1]}), "members"),
+        ] {
             let e = ben.fails("channel.create", input).await;
-            assert_eq!((e.status, e.code.as_str(), e.field), (400, "invalid", None));
+            assert_eq!((e.status, e.code.as_str(), e.field.as_deref()), (400, "invalid", Some(field)));
         }
         // Of an archived one, and of one that he cannot see: the name is all that he learns.
         for (name, taken) in [("#General", "general"), ("old", "old"), ("money", "money")] {
@@ -147,8 +151,8 @@ mod list {
         for (input, field) in [
             (json!({"limit": 0}), Some("limit")),
             (json!({"cursor": "x"}), Some("cursor")),
-            (json!({"include_archived": "yes"}), None),
-            (json!({"kind": "private"}), None),
+            (json!({"include_archived": "yes"}), Some("include_archived")),
+            (json!({"kind": "private"}), Some("kind")),
         ] {
             let e = ada.fails("channel.list", input.clone()).await;
             assert_eq!((e.status, e.code.as_str(), e.field.as_deref()), (400, "invalid", field), "{input}");
@@ -583,7 +587,7 @@ mod list_members {
             // Said before anything about the channel.
             (json!({"channel": 999, "limit": 0}), Some("limit")),
             (json!({"channel": 999, "cursor": "x"}), Some("cursor")),
-            (nothing(), None),
+            (nothing(), Some("channel")),
         ] {
             let e = ada.fails("channel.list_members", input.clone()).await;
             assert_eq!((e.status, e.code.as_str(), e.field.as_deref()), (400, "invalid", field), "{input}");
@@ -921,9 +925,13 @@ mod mark_read {
             let e = ben.fails("channel.mark_read", json!({"channel": 1, "message_id": id})).await;
             is(e, 404, "That message is gone.");
         }
-        for input in [nothing(), json!({"channel": 1, "message_id": "1"}), json!({"channel": 1, "up_to": general})] {
+        for (input, field) in [
+            (nothing(), "channel"),
+            (json!({"channel": 1, "message_id": "1"}), "message_id"),
+            (json!({"channel": 1, "up_to": general}), "up_to"),
+        ] {
             let e = ben.fails("channel.mark_read", input).await;
-            assert_eq!((e.status, e.code.as_str(), e.field), (400, "invalid", None));
+            assert_eq!((e.status, e.code.as_str(), e.field.as_deref()), (400, "invalid", Some(field)));
         }
         assert!(events.up_to_now().await.is_empty());
         assert_eq!(ben.call("channel.show", json!({"channel": 1})).await["me"]["last_read_id"], 0);
@@ -1019,9 +1027,13 @@ mod set_notify {
         let s = TestServer::start().await;
         let ben = s.member("ben").await;
         let mut events = ben.events().await;
-        for input in [nothing(), json!({"channel": 1, "notify": "loud"}), json!({"channel": 1, "level": "none"})] {
+        for (input, field) in [
+            (nothing(), "channel"),
+            (json!({"channel": 1, "notify": "loud"}), "notify"),
+            (json!({"channel": 1, "level": "none"}), "level"),
+        ] {
             let e = ben.fails("channel.set_notify", input).await;
-            assert_eq!((e.status, e.code.as_str(), e.field), (400, "invalid", None));
+            assert_eq!((e.status, e.code.as_str(), e.field.as_deref()), (400, "invalid", Some(field)));
         }
         assert!(events.up_to_now().await.is_empty());
     }

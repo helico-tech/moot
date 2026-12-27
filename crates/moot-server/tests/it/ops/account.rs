@@ -370,8 +370,8 @@ mod list {
             (json!({"limit": 0}), Some("limit")),
             (json!({"cursor": "x"}), Some("cursor")),
             (json!({"cursor": "-1"}), Some("cursor")),
-            (json!({"limit": "2"}), None),
-            (json!({"query": "ada"}), None),
+            (json!({"limit": "2"}), Some("limit")),
+            (json!({"query": "ada"}), Some("query")),
         ] {
             let e = s.owner().fails("account.list", wrong).await;
             assert_eq!((e.status, e.field.as_deref()), (400, field));

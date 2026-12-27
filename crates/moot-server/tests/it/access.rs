@@ -2,6 +2,7 @@
 
 use axum::http::Method;
 use moot_api::{ChannelKind, Kind, OPS, Role, Scope, Who};
+use moot_server::VERSION;
 use moot_server::store::{self, newest_seq};
 use rmcp::model::CallToolRequestParams;
 use serde_json::{Value, json};
@@ -57,7 +58,7 @@ fn rule(id: &str) -> Rule {
         "setup.start" => Rule::AnyoneWith("moot is already set up."),
         "setup.finish" | "auth.finish" | "invite.finish" => Rule::AnyoneWith("That took too long. Try again."),
         "auth.use_link" => Rule::AnyoneWith("This link doesn’t work."),
-        "auth.demo" => Rule::AnyoneWith("There is nothing here."),
+        "auth.demo" => Rule::AnyoneWith("This moot (VERSION) has no auth.demo. It may be older than your program."),
         "auth.use_provider" | "invite.use_provider" => Rule::AnyoneWith("This server has no login provider."),
         "provider.connect" | "provider.again" | "provider.disconnect" => {
             Rule::AccountWith("This server has no login provider.")
@@ -171,7 +172,10 @@ async fn every_operation_lets_in_who_may_call_it() {
             };
             match rule {
                 Rule::AnyoneWith(refusal) => {
-                    assert_eq!(refused(&s, caller, op.id, sample(op.id)).await.message, refusal)
+                    assert_eq!(
+                        refused(&s, caller, op.id, sample(op.id)).await.message,
+                        refusal.replace("VERSION", VERSION)
+                    )
                 }
                 Rule::Anyone => drop(caller.call(op.id, sample(op.id)).await),
                 Rule::Account | Rule::AccountWith(_) | Rule::ServerAdmin if no_session => {
@@ -191,7 +195,10 @@ async fn every_operation_lets_in_who_may_call_it() {
                     assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (403, "forbidden", admins));
                 }
                 Rule::AccountWith(refusal) => {
-                    assert_eq!(refused(&s, caller, op.id, sample(op.id)).await.message, refusal);
+                    assert_eq!(
+                        refused(&s, caller, op.id, sample(op.id)).await.message,
+                        refusal.replace("VERSION", VERSION)
+                    );
                 }
                 Rule::Account | Rule::ServerAdmin => {
                     // In a session of its own: what this does may end it. A token of the same person gets nowhere.
@@ -454,6 +461,8 @@ async fn the_files_are_closed_to_who_has_gone() {
         // As the workspace that is not there for them, also when they say that they have the file already.
         let none = ask(Method::GET, "/nowhere/files/1/merger.pdf", zip).await;
         assert_eq!(none.0, status);
+        // The way in has the address that was asked, and that is all that differs.
+        let none = (none.0, none.1.replace("/nowhere/", "/test/"));
         for header in [zip, ("if-none-match", "*")] {
             assert_eq!(ask(Method::GET, &format!("/test/files/{file}/merger.pdf"), header).await, none);
         }

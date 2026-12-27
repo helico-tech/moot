@@ -6,7 +6,7 @@ mod openapi;
 mod ops;
 mod types;
 
-pub use error::{ApiError, ErrorBody, ErrorCode};
+pub use error::{About, ApiError, ErrorBody, ErrorCode, Prove};
 pub use event::{Event, EventBody, EventPage, OtherEvent};
 pub use openapi::openapi;
 pub use ops::{Kind, OPS, Op, Scope, Who};

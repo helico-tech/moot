@@ -1523,7 +1523,7 @@ export interface components {
         ListAccounts: {
             /**
              * Format: uint32
-             * @description How many at once, 1000 at most
+             * @description How many at once
              * @default 200
              */
             limit?: number;
@@ -1564,7 +1564,7 @@ export interface components {
             since?: number | null;
             /**
              * Format: uint32
-             * @description How many at once, 500 at most
+             * @description How many at once
              * @default 100
              */
             limit?: number;
@@ -1576,7 +1576,7 @@ export interface components {
         ListUsers: {
             /**
              * Format: uint32
-             * @description How many at once, 1000 at most
+             * @description How many at once
              * @default 200
              */
             limit?: number;
@@ -1671,7 +1671,7 @@ export interface components {
             include_archived?: boolean;
             /**
              * Format: uint32
-             * @description How many at once, 1000 at most
+             * @description How many at once
              * @default 200
              */
             limit?: number;
@@ -1698,7 +1698,7 @@ export interface components {
             channel: components["schemas"]["ChannelRef"];
             /**
              * Format: uint32
-             * @description How many at once, 1000 at most
+             * @description How many at once
              * @default 200
              */
             limit?: number;
@@ -1756,7 +1756,7 @@ export interface components {
              * @default []
              */
             file_ids?: number[];
-            /** @description Any text of your own, up to 64 characters. The same one again sends nothing, and answers with the first message */
+            /** @description Any text of your own, up to 64 characters, another one for each message. With it the same message is sent only once */
             nonce?: string | null;
         };
         ListMessages: {
@@ -1784,7 +1784,7 @@ export interface components {
             around?: number | null;
             /**
              * Format: uint32
-             * @description How many at once, 200 at most
+             * @description How many at once
              * @default 50
              */
             limit?: number;
@@ -1838,7 +1838,7 @@ export interface components {
             to?: number | null;
             /**
              * Format: uint32
-             * @description How many at once, 100 at most
+             * @description How many at once
              * @default 20
              */
             limit?: number;
@@ -1882,13 +1882,13 @@ export interface components {
         CreateInvite: {
             /**
              * Format: uint32
-             * @description How many days it works, 30 at most
+             * @description How many days it works
              * @default 7
              */
             days?: number;
             /**
              * Format: uint32
-             * @description How many people can use it, 100 at most
+             * @description How many people can use it
              * @default 10
              */
             max_uses?: number;
@@ -1942,7 +1942,7 @@ export interface components {
             error: components["schemas"]["ApiError"];
         };
         ApiError: {
-            /** @description What went wrong. Whoever does not know the code goes by the HTTP status and shows the message. Today: `invalid`, `unauthorized`, `forbidden`, `not_found`, `conflict`, `gone`, `too_large`, `rate_limited`, `internal`, `unavailable`. More can come. */
+            /** @description What went wrong. Whoever does not know the code goes by the HTTP status and shows the message. Today: `invalid`, `unauthorized`, `needs_person`, `forbidden`, `not_found`, `no_operation`, `conflict`, `gone`, `too_large`, `rate_limited`, `internal`, `unavailable`. More can come. */
             code: string;
             /** @description One plain sentence that a person can act on. */
             message: string;
@@ -1950,9 +1950,31 @@ export interface components {
             field: string | null;
             /**
              * Format: uint32
-             * @description Whole seconds to wait, for `rate_limited` only.
+             * @description Whole seconds to wait.
              */
             retry_after: number | null;
+            /** @description The page where a person can solve it. */
+            open_url: string | null;
+            /** @description What to send back to hear what a person said to it. */
+            question: string | null;
+            /**
+             * Format: unix-ms
+             * @description When the question is over.
+             */
+            expires_at: number | null;
+            /** @description What a browser with a session has to show again. */
+            prove: string | null;
+            /** @description What a person has to say yes to. */
+            about: components["schemas"]["About"] | null;
+        };
+        /** @description What a question is about. */
+        About: {
+            /** @description What would be done, in the words of the operation. */
+            action: string;
+            /** @description The name of the workspace. `null` when it is about the server. */
+            workspace: string | null;
+            /** @description To whom or to what, in names. What others wrote stands between quotes. */
+            lines: string[];
         };
         WebhookList: {
             items: components["schemas"]["Webhook"][];

@@ -8,10 +8,10 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
-use moot_api::{ApiError, ErrorBody, ErrorCode, OPS, Op, Scope};
-use moot_server::log;
+use moot_api::{ApiError, ErrorCode, OPS, Op, Scope};
+use moot_server::{auth, log};
 use reqwest::redirect::Policy;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::args::{self, kebab};
 use crate::login::Logins;
@@ -152,7 +152,10 @@ pub fn run(name: &str, args: &ArgMatches) -> ExitCode {
         {
             input["channel"] = client.call("dm.open", &json!({"users": [handle]})).await?["id"].take();
         }
-        let output = client.call(op.id, &input).await?;
+        let output = match op.id {
+            "message.send" => send(&client, input).await?,
+            _ => client.call(op.id, &input).await?,
+        };
         if as_json {
             return Ok((show::json(&output) + "\n", None));
         }
@@ -298,12 +301,13 @@ impl Client {
     pub async fn call(&self, id: &str, input: &Value) -> Result<Value, Failure> {
         let (Self { http, address, token }, url) = (self, &self.address.url);
         let away = |e: reqwest::Error| {
+            let unsure = !e.is_connect();
             let mut cause: &dyn Error = &e;
             while let Some(deeper) = cause.source() {
                 cause = deeper;
             }
             let text = format!("Can’t reach moot at {url}: {cause}. Is it running? --server names another one.");
-            Failure::here(ErrorCode::Unavailable, text)
+            Failure { unsure, ..Failure::here(ErrorCode::Unavailable, text) }
         };
         let mut request = http.post(format!("{}/api/v1/{id}", address.real())).json(input);
         if let Some(token) = token {
@@ -317,20 +321,18 @@ impl Client {
         {
             return Ok(output);
         }
-        Err(match serde_json::from_slice(&body) {
-            Ok(ErrorBody { error }) => {
-                let failure = Failure { error, status: Some(status.as_u16()) };
-                match (failure.code(), token) {
-                    (ErrorCode::Unauthorized, None) => failure.saying(format!("Sign in first: moot login {url}")),
-                    (ErrorCode::Unauthorized, Some(_)) => failure.saying(self.ended()),
-                    _ => failure,
-                }
-            }
-            // Such as the page of a proxy that stands in front of a moot that is down.
-            Err(_) => {
-                let code = if status.is_server_error() { ErrorCode::Unavailable } else { ErrorCode::Internal };
+        Err(match Failure::from_server(status.as_u16(), &body) {
+            Some(failure) => match (failure.code(), token) {
+                (Some(ErrorCode::Unauthorized), None) => failure.saying(format!("Sign in first: moot login {url}")),
+                (Some(ErrorCode::Unauthorized), Some(_)) => failure.saying(self.ended()),
+                _ => failure,
+            },
+            // Such as the page of a proxy that stands in front of a moot that is down, or that waited too long for it.
+            None => {
+                let away = status.is_server_error();
+                let code = if away { ErrorCode::Unavailable } else { ErrorCode::Internal };
                 let text = format!("What answers at {url} is not moot (status {status}). --server names another one.");
-                Failure::here(code, text)
+                Failure { unsure: away, ..Failure::here(code, text) }
             }
         })
     }
@@ -339,45 +341,67 @@ impl Client {
 /// What a command could not do, and why.
 #[derive(Debug)]
 pub struct Failure {
-    error: ApiError,
+    /// As the server sent it, also with a code or a field that this program does not know.
+    error: Map<String, Value>,
     /// `None`: it is not from the server.
     status: Option<u16>,
+    /// The line broke after the request went out: nobody knows whether the server did it.
+    unsure: bool,
+    /// Whether the same command again would do it twice, if it was done.
+    twice: bool,
 }
 
 impl Failure {
     pub fn here(code: ErrorCode, message: impl Into<String>) -> Self {
-        Self { error: ApiError::new(code, message), status: None }
+        let error = match json!(ApiError::new(code, message)) {
+            Value::Object(error) => error,
+            _ => Map::new(),
+        };
+        Self { error, status: None, unsure: false, twice: false }
     }
 
-    pub fn code(&self) -> ErrorCode {
-        self.error.code
+    /// What a server says that is moot. Anything else has no code and no sentence.
+    fn from_server(status: u16, body: &[u8]) -> Option<Self> {
+        let Value::Object(error) = serde_json::from_slice::<Value>(body).ok()?.get_mut("error")?.take() else {
+            return None;
+        };
+        let is_moot = error.get("code")?.is_string() && error.get("message")?.is_string();
+        is_moot.then_some(Self { error, status: Some(status), unsure: false, twice: false })
+    }
+
+    /// `None`: a code that this program does not know.
+    pub fn code(&self) -> Option<ErrorCode> {
+        serde_json::from_value(self.error.get("code")?.clone()).ok()
     }
 
     pub fn message(&self) -> &str {
-        &self.error.message
+        self.error.get("message").and_then(Value::as_str).unwrap_or_default()
     }
 
     /// Whether the same may work later.
     pub fn is_for_now(&self) -> bool {
-        exit(self.error.code) == 6
+        self.exit() == 6
     }
 
     /// The same, in words for a terminal.
     pub fn saying(mut self, message: String) -> Self {
-        self.error.message = message;
+        self.error.insert("message".into(), message.into());
         self
     }
 
-    pub fn print(&self, as_json: bool) -> ExitCode {
-        let ApiError { code, message, field, .. } = &self.error;
-        let exit = exit(*code);
+    /// contract.md, section 1, "Errors".
+    fn exit(&self) -> u8 {
+        self.code().map_or_else(|| exit_of(self.status.unwrap_or_default()), exit)
+    }
+
+    pub fn print(mut self, as_json: bool) -> ExitCode {
+        let exit = self.exit();
         if as_json {
-            let error = json!({
-                "code": code, "message": message, "field": field, "status": self.status, "retryable": self.is_for_now(),
-            });
-            log(show::json(&json!({ "error": error })));
+            self.error.insert("status".into(), self.status.into());
+            self.error.insert("retryable".into(), (self.is_for_now() && !self.twice).into());
+            log(show::json(&json!({ "error": self.error })));
         } else {
-            log(plain(message));
+            log(plain(self.message()));
         }
         ExitCode::from(exit)
     }
@@ -386,12 +410,49 @@ impl Failure {
 fn exit(code: ErrorCode) -> u8 {
     match code {
         ErrorCode::Internal => 1,
-        ErrorCode::Invalid | ErrorCode::TooLarge => 2,
+        ErrorCode::Invalid | ErrorCode::TooLarge | ErrorCode::NoOperation => 2,
         ErrorCode::Unauthorized | ErrorCode::Forbidden => 3,
         ErrorCode::NotFound | ErrorCode::Gone => 4,
         ErrorCode::Conflict => 5,
         ErrorCode::RateLimited | ErrorCode::Unavailable => 6,
+        ErrorCode::NeedsPerson => 7,
     }
+}
+
+/// The same for a code of a newer server, by the HTTP status.
+fn exit_of(status: u16) -> u8 {
+    match status {
+        400 | 413 => 2,
+        401 | 403 => 3,
+        404 | 410 => 4,
+        409 => 5,
+        429 | 500.. => 6,
+        _ => 1,
+    }
+}
+
+/// Sends a message, and once more when the line broke. The nonce makes that one message.
+async fn send(client: &Client, mut input: Value) -> Result<Value, Failure> {
+    let typed = input["nonce"].is_string();
+    if !typed {
+        let random = auth::uid().map_err(|e| Failure::here(ErrorCode::Internal, e.message))?;
+        input["nonce"] = random.iter().map(|byte| format!("{byte:02x}")).collect::<String>().into();
+    }
+    match client.call("message.send", &input).await {
+        Err(e) if e.unsure => {}
+        done => return done,
+    }
+    let e = match client.call("message.send", &input).await {
+        // What it says about this message would have been the answer to the first try too.
+        Err(e) if !matches!(e.status, Some(400 | 403 | 404 | 409 | 413)) => e,
+        done => return done,
+    };
+    let how = match input["nonce"].as_str() {
+        Some(nonce) if !typed => format!("To try again, add --nonce {nonce} to the same command."),
+        _ => "The same command again does not send it twice.".into(),
+    };
+    let message = format!("{} It may have been sent. {how}", e.message());
+    Err(Failure { twice: !typed, ..e.saying(message) })
 }
 
 /// What clap found wrong with the command line. Also the way out of `--help` and `--version`.
@@ -413,6 +474,31 @@ mod tests {
     use std::fs;
 
     use super::*;
+
+    /// contract.md, section 1: a code that a newer server has.
+    #[test]
+    fn an_unknown_code_goes_by_the_status() {
+        for (status, exit) in [
+            (400, 2),
+            (401, 3),
+            (403, 3),
+            (404, 4),
+            (409, 5),
+            (410, 4),
+            (413, 2),
+            (418, 1),
+            (429, 6),
+            (500, 6),
+            (503, 6),
+        ] {
+            let body = r#"{"error": {"code": "out_of_tea", "message": "No tea."}}"#;
+            let failure = Failure::from_server(status, body.as_bytes()).unwrap();
+            assert_eq!((failure.code(), failure.message(), failure.exit()), (None, "No tea.", exit), "{status}");
+        }
+        for other in ["<html/>", "{}", r#"{"error": "no"}"#, r#"{"error": {"code": 1000, "message": "No."}}"#] {
+            assert!(Failure::from_server(503, other.as_bytes()).is_none(), "{other}");
+        }
+    }
 
     /// The words of an example. Between double quotes a space is text: `moot message send --channel general "hi there"`.
     fn words(example: &'static str) -> Vec<&'static str> {
@@ -519,7 +605,7 @@ mod tests {
             fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/design/contract.md")).unwrap();
         let table = contract.split("| Code | HTTP | CLI exit |").nth(1).unwrap();
         let rows: Vec<_> = table.lines().skip(2).take_while(|line| line.starts_with('|')).collect();
-        assert_eq!(rows.len(), 10);
+        assert_eq!(rows.len(), 12);
         for row in rows {
             let cells: Vec<_> = row.split('|').map(|cell| cell.trim().trim_matches('`')).collect();
             let code: ErrorCode = serde_json::from_value(cells[1].into()).unwrap();

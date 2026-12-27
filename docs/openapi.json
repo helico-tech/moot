@@ -4055,8 +4055,9 @@
           "limit": {
             "type": "integer",
             "format": "uint32",
-            "minimum": 0,
-            "description": "How many at once, 1000 at most",
+            "minimum": 1,
+            "description": "How many at once",
+            "maximum": 1000,
             "default": 200
           },
           "cursor": {
@@ -4150,8 +4151,9 @@
           "limit": {
             "type": "integer",
             "format": "uint32",
-            "minimum": 0,
-            "description": "How many at once, 500 at most",
+            "minimum": 1,
+            "description": "How many at once",
+            "maximum": 500,
             "default": 100
           }
         }
@@ -4176,8 +4178,9 @@
           "limit": {
             "type": "integer",
             "format": "uint32",
-            "minimum": 0,
-            "description": "How many at once, 1000 at most",
+            "minimum": 1,
+            "description": "How many at once",
+            "maximum": 1000,
             "default": 200
           },
           "cursor": {
@@ -4426,8 +4429,9 @@
           "limit": {
             "type": "integer",
             "format": "uint32",
-            "minimum": 0,
-            "description": "How many at once, 1000 at most",
+            "minimum": 1,
+            "description": "How many at once",
+            "maximum": 1000,
             "default": 200
           },
           "cursor": {
@@ -4503,8 +4507,9 @@
           "limit": {
             "type": "integer",
             "format": "uint32",
-            "minimum": 0,
-            "description": "How many at once, 1000 at most",
+            "minimum": 1,
+            "description": "How many at once",
+            "maximum": 1000,
             "default": 200
           },
           "cursor": {
@@ -4646,7 +4651,7 @@
               "string",
               "null"
             ],
-            "description": "Any text of your own, up to 64 characters. The same one again sends nothing, and answers with the first message"
+            "description": "Any text of your own, up to 64 characters, another one for each message. With it the same message is sent only once"
           }
         },
         "required": [
@@ -4696,8 +4701,9 @@
           "limit": {
             "type": "integer",
             "format": "uint32",
-            "minimum": 0,
-            "description": "How many at once, 200 at most",
+            "minimum": 1,
+            "description": "How many at once",
+            "maximum": 200,
             "default": 50
           }
         },
@@ -4807,8 +4813,9 @@
           "limit": {
             "type": "integer",
             "format": "uint32",
-            "minimum": 0,
-            "description": "How many at once, 100 at most",
+            "minimum": 1,
+            "description": "How many at once",
+            "maximum": 100,
             "default": 20
           },
           "cursor": {
@@ -4919,15 +4926,17 @@
           "days": {
             "type": "integer",
             "format": "uint32",
-            "minimum": 0,
-            "description": "How many days it works, 30 at most",
+            "minimum": 1,
+            "description": "How many days it works",
+            "maximum": 30,
             "default": 7
           },
           "max_uses": {
             "type": "integer",
             "format": "uint32",
-            "minimum": 0,
-            "description": "How many people can use it, 100 at most",
+            "minimum": 1,
+            "description": "How many people can use it",
+            "maximum": 100,
             "default": 10
           }
         }
@@ -5071,12 +5080,14 @@
         "properties": {
           "code": {
             "type": "string",
-            "description": "What went wrong. Whoever does not know the code goes by the HTTP status and shows the message. Today: `invalid`, `unauthorized`, `forbidden`, `not_found`, `conflict`, `gone`, `too_large`, `rate_limited`, `internal`, `unavailable`. More can come.",
+            "description": "What went wrong. Whoever does not know the code goes by the HTTP status and shows the message. Today: `invalid`, `unauthorized`, `needs_person`, `forbidden`, `not_found`, `no_operation`, `conflict`, `gone`, `too_large`, `rate_limited`, `internal`, `unavailable`. More can come.",
             "x-values": [
               "invalid",
               "unauthorized",
+              "needs_person",
               "forbidden",
               "not_found",
+              "no_operation",
               "conflict",
               "gone",
               "too_large",
@@ -5103,15 +5114,98 @@
             ],
             "format": "uint32",
             "minimum": 0,
-            "description": "Whole seconds to wait, for `rate_limited` only."
+            "description": "Whole seconds to wait."
+          },
+          "open_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The page where a person can solve it."
+          },
+          "question": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What to send back to hear what a person said to it."
+          },
+          "expires_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "unix-ms",
+            "description": "When the question is over."
+          },
+          "prove": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "What shows that it is you. Today: `passkey`, `provider`. More can come.",
+                "x-values": [
+                  "passkey",
+                  "provider"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a browser with a session has to show again."
+          },
+          "about": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/About"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a person has to say yes to."
           }
         },
         "required": [
           "code",
           "message",
           "field",
-          "retry_after"
+          "retry_after",
+          "open_url",
+          "question",
+          "expires_at",
+          "prove",
+          "about"
         ]
+      },
+      "About": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "What would be done, in the words of the operation."
+          },
+          "workspace": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of the workspace. `null` when it is about the server."
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "To whom or to what, in names. What others wrote stands between quotes."
+          }
+        },
+        "required": [
+          "action",
+          "workspace",
+          "lines"
+        ],
+        "description": "What a question is about."
       },
       "WebhookList": {
         "type": "object",

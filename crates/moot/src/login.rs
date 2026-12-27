@@ -69,7 +69,7 @@ fn login(args: &ArgMatches) -> Result<String, Failure> {
         client.call("client.boot", &json!({})).await
     });
     let boot = boot.map_err(|e| match e.code() {
-        ErrorCode::Unauthorized => e.saying(format!(
+        Some(ErrorCode::Unauthorized) => e.saying(format!(
             "This token does not work at {url}. Look whether that is the address of the workspace where you made it."
         )),
         _ => e,

@@ -106,6 +106,11 @@ pub fn loose_file(tx: &Transaction, id: i64, user_id: i64) -> Result<Option<File
     Ok(tx.prepare_cached(&sql)?.query_row([id, user_id], file_of).optional()?)
 }
 
+/// Whether this person uploaded it and it is still there, on a message or not.
+pub fn is_upload_of(tx: &Transaction, id: i64, user_id: i64) -> Result<bool> {
+    Ok(tx.prepare_cached("SELECT 1 FROM files WHERE id = ?1 AND user_id = ?2")?.exists([id, user_id])?)
+}
+
 /// The id of somebody's picture.
 pub fn avatar_of(tx: &Transaction, user_id: i64) -> Result<Option<i64>> {
     let sql = "SELECT avatar_file_id FROM users WHERE id = ?1";

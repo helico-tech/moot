@@ -8,10 +8,6 @@ use super::{Cx, Page, invalid};
 use crate::store::{self, Out, Part, Sent, Transaction};
 use crate::{App, auth, mentions, push, text};
 
-/// The longest page of messages. Whoever asks for more gets this.
-const LONGEST: u32 = 200;
-/// The same for what a search finds.
-const MOST_FOUND: u32 = 100;
 /// How many different ones a message can have.
 const MOST_EMOJI: usize = 20;
 const MOST_FILES: usize = 10;
@@ -33,8 +29,11 @@ pub async fn send(app: &App, cx: &Cx, input: SendMessage) -> Result<Message, Api
         if let Some(nonce) = &input.nonce
             && let Some(first) = store::message_with_nonce(tx, me, nonce)?
         {
-            // It can be in another channel, and one that they are out of since.
-            return if store::can_read(tx, first.channel_id, me)? { Ok((first, false)) } else { Err(gone().into()) };
+            if is_again(tx, &first, channel, &text, input.thread_id, &input.file_ids)? {
+                return Ok((first, false));
+            }
+            let text = format!("You used this nonce for message {}, and that is another one.", first.id);
+            return Err(ApiError::new(ErrorCode::Conflict, text).at("nonce").into());
         }
         can_write(tx, channel, me)?;
         let thread = input.thread_id.map(|id| root(tx, channel, id)).transpose()?;
@@ -63,6 +62,35 @@ pub async fn send(app: &App, cx: &Cx, input: SendMessage) -> Result<Message, Api
     to_the_end.await
 }
 
+/// Whether this is the first message once more: contract.md, section 1, "A second try".
+fn is_again(
+    tx: &Transaction,
+    first: &Message,
+    channel: i64,
+    text: &str,
+    thread: Option<i64>,
+    files: &[i64],
+) -> store::Result<bool> {
+    let in_it = match thread {
+        Some(id) => first.thread_id.is_some() && store::thread_with(tx, channel, id)? == first.thread_id,
+        None => first.thread_id.is_none(),
+    };
+    if first.channel_id != channel || !in_it {
+        return Ok(false);
+    }
+    if first.edited_at.is_some() || first.deleted_at.is_some() {
+        return Ok(true);
+    }
+    // Somebody can delete one file of it, and that is no edit. So one that is named and not on it has to be gone.
+    let has = |id: &i64| first.files.iter().any(|file| file.id == *id);
+    for id in files.iter().filter(|id| !has(id)) {
+        if store::is_upload_of(tx, *id, first.user_id)? {
+            return Ok(false);
+        }
+    }
+    Ok(first.text == text && first.files.iter().all(|file| files.contains(&file.id)))
+}
+
 pub async fn list(app: &App, cx: &Cx, input: ListMessages) -> Result<MessagePage, ApiError> {
     let me = cx.caller()?.id;
     let part = match (input.before, input.after, input.around) {
@@ -72,13 +100,10 @@ pub async fn list(app: &App, cx: &Cx, input: ListMessages) -> Result<MessagePage
         (None, None, Some(id)) => Part::Around(id),
         _ => return Err(invalid("Use one of before, after and around.")),
     };
-    if input.limit == 0 {
-        return Err(invalid("Ask for 1 or more.").at("limit"));
-    }
     let page = app.store.read(move |tx| {
         let channel = store::readable(tx, &input.channel, me)?;
         let thread = input.thread_id.map(|id| root(tx, channel, id)).transpose()?;
-        store::messages(tx, channel, thread, part, input.limit.min(LONGEST))
+        store::messages(tx, channel, thread, part, input.limit)
     });
     Ok(page.await?)
 }
@@ -186,7 +211,7 @@ pub async fn unreact(app: &App, cx: &Cx, input: ReactToMessage) -> Result<Messag
 
 pub async fn search(app: &App, cx: &Cx, input: SearchMessages) -> Result<List<Message>, ApiError> {
     let me = cx.caller()?.id;
-    let page = Page::of(input.limit.min(MOST_FOUND), input.cursor.as_deref())?;
+    let page = Page::of(input.limit, input.cursor.as_deref())?;
     text::query(&input.query).map_err(|e| e.at("query"))?;
     let words = store::fts_query(&input.query)
         .ok_or_else(|| invalid("Search for at least one letter or number.").at("query"))?;

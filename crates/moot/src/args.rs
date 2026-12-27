@@ -75,7 +75,11 @@ pub fn from_schema(input: &Map<String, Value>, positional: &[&str]) -> Vec<Arg> 
     let one = |(name, schema, shape): (&String, &Value, Shape)| {
         let mut arg = Arg::new(name.clone()).required(is_required(name));
         if let Some(help) = schema["description"].as_str() {
-            let forms = if shape == Shape::Time { " (2026-03-12, 3d, 12h)" } else { "" };
+            let forms = match (&shape, schema["maximum"].as_i64()) {
+                (Shape::Time, _) => " (2026-03-12, 3d, 12h)".into(),
+                (_, Some(most)) => format!(" [at most {most}]"),
+                _ => String::new(),
+            };
             arg = arg.help(format!("{}{forms}", help.replace('\n', " ")));
         }
         let (shape, many) = match shape {
@@ -135,7 +139,7 @@ mod tests {
             "properties": {
                 "channel": {"anyOf": [{"type": "integer", "format": "int64"}, {"type": "string"}]},
                 "text": {"type": "string", "description": "Markdown,\nas you type it"},
-                "limit": {"type": "integer", "format": "uint32", "minimum": 0, "default": 200},
+                "limit": {"type": "integer", "format": "uint32", "minimum": 1, "maximum": 1000, "default": 200, "description": "How many"},
                 "thread": {"type": ["integer", "null"], "format": "int64"},
                 "from": {"type": ["integer", "null"], "format": "unix-ms", "description": "Only from then on"},
                 "notify_level": {"anyOf": [{"type": "string", "enum": ["all", "none"]}, {"type": "null"}]},
@@ -182,9 +186,10 @@ mod tests {
     }
 
     #[test]
-    fn the_help_says_how_a_time_is_typed() {
+    fn the_help_says_how_a_time_is_typed_and_how_many_there_can_be() {
         let help = Command::new("x").args(from_schema(&schema(), &["text"])).render_help().to_string();
         assert!(help.contains("Only from then on (2026-03-12, 3d, 12h)"), "{help}");
+        assert!(help.contains("How many [at most 1000]"), "{help}");
     }
 
     #[test]

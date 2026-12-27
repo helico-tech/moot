@@ -58,7 +58,7 @@ pub async fn use_provider(server: &Server, cx: &Cx, input: UseProvider) -> Resul
 
 pub async fn demo(server: &Server, cx: &Cx, input: PickDemoPerson) -> Result<Account, ApiError> {
     if !server.demo {
-        return Err(auth::nothing_here());
+        return Err(super::no_operation("auth.demo"));
     }
     cx.site(server)?;
     let handle = text::handle(&input.handle).map_err(|e| e.at("handle"))?;
