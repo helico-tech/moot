@@ -3,6 +3,7 @@
 /moot-data
 **/node_modules
 /crates/moot-web/ui/dist
+*.tsbuildinfo
 /crates/moot-web/ui/test-results
 /crates/moot-web/ui/playwright-report
 .wrangler

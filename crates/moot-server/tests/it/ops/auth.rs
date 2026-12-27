@@ -280,11 +280,12 @@ mod logout {
 
     use crate::server::{Client, TestServer, nothing};
 
-    /// Signs out: the `Set-Cookie` of the answer.
+    /// Signs out: the `Set-Cookie` of the answer. The files that the browser keeps go too.
     async fn sign_out(client: &Client) -> String {
         let res = client.raw(client.request(Method::POST, "/api/v1/auth.logout").json(&nothing())).await;
         assert_eq!(res.status(), 200);
         let cookie = res.headers()["set-cookie"].to_str().unwrap().to_string();
+        assert_eq!(res.headers()["clear-site-data"], "\"cache\"");
         assert_eq!(res.json::<serde_json::Value>().await.unwrap(), json!({}));
         cookie
     }
@@ -421,10 +422,12 @@ mod revoke_session {
         let request = ada.request(Method::POST, "/api/v1/auth.revoke_session").json(&own(&kept).await);
         let res = ada.raw(request).await;
         assert!(!res.headers()["set-cookie"].to_str().unwrap().contains("Max-Age=0"));
+        assert!(!res.headers().contains_key("clear-site-data"), "it is another browser that signs out");
         let request = ada.request(Method::POST, "/api/v1/auth.revoke_session").json(&own(&ada).await);
         let res = ada.raw(request).await;
         let gone = format!("moot_session_{}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0", s.addr.port());
         assert_eq!(res.headers()["set-cookie"], *gone);
+        assert_eq!(res.headers()["clear-site-data"], "\"cache\"");
         assert_eq!(ada.fails("client.boot", nothing()).await.status, 401);
         assert_eq!(s.app.store.read(newest_seq).await.unwrap(), 0, "it writes no event");
     }

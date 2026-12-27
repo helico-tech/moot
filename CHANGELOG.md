@@ -25,6 +25,7 @@ What changed for people who use or host moot. Newest first.
 - For that moot needs HTTPS, and the server must be able to reach the push service of the browser, such as Google's, Mozilla's or Apple's. They pass on what they cannot read. There is nothing to set up.
 - Put moot on your phone: "Add to Home Screen" makes an app of it, with its own icon, for all your workspaces. On an iPhone that is also what notifications need. In Chrome and Edge on a computer it is "Install".
 - On a phone pages slide in and out, the box for a message stays on the keyboard, and nothing is under the notch or the home bar.
+- Sign out, and the notifications that the device still shows go too, and so do the pictures and files that the browser had kept. A Firefox before 138 and a Safari before 17 keep those files until you clear their data.
 - See who is there: a green dot is somebody who used moot in the last 10 minutes, a ring is somebody who is away. The people of a channel start with who is there.
 - See who is writing, below the messages. Nobody is told that you write in a thread.
 - Settings, Profile: your name, a status such as "At the workshop", and a picture, which moot cuts to a square. They are those of one workspace, so you can have others in another one. Leave the page with a change that you did not save, and moot asks first.

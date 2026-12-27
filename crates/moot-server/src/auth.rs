@@ -3,7 +3,7 @@
 use std::net::{IpAddr, Ipv6Addr};
 use std::sync::OnceLock;
 
-use axum::http::{HeaderMap, HeaderValue, header};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, header};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use moot_api::{Account, ApiError, ErrorCode, Role, Time};
 use sha2::{Digest, Sha256};
@@ -77,7 +77,7 @@ impl Asks {
     }
 }
 
-/// What signing in and links need to know of the browser that asks, and the cookie that it gets with the answer.
+/// What signing in and links need to know of the browser that asks, and what it gets with the answer.
 #[derive(Debug, Clone, Default)]
 pub struct Browser {
     /// What its session cookie is called there, and the one for its way to the login provider.
@@ -93,7 +93,8 @@ pub struct Browser {
     pub tied: Option<String>,
     /// The first 300 characters.
     pub user_agent: String,
-    cookie: OnceLock<HeaderValue>,
+    /// With the session cookie.
+    sent: OnceLock<HeaderMap>,
     tie: OnceLock<HeaderValue>,
 }
 
@@ -111,42 +112,49 @@ impl Browser {
             tied: cookie(headers, &tie_name).map(str::to_string),
             tie_name,
             user_agent: user_agent.unwrap_or_default().chars().take(300).collect(),
-            cookie: OnceLock::new(),
+            sent: OnceLock::new(),
             tie: OnceLock::new(),
         }
     }
 
     /// Sends the cookie of a session with the answer: the browser keeps it for 90 days from now. The first one counts.
     pub fn keep(&self, session: &str) {
-        self.send(session, 7_776_000);
+        self.send(session, 7_776_000, &[]);
     }
 
-    /// The browser throws its cookie away.
+    /// The browser throws its cookie away, and the files that it keeps: they can be of a private channel. One that does not know
+    /// that header, or that is not on HTTPS or localhost, keeps them.
     pub fn forget(&self) {
-        self.send("", 0);
+        self.send("", 0, &[(HeaderName::from_static("clear-site-data"), HeaderValue::from_static("\"cache\""))]);
     }
 
-    fn send(&self, value: &str, seconds: u32) {
-        put(&self.cookie, &self.name, value, seconds);
+    fn send(&self, value: &str, seconds: u32, more: &[(HeaderName, HeaderValue)]) {
+        if let Some(cookie) = set_cookie(&self.name, value, seconds) {
+            let all = [(header::SET_COOKIE, cookie)].into_iter().chain(more.iter().cloned());
+            let _ = self.sent.set(all.collect());
+        }
     }
 
     /// Only the browser that has this comes back from the login provider: within 5 minutes.
     pub fn tie(&self, secret: &str) {
-        put(&self.tie, &self.tie_name, secret, 300);
+        if let Some(cookie) = set_cookie(&self.tie_name, secret, 300) {
+            let _ = self.tie.set(cookie);
+        }
     }
 
-    /// The `Set-Cookie`s of the answer.
-    pub fn cookies(self) -> impl Iterator<Item = HeaderValue> {
-        self.cookie.into_inner().into_iter().chain(self.tie.into_inner())
+    /// What goes with the answer.
+    pub fn headers(self) -> HeaderMap {
+        let mut all = self.sent.into_inner().unwrap_or_default();
+        if let Some(tie) = self.tie.into_inner() {
+            all.append(header::SET_COOKIE, tie);
+        }
+        all
     }
 }
 
-fn put(place: &OnceLock<HeaderValue>, name: &str, value: &str, seconds: u32) {
+fn set_cookie(name: &str, value: &str, seconds: u32) -> Option<HeaderValue> {
     let secure = if name.starts_with("__Host-") { "; Secure" } else { "" };
-    let cookie = format!("{name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={seconds}{secure}");
-    if let Ok(cookie) = HeaderValue::from_str(&cookie) {
-        let _ = place.set(cookie);
-    }
+    HeaderValue::from_str(&format!("{name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={seconds}{secure}")).ok()
 }
 
 /// 32 random bytes from the OS, in 43 characters: what a cookie, a token or a link holds.

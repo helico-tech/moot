@@ -46,6 +46,8 @@ pub struct Options {
     pub demo: bool,
     /// `MOOT_MAX_UPLOAD`. 0: as without it.
     pub max_upload: u64,
+    /// Pushes go to the makers of browsers and nowhere else, as they do outside of a test.
+    pub real_pushes: bool,
 }
 
 /// A running server, and its workspace at `/test`.
@@ -304,6 +306,7 @@ async fn run(
         clock,
         limits: o.limits,
         times: o.times,
+        any_push_service: !o.real_pushes,
         url: o.url.clone(),
         provider: o.provider.clone(),
         ..Default::default()

@@ -8,10 +8,12 @@ use axum::extract::State;
 use axum::handler::Handler;
 use axum::http::{HeaderMap, StatusCode, Uri};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use moot_server::events::Times;
 use moot_server::store::{self, Subscription};
 use moot_server::{App, auth};
 use serde_json::{Value, json};
-use tokio::net::TcpListener;
+use tokio::io::AsyncReadExt;
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 use web_push_native::jwt_simple::prelude::*;
@@ -386,6 +388,47 @@ mod sending {
         assert_eq!(service.next_for(2).await, ["ada", "cara"]);
     }
 
+    /// Who signs out at the desk and walks off gets the next one on the phone, however the session has ended.
+    #[tokio::test]
+    async fn who_signs_out_is_not_looking_any_more() {
+        let s = TestServer::start().await;
+        let mut service = Service::start().await;
+        let (phone, ben) = (s.member("ada").await, s.member("ben").await);
+        service.subscribe(&s.app, &phone, "phone").await;
+        // The phone has a page open too, that nobody looks at.
+        let (_page, mut his) = (phone.events().await, ben.events().await);
+        let hers = json!({"channel": "general", "text": "@ada"});
+        for how in ["auth.logout", "auth.revoke_session"] {
+            let desk = phone.with_session().await;
+            let mut stream = desk.events().await;
+            desk.call("presence.set", json!({"state": "active"})).await;
+            assert_eq!(his.next("presence").await["data"]["active_user_ids"], json!([phone.id]));
+            say(&ben, hers.clone()).await;
+            service.is_quiet().await;
+            if how == "auth.logout" {
+                desk.call(how, nothing()).await;
+            } else {
+                let all = desk.call("auth.sessions", nothing()).await;
+                let one = all["items"].as_array().unwrap().iter().find(|one| one["current"] == true).unwrap();
+                phone.call(how, json!({"session_id": one["id"]})).await;
+            }
+            assert_eq!(stream.closed().await, (4401, "signed out".into()));
+            assert_eq!(his.next("presence").await["data"]["active_user_ids"], json!([]), "{how}");
+            say(&ben, hers.clone()).await;
+            assert_eq!(service.next_for(1).await, ["phone"], "{how}");
+        }
+
+        // The end of another session changes nothing for who is looking at this one.
+        let desk = phone.with_session().await;
+        let mut stream = desk.events().await;
+        desk.call("presence.set", json!({"state": "active"})).await;
+        phone.call("presence.set", json!({"state": "active"})).await;
+        desk.call("auth.logout", nothing()).await;
+        assert_eq!(stream.closed().await, (4401, "signed out".into()));
+        say(&ben, hers).await;
+        service.is_quiet().await;
+    }
+
     /// The table of "Who is notified" is tested in `ops/message.rs`; this is that the pushes follow it.
     #[tokio::test]
     async fn only_who_is_notified_gets_one_on_every_device() {
@@ -484,6 +527,128 @@ mod sending {
         let sent = say(&ben, json!({"channel": "general", "text": "@ada"}));
         timeout(Duration::from_secs(5), sent).await.expect("the message waited for the push");
         timeout(Duration::from_secs(5), silent.accept()).await.expect("nothing was sent").unwrap();
+    }
+
+    /// A push service that takes the connection and says nothing, for as many as it likes.
+    struct Silent(TcpListener);
+
+    impl Silent {
+        async fn start() -> Self {
+            Self(TcpListener::bind("127.0.0.1:0").await.unwrap())
+        }
+
+        async fn next(&self) -> TcpStream {
+            timeout(Duration::from_secs(5), self.0.accept()).await.expect("nothing was sent").unwrap().0
+        }
+
+        /// Somebody with this many browsers there.
+        async fn has(&self, app: &App, client: &Client, count: usize) {
+            let service = Service { url: format!("http://{}", self.0.local_addr().unwrap()), ..Service::start().await };
+            for i in 0..count {
+                service.subscribe(app, client, &format!("{}-{i}", client.id)).await;
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn who_never_answers_holds_up_nobody_else() {
+        let s = TestServer::start().await;
+        let other = s.workspace("other").await;
+        let (mut service, silent) = (Service::start().await, Silent::start().await);
+        let (ada, ben, eve, zed) =
+            (s.member("ada").await, s.member("ben").await, s.member("eve").await, other.member("zed").await);
+        silent.has(&s.app, &eve, 20).await;
+        service.subscribe(&s.app, &ada, "ada").await;
+        service.subscribe(&other.app, &zed, "zed").await;
+        // As many as there are places, and more.
+        for _ in 0..3 {
+            say(&ben, json!({"channel": "general", "text": "@eve"})).await;
+        }
+        say(&ben, json!({"channel": "general", "text": "@ada"})).await;
+        assert_eq!(service.next_for(1).await, ["ada"]);
+        // The whole workspace is full.
+        let fay = s.member("fay").await;
+        silent.has(&s.app, &fay, 20).await;
+        say(&ben, json!({"channel": "general", "text": "@fay"})).await;
+        say(&other.owner(), json!({"channel": "general", "text": "@zed"})).await;
+        assert_eq!(service.next_for(1).await, ["zed"]);
+    }
+
+    #[tokio::test]
+    async fn an_address_that_never_answers_rests() {
+        let times = Times { push: Duration::from_millis(100), ..Default::default() };
+        let s = TestServer::with(Options { times, ..Default::default() }).await;
+        let (silent, eve, ben) = (Silent::start().await, s.member("eve").await, s.member("ben").await);
+        silent.has(&s.app, &eve, 1).await;
+        for _ in 0..3 {
+            say(&ben, json!({"channel": "general", "text": "@eve"})).await;
+            let mut tried = silent.next().await;
+            // It ends when the server gives up.
+            tried.read_to_end(&mut Vec::new()).await.unwrap();
+        }
+        // The note of it comes just after.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        say(&ben, json!({"channel": "general", "text": "@eve"})).await;
+        assert!(timeout(Duration::from_millis(300), silent.0.accept()).await.is_err(), "it was tried again");
+        assert_eq!(subscribed(&s).await.len(), 1, "it is only for a while");
+    }
+
+    /// It waits behind others, and meanwhile the message is not for them any more.
+    #[tokio::test]
+    async fn what_waits_goes_only_to_who_may_still_read_it() {
+        let s = TestServer::start().await;
+        let (mut service, silent) = (Service::start().await, Silent::start().await);
+        let ben = s.member("ben").await;
+        let mut people = Vec::new();
+        for who in ["ada", "cara", "dan", "finn", "gus", "hal"] {
+            people.push(s.member(who).await);
+            service.subscribe(&s.app, people.last().unwrap(), who).await;
+        }
+        let [ada, cara, dan, finn, _gus, hal] = &people[..] else { unreachable!() };
+        // She hears of every message there: nothing but the end of one can take her out.
+        let every = s.private("every", &[ben.id, ada.id]).await;
+        ada.call("channel.set_notify", json!({"channel": every, "notify": "all"})).await;
+        let secret = s.private("secret", &[ben.id, cara.id, dan.id, finn.id, hal.id]).await;
+        for who in ["eve", "fay"] {
+            silent.has(&s.app, &s.member(who).await, 4).await;
+        }
+        say(&ben, json!({"channel": "general", "text": "@eve @fay"})).await;
+        // All eight places are taken, until these are dropped.
+        let mut held = Vec::new();
+        for _ in 0..8 {
+            held.push(silent.next().await);
+        }
+
+        let deleted = say(&ben, json!({"channel": every, "text": "The salary list"})).await;
+        for who in ["cara", "dan", "finn", "hal"] {
+            say(&ben, json!({"channel": secret, "text": format!("@{who} the salary list")})).await;
+        }
+        let kept = say(&ben, json!({"channel": "general", "text": "@gus the van"})).await;
+        ben.call("message.delete", json!({"message_id": deleted})).await;
+        ben.call("channel.remove_member", json!({"channel": secret, "user": "cara"})).await;
+        let (id, now) = (dan.id, s.clock().now());
+        s.app.store.write(move |tx, _| store::deactivate(tx, id, now)).await.unwrap();
+        finn.call("push.unsubscribe", json!({"endpoint": service.browser("finn").endpoint})).await;
+        hal.call("channel.set_notify", json!({"channel": secret, "notify": "none"})).await;
+        ben.call("message.edit", json!({"message_id": kept, "text": "@gus the bus"})).await;
+        service.is_quiet().await;
+
+        drop(held);
+        let got = service.next().await;
+        assert_eq!((got.who.as_str(), &got.says["body"]), ("gus", &json!("@gus the bus")));
+        service.is_quiet().await;
+    }
+
+    /// What `push.subscribe` would refuse can still be in the database: the data folder can be somebody else's.
+    #[tokio::test]
+    async fn a_hostile_row_is_never_called() {
+        let s = TestServer::with(Options { real_pushes: true, ..Default::default() }).await;
+        let mut service = Service::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        service.subscribe(&s.app, &ada, "ada").await;
+        say(&ben, json!({"channel": "general", "text": "@ada"})).await;
+        soon_subscribed(&s, &[]).await;
+        service.is_quiet().await;
     }
 
     /// Who presses Send and puts the phone away.

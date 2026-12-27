@@ -113,14 +113,8 @@ async fn operation(place: Place, peer: SocketAddr, id: Id, headers: HeaderMap, b
         Ok(output) => ([(header::CACHE_CONTROL, "no-store")], Json(output)).into_response(),
         Err(e) => Fail(e).into_response(),
     };
-    set_cookies(&mut res, cx.browser);
+    res.headers_mut().extend(cx.browser.headers());
     Ok(res)
-}
-
-pub fn set_cookies(res: &mut Response, browser: Browser) {
-    for cookie in browser.cookies() {
-        res.headers_mut().append(header::SET_COOKIE, cookie);
-    }
 }
 
 /// `GET /oidc/start`: on to the login provider.
@@ -169,7 +163,7 @@ async fn visitor(server: &Server, peer: SocketAddr, headers: &HeaderMap) -> Resu
 
 fn redirect(cx: Cx, to: &str) -> Response {
     let mut res = ([(header::CACHE_CONTROL, "no-store")], Redirect::to(to)).into_response();
-    set_cookies(&mut res, cx.browser);
+    res.headers_mut().extend(cx.browser.headers());
     res
 }
 

@@ -423,7 +423,7 @@ E1-20 was about plain HTTP on a network. M2.5 takes it away: E7-10 says what hap
 | E5-03 a deactivated user | Mia deactivates Ben, who is in two workspaces, while he has a page of each open | that of this workspace shows the page of ui.md, 5.14, and its button leads to the other, which goes on; the invite he joined with, opened signed out, says that it was cancelled; his messages stay, marked; `@ben` is no longer offered; reactivating lets him in |
 | E5-05 sessions | Ben is signed in on two browsers; ends the other | that browser goes to sign in |
 | E5-07 push | allow notifications; turn push on; deliver a push to the service worker with the DevTools command `ServiceWorker.deliverPushMessage` | `push.subscribe` was called; `getNotifications()` has one that names the person and channel and carries the message's address. This test allows service workers, and replaces `PushManager.prototype.subscribe`, because the real one needs the browser maker's push service. The made-up endpoint is `https://fcm.googleapis.com/fcm/send/test`, and nobody writes to Ben, so the server sends nothing. To know that the push arrived, wrap `registration.showNotification` in the worker and wait for the call |
-| E5-08 push for one workspace | Ben is in two; he turns push on in one | the other says off; the browser has a subscription with the scope of the first only; signing out takes it away |
+| E5-08 push for one workspace | Ben is in two; he turns push on in one | the other says off; the browser has a subscription with the scope of the first only; signing out takes it away, and the notifications that are still shown |
 | E5-09 install as an app | read the manifest and its icons | valid; all icons load; starts at `/`, with the scope `/`, and opens the workspace one had last |
 
 **E6: `e2e/day.spec.ts`**
@@ -469,7 +469,8 @@ MOOT_LAST_BIN to it, or leave this test out: just e2e --grep-invert E6-03".
 
 Web Push's encryption and sending are Rust tests: `ops/push.rs` writes a subscription for a local receiver straight
 into the store, because `push.subscribe` takes only the browser makers' hosts, and decrypts the body with the test's
-own key.
+own key. The server looks at the host again before it sends, so a `TestServer` lets every host through; `Options { real_pushes: true }`
+does not.
 
 ## 5. Demo data
 
@@ -862,7 +863,7 @@ The same matrix covers the ways around operations: `GET /files/{id}/{name}`, the
 `client.boot`, `event.list`, `search.messages` and MCP. For each, `outsider` finds no trace of a private
 channel: not its name, its members, its messages, its files or its count. An outgoing webhook never carries an event
 of a private channel or a DM, and stops when its maker is no longer an admin. A push goes only to people the
-message is for.
+message is for, and who may still read it when its turn comes.
 
 ### 9.2 Text that tries to run
 

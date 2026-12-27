@@ -3,7 +3,7 @@ import { message } from "./chat";
 import { expect, test, type TestServer } from "./fixtures";
 import type { Person } from "./person";
 import { signIn } from "./person";
-import { deliver, ENDPOINT, fakePushService, pressNotification, subscribed } from "./push";
+import { deliver, ENDPOINT, fakePushService, pressNotification, shown, subscribed } from "./push";
 
 // Notifications on this device: ui.md, 5.13, "Notifications", and contract.md, section 6, "Who is notified".
 // Nobody writes to Ben once he has them on, or the server would send a push to a browser maker.
@@ -94,12 +94,15 @@ test("E5-08 push for one workspace", async ({ server }) => {
   await expect(other.getByText("For Other only.")).toBeVisible();
   await expect(toggle(other)).not.toBeChecked();
   expect(await subscribed(other)).toEqual(["/test/"]);
+  await deliver(page, "/test", { title: "Mia Larsen in #secret", body: "The salary list", tag: "1-message-9", url: "/test/c/2?m=9" });
+  expect(await shown(page)).toEqual(["Mia Larsen in #secret"]);
 
   await page.keyboard.press("ControlOrMeta+k");
   await page.getByRole("combobox").fill("Sign out");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { name: "Sign in to moot" })).toBeVisible();
   await expect.poll(() => subscribed(page)).toEqual([]);
+  expect(await shown(page)).toEqual([]); // the text of a private channel
 
   // Whoever signs in here next has turned nothing on, he himself neither.
   await signIn(page.context(), server, ben);
@@ -110,6 +113,9 @@ test("E5-08 push for one workspace", async ({ server }) => {
 test("what somebody else had on in this browser goes", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await device(ben);
   await turnOn(page);
+  await deliver(page, "/test", { title: "Mia Larsen in #secret", body: "The salary list", tag: "1-message-9", url: "/test/c/2?m=9" });
+  // The browser has taken the subscription back: what it shows is still there.
+  await page.evaluate(() => localStorage.removeItem("fake-push:/test/"));
   // His session ends without a word to this page: it keeps what is his for when he is back. Then she comes.
   await page.goto("about:blank");
   await signIn(page.context(), server, mia);
@@ -117,7 +123,7 @@ test("what somebody else had on in this browser goes", async ({ server }) => {
   page.on("request", (request) => { if (request.url().includes("/push.")) calls.push(request.url()); });
   await page.goto(PAGE);
   await expect(toggle(page)).not.toBeChecked();
-  await expect.poll(() => subscribed(page)).toEqual([]);
+  expect(await shown(page)).toEqual([]);
   expect(calls).toEqual([]);
 });
 

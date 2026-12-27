@@ -14,7 +14,7 @@ use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::time::{Instant, MissedTickBehavior, interval_at, sleep, sleep_until, timeout};
 
-use crate::auth::{Asks, Caller, SignedIn, Still};
+use crate::auth::{Asks, Caller, Key, SignedIn, Still};
 use crate::http::{At, Fail};
 use crate::store::{Frame, Live, events_after, newest_seq};
 use crate::{App, VERSION, auth, log};
@@ -42,8 +42,11 @@ pub struct Times {
     pub silence: Duration,
     /// The most that one frame may take to send.
     pub write: Duration,
-    /// Somebody whose last stream has closed is away after this long: a reload does not show.
+    /// Somebody whose last stream has closed without a word is away after this long: a connection that breaks off for a moment
+    /// does not show.
     pub leave: Duration,
+    /// How long a push service may take to answer.
+    pub push: Duration,
     /// Between two clean-ups, and before the first.
     pub clean_up: Duration,
     /// How long a stop waits for open requests and streams. With what `moot serve` adds it is under 10 seconds.
@@ -64,6 +67,7 @@ impl Default for Times {
             silence: Duration::from_secs(45),
             write: Duration::from_secs(10),
             leave: Duration::from_secs(10),
+            push: Duration::from_secs(10),
             clean_up: Duration::from_secs(60 * 60),
             stop: Duration::from_secs(8),
             hook: Duration::from_secs(10),
@@ -90,8 +94,8 @@ struct Here {
     streams: usize,
     /// When the last one closed.
     left: Option<Instant>,
-    /// When a client last said that they are there. `None`: they are away.
-    said: Option<Time>,
+    /// When a client last said that they are there, and what it was signed in with. `None`: they are away.
+    said: Option<(Time, Key)>,
 }
 
 impl Streams {
@@ -100,14 +104,21 @@ impl Streams {
     }
 
     /// What a client says of this person. [`App::active`] tells the others.
-    pub fn say(&self, user_id: i64, active: Option<Time>) {
-        self.lock().users.entry(user_id).or_default().said = active;
+    pub fn say(&self, who: &Caller, active: Option<Time>) {
+        self.lock().users.entry(who.id).or_default().said = active.map(|now| (now, who.key));
+    }
+
+    /// Whoever signed out there is not there any more. What another client of theirs has said since still counts.
+    fn unsay(&self, who: &Caller) {
+        if let Some(here) = self.lock().users.get_mut(&who.id) {
+            here.said = here.said.filter(|(_, key)| *key != who.key);
+        }
     }
 
     /// Whether a client of theirs said a moment ago that they are there. `away` ends it at once.
     pub fn is_looking(&self, user_id: i64, now: Time) -> bool {
         let said = self.lock().users.get(&user_id).and_then(|here| here.said);
-        said.is_some_and(|said| now.0 - said.0 < LOOKING)
+        said.is_some_and(|(said, _)| now.0 - said.0 < LOOKING)
     }
 
     /// For the made-up team: these are always there.
@@ -153,7 +164,7 @@ impl App {
         let mut all = self.streams.lock();
         let is_there = |here: &Here| {
             (here.streams > 0 || here.left.is_some_and(|left| left.elapsed() < leave))
-                && here.said.is_some_and(|said| now - said.0 < ACTIVE)
+                && here.said.is_some_and(|(said, _)| now - said.0 < ACTIVE)
         };
         let mut active: Vec<_> = all.users.iter().filter(|(_, here)| is_there(here)).map(|(id, _)| *id).collect();
         active.extend(&all.always);
@@ -232,6 +243,11 @@ async fn follow(app: App, account: Option<SignedIn>, who: Caller, since: Option<
         () = app.stopped() => Ok(RESTARTING),
     };
     if let Ok(why) = why {
+        if why == SIGNED_OUT {
+            // Before the close, which waits for the client: their pushes go to their other devices from now on.
+            app.streams.unsay(&who);
+            app.active();
+        }
         close(&app, &mut socket, why).await;
     }
     drop((open, socket));
