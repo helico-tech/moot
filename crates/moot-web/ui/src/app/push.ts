@@ -4,7 +4,7 @@ import { ApiError, call } from "@/api/client";
 import { toast } from "@/components/ui/toast";
 import { base, within } from "@/lib/address";
 import { isApple } from "@/lib/device";
-import { inUse, keep, kept } from "@/lib/kept";
+import { inUse, keep, kept, keptBy } from "@/lib/kept";
 
 /*
  * Notifications of this workspace on this device: ui.md, 5.13, "Notifications". `public/sw.js` shows them, also when moot is closed.
@@ -13,7 +13,8 @@ import { inUse, keep, kept } from "@/lib/kept";
 
 /** `install`: an iPhone has them only for what is on its Home Screen. `none`: this browser has none at all. */
 type Pushes = "on" | "off" | "blocked" | "install" | "none";
-const CHOICE = "push";
+/** With the address in it: what the browser says of a subscription is the address that it is for. */
+const choiceAt = (address: string) => `push${address}`;
 
 /** Why there is no switch, and what to do about it. */
 export const WHY = {
@@ -27,7 +28,7 @@ const canPush = () => "serviceWorker" in navigator && "PushManager" in window &&
 function pushes(): Pushes {
   if (!canPush()) return isApple() && !matchMedia("(display-mode: standalone)").matches ? "install" : "none";
   if (Notification.permission === "denied") return "blocked";
-  return Notification.permission === "granted" && kept(CHOICE) === "on" ? "on" : "off";
+  return Notification.permission === "granted" && kept(choiceAt(base())) === "on" ? "on" : "off";
 }
 
 const watchers = new Set<() => void>();
@@ -44,10 +45,10 @@ function watch(changed: () => void) {
 }
 export const usePushes = () => useSyncExternalStore(watch, pushes);
 
-const choose = (choice: "on" | "off" | "") => { keep(CHOICE, choice); tell(); };
+const choose = (choice: "on" | "off" | "") => { keep(choiceAt(base()), choice); tell(); };
 
-/** One at a time, over all tabs: one that starts would find a subscription that another is still making, and nobody's. */
-const inTurn = <T>(work: () => Promise<T>) => navigator.locks.request(`moot.push${base()}`, work);
+/** One at a time, over all tabs and workspaces: one that starts would find a subscription that another is still making, and nobody's. */
+const inTurn = <T>(work: () => Promise<T>) => navigator.locks.request("moot.push", work);
 
 /** The worker of this workspace, once it runs. Not `ready`: that waits without end on a page that was loaded at `/harbour-bikes`, which is outside `/harbour-bikes/`. */
 async function worker() {
@@ -118,7 +119,7 @@ export const whyNot = (error: unknown) => (error instanceof ApiError && error.co
 
 /** For somebody who has just said what they want to hear about. Who turned them off on this device has chosen that. */
 export async function wantPushes() {
-  if (kept(CHOICE) === "off") return;
+  if (kept(choiceAt(base())) === "off") return;
   try {
     const now = await turnOn();
     if (now !== "on" && now !== "off") toast(WHY[now]);
@@ -127,15 +128,27 @@ export async function wantPushes() {
   }
 }
 
-/** Once somebody is signed in. The server ends the pushes together with a session, and a browser can end them too: so what is on is said again, with this session. What somebody else had here goes. */
-export async function startPushes() {
+/** Ends the subscriptions in this browser, in every workspace that does not keep its own. One that fails holds up no other, and the next page tries it again. */
+async function end(keeps: (address: string) => boolean) {
+  await Promise.allSettled((await navigator.serviceWorker.getRegistrations()).map(async ({ scope, pushManager }) => {
+    if (!keeps(new URL(scope).pathname.slice(0, -1))) await (await pushManager.getSubscription())?.unsubscribe();
+  }));
+}
+
+/**
+ * On every page that knows who is signed in, one of the server too. What this account did not turn on is somebody else's, who did not sign out:
+ * it goes in every workspace, or their messages would still be shown here. The server ends the pushes together with a session, and a browser
+ * can end them too: so what is on in this workspace is said again, with this session.
+ */
+export async function startPushes(account: number) {
   if (!canPush()) return;
   void navigator.permissions?.query({ name: "notifications" }).then((permission) => { permission.onchange = tell; }, () => {});
   try {
     await inTurn(async () => {
-      const subscription = await (await worker()).getSubscription(), on = kept(CHOICE) === "on";
+      await end((address) => keptBy(account, choiceAt(address), "on"));
+      if (!base()) return;
+      const subscription = await (await worker()).getSubscription(), on = kept(choiceAt(base())) === "on";
       if (subscription && on) await send(subscription);
-      else if (subscription) await subscription.unsubscribe();
       else if (on) choose("");
     });
   } catch { /* the next page tries it again */ }
@@ -143,8 +156,7 @@ export async function startPushes() {
 
 /** Nobody is signed in here any more: their subscriptions go, in every workspace. The server has forgotten them already. */
 export async function endPushes() {
-  if (!canPush() || inUse()) return;
-  for (const { pushManager } of await navigator.serviceWorker.getRegistrations()) await (await pushManager.getSubscription())?.unsubscribe();
+  if (canPush()) await inTurn(async () => { if (!inUse()) await end(() => false); });
 }
 
 /** Goes to the message of a notification that was pressed, when this window is the one that the worker picked. */

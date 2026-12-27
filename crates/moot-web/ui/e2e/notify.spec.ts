@@ -26,12 +26,12 @@ async function device(person: Person, path = PAGE, asked = false) {
   return page;
 }
 /** Turns them on, and waits for the server too: the switch does not. */
-async function turnOn(page: Page) {
+async function turnOn(page: Page, workspace = "/test") {
   const told = page.waitForResponse(/\/api\/v1\/push\.subscribe$/);
   await toggle(page).click();
   await (await told).finished();
   await expect(toggle(page)).toBeChecked();
-  expect(await subscribed(page)).toContain("/test/");
+  expect(await subscribed(page)).toContain(`${workspace}/`);
 }
 const subscribes = (page: Page) => page.waitForRequest(/\/api\/v1\/push\.subscribe$/);
 
@@ -119,6 +119,56 @@ test("what somebody else had on in this browser goes", async ({ server }) => {
   await expect(toggle(page)).not.toBeChecked();
   await expect.poll(() => subscribed(page)).toEqual([]);
   expect(calls).toEqual([]);
+});
+
+/** Ben turns them on in both of his workspaces, and leaves without signing out. */
+async function leftOn(server: TestServer) {
+  const { mia, ben } = await inTwo(server), page = await device(ben);
+  await turnOn(page);
+  await page.goto(`${server.url}/other${PAGE}`);
+  await turnOn(page, "/other");
+  // The page of one workspace leaves alone what he has on in the other.
+  const again = subscribes(page);
+  await page.goto(PAGE);
+  await again;
+  expect((await subscribed(page)).sort()).toEqual(["/other/", "/test/"]);
+  return { mia, page };
+}
+
+test("somebody else signs in with a link: what was on goes in every workspace, also where they are not", async ({ server }) => {
+  const { page } = await leftOn(server);
+  await server.join("zoe", "Zoe Lind");
+  await page.goto(await server.link("zoe"));
+  await page.getByRole("button", { name: "Sign in on this device" }).click();
+  await expect(page.getByRole("heading", { name: "You’re signed in, Zoe" })).toBeVisible();
+  await expect.poll(() => subscribed(page)).toEqual([]);
+  await page.getByRole("button", { name: "Not on this device" }).click();
+  await expect(page).toHaveURL(server.at("/c/1"));
+  await page.goto(PAGE);
+  await expect(toggle(page)).not.toBeChecked();
+});
+
+test("what somebody else had on goes on a page of the server too", async ({ server }) => {
+  const { mia, page } = await leftOn(server);
+  await page.goto("about:blank");
+  await signIn(page.context(), server, mia);
+  await page.goto("/server/people");
+  await expect.poll(() => subscribed(page)).toEqual([]);
+});
+
+test("what somebody else had on goes on the next page when the first one was left before it was done", async ({ server }) => {
+  const { mia, page } = await leftOn(server), holds = await page.context().newPage();
+  await holds.goto(`${server.url}/healthz`);
+  await holds.evaluate(() => new Promise<void>((held) => { void navigator.locks.request("moot.push", () => { held(); return new Promise(() => {}); }); }));
+  await page.goto("about:blank");
+  await signIn(page.context(), server, mia);
+  await page.goto(PAGE);
+  await expect(toggle(page)).not.toBeChecked(); // what was his is forgotten here, and his subscriptions are still there
+  expect(await subscribed(page)).toHaveLength(2);
+  await page.goto("about:blank");
+  await holds.close();
+  await page.goto(PAGE);
+  await expect.poll(() => subscribed(page)).toEqual([]);
 });
 
 test("blocked: the page says why, and takes the switch away", async ({ server }) => {

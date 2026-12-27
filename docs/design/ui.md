@@ -288,7 +288,7 @@ the browser had kept as it was loads again, and shows only its background until 
 Kept in the browser (`localStorage`, prefix `moot.`): `theme`, `user` (the id of the account whose all the rest is; a page has it from `account.show`), `workspace`
 (the address of the last one). For each workspace, with its id in the name (`moot.3.last`):
 `last` (conversation), `draft.<channel>` and `draft.<channel>.<root>`, `edit.<channel>.<message>` (a change that is not saved),
-`unsent` (messages the server has not taken), `emoji` (recent). Signing out clears all but `theme`, for every workspace. In the
+`unsent` (messages the server has not taken), `emoji` (recent), `push/<address>` (notifications `on` or `off` here). Signing out clears all but `theme`, for every workspace. In the
 tab alone (`sessionStorage`): the link of `/setup`, `/link` and `/invite`, and what was typed there, until there is an account.
 
 ## 4. Components

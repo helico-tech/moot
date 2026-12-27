@@ -20,6 +20,13 @@ export function kept(key: string) {
   try { return ours() ? localStorage.getItem(`moot.${place}${key}`) : null; } catch { return null; }
 }
 
+/** Whether this account keeps that under this key in any workspace: for a page of the server or of another workspace. */
+export function keptBy(account: number, key: string, value: string) {
+  try {
+    return localStorage.getItem("moot.user") === String(account) && personal().some((one) => /^moot\.\d+\.(.*)$/.exec(one)?.[1] === key && localStorage.getItem(one) === value);
+  } catch { return false; }
+}
+
 /** The theme is about the browser, so it is always kept, and for every workspace. public/theme.js reads it. */
 export function keepTheme(theme: string) {
   try { write("moot.theme", theme); } catch { /* blocked, or full */ }

@@ -1167,7 +1167,9 @@ handler and no cache. [`app/push.ts`](../../crates/moot-web/ui/src/app/push.ts) 
 - `requestPermission()` comes first in the press, before anything is waited for: Safari and Firefox refuse it later.
 - `subscribe` with another key than that of the subscription which is there fails. The old one goes first.
 - moot remembers `on` or `off` per account and workspace (`lib/kept.ts`), so the switch is right at once. Each load of the page tells
-  the server the subscription again when it is on: the server forgets it with the session. One that this account did not turn on goes.
+  the server the subscription again when it is on: the server forgets it with the session.
+- Each page that knows who is signed in, one of the server too, looks at the subscriptions of every workspace (`getRegistrations()`).
+  One that this account did not turn on goes: somebody else had it and did not sign out, and the server would go on sending to it.
 - One change at a time, over all tabs, with `navigator.locks`.
 
 Proven in full Chromium, before the maskable icon and the badge were added: the manifest has no errors, the page is
