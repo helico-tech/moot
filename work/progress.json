@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-27T12:42:19.052Z",
+  "updated": "2026-12-27T14:02:12.899Z",
   "phase": "build",
-  "now": "Releasing 0.4.0: waiting for CI",
+  "now": "",
   "milestones": [
     {
       "id": "M0",
@@ -268,8 +268,11 @@
       "id": "M2.5",
       "title": "Workspaces and passkeys",
       "version": "0.4.0",
-      "status": "review",
-      "release": null,
+      "status": "released",
+      "release": {
+        "tag": "v0.4.0",
+        "brew": true
+      },
       "gates": {
         "ci": "pass",
         "e2e": "pass",
@@ -329,8 +332,8 @@
         {
           "id": "M2.5-08",
           "title": "Release 0.4.0",
-          "status": "doing",
-          "note": "",
+          "status": "done",
+          "note": "release 0.4.0",
           "ui": false,
           "release": true
         }
@@ -663,6 +666,26 @@
   ],
   "log": [
     {
+      "at": "2026-12-27T14:02:12.898Z",
+      "text": "M2.5-08 done"
+    },
+    {
+      "at": "2026-12-27T14:01:09.447Z",
+      "text": "M2.5-08 done: release 0.4.0"
+    },
+    {
+      "at": "2026-12-27T14:00:34.024Z",
+      "text": "M2.5 released as v0.4.0, in Homebrew"
+    },
+    {
+      "at": "2026-12-27T13:06:00.591Z",
+      "text": "M2.5 e2e pass"
+    },
+    {
+      "at": "2026-12-27T12:56:33.469Z",
+      "text": "M2.5 ci pass"
+    },
+    {
       "at": "2026-12-27T12:41:52.283Z",
       "text": "M2.5 e2e pass"
     },
@@ -761,26 +784,6 @@
     {
       "at": "2026-12-27T09:59:23.406Z",
       "text": "M5-06 review"
-    },
-    {
-      "at": "2026-12-27T09:51:06.444Z",
-      "text": "M5-07 doing"
-    },
-    {
-      "at": "2026-12-27T09:49:17.801Z",
-      "text": "M5-05 review"
-    },
-    {
-      "at": "2026-12-27T09:44:14.895Z",
-      "text": "M4-03 doing"
-    },
-    {
-      "at": "2026-12-27T09:42:25.597Z",
-      "text": "M4-01 review"
-    },
-    {
-      "at": "2026-12-27T09:19:40.625Z",
-      "text": "M5-06 doing"
     }
   ]
 }
