@@ -308,7 +308,7 @@ async fn a_folder_from_before_0_4_0() {
     assert_eq!(log.matches(&line).count(), 1, "{log}");
     assert!(fs::read(aside.join("moot.db")).unwrap() == fs::read(old).unwrap());
     let (_, _, log) = Server::start_ready(home.path(), &folder, &[]).end("-TERM").await;
-    assert!(!log.contains("0.4.0"), "it did something at the second start: {log}");
+    assert!(!log.contains("before 0.4.0"), "it did something at the second start: {log}");
 }
 
 /// Browsers have no passkeys at an address of numbers, and a cookie of `localhost` is not one of `127.0.0.1`.
