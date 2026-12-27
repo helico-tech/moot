@@ -50,6 +50,7 @@ moot channels
 moot send general "The new rack is in."
 git log -1 | moot send @ben -                       # to one person, with the text from another program
 moot log general --limit 20
+moot watch --mentions                               # each new message for you, as a line of JSON, until Ctrl+C
 ```
 
 Every command has `--help`, and `--json` for programs: then the answer is one line. `moot help` lists the rest: everything a workspace can do.

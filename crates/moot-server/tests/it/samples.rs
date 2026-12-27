@@ -15,6 +15,7 @@ pub fn sample(id: &str) -> Value {
         | "account.sign_in_link"
         | "passkey.start"
         | "passkey.list" => json!({}),
+        "event.list" => json!({"since": 0}),
         "setup.start" => json!({
             "token": "nothing", "workspace_name": "Test", "workspace_address": "test", "handle": "olga", "name": "Olga",
         }),

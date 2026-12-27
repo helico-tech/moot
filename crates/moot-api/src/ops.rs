@@ -6,13 +6,13 @@ use serde_json::{Map, Value};
 
 use crate::{
     Account, AccountShown, Boot, Channel, CreateChannel, CreateInvite, CreateToken, CreateWorkspace, EditMessage,
-    Finish, FinishPasskey, Invite, InviteShown, JoinInvite, List, ListAccounts, ListChannels, ListMembers,
-    ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead, Member, Membership, Message, MessagePage,
-    MyWorkspace, NewInvite, NewToken, Nothing, OneChannel, OneMember, OneMessage, OpenDm, Passkey, PickDemoPerson,
-    ReactToMessage, RemovePasskey, RenamePasskey, RevokeInvite, RevokeSession, RevokeToken, SendMessage, ServerAccount,
-    ServerInfo, ServerWorkspace, Session, SetNotify, SetServerAdmin, SetupDone, ShowInvite, ShowUser, SignInLink,
-    Start, StartInvite, StartSetup, Token, UpdateAccount, UpdateChannel, UpdateWorkspace, UseSignInLink, User,
-    Workspace,
+    EventPage, Finish, FinishPasskey, Invite, InviteShown, JoinInvite, List, ListAccounts, ListChannels, ListEvents,
+    ListMembers, ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead, Member, Membership, Message,
+    MessagePage, MyWorkspace, NewInvite, NewToken, Nothing, OneChannel, OneMember, OneMessage, OpenDm, Passkey,
+    PickDemoPerson, ReactToMessage, RemovePasskey, RenamePasskey, RevokeInvite, RevokeSession, RevokeToken,
+    SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetServerAdmin, SetupDone, ShowInvite,
+    ShowUser, SignInLink, Start, StartInvite, StartSetup, Token, UpdateAccount, UpdateChannel, UpdateWorkspace,
+    UseSignInLink, User, Workspace,
 };
 
 /// The table. Give it the name of a macro; that macro gets every row, those of the server and those of a workspace apart.
@@ -96,6 +96,9 @@ macro_rules! operations {
                 /// Who you are, everyone, and your channels, as they are at one moment.
                 /// moot client boot
                 client.boot(): Query, Member, mcp: true, Nothing => Boot;
+                /// What happened after a place, for you to see. Without a place: where to start from.
+                /// moot event list --since 812
+                event.list(): Query, Member, mcp: true, ListEvents => EventPage;
                 /// Gives the workspace another name.
                 /// moot workspace update "Harbour Bikes"
                 workspace.update(name): Edit, Admin, mcp: true, UpdateWorkspace => Workspace;

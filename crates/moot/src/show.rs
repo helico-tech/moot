@@ -93,6 +93,7 @@ pub fn people(op: &str, output: &Value, names: &Names) -> String {
         "message.delete" => return String::new(),
         _ if op.starts_with("message.") || op == "search.messages" => message,
         "channel.list" => channel,
+        "event.list" => event,
         _ => any,
     };
     if let Some(items) = output["items"].as_array() {
@@ -111,6 +112,14 @@ pub fn people(op: &str, output: &Value, names: &Names) -> String {
 /// What somebody has to add to get the rest.
 pub fn more(output: &Value) -> Option<String> {
     let items = output["items"].as_array()?;
+    if let Some(seq) = output["seq"].as_i64() {
+        return Some(match (output["reset"] == true, output["truncated"] == true) {
+            (true, _) => format!("What came after that is not all there any more. From now on: --since {seq}"),
+            (_, true) => format!("There are more: --since {seq}"),
+            _ if items.is_empty() => format!("There is nothing to show. What comes next: --since {seq}"),
+            _ => format!("What comes next: --since {seq}"),
+        });
+    }
     if items.is_empty() && output["root"].is_null() {
         return Some("There is nothing to show.".into());
     }
@@ -128,13 +137,18 @@ pub fn more(output: &Value) -> Option<String> {
 /// The cells of a row, each with the title of its column.
 type Row = Vec<(String, String)>;
 
-fn message(one: &Value, names: &Names) -> Row {
+/// What a message says, and the names of its files.
+fn said(one: &Value) -> String {
     let mut text: Vec<_> = one["text"].as_str().unwrap_or_default().lines().map(line).collect();
     if !one["deleted_at"].is_null() {
         text.push("(deleted)".into());
     }
     let files = one["files"].as_array().into_iter().flatten();
     text.extend(files.filter_map(|file| Some(format!("[{}]", plain(file["name"].as_str()?)))));
+    text.join("\n")
+}
+
+fn message(one: &Value, names: &Names) -> Row {
     let cell = |title: &str, key: &str| (title.to_string(), cell(key, &one[key], names));
     vec![
         cell("id", "id"),
@@ -142,7 +156,7 @@ fn message(one: &Value, names: &Names) -> Row {
         cell("channel", "channel_id"),
         cell("from", "user_id"),
         cell("replies", "reply_count"),
-        ("text".into(), text.join("\n")),
+        ("text".into(), said(one)),
     ]
 }
 
@@ -164,6 +178,27 @@ fn channel(one: &Value, names: &Names) -> Row {
         cell("archived", one, "archived_at"),
         cell("topic", one, "topic"),
     ]
+}
+
+/// What happened, where, and by whom or to whom. An event has more than that: it is all there with `--json`.
+fn event(one: &Value, names: &Names) -> Row {
+    let data = &one["data"];
+    let (said_in, channel) = (&data["message"], &data["channel"]);
+    let first = |all: [&Value; 3], key: &str| {
+        all.into_iter().find(|value| !value.is_null()).map(|value| cell(key, value, names)).unwrap_or_default()
+    };
+    let place = [&said_in["channel_id"], &data["channel_id"], &data["membership"]["channel_id"]];
+    let who = data["user"]["handle"].as_str().map(|handle| format!("@{}", plain(handle)));
+    let cells = [
+        ("seq", cell("seq", &one["seq"], names)),
+        ("time", cell("at", &one["at"], names)),
+        ("type", cell("type", &one["type"], names)),
+        ("channel", if channel.is_null() { first(place, "channel_id") } else { names.channel(channel) }),
+        ("who", who.unwrap_or_else(|| first([&said_in["user_id"], &data["user_id"], &Value::Null], "user_id"))),
+        ("message", first([&said_in["id"], &data["message_id"], &Value::Null], "id")),
+        ("text", if said_in.is_null() { cell("emoji", &data["emoji"], names) } else { said(said_in) }),
+    ];
+    cells.map(|(title, cell)| (title.to_string(), cell)).into()
 }
 
 /// Every field, also those of an object in it: `me.notify`.
@@ -314,6 +349,7 @@ mod tests {
             ("user.list", list(&one)),
             ("message.send", message.clone()),
             ("message.list", list(&message)),
+            ("event.list", list(&json!({"seq": 1, "type": HOSTILE, "data": {"message": message, "channel": one}}))),
         ] {
             let text = people(op, &output, &names());
             assert!(!text.contains(|c| c != '\n' && acts(c)), "{op}: {text:?}");
@@ -345,6 +381,37 @@ id  time               channel  from  replies  text
         assert_eq!(people("message.list", &page, &names()), shown);
         assert_eq!(more(&page).unwrap(), "There are older ones: --before 14, and newer ones: --after 16");
         assert_eq!(people("message.delete", &json!({}), &names()), "");
+    }
+
+    #[test]
+    fn events() {
+        let at = 1_773_325_800_000_i64;
+        let event = |seq: i64, kind: &str, data: Value| json!({"seq": seq, "type": kind, "at": at, "data": data});
+        let mut page = json!({"seq": 9, "reset": false, "truncated": true, "items": [
+            event(3, "message.created", json!({"message": said(14, 2, "Which day?"), "thread": null})),
+            event(5, "reaction.added", json!({"channel_id": 7, "message_id": 14, "emoji": "🎉", "user_id": 1})),
+            event(6, "member.joined", json!({"channel": {"id": 4, "name": "new"}, "user_id": 3, "by_id": 3})),
+            event(7, "user.updated", json!({"user": {"id": 3, "handle": "cara"}})),
+            event(8, "read.updated", json!({"membership": {"channel_id": 8}})),
+            event(9, "something.new", json!({})),
+        ]});
+        let shown = "\
+seq  time               type             channel      who    message  text
+3    2026-03-12 14:30Z  message.created  #plans       @ben   14       Which day?
+5    2026-03-12 14:30Z  reaction.added   #plans       @mia   14       🎉
+6    2026-03-12 14:30Z  member.joined    #new         @cara
+7    2026-03-12 14:30Z  user.updated                  @cara
+8    2026-03-12 14:30Z  read.updated     @ben, @cara
+9    2026-03-12 14:30Z  something.new
+";
+        assert_eq!(people("event.list", &page, &names()), shown);
+        assert_eq!(more(&page).unwrap(), "There are more: --since 9");
+        page["truncated"] = json!(false);
+        assert_eq!(more(&page).unwrap(), "What comes next: --since 9");
+        page["items"] = json!([]);
+        assert_eq!(more(&page).unwrap(), "There is nothing to show. What comes next: --since 9");
+        page["reset"] = json!(true);
+        assert_eq!(more(&page).unwrap(), "What came after that is not all there any more. From now on: --since 9");
     }
 
     #[test]

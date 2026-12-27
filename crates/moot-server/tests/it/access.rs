@@ -62,7 +62,9 @@ fn rule(id: &str) -> Rule {
         "account.list" | "account.set_admin" | "workspace.list" | "workspace.create" => Rule::ServerAdmin,
         "invite.create" | "token.create" => Rule::WithASession,
         "token.list" | "token.revoke" => Rule::OwnToken,
-        "client.boot" | "user.list" | "user.show" | "channel.create" | "channel.list" | "dm.open" => Rule::SignedIn,
+        "client.boot" | "event.list" | "user.list" | "user.show" | "channel.create" | "channel.list" | "dm.open" => {
+            Rule::SignedIn
+        }
         "workspace.update" => Rule::Admin,
         "channel.show" | "channel.members" | "channel.join" | "channel.leave" | "message.list" | "message.show" => {
             Rule::CanRead

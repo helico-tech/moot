@@ -397,6 +397,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/{workspace}/api/v1/event.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What happened after a place, for you to see. Without a place: where to start from. */
+        post: operations["event.list"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/{workspace}/api/v1/workspace.update": {
         parameters: {
             query?: never;
@@ -1144,6 +1163,19 @@ export interface components {
             name: string;
             /** @description 2 to 32 small letters, digits and dashes. It cannot be changed later */
             address: string;
+        };
+        ListEvents: {
+            /**
+             * Format: int64
+             * @description The seq of the answer before: what happened after it. Without one: nothing yet, and the seq to go on from
+             */
+            since?: number | null;
+            /**
+             * Format: uint32
+             * @description How many at once, 500 at most
+             * @default 100
+             */
+            limit?: number;
         };
         UpdateWorkspace: {
             /** @description The new name */
@@ -2035,6 +2067,24 @@ export interface components {
             user: components["schemas"]["User"];
             /** @description The level for channels without their own. */
             notify: components["schemas"]["Notify"];
+        };
+        /** @description Some of the stored events, oldest first. */
+        EventPage: {
+            /** @description Each as it was stored, also when an older version did that: so it never goes through [`Event`]. */
+            items: components["schemas"]["Event"][];
+            /** Format: uint32 */
+            count: number;
+            /** Format: uint32 */
+            limit: number;
+            /** @description Whether there are more after `seq`. */
+            truncated: boolean;
+            /**
+             * Format: int64
+             * @description The next `since`. It moves on, also when nothing was for you.
+             */
+            seq: number;
+            /** @description What came after `since` is not all there any more: call `client.boot`. */
+            reset: boolean;
         };
         UserList: {
             items: components["schemas"]["User"][];
@@ -2983,6 +3033,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Boot"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "event.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListEvents"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventPage"];
                 };
             };
             /** @description Not done */

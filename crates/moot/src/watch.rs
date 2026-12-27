@@ -1,0 +1,246 @@
+//! `moot watch`: what happens in a workspace, one line of JSON per event, and nothing missing after a break. The rules are
+//! those of contract.md, section 5, "What a client must do".
+
+use std::hash::{BuildHasher, RandomState};
+use std::io::{self, Write};
+use std::process::ExitCode;
+use std::time::Duration;
+
+use clap::{Arg, ArgAction, ArgMatches, Command};
+use futures_util::StreamExt;
+use moot_api::{ErrorCode, Scope};
+use moot_server::log;
+use serde_json::{Value, json};
+use tokio::time::{Instant, sleep, timeout};
+use tokio_tungstenite::connect_async;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::{self, Message, protocol::CloseFrame};
+
+use crate::cli::{self, Client, Failure};
+use crate::show::{self, plain};
+
+/// The server sends something every 15 seconds.
+const SILENCE: Duration = Duration::from_secs(35);
+/// The longest time between two tries. And a connection that has lived for this long was a good one.
+const LONG: Duration = Duration::from_secs(30);
+
+pub fn command() -> Command {
+    let mentions = Arg::new("mentions")
+        .long("mentions")
+        .action(ArgAction::SetTrue)
+        .help("Only the new messages that are for you: a mention, a direct message, a thread that you are in");
+    Command::new("watch")
+        .about("Prints what happens from now on, one line of JSON for each event, until you stop it with Ctrl+C")
+        .after_help("Example: moot watch --mentions")
+        .arg(mentions)
+        .arg(cli::as_json("Every event is a line of JSON anyway. With this an error is one too"))
+}
+
+pub fn run(args: &ArgMatches) -> ExitCode {
+    match cli::wait_for(watch(args)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(failure) => failure.print(args.get_flag("json")),
+    }
+}
+
+/// Ends when nobody reads what it prints, or with what no further try can change.
+async fn watch(args: &ArgMatches) -> Result<(), Failure> {
+    let client = Client::new(cli::address(Scope::Workspace, args)?, None)?.signed_in(Scope::Workspace)?;
+    let boot = client.call("client.boot", &json!({})).await?;
+    let (me, name) = (&boot["me"]["user"], |value: &Value| plain(value.as_str().unwrap_or_default()));
+    log(format_args!("Watching {} as @{}. Ctrl+C stops it.", name(&boot["workspace"]["name"]), name(&me["handle"])));
+    let mut watch = Watch {
+        client: &client,
+        only_for: args.get_flag("mentions").then(|| me["id"].as_i64().unwrap_or_default()),
+        seq: seq(&boot),
+        opened: None,
+        lost: false,
+    };
+    let mut tries = 0;
+    loop {
+        let (why, wait) = match watch.follow().await {
+            End::Reset(event) => match client.call("client.boot", &json!({})).await {
+                Ok(boot) => {
+                    log("Some of what happened is not there any more. It goes on from now.");
+                    if watch.only_for.is_none()
+                        && let Some(done) = print(&event)
+                    {
+                        return done;
+                    }
+                    watch.seq = seq(&boot);
+                    continue;
+                }
+                // Then the next connection says the same once more.
+                Err(e) if e.is_for_now() => (e.message().to_string(), None),
+                Err(e) => return Err(e),
+            },
+            End::Stopped(done) => return done,
+            End::Lost(why, wait) => (why, wait),
+        };
+        if watch.opened.is_some_and(|at| at.elapsed() >= LONG) {
+            tries = 0;
+        }
+        // Once, and not for each try.
+        if !watch.lost {
+            log(format_args!("Not connected to {}: {}. Trying again.", client.url, plain(&why)));
+            watch.lost = true;
+        }
+        sleep(wait.unwrap_or_else(|| backoff(tries, random()))).await;
+        tries += 1;
+    }
+}
+
+fn seq(boot: &Value) -> i64 {
+    boot["seq"].as_i64().unwrap_or_default()
+}
+
+/// Why a connection ended.
+enum End {
+    /// It is over, well or not.
+    Stopped(Result<(), Failure>),
+    /// The server does not have all that came after the place any more. With the event that says so.
+    Reset(Value),
+    /// And how long to wait, when that is not up to `backoff`.
+    Lost(String, Option<Duration>),
+}
+
+struct Watch<'a> {
+    client: &'a Client,
+    /// With `--mentions`: who I am.
+    only_for: Option<i64>,
+    /// The last event that was read. What is not above it has been printed.
+    seq: i64,
+    /// Since when this connection is there.
+    opened: Option<Instant>,
+    /// Whether somebody was told that there is none.
+    lost: bool,
+}
+
+impl Watch<'_> {
+    /// One connection, to its end.
+    async fn follow(&mut self) -> End {
+        self.opened = None;
+        let lost = |why: tungstenite::Error| End::Lost(why.to_string(), None);
+        let request = match self.request() {
+            Ok(request) => request,
+            Err(e) => return End::Stopped(Err(e)),
+        };
+        let mut stream = match timeout(SILENCE, connect_async(request)).await {
+            Ok(Ok((stream, _))) => stream,
+            Ok(Err(e)) => return lost(e),
+            Err(_) => return End::Lost("no answer".into(), None),
+        };
+        self.opened = Some(Instant::now());
+        loop {
+            let end = match timeout(SILENCE, stream.next()).await {
+                Ok(Some(Ok(Message::Text(text)))) => self.heard(&text),
+                Ok(Some(Ok(Message::Close(why)))) => Some(self.closed(why)),
+                // A ping: the library answers it.
+                Ok(Some(Ok(_))) => None,
+                Ok(Some(Err(e))) => Some(lost(e)),
+                Ok(None) => Some(End::Lost("the connection broke".into(), None)),
+                Err(_) => Some(End::Lost("the server went silent".into(), None)),
+            };
+            if let Some(end) = end {
+                return end;
+            }
+        }
+    }
+
+    fn request(&self) -> Result<tungstenite::handshake::client::Request, Failure> {
+        let Client { url, token, .. } = self.client;
+        let wrong = |e: &dyn std::fmt::Display| Failure::here(ErrorCode::Internal, format!("Cannot ask {url}: {e}"));
+        // `http` becomes `ws`, and `https` becomes `wss`.
+        let address = format!("{}/api/v1/events?since={}", url.replacen("http", "ws", 1), self.seq);
+        let mut request = address.into_client_request().map_err(|e| wrong(&e))?;
+        let bearer = format!("Bearer {}", token.as_deref().unwrap_or_default());
+        request.headers_mut().insert("authorization", bearer.parse().map_err(|_| wrong(&"the token is broken"))?);
+        Ok(request)
+    }
+
+    /// One frame. Gives the end when it is that.
+    fn heard(&mut self, text: &str) -> Option<End> {
+        let Ok(event) = serde_json::from_str::<Value>(text) else {
+            return Some(End::Lost("what answers there is not moot".into(), None));
+        };
+        let seq = event["seq"].as_i64();
+        match event["type"].as_str() {
+            Some("reset") => return Some(End::Reset(event)),
+            Some("ping") => {
+                self.seq = self.seq.max(seq.unwrap_or_default());
+                if std::mem::take(&mut self.lost) {
+                    log("Connected again.");
+                }
+                return None;
+            }
+            _ => {}
+        }
+        // What has no place is not stored: who types, who is there. And one that is not above ours was here before.
+        let seq = seq.filter(|seq| *seq > self.seq)?;
+        if self.wants(&event)
+            && let Some(done) = print(&event)
+        {
+            return Some(End::Stopped(done));
+        }
+        self.seq = seq;
+        None
+    }
+
+    fn wants(&self, event: &Value) -> bool {
+        self.only_for.is_none_or(|me| {
+            let notifies = event["data"]["message"]["notifies"].as_array();
+            event["type"] == "message.created" && notifies.is_some_and(|all| all.iter().any(|id| *id == me))
+        })
+    }
+
+    /// The table in contract.md, section 5, "The stream".
+    fn closed(&self, why: Option<CloseFrame>) -> End {
+        let Some(CloseFrame { code, reason }) = why else { return End::Lost("the connection broke".into(), None) };
+        let out = |why: String| End::Stopped(Err(Failure::here(ErrorCode::Unauthorized, why)));
+        match (u16::from(code), reason.as_str()) {
+            (4401, "deactivated") => out("There is no workspace here, or you are not in it.".into()),
+            (4401, _) => out(self.client.ended()),
+            (1000, "reset") | (4400, _) => End::Reset(json!({"type": "reset", "data": {}})),
+            (4429, why) => End::Lost(why.into(), Some(LONG)),
+            (code, "") => End::Lost(format!("the connection was closed with {code}"), None),
+            (_, why) => End::Lost(why.into(), None),
+        }
+    }
+}
+
+/// Gives the end when it cannot be printed.
+fn print(event: &Value) -> Option<Result<(), Failure>> {
+    // Not `println!`, which panics when the reader is gone: `moot watch | head -1`.
+    let mut out = io::stdout();
+    let e = out.write_all((show::json(event) + "\n").as_bytes()).and_then(|()| out.flush()).err()?;
+    if e.kind() == io::ErrorKind::BrokenPipe {
+        return Some(Ok(()));
+    }
+    Some(Err(Failure::here(ErrorCode::Internal, format!("Cannot write what happened: {e}"))))
+}
+
+/// How long to wait before the next try: 1, 2, 4, 8, 16, then every 30 seconds, each times 0.5 to 1. So after a restart not
+/// everybody comes back at one moment.
+fn backoff(tries: u32, random: f64) -> Duration {
+    Duration::from_secs(1 << tries.min(5)).min(LONG).mul_f64(0.5 + random / 2.0)
+}
+
+/// From 0 to 1.
+fn random() -> f64 {
+    RandomState::new().hash_one(0) as f64 / u64::MAX as f64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_waits_longer_each_time() {
+        let longest: Vec<_> = (0..8).map(|tries| backoff(tries, 1.0).as_secs()).collect();
+        assert_eq!(longest, [1, 2, 4, 8, 16, 30, 30, 30]);
+        assert_eq!(backoff(0, 0.0), Duration::from_millis(500));
+        let some: Vec<_> = (0..100).map(|_| random()).collect();
+        assert!(some.iter().all(|one| (0.0..=1.0).contains(one)));
+        assert!(some.iter().any(|one| *one < 0.5) && some.iter().any(|one| *one > 0.5), "{some:?}");
+    }
+}
