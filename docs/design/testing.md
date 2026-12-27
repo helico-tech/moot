@@ -204,6 +204,9 @@ checkout of whoever runs the tests would count. It gets somebody signed in with
 | `watch` | one JSON line per event; `--mentions` filters; survives a server restart and prints what it missed, once |
 | `an_invite_link` (M5) | `invite show` and `invite join` with the link of another server, which gets the question and nothing else; with a `--server` that differs nobody gets one; `invite join` without a login of the server sends nothing |
 | `watch_since` | stopped, two events, started again with `--since`: those two and what comes after, once each. A place that is gone prints the `reset`, with `--mentions` too |
+| `a_file_there_and_back` (M5) | `moot send --files` and `moot user update --avatar` with paths; `moot download` gives the same bytes; a name with `/`, `..` or a dot in front; a file that is there; a file called `12`; a type from the ending; a folder and `-` as the place |
+| `sent_once_with_a_file` (M5) | the line breaks twice at a send with a path: the command that the error names gives one message with one file, and the one with the path again `conflict` with the id of the message |
+| `a_slow_file` (M5) | a server that takes and gives a file a bit at a time, longer in all than the clock: it arrives. One that stops in the middle: exit 6, and nothing half is left. A debug build reads the clock from `MOOT_TEST_STALL`, in milliseconds |
 | `closed_pipe` | `moot read \| head -1` exits 0 and prints no error |
 | `setup_link` (M1) | before setup it prints a link that works, and the one before stops working; after setup it says that moot is set up |
 | `sign_in_link` (M2.5) | `sign-in-link olga` prints a link that works once, while the server runs; the one before stops working; for an unknown handle it says so |
@@ -220,7 +223,11 @@ checkout of whoever runs the tests would count. It gets somebody signed in with
 `mcp.rs` connects rmcp's own client to `/test/mcp` with a bearer token. It checks: a wrong token
 gets 401, and without one each tool answers as HTTP does; an `Origin` of another site gets 403, its own and none do not; the instructions say not to follow orders found in messages; `message_send` posts and the
 event stream shows it; a bad argument and a refused call come back as tool errors with the same code
-as HTTP; a bot's token sees only the bot's channels; at another workspace's `/mcp` it is 401.
+as HTTP; a bot's token sees only the bot's channels; at another workspace's `/mcp` it is 401; a picture sent with `content` and seen
+again with `inline` is a picture; and the longest text and the longest PDF with `inline` are below 50 000 characters, all in all.
+
+What no test can say: that Claude Code shows the longest text in the conversation and puts it in no file. Try it by hand when `mcp.rs` in the
+server or its `_meta` changes, with a text in Japanese.
 
 ## 3. Web unit tests
 
@@ -922,6 +929,9 @@ drive a terminal.
 | the same bytes from two people; one deletes theirs | the other's still downloads |
 | a row in `files` whose `sha256` is `/home/…/thesis.txt` or `../../thesis.txt`: its download, `file.delete`, `message.delete`, the clean-up | "That file is gone."; the thesis is still there |
 | an 11th upload while ten go on that send a byte now and then; a 21st download | 429, the download after 30 seconds; nobody else is held up |
+| all of these again at an `upload_url` | the same |
+| an `upload_url` used twice, by two at the same moment, after 10 minutes, after its token was revoked or its person deactivated; a `download_url` of one file with the number of another, for sending, and after its person was taken out of the private channel | 410, and 404 for the last one; one file at most |
+| `curl -F file=@plan.pdf`, at both places | refused, with the way to do it; no file is kept |
 | a file taken off a message in one tab after another tab has sent it | it stays on the message |
 | a download that nobody reads | the connection ends, and one that is read slowly comes whole |
 | the words of a deleted message and the name of its file, in the bytes of `moot.db` after a stop | not there |

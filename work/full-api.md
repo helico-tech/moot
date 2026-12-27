@@ -543,7 +543,7 @@ Today the bytes go over two routes, and no operation says so. A terminal cannot 
 
 **`file.download`**
 
-- In: `<file_id>: Id, inline: bool = false`. Out: `{file: File, download_url: string, expires_at: Time, content: string?}`. Who: whoever can read it. Right: `read`.
+- In: `<file_id>: Id, inline: bool = false`. Out: `{file: File, download_url: string, expires_at: Time, content: string?, content_is_base64: bool}`. Who: whoever can read it. Right: `read`.
 - `download_url` gives the bytes for 10 minutes and asks for no key. It ends with the key that asked for it, and looks again each time whether that person can read the file.
 - Both addresses are whole, with `https://` or `http://` in front, so `curl` takes them as they are. `File.url` is another thing: a path from the root of the server, for whoever has a key.
 - With `inline` the file is in the answer: a picture (PNG, JPEG, GIF or WebP) of up to 1 MB, and anything else of up to 40,000 characters, as text or in base64. Claude Code puts a result of more than 50,000 characters into a file, and one of more than 25,000 tokens too, and an agent without a shell cannot read that. So the whole answer stays below, and the tool says `_meta: {"anthropic/maxResultSizeChars": 50000}`: then it goes by the characters alone, also for a text in Japanese. Over MCP it is there once, a picture as a picture and a text as text, so the agent sees it, and `content` is null in the JSON beside it. Text is what is valid UTF-8 without control characters, but for tabs and line breaks, whatever its type says. Else `invalid`, field `inline`, "This file is too big for that. Use the download_url."

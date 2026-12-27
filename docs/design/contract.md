@@ -70,7 +70,8 @@ with `forbidden` unless it is same-origin: `Origin`, when sent, has the host and
 `Sec-Fetch-Site`, when sent, is `same-origin`; and at least one of the two is there. A request with a
 bearer token skips this, and its cookie is ignored. `GET /files/…` is not checked this way: browsers send
 neither header for an image on plain HTTP. A `GET` changes nothing, and
-`Cross-Origin-Resource-Policy: same-origin` keeps other sites from showing the file.
+`Cross-Origin-Resource-Policy: same-origin` keeps other sites from showing the file. Nor is a request with an address of
+[`file.upload` or `file.download`](#file): the key is in the address, and a cookie or a token beside it counts for nothing.
 
 All workspaces of a server are one origin: this rule keeps other sites out, not other workspaces. A page of one workspace may call
 another, and gets what its person may see there.
@@ -212,7 +213,7 @@ Every list has one envelope. The API answers with it and the CLI prints it:
 | `not_found` | 404 | 4 | it does not exist, or the caller may not know that it does |
 | `no_operation` | 404 | 2 | this server has no such operation, it is at the wrong side, or it was not asked with `POST` ([above](#requests-and-answers)) |
 | `conflict` | 409 | 5 | the state forbids it: a name is taken, the channel is archived, the last owner, a nonce of another message |
-| `gone` | 410 | 4 | an invite or sign-in link that no longer works. Invite: "This invite has expired.", "This invite was already used.", "This invite was cancelled." Sign-in link: "This link has ended." |
+| `gone` | 410 | 4 | an invite or sign-in link that no longer works. Invite: "This invite has expired.", "This invite was already used.", "This invite was cancelled." Sign-in link: "This link has ended." An address for the bytes of a file: "This address has ended. Ask for a new one." |
 | `too_large` | 413 | 2 | the body or the file is over the limit |
 | `rate_limited` | 429 | 6 | wait `retry_after` seconds |
 | `internal` | 500 | 1 | a bug; the details are in the server's log only |
@@ -264,6 +265,10 @@ same command." `retryable` is `false` then: the same command without the nonce c
 and the sentence is "It may have been sent. The same command again does not send it twice." When it could not connect at all, nothing was
 sent, and it says only that.
 
+With a [path](#on-the-command-line) in `--files` the file went out before the message, and the same command would send another one. So the
+error has the ids: "It may have been sent. To try again, add --nonce 5f0c… to the same command, and write --files 17,18 in place of the
+paths." Whoever adds the nonce and leaves the path hears `conflict` with the number of the message: nothing is sent twice.
+
 ### The same in all three
 
 **An operation is what somebody can do. Everything that somebody can do is in all three:** the web app, the command line and the tools
@@ -291,7 +296,7 @@ https://chat.example.com/harbour-bikes/settings/notifications" (`forbidden`).
 |---|---|---|
 | `same` | changes nothing, and answers as the first | all others |
 | `refused` | is `conflict`, `not_found` or `unauthorized`: it was done | `auth.logout`, `auth.revoke_session`, `passkey.delete`, `workspace.create`, `user.create_bot`, `token.revoke`, `channel.create`, `message.delete`, `file.delete`, `webhook.delete` |
-| `another` | makes one more | `account.sign_in_link`, `passkey.create`, `token.create`, `invite.create`, `webhook.create`, `message.send` without a `nonce` |
+| `another` | makes one more | `account.sign_in_link`, `passkey.create`, `token.create`, `invite.create`, `webhook.create`, `file.upload`, `message.send` without a `nonce` |
 
 ### What a token may do
 
@@ -426,6 +431,7 @@ In section 4 an input in angle brackets is positional in the CLI; every other on
 | `moot read <channel>` | `message.list`; `--thread <message-id>` for one thread |
 | `moot search <words>...` | `message.search` |
 | `moot channels` | `channel.list` |
+| `moot download <file-id> [path]` | `file.download` |
 
 The first page of `moot help` has seven titles: Chat; People and workspaces; Bots and tools; Signing in; This server; This project; For
 programs. The help of a command shows its details, its arguments with their defaults and maxima, its examples, and under "With every
@@ -450,6 +456,25 @@ exit 3, and sends nothing. The server takes no token yet (M5-13), so today that 
 
 **An invite link is a secret.** `moot invite show` and `moot invite join` take the server out of the link and send it to no other one.
 With a `--server` that is another one they say "This link is for https://chat.example.com.", exit 2, and send nothing.
+
+**A file has a path here.** Every field that takes an upload has the schema format `upload`: `message.send.file_ids` and
+`user.update.avatar_id`. Digits are an id, more of them with commas between are ids too, and anything else is a path on this computer.
+moot looks first whether it can read every one of them, then uploads them and sends the ids. A file with only digits in its name is `./12`.
+
+| | |
+|---|---|
+| `moot file upload plan.pdf` | asks for an `upload_url` and sends the bytes there. The answer is that of the operation, with `file` in it. With `--content` it is the operation as it stands, and `<name>` only a name |
+| The type | `--type`, or else what the ending of the name says: moot knows some 30 of them. The bytes decide first, as always |
+| `moot download 12` | saves the file in this folder, under its own name, and prints the path. With `--json` the answer of the operation, and `path` beside it |
+| `moot download 12 plans/new.pdf` | saves it there. A folder that is there gets it under its own name. `-` prints the bytes and nothing else |
+| `moot download 12 --inline` | without a path it saves nothing, and prints the answer with `content` |
+| Its own name | was given by somebody else. So: only what follows the last `/` or `\`, without control characters and characters that turn a line around, without dots in front, cut to 200 bytes; with nothing left it is `file` |
+| A file that is there | is never written over: "There is already a plan.pdf here. Say where to save it: moot download 12 <path>", `conflict`, exit 5 |
+| When it breaks off | nothing half stays |
+
+**No clock runs on the whole of a file,** in either direction: the command line gives up when nothing moved for 30 seconds. Every other call
+still has 30 seconds in all. The bytes go to the server that was asked, whatever name its `MOOT_URL` puts in the address, and no token goes
+with them.
 
 An answer without fields prints "Done." on stderr, and with `--json` `{}` on stdout. A command line that is wrong gives one sentence, and
 "moot send --help shows how." with the command that was meant.
@@ -619,6 +644,13 @@ that works in two workspaces has two entries, each with a token of its own. The 
 - The list of tools is the whole table, whatever the token may do. So it is the same for everybody, and good for an hour
   (`cacheScope: "public"`, `ttlMs: 3600000`).
 - A failed operation is a tool error with the error of section 1 in it, and not an error of the protocol.
+- **A file that is asked for with `inline` is in the answer once.** The answer has two parts: the JSON of `file.download`, where `content` is
+  `null`, and then the file: a picture as a picture, anything else as text, in base64 when it is none. It has no `structuredContent`: a
+  client that shows both would show the file twice, or not at all. The tool says `_meta: {"anthropic/maxResultSizeChars": 50000}`, and the
+  whole answer stays below that, but for a picture, which has no characters. Else Claude Code puts it into a file, and an agent without a
+  shell cannot read that.
+- An agent with a shell sends a file with `file_upload`, `curl --data-binary @plan.pdf '<upload_url>'` and `message_send`, and saves one with
+  `file_download` and `curl -o plan.pdf '<download_url>'`. One without a shell uses `content` and `inline`.
 
 It gives these instructions, word for word:
 
@@ -1699,6 +1731,30 @@ member; only messages in channels the caller can read. Rules: [search queries](#
 **`file.show`** — In: `<file_id>: Id`. Out: `File`. Who: whoever can read the channel of its message; for
 one with no message, its uploader; for an avatar, any signed-in user. Else `not_found`.
 
+**`file.upload`**
+- In: `<name>: string`, `content?: string` (base64), `type?: string`, `width?: u32`, `height?: u32` (each 1 to 65 535).
+  Out: `{file: File?, upload_url: string?, expires_at: Time?}`. Who: member.
+- **With `content`** the file is made, and `file` is there. That is at most 180 000 bytes, because a whole request has at most 256 KB: a
+  note, a log, a small picture. Spaces and line breaks in the base64 do not count, and the `=` at its end may be left out.
+- **Without it** `upload_url` takes the bytes, once, until `expires_at`: 10 minutes from now. The answer to them is the `File`.
+- `type`, `width` and `height` are what a browser says of an upload, by the rules of [section 7](#7-files): the first bytes decide, then
+  `type`; the size is kept for a picture only, and only when both are there.
+- Everything else is as for an upload: the name is cleaned, the limit counts, and a file in no message goes after 24 hours.
+- Errors, all with the field `content`: `invalid`, "This is not base64."; `invalid`, "This file is empty."; `too_large`, "content takes a
+  file of up to 180 KB. Leave it out, and send the bytes to the upload_url."
+
+**`file.download`**
+- In: `<file_id>: Id`, `inline: bool = false`. Out: `{file: File, download_url: string, expires_at: Time, content: string?,
+  content_is_base64: bool}`. Who: as `file.show`.
+- `download_url` gives the bytes until `expires_at`: 10 minutes from now, as often as one asks.
+- **With `inline`** the file is in `content` too: a PNG, JPEG, GIF or WebP of up to 1 000 000 bytes in base64; anything else of up to 40 000
+  characters, as the text that it is or else in base64, and `content_is_base64` says which. A text is what is valid UTF-8 without control
+  characters, but for tabs and line breaks, whatever its type says.
+- Errors: `not_found` as `file.show`; `invalid`, field `inline`, "This file is too big for that. Use the download_url."
+
+Both addresses are whole, so `curl` takes them as they are. `File.url` is another thing: a path from the root of the server, for whoever has
+a key. What they are is in [section 7](#7-files).
+
 **`file.delete`**
 - In: `<file_id>: Id`, `only_unsent: bool = false`, [`sure`](#asking-first). Out: `{}`. Who: `file.show`'s rule, and its uploader or an admin.
 - Errors: `invalid` for an avatar (use `user.update`); with `only_unsent`, `conflict` for one that is on a message. The web app takes files
@@ -2254,6 +2310,8 @@ only the SHA-256 of it. The one exception is an outgoing webhook's signing key: 
 | Sign-in link | `<url>/link#<token>` | 1 hour, one use, or a newer one for the same account. Or until the account that it is for, or the one that made it, removes a passkey, signs out or ends a session, or somebody stops being server admin. The same from `moot sign-in-link <handle>` on the server |
 | Attempt at a passkey, or at the login provider | 43 characters, in the answer of `start`; then the `state` | 5 minutes, one use. In memory only |
 | Browser at the login provider | cookie `moot_oidc` (`__Host-moot_oidc` on HTTPS, `moot_oidc_8484` with a port) | 5 minutes, or the next attempt |
+| Address that takes a file | `<url>/<workspace>/api/v1/files?key=` + 43 characters | 10 minutes, or it took a file. Or until the session or the token that asked for it ends, or its person is out. In memory only: a restart ends it too |
+| Address that gives a file | `<url>/<workspace>/files/12/plan.pdf?key=` + 43 characters | the same, but it can be used many times. It looks again each time whether that person can read the file |
 | Incoming webhook | `<url>/<workspace>/hooks/<token>` | deleted. It works only while whoever made it is an active admin: they know the address |
 
 - The token is behind `#`, so it is in no log and no `Referer`; the page sends it in the body.
@@ -2264,12 +2322,13 @@ only the SHA-256 of it. The one exception is an outgoing webhook's signing key: 
 - `setup-link` and `sign-in-link` write to `server.db` while the server runs. They touch `links` only, so nothing
   is missed.
 - The secret of the login provider's client is in the server's environment and in what it sends to the provider, and nowhere else.
-- The server's log never has a token, a cookie, what a passkey or the provider answered, message text, or the path of `/hooks/`.
+- The server's log never has a token, a cookie, what a passkey or the provider answered, message text, the path of `/hooks/`, or the `key` of
+  an address for a file.
 
 ### Rate and size limits
 
 A request whose headers take over 10 seconds is cut off, and one whose body takes over 30 is `invalid`: "The request
-broke off." For an upload the 30 seconds count between two pieces of it (section 7).
+broke off." For the bytes of a file the 30 seconds count between two pieces of it (section 7), here and on the command line.
 A connection whose client takes nothing of an answer for 60 seconds is cut off, so a download that nobody reads does not keep its
 file open. A browser that goes on later asks for the rest with `Range`.
 
@@ -2280,7 +2339,7 @@ Token buckets in memory: a bucket holds `size` and refills at the given rate. Em
 | `setup.*`, `auth.start`, `auth.finish`, `auth.use_link`, `auth.use_provider`, `passkey.start`, `passkey.finish`, `provider.start`, `provider.again`, `invite.show`, `invite.start`, `invite.finish`, `invite.use_provider`, `invite.join` | address | 120 | 1 a second |
 | `message.send` | user of a workspace | 30 | 1 a second |
 | `message.search` | user of a workspace | 20 | 2 a second |
-| uploads | user of a workspace | 60 | 1 a second |
+| uploads: `POST /api/v1/files`, and `file.upload` with `content` on top of its own bucket | user of a workspace | 60 | 1 a second |
 | `/hooks/{token}` | webhook | 30 | 1 a second |
 | every other operation | session or token, or the address when there is none | 300 | 20 a second |
 | what destroys: a row with [`sure`](#asking-first) where it was needed, but for `channel.add_member` in the web app, and every `message.edit`, which keeps nothing of the old text | session or token | 30 | 1 every 10 seconds |
@@ -2322,6 +2381,14 @@ answer is 200 with a `File` whose `message_id` is null. Its `url` is a path from
 has it from: an answer, the stream, `event.list` or a webhook. Signed in like an operation; with a cookie, the
 same-origin rule applies, without the JSON rule.
 
+**An address with a key.** Both routes take a `key` in place of a session or a token: [`file.upload`](#file) and `file.download` make one, for
+10 minutes. It stands for whoever asked for it, with the same checks, limits and headers as if they came themselves, and a cookie or
+a token beside it is not looked at. It does not count as a use of that session or token. An address for sending is there for one file: what is refused or breaks off keeps nothing, so
+the same address works again. One that has ended, one for the other direction, one of another file and one that never was all
+get 410 `gone`, "This address has ended. Ask for a new one.", in a workspace that is not there too. With such an address the name, the type and the
+size of a picture are those that `file.upload` was asked with, and what the request says of them does not count: `curl` says a type of
+its own.
+
 For a picture the browser adds `&width=1600&height=1200`: its size as shown, from `createImageBitmap`, which
 follows the photo's own turn. The server keeps both for an image type when each is 1 to 65 535, else both are
 null. It never reads or decodes a picture itself. The numbers only reserve room on screen, so a wrong one harms
@@ -2330,6 +2397,7 @@ nobody but the sender.
 | Case | Answer |
 |---|---|
 | no `name`, or an empty body | `invalid` |
+| a form: a `Content-Type` that starts with `multipart/` | `invalid`, "Send the bytes of the file as the body, not as a form: curl --data-binary @plan.pdf". Else moot would keep the form itself |
 | over the limit: a `Content-Length` that says so, or counted while reading | `too_large`, "plan.pdf is too big. The limit is 50 MB."; the connection closes |
 | the connection breaks, or nothing comes for 30 seconds | nothing is kept. How long all of it takes does not matter: a large file on a slow line needs its time |
 | the disk fills up | `unavailable`, with the message of section 1; the part in `files/tmp` is removed at once |
@@ -2344,8 +2412,8 @@ file. A name in a row that is not 64 characters of `0-9a-f` has no file: its dow
 extension. Empty, `.` or `..` becomes `file`. It is never used as a path.
 
 **The type** is decided by the server. If the first bytes match this list, that type, whatever the client
-said. If not: the request's `Content-Type`, unless it is missing, malformed, or on this list or
-`text/html`: then `application/octet-stream`.
+said. If not: the request's `Content-Type`, unless it is missing, malformed, on this list,
+`text/html`, or `application/x-www-form-urlencoded`, which `curl --data-binary` says of everything: then `application/octet-stream`.
 
 | Shown in place | First bytes |
 |---|---|
@@ -2363,7 +2431,7 @@ said. If not: the request's `Content-Type`, unless it is missing, malformed, or 
 
 **Download.** `GET /files/{id}/{name}`, checked like `file.show`. `{name}` is only for people: any name gives
 the file. Errors have the JSON error body. But a person who opens the address in a browser (`Sec-Fetch-Mode: navigate`, or `text/html` in `Accept`) gets the web app in place of a 401 or a 404, with the same status, and the same page whatever the reason. A single `Range` is answered with 206, a bad one with 416: Safari
-plays no video without it. More than one range gets the whole file. With `If-Range`, a range counts only when the `ETag` is that one.
+plays no video without it. More than one range gets the whole file, and so does a range in another unit than bytes. With `If-Range`, a range counts only when the `ETag` is that one.
 `If-None-Match` gives 304. No rate limit counts it, only [how many go on at once](#rate-and-size-limits), and it does not move `last_used_at`.
 
 | Header | Value |
@@ -2589,6 +2657,8 @@ Somebody with an account who is not in the workspace, a server admin too, and a 
 | `message.unreact` | no | yes | yes | yes | in; open; own |
 | `message.search` | no | yes | yes | yes | can read, for every result |
 | `file.show` | no | yes | yes | yes | can read its message's channel; loose: its uploader; avatar: all |
+| `file.upload` | no | yes | yes | yes | |
+| `file.download` | no | yes | yes | yes | as `file.show`, and again at each use of the address |
 | `file.delete` | no | yes | yes | yes | as `file.show`; its uploader or an admin |
 | `typing.start` | no | yes | yes | yes | in; open |
 | `presence.set` | no | yes | yes | no | |
@@ -2601,7 +2671,7 @@ Somebody with an account who is not in the workspace, a server admin too, and a 
 | `webhook.delete` | no | no | yes | no | |
 
 The routes of a workspace outside the table: `POST /api/v1/files` any member; `GET /files/{id}/{name}` as
-`file.show`; `GET /api/v1/events` any member; `POST /hooks/{token}` the token; `/mcp` whoever has no token or one that works,
+`file.show`; both also whoever has an address with a [key](#7-files) that works; `GET /api/v1/events` any member; `POST /hooks/{token}` the token; `/mcp` whoever has no token or one that works,
 then as each operation; the rest anyone.
 
 ## 10. Handlers
