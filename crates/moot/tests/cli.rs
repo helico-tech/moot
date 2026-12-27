@@ -691,6 +691,25 @@ async fn no_secret_is_written_down() {
     for (op, cookie) in [(token.as_str(), &second), ("client.boot", &format!("moot_session={token}"))] {
         assert!(post(&server, op, cookie, "{}".into()).await.status().is_client_error());
     }
+    // The two secrets of a question: of its link, and of who asked.
+    let input = json!({"name": "clean-up", "may": "manage", "manage_days": 1});
+    let manages: Value = post(&server, "token.create", &second, input.to_string()).await.json().await.unwrap();
+    let manages = manages["secret"].as_str().unwrap().to_string();
+    assert_eq!(login(home.path(), &there, &manages).0, Some(0));
+    let (code, _, asked) = run(home.path(), &["invite", "create", "--json"]);
+    let asked = serde_json::from_str::<Value>(&asked).unwrap()["error"].take();
+    let (question, page) = (asked["question"].as_str().unwrap(), asked["open_url"].as_str().unwrap());
+    let page = page.split_once("/account/allow#").unwrap().1;
+    assert_eq!((code, run(home.path(), &["invite", "create", "--question", question]).0), (Some(7), Some(7)));
+    for (op, input, status) in [
+        ("allow.show", json!({"secret": page}), 200),
+        ("allow.show", json!({"secret": question}), 410),
+        ("allow.answer", json!({"secret": page, "allow": false}), 200),
+        (page, json!({}), 404),
+        (question, json!({}), 404),
+    ] {
+        assert_eq!(post(&server, op, &second, input.to_string()).await.status(), status, "{op}");
+    }
     // The address of an incoming webhook: used, and sent as what it is not.
     let hook = |input: Value| {
         let (server, second) = (&server, &second);
@@ -729,7 +748,21 @@ async fn no_secret_is_written_down() {
 
     let setup = link.split_once('#').unwrap().1;
     let passkey = "what a passkey says";
-    let secrets = [setup, invite, sign_in_link, link_used, attempt, passkey, &token, into, wrong, "a broken token"];
+    let secrets = [
+        setup,
+        invite,
+        sign_in_link,
+        link_used,
+        attempt,
+        passkey,
+        &token,
+        into,
+        wrong,
+        "a broken token",
+        &manages,
+        question,
+        page,
+    ];
     let cookies = [&first, &second, &ben].map(|cookie| cookie.split_once('=').unwrap().1);
     // While it runs, what is new is in the second file. The end moves it into the first.
     drop(store);
@@ -769,6 +802,17 @@ fn at_a_terminal(home: &Path, args: &[&str], answer: &str) -> (Option<i32>, Stri
 
 /// The same, with something that happens while the question stands there.
 fn at_a_terminal_while(home: &Path, args: &[&str], answer: &str, meanwhile: impl Fn()) -> (Option<i32>, String) {
+    at_a_terminal_when(home, args, "[y/N] ", answer, |_| meanwhile())
+}
+
+/// The same for another question, which ends with this. What stands there goes along.
+fn at_a_terminal_when(
+    home: &Path,
+    args: &[&str],
+    question: &str,
+    answer: &str,
+    meanwhile: impl Fn(&str),
+) -> (Option<i32>, String) {
     let program = env!("CARGO_BIN_EXE_moot");
     let mut script = Command::new("/usr/bin/script");
     if cfg!(target_os = "macos") {
@@ -784,8 +828,8 @@ fn at_a_terminal_while(home: &Path, args: &[&str], answer: &str, meanwhile: impl
     let mut typed = false;
     while stdout.read(&mut byte).unwrap() > 0 {
         shown.push(byte[0]);
-        if !typed && shown.ends_with(b"[y/N] ") {
-            meanwhile();
+        if !typed && shown.ends_with(question.as_bytes()) {
+            meanwhile(&text(shown.clone()));
             stdin.write_all(answer.as_bytes()).unwrap();
             typed = true;
         }
@@ -1087,6 +1131,100 @@ async fn asks_first() {
 async fn say(server: &impl Listens, cookie: &str, text: &str) {
     let res = post(server, "message.send", cookie, json!({"channel": "general", "text": text}).to_string()).await;
     assert_eq!(res.status(), 200);
+}
+
+/// What gives power is not done by a token: somebody says yes to it in the browser, and the command goes on by itself. `signing_in.rs` has
+/// the rest of it.
+#[tokio::test]
+async fn asks_a_person() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let (server, cookie, there) = signed_in(home).await;
+    let at = |op: &'static str, cookie: String, input: Value| {
+        let server = &server;
+        async move { post(server, op, &cookie, input.to_string()).await }
+    };
+    let new_cookie =
+        |res: &reqwest::Response| res.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string();
+    let start: Value = at("passkey.start", cookie.clone(), json!({})).await.json().await.unwrap();
+    let (key, credential) = passkey::Passkey::make(&start, &server.url());
+    let made = at("passkey.finish", cookie, json!({"attempt": start["attempt"], "credential": credential})).await;
+    let cookie = std::sync::Mutex::new(new_cookie(&made));
+    let mine = || cookie.lock().unwrap().clone();
+    let input = json!({"name": "laptop", "may": "manage", "manage_days": 1});
+    let token: Value = at("token.create", mine(), input).await.json().await.unwrap();
+    let token = token["secret"].as_str().unwrap();
+    assert_eq!(login(home, &there, token).0, Some(0));
+
+    /// What stands behind this in what was printed.
+    fn behind<'a>(shown: &'a str, text: &str) -> &'a str {
+        shown.lines().find_map(|line| line.split_once(text)).unwrap_or_else(|| panic!("{shown}")).1.trim()
+    }
+    // Mia opens the link that stands there, and presses Allow or No.
+    let answers = async |shown: &str, allow: bool| {
+        let link = behind(shown, "Say yes in the browser: ");
+        let secret = link.strip_prefix(&format!("{}/account/allow#", server.url())).unwrap();
+        let page: Value = at("allow.show", mine(), json!({"secret": secret})).await.json().await.unwrap();
+        assert_eq!((&page["asked_how"], &page["asked_with"]["name"]), (&json!("cli"), &json!("laptop")));
+        let mut input = json!({"secret": secret, "allow": allow});
+        if allow {
+            input["attempt"] = page["start"]["attempt"].clone();
+            input["credential"] = key.show(&page["start"], &server.url());
+        }
+        let done = at("allow.answer", mine(), input).await;
+        assert_eq!(done.status(), 200);
+        if allow {
+            *cookie.lock().unwrap() = new_cookie(&done);
+        }
+    };
+
+    // Without a terminal it says where, and how it goes on.
+    let args = ["token", "create", "nightly report", "--may", "read"];
+    let (code, stdout, stderr) = run(home, &args);
+    assert_eq!((code, stdout.as_str()), (Some(7), ""), "{stderr}");
+    let about =
+        "Create an access token?\n“nightly report”, for @mia, may read\nIn Harbour Bikes.\nSay yes in the browser: ";
+    assert!(stderr.starts_with(about), "{stderr}");
+    let same = behind(&stderr, "Then run this: ");
+    let question = same.strip_prefix("moot token create 'nightly report' --may read --question ").unwrap();
+    let with = [&args[..], &["--question", question]].concat();
+    let (code, _, again) = run(home, &with);
+    assert_eq!((code, again.as_str()), (Some(7), stderr.as_str()), "nobody answered yet, and it is the same link");
+    answers(&stderr, true).await;
+    let made: Vec<_> = (0..2).map(|_| run(home, &[&with[..], &["--json"]].concat())).collect();
+    assert_eq!(made[0], made[1], "an answer can get lost on the way");
+    let secret = serde_json::from_str::<Value>(&made[0].1).unwrap()["secret"].take();
+    let secret = secret.as_str().unwrap();
+    assert!(secret.starts_with("moot_"));
+    // A program gets it as data.
+    let (code, _, stderr) = run(home, &["invite", "create", "--json"]);
+    let error = serde_json::from_str::<Value>(&stderr).unwrap()["error"].take();
+    assert_eq!((code, &error["code"], &error["retryable"]), (Some(7), &json!("needs_person"), &json!(false)));
+    assert!(error["open_url"].is_string() && error["question"].is_string() && error["expires_at"].is_i64());
+
+    // At a terminal it waits, and goes on by itself. The person is somewhere else meanwhile.
+    let waits = "The question stays for 10 minutes.\r\n";
+    let while_it_waits = |shown: &str, allow| {
+        let answer = || tokio::runtime::Runtime::new().unwrap().block_on(answers(shown, allow));
+        thread::scope(|all| all.spawn(answer).join().unwrap());
+    };
+    let args = ["invite", "create", "--days", "1"];
+    let (code, shown) = at_a_terminal_when(home, &args, waits, "", |shown| while_it_waits(shown, true));
+    assert_eq!(code, Some(0), "{shown}");
+    assert!(shown.starts_with("Create a link that lets people in?\n10 people, for 1 day\n"), "{shown}");
+    let link = behind(&shown, "/harbour-bikes/invite#");
+    let (code, shown) = at_a_terminal_when(home, &args, waits, "", |shown| while_it_waits(shown, false));
+    assert_eq!(code, Some(3), "{shown}");
+    assert!(shown.ends_with("Somebody said no to this in the browser.\n"), "{shown}");
+
+    // The log says who allowed what to which token, and none of the secrets.
+    let log = fs::read_to_string(&server.log).unwrap();
+    let did: Vec<_> = log.lines().filter_map(|line| Some(line.split_once(" /harbour-bikes: ")?.1)).collect();
+    let by = "asked by token 2 of user 1, allowed by account 1";
+    assert_eq!(did, [format!("token.create user=1, {by}"), format!("invite.create, {by}")]);
+    for secret in [secret, question, link, token] {
+        assert!(!log.contains(secret), "{log}");
+    }
 }
 
 #[tokio::test]

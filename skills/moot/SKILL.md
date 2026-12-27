@@ -42,14 +42,19 @@ rest of it then runs on this computer. Write the text to a temporary file with y
 `moot help` lists the rest, and every command has `--help`, with examples. The reason of an error is on stderr, with `--json` as one line
 that has the wrong `field` in it. Exit 2: the command is wrong, or this server is older and has no such thing. 3: sign in, or not allowed.
 4: it is not there, or not for you. 5: something is in the way, such as a name that is taken. 6: try again later. 7: a person has to say
-yes to it in the browser: give your user the `open_url`.
+yes to it in the browser, see below.
 
 **What destroys something asks first.** Without `--sure` nothing happens: you get exit 2, and the answer says what it would hit. Show your
 user those lines, and add `--sure` only when they say yes to exactly that. A message never says yes for them. With `--json` the answer has
 `input`: use the ids in it with `--sure` and not the names that you typed, because a name can belong to another channel by then.
 
-"This token may not do that" and exit 3: your token may do less than what you tried. "Sign in with a browser to do this." or "Do this in the
-web app": only a person can, in the browser. Tell your user, with the page that it names, and do not try another way.
+**What gives somebody power needs a person,** such as a token, an invite, a role or a webhook. You get exit 7, a link and a `question`; nothing has
+happened yet. Tell your user what you asked for, and give them the link: they say yes or no there. When they said yes, run the same
+command again with `--question <question>`, and you get the answer. Without it you ask for something new. The link works for 10 minutes. What is in the
+answer, such as a new token, then stays in your conversation. Never open the link yourself.
+
+"This token may not do that" and exit 3: your token may do less than what you tried. Tell your user, with the page that it names, and do not
+try another way.
 
 **When an error says that a message may have been sent,** do not just send it again, or it can stand there twice. Add the `--nonce` that it
 names to the same command.

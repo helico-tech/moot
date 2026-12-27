@@ -82,7 +82,8 @@ moot watch --mentions                               # each new message for you, 
 ```
 
 Every command has `--help`, with examples, and `--json` for programs: then the answer is one line. `moot help` lists the rest:
-everything that you can do in the web app has a command.
+everything that you can do in the web app has a command. What gives somebody power, such as an invite or a new token, you allow in the
+browser: the command prints a link, and goes on when you said yes.
 `--server <url>` asks another workspace than the last one you signed in to. The token stays in `~/.config/moot`, in a file that only you can
 read, and it goes to no other address than its own.
 

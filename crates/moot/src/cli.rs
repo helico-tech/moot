@@ -5,7 +5,7 @@ use std::error::Error;
 use std::io::{BufRead, IsTerminal, Read, Write};
 use std::net::{IpAddr, SocketAddr};
 use std::process::ExitCode;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use clap::error::ErrorKind;
 use clap::{Arg, ArgAction, ArgMatches, Command};
@@ -96,6 +96,7 @@ pub fn run(name: &str, args: &ArgMatches) -> ExitCode {
         let output = match op.id {
             "message.send" => send(&client, input).await?,
             _ => match client.call(op.id, &input).await {
+                Err(e) if !as_json && e.link().is_some() => ask_a_person(&client, op.id, input, e).await?,
                 Err(e) if !as_json && at_a_terminal() => {
                     let Some(about) = e.about() else { return Err(e) };
                     if !go_on(&about) {
@@ -264,6 +265,59 @@ fn go_on(about: &About) -> bool {
     read.is_ok() && matches!(answer.trim().to_lowercase().as_str(), "y" | "yes")
 }
 
+/// How long a question can be open, and a little more.
+const OPEN: Duration = Duration::from_secs(11 * 60);
+const BETWEEN: Duration = Duration::from_secs(2);
+
+/// Says where somebody can say yes, and waits until they did: contract.md, section 1, "A person says yes". Without a terminal there is nobody
+/// to wait for, and the same command goes on later.
+async fn ask_a_person(client: &Client, id: &str, mut input: Value, failure: Failure) -> Result<Value, Failure> {
+    let (Some((link, question)), Some(about)) = (failure.link(), failure.about()) else { return Err(failure) };
+    let (link, question) = (link.to_string(), question.to_string());
+    if !at_a_terminal() {
+        return Err(failure);
+    }
+    log(plain(&about.question()));
+    about.below().for_each(|line| log(plain(&line)));
+    log(plain(&format!("Say yes in the browser: {link}")));
+    log("You can stop waiting with Ctrl+C. The question stays for 10 minutes.");
+    input["question"] = question.into();
+    let since = Instant::now();
+    loop {
+        tokio::time::sleep(BETWEEN).await;
+        match client.call(id, &input).await {
+            // Also when the server is away for a moment: the answer is still there after it.
+            Err(e) if (e.link().is_some() || e.is_for_now()) && since.elapsed() < OPEN => {}
+            done => return done,
+        }
+    }
+}
+
+/// What was typed, with the question behind it, to paste into a shell.
+fn again(typed: impl Iterator<Item = String>, question: &str) -> String {
+    let mut words = vec!["moot".to_string()];
+    let mut typed = typed.skip(1);
+    while let Some(word) = typed.next() {
+        match word.as_str() {
+            "--question" => drop(typed.next()),
+            _ if word.starts_with("--question=") => {}
+            _ => words.push(quoted(&word)),
+        }
+    }
+    let end = words.iter().position(|word| word == "--").unwrap_or(words.len());
+    words.splice(end..end, ["--question".into(), quoted(question)]);
+    words.join(" ")
+}
+
+fn quoted(word: &str) -> String {
+    let is_plain = |c: char| c.is_ascii_alphanumeric() || "-_=./:@,+%".contains(c);
+    if !word.is_empty() && word.chars().all(is_plain) {
+        word.into()
+    } else {
+        format!("'{}'", word.replace('\'', "'\\''"))
+    }
+}
+
 /// All of stdin. More than a message can have is for the server to refuse.
 fn stdin() -> Result<String, Failure> {
     let (mut text, most) = (String::new(), 1 << 20);
@@ -291,6 +345,8 @@ impl Client {
         // To a proxy `localhost` is itself. And it would see the token, or the secret in a link.
         let http = if address.is_local() { http.no_proxy() } else { http };
         let http = http
+            // So that whoever is asked to say yes sees that a terminal asked.
+            .user_agent(concat!("moot/", env!("CARGO_PKG_VERSION")))
             // The shorter one, so that an address where nobody answers is known as one where nothing was sent.
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(30))
@@ -400,9 +456,14 @@ impl Failure {
         self.error.get("message").and_then(Value::as_str).unwrap_or_default()
     }
 
+    /// Where somebody has to say yes to it, and the secret that goes with the same call then.
+    fn link(&self) -> Option<(&str, &str)> {
+        Some((self.error.get("open_url")?.as_str()?, self.error.get("question")?.as_str()?))
+    }
+
     /// What it would do, when the server wants to hear first that somebody means it.
     fn about(&self) -> Option<About> {
-        let is_question = self.error.get("field").is_some_and(|field| field == "sure");
+        let is_question = self.link().is_some() || self.error.get("field").is_some_and(|field| field == "sure");
         serde_json::from_value(self.error.get("about").filter(|_| is_question)?.clone()).ok()
     }
 
@@ -428,6 +489,12 @@ impl Failure {
             self.error.insert("status".into(), self.status.into());
             self.error.insert("retryable".into(), (self.is_for_now() && !self.twice).into());
             log(show::json(&json!({ "error": self.error })));
+        } else if let (Some((link, question)), Some(about)) = (self.link(), self.about()) {
+            log(plain(&about.question()));
+            about.below().for_each(|line| log(plain(&line)));
+            log(plain(&format!("Say yes in the browser: {link}")));
+            let typed = std::env::args_os().map(|arg| arg.to_string_lossy().into_owned());
+            log(plain(&format!("Then run this: {}", again(typed, question))));
         } else {
             log(plain(self.message()));
             self.about().iter().flat_map(About::below).for_each(|line| log(plain(&line)));
@@ -507,6 +574,25 @@ mod tests {
     use serde_json::Map;
 
     use super::*;
+
+    #[test]
+    fn the_same_command_with_the_question() {
+        let again = |typed: &[&str]| super::again(typed.iter().map(ToString::to_string), "q_1");
+        for (typed, same) in [
+            (&["/usr/bin/moot", "token", "create", "laptop"][..], "moot token create laptop --question q_1"),
+            (&["moot", "token", "create", "my laptop"], "moot token create 'my laptop' --question q_1"),
+            (&["moot", "token", "create", "$(x)’s it's"], "moot token create '$(x)’s it'\\''s' --question q_1"),
+            // The one before is over.
+            (
+                &["moot", "invite", "create", "--question", "old", "--days=1"],
+                "moot invite create --days=1 --question q_1",
+            ),
+            (&["moot", "invite", "create", "--question=old"], "moot invite create --question q_1"),
+            (&["moot", "token", "create", "--", "-x"], "moot token create --question q_1 -- -x"),
+        ] {
+            assert_eq!(again(typed), same);
+        }
+    }
 
     /// contract.md, section 1: a code that a newer server has.
     #[test]
