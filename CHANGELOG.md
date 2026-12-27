@@ -4,6 +4,15 @@ What changed for people who use or host moot. Newest first.
 
 ## Unreleased
 
+### When you upgrade
+
+- **From 0.4.0** everything comes along: accounts, passkeys, channels and messages, and the search finds the old messages too. Put the new program in the place of the old one, or pull the new image, and start moot again: the README has the commands.
+- Before it changes a workspace's database, moot makes a copy beside it: `workspaces/<number>/moot.db.v1` in the data folder. You need it only to go back to 0.4.0. Remove it when you are happy with the new version.
+- Whoever opens moot at `http://localhost:8484`, or at another address without HTTPS, signs in once more, with the passkey they have. At an address with HTTPS everybody stays signed in.
+- **From 0.3.0 or older** nothing comes along: see 0.4.0 below.
+
+### What is new
+
 - Send files with a message, or alone: the paper clip, paste, or drop them on the conversation. Up to 10, each up to 50 MB, and you see how far each one is. Press Enter while they still upload, and the message goes when they are there. A picture shows as it is, a film and a sound play in place, and anything else is a card to open or download.
 - Press a picture to see it as large as it fits, with arrows for the others of that message. "Delete file" is there and in the "⋯" of every file, for whoever uploaded it and for admins.
 - Find any message that you may read: ⌘F, or Ctrl F, opens the search, and so does the last row of ⌘K. Narrow it to one channel, one person or the last days. A result opens the message where it stands, and Back leads to the same results.
@@ -12,7 +21,7 @@ What changed for people who use or host moot. Newest first.
 - A program to download, for a server without Docker: each release at GitHub has one for Linux, on x86-64 and on ARM, and one for Macs with Apple silicon, with `SHA256SUMS` to check them. The Linux ones run on any Linux, also on Alpine. `moot.service` is with them: it runs moot with systemd, as a user of its own, and starts it again after a crash. The README has the steps.
 - When moot cannot write in its data folder it says so in one line, with the user that it runs as and what to do.
 - Keep a moot in a project folder. `moot init` makes `.moot` there, with a port of its own, and `moot start` runs it in the background and prints the setup link. `moot status`, `moot logs -f` and `moot stop` are for that one, in the folder and in every folder below it, beside every other moot on the computer. Commands that need a login, such as `moot message send`, come with 0.7.0.
-- Two moots on `localhost` no longer sign each other out. For that the session has another name in the browser: whoever opens moot at `http://localhost:8484`, or at another address without HTTPS, signs in once more after this upgrade.
+- Two moots on `localhost` no longer sign each other out.
 - A passkey that you make at `localhost` has the port in its name, such as `mia (localhost:8484)`, so you can tell those of several moots apart.
 
 ## 0.4.0 (2026-12-27)

@@ -15,9 +15,6 @@ What works in version 0.5.0:
 Not there yet: notifications while moot is closed, and access tokens, which most commands, scripts and MCP need.
 [What comes when](work/queue.md) has the versions.
 
-**From 0.3.0 or older** nothing is carried over: moot starts new. What was there stays, untouched, in the folder `before-0.4.0` in
-the data folder.
-
 ## Look at it
 
 With Docker. It prints a link: open that to name your workspace, choose its address and make your account.
@@ -68,6 +65,21 @@ at the name where it was made.
 
 To look around first, `docker run --rm -p 127.0.0.1:8484:8484 ghcr.io/helico-tech/moot serve --demo` shows a made-up team. Open
 http://localhost:8484 and pick who you want to be.
+
+## Upgrade
+
+**From 0.4.0** everything comes along. Take the new image and start moot again; the volume keeps everything:
+
+```sh
+docker pull ghcr.io/helico-tech/moot
+docker rm --force moot     # then the same docker run as before
+```
+
+Without Docker, put the new program in the place of the old one and start it again. moot first makes a copy of each database that it
+changes, beside it. Whoever opens moot without HTTPS, also at `localhost`, signs in once more with the passkey they have.
+
+**From 0.3.0 or older** nothing is carried over: moot starts new. What was there stays, untouched, in the folder `before-0.4.0` in
+the data folder.
 
 ## In a project folder
 

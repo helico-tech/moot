@@ -37,8 +37,8 @@ When a problem is fixed, take its line out, and delete this file with the last o
 - **docs/architecture.md, `features/`** (polish; R1-192). The list names files and admin, which do not exist, and
   leaves out six that do. **Do:** auth, channels, conversation, invites, kit, palette, people, search, server,
   settings, sidebar, thread, workspaces.
-- **work/epics/M3** (polish; R1-193). No "Done when" box is ticked, also not of the six stories that are done. **Do:**
-  Tick them in M3-05, once the Linux lines of M3-06 were seen working.
+- **work/epics/M3** (polish; R1-193). The boxes of M3-06 about Linux are not ticked: nobody saw those lines work yet.
+  **Do:** Tick them when R1-186 is done.
 
 ## What the app does
 
