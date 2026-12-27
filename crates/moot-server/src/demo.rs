@@ -4,13 +4,13 @@ use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::net::Ipv4Addr;
 
-use moot_api::{ChannelKind, Role, Time, User, UserRef};
+use moot_api::{ChannelKind, ChannelRef, Role, Time, User, UserRef};
 use serde_json::{Value, json};
 
 use crate::auth::{Asks, Browser, Caller, Key};
 use crate::ops::{self, Cx, Place};
 use crate::passkeys::New;
-use crate::store::{self, Kind, Known, NewAccount, NewUser, Result, Store, Uid};
+use crate::store::{self, Kind, Known, NewAccount, NewUser, Result, Store, Uid, Way};
 use crate::{App, Clock, Server, Settings, Shared, files, push};
 
 const MINUTE: i64 = 60_000;
@@ -133,6 +133,7 @@ const TEAM: People = &[
     (BOT, "Workshop bot", Role::Member),
 ];
 
+/// It is the bot of the incoming webhook for `#deploys`.
 const BOT: &str = "workshop-bot";
 
 /// Who has a picture at Harbour Bikes. They are drawn: nobody looks like this.
@@ -200,6 +201,20 @@ fn sign_in_mia(tx: &store::Transaction, account_id: i64, now: Time) -> Result<()
     Ok(())
 }
 
+/// The two webhooks. Nobody has the token of the first, and [`crate::hooks::Senders`] sends nothing for the second.
+fn webhooks(tx: &store::Transaction, now: Time) -> Result<()> {
+    let id = |handle: &str| store::user(tx, &UserRef::Handle(handle.into())).map(|user| user.id);
+    let (mia, tom, bot) = (id("mia")?, id("tom")?, id(BOT)?);
+    let channel_id = store::readable(tx, &ChannelRef::Name("deploys".into()), mia)?;
+    // The hash of nothing that anybody can send.
+    let incoming = Way::Incoming { channel_id, user_id: bot, hash: &[1; 32] };
+    store::add_webhook(tx, "Workshop bot", incoming, mia, Time(now.0 - 240 * DAY))?;
+    let outgoing =
+        Way::Outgoing { url: "https://status.harbour-bikes.example/moot", secret: "demo-signing-key-not-a-real-one" };
+    store::add_webhook(tx, "status.harbour-bikes.example", outgoing, tom, Time(now.0 - 40 * DAY))?;
+    Ok(())
+}
+
 fn uid(handle: &str) -> Option<Uid> {
     accounts().zip(1..).find(|((one, _), _)| *one == handle).map(|(_, i)| [i; 16])
 }
@@ -240,6 +255,7 @@ pub async fn server(settings: Settings) -> Result<Server> {
     });
     tokens.await?;
     at_the_shop(&bikes).await?;
+    bikes.store.write(move |tx, _| webhooks(tx, now)).await?;
     // Not with the operation, which takes the time of now: it was the evening of her last day.
     let left = Time(server.clock.now().0 - 21 * HOUR);
     bikes.store.write(move |tx, _| store::deactivate(tx, noor, left)).await?;

@@ -18,6 +18,7 @@ mod setup;
 mod token;
 mod typing;
 mod user;
+mod webhook;
 mod workspace;
 
 use serde_json::{Value, json};

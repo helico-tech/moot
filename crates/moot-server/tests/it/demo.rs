@@ -352,3 +352,18 @@ async fn the_files() {
     let size: u64 = std::fs::read_dir(demo).unwrap().map(|file| file.unwrap().metadata().unwrap().len()).sum();
     assert!(size < 500_000, "the demo is {size} bytes");
 }
+
+/// testing.md, section 5: the bot has a webhook for `#deploys`, and Tom made one that would send what happens.
+#[tokio::test]
+async fn the_webhooks() {
+    let app = filled().await;
+    let (all, deploys) = app
+        .store
+        .read(|tx| Ok((store::webhooks(tx)?, store::readable(tx, &ChannelRef::Name("deploys".into()), 1)?)))
+        .await
+        .unwrap();
+    let all: Vec<_> =
+        all.iter().map(|w| (w.name.as_str(), w.channel_id, w.user_id, w.url.as_deref(), w.created_by)).collect();
+    let (host, url) = ("status.harbour-bikes.example", "https://status.harbour-bikes.example/moot");
+    assert_eq!(all, [("Workshop bot", Some(deploys), Some(12), None, 1), (host, None, None, Some(url), 2)]);
+}

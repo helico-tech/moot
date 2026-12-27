@@ -6,6 +6,7 @@ pub mod demo;
 pub mod events;
 pub mod files;
 pub mod folder;
+mod hooks;
 pub mod http;
 mod limits;
 mod mcp;
@@ -70,6 +71,8 @@ pub struct Shared {
     /// Held by whatever writes somebody's handle into a workspace, and by whatever makes one: the handles of the accounts and
     /// the numbers of the folders stand still meanwhile.
     pub turn: Arc<Mutex<()>>,
+    /// The outgoing webhooks of all workspaces at work.
+    senders: Arc<hooks::Senders>,
     /// After how many steps a test stops: see [`Shared::step`]. 0: never.
     pub stop_after: Arc<AtomicUsize>,
     /// What sends the pushes.
@@ -96,6 +99,7 @@ impl Shared {
             attempts: Default::default(),
             demo: false,
             turn: Default::default(),
+            senders: Default::default(),
             stop_after: Default::default(),
             post: Default::default(),
             stopping: watch::Sender::new(false),

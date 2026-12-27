@@ -75,7 +75,8 @@ fn rule(id: &str) -> Rule {
         | "push.unsubscribe" => Rule::SignedIn,
         "presence.set" => Rule::Person,
         "workspace.update" | "user.create_bot" | "user.deactivate" | "user.reactivate" => Rule::Admin,
-        "user.set_role" => Rule::AdminWithASession,
+        "user.set_role" | "webhook.create" => Rule::AdminWithASession,
+        "webhook.list" | "webhook.delete" => Rule::Admin,
         "channel.show" | "channel.members" | "channel.join" | "channel.leave" | "message.list" | "message.show"
         | "file.show" => Rule::CanRead,
         "channel.update" | "channel.add_member" | "channel.mark_read" | "channel.set_notify" | "message.send"
@@ -254,13 +255,19 @@ async fn every_operation_lets_in_who_may_call_it() {
                         }
                     }
                 }
-                Rule::WithASession => {
+                Rule::WithASession | Rule::AdminWithASession => {
                     let e = refused(&s, &caller.with_token().await, op.id, sample(op.id)).await;
                     let browser = "Sign in with a browser to do this.";
                     assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (403, "forbidden", browser));
                     if *name != "bot" {
+                        let mut input = sample(op.id);
+                        // The owner of the sample is not for an admin.
+                        if op.id == "user.set_role" {
+                            input["user"] = json!(other.id);
+                            input["role"] = json!(if *name == "admin" { "admin" } else { "member" });
+                        }
                         // In one of its own: what this does may end the session.
-                        caller.with_session().await.call(op.id, sample(op.id)).await;
+                        caller.with_session().await.call(op.id, input).await;
                     }
                 }
                 Rule::Own => {
@@ -314,15 +321,6 @@ async fn every_operation_lets_in_who_may_call_it() {
                     let people = "Only a person can do this.";
                     assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (403, "forbidden", people));
                 }
-                Rule::AdminWithASession => {
-                    let e = refused(&s, &caller.with_token().await, op.id, sample(op.id)).await;
-                    let browser = "Sign in with a browser to do this.";
-                    assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (403, "forbidden", browser));
-                    let mut input = sample(op.id);
-                    input["user"] = json!(other.id);
-                    input["role"] = json!(if *name == "admin" { "admin" } else { "member" });
-                    caller.call(op.id, input).await;
-                }
                 Rule::SignedIn | Rule::Admin | Rule::Person => {
                     let mut input = sample(op.id);
                     // An admin does nothing to the owner of the sample. Whoever is taken out here is let in again by the next one.
@@ -334,6 +332,11 @@ async fn every_operation_lets_in_who_may_call_it() {
                         "channel.create" => input["name"] = json!(format!("by-{name}")),
                         "user.create_bot" => input["handle"] = json!(format!("bot-of-{name}")),
                         _ => {}
+                    }
+                    // It takes one away, so there is one first.
+                    if op.id == "webhook.delete" {
+                        let made = caller.with_session().await.call("webhook.create", sample("webhook.create")).await;
+                        input["webhook_id"] = made["webhook"]["id"].clone();
                     }
                     caller.call(op.id, input).await;
                 }

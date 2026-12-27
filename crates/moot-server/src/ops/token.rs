@@ -2,7 +2,7 @@ use moot_api::{
     ApiError, CreateToken, ErrorCode, List, ListTokens, NewToken, Nothing, RevokeToken, Role, Token, UserKind, UserRef,
 };
 
-use super::Cx;
+use super::{Cx, invalid};
 use crate::store::{self, Transaction};
 use crate::{App, auth, text};
 
@@ -20,6 +20,9 @@ pub async fn create(app: &App, cx: &Cx, input: CreateToken) -> Result<NewToken, 
         let conflict = |text: String| Err(ApiError::new(ErrorCode::Conflict, text).into());
         if store::is_deactivated(tx, of)? {
             return conflict(format!("{} is deactivated.", store::user(tx, &UserRef::Id(of))?.name));
+        }
+        if store::is_bot_of_webhook(tx, of)? {
+            return Err(invalid("A webhook’s bot has no tokens.").at("user").into());
         }
         if store::tokens_of(tx, of)?.len() >= MOST as usize {
             return conflict(format!("There are already {MOST} tokens. Revoke one first."));

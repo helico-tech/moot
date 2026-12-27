@@ -19,27 +19,30 @@ mod setup;
 mod token;
 mod typing;
 mod user;
+mod webhook;
 mod workspace;
 
 use std::net::IpAddr;
 use std::pin::Pin;
 
 use moot_api::{
-    Account, AccountShown, ApiError, Boot, Channel, CreateBot, CreateChannel, CreateInvite, CreateToken,
-    CreateWorkspace, DeleteFile, EditMessage, ErrorCode, EventPage, File, Finish, FinishPasskey, Invite, InviteShown,
-    JoinInvite, List, ListAccounts, ListChannels, ListEvents, ListMembers, ListMessages, ListTokens, ListUsers,
-    MakeSignInLink, MarkRead, Me, Member, Membership, Message, MessagePage, MyWorkspace, NewInvite, NewToken, Nothing,
-    OPS, OneChannel, OneFile, OneMember, OneMessage, OneUser, Op, OpenDm, Passkey, PickDemoPerson, PushKey,
-    ReactToMessage, RemovePasskey, RenamePasskey, RevokeInvite, RevokeSession, RevokeToken, Role, Scope,
-    SearchMessages, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetPresence, SetRole,
-    SetServerAdmin, SetupDone, ShowInvite, SignInLink, Start, StartInvite, StartSetup, SubscribePush, Token,
-    UnsubscribePush, UpdateAccount, UpdateChannel, UpdateUser, UpdateWorkspace, UseSignInLink, User, Who, Workspace,
+    Account, AccountShown, ApiError, Boot, Channel, CreateBot, CreateChannel, CreateInvite, CreateToken, CreateWebhook,
+    CreateWorkspace, DeleteFile, DeleteWebhook, EditMessage, ErrorCode, EventPage, File, Finish, FinishPasskey, Invite,
+    InviteShown, JoinInvite, List, ListAccounts, ListChannels, ListEvents, ListMembers, ListMessages, ListTokens,
+    ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership, Message, MessagePage, MyWorkspace, NewInvite,
+    NewToken, NewWebhook, Nothing, OPS, OneChannel, OneFile, OneMember, OneMessage, OneUser, Op, OpenDm, Passkey,
+    PickDemoPerson, PushKey, ReactToMessage, RemovePasskey, RenamePasskey, RevokeInvite, RevokeSession, RevokeToken,
+    Role, Scope, SearchMessages, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify,
+    SetPresence, SetRole, SetServerAdmin, SetupDone, ShowInvite, SignInLink, Start, StartInvite, StartSetup,
+    SubscribePush, Token, UnsubscribePush, UpdateAccount, UpdateChannel, UpdateUser, UpdateWorkspace, UseSignInLink,
+    User, Webhook, Who, Workspace,
 };
 use serde_json::Value;
 
 use crate::auth::{Asks, Browser, Caller, Key, SignedIn, sign_in_first, touch};
 use crate::passkeys::{self, Site};
 use crate::{App, Server, Shared};
+pub(crate) use message::send as send_message;
 pub(crate) use workspace::first_things;
 
 /// What a handler knows of the request.

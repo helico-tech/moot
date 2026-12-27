@@ -2,9 +2,9 @@
 
 use serde_json::{Value, json};
 
-use crate::mcp;
 use crate::samples::sample;
 use crate::server::{Client, Options, TestServer, nothing};
+use crate::{hooks, mcp};
 
 /// A server that counts.
 async fn counting(options: Options) -> TestServer {
@@ -120,6 +120,27 @@ async fn searches_have_a_bucket_per_person() {
     cem.call("search.messages", hello).await;
     // She can still read and write.
     bea.call("message.send", json!({"channel": "general", "text": "Hello"})).await;
+}
+
+/// Whoever has the address of an incoming webhook can fill one channel only so fast, from wherever they post.
+#[tokio::test]
+async fn an_incoming_webhook_has_a_bucket() {
+    let s = counting(Options::default()).await;
+    let (one, _) = hooks::incoming(&s.owner(), json!("general")).await;
+    let (two, _) = hooks::incoming(&s.owner(), json!("general")).await;
+    let post = async |path: &str| hooks::post(&s, path, r#"{"text": "hi"}"#).await;
+    let mut taken = 0;
+    let e = loop {
+        match post(&one).await {
+            Ok(_) => taken += 1,
+            Err(e) => break e,
+        }
+    };
+    assert!((30..60).contains(&taken), "{taken}");
+    assert_eq!((e.status, e.code.as_str(), e.retry_after), (429, "rate_limited", Some(1)));
+    post(&two).await.unwrap();
+    // Nor does it hold up whoever made it.
+    s.owner().call("message.send", json!({"channel": "general", "text": "Hello"})).await;
 }
 
 /// All that ask for the secret of a link, per address: whoever guesses gets nowhere, signed in or not.

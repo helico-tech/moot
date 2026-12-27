@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use tokio::join;
 use tokio::time::sleep;
 
+use crate::hooks;
 use crate::passkey::{Passkey, Says};
 use crate::samples::sample;
 use crate::server::{ApiError, Client, Options, TestServer, nothing};
@@ -799,8 +800,8 @@ async fn no_secret_is_in_the_databases() {
     }
 }
 
-/// Of a link that is open and one that was used, of an access token, of three sessions, and of a passkey that was made and used.
-async fn secrets_of(s: &TestServer) -> [String; 13] {
+/// Of a link that is open and one that was used, of an access token, of an incoming webhook, of three sessions, and of a passkey that was made and used.
+async fn secrets_of(s: &TestServer) -> [String; 14] {
     let ada = s.member("ada").await;
     let link = ada.call("account.sign_in_link", nothing()).await["url"].as_str().unwrap().to_string();
     let link = link.split_once('#').unwrap().1.to_string();
@@ -817,7 +818,10 @@ async fn secrets_of(s: &TestServer) -> [String; 13] {
     let token = text(&ada.call("token.create", json!({"name": "laptop"})).await["secret"]);
     let program = ada.clone().without("cookie").with("authorization", &format!("Bearer {token}"));
     program.call("client.boot", nothing()).await;
+    let (hook, _) = hooks::incoming(&s.owner(), json!("general")).await;
+    hooks::post(s, &hook, r#"{"text": "built"}"#).await.unwrap();
     [
+        hook.rsplit('/').next().unwrap().to_string(),
         link,
         used,
         token,

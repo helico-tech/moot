@@ -3503,6 +3503,159 @@
           }
         }
       }
+    },
+    "/{workspace}/api/v1/webhook.create": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "webhook.create",
+        "summary": "Makes an address where another tool posts into a channel, or sends the events of the workspace to one. Its secret is told only once.",
+        "tags": [
+          "webhook"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWebhook"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewWebhook"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/{workspace}/api/v1/webhook.list": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "webhook.list",
+        "summary": "The webhooks, without their secrets.",
+        "tags": [
+          "webhook"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Nothing"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/{workspace}/api/v1/webhook.delete": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "webhook.delete",
+        "summary": "Deletes a webhook. It stops at once, and what an incoming one wrote stays.",
+        "tags": [
+          "webhook"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteWebhook"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Nothing"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4588,6 +4741,66 @@
         },
         "required": [
           "token"
+        ]
+      },
+      "CreateWebhook": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/WebhookKind",
+            "description": "Whether it posts into a channel, or gets the events of the workspace"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What stands above its messages. An outgoing one is called as its host without it"
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChannelRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Incoming: the channel it posts in, by name or id"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Outgoing: where the events go, with https:// or http://"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "WebhookKind": {
+        "type": "string",
+        "enum": [
+          "incoming",
+          "outgoing"
+        ],
+        "description": "Which way the messages go."
+      },
+      "DeleteWebhook": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "webhook_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its id, from the list"
+          }
+        },
+        "required": [
+          "webhook_id"
         ]
       },
       "ErrorBody": {
@@ -6969,6 +7182,134 @@
           "out"
         ],
         "description": "Where somebody stands with a workspace: never there, in it, or taken out of it."
+      },
+      "NewWebhook": {
+        "type": "object",
+        "properties": {
+          "webhook": {
+            "$ref": "#/components/schemas/Webhook"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Incoming: where the other tool posts `{\"text\": \"…\"}`."
+          },
+          "secret": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Outgoing: the key that moot signs with. The receiver checks `X-Moot-Signature` with it."
+          }
+        },
+        "required": [
+          "webhook",
+          "url",
+          "secret"
+        ],
+        "description": "What it is used with is told only here."
+      },
+      "Webhook": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/WebhookKind"
+          },
+          "name": {
+            "type": "string"
+          },
+          "channel_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Incoming: where it posts."
+          },
+          "user_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Incoming: the bot that its messages are from."
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Outgoing: where the events go."
+          },
+          "created_by": {
+            "type": "integer",
+            "format": "int64",
+            "description": "An outgoing one works for as long as this person is an admin."
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "Unix milliseconds, UTC."
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "channel_id",
+          "user_id",
+          "url",
+          "created_by",
+          "created_at"
+        ],
+        "description": "Incoming: an address where another tool posts into a channel. Outgoing: an address that moot sends its events to."
+      },
+      "WebhookList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Webhook"
+            }
+          },
+          "count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The length of `items`."
+          },
+          "limit": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "The most there could be."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "Whether more exist."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Send it back as `cursor` for the next page. `null` on the last one."
+          }
+        },
+        "required": [
+          "items",
+          "count",
+          "limit",
+          "truncated",
+          "next_cursor"
+        ]
       }
     },
     "securitySchemes": {

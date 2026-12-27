@@ -1,0 +1,242 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { ApiError, call, type Input as InputOf, type Output, type Schema, words } from "@/api/client";
+import { useBoot } from "@/app/boot";
+import { Avatar } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
+import { Code } from "@/components/ui/code";
+import { Combobox } from "@/components/ui/combobox";
+import { CopyField } from "@/components/ui/copy-field";
+import { Dialog, DialogClose } from "@/components/ui/dialog";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Field } from "@/components/ui/field";
+import { FormNotice } from "@/components/ui/form-notice";
+import { IconButton } from "@/components/ui/icon-button";
+import { Input } from "@/components/ui/input";
+import { ListRow } from "@/components/ui/list-row";
+import { Menu, MenuItem, MenuTitle } from "@/components/ui/menu";
+import { toast } from "@/components/ui/toast";
+import { Ask } from "@/features/channels/Ask";
+import { useChannels } from "@/features/conversation/channels";
+import { openedFrom } from "@/lib/focus";
+import { usePhone } from "@/lib/phone";
+import { useStill } from "@/lib/still";
+import { Content } from "./Content";
+import { WebhooksSkeleton } from "./WebhooksSkeleton";
+
+type Webhook = Schema<"Webhook">;
+type Kind = Webhook["kind"];
+
+const WEBHOOKS = ["webhook.list"] as const, START = "new-webhook";
+
+/** `/settings/webhooks`, for admins: where other tools post into a channel, and where moot sends its events. */
+export function Webhooks() {
+  const boot = useBoot(), qc = useQueryClient(), phone = usePhone();
+  // No event tells of them: they are read again when the tab is shown.
+  const { data, error, refetch } = useQuery({ queryKey: WEBHOOKS, queryFn: ({ signal }) => call("webhook.list", {}, signal), refetchOnWindowFocus: "always" });
+  const mine = (id: number | null) => boot.channels.some((channel) => channel.id === id);
+  const { channels, loaded } = useChannels(data?.items.some(({ kind, channel_id }) => kind === "incoming" && !mine(channel_id)) ?? false);
+  const [wanted, setWanted] = useState<{ kind: Kind; key: number }>(), [makes, setMakes] = useState(false), [one, setOne] = useState<Webhook>(), [asks, setAsks] = useState(false);
+  // An item of a menu is gone by then, and the button of the menu had the focus before. A row that has gone took its button along.
+  const opener = useRef<Element>(null), start = () => document.getElementById(START), back = () => openedFrom(opener.current) ?? start();
+
+  if (!data) return error ? (
+    <EmptyState
+      icon="warning"
+      title="Can’t load the webhooks"
+      text="Check your connection and try again."
+      action={<Button onClick={(event) => { event.currentTarget.closest("main")?.focus(); void refetch(); }}>Try again</Button>}
+    />
+  ) : <WebhooksSkeleton />;
+
+  const make = (kind: Kind) => () => { setWanted({ kind, key: (wanted?.key ?? 0) + 1 }); setMakes(true); };
+  const button = (
+    <Menu trigger={<Button id={START} variant="primary" icon="plus">New webhook</Button>}>
+      <MenuItem onClick={make("incoming")}>Incoming webhook</MenuItem>
+      <MenuItem onClick={make("outgoing")}>Outgoing webhook</MenuItem>
+    </Menu>
+  );
+  const remove = async ({ id }: Webhook) => {
+    await call("webhook.delete", { webhook_id: id });
+    qc.setQueryData<Output<"webhook.list">>(WEBHOOKS, (list) => list && { ...list, items: list.items.filter((one) => one.id !== id) });
+  };
+
+  const row = (one: Webhook) => {
+    const maker = boot.users.find(({ id }) => id === one.created_by), channel = channels.find(({ id }) => id === one.channel_id), bot = boot.users.find(({ id }) => id === one.user_id);
+    const incoming = one.kind === "incoming", title = incoming ? one.name : one.url!, by = one.created_by === boot.me.user.id ? "you" : (maker?.name ?? "somebody");
+    // The server says nothing of a private channel that you are not in but its id.
+    const text = !incoming ? `Made by ${by}` : channel ? `#${channel.name}` : loaded || mine(one.channel_id) ? "In a private channel" : " ";
+    const wrong = !incoming && maker && (maker.role === "member" || maker.deactivated_at !== null) ? `Stopped, because ${maker.name} is no longer an admin. Make a new one.` : undefined;
+    const named = `${title}, ${wrong ?? text}`; // two can have the same name
+    const ask = ({ currentTarget }: MouseEvent) => { opener.current = phone ? document.getElementById(`webhook-${one.id}`) : currentTarget; setOne(one); setAsks(true); };
+    return (
+      <ListRow
+        key={one.id}
+        start={incoming && <Avatar user={bot ?? { id: one.id, name: one.name, kind: "bot" }} />}
+        title={title}
+        text={text}
+        wrong={wrong}
+        actions={phone ? (
+          <Menu align="end" trigger={<IconButton id={`webhook-${one.id}`} icon="more" label={`More about ${named}`} />}>
+            <MenuTitle title={title} text={wrong ?? text} />
+            <MenuItem icon="trash" danger onClick={ask}>Delete</MenuItem>
+          </Menu>
+        ) : <Button size="sm" aria-label={`Delete ${named}`} onClick={ask}>Delete</Button>}
+      />
+    );
+  };
+  const group = (title: string, kind: Kind) => {
+    const items = data.items.filter((one) => one.kind === kind);
+    return items.length > 0 && (
+      <section className="mt-6">
+        <h2 className="mb-2 text-sm font-semibold">{title}</h2>
+        <ul aria-label={title} className="-mx-2">{items.map(row)}</ul>
+      </section>
+    );
+  };
+  return (
+    <>
+      {data.items.length === 0 ? <EmptyState icon="webhook" title="No webhooks yet" text="Let another tool post into a channel, or send moot’s events to an address." action={button} /> : (
+        <Content>
+          {button}
+          {group("Incoming", "incoming")}
+          {group("Outgoing", "outgoing")}
+        </Content>
+      )}
+      {/* Another key each time: it starts anew. */}
+      {wanted?.kind === "incoming" && <NewIncoming key={wanted.key} open={makes} setOpen={setMakes} back={start} />}
+      {wanted?.kind === "outgoing" && <NewOutgoing key={wanted.key} open={makes} setOpen={setMakes} back={start} />}
+      {one && (
+        <Ask
+          title={`Delete “${one.name}”?`}
+          text={one.kind === "incoming" ? "Its address stops working at once." : `Events are no longer sent to ${one.url}.`}
+          verb="Delete"
+          open={asks}
+          onClose={() => setAsks(false)}
+          onYes={() => remove(one)}
+          back={back}
+        />
+      )}
+    </>
+  );
+}
+
+type Props = { open: boolean; setOpen: (open: boolean) => void; back: () => Element | null };
+
+/** Which field is wrong, and how. */
+type Wrong = Partial<Record<"name" | "channel" | "url", string>>;
+
+function NewIncoming(props: Props) {
+  const { channels } = useBoot(), [name, setName] = useState(""), [channel, setChannel] = useState<number | null>(null);
+  const into = channels.filter(({ kind, me, archived_at }) => kind !== "dm" && me && archived_at === null).sort((a, b) => a.name!.localeCompare(b.name!));
+  return (
+    <NewWebhook
+      {...props}
+      title="New incoming webhook"
+      input={{ kind: "incoming", name, channel }}
+      check={() => ({ ...(!name.trim() && { name: "Enter a name." }), ...(channel === null && { channel: "Pick a channel." }) })}
+      made={({ url }) => (
+        <>
+          <CopyField label="Address" value={url!} />
+          <p>Copy it now. You won’t see it again.</p>
+          <div className="flex flex-col gap-2 border-t pt-4">
+            <p>To try it, run this:</p>
+            <CopyField block label="Command" value={`curl -d '{"text": "Hello"}' ${url}`} />
+          </div>
+        </>
+      )}
+    >
+      {(wrong) => (
+        <>
+          <Field label="Name" error={wrong.name}><Input autoComplete="off" value={name} onValueChange={setName} /></Field>
+          <Field label="Channel" hint="Where its messages go." error={wrong.channel}>
+            <Combobox
+              options={into.map((one) => ({ id: one.id, name: one.name!, icon: one.kind === "private" ? "lock" : "hash" }))}
+              placeholder="Channel name"
+              empty={(typed) => (typed.trim() ? `No channel called “${typed.trim()}”` : "You’re in no channel.")}
+              value={channel}
+              onValueChange={setChannel}
+            />
+          </Field>
+        </>
+      )}
+    </NewWebhook>
+  );
+}
+
+function NewOutgoing(props: Props) {
+  const [url, setUrl] = useState("");
+  return (
+    <NewWebhook
+      {...props}
+      title="New outgoing webhook"
+      input={{ kind: "outgoing", url }}
+      check={() => ({ ...(!url.trim() && { url: "Enter an address." }) })}
+      made={({ secret }) => (
+        <>
+          <CopyField label="Signing secret" value={secret!} />
+          <p>Copy it now. You won’t see it again.</p>
+          <p className="border-t pt-4">With it, the program at that address can check that an event is from moot: the header <Code>X-Moot-Signature</Code>.</p>
+        </>
+      )}
+    >
+      {(wrong) => (
+        <Field label="Address" hint="It gets everything that happens in public channels." error={wrong.url}>
+          <Input type="url" autoComplete="off" value={url} onValueChange={setUrl} />
+        </Field>
+      )}
+    </NewWebhook>
+  );
+}
+
+type NewProps = Props & {
+  title: string;
+  input: InputOf<"webhook.create">;
+  /** What is wrong with it before it is sent. */
+  check: () => Wrong;
+  /** What is shown once. */
+  made: (made: Schema<"NewWebhook">) => ReactNode;
+  children: (wrong: Wrong) => ReactNode;
+};
+
+/** Asks, makes it, and shows once what it is used with. */
+function NewWebhook({ open, setOpen, back, title, input, check, made: show, children }: NewProps) {
+  const qc = useQueryClient(), [made, setMade] = useState<Schema<"NewWebhook">>(), [wrong, setWrong] = useState<Wrong>({}), [failure, setFailure] = useState<string>();
+  const [sending, setSending] = useState(false), waits = useStill(open);
+  // The button that made it is gone.
+  const shown = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (made) shown.current?.querySelector("button")?.focus(); }, [made]);
+
+  const create = async () => {
+    const found = check(), still = waits();
+    setFailure(undefined);
+    setWrong(found);
+    if (Object.keys(found).length > 0) return false;
+    setSending(true);
+    try {
+      const made = await call("webhook.create", input);
+      void qc.invalidateQueries({ queryKey: WEBHOOKS }); // also when nobody waits for it any more: then it can be deleted
+      if (still()) setMade(made);
+    } catch (error) {
+      if (!still()) toast(words(error), { kind: "error" });
+      else if (error instanceof ApiError && (error.field === "name" || error.field === "channel" || error.field === "url")) setWrong({ [error.field]: error.message });
+      else setFailure(words(error));
+    }
+    if (still()) setSending(false);
+    return false; // it can be sent again
+  };
+  return (
+    <Dialog
+      title={title}
+      open={open}
+      onOpenChange={setOpen}
+      onSubmit={create}
+      once={made !== undefined}
+      back={back}
+      buttons={made ? <DialogClose>Done</DialogClose> : <><DialogClose /><Button type="submit" variant="primary" loading={sending}>Create</Button></>}
+    >
+      {failure && <FormNotice kind="error">{failure}</FormNotice>}
+      {made ? <div ref={shown} className="flex flex-col gap-4">{show(made)}</div> : children(wrong)}
+    </Dialog>
+  );
+}

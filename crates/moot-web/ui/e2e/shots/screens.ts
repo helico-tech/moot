@@ -78,6 +78,16 @@ const sameToken = (page: Page) => page.route("**/api/v1/token.create", async (ro
   const response = await route.fetch(), made = (await response.json()) as Output<"token.create">;
   await route.fulfill({ response, json: { ...made, secret: "moot_demo-token-not-real-0000000000000000000000000" } });
 });
+/** The same for the address of a webhook. */
+const sameWebhook = (page: Page) => page.route("**/api/v1/webhook.create", async (route) => {
+  const response = await route.fetch(), made = (await response.json()) as Output<"webhook.create">;
+  await route.fulfill({ response, json: { ...made, url: "https://chat.example.com/harbour-bikes/hooks/demo-webhook-not-real-000000000000000000000" } });
+});
+const newWebhook = (kind: "Incoming" | "Outgoing") => async (page: Page) => {
+  await press(page, "New webhook");
+  await page.getByRole("menuitem", { name: `${kind} webhook` }).click();
+  await page.getByRole("dialog", { name: `New ${kind.toLowerCase()} webhook` }).waitFor();
+};
 /** An item of the ⋯ of a passkey of Mia, or of somebody on the server. */
 const about = (name: string, item?: string) => async (page: Page) => {
   await page.getByRole("button", { name: `More about ${name}`, exact: true }).click();
@@ -813,6 +823,23 @@ export const screens: Screen[] = [
     reach: async (page) => {
       await press(page, "New bot");
       await fill(page, { Name: "Stock bot" });
+    },
+  },
+  { id: "settings/webhooks", path: "/settings/webhooks" },
+  { id: "settings/webhooks-empty", path: "/settings/webhooks", server: "empty", before: ownServer },
+  { id: "settings/webhook-incoming", path: "/settings/webhooks", reach: newWebhook("Incoming") },
+  { id: "settings/webhook-outgoing", path: "/settings/webhooks", reach: newWebhook("Outgoing") },
+  {
+    id: "settings/webhook-created",
+    path: "/settings/webhooks",
+    before: sameWebhook,
+    reach: async (page) => {
+      await newWebhook("Incoming")(page);
+      await fill(page, { Name: "Build bot" });
+      await page.getByRole("combobox", { name: "Channel" }).fill("deploys");
+      await page.getByRole("option", { name: "deploys" }).click();
+      await press(page, "Create");
+      await page.getByRole("group", { name: "Address" }).waitFor();
     },
   },
   { id: "not-found/conversation", path: "/c/99999" },

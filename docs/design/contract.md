@@ -1815,6 +1815,7 @@ its /64. Tests can switch the buckets off ([testing.md](testing.md#22-testserver
 | tokens of one user | 50 |
 | push subscriptions of one user | 20, then the oldest goes |
 | webhooks of a workspace | 50 |
+| characters in the address of an outgoing webhook | 2 000 |
 | streams of one user, per workspace | 20 |
 | uploads of one user at the same time, per workspace | 10, then `rate_limited`. Each holds two open files for as long as its sender likes |
 | downloads of one user at the same time, per workspace | 20. The next one waits its turn, and after 30 seconds it is `rate_limited` |

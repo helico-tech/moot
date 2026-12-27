@@ -81,6 +81,15 @@ pub fn percent_encoded(text: &str) -> String {
     all
 }
 
+/// Text of a tool that nobody can ask to write less: what is too long ends in `…`.
+pub fn cut(text: &str) -> String {
+    let text = block(text);
+    if text.chars().nth(MAX_MESSAGE).is_none() {
+        return text;
+    }
+    text.chars().take(MAX_MESSAGE - 1).chain(['…']).collect()
+}
+
 /// What a client marks its own message with. It is taken as it is.
 pub fn nonce(text: &str) -> Result<(), ApiError> {
     if text.is_empty() || text.len() > MAX_NONCE || !text.bytes().all(|b| b.is_ascii_graphic() || b == b' ') {
@@ -166,6 +175,17 @@ pub fn handle(text: &str) -> Result<String, ApiError> {
         return Err(invalid("That handle is taken."));
     }
     Ok(handle.into())
+}
+
+/// The handle for a bot that is called so: `Workshop bot` is `workshop-bot`. Somebody can have it already, or it can be a word
+/// that nobody can have.
+pub fn handle_of(name: &str) -> String {
+    let inside = |c: char| matches!(c, 'a'..='z' | '0'..='9' | '.' | '_' | '-');
+    let handle: String = name.to_lowercase().chars().map(|c| if inside(c) { c } else { '-' }).collect();
+    let handle: String =
+        handle.trim_start_matches(|c: char| !c.is_ascii_lowercase()).chars().take(MAX_HANDLE).collect();
+    let handle = handle.trim_end_matches(|c: char| !c.is_ascii_alphanumeric());
+    if handle.is_empty() { "hook".into() } else { handle.into() }
 }
 
 /// The handle of somebody who gives way: `mia-2`. Shorter at the end when it would be too long.
@@ -356,6 +376,42 @@ mod tests {
         ] {
             assert_eq!(numbered(before, n), after);
             assert_eq!(handle(&after), Ok(after));
+        }
+    }
+
+    #[test]
+    fn a_bot_has_the_handle_of_its_name() {
+        for (name, handle) in [
+            ("Workshop bot", "workshop-bot".to_string()),
+            ("  2nd Build!  ", "nd-build".into()),
+            ("CI/CD — main", "ci-cd---main".into()),
+            ("Lucía", "luc-a".into()),
+            ("release.v2_x", "release.v2_x".into()),
+            ("デプロイ", "hook".into()),
+            ("1234", "hook".into()),
+            ("🚲", "hook".into()),
+            (&"a".repeat(80), "a".repeat(32)),
+            // The 32nd character is a dash.
+            (&format!("{} b", "a".repeat(31)), "a".repeat(31)),
+        ] {
+            assert_eq!(handle_of(name), handle);
+            assert_eq!(super::handle(&handle), Ok(handle));
+        }
+        // Nobody can have it, so the bot gets the next one.
+        assert_eq!((handle_of("Everyone"), numbered("everyone", 2)), ("everyone".into(), "everyone-2".into()));
+        assert!(handle("everyone").is_err() && handle("everyone-2").is_ok());
+    }
+
+    #[test]
+    fn what_is_too_long_is_cut() {
+        for (text, cut) in [
+            ("é".repeat(8000), "é".repeat(8000)),
+            ("é".repeat(8001), "é".repeat(7999) + "…"),
+            // What is not kept does not count.
+            (" \r\n".repeat(9000) + &"a\r\n".repeat(4000), "a\n".repeat(4000).trim_end().into()),
+        ] {
+            assert_eq!(super::cut(&text), cut);
+            assert_eq!(message(&cut), Ok(cut));
         }
     }
 

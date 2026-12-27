@@ -12,6 +12,7 @@ mod people;
 mod push;
 mod reactions;
 mod tokens;
+mod webhooks;
 mod workspaces;
 
 use std::fmt;
@@ -69,6 +70,10 @@ pub use push::{
 };
 pub use reactions::{add_reaction, remove_reaction};
 pub use tokens::{no_token, remove_token, token, tokens_of};
+pub use webhooks::{
+    Due, Hook, Way, add_webhook, is_bot_of_webhook, leave_channels, move_cursor, next_for, outgoing, remove_webhook,
+    webhook, webhook_behind, webhooks,
+};
 pub use workspaces::{
     Place, add_membership, add_workspace, all_workspaces, call_workspace, make_ready, remove_unready, set_membership,
     set_memberships, workspaces, workspaces_in, workspaces_of, workspaces_of_session,
@@ -92,6 +97,7 @@ impl Kind {
                 include_str!("../../migrations/workspace/0001_start.sql"),
                 include_str!("../../migrations/workspace/0002_files.sql"),
                 include_str!("../../migrations/workspace/0003_push.sql"),
+                include_str!("../../migrations/workspace/0004_webhooks.sql"),
             ],
         }
     }

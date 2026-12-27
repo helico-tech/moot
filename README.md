@@ -86,6 +86,18 @@ Every command has `--help`, and `--json` for programs: then the answer is one li
 `--server <url>` asks another workspace than the last one you signed in to. The token stays in `~/.config/moot`, in a file that only you can
 read, and it goes to no other address than its own.
 
+## From other tools
+
+An admin makes a webhook under Settings, Webhooks. An incoming one is an address that posts into one channel, in the shape that Slack's
+webhooks have:
+
+```sh
+curl -d '{"text": "Build 212 passed"}' https://chat.example.com/harbour-bikes/hooks/<token>
+```
+
+An outgoing one sends what happens in public channels to an address of yours. How to check its signature is in
+[the contract](docs/design/contract.md#8-webhooks).
+
 ## In a project folder
 
 A moot for one project, for the people at this computer. It has data and a port of its own, beside every other moot there.
