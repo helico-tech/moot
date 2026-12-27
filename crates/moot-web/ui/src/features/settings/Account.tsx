@@ -32,6 +32,8 @@ type Session = Schema<"Session">;
 
 const PASSKEYS = ["passkey.list"] as const, SESSIONS = ["auth.sessions"] as const;
 const HOUR = 3_600_000;
+/** So long after a row has gone nothing else is signed out: the second press of a double click finds the next row in its place. */
+const SETTLES = 500;
 
 /** `/settings/account`: what is the same in all workspaces of whoever is here. */
 export function Account() {
@@ -253,13 +255,15 @@ function Rename({ one, open, onClose, back }: RenameProps) {
 }
 
 function Sessions({ list }: { list: List<Session> }) {
-  const qc = useQueryClient(), phone = usePhone(), signOut = use(SignOutContext), [ending, setEnding] = useState<number>();
+  const qc = useQueryClient(), phone = usePhone(), signOut = use(SignOutContext), [ending, setEnding] = useState<number>(), gone = useRef(-SETTLES);
 
   const end = async ({ id, current }: Session) => {
+    if (performance.now() - gone.current < SETTLES) return;
     if (current) return signOut();
     setEnding(id);
     try {
       await call("auth.revoke_session", { session_id: id });
+      gone.current = performance.now();
       // Its row goes, and the focus would go with it.
       document.querySelector("main")?.focus({ preventScroll: true });
       qc.setQueryData<Output<"auth.sessions">>(SESSIONS, (list) => list && { ...list, items: list.items.filter((one) => one.id !== id) });
