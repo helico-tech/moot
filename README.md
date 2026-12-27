@@ -97,7 +97,7 @@ Your account and the server itself have a token of their own, which opens no wor
 ```sh
 moot login https://chat.example.com                 # beside the login of your workspace
 moot account update --handle ben2
-moot workspace create Workshop workshop              # for a server admin
+moot workspace create Workshop workshop              # for a server admin, with a token that may manage
 ```
 
 ## From an agent

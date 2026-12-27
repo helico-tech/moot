@@ -240,7 +240,10 @@ pub async fn call(place: &Place, cx: &Cx, op: Row, input: Result<Value, ApiError
     match op.who {
         _ if answered.is_some() => {}
         Who::Anyone => {}
-        Who::Account | Who::ServerAdmin => drop(cx.account()?),
+        Who::Account | Who::ServerAdmin => {
+            cx.account()
+                .map_err(|e| if op.id == "invite.join" { invite::or_open_it(e, cx, input.as_ref().ok()) } else { e })?;
+        }
         Who::Member | Who::Admin if cx.asks.caller.is_none() => drop(cx.account()?),
         Who::Member | Who::Admin => {}
     }

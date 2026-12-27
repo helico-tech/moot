@@ -1075,13 +1075,15 @@ async fn login_to_the_server() {
     assert!(other["manage_until"].is_i64());
     let shown = ok(home, &["whoami"]);
     let begins = format!(
-        "@mia, Mia Larsen, may write\nCommands go to {there}\n\nYour other logins:\n{url}  @mia, Mia Larsen, may manage until "
+        "@mia, Mia Larsen, may write\nCommands go to {there}\nCommands of the server go to {url}\n\n\
+         Your other logins:\n{url}  @mia, Mia Larsen, may manage until "
     );
     assert!(shown.starts_with(&begins), "{shown}");
     // Somebody else's moot, whose server does not answer, is in its own line, and with `--server` that one comes first.
     let shown = ok(home, &["whoami", "--server", &url]);
     assert!(
-        shown.contains(&format!("Commands go to {url}\n")) && shown.contains(&format!("\n{there}  @mia")),
+        shown.contains(&format!("Commands go to {url}\n\nYour other logins:\n"))
+            && shown.contains(&format!("\n{there}  @mia")),
         "{shown}"
     );
 
@@ -1120,6 +1122,12 @@ async fn login_to_the_server() {
     assert_eq!(run(home, &["logout"]), (Some(2), String::new(), format!("Say where: moot logout {url}\n")));
     let who = mine(&ok(home, &["whoami", "--json"]));
     assert_eq!((&who["current"], &who["others"][0]["address"]), (&Value::Null, &json!(url)));
+    // A command of the server says where it can go, and nobody makes another token for nothing.
+    let which = (Some(2), String::new(), format!("Say which server: --server {url}\n"));
+    assert_eq!(run(home, &["account", "show"]), which);
+    let none =
+        "Sign in first: moot login https://chat.example.com/harbour-bikes, with the address of your workspace.\n";
+    assert_eq!(run(home, &["channels"]), (Some(3), String::new(), none.into()));
     ok(home, &["account", "show", "--server", &url]);
 
     // Revoked in the browser: `whoami` says so, and to sign out is no error.

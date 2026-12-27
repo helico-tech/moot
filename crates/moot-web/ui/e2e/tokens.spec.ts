@@ -118,6 +118,8 @@ test("the page of the server is for everybody, also on a phone @webkit", async (
   await button(his, "New token").tap();
   await expect(his.getByRole("radio", { name: "Read", exact: true })).toHaveAccessibleDescription("Look at your account, your passkeys and where you are signed in");
   await expect(his.getByRole("radio", { name: "Write", exact: true })).toHaveAccessibleDescription("Also change your handle, and name your passkeys");
+  const manage = { name: "Manage", exact: true };
+  await expect(his.getByRole("radio", manage)).toHaveAccessibleDescription("Do everything that you may do. For the big things it still asks you");
   await button(his, "Cancel").tap();
   await button(his, "Back to Test").tap();
   await expect(his).toHaveURL(`${server.url}/test`);
@@ -126,6 +128,9 @@ test("the page of the server is for everybody, also on a phone @webkit", async (
   const hers = await mia.open(`${server.url}/server/workspaces`, { size: "phone" });
   await hers.getByRole("link", { name: /^Access tokens/ }).tap();
   await expect(hers.getByRole("main", { name: "Access tokens of the server" })).toBeFocused();
+  await button(hers, "New token").tap();
+  await expect(hers.getByRole("radio", manage)).toHaveAccessibleDescription("Do everything that you may do, also with workspaces and people. For the big things it still asks you");
+  await button(hers, "Cancel").tap();
   await button(hers, "Back to workspaces").tap();
   await expect(hers.getByRole("main", { name: "Workspaces" })).toBeVisible();
 });

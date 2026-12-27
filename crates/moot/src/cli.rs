@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 use crate::args::{self, kebab};
 use crate::files;
 use crate::help;
-use crate::login::Logins;
+use crate::login::{Logins, is_server};
 use crate::project::Project;
 use crate::serve::{home, workspace_url};
 use crate::show::{self, Names, plain};
@@ -248,6 +248,15 @@ impl From<String> for Address {
     }
 }
 
+/// Nobody said where, and the last login is signed out. That of a server can be left: then nobody needs another token for it.
+fn no_last(scope: Scope, logins: &Logins) -> Failure {
+    let servers: Vec<_> = logins.urls().filter(|url| is_server(url)).map(|url| format!("--server {url}")).collect();
+    if scope == Scope::Workspace || servers.is_empty() {
+        return nobody(scope);
+    }
+    Failure::here(ErrorCode::Invalid, format!("Say which server: {}", servers.join(", or ")))
+}
+
 /// Nobody said where, and nobody is signed in.
 pub fn nobody(scope: Scope) -> Failure {
     let text = match scope {
@@ -272,14 +281,16 @@ pub fn address(scope: Scope, who: Who, args: &ArgMatches) -> Result<Address, Fai
             Scope::Workspace => Address::in_project(&project, "--server"),
         };
     }
-    let stored = || Ok::<_, Failure>(Logins::load()?.last().and_then(|url| workspace_url(url).ok()));
     let (server, workspace) = match typed {
         Some(typed) => typed.clone(),
-        None => match stored()? {
-            Some(last) => last,
-            None if who == Who::Anyone => (HERE.into(), None),
-            None => return Err(nobody(scope)),
-        },
+        None => {
+            let logins = Logins::load()?;
+            match logins.last().and_then(|url| workspace_url(url).ok()) {
+                Some(last) => last,
+                None if who == Who::Anyone => (HERE.into(), None),
+                None => return Err(no_last(scope, &logins)),
+            }
+        }
     };
     match (scope, workspace) {
         (Scope::Server, _) => Ok(server.into()),

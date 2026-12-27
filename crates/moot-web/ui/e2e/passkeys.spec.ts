@@ -110,8 +110,11 @@ test("E7-07 a second device", async ({ browser, server, expectErrors, page: phon
   await expect(rows(page, "Where you are signed in")).toHaveCount(3);
   expectErrors(/404/, /401/);
   await phone.goto(link);
+  // Not for how long: a link that a program asked for ends sooner.
+  await expect(phone.getByText("This link works once, and only for a short time.")).toBeVisible();
   await button(phone, USE).click();
   await expect(heading(phone, "This link doesn’t work any more")).toBeVisible();
+  await expect(phone.getByText("It works once, and only for a short time. Make a new one")).toBeVisible();
 
   // Out, and in with it.
   await phone.goto("/settings/account");

@@ -190,7 +190,7 @@ Every list has one envelope. The API answers with it and the CLI prints it:
 | `message` | one plain sentence that a person can act on. The web app shows it as it is; the texts are those of [ui.md, section 8](ui.md#8-wording) |
 | `field` | the input at fault, also one that is missing, unknown or of the wrong type; or `null`. A field that nobody knows is cut to 64 characters |
 | `retry_after` | whole seconds to wait. Any code can have it; today only `rate_limited` does. The `Retry-After` header says the same |
-| `open_url` | the page where a person can solve it. `unauthorized` has it when there is no key, or one that no longer works: `<url>/<workspace>/settings/tokens`, where one makes a token, and at the server `<url>/account/tokens`, which asks a browser to sign in first. `forbidden` has it when only the token stands in the way ([what a token may do](#what-a-token-may-do)): the same page. It is made from the address that was asked, so it tells nothing about whether a workspace is there. `needs_person` has it for a program: the page where a person [says yes](#a-person-says-yes) |
+| `open_url` | the page where a person can solve it. `unauthorized` has it when there is no key, or one that no longer works: `<url>/<workspace>/settings/tokens`, where one makes a token, and at the server `<url>/account/tokens`, which asks a browser to sign in first. At `invite.join` it is the invite link that was sent, when that is one of this server: there one joins, or makes the account. `forbidden` has it when only the token stands in the way ([what a token may do](#what-a-token-may-do)): the same page. It is made from the address that was asked, so it tells nothing about whether a workspace is there. `needs_person` has it for a program: the page where a person [says yes](#a-person-says-yes) |
 | `question` | what a program sends back to hear the answer. It is for who asked, and it is in no link |
 | `expires_at` | when that question is over |
 | `prove` | for a browser with a session: `passkey` or `provider`, what to show again ([fresh sessions](#a-fresh-session)) |
@@ -548,6 +548,7 @@ and `logs`.
 |---|---|
 | Nobody said where, and nobody is signed in | "Sign in first: moot login https://chat.example.com/harbour-bikes, with the address of your workspace.", exit 3 |
 | The same, for a command of the server | "Sign in to the server first: moot login https://chat.example.com, with the address of your server.", exit 3 |
+| The last login was signed out and that of a server is left, for a command of the server | "Say which server: --server https://chat.example.com", with ", or --server …" for each other one, exit 2 |
 | Nobody is signed in at that workspace | "Sign in first: moot login https://chat.example.com/harbour-bikes", exit 3 |
 | A server without a workspace, for a command of a workspace | "Say which workspace: --server https://chat.example.com/<workspace>", exit 2 |
 | Nobody said where, for a command of the server that needs nobody signed in | `http://localhost:8484` |
@@ -602,7 +603,7 @@ to, and else the last login. When the server does not answer it forgets it all t
 <page>", and exits 0. After it there is no last login when it was that one, and no other login takes its place.
 
 `moot whoami` shows who you are where a command without `--server` goes, what the token may do and until when, and below it your
-other logins. It asks each server for its own login only: `client.boot` and `token.list`, or `account.show` and `account.list_tokens`. One that does not answer, or whose
+other logins. When commands go to a workspace, and you are signed in to its server too, it also says "Commands of the server go to https://chat.example.com". It asks each server for its own login only: `client.boot` and `token.list`, or `account.show` and `account.list_tokens`. One that does not answer, or whose
 token has ended, says so in its line. It exits 3 when there is no login at all. With `--json` it is one object: `current` and `others`, each with `address`, `handle`,
 `name`, `may`, `manage_until`, `problem`. `current` is null when there is no last login. In a project folder that has no only workspace, or no login
 there, its `problem` says so.
@@ -1695,7 +1696,7 @@ has the address of the workspace in it.
 | `not_found`, "This invite link doesn’t work." | nobody has that secret, or there is no workspace at that address: word for word the same |
 | `gone` | it has ended, as in the [errors](#errors) |
 
-The secret of a link is in no log and in no error.
+The secret of a link is in no log, and in one error only: `unauthorized` of `invite.join` gives the link back in `open_url`, to whoever sent it.
 
 **`invite.show`** — In: `<url>: string`. Out: `{workspace_name: string, invited_by_name: string, expires_at: Time, me: "none" | "in" | "out"}`
 (`me` is about the account signed in here: `in` when it is in already, `out` when it was taken out, else

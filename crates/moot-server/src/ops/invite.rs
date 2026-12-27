@@ -4,6 +4,7 @@ use moot_api::{
 };
 
 use reqwest::Url;
+use serde_json::Value;
 
 use super::{Cx, account, channel, invalid};
 use crate::auth::{Opening, Way, add_person};
@@ -110,9 +111,9 @@ fn invite_for(
     }
 }
 
-/// The workspace that an invite link leads to, and the hash of its secret: contract.md, section 4, "invite, on the server". No error
-/// has the secret in it.
-fn behind(server: &Server, cx: &Cx, link: &str) -> Result<(App, [u8; 32]), ApiError> {
+/// An invite link of this server, with its workspace and its secret: contract.md, section 4, "invite, on the server". No error has the
+/// secret in it.
+fn ours(cx: &Cx, link: &str) -> Result<(Url, String, String), ApiError> {
     let wrong = |text: String| invalid(text).at("url");
     let not_one =
         || wrong("This is no invite link. One looks like https://chat.example.com/harbour-bikes/invite#…".into());
@@ -120,15 +121,29 @@ fn behind(server: &Server, cx: &Cx, link: &str) -> Result<(App, [u8; 32]), ApiEr
         Url::parse(link.trim()).ok().filter(|url| matches!(url.scheme(), "http" | "https")).ok_or_else(not_one)?;
     // Host and port: TLS may end at a proxy in front.
     let place = |url: &Url| url.host_str().map(|host| url.port().map_or(host.into(), |port| format!("{host}:{port}")));
-    let ours = cx.browser.address.as_deref().and_then(|url| place(&Url::parse(url).ok()?));
-    if ![ours, cx.browser.host.clone()].iter().flatten().any(|one| Some(one.to_ascii_lowercase()) == place(&url)) {
+    let here = cx.browser.address.as_deref().and_then(|url| place(&Url::parse(url).ok()?));
+    if ![here, cx.browser.host.clone()].iter().flatten().any(|one| Some(one.to_ascii_lowercase()) == place(&url)) {
         return Err(wrong(format!("This link is for another server: {}.", url.origin().ascii_serialization())));
     }
     let workspace = url.path().strip_prefix('/').and_then(|path| path.strip_suffix("/invite"));
     let secret = url.fragment().filter(|secret| !secret.is_empty());
     let (workspace, secret) = workspace.filter(|one| !one.is_empty()).zip(secret).ok_or_else(not_one)?;
+    let (workspace, secret) = (workspace.to_string(), secret.to_string());
+    Ok((url, workspace, secret))
+}
+
+/// The workspace that it leads to, and the hash of its secret.
+fn behind(server: &Server, cx: &Cx, link: &str) -> Result<(App, [u8; 32]), ApiError> {
+    let (_, workspace, secret) = ours(cx, link)?;
     // For an address that nobody has it is one without invites: the same answer, after the same work.
-    Ok((server.at(workspace), auth::hash(secret)))
+    Ok((server.at(&workspace), auth::hash(&secret)))
+}
+
+/// For whoever wants to join and has no account here: the way in is the link itself, where one joins or makes the account. They sent it,
+/// so this tells them nothing. Only one that leads here: nobody is sent to another site.
+pub fn or_open_it(e: ApiError, cx: &Cx, input: Option<&Value>) -> ApiError {
+    let link = input.and_then(|input| input["url"].as_str()).and_then(|link| ours(cx, link).ok());
+    ApiError { open_url: link.map(|(url, ..)| String::from(url).into()), ..e }
 }
 
 pub async fn show(server: &Server, cx: &Cx, input: InviteLink) -> Result<InviteShown, ApiError> {

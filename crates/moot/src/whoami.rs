@@ -12,6 +12,7 @@ use crate::cli::{self, Address, Client, Failure};
 use crate::help;
 use crate::login::{Logins, is_server, url_of};
 use crate::project::Project;
+use crate::serve::workspace_url;
 use crate::show::{self, plain};
 
 pub fn command() -> Command {
@@ -170,10 +171,18 @@ impl All {
         })
     }
 
+    /// Commands of the server use its own login, when there is one beside that of the workspace.
+    fn its_server(&self, workspace: &str) -> String {
+        let server =
+            workspace_url(workspace).ok().filter(|(_, workspace)| workspace.is_some()).map(|(server, _)| server);
+        let has_one = |server: &String| self.others.iter().any(|one| one.url().eq_ignore_ascii_case(server));
+        server.filter(has_one).map_or_else(String::new, |url| format!("Commands of the server go to {}\n", plain(&url)))
+    }
+
     fn people(&self) -> String {
         let mut text = match &self.current {
             Some(login) => match &login.address {
-                Some(url) => format!("{}\nCommands go to {}\n", login.line(), plain(url)),
+                Some(url) => format!("{}\nCommands go to {}\n{}", login.line(), plain(url), self.its_server(url)),
                 None => format!("{}\n", login.line()),
             },
             None => "No command goes anywhere by itself. Say where with --server, or sign in again with moot login.\n"

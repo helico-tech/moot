@@ -981,9 +981,9 @@ archive, access token, incoming webhook, outgoing webhook.
 | Another address | Passkeys do not work at this address · Open moot at {https://chat.example.com}. Whoever runs it sets the address with MOOT_URL. |
 | No HTTPS | moot needs HTTPS here · You sign in with a passkey, and browsers allow that only on a secure address with a name. On the computer that runs moot, open http://localhost:{8484}. For everybody else, put HTTPS in front of it. · How to do that (a link to the README) |
 | Old browser | This browser can’t use passkeys · Update it, or open moot in a new Chrome, Edge, Firefox or Safari. |
-| Sign-in link | Sign in on this device · This link works once, for one hour. · Sign in on this device (the button) |
+| Sign-in link | Sign in on this device · This link works once, and only for a short time. · Sign in on this device (the button) |
 | Sign-in link, then | You’re signed in, {Mia} · Make a passkey, so that you can sign in here again. (Not on this device: when it is not yours.) |
-| Sign-in link, ended | This link doesn’t work any more · It works once, for one hour. Make a new one where you are signed in, or ask a server admin. |
+| Sign-in link, ended | This link doesn’t work any more · It works once, and only for a short time. Make a new one where you are signed in, or ask a server admin. |
 | Passkey again | Use your passkey again · So that nobody else can do this while you are away from your screen. |
 | Login provider again | Sign in with {Harbour ID} again · So that nobody else can do this while you are away from your screen. You come back to this page. Then do it once more. |
 | Login provider, did not work | You did not sign in with {Harbour ID}. · That took too long. Try again. · Signing in with {Harbour ID} did not work. Try again. · moot can’t reach {Harbour ID} right now. Try again later. |
@@ -1105,7 +1105,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | Token never used | Not used yet |
 | Tokens of a workspace, at the end | To look after your account and the server from the command line, make an access token of the server. (the last five words are a link) |
 | Tokens of the server | Access tokens of the server (in the navigation: Access tokens) · A token lets the command line or an agent act as you at the server. It opens no workspace. |
-| New token of the server | as a new token, and: It opens no workspace. (in the place of For {Harbour Bikes} only.) · Read: Look at your account, your passkeys and where you are signed in · Write: Also change your handle, and name your passkeys · Manage: Do everything that you may do. For the big things it still asks you · On the command line, run this and paste the token: `moot login {https://chat.example.com}` · For an agent, the MCP address: `{https://chat.example.com}/mcp` |
+| New token of the server | as a new token, and: It opens no workspace. (in the place of For {Harbour Bikes} only.) · Read: Look at your account, your passkeys and where you are signed in · Write: Also change your handle, and name your passkeys · Manage: Do everything that you may do. For the big things it still asks you (for a server admin: Do everything that you may do, also with workspaces and people. For the big things it still asks you) · On the command line, run this and paste the token: `moot login {https://chat.example.com}` · For an agent, the MCP address: `{https://chat.example.com}/mcp` |
 | New token | New access token · Name · What it is for: a computer, a script or an agent. · Create · On the command line, run this and paste the token: `moot login {address}` · For an agent, the MCP address: `{address}/mcp` |
 | Copying failed | Press ⌘C, Press Ctrl C, on a touch screen: Hold to copy |
 | Palette | Jump to or search · Unread · Recent · Channels and people · Actions · Use the {light} theme · Search messages for “{invoice}” (while the app still starts, when nothing matches: Nothing found for “{zzz}” · Try fewer or other words.) |

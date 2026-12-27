@@ -663,7 +663,8 @@ pub fn another_site() -> ApiError {
 /// For whoever has no key, or one that does not work any more: where a person finds a way in. It is made of what was asked, and of nothing
 /// that the server knows. `path`: what was asked, the server or a workspace. In both that is where one makes a token.
 pub fn with_way_in(e: ApiError, server: &Shared, headers: &HeaderMap, path: &str) -> ApiError {
-    if e.code != ErrorCode::Unauthorized {
+    // An operation can know a better one: `invite.join`.
+    if e.code != ErrorCode::Unauthorized || e.open_url.is_some() {
         return e;
     }
     let page = match path.split('/').nth(1) {

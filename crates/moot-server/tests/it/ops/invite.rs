@@ -600,7 +600,7 @@ mod finish {
             let nobody = s.nobody();
             let request = nobody.request(Method::POST, "/test/api/v1/invite.finish").json(&input);
             let res = nobody.raw(request).await;
-            (res.status().as_u16(), res.json::<Value>().await.unwrap()["error"]["field"].clone())
+            (res.status().as_u16(), res.json::<serde_json::Value>().await.unwrap()["error"]["field"].clone())
         };
         let (one, two) = join!(call(one), call(two));
         let mut got = [one, two];
@@ -758,6 +758,37 @@ mod join {
             assert_eq!(ben.fails("invite.join", wrong).await.code, "invalid");
         }
         super::only_links_of_this_server(&ben, "invite.join", &s, &token).await;
+    }
+
+    /// Somebody new makes the account behind the link, and not on the page of the tokens. Any other link leads to no place but that page.
+    #[tokio::test]
+    async fn without_an_account_the_way_in_is_the_link() {
+        let s = TestServer::start().await;
+        // The address that the client for MCP asks.
+        let (here, secret) = (s.addr.to_string(), s.owner().invite(nothing()).await);
+        let link = |secret: &str| json!({"url": format!("http://{here}/test/invite#{secret}")});
+        let (link, wrong, page) = (link(&secret), link("nothing"), json!(format!("http://{here}/account/tokens")));
+        let nobody = s.nobody().with("host", &here);
+        let dead = nobody.clone().with("authorization", "Bearer moot_server_not-a-real-token");
+        let tools = crate::mcp::connect_to(&nobody, "/mcp").await;
+        for (input, way) in [
+            (link.clone(), &link["url"]),
+            // Not a word on whether it works, or the workspace is there.
+            (wrong.clone(), &wrong["url"]),
+            (json!({"url": format!("https://chat.b.example/test/invite#{secret}")}), &page),
+            (json!({"url": format!("javascript://{here}/test/invite#{secret}")}), &page),
+            (json!({"url": secret}), &page),
+            (nothing(), &page),
+        ] {
+            for client in [&nobody, &dead] {
+                let res = client.raw(client.request(Method::POST, "/api/v1/invite.join").json(&input)).await;
+                assert_eq!(res.status(), 401);
+                assert_eq!(&res.json::<serde_json::Value>().await.unwrap()["error"]["open_url"], way, "{input}");
+            }
+            let call = rmcp::model::CallToolRequestParams::new("invite_join");
+            let answer = tools.call_tool(call.with_arguments(input.as_object().cloned().unwrap())).await.unwrap();
+            assert_eq!(&answer.structured_content.unwrap()["error"]["open_url"], way, "{input}");
+        }
     }
 
     #[tokio::test]

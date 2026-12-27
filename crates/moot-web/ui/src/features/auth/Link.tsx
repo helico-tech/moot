@@ -9,12 +9,12 @@ import { Card, Submit } from "./Card";
 import { usePress } from "./press";
 import { forgetLink, useToken } from "./token";
 
-/** `/link#<token>`: signs this browser in, once. It is only used up by a press: a program that looks at links in messages opens the page too. */
+/** `/link#<token>`: signs this browser in, once. It cannot say how long: 10 minutes when a program asked for the link, and else an hour. It is only used up by a press: a program that looks at links in messages opens the page too. */
 export function Link() {
   const token = useToken("/link"), navigate = useNavigate(), [ended, setEnded] = useState<string>(), { press, busy, waits, notice } = usePress();
   const name = (useLocation().state as { name?: string } | null)?.name; // in the browser's history, so that a reload finds it
   if (name) return <NewPasskey name={name} />;
-  if (!token || ended === token) return <Card title="This link doesn’t work any more" text="It works once, for one hour. Make a new one where you are signed in, or ask a server admin." />;
+  if (!token || ended === token) return <Card title="This link doesn’t work any more" text="It works once, and only for a short time. Make a new one where you are signed in, or ask a server admin." />;
 
   const signIn = () => press(async () => {
     const { name } = await call("auth.use_link", { token });
@@ -26,7 +26,7 @@ export function Link() {
     return over;
   });
   return (
-    <Card title="Sign in on this device" text="This link works once, for one hour.">
+    <Card title="Sign in on this device" text="This link works once, and only for a short time.">
       <Form onSubmit={signIn} className="flex flex-col gap-4">
         {notice}
         <Submit busy={busy} disabled={waits}>Sign in on this device</Submit>
