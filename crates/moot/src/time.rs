@@ -1,0 +1,61 @@
+//! A moment, as one types it on a command line: contract.md, section 1, `Time`. In UTC, so no library for dates is needed.
+
+const DAY: i64 = 86_400_000;
+
+/// The days from 1970-01-01 to a date, and back: Howard Hinnant's civil calendar.
+fn days(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let (era, doy) = (y.div_euclid(400), (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1);
+    let yoe = y.rem_euclid(400);
+    era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
+}
+
+fn civil(days: i64) -> (i64, i64, i64) {
+    let z = days + 719_468;
+    let (era, doe) = (z.div_euclid(146_097), z.rem_euclid(146_097));
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (yoe + era * 400 + i64::from(m <= 2), m, doy - (153 * mp + 2) / 5 + 1)
+}
+
+/// `2026-03-12` (midnight UTC), `3d` or `12h` (ago), or Unix milliseconds.
+pub fn parse(typed: &str, now: i64) -> Result<i64, &'static str> {
+    let ago = |end, unit: i64| typed.strip_suffix(end)?.parse::<u32>().ok().map(|n| now - i64::from(n) * unit);
+    let date = || {
+        let mut parts = typed.splitn(3, '-').map(|part| part.parse::<u32>().ok().map(i64::from));
+        let (y, m, d) = (parts.next()??, parts.next()??, parts.next()??);
+        let day = days(y, m, d);
+        // Back again, because there is no 30 February.
+        (typed.len() == 10 && civil(day) == (y, m, d)).then_some(day * DAY)
+    };
+    let found = ago('d', DAY).or_else(|| ago('h', 3_600_000)).or_else(|| typed.parse().ok()).or_else(date);
+    found.ok_or("write a date (2026-03-12), or how long ago (3d, 12h)")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse;
+
+    #[test]
+    fn a_moment_as_one_types_it() {
+        let now = 1_773_325_800_000; // 2026-03-12 14:30Z
+        for (typed, moment) in [
+            ("2026-03-12", 1_773_273_600_000),
+            ("2024-02-29", 1_709_164_800_000),
+            ("1970-01-01", 0),
+            ("3d", now - 3 * 86_400_000),
+            ("12h", now - 12 * 3_600_000),
+            ("0d", now),
+            ("1773325800000", now),
+        ] {
+            assert_eq!(parse(typed, now), Ok(moment), "{typed}");
+        }
+        for typed in
+            ["", "d", "yesterday", "2026-02-30", "2026-3-12", "2026-13-01", "12-03-2026", "3 d", "-3d", "99999999999d"]
+        {
+            assert!(parse(typed, now).is_err(), "{typed}");
+        }
+    }
+}

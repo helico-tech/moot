@@ -312,6 +312,7 @@ All in `ui/src/components/ui/`, on Base UI. No other folder styles a primitive. 
 | `textarea` | grows with its text | |
 | `field` | label, control, hint, error | error takes the hint's place, and goes away at the first letter that is typed; linked with `aria-describedby`; a press on the label gives the control the focus and changes nothing. A `Form` around the fields gives the first wrong one the focus. It is sent once: until there is an answer, and after a good one, it takes no other press. An answer that is late says nothing about a field that was typed in since |
 | `select` | `md` | list as wide as the trigger; phone: sheet |
+| `filter` | nothing picked, something picked | a button that says what holds: "In: any channel". Picked: `--hover` behind it and the value in 500. It opens a `menu` with a radio group, or for many choices a `popover` with a `command-list`, where the one that holds has a tick |
 | `combobox` | one, many (chosen ones as chips, `--hover` with a `--border-strong` line; a bot has its tag). A single one has its icon or face before its name | people and channels. What starts with the text comes first, and matched letters are 600, as in a `command-list`. The first match is highlighted, and nobody while the field is empty, until an arrow key or the mouse goes to a row. Enter picks the highlighted one, and so do Tab, which then goes on, and the button of the form, which then sends it. Typed text that nobody was picked for stays when the list closes, and the form does not go without it. When it matches somebody, Enter and the button open the closed list again. When it matches nothing they close the list, and the field shows its error; with somebody picked already the error is that nobody matches. The list opens 8 below the field, clear of its ring; above it only when there is no room. In a dialog on a phone the sheet grows once to have that room, and stays so. A hint or an error stands in it, 4 below the field as always, and does not show while the list is over it |
 | `checkbox`, `radio-group`, `switch` | one size | unchecked in `--control`; the whole label is the target |
 | `segmented` | 2 to 3 options | theme. On a phone as wide as a field |
@@ -661,7 +662,10 @@ The field looks in names and topics. A row opens the channel, joined or not. Dat
 Opened with Mod+F (pressed again inside the field, the browser's own search opens) or the last row of the palette. `search.messages`,
 newest first, 250 ms after typing, from 2 letters. Found words on `--mark`; at most 3 lines of text. In: one channel. From: one
 person. When: any time, last 7 days, last 30 days, last year. A result opens its message in the conversation (`?m=`), or its
-thread. Up, Down and Enter work from the field; back returns to the same results and place. States: start (what can be found), loading, results, more on scroll, none (offers "Search everywhere" when a filter is set), failed.
+thread. Up, Down and Enter work from the field: Down goes to the first result and from one to the next, Up back to the field, and Enter in the field
+opens the first one (on a phone it closes the keyboard). Back returns to the same results and place, and on a phone so does the arrow of the conversation.
+The text of a result is without its marks and on one line; when the word is a long way in, it starts shortly before it. The results of
+the last word stay, at half strength, until the new ones are there. States: start (what can be found), loading, results, more on scroll, none (offers "Search everywhere" when a filter is set), failed.
 
 ### 5.12 Command palette, Mod+K
 
@@ -680,7 +684,7 @@ A person opens with `dm.open`. Until the conversation is there the palette stays
 - **Channels** are yours and the public ones, but not the archived ones. What starts with the text comes before what has it further on. With `#` in front there are channels only.
 - **The theme that it has** is not offered.
 - Mod+K again closes it, and so does going to another page. It does not open over a dialog or a menu. An action that opens a dialog gives the focus back to what had it before the palette.
-- **People** are everyone but you and the deactivated. Direct messages with more people are found by any of the names, and so is one with somebody who is deactivated. With `@` in front the handle is looked for. Until it can search (M3-04) its box says what it does find, and "No channel, person or action called “zzz”" when nothing matches.
+- **People** are everyone but you and the deactivated. Direct messages with more people are found by any of the names, and so is one with somebody who is deactivated. With `@` in front the handle is looked for.
 
 ### 5.13 Settings
 
@@ -981,6 +985,9 @@ archive, access token, incoming webhook, outgoing webhook.
 | Archive | Archive #{website}? · Nobody can write in it any more. Everyone can still read and search it. |
 | Search start | Search messages · Words in any channel you can read. Results are newest first. |
 | Search none | Nothing found for “{invoice}” · Try fewer or other words. · Search everywhere |
+| Search filters | In: any channel, From: anyone, When: any time · Any channel · Anyone · Any time, Last 7 days, Last 30 days, Last year · Find a channel or person, Find someone (the placeholders) · Nothing has that name, Nobody has that name |
+| Search failed | Can’t load the results · Check your connection and try again. · Can’t load more (below what is there) |
+| Search refused (the server) | Search for at least one letter or number. · Use at most {200} characters. |
 | Channels | Channels · New channel · Find a channel (the placeholder) · Show archived · Joined · {12 people} |
 | Channels none | No channel matches “{x}” |
 | Channels failed | Can’t load the channels · Check your connection and try again. |
@@ -995,16 +1002,16 @@ archive, access token, incoming webhook, outgoing webhook.
 | Role too low (the server) | Only an admin can do this. |
 | Not for this channel (the server) | Join #{website} first. · #{website} is archived. · Only an admin can do this, or the person who made #{website}. · Only the person who wrote it can do this. · Only an admin can do this, or the person who wrote it. · Everyone starts in #{general}. Nobody can leave it. · Everyone starts in #{general}. It stays open. · This is a direct message. |
 | Bell | Notifications · Notify me about (until M4-04: Follow · moot can’t send notifications yet, and keeps your choice until it can. “Nothing” also makes it quiet in your list.) · Every message · Mentions · Nothing · {general}, quiet (its row, for a screen reader) |
-| Back arrow of a pane, of a conversation | Back to #{general}, Back to {Tom Becker}, Back to People · Back to your conversations, {2} new for you |
+| Back arrow of a pane, of a conversation | Back to #{general}, Back to {Tom Becker}, Back to People · Back to your conversations, {2} new for you · Back to the search (from a result) |
 | Workspace page | Save changes · moot {1.4.2} · Documentation |
 | Push off / on | Show notifications on this device, even when moot is closed. |
 | Push blocked | Your browser blocks notifications from moot. Allow them in the browser’s site settings. |
 | Push on iPhone | Add moot to your Home Screen first: Share, then Add to Home Screen. |
 | Tokens none | No tokens yet · A token lets the CLI, a script or an agent act as you. |
 | Copying failed | Press ⌘C, Press Ctrl C, on a touch screen: Hold to copy |
-| Palette | Find a channel, person or action · Unread · Recent · Channels and people · Actions · Use the {light} theme · No channel, person or action called “{zzz}” · Try fewer or other words. (With the search, from M3-04: Jump to or search) |
-| Keyboard shortcuts | Everywhere: Jump to a conversation or an action · New message · Previous, next conversation · Previous, next unread conversation · Next, previous area · Close, or go to the newest message · Keyboard shortcuts. In the message box: Send · New line · Bold · Italic · Edit your last message (empty box). On a message: Previous, next message · Edit · React · Reply in thread · Delete |
-| For screen readers | {Tom Becker}: {the text} · {5} new messages · Message not sent · Connection lost · Connected |
+| Palette | Jump to or search · Unread · Recent · Channels and people · Actions · Use the {light} theme · Search messages for “{invoice}” (while the app still starts, when nothing matches: Nothing found for “{zzz}” · Try fewer or other words.) |
+| Keyboard shortcuts | Everywhere: Jump to a conversation or an action · New message · Search messages · Previous, next conversation · Previous, next unread conversation · Next, previous area · Close, or go to the newest message · Keyboard shortcuts. In the message box: Send · New line · Bold · Italic · Edit your last message (empty box). On a message: Previous, next message · Edit · React · Reply in thread · Delete |
+| For screen readers | {Tom Becker}: {the text} · {5} new messages · Message not sent · Connection lost · Connected · {3} messages found, 1 message found · The newest {20} messages found (there are more) |
 | Shown once | Copy it now. You won’t see it again. |
 | For one workspace | For {Harbour Bikes} only. |
 | Revoke token | Revoke “{laptop}”? · Anything using it stops working at once. |

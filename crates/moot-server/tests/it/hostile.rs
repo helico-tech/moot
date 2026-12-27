@@ -172,6 +172,14 @@ async fn text_that_tries_to_run_is_text() {
             assert_eq!(olga.call("message.edit", edited).await["text"], format!("Now {seen}"));
         }
 
+        // A search takes it for words, or says that there are none in it. It finds itself.
+        if seen.chars().any(char::is_alphanumeric) && seen.chars().count() <= 200 {
+            let found = olga.call("search.messages", json!({"query": text})).await;
+            assert_eq!(found["items"][0]["text"], format!("Now {seen}"), "{text}");
+        } else {
+            refused("search.messages", json!({"query": text}), "query").await;
+        }
+
         // Neither a channel nor a handle can have such a name.
         refused("channel.create", json!({"name": text}), "name").await;
         let person = |handle: &str, name: &str, token: String| json!({"token": token, "handle": handle, "name": name});

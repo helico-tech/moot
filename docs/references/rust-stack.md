@@ -938,6 +938,9 @@ pub fn fts_query(typed: &str) -> Option<String> {
 }
 ```
 
+`fts_query` in the code also takes out control characters, because FTS5 stops reading at a NUL and then misses the end of a string (a syntax
+error), and takes curly quotes for straight ones.
+
 `MIGRATIONS` is `&[include_str!("../migrations/0001_start.sql"), …]`, all new files run in one transaction, and a test
 compares its length with the number of files in the folder. `READERS` is 4. `lock` takes the `Mutex` and goes on after a
 panic (`unwrap_or_else(|e| e.into_inner())`): the open transaction was rolled back when it was dropped.
@@ -950,6 +953,9 @@ WHERE messages_fts MATCH ?1 ORDER BY messages_fts.rowid DESC LIMIT ?2
 -- in a test, fails when the index and the table differ:
 INSERT INTO messages_fts (messages_fts, rank) VALUES ('integrity-check', 1)
 ```
+
+With more tables in the query write `CROSS JOIN`: with a plain `JOIN` and a filter on the channel SQLite may start at that, and look up each of
+its messages in the index.
 
 Order by `messages_fts.rowid`, and page with `messages_fts.rowid < ?`, not by `m.id`: that sorts every match first (18 ms
 instead of 1.4 ms for a word in half of 200 000 messages).

@@ -6,6 +6,8 @@ import { Conversation } from "@/features/conversation/Conversation";
 import { People } from "@/features/people/People";
 import { Profile } from "@/features/people/Profile";
 import { People as Accounts, Workspaces } from "@/features/server/pages";
+import { Search, SEARCH } from "@/features/search/pages";
+import { SearchSkeleton } from "@/features/search/SearchSkeleton";
 import { FormSkeleton } from "@/features/settings/FormSkeleton";
 import { InvitesSkeleton } from "@/features/settings/InvitesSkeleton";
 import { Account, ACCOUNT, DEVICE, Invites, INVITES, Settings, SETTINGS, WORKSPACE, Workspace } from "@/features/settings/pages";
@@ -62,6 +64,7 @@ const OfWorkspace = () => (
           <Route path="u/:user" element={<Profile />} />
         </Route>
         <Route path="/channels" element={<Channels />} />
+        <Route path={SEARCH} element={<Page title="Search" back={HOME} loading={<SearchSkeleton />}><Search /></Page>} />
         <Route path={DEVICE.to} element={<Page title="Settings" back={HOME} loading={<FormSkeleton heading />}><Settings /></Page>} />
         <Route path={ACCOUNT.to} element={<Page title={ACCOUNT.name} back={SETTINGS} loading={<FormSkeleton />}><Account /></Page>} />
         <Route path={INVITES.to} element={<Page title={INVITES.name} back={SETTINGS} loading={<InvitesSkeleton />}><Invites /></Page>} />

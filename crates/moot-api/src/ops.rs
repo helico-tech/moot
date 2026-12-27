@@ -9,9 +9,9 @@ use crate::{
     FinishPasskey, Invite, InviteShown, JoinInvite, List, ListAccounts, ListChannels, ListMembers, ListMessages,
     ListUsers, MakeSignInLink, MarkRead, Member, Membership, Message, MessagePage, MyWorkspace, NewInvite, Nothing,
     OneChannel, OneFile, OneMember, OneMessage, OpenDm, Passkey, PickDemoPerson, ReactToMessage, RemovePasskey,
-    RenamePasskey, RevokeInvite, RevokeSession, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session,
-    SetNotify, SetServerAdmin, SetupDone, ShowInvite, ShowUser, SignInLink, Start, StartInvite, StartSetup,
-    UpdateAccount, UpdateChannel, UpdateWorkspace, UseSignInLink, User, Workspace,
+    RenamePasskey, RevokeInvite, RevokeSession, SearchMessages, SendMessage, ServerAccount, ServerInfo,
+    ServerWorkspace, Session, SetNotify, SetServerAdmin, SetupDone, ShowInvite, ShowUser, SignInLink, Start,
+    StartInvite, StartSetup, UpdateAccount, UpdateChannel, UpdateWorkspace, UseSignInLink, User, Workspace,
 };
 
 /// The table. Give it the name of a macro; that macro gets every row, those of the server and those of a workspace apart.
@@ -167,6 +167,9 @@ macro_rules! operations {
                 /// Takes your emoji off a message.
                 /// moot message unreact 4210 🎉
                 message.unreact(message_id, emoji): Edit, Member, mcp: true, ReactToMessage => Message;
+                /// Finds messages by their words, the newest first, in every channel that you can read.
+                /// moot search messages "bike rack" --channel plans
+                search.messages(query): Query, Member, mcp: true, SearchMessages => List<Message>;
                 /// One file: its name, its type, its size and where to download it.
                 /// moot file show 12
                 file.show(file_id): Query, Member, mcp: true, OneFile => File;

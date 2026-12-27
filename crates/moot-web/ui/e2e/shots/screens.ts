@@ -105,10 +105,25 @@ const createLink = async (page: Page) => {
 
 /** The palette with this in its field. A phone has no keys, but the box at the top of the list. */
 const jump = (text = "") => async (page: Page) => {
-  await page.getByRole("button", { name: "Find a channel, person or action" }).click();
+  await page.getByRole("button", { name: "Jump to or search" }).click();
   await page.getByRole("option").first().waitFor();
   await page.waitForLoadState("networkidle"); // the channels that one is not in
-  if (text) await page.getByRole("combobox", { name: "Find a channel, person or action" }).fill(text);
+  if (text) await page.getByRole("combobox", { name: "Jump to or search" }).fill(text);
+};
+/** What the search found. */
+const found = (page: Page) => page.getByRole("list", { name: "Results" }).getByRole("link");
+/** Looks for messages with this, and waits for the answer. */
+const search = (text: string) => async (page: Page) => {
+  const answer = page.waitForResponse("**/api/v1/search.messages");
+  await page.getByRole("textbox", { name: "Search messages" }).fill(text);
+  await answer;
+  await found(page).or(page.getByRole("heading", { name: /^Nothing found/ })).first().waitFor();
+};
+/** The list of who wrote it, with this in its field. */
+const from = async (page: Page, text = "") => {
+  await press(page, "From: anyone");
+  await page.getByRole("combobox", { name: "Find someone" }).fill(text);
+  await page.getByRole("option").first().waitFor();
 };
 const newChannel = async (page: Page) => {
   await page.getByRole("button", { name: "New channel" }).click();
@@ -591,6 +606,19 @@ export const screens: Screen[] = [
   { id: "channels/none", path: "/channels", reach: (page) => page.getByRole("textbox", { name: "Find a channel" }).fill("zzz") },
   { id: "channels/loading", path: "/channels", busy: true, before: (page) => page.route("**/api/v1/channel.list", () => {}) },
   { id: "channels/coming", path: "/channels", busy: true, before: noDialogs },
+  { id: "search/empty", path: "/search" },
+  { id: "search/results", path: "/search", reach: search("frame") },
+  { id: "search/filtered", path: "/search", reach: async (page) => { await search("frame")(page); await from(page, "Tom"); await page.getByRole("option", { name: "Tom Becker" }).click(); await press(page, "When: any time"); await page.getByRole("menuitemradio", { name: "Last 30 days" }).click(); await found(page).first().waitFor(); } },
+  { id: "search/filter-open", path: "/search", reach: async (page) => { await search("frame")(page); await from(page); } },
+  { id: "search/none", path: "/search", reach: async (page) => { await search("frame")(page); await from(page, "Tom"); await page.getByRole("option", { name: "Tom Becker" }).click(); await search("zzz")(page); } },
+  { id: "search/loading", path: "/search", busy: true, before: (page) => page.route("**/api/v1/search.messages", () => {}), reach: async (page) => { await page.getByRole("textbox", { name: "Search messages" }).fill("frame"); await page.getByRole("status", { name: "Loading" }).waitFor(); } },
+  {
+    id: "search/failed",
+    path: "/search?q=frame",
+    before: (page) => page.route("**/api/v1/search.messages", (route) => route.fulfill({ status: 500 })),
+    reach: (page) => page.getByRole("button", { name: "Try again" }).waitFor(), // it asks twice, a second apart
+    allow: [/500/],
+  },
   { id: "palette/empty", path: "/", reach: jump() },
   { id: "palette/typed", path: "/", reach: jump("ma") },
   { id: "palette/none", path: "/", reach: jump("zzz") },

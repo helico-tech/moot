@@ -29,6 +29,8 @@ const LINK: Rate = rate(120, Duration::from_secs(1));
 const MESSAGES: Rate = rate(30, Duration::from_secs(1));
 /// What one person uploads, in the same way.
 const FILES: Rate = rate(60, Duration::from_secs(1));
+/// What one person searches, in the same way: a search takes longer than any other question.
+const SEARCHES: Rate = rate(20, Duration::from_millis(500));
 const OTHER: Rate = rate(300, Duration::from_millis(50));
 
 /// Whose bucket it is.
@@ -39,6 +41,8 @@ enum Key {
     Writer(i64, i64),
     /// The same.
     Uploader(i64, i64),
+    /// The same.
+    Searcher(i64, i64),
     Session(i64),
     /// The workspace, and the token in it.
     Token(i64, i64),
@@ -62,6 +66,7 @@ impl Limits {
                 (Key::Link(from), LINK)
             }
             "message.send" if let Some(caller) = caller => (Key::Writer(caller.workspace, caller.id), MESSAGES),
+            "search.messages" if let Some(caller) = caller => (Key::Searcher(caller.workspace, caller.id), SEARCHES),
             UPLOAD if let Some(caller) = caller => (Key::Uploader(caller.workspace, caller.id), FILES),
             _ => {
                 let whose = match (account, caller) {

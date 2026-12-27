@@ -4,7 +4,10 @@ use std::convert::Infallible;
 
 use clap::builder::{PossibleValuesParser, TypedValueParser};
 use clap::{Arg, ArgAction, ArgMatches};
+use moot_server::Clock;
 use serde_json::{Map, Value};
+
+use crate::time;
 
 /// How a field is typed.
 #[derive(Debug, Clone, PartialEq)]
@@ -12,6 +15,8 @@ enum Shape {
     /// Also an id-or-name: the server takes both as text.
     Text,
     Int,
+    /// A date, how long ago, or the number itself.
+    Time,
     Bool,
     Choice(Vec<String>),
     List(Box<Shape>),
@@ -21,8 +26,11 @@ enum Shape {
 
 /// `None`: it cannot be typed on a command line, so an operation cannot have such a field.
 fn shape(schema: &Value) -> Option<Shape> {
+    if schema["format"] == "unix-ms" {
+        return Some(Shape::Time);
+    }
     let (mut types, mut choices) = (Vec::new(), Vec::new());
-    collect(schema, &mut types, &mut choices)?;
+    collect(schema, &mut types, &mut choices);
     types.retain(|kind| *kind != "null");
     types.sort_unstable();
     types.dedup();
@@ -41,16 +49,12 @@ fn shape(schema: &Value) -> Option<Shape> {
 }
 
 /// The types and the enum values in a schema, through `anyOf`: that is how schemars writes an `Option<Enum>`.
-fn collect<'a>(schema: &'a Value, types: &mut Vec<&'a str>, choices: &mut Vec<String>) -> Option<()> {
-    // shortcut: no operation takes a time yet, add `time::parse` of rust-stack.md with the first one that does
-    if schema["format"] == "unix-ms" {
-        return None;
-    }
+fn collect<'a>(schema: &'a Value, types: &mut Vec<&'a str>, choices: &mut Vec<String>) {
     let texts = |name: &str| schema[name].as_array().into_iter().flatten().filter_map(Value::as_str);
     types.extend(schema["type"].as_str());
     types.extend(texts("type"));
     choices.extend(texts("enum").map(str::to_string));
-    schema["anyOf"].as_array().into_iter().flatten().try_for_each(|part| collect(part, types, choices))
+    schema["anyOf"].as_array().into_iter().flatten().for_each(|part| collect(part, types, choices));
 }
 
 /// `max_uses` is `--max-uses`.
@@ -80,6 +84,7 @@ pub fn from_schema(input: &Map<String, Value>, positional: &[&str]) -> Vec<Arg> 
         arg = match shape {
             Shape::Bool => arg.action(ArgAction::SetTrue),
             Shape::Int => arg.value_parser(|s: &str| s.parse::<i64>().map(Value::from)),
+            Shape::Time => arg.value_parser(|s: &str| time::parse(s, Clock::default().now().0).map(Value::from)),
             Shape::Choice(values) => arg.value_parser(PossibleValuesParser::new(values).map(Value::from)),
             Shape::Json => arg.value_parser(|s: &str| {
                 serde_json::from_str::<Map<_, _>>(s).map(Value::from).map_err(|_| "write it as a JSON object")
@@ -127,6 +132,7 @@ mod tests {
                 "text": {"type": "string", "description": "Markdown,\nas you type it"},
                 "limit": {"type": "integer", "format": "uint32", "minimum": 0, "default": 200},
                 "thread": {"type": ["integer", "null"], "format": "int64"},
+                "from": {"type": ["integer", "null"], "format": "unix-ms"},
                 "notify_level": {"anyOf": [{"type": "string", "enum": ["all", "none"]}, {"type": "null"}]},
                 "private": {"type": "boolean", "default": false},
                 "credential": {"type": "object", "additionalProperties": true},
@@ -148,10 +154,10 @@ mod tests {
         let few = parse(&["--channel", "#general", "hi there"]).unwrap();
         assert_eq!(few, json!({"channel": "#general", "text": "hi there"}));
 
-        let typed = "--channel 7 --limit 5 --thread 9 --notify-level all --private --credential {\"id\":\"x\"} --files 1 --files 2 hi";
+        let typed = "--channel 7 --limit 5 --thread 9 --from 1970-01-02 --notify-level all --private --credential {\"id\":\"x\"} --files 1 --files 2 hi";
         let all = parse(&typed.split(' ').collect::<Vec<_>>()).unwrap();
         let input = json!({
-            "channel": "7", "text": "hi", "limit": 5, "thread": 9, "notify_level": "all", "private": true, "files": [1, 2],
+            "channel": "7", "text": "hi", "limit": 5, "thread": 9, "from": 86_400_000, "notify_level": "all", "private": true, "files": [1, 2],
             "credential": {"id": "x"},
         });
         assert_eq!(all, input);
@@ -160,6 +166,7 @@ mod tests {
             "hi",
             "--channel 7",
             "--channel 7 --limit x hi",
+            "--channel 7 --from yesterday hi",
             "--channel 7 --notify-level loud hi",
             "--channel 7 --thred 1 hi",
             "--channel 7 --credential [1] hi",
@@ -171,11 +178,6 @@ mod tests {
 
     #[test]
     fn what_cannot_be_typed_has_no_shape() {
-        for schema in [
-            json!({"type": "array", "items": {"type": "object"}}),
-            json!({"type": ["integer", "null"], "format": "unix-ms"}),
-        ] {
-            assert_eq!(shape(&schema), None, "{schema}");
-        }
+        assert_eq!(shape(&json!({"type": "array", "items": {"type": "object"}})), None);
     }
 }

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Button, type ButtonProps } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { CopyField } from "@/components/ui/copy-field";
+import { FilterButton } from "@/components/ui/filter";
 import { Field } from "@/components/ui/field";
 import { IconButton } from "@/components/ui/icon-button";
 import { Input, SearchInput } from "@/components/ui/input";
@@ -135,6 +136,13 @@ export default function Controls() {
           {/* The picture has its list open. Not modal: the scan can then still reach the rest of the page. */}
           <li><Stage className="h-44 max-sm:h-80"><Field label="Role for new people"><Picked start="member" modal={false} /></Field></Stage></li>
         </Grid>
+      </Section>
+
+      <Section title="Filter">
+        <Row>
+          {STATES.map(([state, look]) => <Shown key={state} state={state} look={look}><FilterButton label="In" value="any channel" on={false} /></Shown>)}
+          <Shown state="Something picked"><FilterButton label="From" value="Tom Becker" on /></Shown>
+        </Row>
       </Section>
 
       <Section title="Check box">

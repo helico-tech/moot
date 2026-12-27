@@ -4,7 +4,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { HOSTILE } from "../../e2e/hostile";
 import { Icon } from "@/components/ui/icon";
 import { moment } from "./format";
-import { MessageText } from "./markdown";
+import { MessageText, plain } from "./markdown";
 
 /** What is in the box of the message, without the classes. */
 const html = (text: string, edited: number | null = null) =>
@@ -19,6 +19,15 @@ const link = (href: string, text: string, title = "") => `<a href="${href}"${tit
 const TICK = renderToStaticMarkup(<Icon name="check" />).replace(/ class="[^"]*"/, "");
 
 afterEach(() => vi.unstubAllGlobals());
+
+test.each([
+  ["**The rack** is in :tada:, says @tom in #website", "The rack is in 🎉, says @tom in #website"],
+  ["# Plans\n\n- one\n- [two](https://example.com/three)\n\n> four\nfive", "Plans one two four five"],
+  ["run `just ci`\nnow", "run just ci now"],
+  ["| a | b |\n|---|---|\n| c | **d** |", "a b c d"],
+  ["snake_case <b>x</b>", "snake_case <b>x</b>"],
+  ["> ".repeat(100), "> ".repeat(100)],
+])("%j without its marks", (text, words) => expect(plain(text)).toBe(words));
 
 test.each<[string, string, string]>([
   ["plain", "Hello Ben", "<p>Hello Ben</p>"],

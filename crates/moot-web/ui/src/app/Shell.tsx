@@ -8,6 +8,7 @@ import { conversations, forYou, nextUnread } from "@/features/conversation/chann
 import { Palette } from "@/features/palette/Palette";
 import { Shortcuts } from "@/features/palette/Shortcuts";
 import { NewMessage } from "@/features/people/NewMessage";
+import { FIELD, SEARCH } from "@/features/search/pages";
 import { SettingsNav } from "@/features/settings/SettingsNav";
 import { Sidebar } from "@/features/sidebar/Sidebar";
 import { inFront } from "@/lib/focus";
@@ -82,6 +83,14 @@ export function Shell() {
     if (over === "message" || (opens === "message" && !boot)) return; // what was picked there stays
     if (opens) return over === opens ? setOver(undefined) : show(opens);
     if (over) return;
+    if (is("Mod+F") && boot) {
+      const field = document.querySelector<HTMLInputElement>(FIELD);
+      if (field && field === document.activeElement) return; // once more: the browser searches the page
+      event.preventDefault();
+      field?.focus();
+      field?.select();
+      return field ? undefined : navigate(SEARCH, { state: { from: pathname } });
+    }
     if (by) goBy(by, unread);
     // While a toast shows F6 is for that, and it listens itself.
     if (area && !document.querySelector("[data-slot=toast]:not([data-ending-style])") && goToArea(frame.current!, area)) event.preventDefault();

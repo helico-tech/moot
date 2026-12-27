@@ -22,6 +22,8 @@ export type Command = {
   note?: string;
   /** The shortcut that does the same: `Mod+K`. */
   keys?: string;
+  /** The one that holds, of a choice: it has a tick. */
+  chosen?: boolean;
 };
 export type CommandGroup = { label?: string; items: Command[] };
 
@@ -47,13 +49,14 @@ type Props = {
 };
 
 /** What stands in a row. */
-export const CommandLook = ({ command: { label, icon, user, emoji, note, keys }, match, busy = false }: { command: Command; match: string; busy?: boolean }) => (
+export const CommandLook = ({ command: { label, icon, user, emoji, note, keys, chosen = false }, match, busy = false }: { command: Command; match: string; busy?: boolean }) => (
   <>
     <span className="grid w-5 shrink-0 place-items-center text-muted-foreground">
       {busy ? <Spinner /> : user ? <Avatar user={user} size={20} /> : emoji ? <span className="text-base">{emoji}</span> : icon && <Icon name={icon} className="max-sm:size-5" />}
     </span>
     <Found name={label} note={note} match={match} />
     {keys && <Kbd keys={keys} className="ml-auto text-muted-foreground max-sm:hidden" />}
+    {chosen && <Icon name="check" className="ml-auto max-sm:size-5" />}
   </>
 );
 
@@ -87,6 +90,7 @@ export function CommandList({ label, groups, value, onValueChange, match = value
                 key={command.id}
                 value={command}
                 aria-busy={command.id === busy || undefined}
+                aria-current={command.chosen || undefined}
                 onClick={() => onPick(command)}
                 className={found}
               >

@@ -853,6 +853,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/{workspace}/api/v1/search.messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Finds messages by their words, the newest first, in every channel that you can read. */
+        post: operations["search.messages"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/{workspace}/api/v1/file.show": {
         parameters: {
             query?: never;
@@ -1294,6 +1313,36 @@ export interface components {
             message_id: number;
             /** @description One emoji: 🎉 */
             emoji: string;
+        };
+        /** @description What to look for, and where. */
+        SearchMessages: {
+            /**
+             * @description Words, and "words in a row" between double quotes. A message has to have all of them. A word also finds longer ones that
+             *     start with it
+             */
+            query: string;
+            /** @description Only in this channel: its name, or its id */
+            channel?: components["schemas"]["ChannelRef"] | null;
+            /** @description Only what this person or bot wrote: a handle, or an id */
+            author?: components["schemas"]["UserRef"] | null;
+            /**
+             * Format: unix-ms
+             * @description Only what was sent from this moment on
+             */
+            from?: number | null;
+            /**
+             * Format: unix-ms
+             * @description Only what was sent before this moment
+             */
+            to?: number | null;
+            /**
+             * Format: uint32
+             * @description How many at once, 100 at most
+             * @default 20
+             */
+            limit?: number;
+            /** @description The `next_cursor` of the page before */
+            cursor?: string | null;
         };
         OneFile: {
             /** Format: int64 */
@@ -2070,6 +2119,23 @@ export interface components {
             has_newer: boolean;
             /** @description The message that a thread hangs on. `null` for a channel. */
             root: components["schemas"]["Message"] | null;
+        };
+        MessageList: {
+            items: components["schemas"]["Message"][];
+            /**
+             * Format: uint32
+             * @description The length of `items`.
+             */
+            count: number;
+            /**
+             * Format: uint32
+             * @description The most there could be.
+             */
+            limit: number;
+            /** @description Whether more exist. */
+            truncated: boolean;
+            /** @description Send it back as `cursor` for the next page. `null` on the last one. */
+            next_cursor: string | null;
         };
         NewInvite: {
             invite: components["schemas"]["Invite"];
@@ -3732,6 +3798,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Message"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "search.messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SearchMessages"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageList"];
                 };
             };
             /** @description Not done */

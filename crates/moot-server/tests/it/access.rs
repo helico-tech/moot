@@ -59,7 +59,8 @@ fn rule(id: &str) -> Rule {
         "auth.logout" | "auth.sessions" | "account.show" | "account.update" => Rule::Account,
         "account.list" | "account.set_admin" | "workspace.list" | "workspace.create" => Rule::ServerAdmin,
         "invite.create" => Rule::WithASession,
-        "client.boot" | "user.list" | "user.show" | "channel.create" | "channel.list" | "dm.open" => Rule::SignedIn,
+        "client.boot" | "user.list" | "user.show" | "channel.create" | "channel.list" | "dm.open"
+        | "search.messages" => Rule::SignedIn,
         "workspace.update" => Rule::Admin,
         "channel.show" | "channel.members" | "channel.join" | "channel.leave" | "message.list" | "message.show"
         | "file.show" => Rule::CanRead,
@@ -343,10 +344,12 @@ async fn a_private_channel_leaves_no_trace() {
             assert_eq!((hidden.0, &hidden), (404, &download(client, 999).await), "it says that the file exists");
             let none = client.fails("file.show", json!({"file_id": 999})).await;
             assert_eq!(client.fails("file.show", json!({"file_id": file})).await, none);
+            assert_eq!(client.call("search.messages", json!({"query": "nobody hears"})).await["count"], 0);
         }
     }
     assert_eq!(download(&s.nobody(), file).await.0, 401);
     assert_eq!(download(&ada, file).await.0, 200);
+    assert_eq!(ada.call("search.messages", json!({"query": "nobody hears"})).await["items"][0]["id"], said);
 
     // And when she has left it, it is gone for her too: nobody can reach it any more.
     ada.call("channel.leave", json!({"channel": id})).await;
@@ -360,6 +363,7 @@ async fn a_private_channel_leaves_no_trace() {
     assert_eq!(gone, ada.fails("message.show", json!({"message_id": 999})).await);
     assert_eq!(ada.call("channel.list", json!({"archived": true})).await["count"], 1);
     assert_eq!(download(&ada, file).await.0, 404);
+    assert_eq!(ada.call("search.messages", json!({"query": "nobody hears"})).await["count"], 0);
 }
 
 /// What the address of a file says, but for its headers.
@@ -402,6 +406,16 @@ async fn no_trace(outsiders: &[Client], heard: Vec<Events>, names: &[Value], sai
         let boot = outsider.call("client.boot", nothing()).await;
         let list = outsider.call("channel.list", json!({"archived": true})).await;
         let mut answers = vec![json!(missed), boot, list];
+        // What was said there is not found either, and one cannot look only there.
+        let search = async |input: Value| outsider.fails("search.messages", input).await;
+        let none = search(json!({"query": "nobody", "channel": 999})).await;
+        for channel in names {
+            assert_eq!(search(json!({"query": "nobody", "channel": channel})).await, none);
+        }
+        for word in words {
+            let found = outsider.call("search.messages", json!({"query": word})).await;
+            assert_eq!(found["items"], json!([]), "a search finds {word}");
+        }
         // Every tool that an agent has: the same words about it as about one that never was.
         let tools = mcp::connect(&outsider.with_token().await).await;
         for op in OPS.iter().filter(|op| op.mcp) {

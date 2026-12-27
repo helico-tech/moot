@@ -21,7 +21,7 @@ export function EmptyState({ icon, title, text, action, as: Title = "h2", inline
   return (
     <div data-slot="empty-state" className={cn("flex flex-col items-center justify-center px-6 text-center", inline ? "py-8" : "min-h-full py-12", className)}>
       <Icon name={icon} size={24} className="text-faint" />
-      <Title className={cn("text-balance", inline ? "mt-2 text-sm font-medium" : "mt-3 text-title")}>{title}</Title>
+      <Title className={cn("max-w-full text-balance wrap-anywhere", inline ? "mt-2 text-sm font-medium" : "mt-3 text-title")}>{title}</Title>
       {text && <p className="mt-1 max-w-100 text-sm text-balance text-muted-foreground">{text}</p>}
       {action && <div className="mt-4">{action}</div>}
     </div>

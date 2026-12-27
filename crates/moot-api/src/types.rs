@@ -699,6 +699,33 @@ pub struct ListMessages {
     pub limit: u32,
 }
 
+/// How many messages a search gives when nobody says so.
+fn twenty() -> u32 {
+    20
+}
+
+/// What to look for, and where.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SearchMessages {
+    /// Words, and "words in a row" between double quotes. A message has to have all of them. A word also finds longer ones that
+    /// start with it
+    pub query: String,
+    /// Only in this channel: its name, or its id
+    pub channel: Option<ChannelRef>,
+    /// Only what this person or bot wrote: a handle, or an id
+    pub author: Option<UserRef>,
+    /// Only what was sent from this moment on
+    pub from: Option<Time>,
+    /// Only what was sent before this moment
+    pub to: Option<Time>,
+    /// How many at once, 100 at most
+    #[serde(default = "twenty")]
+    pub limit: u32,
+    /// The `next_cursor` of the page before
+    pub cursor: Option<String>,
+}
+
 /// A place in a channel: everything up to it has been read.
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

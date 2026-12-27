@@ -109,6 +109,19 @@ async fn uploads_have_a_bucket_per_person() {
     bea.call("file.show", json!({"file_id": 1})).await;
 }
 
+/// And what somebody searches, because that takes the server longest.
+#[tokio::test]
+async fn searches_have_a_bucket_per_person() {
+    let s = counting(Options::default()).await;
+    let (bea, cem) = (s.member("bea").await, s.member("cem").await);
+    let hello = json!({"query": "hello"});
+    assert!((20..60).contains(&calls(&bea, "search.messages", hello.clone()).await), "two come back each second");
+    assert!(calls(&bea.with_token().await, "search.messages", hello.clone()).await < 10, "a bucket of its own");
+    cem.call("search.messages", hello).await;
+    // She can still read and write.
+    bea.call("message.send", json!({"channel": "general", "text": "Hello"})).await;
+}
+
 /// All that ask for the secret of a link, per address: whoever guesses gets nowhere, signed in or not.
 #[tokio::test]
 async fn the_links_have_one_bucket() {

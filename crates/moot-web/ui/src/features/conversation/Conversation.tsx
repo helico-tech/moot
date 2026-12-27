@@ -13,6 +13,7 @@ import { Tag } from "@/components/ui/tag";
 import { Tooltip } from "@/components/ui/tooltip";
 import { ChannelMenu } from "@/features/channels/ChannelMenu";
 import { NotifyMenu } from "@/features/channels/NotifyMenu";
+import { SEARCH } from "@/features/search/pages";
 import { useNews } from "@/features/thread/news";
 import { taken } from "@/lib/esc";
 import { focusPage, pageOf } from "@/lib/focus";
@@ -30,6 +31,7 @@ import { CantLoad, idIn, Messages, type MessagesHandle } from "./Messages";
 export const Rescue = createContext<(text: string) => void>(() => {});
 
 const BACK = { label: "Back to your conversations", to: "/" };
+const FOUND = { label: "Back to the search", to: SEARCH };
 
 /** `/c/<channel>`: the id, or the name, which gives way to the id. What the address has after that is in the right pane. */
 export function Conversation() {
@@ -45,7 +47,7 @@ export function Conversation() {
 function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
   const { name, topic, member_count: count, archived_at } = channel, icon = channelIcon(channel), to = `/c/${channel.id}`, direct = channel.kind === "dm";
   const { ask: invite, dialog, waits: inviting } = useInvite({}), { ask: edit, dialog: editor, waits: editing } = useChannelForm({ channel }), { ask: add, dialog: adder, waits: adding } = useAddPeople({ channel, invite });
-  const navigate = useNavigate(), { pathname } = useLocation(), phone = usePhone(), narrow = useNarrow(), pane = useOutlet(boot), open = pane !== null, close = useLeave(to);
+  const navigate = useNavigate(), { pathname, state } = useLocation(), phone = usePhone(), narrow = useNarrow(), pane = useOutlet(boot), open = pane !== null, close = useLeave(to);
   const thread = idIn(useMatch("/c/:channel/t/:root")?.params.root), news = useNews(channel, thread);
 
   const messages = useRef<MessagesHandle>(null), composer = useRef<ComposerHandle>(null), frame = useRef<HTMLDivElement>(null);
@@ -92,7 +94,7 @@ function Channel({ channel, boot }: { channel: Of; boot: Boot }) {
       <Page
         fill
         title={nameOf(channel, boot)}
-        back={{ ...BACK, count: forYou(boot, channel.id) }}
+        back={state?.from === SEARCH ? FOUND : { ...BACK, count: forYou(boot, channel.id) }}
         className={open ? BEHIND : undefined}
         header={direct ? <DirectHeader channel={channel} boot={boot} opens={opens} /> : phone ? (
           // All of it is the way to the people.

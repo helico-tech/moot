@@ -281,6 +281,20 @@ async fn the_budgets_hold() {
         rows.push((what, clients[1].p95(100, "message.list", input).await, 10.0, "ms"));
     }
 
+    // Four each: a search has a small bucket of its own.
+    let common = ("search.messages, a common word, p95 of 100", "van", 20);
+    let rare = ("search.messages, a rare word, p95 of 100", "123456", 1);
+    for (what, query, count) in [common, rare] {
+        let mut searches = Vec::new();
+        for n in 0..100 {
+            let begin = Instant::now();
+            let found = clients[n % PEOPLE].call("search.messages", json!({"query": query})).await;
+            searches.push(millis(begin));
+            assert_eq!(found["count"], count);
+        }
+        rows.push((what, p95(searches), 50.0, "ms"));
+    }
+
     // Ten each, which leaves room in everybody's bucket for what comes next.
     let mut sends = Vec::new();
     for n in 0..PEOPLE * 10 {

@@ -9,6 +9,7 @@ mod file;
 mod invite;
 mod message;
 mod passkey;
+mod search;
 mod server;
 mod setup;
 mod user;

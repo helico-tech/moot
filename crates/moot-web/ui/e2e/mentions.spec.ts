@@ -119,7 +119,7 @@ test("the button writes the sign, and Tab picks", async ({ server }) => {
 test("the keys that work everywhere work while names are offered", async ({ server }) => {
   const mia = await server.setup();
   await mia.api("channel.create", { name: "plans" });
-  const page = await mia.open("/c/1"), palette = page.getByRole("dialog", { name: "Find a channel, person or action" });
+  const page = await mia.open("/c/1"), palette = page.getByRole("dialog", { name: "Jump to or search" });
   await box(page).pressSequentially("ask @");
   await expect(offers(page)).toHaveText(/Everyone in #general/);
   await page.keyboard.press("ControlOrMeta+k");

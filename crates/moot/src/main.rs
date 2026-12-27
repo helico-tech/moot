@@ -4,6 +4,7 @@ mod args;
 mod cli;
 mod links;
 mod serve;
+mod time;
 
 use std::process::ExitCode;
 
