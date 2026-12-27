@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-27T14:00:34.058Z",
+  "updated": "2026-12-27T14:01:09.447Z",
   "phase": "build",
   "now": "",
   "milestones": [
@@ -332,8 +332,8 @@
         {
           "id": "M2.5-08",
           "title": "Release 0.4.0",
-          "status": "doing",
-          "note": "",
+          "status": "done",
+          "note": "release 0.4.0",
           "ui": false,
           "release": true
         }
@@ -666,6 +666,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-27T14:01:09.447Z",
+      "text": "M2.5-08 done: release 0.4.0"
+    },
+    {
       "at": "2026-12-27T14:00:34.024Z",
       "text": "M2.5 released as v0.4.0, in Homebrew"
     },
@@ -780,10 +784,6 @@
     {
       "at": "2026-12-27T09:51:06.444Z",
       "text": "M5-07 doing"
-    },
-    {
-      "at": "2026-12-27T09:49:17.801Z",
-      "text": "M5-05 review"
     }
   ]
 }
