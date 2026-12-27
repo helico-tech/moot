@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-27T09:08:50.759Z",
+  "updated": "2026-12-27T11:01:07.773Z",
   "phase": "build",
-  "now": "M2.5 gate: the tests that failed on GitHub are fixed, waiting for GitHub",
+  "now": "M4-05: an app on the phone: bringing M4-01 to M4-04 together",
   "milestones": [
     {
       "id": "M0",
@@ -272,9 +272,9 @@
       "release": null,
       "gates": {
         "ci": "pass",
-        "e2e": "fail",
-        "design": "pending",
-        "security": "pending"
+        "e2e": "pass",
+        "design": "fail",
+        "security": "pass"
       },
       "stories": [
         {
@@ -359,21 +359,21 @@
         {
           "id": "M3-02",
           "title": "Add files to a message",
-          "status": "doing",
+          "status": "review",
           "note": "",
           "ui": true
         },
         {
           "id": "M3-03",
           "title": "Files in a conversation",
-          "status": "doing",
+          "status": "review",
           "note": "",
           "ui": true
         },
         {
           "id": "M3-04",
           "title": "Search",
-          "status": "doing",
+          "status": "review",
           "note": "",
           "ui": true
         },
@@ -417,35 +417,35 @@
         {
           "id": "M4-01",
           "title": "Your profile",
-          "status": "doing",
+          "status": "review",
           "note": "",
           "ui": true
         },
         {
           "id": "M4-02",
           "title": "Presence and typing",
-          "status": "todo",
+          "status": "review",
           "note": "",
           "ui": true
         },
         {
           "id": "M4-03",
           "title": "Web Push on the server",
-          "status": "todo",
+          "status": "review",
           "note": "",
           "ui": false
         },
         {
           "id": "M4-04",
           "title": "Notifications on this device",
-          "status": "todo",
+          "status": "review",
           "note": "",
           "ui": true
         },
         {
           "id": "M4-05",
           "title": "An app on the phone",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": true
         },
@@ -482,42 +482,42 @@
         {
           "id": "M5-04",
           "title": "Access tokens and the CLI",
-          "status": "doing",
+          "status": "review",
           "note": "",
           "ui": true
         },
         {
           "id": "M5-05",
           "title": "Read the events: `event.list` and `moot watch`",
-          "status": "todo",
+          "status": "review",
           "note": "",
           "ui": false
         },
         {
           "id": "M5-06",
           "title": "Bots",
-          "status": "todo",
+          "status": "review",
           "note": "",
           "ui": true
         },
         {
           "id": "M5-07",
           "title": "Webhooks",
-          "status": "todo",
+          "status": "review",
           "note": "",
           "ui": true
         },
         {
           "id": "M5-08",
           "title": "MCP and the Claude skill",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": false
         },
         {
           "id": "M5-10",
           "title": "Sign in with a login provider",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": true
         },
@@ -663,6 +663,110 @@
   ],
   "log": [
     {
+      "at": "2026-12-27T11:01:07.772Z",
+      "text": "M2.5 security pass"
+    },
+    {
+      "at": "2026-12-27T11:01:07.722Z",
+      "text": "M2.5 design fail"
+    },
+    {
+      "at": "2026-12-27T11:00:56.411Z",
+      "text": "M4-05 doing"
+    },
+    {
+      "at": "2026-12-27T10:58:05.294Z",
+      "text": "M4-04 review"
+    },
+    {
+      "at": "2026-12-27T10:35:55.810Z",
+      "text": "M5-10 doing"
+    },
+    {
+      "at": "2026-12-27T10:35:54.252Z",
+      "text": "M5-08 doing"
+    },
+    {
+      "at": "2026-12-27T10:32:03.434Z",
+      "text": "M5-07 review"
+    },
+    {
+      "at": "2026-12-27T10:31:18.989Z",
+      "text": "M3-04 review"
+    },
+    {
+      "at": "2026-12-27T10:30:46.182Z",
+      "text": "M2.5 e2e pass"
+    },
+    {
+      "at": "2026-12-27T10:27:00.395Z",
+      "text": "M3-03 review"
+    },
+    {
+      "at": "2026-12-27T10:25:11.665Z",
+      "text": "M2.5 ci pass"
+    },
+    {
+      "at": "2026-12-27T10:20:10.950Z",
+      "text": "M3-02 review"
+    },
+    {
+      "at": "2026-12-27T10:16:13.429Z",
+      "text": "M4-02 review"
+    },
+    {
+      "at": "2026-12-27T10:08:57.419Z",
+      "text": "M4-04 doing"
+    },
+    {
+      "at": "2026-12-27T10:06:10.916Z",
+      "text": "M4-03 review"
+    },
+    {
+      "at": "2026-12-27T09:59:23.406Z",
+      "text": "M5-06 review"
+    },
+    {
+      "at": "2026-12-27T09:51:06.444Z",
+      "text": "M5-07 doing"
+    },
+    {
+      "at": "2026-12-27T09:49:17.801Z",
+      "text": "M5-05 review"
+    },
+    {
+      "at": "2026-12-27T09:44:14.895Z",
+      "text": "M4-03 doing"
+    },
+    {
+      "at": "2026-12-27T09:42:25.597Z",
+      "text": "M4-01 review"
+    },
+    {
+      "at": "2026-12-27T09:19:40.625Z",
+      "text": "M5-06 doing"
+    },
+    {
+      "at": "2026-12-27T09:19:39.723Z",
+      "text": "M5-05 doing"
+    },
+    {
+      "at": "2026-12-27T09:16:58.642Z",
+      "text": "M2.5 e2e pass"
+    },
+    {
+      "at": "2026-12-27T09:15:21.607Z",
+      "text": "M5-04 review"
+    },
+    {
+      "at": "2026-12-27T09:14:42.132Z",
+      "text": "M4-02 doing"
+    },
+    {
+      "at": "2026-12-27T09:10:46.805Z",
+      "text": "M2.5 ci pass"
+    },
+    {
       "at": "2026-12-27T09:07:28.597Z",
       "text": "M3-04 doing"
     },
@@ -677,110 +781,6 @@
     {
       "at": "2026-12-27T09:02:49.645Z",
       "text": "M3-03 doing"
-    },
-    {
-      "at": "2026-12-27T09:01:25.824Z",
-      "text": "M3-02 doing"
-    },
-    {
-      "at": "2026-12-27T08:59:06.475Z",
-      "text": "M3-01 review"
-    },
-    {
-      "at": "2026-12-27T08:56:30.778Z",
-      "text": "M5-02 review"
-    },
-    {
-      "at": "2026-12-27T08:48:10.254Z",
-      "text": "M3-06 review"
-    },
-    {
-      "at": "2026-12-27T08:34:23.652Z",
-      "text": "M2.5 e2e fail"
-    },
-    {
-      "at": "2026-12-27T08:27:31.835Z",
-      "text": "M2.5 ci pass"
-    },
-    {
-      "at": "2026-12-27T08:18:23.593Z",
-      "text": "M2.5 review"
-    },
-    {
-      "at": "2026-12-27T08:05:14.365Z",
-      "text": "M3-07 doing"
-    },
-    {
-      "at": "2026-12-27T08:05:13.036Z",
-      "text": "M5-04 doing"
-    },
-    {
-      "at": "2026-12-27T08:04:57.873Z",
-      "text": "M3-06 doing"
-    },
-    {
-      "at": "2026-12-27T08:04:54.771Z",
-      "text": "M3-01 doing"
-    },
-    {
-      "at": "2026-12-27T08:04:47.199Z",
-      "text": "M5-02 doing"
-    },
-    {
-      "at": "2026-12-27T08:02:44.436Z",
-      "text": "M2.5 doing"
-    },
-    {
-      "at": "2026-12-27T08:01:56.622Z",
-      "text": "M2.5 review"
-    },
-    {
-      "at": "2026-12-27T07:08:44.632Z",
-      "text": "M2-08 done"
-    },
-    {
-      "at": "2026-12-27T07:08:12.944Z",
-      "text": "M2 released as v0.3.0, in Homebrew"
-    },
-    {
-      "at": "2026-12-27T06:52:20.770Z",
-      "text": "M2 e2e pass"
-    },
-    {
-      "at": "2026-12-27T06:44:53.467Z",
-      "text": "M2 ci pass"
-    },
-    {
-      "at": "2026-12-27T06:44:05.814Z",
-      "text": "M2-08 doing: release 0.3.0"
-    },
-    {
-      "at": "2026-12-27T06:43:53.821Z",
-      "text": "M2 design pass"
-    },
-    {
-      "at": "2026-12-26T12:07:19.148Z",
-      "text": "M2 security pass"
-    },
-    {
-      "at": "2026-12-26T12:07:19.119Z",
-      "text": "M2 design fail"
-    },
-    {
-      "at": "2026-12-26T11:39:20.667Z",
-      "text": "M2 e2e pass"
-    },
-    {
-      "at": "2026-12-26T11:35:51.540Z",
-      "text": "M2 ci pass"
-    },
-    {
-      "at": "2026-12-26T10:45:39.543Z",
-      "text": "M2 e2e pass"
-    },
-    {
-      "at": "2026-12-26T10:42:28.633Z",
-      "text": "M2 ci pass"
     }
   ]
 }

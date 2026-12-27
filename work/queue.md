@@ -44,6 +44,7 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | M2.5 | [Once, a finger that stayed on a reaction did not open the list of who](issues/held-reaction-test.md) |
 | M3 | [The picture of new replies in a thread is not the same in every run](issues/thread-news-picture.md) |
 | M3 | [What the design review of M2 left: minor and polish](issues/M2-design-polish.md). Each goes with the story that touches the file |
+| M3 | [What the design review of M2.5 left: minor and polish](issues/M2.5-design-polish.md). Each goes with the story that touches the file |
 | M3 | [In a toast on a phone, "Open" lies on "Close"](issues/toast-buttons-on-a-phone.md) |
 | M3 | [In the channel nothing leads to a reply that was not sent](issues/unsent-reply.md) |
 | M3 | [A late answer reaches a dialog that was closed and opened again](issues/late-answers.md) |
