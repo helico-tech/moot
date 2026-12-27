@@ -21,8 +21,8 @@ When a problem is fixed, take its line out, and delete this file with the last o
   program ran where it was built. Not verified, only read: the Linux programs on the oldest Debian and Ubuntu and on
   Alpine, and the systemd unit with its restart. **Do:** Run the archive in the three containers and the unit in a
   systemd one.
-- **sending a message** (minor; R1-187). p95 was 8 ms of the 10 allowed in the best run. **Do:**
-  [message-send-speed.md](message-send-speed.md).
+- **sending a message** (minor; R1-187). p95 was 8 ms of the 10 allowed in the best run. Done in 0.6.0: when a session
+  was used no longer waits for the disk.
 - **a reply that was not sent** (minor; R1-188). Nothing in the channel leads to it. **Do:**
   [unsent-reply.md](unsent-reply.md).
 - **open files, uploads** (minor; R1-189). A Homebrew service can have 256 open files, and one person can fill the

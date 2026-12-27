@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-27T19:17:23.842Z",
+  "updated": "2026-12-27T19:46:23.340Z",
   "phase": "build",
-  "now": "",
+  "now": "M4: 0.6.0 is on main, GitHub tests it with WebKit",
   "milestones": [
     {
       "id": "M0",
@@ -411,7 +411,7 @@
       "id": "M4",
       "title": "Notifications",
       "version": "0.6.0",
-      "status": "todo",
+      "status": "review",
       "release": null,
       "gates": {
         "ci": "pending",
@@ -423,35 +423,35 @@
         {
           "id": "M4-01",
           "title": "Your profile",
-          "status": "review",
+          "status": "done",
           "note": "",
           "ui": true
         },
         {
           "id": "M4-02",
           "title": "Presence and typing",
-          "status": "review",
+          "status": "done",
           "note": "",
           "ui": true
         },
         {
           "id": "M4-03",
           "title": "Web Push on the server",
-          "status": "review",
+          "status": "done",
           "note": "",
           "ui": false
         },
         {
           "id": "M4-04",
           "title": "Notifications on this device",
-          "status": "review",
+          "status": "done",
           "note": "",
           "ui": true
         },
         {
           "id": "M4-05",
           "title": "An app on the phone",
-          "status": "review",
+          "status": "done",
           "note": "",
           "ui": true
         },
@@ -669,6 +669,30 @@
   ],
   "log": [
     {
+      "at": "2026-12-27T19:46:23.314Z",
+      "text": "M4-05 done"
+    },
+    {
+      "at": "2026-12-27T19:46:23.291Z",
+      "text": "M4-04 done"
+    },
+    {
+      "at": "2026-12-27T19:46:23.267Z",
+      "text": "M4-03 done"
+    },
+    {
+      "at": "2026-12-27T19:46:23.241Z",
+      "text": "M4-02 done"
+    },
+    {
+      "at": "2026-12-27T19:46:23.216Z",
+      "text": "M4-01 done"
+    },
+    {
+      "at": "2026-12-27T19:46:23.192Z",
+      "text": "M4 review"
+    },
+    {
       "at": "2026-12-27T19:17:23.841Z",
       "text": "M3-05 done"
     },
@@ -763,30 +787,6 @@
     {
       "at": "2026-12-27T14:10:05.618Z",
       "text": "M3-04 done"
-    },
-    {
-      "at": "2026-12-27T14:10:05.582Z",
-      "text": "M3-03 done"
-    },
-    {
-      "at": "2026-12-27T14:10:05.547Z",
-      "text": "M3-02 done"
-    },
-    {
-      "at": "2026-12-27T14:10:05.508Z",
-      "text": "M3-01 done"
-    },
-    {
-      "at": "2026-12-27T14:02:12.898Z",
-      "text": "M2.5-08 done"
-    },
-    {
-      "at": "2026-12-27T14:01:09.447Z",
-      "text": "M2.5-08 done: release 0.4.0"
-    },
-    {
-      "at": "2026-12-27T14:00:34.024Z",
-      "text": "M2.5 released as v0.4.0, in Homebrew"
     }
   ]
 }
