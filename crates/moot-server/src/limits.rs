@@ -24,7 +24,7 @@ const fn rate(size: u32, every: Duration) -> Rate {
     Rate { size, every }
 }
 
-/// What asks for a passkey, or for the secret of a link.
+/// What asks for a passkey, for the secret of a link, or for the way to the login provider.
 const LINK: Rate = rate(120, Duration::from_secs(1));
 /// What one person writes, from all their browsers and tokens.
 const MESSAGES: Rate = rate(30, Duration::from_secs(1));
@@ -66,10 +66,21 @@ impl Limits {
         let from = cx.address;
         let Asks { account, caller } = &cx.asks;
         let (key, rate) = match op {
-            "setup.start" | "setup.finish" | "auth.start" | "auth.finish" | "auth.use_link" | "passkey.start"
-            | "passkey.finish" | "invite.show" | "invite.start" | "invite.finish" | "invite.join" => {
-                (Key::Link(from), LINK)
-            }
+            "setup.start"
+            | "setup.finish"
+            | "auth.start"
+            | "auth.finish"
+            | "auth.use_link"
+            | "auth.use_provider"
+            | "passkey.start"
+            | "passkey.finish"
+            | "provider.connect"
+            | "provider.again"
+            | "invite.show"
+            | "invite.start"
+            | "invite.finish"
+            | "invite.use_provider"
+            | "invite.join" => (Key::Link(from), LINK),
             "message.send" if let Some(caller) = caller => (Key::Writer(caller.workspace, caller.id), MESSAGES),
             "search.messages" if let Some(caller) = caller => (Key::Searcher(caller.workspace, caller.id), SEARCHES),
             UPLOAD if let Some(caller) = caller => (Key::Uploader(caller.workspace, caller.id), FILES),

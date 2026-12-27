@@ -21,7 +21,7 @@ One server, one host name, several workspaces. The first part of a path says whi
 
 | Of a workspace | Of the server |
 |---|---|
-| `/<workspace>/api/v1/<noun>.<verb>`, `/<workspace>/api/v1/events` | `/api/v1/<noun>.<verb>`, `/api/v1/openapi.json`, `/healthz` |
+| `/<workspace>/api/v1/<noun>.<verb>`, `/<workspace>/api/v1/events` | `/api/v1/<noun>.<verb>`, `/api/v1/openapi.json`, `/healthz`, `/oidc/start`, `/oidc/callback` |
 | `/<workspace>/files/{id}/{name}`, and `POST /<workspace>/api/v1/files` | |
 | `/<workspace>/hooks/{token}`, `/<workspace>/mcp` | |
 | the app: `/<workspace>/`, `/<workspace>/c/7`, `/<workspace>/invite#…`, … | the app: `/`, `/setup`, `/login`, `/link`, `/server`; its files, such as `/assets/…`, `/sw.js` |
@@ -411,7 +411,7 @@ CREATE TABLE accounts (                              -- a person on this server;
   handle       TEXT    NOT NULL UNIQUE,              -- lower case; each workspace has a copy
   name         TEXT    NOT NULL,                     -- what they last called themselves: the start in a new workspace
   server_admin INTEGER NOT NULL DEFAULT 0 CHECK (server_admin IN (0, 1)),
-  issuer       TEXT,                                 -- a login provider (M5-10): who they are there
+  issuer       TEXT,                                 -- a login provider: who they are there (section 6)
   subject      TEXT,
   created_at   INTEGER NOT NULL,
   UNIQUE (issuer, subject),
@@ -770,6 +770,7 @@ struct List<T> { items: Vec<T>, count: u32, limit: u32, truncated: bool, next_cu
 struct ServerInfo {
   version: String, needs_setup: bool,
   open_at: String?,               // null where passkeys work; else the address to open instead (section 6)
+  provider: String?,              // what the host calls the login provider; null without one
   demo: Vec<DemoPerson>?,         // null, except for serve --demo
 }
 struct DemoPerson { id: Id, handle: String, name: String, role: Role }  // id: of their User in the oldest of their workspaces
@@ -792,6 +793,8 @@ struct Passkey {
 }
 
 struct Start { attempt: String, options: Json }   // what navigator.credentials takes, in the JSON form of the standard
+
+struct ToProvider { url: String }                 // a path of this server: the page goes there
 
 struct Workspace { name: String, general_id: Id, created_at: Time }
 
@@ -904,7 +907,7 @@ reference that leads nowhere. "Events: none" is written out for an operation tha
 |---|---|---|
 | account | the caller is signed in on this server | `unauthorized` |
 | server admin | the account is one | `forbidden`, "Only a server admin can do this." |
-| fresh | the session showed a passkey in the last 10 minutes ([rules](#a-fresh-session)) | `forbidden`, field `session`, "Use your passkey again to do this." |
+| fresh | the session showed a passkey in the last 10 minutes ([rules](#a-fresh-session)) | `forbidden`, field `session`, "Use your passkey again to do this."; for who has only the login provider: field `provider`, "Sign in with Harbour ID again to do this." |
 | member | the caller has an active user in this workspace | `not_found`, as for no workspace |
 | admin | the caller's role is `owner` or `admin` | `forbidden` |
 | can read (channel) | it is public, or the caller is a member. **No operation shows an admin more**: a private channel or a DM they are not in does not exist for them | `not_found` |
@@ -975,6 +978,11 @@ stored. [Passkeys](#passkeys) has the rules, and the errors that all of them hav
 - Removes the link in the same transaction: of two at once one gets `not_found`. Makes a session, as `auth.finish`. Ends nothing
   else.
 
+**`auth.use_provider`**
+- In: `to?: string = "/"`, where the person was going: a path of this server. Out: `ToProvider`. Who: anyone.
+- Errors: `not_found`, "This server has no login provider."; `invalid`, field `to`, "Write a path of this server, such as /."
+- The first of three steps: [a login provider](#a-login-provider) has the others, also for the next three that answer `ToProvider`.
+
 **`auth.demo`**
 - In: `<handle>: string`. Out: `Account`, and the session cookie. Who: anyone, on a server that was started with `serve --demo`;
   anywhere else `not_found`, as for an operation that does not exist.
@@ -996,7 +1004,8 @@ stored. [Passkeys](#passkeys) has the rules, and the errors that all of them hav
 
 ### account
 
-**`account.show`** — In: nothing. Out: `{account: Account, workspaces: List<MyWorkspace>}`, by name. Who: account. It asks each
+**`account.show`** — In: nothing. Out: `{account: Account, connected: bool, workspaces: List<MyWorkspace>}`, by name. Who: account.
+`connected` is whether the account is connected with the login provider that the server has now. It asks each
 workspace of the account's memberships whether the person is active there, and leaves out where not. The web app asks at the
 start, when the tab is shown again, when the switcher opens, and once a minute while the tab is shown.
 
@@ -1041,6 +1050,28 @@ start, when the tab is shown again, when the switcher opens, and once a minute w
   transaction. So this is what somebody does who lost a phone. Not only the sessions that this passkey opened: whoever has the phone can have used a link in
   one, and then nothing says any more what it was opened with. Access tokens belong to no session and go on working: the app says
   so, here and where it lists the sessions.
+
+### provider
+
+All of them are `not_found`, "This server has no login provider.", without one.
+
+**`provider.connect`**
+- In: `to?: string = "/"`, the page to come back to. Out: `ToProvider`. Who: account; fresh.
+- Errors: `conflict`, "Your account is connected already.".
+- Coming back, the account gets the issuer and the subject. An earlier provider of the server is forgotten by that. It is the session
+  that began, or nothing happens. Somebody there who is connected with another account here stays with that one.
+
+**`provider.again`**
+- In: `to?: string = "/"`. Out: `ToProvider`. Who: account.
+- Errors: `forbidden`, field `session`, "Use your passkey again to do this.", for who has a passkey; `conflict`, "Your account is
+  not connected.".
+- Coming back, the session is fresh and has a new secret, as in `auth.finish`, when it is the same person there, and the provider says
+  that it asked them who they are in the last 10 minutes.
+
+**`provider.disconnect`**
+- In: nothing. Out: `{}`. Who: account; fresh.
+- Errors: `conflict`, "Make a passkey first.", without a passkey that works at the host name of this request. Not connected: nothing changes.
+- Ends every other session and removes sign-in links as `passkey.remove` does, for the same reason.
 
 ### workspace, on the server
 
@@ -1088,6 +1119,12 @@ has it.
 - The new user has the role `member` and is in `general` only. The use is counted in the transaction that makes the user: of two
   people racing for the last use one gets `gone`. That one has an account in no workspace, which can do nothing until somebody
   invites them.
+
+**`invite.use_provider`**
+- In: `token: string`, `name: string`, `handle: string`. Out: `ToProvider`. Who: anyone with the link.
+- Errors: as `invite.start`; and `not_found`, "This server has no login provider.".
+- Coming back, `invite.finish` with who they are there in the place of a passkey: the same checks once more, the same events. Somebody who
+  is connected with an account here already is signed in to that one, and the page offers "Join".
 
 **`invite.join`**
 - In: `token: string`. Out: `User`. Who: account, with the link and a session.
@@ -1724,8 +1761,8 @@ HTTP.
   `http://localhost:` with the port that moot listens on, with passkeys of its own. A caller can write anything into `Host` and
   `X-Forwarded-Proto`. So `Host` only says which of the two it is, and the origin that a passkey must be for is never made from the
   request. Where a browser sees another port of `localhost` (a container, Vite), `MOOT_URL` has that one.
-- Everything that signs somebody in (`setup.*`, `auth.start`, `auth.finish`, `auth.use_link`, `auth.demo`, `passkey.start`,
-  `passkey.finish`, `invite.start`, `invite.finish`), and what needs a [fresh session](#a-fresh-session), is `invalid` at any other
+- Everything that signs somebody in (`setup.*`, `auth.start`, `auth.finish`, `auth.use_link`, `auth.use_provider`, `auth.demo`,
+  `passkey.start`, `passkey.finish`, `provider.again`, `invite.start`, `invite.finish`, `invite.use_provider`), and what needs a [fresh session](#a-fresh-session), is `invalid` at any other
   address: "Passkeys do not work at this address. Open moot at https://chat.example.com. Whoever runs it sets the address with
   MOOT_URL." (without a `MOOT_URL` that counts it names the one on `localhost`). A link is not used up by that. `server.info` has
   that address in `open_at`, so a page knows it before anybody has typed anything. That matters most where HTTPS is in front and
@@ -1744,15 +1781,73 @@ HTTP.
   another. When the old name comes back, the old passkeys work again. The same goes for a server that was set up on `localhost`
   and gets a name later.
 
+### A login provider
+
+One OpenID Connect provider per server, if the host sets it up; how, is in [login-provider.md](../references/login-provider.md), and
+what the host does in [release 8](release.md#a-login-provider).
+
+| Variable | |
+|---|---|
+| `MOOT_OIDC_ISSUER` | the provider's address, to the letter as it calls itself. `https://`, or `http://localhost` for a try |
+| `MOOT_OIDC_CLIENT_ID`, `MOOT_OIDC_CLIENT_SECRET` | what the provider gave for moot |
+| `MOOT_OIDC_NAME` | what stands on the button: "Sign in with {name}". 1 to 40 characters |
+
+With some of them and not all, `serve` stops with one line that names what is missing. An empty one counts as missing. `serve --demo`
+has no provider. The server does not ask the provider anything at the start: it starts when that is down.
+
+- **Who somebody is, is the issuer and the subject**, and nothing else that the provider says. moot asks for the scope `openid` only: no
+  email address, no name, no groups, no roles. The same address with another subject is another person.
+- **The way there and back** has three steps, and nobody can start in the middle:
+  1. An operation (`auth.use_provider`, `invite.use_provider`, `provider.connect`, `provider.again`) checks everything, and keeps
+     [an attempt](#passkeys): for whom, what for, and where to go after it. The answer has `/oidc/start?attempt=<key>`, and sets the
+     cookie `moot_oidc` (`__Host-` before it and the port behind it as with [that of the session](#lifetimes-and-secrets)), a secret of
+     this browser for this attempt: `HttpOnly; SameSite=Lax; Path=/; Max-Age=300`.
+     So a token of an invite is in no address.
+  2. `GET /oidc/start` takes the attempt, asks the provider for its addresses and keys (kept for 5 minutes), keeps a new attempt
+     with a `nonce` and the secret of PKCE, whose key is the `state`, and sends the browser to the provider.
+  3. `GET /oidc/callback` takes that one, exchanges the code, checks the answer, does what the attempt was for, and sends the browser
+     to a page of the app.
+- **Both steps need the cookie of the browser that began**, and take their attempt once, whatever comes of it. An attempt lives 5
+  minutes and is of one address of the two that [count](#where-passkeys-work). Everything here is `invalid` at any other address.
+  The provider gets `<that address>/oidc/callback` as the way back, never one made from the request.
+- **What is checked in the answer:** the signature with the provider's keys and an algorithm that it names, never none; the
+  issuer; that it is for moot's client and nobody else; the time; the `nonce`; and a subject of 1 to 255 characters.
+- **When the provider last asked somebody who they are** is its `auth_time`. It is the moment at which the new session was last
+  verified, and "never" when the provider does not say or when the account has a passkey for an address that counts. A new account is
+  verified by being made. `provider.again` and `provider.connect` ask the provider to have the person sign in again (`prompt=login`, `max_age=0`), and the
+  first asks for `auth_time` too.
+- **When it does not work**, the browser goes to the page it came from with `?provider=<why>`, one of a closed list. The app has
+  the words ([ui.md, section 8](ui.md#8-wording)) and takes it out of the address. The reason is in the log, never with a code, a token or
+  anything about the person.
+
+| Why | When |
+|---|---|
+| `cancelled` | the person said no at the provider |
+| `late` | there is no such attempt any more, or it is of another browser. Goes to `/login` |
+| `failed` | the answer does not fit, or the provider refused |
+| `unreachable` | the provider did not answer within 10 seconds, or with something else |
+| `unknown` | signing in: no account here is connected with this one |
+| `taken` | connecting: another account here has it |
+| `other` | `provider.again`: this is not the one that the account is connected with |
+| `stale` | `provider.again`: the provider did not say that it asked them just now |
+
+The two routes are `GET`, and a provider's redirect comes from another site. So they are not checked as a `POST` is: the
+attempt and the cookie take the place of that. They change nothing without an attempt.
+
+A session that was opened this way ends as any other. moot does not ask the provider again meanwhile.
+
 ### A fresh session
 
-What hands an account to somebody (`passkey.start`, `passkey.remove`, `account.sign_in_link`, `account.set_admin`), and what goes
+What hands an account to somebody (`passkey.start`, `passkey.remove`, `provider.connect`, `provider.disconnect`, `account.sign_in_link`, `account.set_admin`), and what goes
 on after the session has ended (`token.create`), needs a session that showed a passkey, or came in with a link, in the last 10
-minutes (`sessions.verified_at`). Otherwise somebody at an unlocked laptop could make the account theirs for good, or read along
+minutes (`sessions.verified_at`), or that the [login provider](#a-login-provider) says it asked for in that time. Otherwise somebody at an unlocked laptop could make the account theirs for good, or read along
 for good. The app then runs `auth.start` and `auth.finish` and calls the operation again.
 
-One session is let through without: one that came in with a link (`passkey_id` is null), of an account that has no passkey for any
-of the [addresses that count](#where-passkeys-work). It has nothing to show. The request's `Host` plays no part in this, and a
+Whoever has no passkey for any of the [addresses that count](#where-passkeys-work) and is connected with the login provider shows that
+again (field `provider`). Whoever has such a passkey shows the passkey: the provider does not do in its place.
+
+One session is let through without: one that came in with a link (`passkey_id` is null), of an account that has no such passkey and is
+not connected. It has nothing to show. The request's `Host` plays no part in this, and a
 session that was opened with a passkey always has one to show, also after it has removed that one. So whoever has passkeys for
 `localhost` only, and came in at the name with a link, makes one there in the first 10 minutes, or needs another link. In the demo
 every session is fresh.
@@ -1769,7 +1864,8 @@ only the SHA-256 of it. The one exception is an outgoing webhook's signing key.
 | Setup link | `<url>/setup#<token>` | setup is done, or a new link is made. `moot serve` makes and prints one at each start while there is no account; `moot setup-link` makes another. Only the latest works |
 | Invite link | `<url>/<workspace>/invite#<token>` | 1 to 30 days (7), 1 to 100 uses (10), or withdrawn |
 | Sign-in link | `<url>/link#<token>` | 1 hour, one use, or a newer one for the same account. Or until the account that it is for, or the one that made it, removes a passkey, signs out or ends a session, or somebody stops being server admin. The same from `moot sign-in-link <handle>` on the server |
-| Attempt at a passkey | 43 characters, in the answer of `start` | 5 minutes, one use. In memory only |
+| Attempt at a passkey, or at the login provider | 43 characters, in the answer of `start`; then the `state` | 5 minutes, one use. In memory only |
+| Browser at the login provider | cookie `moot_oidc` (`__Host-moot_oidc` on HTTPS, `moot_oidc_8484` with a port) | 5 minutes, or the next attempt |
 | Incoming webhook | `<url>/<workspace>/hooks/<token>` | deleted |
 
 - The token is behind `#`, so it is in no log and no `Referer`; the page sends it in the body.
@@ -1779,7 +1875,8 @@ only the SHA-256 of it. The one exception is an outgoing webhook's signing key.
   request's `Host` is its host. So `http://localhost:8484` on the machine itself keeps working beside it.
 - `setup-link` and `sign-in-link` write to `server.db` while the server runs. They touch `links` only, so nothing
   is missed.
-- The server's log never has a token, a cookie, what a passkey answered, message text, or the path of `/hooks/`.
+- The secret of the login provider's client is in the server's environment and in what it sends to the provider, and nowhere else.
+- The server's log never has a token, a cookie, what a passkey or the provider answered, message text, or the path of `/hooks/`.
 
 ### Rate and size limits
 
@@ -1792,7 +1889,7 @@ Token buckets in memory: a bucket holds `size` and refills at the given rate. Em
 
 | What | Counted per | Size | Refill |
 |---|---|---:|---|
-| `setup.*`, `auth.start`, `auth.finish`, `auth.use_link`, `passkey.start`, `passkey.finish`, `invite.show`, `invite.start`, `invite.finish`, `invite.join` | address | 120 | 1 a second |
+| `setup.*`, `auth.start`, `auth.finish`, `auth.use_link`, `auth.use_provider`, `passkey.start`, `passkey.finish`, `provider.connect`, `provider.again`, `invite.show`, `invite.start`, `invite.finish`, `invite.use_provider`, `invite.join` | address | 120 | 1 a second |
 | `message.send` | user of a workspace | 30 | 1 a second |
 | `search.messages` | user of a workspace | 20 | 2 a second |
 | uploads | user of a workspace | 60 | 1 a second |
@@ -1800,7 +1897,7 @@ Token buckets in memory: a bucket holds `size` and refills at the given rate. Em
 | every other operation | session or token, or the address when there is none | 300 | 20 a second |
 
 The server has one set of buckets for all workspaces, so a browser with two workspaces open has one bucket for "every other
-operation". There is no stricter one for signing in: a passkey and a token of 32 bytes cannot be guessed. A bucket that is full
+operation". `/oidc/…` has none: it asks nobody anything without an attempt, and that was counted. There is no stricter one for signing in: a passkey and a token of 32 bytes cannot be guessed. A bucket that is full
 again is dropped, so made-up addresses do not fill the memory.
 
 The address is the connection's. Only when that is loopback, or when it is private and `MOOT_URL` is https, is
@@ -1959,6 +2056,7 @@ The columns are about the account. Being an admin or owner of a workspace change
 | `setup.start`, `setup.finish` | yes | yes | yes | no | setup token, no account yet |
 | `auth.start`, `auth.finish` | yes | yes | yes | no | a passkey |
 | `auth.use_link` | yes | yes | yes | no | sign-in link |
+| `auth.use_provider` | yes | yes | yes | no | who the provider says they are |
 | `auth.demo` | yes | yes | yes | no | the demo only |
 | `auth.logout` | no | yes | yes | no | |
 | `auth.sessions`, `auth.revoke_session` | no | yes | yes | no | own |
@@ -1970,6 +2068,9 @@ The columns are about the account. Being an admin or owner of a workspace change
 | `passkey.finish` | no | yes | yes | no | the session that started it |
 | `passkey.list`, `passkey.rename` | no | yes | yes | no | own |
 | `passkey.remove` | no | yes | yes | no | fresh; own; one that works here is left |
+| `provider.connect` | no | yes | yes | no | fresh; own; the session that started it |
+| `provider.again` | no | yes | yes | no | own; the session that started it |
+| `provider.disconnect` | no | yes | yes | no | fresh; own; a passkey that works here is left |
 | `workspace.list` | no | no | yes | no | names and counts only |
 | `workspace.create` | no | no | yes | no | |
 
@@ -1983,7 +2084,7 @@ Somebody with an account who is not in the workspace, a server admin too, and a 
 | `invite.list` | no | yes | yes | yes | own; admin: all. A bot has none |
 | `invite.revoke` | no | yes | yes | yes | own; admin: all. A bot has none |
 | `invite.show` | yes | yes | yes | yes | invite link |
-| `invite.start`, `invite.finish` | yes | yes | yes | yes | invite link |
+| `invite.start`, `invite.finish`, `invite.use_provider` | yes | yes | yes | yes | invite link |
 | `invite.join` | no | yes | yes | no | an account with a session, a user here or not; invite link; not deactivated |
 | `client.boot` | no | yes | yes | yes | own channels |
 | `event.list` | no | yes | yes | yes | events for the caller |

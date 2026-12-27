@@ -1,7 +1,7 @@
 use moot_api::{ApiError, ErrorCode, FinishPasskey, SetupDone, Start, StartSetup};
 
 use super::{Cx, workspace};
-use crate::auth::{Opening, add_person};
+use crate::auth::{Opening, Way, add_person};
 use crate::passkeys::{self, New, Person, What, Whose};
 use crate::store::{self, Transaction, Uid};
 use crate::{Server, auth, text};
@@ -66,7 +66,7 @@ async fn set_up(
     let account = server.accounts.write(move |tx, out| {
         // Again: somebody else may have been first.
         check(tx, &token)?;
-        let account = add_person(tx, out, (uid, &handle, &name), true, &new, &opening)?;
+        let account = add_person(tx, out, (uid, &handle, &name), true, &Way::Passkey(Box::new(new)), &opening)?;
         store::remove_setup_link(tx)?;
         Ok(account)
     });

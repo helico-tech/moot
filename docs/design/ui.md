@@ -414,6 +414,12 @@ full width.
 | Invite, no account here | `server.info` and `invite.show`, then `invite.start`, `invite.finish` → `#general` | loading. No token in the link: says where the link is, no form. Ended: a title that says how (expired, used, cancelled) and a sentence, no form; the same for a link that never worked, and when it ends while somebody types. Handle taken: field error, which also says to sign in when it is yours. Below the form: "Already have an account? Sign in", which comes back to this page. Not loaded: says so, with "Try again" |
 | Invite, signed in | `invite.show`, then `invite.join` → `#general` | "Join Harbour Bikes", as whom, and one button "Join". In it already, whatever the link: says so, and "Open moot". Taken out of it (`me` in `invite.show`): says so, no button |
 
+**A login provider**, when the host has set one up (`provider` in `server.info`). Sign in has a second button "Sign in with {Harbour ID}",
+and the form of Invite has it too: it checks the fields as the first does. Both stand below the first button at full width, because a
+name can be long. The button loads until the browser has gone to the provider. When it did not work the browser comes back to
+the same page with a notice, and the tab still has the token, what was typed and where one was going. Without a provider nothing of
+this is there. In place of "Make a passkey, so that you can…" nothing stands in Account for who is connected.
+
 **When passkeys cannot work here.** These pages look before they draw a form or a button (the demo's sign-in page only at the
 address). They show one of three notices in its place, the first that fits:
 
@@ -426,6 +432,10 @@ address). They show one of three notices in its place, the first that fits:
 **Use your passkey again.** Any call can answer that a fresh passkey is needed (`forbidden`, field `session`). One place in the
 app deals with it: a `confirm` dialog with one button "Use passkey", then the same call again. Cancel leaves everything as it was.
 When another account's passkey was used, the page loads again and is theirs.
+
+Who has no passkey but the login provider gets the field `provider`, and the same place asks "Sign in with {Harbour ID} again", with one
+button "Go to {Harbour ID}". The browser leaves the page and comes back to it. Then the person presses once more, as the dialog says
+before they go. When it did not work, a toast says why.
 
 On a phone the button of these pages sticks to the very bottom of the screen while the form is longer than that. On a
 screen of less than 560 px, as beside a keyboard, it would cover a field: there it stands after the last one and scrolls with them.
@@ -713,7 +723,7 @@ Workspace
 |---|---|---|---|
 | Profile | Picture (72 px, "Change picture", "Remove"; the browser crops to a square of at most 512 px before upload), Name, Status (80 characters), "Save changes", and the line "For Harbour Bikes only." when one is in more than one workspace; below a line, "On this device": Theme (System, Light, Dark) | `POST /api/v1/files`, `user.update` | saved toast, leaving with changes asks |
 | Notifications | "On this device": a switch. "Notify me about": Mentions, direct messages and my threads / Every message / Nothing. "Set one channel apart with the bell at its top." | `push.key`, `push.subscribe`, `push.unsubscribe`, `user.update` | off, on; blocked in the browser, iPhone not installed, a browser that has none: then a notice says why, in place of the switch. With more than one workspace: "For Harbour Bikes only." |
-| Account | "The same in all your workspaces." Handle, "Save". **Passkeys**: rows with the name, "This device" for the one of this session (`current`), "Last used today", for one of another host name "Does not work here. Made at chat.old.example."; ⋯ Rename, and Remove (asks) while another one that works here is left. "Make a passkey here" when none is that of this session, because it came in by a link, and "Add a device", which makes a sign-in link: shown once in a `copy-field`, with what to do with it. **Where you are signed in**: rows "Firefox on Linux", "Active now" or "Last used 2 March", the "This device" tag, "Sign out"; below them the line about access tokens (section 8) | `account.update`, `passkey.*`, `account.sign_in_link`; `auth.sessions`, `auth.revoke_session` | handle taken, the last passkey (no Remove, and why), link made, only this session |
+| Account | "The same in all your workspaces." Handle, "Save". **Passkeys**: rows with the name, "This device" for the one of this session (`current`), "Last used today", for one of another host name "Does not work here. Made at chat.old.example."; ⋯ Rename, and Remove (asks) while another one that works here is left. "Make a passkey here" when none is that of this session, because it came in by a link, and "Add a device", which makes a sign-in link: shown once in a `copy-field`, with what to do with it. **Where you are signed in**: rows "Firefox on Linux", "Active now" or "Last used 2 March", the "This device" tag, "Sign out"; below them the line about access tokens (section 8). Between the two, with a login provider, **Sign in with {Harbour ID}**: "Connect", or that it is connected and "Disconnect" (asks) while a passkey that works here is left | `account.update`, `passkey.*`, `account.sign_in_link`; `provider.*`; `auth.sessions`, `auth.revoke_session` | handle taken, the last passkey (no Remove, and why), link made, only this session; connected or not, connected without a passkey (no Disconnect, and why) |
 | Access tokens | what they are for; rows: name, "Last used today", "Revoke" (asks); "New token" → name → shown once in a `copy-field`, with the command `moot login <address>` and the MCP address `<address>/mcp` below; `<address>` has the workspace in it. "For Harbour Bikes only." | `token.list`, `token.create`, `token.revoke` | none yet, just made |
 | People | search; rows: avatar, name, handle, role tag, "Message" (`dm.open`); "Invite people". Admins also get ⋯: Make admin or Make member, Deactivate (asks), and a "Deactivated" group with Reactivate. A bot has "Message" only: the rest is on Bots. An owner also gets Make owner, and ⋯ on other owners | `user.list`, `user.set_role`, `user.deactivate`, `user.reactivate` | as a member, as an admin, very many. Your own row has no ⋯; for an admin an owner's row has none |
 | Invites | for everyone; an admin sees all, others their own. "New invite" above the rows. A row: "Made by Tom Becker" or "Made by you", below it "3 of 10 used · Ends in 6 days" (on the last day in hours, in the last hour in minutes), and "Revoke" (asks). After it the first control of the page has the focus | `invite.list`, `invite.create`, `invite.revoke` | none open |
@@ -902,12 +912,12 @@ archive, access token, incoming webhook, outgoing webhook.
 
 | Where | Text |
 |---|---|
-| **Buttons** | Sign in with a passkey · Make a passkey · Not on this device · Use passkey · Join · Create workspace · Send · Save · Save changes · Cancel · Delete · Try again · Try now · Reload · Copy / Copied · Done · Create channel · Join channel · Add people · Invite people · Create link · Message · Open · Add |
+| **Buttons** | Sign in with a passkey · Make a passkey · Sign in with {Harbour ID} · Connect · Disconnect · Go to {Harbour ID} · Not on this device · Use passkey · Join · Create workspace · Send · Save · Save changes · Cancel · Delete · Try again · Try now · Reload · Copy / Copied · Done · Create channel · Join channel · Add people · Invite people · Create link · Message · Open · Add |
 | Setup title, line | Set up moot · Name your first workspace and make your account. The address can’t be changed later. |
 | Setup, no token | Open the setup link · The server printed it when it started. Run `moot setup-link` on the server for a new one. |
 | Setup, bad token | This setup link doesn’t work · Run `moot setup-link` on the server for a new one. |
 | Setup, already done | moot is already set up · Sign in |
-| Passkey hint, on Setup and Invite | You sign in with your finger, your face or a PIN. There is no password. |
+| Passkey hint, on Setup and Invite | You sign in with your finger, your face or a PIN. There is no password. · With a login provider: With a passkey you sign in with your finger, your face or a PIN. There is no password. |
 | Sign in | Sign in to moot |
 | Sign in, below the button | No passkey on this device? On a device where you are signed in, open Settings, Account, and press Add a device. Lost them all? Ask a server admin for a sign-in link. If you run this server: `moot sign-in-link <handle>` New here? Ask for an invite. |
 | The demo | Look around as · {Mia Larsen}, {owner} · This is a made-up team. Nothing you do here is kept. |
@@ -922,6 +932,13 @@ archive, access token, incoming webhook, outgoing webhook.
 | Sign-in link, then | You’re signed in, {Mia} · Make a passkey, so that you can sign in here again. (Not on this device: when it is not yours.) |
 | Sign-in link, ended | This link doesn’t work any more · It works once, for one hour. Make a new one where you are signed in, or ask a server admin. |
 | Passkey again | Use your passkey again · So that nobody else can do this while you are away from your screen. |
+| Login provider again | Sign in with {Harbour ID} again · So that nobody else can do this while you are away from your screen. You come back to this page. Then do it once more. |
+| Login provider, did not work | You did not sign in with {Harbour ID}. · That took too long. Try again. · Signing in with {Harbour ID} did not work. Try again. · moot can’t reach {Harbour ID} right now. Try again later. |
+| Login provider, nobody here | No account here is connected with this one at {Harbour ID}. New here? Open your invite link. Do you have a passkey? Sign in with it, and connect {Harbour ID} in Settings, Account. |
+| Login provider, connecting | Another account here is connected with this one at {Harbour ID}. |
+| Login provider, again | That is not the account at {Harbour ID} that you are connected with. · {Harbour ID} did not say that you signed in there just now. Ask a server admin for a sign-in link, and make a passkey. |
+| Login provider, in Account | Sign in with {Harbour ID} · Connect your account there, and you can sign in with it too. · Your account is connected. · To disconnect it, make a passkey first. Without one you could not get back in. |
+| Login provider, disconnect | Disconnect {Harbour ID}? · You can’t sign in with it any more, and you are signed out everywhere but here. Your unused sign-in links stop working too. Access tokens go on working. Look at them in each workspace. · Disconnect |
 | Your workspaces | Your workspaces · Signed in as {Mia Larsen}. · Sign out |
 | In no workspace | You’re in no workspace · Ask somebody for an invite. (a server admin: Make a workspace, or ask somebody for an invite.) |
 | Workspace not found | There’s no workspace here for you · The address may be wrong, or you were taken out of it. · Go to your workspaces |
@@ -1117,6 +1134,8 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `signin/needs-https` | a server that was set up, at `http://moot.test:<port>/login` | M2.5 |
 | `signin/other-address` | a server that was set up, with `MOOT_URL=https://chat.example.com`, at `http://moot.localhost:<port>/login`: a secure page for the browser, and not an address of moot | M2.5 |
 | `signin/old-browser` | `/login` in a browser without `PublicKeyCredential` | M2.5 |
+| `signin/provider` | `/login` on a server that was set up, with the login provider "Harbour ID" | M5 |
+| `signin/provider-unknown` | come back from it as somebody who has no account here | M5 |
 | `link/ready` | a sign-in link for Mia | M2.5 |
 | `link/passkey` | then "Sign in on this device" | M2.5 |
 | `link/asking` | then "Make a passkey", and the browser goes on asking | M2.5 |
@@ -1127,6 +1146,7 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `signin/signed-out` | on a server that was set up: signed in on a page, session ended elsewhere | M1 |
 | `invite/empty` | signed out, a new invite link | M1 |
 | `invite/handle-taken` | join as `tom` | M1 |
+| `invite/provider` | the same link on a server with the login provider "Harbour ID" | M5 |
 | `invite/ended` | a cancelled invite link | M1 |
 | `invite/signed-in` | a new invite link as Mia, who is in already | M1 |
 | `invite/join` | a new invite link of Harbour Bikes, as Vera, who is only in Canal Rowing Club | M2.5 |
@@ -1251,6 +1271,11 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `settings/passkey-rename` | Rename on one | M2.5 |
 | `settings/passkey-remove` | Remove on one | M2.5 |
 | `settings/passkey-again` | Add a device, `account.sign_in_link` answers that a passkey is needed first | M2.5 |
+| `settings/provider` | `/settings/account` on a server with the login provider "Harbour ID", with a passkey, not connected | M5 |
+| `settings/provider-connected` | the same, connected | M5 |
+| `settings/provider-only` | connected, and no passkey: no Disconnect, and why | M5 |
+| `settings/provider-disconnect` | connected, Disconnect | M5 |
+| `settings/provider-again` | connected, no passkey, Add a device, `account.sign_in_link` answers that the provider is needed first | M5 |
 | `server/workspaces` | `/server/workspaces`, with a third one that Mia is not in | M2.5 |
 | `server/people` | `/server/people` | M2.5 |
 | `server/people-menu` | ⋯ on Tom | M2.5 |
@@ -1382,7 +1407,8 @@ Each line is needed by a behaviour above. If the contract page differs, one of t
 | Limits: message length and upload size in `client.boot` | counter, hints |
 | `account.show`: my workspaces with address, name, whether something is unread, and how much is for me | switcher, the dot, `/` |
 | `server.info`: `open_at`, when passkeys do not work at the address of the page | the signed-out pages |
-| `forbidden` with the field `session` when a passkey is needed first | "Use your passkey again", in one place |
+| `forbidden` with the field `session` when a passkey is needed first, and with `provider` when it is the login provider | "Use your passkey again" and "Sign in with {Harbour ID} again", in one place |
+| `server.info`: `provider`, its name; `account.show`: `connected` | the signed-out pages, Account |
 | `Passkey.works_here` and `Passkey.current`; `invite.show`: whether I am in, out or neither; for a server admin the workspaces of each person | Account, the invite page, Server settings |
 | The version, in `client.boot` and in each `ping` | "moot was updated" |
 

@@ -11,11 +11,11 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use axum::body::{Body, Bytes, HttpBody};
-use axum::extract::rejection::PathRejection;
-use axum::extract::{ConnectInfo, FromRequestParts, Path, State};
+use axum::extract::rejection::{PathRejection, QueryRejection};
+use axum::extract::{ConnectInfo, FromRequestParts, Path, Query, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{any, any_service, get, post};
 use axum::serve::Listener;
 use axum::{Json, Router, middleware};
@@ -29,9 +29,9 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::task::JoinSet;
 use tokio::time::{Sleep, sleep, timeout};
 
-use crate::auth::Browser;
+use crate::auth::{Asks, Browser};
 use crate::ops::{self, Cx, Place, invalid};
-use crate::{App, Server, auth, events, files, hooks, log, mcp, passkeys, push, store};
+use crate::{App, Server, auth, events, files, hooks, log, mcp, passkeys, provider, push, store};
 
 /// The most bytes of JSON in one request.
 pub const MAX_BODY: usize = 256 * 1024;
@@ -113,10 +113,64 @@ async fn operation(place: Place, peer: SocketAddr, id: Id, headers: HeaderMap, b
         Ok(output) => ([(header::CACHE_CONTROL, "no-store")], Json(output)).into_response(),
         Err(e) => Fail(e).into_response(),
     };
-    if let Some(cookie) = cx.browser.cookie() {
-        res.headers_mut().insert(header::SET_COOKIE, cookie);
-    }
+    set_cookies(&mut res, cx.browser);
     Ok(res)
+}
+
+pub fn set_cookies(res: &mut Response, browser: Browser) {
+    for cookie in browser.cookies() {
+        res.headers_mut().append(header::SET_COOKIE, cookie);
+    }
+}
+
+/// `GET /oidc/start`: on to the login provider.
+async fn to_provider(
+    State(server): State<Server>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    query: Said,
+) -> Result<Response, Fail> {
+    let cx = visitor(&server, peer, &headers).await?;
+    let to = provider::go(&server, &cx, &said(query)).await;
+    Ok(redirect(cx, &to))
+}
+
+/// `GET /oidc/callback`: back from it.
+async fn from_provider(
+    State(server): State<Server>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    query: Said,
+) -> Result<Response, Fail> {
+    let cx = visitor(&server, peer, &headers).await?;
+    let to = provider::come_back(&server, &cx, said(query)).await;
+    Ok(redirect(cx, &to))
+}
+
+/// What stands behind `?`. One that cannot be read says nothing.
+type Said = Result<Query<HashMap<String, String>>, QueryRejection>;
+
+fn said(query: Said) -> HashMap<String, String> {
+    query.map(|Query(said)| said).unwrap_or_default()
+}
+
+/// Whoever is on the way to the login provider or back. No page of moot sends these requests, so they are not asked where they come from:
+/// the attempt that they name says it, and the cookie that goes with it.
+async fn visitor(server: &Server, peer: SocketAddr, headers: &HeaderMap) -> Result<Cx, Fail> {
+    if server.provider.is_none() {
+        return Err(nothing().await);
+    }
+    Ok(Cx {
+        asks: Asks { account: auth::signed_in(server, headers).await?, caller: None },
+        address: auth::address(server, headers, peer.ip()),
+        browser: Browser::of(server, headers),
+    })
+}
+
+fn redirect(cx: Cx, to: &str) -> Response {
+    let mut res = ([(header::CACHE_CONTROL, "no-store")], Redirect::to(to)).into_response();
+    set_cookies(&mut res, cx.browser);
+    res
 }
 
 /// `POST /<workspace>/hooks/{token}`: an incoming webhook. Whoever has the token may post.
@@ -190,6 +244,8 @@ pub fn router(server: Server) -> Router {
         any_service(mcp::service(server.clone())).layer(middleware::from_fn_with_state(server.clone(), mcp::admit));
     Router::new()
         .route("/healthz", get(async || "ok"))
+        .route("/oidc/start", get(to_provider))
+        .route("/oidc/callback", get(from_provider))
         .route("/api/v1/{op}", post(of_the_server))
         .route("/api/v1/openapi.json", get(openapi))
         .route("/{workspace}/api/v1/{op}", post(of_a_workspace))

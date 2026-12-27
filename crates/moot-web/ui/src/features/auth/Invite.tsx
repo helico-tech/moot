@@ -3,6 +3,7 @@ import { type MouseEvent, useState } from "react";
 import { useNavigate } from "react-router";
 import { ApiError, call, words } from "@/api/client";
 import type { Way } from "@/app/boot";
+import { useServer } from "@/app/server";
 import { Button } from "@/components/ui/button";
 import { Form } from "@/components/ui/field";
 import { base, goTo } from "@/lib/address";
@@ -27,7 +28,7 @@ const isOver = (error: unknown) => error instanceof ApiError && (error.code === 
 
 /** `/invite#<token>`: whoever was sent the link is in with one press, or makes an account first. */
 export function Invite() {
-  const navigate = useNavigate(), token = useToken("/invite");
+  const navigate = useNavigate(), token = useToken("/invite"), { provider } = useServer();
   const here = useQuery({ queryKey: ["who is here"], queryFn: ({ signal }) => whoIsHere(signal), gcTime: 0 });
   const { data: invite, error, isFetching, refetch } = useQuery({
     queryKey: ["invite.show", token], queryFn: ({ signal }) => call("invite.show", { token }, signal), enabled: token !== "", staleTime: Infinity, gcTime: 0,
@@ -72,7 +73,14 @@ export function Invite() {
   );
   return (
     <Card title={`Join ${invite.workspace_name}`} text={by}>
-      <AccountForm key={token} page="/invite" start={({ name, handle }) => call("invite.start", { token, name, handle })} finish={(passkey) => call("invite.finish", passkey).then(base)} stopped={stopped} />
+      <AccountForm
+        key={token}
+        page="/invite"
+        start={({ name, handle }) => call("invite.start", { token, name, handle })}
+        finish={(passkey) => call("invite.finish", passkey).then(base)}
+        provider={provider === undefined ? undefined : { name: provider, start: ({ name, handle }) => call("invite.use_provider", { token, name, handle }) }}
+        stopped={stopped}
+      />
       <p className="mt-6 flex items-center gap-1 text-sm text-muted-foreground max-sm:mt-3">
         Already have an account?
         <a href="/login" onClick={signIn} className="flex min-h-6 items-center rounded-sm text-link underline underline-offset-2 max-sm:min-h-11">Sign in</a>

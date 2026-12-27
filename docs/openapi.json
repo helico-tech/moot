@@ -270,6 +270,48 @@
         "security": []
       }
     },
+    "/api/v1/auth.use_provider": {
+      "post": {
+        "operationId": "auth.use_provider",
+        "summary": "The way to the login provider, to sign this browser in with the account there.",
+        "tags": [
+          "auth"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UseProvider"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToProvider"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
     "/api/v1/auth.demo": {
       "post": {
         "operationId": "auth.demo",
@@ -877,6 +919,144 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/RemovePasskey"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Nothing"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/provider.connect": {
+      "post": {
+        "operationId": "provider.connect",
+        "summary": "The way to the login provider, to connect your account there: then you can sign in with it too.",
+        "tags": [
+          "provider"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UseProvider"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToProvider"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/provider.again": {
+      "post": {
+        "operationId": "provider.again",
+        "summary": "The way to the login provider, to show that it is you.",
+        "tags": [
+          "provider"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UseProvider"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToProvider"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/provider.disconnect": {
+      "post": {
+        "operationId": "provider.disconnect",
+        "summary": "Forgets your account at the login provider, and signs out everywhere but here. A passkey is always left.",
+        "tags": [
+          "provider"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Nothing"
               }
             }
           }
@@ -3453,6 +3633,58 @@
         "security": []
       }
     },
+    "/{workspace}/api/v1/invite.use_provider": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "invite.use_provider",
+        "summary": "The way to the login provider, to make a new account with the one there.",
+        "tags": [
+          "invite"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartInvite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToProvider"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
     "/{workspace}/api/v1/invite.join": {
       "parameters": [
         {
@@ -3751,6 +3983,17 @@
         "required": [
           "token"
         ]
+      },
+      "UseProvider": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "to": {
+            "type": "string",
+            "description": "Where to come back to: a path of this server",
+            "default": "/"
+          }
+        }
       },
       "PickDemoPerson": {
         "type": "object",
@@ -6024,6 +6267,13 @@
             ],
             "description": "The address to open instead, when nobody can sign in at the one that this was asked at: passkeys do not work there."
           },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the login provider is called, with which one can sign in too. `null` when there is none."
+          },
           "demo": {
             "type": [
               "array",
@@ -6039,6 +6289,7 @@
           "version",
           "needs_setup",
           "open_at",
+          "provider",
           "demo"
         ]
       },
@@ -6172,6 +6423,19 @@
         ],
         "description": "A workspace that you are in, and whether something is new there."
       },
+      "ToProvider": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "A path of this server. It works once, within 5 minutes, and in this browser only."
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "description": "Where the browser goes next, to come to the login provider."
+      },
       "SessionList": {
         "type": "object",
         "properties": {
@@ -6263,6 +6527,10 @@
           "account": {
             "$ref": "#/components/schemas/Account"
           },
+          "connected": {
+            "type": "boolean",
+            "description": "Whether you can sign in with the login provider of this server."
+          },
           "workspaces": {
             "$ref": "#/components/schemas/MyWorkspaceList",
             "description": "Those that you are in, by name."
@@ -6270,6 +6538,7 @@
         },
         "required": [
           "account",
+          "connected",
           "workspaces"
         ]
       },

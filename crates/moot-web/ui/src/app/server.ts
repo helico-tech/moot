@@ -7,5 +7,5 @@ export const INFO = ["server.info"] as const;
 /** What the server tells everyone, signed in or not. */
 export function useServer() {
   const { data, isPending } = useQuery({ queryKey: INFO, queryFn: ({ signal }) => call("server.info", {}, signal) });
-  return { needsSetup: data?.needs_setup, openAt: data?.open_at, demo: data?.demo, isPending };
+  return { needsSetup: data?.needs_setup, openAt: data?.open_at, provider: data?.provider ?? undefined, demo: data?.demo, isPending };
 }

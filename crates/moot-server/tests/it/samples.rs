@@ -25,6 +25,8 @@ pub fn sample(id: &str) -> Value {
         // No attempt is called so.
         "setup.finish" | "auth.finish" | "invite.finish" => json!({"attempt": "nothing", "credential": {}}),
         "auth.use_link" => json!({"token": "nothing"}),
+        "auth.use_provider" | "provider.connect" | "provider.again" => json!({"to": "/test/settings/account"}),
+        "provider.disconnect" => json!({}),
         "auth.demo" => json!({"handle": "mia"}),
         // Nobody has this one, and olga is the first account.
         "auth.revoke_session" => json!({"session_id": 999_999}),
@@ -34,7 +36,7 @@ pub fn sample(id: &str) -> Value {
         "passkey.finish" => json!({"attempt": "nothing", "credential": {}, "name": "A test"}),
         "passkey.rename" => json!({"passkey_id": 1, "name": "The old laptop"}),
         "passkey.remove" => json!({"passkey_id": 1}),
-        "invite.start" => json!({"token": "nothing", "handle": "ben", "name": "Ben Okafor"}),
+        "invite.start" | "invite.use_provider" => json!({"token": "nothing", "handle": "ben", "name": "Ben Okafor"}),
         "workspace.create" => json!({"name": "Dock", "address": "dock"}),
         // The name it has: nothing changes.
         "workspace.update" => json!({"name": "Test"}),

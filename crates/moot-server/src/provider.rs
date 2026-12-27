@@ -1,0 +1,474 @@
+//! Signing in with a login provider: one that speaks OpenID Connect, if the host has set one up. The rules are in contract.md,
+//! section 6, "A login provider"; the library is in docs/references/login-provider.md.
+
+use std::collections::HashMap;
+use std::error::Error;
+use std::io;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, UNIX_EPOCH};
+
+use moot_api::{ApiError, ErrorCode, Time, ToProvider};
+use openidconnect::core::{
+    CoreAuthPrompt, CoreAuthenticationFlow, CoreClient, CoreClientAuthMethod, CoreProviderMetadata,
+};
+use openidconnect::{
+    AsyncHttpClient, AuthType, AuthorizationCode, ClaimsVerificationError, ClientId, ClientSecret, CsrfToken,
+    DiscoveryError, EndpointMaybeSet, EndpointNotSet, EndpointSet, HttpRequest, HttpResponse, IssuerUrl, Nonce,
+    PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, RequestTokenError,
+};
+use reqwest::redirect::Policy;
+
+use crate::auth::{self, FRESH, Opening, Way, still_there};
+use crate::ops::{Cx, invalid, let_in};
+use crate::passkeys::{Site, What, Whose};
+use crate::{Server, Shared, VERSION, log, store};
+
+/// How long the provider has for one answer.
+const PATIENCE: Duration = Duration::from_secs(10);
+/// The most bytes of one.
+const MOST: usize = 1024 * 1024;
+/// How long its addresses and keys are kept.
+const KEEP: i64 = 5 * 60_000;
+/// The longest path to come back to.
+const MAX_PATH: usize = 1000;
+/// The longest that the standard allows.
+const MAX_SUBJECT: usize = 255;
+
+type Client =
+    CoreClient<EndpointSet, EndpointNotSet, EndpointNotSet, EndpointNotSet, EndpointMaybeSet, EndpointMaybeSet>;
+
+/// `MOOT_OIDC_…`. Not `Debug`: it has a secret.
+#[derive(Clone)]
+pub struct Provider {
+    issuer: IssuerUrl,
+    id: ClientId,
+    secret: ClientSecret,
+    name: String,
+    http: Http,
+    /// What it last said of itself, and when.
+    said: Arc<Mutex<Option<(Time, CoreProviderMetadata)>>>,
+}
+
+impl Provider {
+    pub fn new(issuer: &str, id: &str, secret: &str, name: &str) -> Result<Self, String> {
+        let name = name.trim();
+        if name.chars().count() > 40 || name.chars().any(char::is_control) {
+            return Err("MOOT_OIDC_NAME: use at most 40 characters.".into());
+        }
+        let wrong = "MOOT_OIDC_ISSUER: write it like https://id.example.com";
+        let url = IssuerUrl::new(issuer.into()).map_err(|_| wrong)?;
+        let https = url.url().scheme() == "https";
+        if !https && !(url.url().scheme() == "http" && url.url().host_str() == Some("localhost")) {
+            return Err(wrong.into());
+        }
+        let http = reqwest::Client::builder()
+            .user_agent(format!("moot/{VERSION}"))
+            .timeout(PATIENCE)
+            .redirect(Policy::none())
+            // Also for the addresses that it names itself.
+            .https_only(https)
+            .build();
+        Ok(Self {
+            issuer: url,
+            id: ClientId::new(id.into()),
+            secret: ClientSecret::new(secret.into()),
+            name: name.into(),
+            http: Http(http.map_err(|e| format!("Cannot ask a login provider: {}", in_full(&e)))?),
+            said: Default::default(),
+        })
+    }
+
+    /// To the letter as in `accounts.issuer`.
+    pub fn issuer(&self) -> String {
+        self.issuer.to_string()
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Where it does what, and its keys. Two at once both ask.
+    async fn known(&self, now: Time) -> Result<CoreProviderMetadata, Why> {
+        let said = self.said.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        if let Some((_, known)) = said.filter(|(at, _)| (at.0..at.0 + KEEP).contains(&now.0)) {
+            return Ok(known);
+        }
+        let known =
+            CoreProviderMetadata::discover_async(self.issuer.clone(), &self.http).await.map_err(|e| match e {
+                DiscoveryError::Validation(why) => Why::unreachable(why.escape_debug()),
+                DiscoveryError::Response(status, ..) => Why::unreachable(format_args!("it answered {status}")),
+                e => Why::unreachable(in_full(&e)),
+            })?;
+        *self.said.lock().unwrap_or_else(PoisonError::into_inner) = Some((now, known.clone()));
+        Ok(known)
+    }
+
+    fn client(&self, known: CoreProviderMetadata, site: &Site) -> Result<Client, Why> {
+        // Without a word about it the standard has the first one.
+        let by_post = known.token_endpoint_auth_methods_supported().is_some_and(|all| {
+            !all.contains(&CoreClientAuthMethod::ClientSecretBasic)
+                && all.contains(&CoreClientAuthMethod::ClientSecretPost)
+        });
+        let back =
+            RedirectUrl::new(format!("{}/oidc/callback", site.address())).map_err(|e| Why::failed(in_full(&e)))?;
+        let client = CoreClient::from_provider_metadata(known, self.id.clone(), Some(self.secret.clone()));
+        let how = if by_post { AuthType::RequestBody } else { AuthType::BasicAuth };
+        Ok(client.set_auth_type(how).set_redirect_uri(back))
+    }
+}
+
+/// What the library asks with.
+#[derive(Clone)]
+struct Http(reqwest::Client);
+
+impl Http {
+    async fn send(&self, request: HttpRequest) -> Result<HttpResponse, io::Error> {
+        let failed = |e: reqwest::Error| io::Error::other(in_full(&e.without_url()));
+        let mut res = self.0.execute(request.try_into().map_err(failed)?).await.map_err(failed)?;
+        let mut answer = HttpResponse::default();
+        *answer.status_mut() = res.status();
+        *answer.headers_mut() = std::mem::take(res.headers_mut());
+        while let Some(more) = res.chunk().await.map_err(failed)? {
+            if answer.body().len() + more.len() > MOST {
+                return Err(io::Error::other("it answered with more than 1 MB"));
+            }
+            answer.body_mut().extend_from_slice(&more);
+        }
+        Ok(answer)
+    }
+}
+
+impl<'a> AsyncHttpClient<'a> for Http {
+    type Error = io::Error;
+    type Future = Pin<Box<dyn Future<Output = Result<HttpResponse, io::Error>> + Send + 'a>>;
+
+    fn call(&'a self, request: HttpRequest) -> Self::Future {
+        Box::pin(self.send(request))
+    }
+}
+
+/// An error and what is behind it.
+fn in_full(e: &dyn Error) -> String {
+    let mut text = e.to_string();
+    let mut next = e.source();
+    while let Some(e) = next {
+        text = format!("{text}: {e}");
+        next = e.source();
+    }
+    text
+}
+
+/// The one that this server has.
+pub fn of(server: &Shared) -> Result<&Provider, ApiError> {
+    let none = || ApiError::new(ErrorCode::NotFound, "This server has no login provider.");
+    server.provider.as_ref().ok_or_else(none)
+}
+
+/// Who somebody is at a provider. Nothing else that it says counts.
+#[derive(Clone)]
+pub struct Identity {
+    pub issuer: String,
+    pub subject: String,
+}
+
+/// What somebody goes to the provider for. `to`: where they were going.
+#[derive(Clone)]
+pub enum Aim {
+    SignIn {
+        to: String,
+    },
+    /// Somebody new, with an invite. `workspace`: its address.
+    Join {
+        workspace: Arc<str>,
+        token: [u8; 32],
+        handle: String,
+        name: String,
+    },
+    /// The account of this session is theirs from now on.
+    Connect {
+        session: i64,
+        to: String,
+    },
+    /// The same person shows that it is them.
+    Again {
+        session: i64,
+        to: String,
+    },
+}
+
+impl Aim {
+    /// The page that they came from.
+    fn from(&self) -> String {
+        match self {
+            Self::SignIn { .. } => "/login".into(),
+            Self::Join { workspace, .. } => format!("/{workspace}/invite"),
+            Self::Connect { to, .. } | Self::Again { to, .. } => to.clone(),
+        }
+    }
+}
+
+/// Why it did not work, in a word that the page knows: contract.md has the list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Why {
+    Cancelled,
+    Late,
+    Failed,
+    Unreachable,
+    Unknown,
+    Taken,
+    Other,
+    Stale,
+}
+
+impl Why {
+    /// `why` is for the log: nothing in it says who somebody is, or lets anybody in.
+    fn failed(why: impl std::fmt::Display) -> Self {
+        log(format_args!("Signing in with the login provider failed: {why}"));
+        Self::Failed
+    }
+
+    fn unreachable(why: impl std::fmt::Display) -> Self {
+        log(format_args!("Cannot ask the login provider: {why}"));
+        Self::Unreachable
+    }
+
+    fn word(self) -> &'static str {
+        match self {
+            Self::Cancelled => "cancelled",
+            Self::Late => "late",
+            Self::Failed => "failed",
+            Self::Unreachable => "unreachable",
+            Self::Unknown => "unknown",
+            Self::Taken => "taken",
+            Self::Other => "other",
+            Self::Stale => "stale",
+        }
+    }
+}
+
+impl From<ApiError> for Why {
+    fn from(e: ApiError) -> Self {
+        Self::failed(e.message)
+    }
+}
+
+impl From<store::Error> for Why {
+    fn from(e: store::Error) -> Self {
+        ApiError::from(e).into()
+    }
+}
+
+/// Back to a page, which says why.
+fn back(page: &str, why: Why) -> String {
+    format!("{page}{}provider={}", if page.contains('?') { '&' } else { '?' }, why.word())
+}
+
+/// A path of this server, to come back to. It goes behind the address of the site, so it leads nowhere else.
+pub fn path(to: String) -> Result<String, ApiError> {
+    let fine = |b: u8| b.is_ascii_graphic() && !b"\\#".contains(&b);
+    if to.len() > MAX_PATH || !to.starts_with('/') || to.starts_with("//") || !to.bytes().all(fine) {
+        return Err(invalid("Write a path of this server, such as /.").at("to"));
+    }
+    Ok(to)
+}
+
+/// The first step: everything about `aim` has been checked.
+pub fn begin(server: &Shared, cx: &Cx, aim: Aim) -> Result<ToProvider, ApiError> {
+    let (site, secret) = (cx.site(server)?, auth::secret()?);
+    let what = What::ToProvider { aim, browser: auth::hash(&secret) };
+    let key = server.attempts.add(Whose::of(cx), site, what, server.clock.now())?;
+    cx.browser.tie(&secret);
+    Ok(ToProvider { url: format!("/oidc/start?attempt={key}") })
+}
+
+/// Whether this is the browser that got the cookie with the attempt.
+fn is_ours(cx: &Cx, browser: &[u8; 32]) -> bool {
+    cx.browser.tied.as_ref().is_some_and(|secret| auth::hash(secret) == *browser)
+}
+
+/// The attempt with this key, and the address that it is for. Whatever comes of it, it is gone.
+fn take<'a>(server: &Shared, cx: &'a Cx, key: Option<&String>) -> Option<(&'a Site, What)> {
+    let site = cx.browser.site.as_ref()?;
+    Some((site, server.attempts.take(key?, site, server.clock.now()).ok()?))
+}
+
+/// The second step: where the browser goes, which is the provider when all is well.
+pub async fn go(server: &Server, cx: &Cx, said: &HashMap<String, String>) -> String {
+    match take(server, cx, said.get("attempt")) {
+        Some((site, What::ToProvider { aim, browser })) if is_ours(cx, &browser) => {
+            let page = format!("{}{}", site.address(), aim.from());
+            ask(server, cx, site, aim, browser).await.unwrap_or_else(|why| back(&page, why))
+        }
+        _ => back("/login", Why::Late),
+    }
+}
+
+async fn ask(server: &Server, cx: &Cx, site: &Site, aim: Aim, browser: [u8; 32]) -> Result<String, Why> {
+    let now = server.clock.now();
+    let provider = of(server)?;
+    let client = provider.client(provider.known(now).await?, site)?;
+    let (nonce, verifier) = (Nonce::new(auth::secret()?), PkceCodeVerifier::new(auth::secret()?));
+    let challenge = PkceCodeChallenge::from_code_verifier_sha256(&verifier);
+    let (who, when) = (matches!(aim, Aim::Connect { .. } | Aim::Again { .. }), matches!(aim, Aim::Again { .. }));
+    let what = What::AtProvider { aim, browser, nonce: nonce.clone(), verifier };
+    // Now, and not as of when it was asked: the provider may have taken a while.
+    let state = server.attempts.add(Whose::of(cx), site, what, server.clock.now())?;
+    let mut to = client
+        .authorize_url(CoreAuthenticationFlow::AuthorizationCode, || CsrfToken::new(state), || nonce)
+        .set_pkce_challenge(challenge);
+    if who {
+        // Not whoever is signed in there anyway: on a computer that others use too that can be somebody else.
+        to = to.add_prompt(CoreAuthPrompt::Login).set_max_age(Duration::ZERO);
+    }
+    if when {
+        // Google says when it asked them only to who asks for it like this.
+        to = to.add_extra_param("claims", r#"{"id_token":{"auth_time":{"essential":true}}}"#);
+    }
+    Ok(to.url().0.into())
+}
+
+/// The third step: what the provider says counts, or it does not. A page of moot in any case.
+pub async fn come_back(server: &Server, cx: &Cx, mut said: HashMap<String, String>) -> String {
+    match take(server, cx, said.get("state")) {
+        Some((site, What::AtProvider { aim, browser, nonce, verifier })) if is_ours(cx, &browser) => {
+            let page = aim.from();
+            let to = async {
+                let (who, asked_at) = check(server, site, &mut said, &nonce, verifier).await?;
+                finish(server, cx, aim, who, asked_at).await
+            };
+            format!("{}{}", site.address(), to.await.unwrap_or_else(|why| back(&page, why)))
+        }
+        _ => back("/login", Why::Late),
+    }
+}
+
+/// Exchanges the code. Who they are there, and when they were last asked.
+async fn check(
+    server: &Server,
+    site: &Site,
+    said: &mut HashMap<String, String>,
+    nonce: &Nonce,
+    verifier: PkceCodeVerifier,
+) -> Result<(Identity, Option<Time>), Why> {
+    let provider = of(server)?;
+    if let Some(error) = said.get("error") {
+        return Err(match error.as_str() {
+            "access_denied" => Why::Cancelled,
+            error => Why::failed(format_args!("it answered {}", code(error))),
+        });
+    }
+    // Not all say it. Who does means it.
+    if said.get("iss").is_some_and(|issuer| *issuer != provider.issuer()) {
+        return Err(Why::failed("another provider answered"));
+    }
+    let given = said.remove("code").ok_or_else(|| Why::failed("it gave no code"))?;
+    let now = server.clock.now();
+    let client = provider.client(provider.known(now).await?, site)?;
+    let answer = client
+        .exchange_code(AuthorizationCode::new(given))
+        .map_err(|_| Why::failed("it does not say where to exchange a code"))?
+        .set_pkce_verifier(verifier)
+        .request_async(&provider.http)
+        .await
+        .map_err(|e| match e {
+            RequestTokenError::Request(e) => Why::unreachable(e),
+            RequestTokenError::ServerResponse(e) => {
+                Why::failed(format_args!("it answered {}", code(e.error().as_ref())))
+            }
+            // The words of these can have a part of the answer in them.
+            RequestTokenError::Parse(..) | RequestTokenError::Other(_) => {
+                Why::failed("its answer to the code makes no sense")
+            }
+        })?;
+    let token = answer.extra_fields().id_token().ok_or_else(|| Why::failed("it gave no ID token"))?;
+    let at = UNIX_EPOCH + Duration::from_millis(u64::try_from(now.0).unwrap_or_default());
+    let checks = client.id_token_verifier().set_time_fn(move || at.into());
+    let claims = token.claims(&checks, nonce).map_err(|e| Why::failed(wrong(&e)))?;
+    let subject = claims.subject().to_string();
+    if subject.is_empty() || subject.len() > MAX_SUBJECT {
+        return Err(Why::failed("its name for them is empty or too long"));
+    }
+    let asked_at = claims.auth_time().map(|at| Time(at.timestamp_millis()));
+    Ok((Identity { issuer: provider.issuer(), subject }, asked_at))
+}
+
+/// What the provider calls an error, when it looks like one: such as `invalid_client`.
+fn code(error: &str) -> &str {
+    let is_one = error.len() <= 60 && error.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    if is_one { error } else { "an error" }
+}
+
+/// What does not fit in an ID token, without anything out of it.
+fn wrong(e: &ClaimsVerificationError) -> &'static str {
+    match e {
+        ClaimsVerificationError::Expired(_) => "the ID token has expired. Are the clocks right?",
+        ClaimsVerificationError::InvalidAudience(_) => "the ID token is for another client",
+        ClaimsVerificationError::InvalidIssuer(_) => "the ID token is of another issuer",
+        ClaimsVerificationError::InvalidNonce(_) => "the ID token has another nonce",
+        ClaimsVerificationError::SignatureVerification(_) => "the signature of the ID token does not fit",
+        _ => "the ID token does not fit",
+    }
+}
+
+/// Does what they went there for. The path of the page after it.
+async fn finish(server: &Server, cx: &Cx, aim: Aim, who: Identity, asked_at: Option<Time>) -> Result<String, Why> {
+    match aim {
+        Aim::SignIn { to } => match sign_in(server, cx, who, asked_at).await? {
+            true => Ok(to),
+            false => Err(Why::Unknown),
+        },
+        Aim::Join { workspace, token, handle, name } => {
+            let page = format!("/{workspace}");
+            // Who has an account already does not get a second one: the page of the invite then offers to join with that.
+            if sign_in(server, cx, who.clone(), asked_at).await? {
+                return Ok(format!("{page}/invite"));
+            }
+            match let_in(&server.at(&workspace), cx, token, (auth::uid()?, handle, name), Way::Provider(who)).await {
+                Ok(_) => Ok(format!("{page}/c/general")),
+                // It has ended meanwhile: the page says how.
+                Err(e) if [ErrorCode::Gone, ErrorCode::NotFound].contains(&e.code) => Ok(format!("{page}/invite")),
+                Err(e) => Err(e.into()),
+            }
+        }
+        Aim::Connect { session, to } => {
+            let (me, now) =
+                (cx.asks.account.clone().filter(|me| me.session == session).ok_or(Why::Late)?, server.clock.now());
+            let connected = server.accounts.write(move |tx, _| {
+                still_there(tx, &me, now)?;
+                if store::account_at(tx, &who)?.is_some_and(|other| other != me.id) {
+                    return Ok(false);
+                }
+                store::connect_to_provider(tx, me.id, &who)?;
+                Ok(true)
+            });
+            if connected.await? { Ok(to) } else { Err(Why::Taken) }
+        }
+        Aim::Again { session, to } => {
+            let me = cx.asks.account.as_ref().filter(|me| me.session == session).ok_or(Why::Late)?;
+            let (id, there) = (me.id, who.clone());
+            if server.accounts.read(move |tx| store::account_at(tx, &there)).await? != Some(id) {
+                return Err(Why::Other);
+            }
+            if asked_at.is_none_or(|at| at.0 < server.clock.now().0 - FRESH) {
+                return Err(Why::Stale);
+            }
+            if sign_in(server, cx, who, asked_at).await? { Ok(to) } else { Err(Why::Other) }
+        }
+    }
+}
+
+/// Opens a session of whoever this is, or renews the one that the browser has. `false`: nobody here is.
+async fn sign_in(server: &Server, cx: &Cx, who: Identity, asked_at: Option<Time>) -> Result<bool, Why> {
+    let ((session, opening), sites) = (Opening::of(server, cx)?, server.sites().to_vec());
+    let known = server.accounts.write(move |tx, out| {
+        let Some(id) = store::account_at(tx, &who)? else { return Ok(false) };
+        opening.open_from_provider(tx, out, id, &sites, asked_at)?;
+        Ok(true)
+    });
+    let known = known.await?;
+    if known {
+        cx.browser.keep(&session);
+    }
+    Ok(known)
+}

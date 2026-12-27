@@ -2,8 +2,8 @@ import { type ReactNode, useEffect, useState } from "react";
 import { ApiError, words } from "@/api/client";
 import { FormNotice } from "@/components/ui/form-notice";
 
-/** What a press waits for: the server, or the person at the browser's own window. */
-export type Busy = "server" | "browser";
+/** What a press waits for: the server, the person at the browser's own window, or the browser on its way to the login provider. */
+export type Busy = "server" | "browser" | "provider";
 /** Around what is asked of the browser. */
 type Asking = <T>(answer: Promise<T>) => Promise<T>;
 
@@ -11,7 +11,7 @@ type Asking = <T>(answer: Promise<T>) => Promise<T>;
 export function usePress() {
   const [busy, setBusy] = useState<Busy>(), [wait, setWait] = useState<number>();
   const [failure, setFailure] = useState<{ text: string; times: number }>(); // `times`: the same words again are said again
-  const forget = () => setFailure(undefined);
+  const forget = () => setFailure(undefined), say = (text: string) => setFailure((before) => ({ text, times: (before?.times ?? 0) + 1 }));
 
   useEffect(() => {
     if (!wait) return;
@@ -25,17 +25,17 @@ export function usePress() {
     setBusy("server");
     return given;
   };
-  /** Says whether all of it was done. After that the button stays busy, for the page goes. `elsewhere`: whether something else on the page says it. */
-  const press = async (work: (asking: Asking) => Promise<void>, elsewhere?: (error: unknown) => boolean) => {
+  /** Says whether all of it was done. After that the button stays busy, for the page goes. `elsewhere`: whether something else on the page says it. `as`: what it waits for first. */
+  const press = async (work: (asking: Asking) => Promise<void>, elsewhere?: (error: unknown) => boolean, as: Busy = "server") => {
     if (wait) return false;
-    setBusy("server");
+    setBusy(as);
     try {
       await work(asking);
       return true;
     } catch (error) {
       setBusy(undefined);
       if (elsewhere?.(error)) forget();
-      else setFailure((before) => ({ text: words(error), times: (before?.times ?? 0) + 1 }));
+      else say(words(error));
       if (error instanceof ApiError && error.retryAfter) setWait(error.retryAfter);
       return false;
     }
@@ -43,5 +43,5 @@ export function usePress() {
   const notice: ReactNode = failure && <FormNotice key={failure.times} kind="error">{failure.text}</FormNotice>;
   /** As if nothing was pressed yet. */
   const restart = () => { setBusy(undefined); forget(); };
-  return { press, busy, waits: wait !== undefined, notice, forget, restart };
+  return { press, busy, waits: wait !== undefined, notice, say, forget, restart };
 }

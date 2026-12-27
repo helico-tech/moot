@@ -68,14 +68,14 @@ fails when another appears.
 | Crate | Job | May depend on |
 |---|---|---|
 | `moot-api` | The operation table, input and output types, event types, error codes, the OpenAPI document. No I/O. | serde, schemars |
-| `moot-server` | `store` (the only SQL), `ops` (one file per noun), `events`, `auth`, `files`, `push`, `http` (the router), `mcp`. | moot-api, axum, rusqlite, webauthn-rs, rmcp, reqwest (Web Push and outgoing webhooks) |
+| `moot-server` | `store` (the only SQL), `ops` (one file per noun), `events`, `auth`, `files`, `push`, `http` (the router), `mcp`. | moot-api, axum, rusqlite, webauthn-rs, openidconnect, rmcp, reqwest (Web Push, outgoing webhooks and the login provider) |
 | `moot-web` | The built web app, compiled in (`build.rs` embeds `ui/dist`); `ui/` is the React app. Builds without Node: then it serves a page that says how to build the UI. | axum |
 | `moot` | The binary: `serve`, `init`, `start`, `stop`, `status`, `logs`, `backup`, `setup-link`, `sign-in-link`, the CLI made from the table, `watch`, `login`. | all of the above, clap, reqwest, tokio-tungstenite |
 
 Cargo's dependency graph is the layer check: `moot-api` cannot reach a socket or a file, and
 only `moot-server::store` names `rusqlite`. The table names the crates that shape the design. The full
 lists are in [rust-stack.md](references/rust-stack.md) and [web-stack.md](references/web-stack.md);
-ADR 0001 accepts both, 0002 and 0004 what came later, 0005 what only the crates for Cloudflare use (from M5.5).
+ADR 0001 accepts both, 0002, 0004 and 0006 what came later, 0005 what only the crates for Cloudflare use (from M5.5).
 
 ## Stack
 
@@ -83,7 +83,7 @@ ADR 0001 accepts both, 0002 and 0004 what came later, 0005 what only the crates 
 |---|---|
 | Server | Rust (edition 2024), tokio, axum 0.8 |
 | Database | SQLite through rusqlite (bundled), WAL, STRICT tables, FTS5; one for the server and one per workspace, each with one writer connection and a few readers, called with `spawn_blocking` |
-| Sign-in | passkeys, through webauthn-rs 0.6 ([ADR 0004](adr/0004-passkeys.md)) |
+| Sign-in | passkeys, through webauthn-rs 0.6 ([ADR 0004](adr/0004-passkeys.md)); beside them one login provider, if the host wants it, through openidconnect 4.1 ([ADR 0006](adr/0006-login-provider.md)) |
 | Migrations | two sets of numbered SQL files, for the server's database and for a workspace's, applied at start, all new ones in one transaction, after a copy of the database is made; the version is `PRAGMA user_version`; a database from a newer moot is refused |
 | Schemas | `schemars` 1.x derive on every input, output and event type; nothing else describes a type |
 | MCP | `rmcp` 3.x, Streamable HTTP at `/mcp` |
@@ -140,12 +140,13 @@ names them.
 
 | Operation | Kind | Who | Does | MCP |
 |---|---|---|---|---|
-| `server.info` | query | anyone | version, whether setup is needed, where passkeys work, whether it is the demo | yes |
+| `server.info` | query | anyone | version, whether setup is needed, where passkeys work, the login provider, whether it is the demo | yes |
 | `setup.start` | edit | anyone with the setup token | what the browser needs to make the first passkey | no |
 | `setup.finish` | edit | anyone with the setup token | makes the first account and workspace, signs in | no |
 | `auth.start` | edit | anyone | what the browser needs to use a passkey | no |
 | `auth.finish` | edit | anyone with a passkey | signs in; sets the session cookie | no |
 | `auth.use_link` | edit | anyone with a sign-in link | signs this browser in, once | no |
+| `auth.use_provider` | edit | anyone | the way to the login provider, to sign in | no |
 | `auth.demo` | edit | anyone, in the demo only | signs in as one of the made-up people | no |
 | `auth.logout` | edit | account | ends this session, for all workspaces | no |
 | `auth.sessions` | query | account | my sessions | no |
@@ -160,6 +161,9 @@ names them.
 | `passkey.list` | query | account | my passkeys | no |
 | `passkey.rename` | edit | account | | no |
 | `passkey.remove` | destructive | account | never the last one | no |
+| `provider.connect` | edit | account | the way to the login provider, to connect my account there | no |
+| `provider.again` | edit | account | the same, to show that it is me | no |
+| `provider.disconnect` | destructive | account | never without a passkey | no |
 | `workspace.list` | query | server admin | every workspace | no |
 | `workspace.create` | edit | server admin | a new workspace; its maker is the owner | no |
 
@@ -173,6 +177,7 @@ names them.
 | `invite.show` | query | anyone with the link | workspace name, who invited | no |
 | `invite.start` | edit | anyone with the link | what the browser needs to make a passkey for a new account | no |
 | `invite.finish` | edit | anyone with the link | makes the account and the user, signs in | no |
+| `invite.use_provider` | edit | anyone with the link | the way to the login provider, to make a new account with it | no |
 | `invite.join` | edit | account with the link | makes the user of the account I have | no |
 | `client.boot` | query | member | me, workspace, users, my channels with unread counts, presence, and the `seq` to resume from | yes |
 | `event.list` | query | member | events after a `seq` (for agents that cannot hold a socket) | yes |
@@ -231,6 +236,7 @@ The whole list. A test compares the router to the table plus this list.
 | `GET /{workspace}/files/{id}/{name}` | answers with bytes; checked like `file.show` |
 | `POST /{workspace}/hooks/{token}` | an incoming webhook; accepts Slack's `{"text": …}` shape |
 | `/{workspace}/mcp` | MCP's own protocol |
+| `GET /oidc/start`, `GET /oidc/callback` | the way to the login provider and back: the provider sends the browser here, and a redirect is not a call |
 | `GET /api/v1/openapi.json`, `GET /healthz` | plain reads for tools and probes, of the server |
 | `/api` and `/api/*`, `/{workspace}/api` and `/{workspace}/api/*`, anything else | answers 404 as JSON, so a wrong API path never gets the web page |
 | everything else | the web app's files, with `index.html` for unknown paths |
@@ -279,6 +285,9 @@ stream with that `seq`. Nothing can fall between the two, as long as every list 
 - **A second device, and the way back.** A sign-in link signs one browser in, once, and asks to make a passkey there. One makes it
   in settings; a server admin makes it for somebody who lost everything; on the server it is `moot sign-in-link <handle>`. An
   admin of a workspace cannot: the account may be in other workspaces too.
+- **A login provider**, if the host sets one up: people sign in with the account that they have there, beside passkeys. It lets
+  nobody in by itself. A new person needs an invite all the same, and somebody with an account connects it in settings. Who they are is the
+  provider's id for them, never an email address. The way there and back is in the [contract](design/contract.md#a-login-provider).
 - **The address.** Browsers allow passkeys on HTTPS and on `http://localhost`, never on an IP address, and each passkey belongs to
   one host name. The [contract](design/contract.md#where-passkeys-work) says what moot does elsewhere, and after the name changes.
 - **Browsers** get one session cookie for all workspaces (`HttpOnly`, `SameSite=Lax`, `Secure` and `__Host-` on HTTPS).
@@ -355,6 +364,7 @@ in the memory of another. `/login`, `/setup`, `/link` and `/server` belong to th
 | Data folder | `--data`, `MOOT_DATA` | `.moot/data` | the OS data folder (`~/Library/Application Support/moot`, `~/.local/share/moot`) |
 | Public URL | `--url`, `MOOT_URL` | none | from the request. Needed as soon as others use it: `https://` and a name |
 | Upload limit | `MOOT_MAX_UPLOAD` | the same variable | 50 MB |
+| Login provider | `MOOT_OIDC_ISSUER`, `MOOT_OIDC_CLIENT_ID`, `MOOT_OIDC_CLIENT_SECRET`, `MOOT_OIDC_NAME`: all four or none | the same variables | none |
 
 A project folder is one with a `.moot`, made by `moot init`, and all folders below it. `--data` or `MOOT_DATA` comes before it, and
 then nothing in it counts; without a `.moot` there is no config file. `moot serve --demo` runs a made-up team in memory, for

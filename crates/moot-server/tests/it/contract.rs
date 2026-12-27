@@ -15,7 +15,7 @@ use tower::ServiceExt;
 
 use crate::samples::sample;
 use crate::server::{Options, TestServer};
-use crate::{events, mcp};
+use crate::{events, mcp, provider};
 
 fn crates() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf()
@@ -172,7 +172,9 @@ async fn old_databases_open() {
             }
             owner.call(op.id, input).await;
         }
-        let heard = token.events_since(0).await.until(|e| e["type"] == "ping").await;
+        let mut heard = token.events_since(0).await.until(|e| e["type"] == "ping").await;
+        // Only on the stream: contract.md, section 7.
+        heard.retain(|event| event["type"] != "presence");
         assert_eq!(heard[0]["seq"], 1, "its events are gone");
         let page = token.call("event.list", json!({"since": 0, "limit": 500})).await;
         assert_eq!(page["items"].as_array().unwrap()[..], heard[..heard.len() - 1]);
@@ -265,7 +267,7 @@ async fn every_operation_says_where() {
 #[tokio::test]
 async fn the_demo_is_only_the_demo() {
     // Everything that a flag or a variable can set. One more does not compile here before it is in the list below.
-    let Settings { clock: _, url: _, limits: _, times: _, max_upload: _ } = Settings::default();
+    let Settings { clock: _, url: _, limits: _, times: _, max_upload: _, provider: _ } = Settings::default();
     let url = |url: &str| Some(url.to_string());
     for options in [
         Options::default(),
@@ -274,6 +276,7 @@ async fn the_demo_is_only_the_demo() {
         Options { max_upload: 1, ..Default::default() },
         Options { url: url("https://chat.example.com"), ..Default::default() },
         Options { url: url("http://localhost:5173"), ..Default::default() },
+        Options { provider: Some(provider::nowhere()), ..Default::default() },
     ] {
         let s = TestServer::with(options).await;
         for client in [s.nobody(), s.nobody().with("host", "chat.example.com"), s.nobody().with("host", "10.0.0.1")] {

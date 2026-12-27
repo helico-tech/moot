@@ -180,6 +180,13 @@ async fn text_that_tries_to_run_is_text() {
             let edited = json!({"message_id": sent["id"], "text": format!("Now {text}")});
             assert_eq!(olga.call("message.edit", edited).await["text"], format!("Now {seen}"));
         }
+        // A search takes it for words, or says that there are none in it. It finds itself.
+        if seen.chars().any(char::is_alphanumeric) && seen.chars().count() <= 200 {
+            let found = olga.call("search.messages", json!({"query": text})).await;
+            assert_eq!(found["items"][0]["text"], format!("Now {seen}"), "{text}");
+        } else {
+            refused("search.messages", json!({"query": text}), "query").await;
+        }
         // What another tool posts is as strange as what anybody else writes.
         match hooks::post(&s, &hook, json!({"text": text}).to_string()).await {
             Err(e) => assert_eq!((e.status, seen.as_str()), (400, "")),
@@ -187,14 +194,6 @@ async fn text_that_tries_to_run_is_text() {
                 let page = olga.call("message.list", json!({"channel": "general", "limit": 1})).await;
                 assert_eq!(page["items"][0]["text"], seen);
             }
-        }
-
-        // A search takes it for words, or says that there are none in it. It finds itself.
-        if seen.chars().any(char::is_alphanumeric) && seen.chars().count() <= 200 {
-            let found = olga.call("search.messages", json!({"query": text})).await;
-            assert_eq!(found["items"][0]["text"], format!("Now {seen}"), "{text}");
-        } else {
-            refused("search.messages", json!({"query": text}), "query").await;
         }
 
         // Neither a channel nor a handle can have such a name.

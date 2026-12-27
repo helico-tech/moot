@@ -12,6 +12,7 @@ mod invite;
 mod message;
 mod passkey;
 mod presence;
+mod provider;
 mod push;
 mod search;
 mod server;
@@ -34,14 +35,15 @@ use moot_api::{
     PickDemoPerson, PushKey, ReactToMessage, RemovePasskey, RenamePasskey, RevokeInvite, RevokeSession, RevokeToken,
     Role, Scope, SearchMessages, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify,
     SetPresence, SetRole, SetServerAdmin, SetupDone, ShowInvite, SignInLink, Start, StartInvite, StartSetup,
-    SubscribePush, Token, UnsubscribePush, UpdateAccount, UpdateChannel, UpdateUser, UpdateWorkspace, UseSignInLink,
-    User, Webhook, Who, Workspace,
+    SubscribePush, ToProvider, Token, UnsubscribePush, UpdateAccount, UpdateChannel, UpdateUser, UpdateWorkspace,
+    UseProvider, UseSignInLink, User, Webhook, Who, Workspace,
 };
 use serde_json::Value;
 
 use crate::auth::{Asks, Browser, Caller, Key, SignedIn, sign_in_first, touch};
 use crate::passkeys::{self, Site};
 use crate::{App, Server, Shared};
+pub(crate) use invite::let_in;
 pub(crate) use message::send as send_message;
 pub(crate) use workspace::first_things;
 

@@ -12,6 +12,7 @@ use axum::http::Uri;
 use axum::serve::ListenerExt;
 use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
 use moot_api::ErrorCode;
+use moot_server::provider::Provider;
 use moot_server::{Clock, Server, Settings, VERSION, auth, demo, http, log};
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
@@ -26,12 +27,41 @@ pub const ADDR: &str = "127.0.0.1:8484";
 pub const LISTENING: &str = "Listening on ";
 
 pub fn command() -> Command {
-    Command::new("serve").about("Runs the server, with the web app inside").args(where_it_is()).arg(
-        Arg::new("demo")
-            .long("demo")
-            .action(ArgAction::SetTrue)
-            .help("Shows a made-up team. Everything is in memory, and gone when it stops"),
-    )
+    Command::new("serve")
+        .about("Runs the server, with the web app inside")
+        .args(where_it_is())
+        .arg(
+            Arg::new("demo")
+                .long("demo")
+                .action(ArgAction::SetTrue)
+                .help("Shows a made-up team. Everything is in memory, and gone when it stops"),
+        )
+        .after_help(format!("To let people sign in with a login provider too, set {}.", list(&OIDC)))
+}
+
+/// What a login provider needs. Not flags: everybody on the machine can read those, and one is a secret.
+const OIDC: [&str; 4] = ["MOOT_OIDC_ISSUER", "MOOT_OIDC_CLIENT_ID", "MOOT_OIDC_CLIENT_SECRET", "MOOT_OIDC_NAME"];
+
+/// `a, b and c`.
+fn list(names: &[&str]) -> String {
+    match names {
+        [all @ .., last] if !all.is_empty() => format!("{} and {last}", all.join(", ")),
+        _ => names.concat(),
+    }
+}
+
+/// All of them or none. `get`: the value of a variable.
+fn provider(get: impl Fn(&str) -> Option<String>) -> Result<Option<Provider>, String> {
+    let set = OIDC.map(|name| get(name).filter(|value| !value.trim().is_empty()));
+    match set {
+        [None, None, None, None] => Ok(None),
+        [Some(issuer), Some(id), Some(secret), Some(name)] => Provider::new(&issuer, &id, &secret, &name).map(Some),
+        set => {
+            let missing: Vec<_> =
+                OIDC.into_iter().zip(set).filter(|(_, value)| value.is_none()).map(|(name, _)| name).collect();
+            Err(format!("A login provider needs {}. Not set: {}.", list(&OIDC), list(&missing)))
+        }
+    }
 }
 
 /// The settings of a server that a command on the same machine needs too.
@@ -92,11 +122,12 @@ pub fn run(args: &ArgMatches) -> Result<(), Failure> {
         None => (args.get_one::<String>("addr").cloned().unwrap_or_default(), args.get_one::<String>("url").cloned()),
     };
     let max_upload = max_upload().map_err(failed)?;
+    let provider = provider(|name| std::env::var(name).ok()).map_err(failed)?;
 
     // Until this function ends, so also while the last write finishes.
     let lock = place.as_ref().map(|place| Lock::take(&place.data)).transpose().map_err(failed)?.map(Arc::new);
     let runtime = tokio::runtime::Runtime::new().map_err(|e| failed(e.to_string()))?;
-    let done = runtime.block_on(serve(place.as_ref().zip(lock.as_ref()), &addr, url, max_upload));
+    let done = runtime.block_on(serve(place.as_ref().zip(lock.as_ref()), &addr, url, max_upload, provider));
     // A write that is still running may finish.
     runtime.shutdown_timeout(Duration::from_secs(1));
     done.map_err(failed)
@@ -115,6 +146,7 @@ async fn serve(
     addr: &str,
     url: Option<String>,
     max_upload: u64,
+    provider: Option<Provider>,
 ) -> Result<(), String> {
     let data = held.map(|(place, _)| place.data.as_path());
     let project = held.and_then(|(place, _)| place.project.clone());
@@ -123,7 +155,7 @@ async fn serve(
         log(format_args!("moot {VERSION}, process {}, data in {}", std::process::id(), data.display()));
     }
     let (clock, limits) = clock_and_limits()?;
-    let settings = Settings { clock, url, limits, max_upload, ..Default::default() };
+    let settings = Settings { clock, url, limits, max_upload, provider, ..Default::default() };
     let server = match data {
         Some(data) => Server::open(data, settings).await,
         None => demo::server(settings).await,

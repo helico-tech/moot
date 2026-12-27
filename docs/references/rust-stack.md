@@ -45,6 +45,7 @@ tokio = { version = "1.55.0", features = ["macros", "net", "rt-multi-thread", "s
 tokio-tungstenite = { version = "0.29.0", features = ["rustls-tls-native-roots"] }   # not 0.30: the one axum 0.8.9 uses
 tower = "0.5.3"                        # tests: `ServiceExt::oneshot`
 web-push-native = "0.6.0"
+openidconnect = { version = "4.1.0", default-features = false }   # a login provider (ADR 0006)
 webauthn-rs = { version = "0.6.3", default-features = false, features = ["conditional-ui"] }   # passkeys (ADR 0004)
 webauthn-rs-proto = "0.6.3"            # for ResidentKeyRequirement, which webauthn-rs does not pass on
 
@@ -65,7 +66,7 @@ strip = "symbols"
 | Crate | Uses |
 |---|---|
 | `moot-api` | schemars, serde, serde_json |
-| `moot-server` | moot-api, axum, base64, getrandom, hmac, http, reqwest, rmcp, rusqlite, serde, serde_json, sha2, tokio, web-push-native, webauthn-rs, webauthn-rs-proto |
+| `moot-server` | moot-api, axum, base64, getrandom, hmac, http, openidconnect, reqwest, rmcp, rusqlite, serde, serde_json, sha2, tokio, web-push-native, webauthn-rs, webauthn-rs-proto |
 | `moot-server`, tests | futures-util, tempfile, tokio-tungstenite, tower, and rmcp with the features `client` and `transport-streamable-http-client-reqwest` |
 | `moot-web` | axum |
 | `moot` | moot-api, moot-server, moot-web, axum, clap, futures-util, reqwest, rpassword, serde_json, tokio, tokio-tungstenite |

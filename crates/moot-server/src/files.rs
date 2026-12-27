@@ -25,7 +25,7 @@ use tokio::time::timeout;
 
 use crate::auth::{self, Browser};
 use crate::folder::{make_folder, sync};
-use crate::http::{At, Fail, Id, broke_off, frame};
+use crate::http::{At, Fail, Id, broke_off, frame, set_cookies};
 use crate::ops::file::{find, gone};
 use crate::ops::{Cx, invalid};
 use crate::store::{self, NewFile, Store};
@@ -439,15 +439,13 @@ pub async fn upload(
             let cx = Cx { asks, address, browser: Browser::of(&app, &headers) };
             let file = take(&app, &cx, &asked, &headers, &mut body).await;
             auth::touch(&app, Some(&app), &cx).await;
-            file.map(|file| (file, cx.browser.cookie()))
+            file.map(|file| (file, cx.browser))
         }
     };
     match taken {
-        Ok((file, cookie)) => {
+        Ok((file, browser)) => {
             let mut res = ([(header::CACHE_CONTROL, "no-store")], Json(file)).into_response();
-            if let Some(cookie) = cookie {
-                res.headers_mut().insert(header::SET_COOKIE, cookie);
-            }
+            set_cookies(&mut res, browser);
             Ok(res)
         }
         Err(e) => {

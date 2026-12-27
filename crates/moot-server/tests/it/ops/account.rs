@@ -30,6 +30,7 @@ mod show {
                     "id": ada.account, "handle": "ada", "name": "ada", "server_admin": false,
                     "created_at": s.clock().now(),
                 },
+                "connected": false,
                 "workspaces": list(json!([
                     mine(dock.app.id, "dock", "dock", "admin", false, 0),
                     mine(1, "test", "Test", "member", false, 0),

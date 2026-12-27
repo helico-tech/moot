@@ -344,7 +344,7 @@ async fn a_restart_goes_on_where_it_was() {
     }
     assert_eq!(there.next().await.text(), "one");
     assert_eq!(there.next().await.text(), "two");
-    there.answer(&[500; 100]);
+    there.answer(&[500; 10_000]); // however long the restart takes on a busy machine
     let s = s.restart().await;
     // What came before the end did not arrive either.
     while there.got.try_recv().is_ok() {}

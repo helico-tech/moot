@@ -102,6 +102,14 @@ const samePort = (page: Page) => page.getByText(/localhost:\d+/).evaluateAll((al
 const ownServer = async (page: Page, server: TestServer) => { await signIn(page.context(), server, await server.setup()); };
 /** One that is set up, and nobody is signed in. */
 const setUp = (_: Page, server: TestServer) => server.setup();
+/** With a login provider. It is never asked: what comes from there is in the address, or in an answer of moot. */
+const HARBOUR_ID = { MOOT_OIDC_ISSUER: "http://localhost:1", MOOT_OIDC_CLIENT_ID: "moot", MOOT_OIDC_CLIENT_SECRET: "not-a-real-secret", MOOT_OIDC_NAME: "Harbour ID" };
+/** Account on such a server, for Mia, whose account is connected. `only`: and who has no passkey. */
+const connected = (only = false) => async (page: Page, server: TestServer) => {
+  await ownServer(page, server);
+  await page.route("**/api/v1/account.show", async (route) => { const response = await route.fetch(); await route.fulfill({ response, json: { ...(await response.json()) as object, connected: true } }); });
+  if (only) await page.route("**/api/v1/passkey.list", (route) => route.fulfill({ json: { items: [], count: 0, truncated: false, next: null } }));
+};
 /** An item of the menu behind the name of the workspace. */
 const workspaceMenu = async (page: Page) => {
   await page.getByRole("button", { name: /^Harbour Bikes/ }).click();
@@ -321,6 +329,8 @@ export const screens: Screen[] = [
   { id: "signin/needs-https", path: (server) => Promise.resolve(`${server.lanUrl}/login`), server: "empty", before: setUp, reach: samePort },
   { id: "signin/other-address", path: (server) => Promise.resolve(`${server.url.replace("//", "//moot.")}/login`), server: "empty", env: { MOOT_URL: "https://chat.example.com" }, before: setUp },
   { id: "signin/old-browser", path: "/login", server: "empty", before: async (page, server) => { await server.setup(); await page.addInitScript(() => { Reflect.deleteProperty(window, "PublicKeyCredential"); }); } },
+  { id: "signin/provider", path: "/login", server: "empty", env: HARBOUR_ID, before: setUp },
+  { id: "signin/provider-unknown", path: "/login?provider=unknown", server: "empty", env: HARBOUR_ID, before: setUp, reach: (page) => page.getByRole("alert").waitFor() },
   { id: "link/ready", path: signInLink, as: "nobody" },
   { id: "link/passkey", path: signInLink, as: "nobody", reach: async (page) => { await press(page, "Sign in on this device"); await page.getByRole("button", { name: "Make a passkey" }).waitFor(); } },
   {
@@ -379,6 +389,7 @@ export const screens: Screen[] = [
     },
     allow: [/401/, /409/],
   },
+  { id: "invite/provider", path: async (server) => (await (await server.setup()).api("invite.create", {})).url, server: "empty", env: HARBOUR_ID, allow: [/401/] },
   { id: "invite/ended", path: inviteLink(true), as: "nobody", allow: [/401/, /410/] },
   { id: "invite/signed-in", path: inviteLink() },
   { id: "invite/join", path: inviteLink(), as: VERA },
@@ -779,6 +790,24 @@ export const screens: Screen[] = [
     before: (page) => page.route("**/api/v1/account.sign_in_link", (route) => route.fulfill({
       status: 403, json: { error: { code: "forbidden", message: "Use your passkey again to do this.", field: "session", retry_after: null } } satisfies { error: object },
     })),
+    reach: async (page) => { await press(page, "Add a device"); await page.getByRole("alertdialog").waitFor(); },
+    allow: [/403/],
+  },
+  { id: "settings/provider", path: "/settings/account", server: "empty", env: HARBOUR_ID, before: ownServer },
+  { id: "settings/provider-connected", path: "/settings/account", server: "empty", env: HARBOUR_ID, before: connected() },
+  { id: "settings/provider-only", path: "/settings/account", server: "empty", env: HARBOUR_ID, before: connected(true) },
+  { id: "settings/provider-disconnect", path: "/settings/account", server: "empty", env: HARBOUR_ID, before: connected(), reach: async (page) => { await press(page, "Disconnect"); await page.getByRole("alertdialog").waitFor(); } },
+  {
+    id: "settings/provider-again",
+    path: "/settings/account",
+    server: "empty",
+    env: HARBOUR_ID,
+    before: async (page, server) => {
+      await connected(true)(page, server);
+      await page.route("**/api/v1/account.sign_in_link", (route) => route.fulfill({
+        status: 403, json: { error: { code: "forbidden", message: "Sign in with Harbour ID again to do this.", field: "provider", retry_after: null } } satisfies { error: object },
+      }));
+    },
     reach: async (page) => { await press(page, "Add a device"); await page.getByRole("alertdialog").waitFor(); },
     allow: [/403/],
   },

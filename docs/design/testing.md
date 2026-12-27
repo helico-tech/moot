@@ -50,6 +50,7 @@ crates/moot-server/tests/it/
   workspaces.rs  two workspaces side by side: section 9.6, and what a crash between two databases leaves (2.6)
   passkey.rs     an authenticator in software, about 40 lines (passkeys.md)
   signing_in.rs  passkeys and sign-in links across the operations: sections 9.5 and 9.6
+  provider.rs    a small login provider, and signing in with it: section 9.7
   ops/           one file per noun: message.rs, channel.rs, …
 ```
 
@@ -449,6 +450,8 @@ E1-20 was about plain HTTP on a network. M2.5 takes it away: E7-10 says what hap
 | E7-10 where passkeys cannot work | open a link at `http://127.0.0.1:<port>`; then `/login`, `/setup#…` and an invite on `server.lanUrl`; then the same at `http://moot.localhost:<port>`, which is secure and not moot's address; then with `PublicKeyCredential` taken away | the first lands on `localhost` with its token; the others say what is needed and how to get it, and use no link up |
 | E7-11 the demo | `/login` of the demo: go in as Priya; the same page on a server with a data folder | she is in; the other has no such list |
 | E7-12 an invite, signed out | Cara has an account: she opens an invite of "Other", signs in with her passkey, joins | the page came back to the invite after signing in; she makes no second account |
+| E7-13 a login provider | the test runs a small provider at another name; Cara opens an invite and presses "Sign in with Harbour ID"; signs out; signs in with it on `/login`; 11 minutes later (`@clock`) she presses "Make a passkey here"; then disconnects the provider; signs out and tries it again | she types only her name and handle; she is sent there first and comes back to the page; the passkey is made; after Disconnect the page says that no account is connected |
+| E7-14 connecting one | Ben has a passkey: he connects in Account, signs out, comes in with it. Dan, who has no account, presses it on `/login`. A server without the settings | Ben is Ben; Dan is told that he needs an invite, and gets in nowhere; the other server has no such button, on `/login`, on an invite or in Account |
 
 `e2e/restored.spec.ts` has no scenario. It has a browser that keeps the page one leaves and shows it again at Back, as everybody's does and
 Playwright's own does not: such a page loads again (ui.md, section 3).
@@ -833,7 +836,7 @@ in the channel).
 
 | Rule | Operations | Allowed |
 |---|---|---|
-| `Anyone` | `server.info`, `auth.start`, `auth.finish`, and those with a link or setup token | all; the link's own checks are in 9.5 |
+| `Anyone` | `server.info`, `auth.start`, `auth.finish`, `auth.use_provider`, and those with a link or setup token | all; the link's own checks are in 9.5 |
 | `Account` | those with who = `account` in the spine | every person with a session, `gone`, `elsewhere` and `server_admin` too, each for their own; no token |
 | `ServerAdmin` | those with who = `server admin` | `server_admin`; not `owner` and not `admin` |
 | `SignedIn` | those with who = `member` in the spine | all but `nobody`, `gone`, `elsewhere`, `server_admin` and `foreign` |
@@ -965,6 +968,28 @@ looked up in the wrong place finds something.
 | `auth.start` and `auth.finish` with `Host: chat.example.com:9999`, another name or an IP address, with and without `X-Forwarded-Proto: https`; the same for each operation that contract.md names there | `invalid`; no attempt is kept and no link is used up; `open_at` in `server.info` names the right address, and is null at the two that count |
 | `passkey.remove` for the only one that works here; for one of an old name with none of this name left; for that same one after a new one was made here | `conflict`, `conflict`, removed |
 | `setup.finish` twice at once | one account and one workspace |
+
+### 9.7 A login provider
+
+`provider.rs` has a small provider in the test, which signs what it is told to. Each of these leaves no session, no account and no
+connection, and the browser ends at the page it came from, with the word of [contract.md](contract.md#a-login-provider).
+
+| Try | Must happen |
+|---|---|
+| another `state`; none; the right one twice; one after 5 minutes; one with the key of `/oidc/start`, and the other way round | `late` |
+| the right `state` in another browser: without the cookie, and with that of an attempt of its own | `late`, and the attempt is gone |
+| an answer with another `nonce`, issuer, audience, one more audience, a wrong signature, the algorithm `none`, a key that the provider does not have, or one that has expired; one without a subject, or with one of 256 characters; no ID token at all | `failed` |
+| another `iss` beside the code | `failed` |
+| the provider is down; answers with 500, with 2 MB, with a redirect, or as another issuer | `unreachable`; passkeys go on working |
+| an answer with the email address and the name of somebody here, and another subject | `unknown` |
+| the same subject at another issuer: the host has changed `MOOT_OIDC_ISSUER` | `unknown` |
+| an invite that was cancelled, or a handle that was taken, while the person was at the provider | no account |
+| `provider.connect` finished in another session, or after its session has ended; with who is connected with another account | nothing is connected; `taken` |
+| `provider.again` as somebody else there; without `auth_time`; with one of 11 minutes ago; with one in the future | not fresh. In the future counts as now |
+| signing in with an old `auth_time`, or for who has a passkey, then `passkey.start` | 403 with the field `provider`; with the field `session` |
+| `provider.disconnect` without a passkey that works here | `conflict` |
+| `to` with another site: `//evil.example`, `/\\evil.example`, `https://evil.example`, a line break | `invalid` |
+| read the log, `server.db` and its `-wal` after all this | no code, token, `state`, client secret or email address |
 
 ## 10. Speed
 

@@ -13,6 +13,7 @@ mod limits;
 mod mcp;
 mod ops;
 mod passkey;
+mod provider;
 mod samples;
 mod server;
 mod sessions;

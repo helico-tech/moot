@@ -2,6 +2,7 @@ import { type ReactNode, useEffect } from "react";
 import logo from "@/components/logo.svg?inline";
 import { Button } from "@/components/ui/button";
 import { Loading, Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
 import type { Busy } from "./press";
 
 type Props = {
@@ -58,6 +59,8 @@ type SubmitProps = {
   disabled?: boolean;
   /** Another button. */
   beside?: ReactNode;
+  /** Another one, as wide as this. */
+  below?: ReactNode;
   children: ReactNode;
 };
 
@@ -66,9 +69,9 @@ type SubmitProps = {
  * at the very bottom. On a lower screen, as beside a keyboard, it would cover the field that one is at: there it goes along.
  * As the first thing of the form it has no gap of its own: the card's is there.
  */
-export const Submit = ({ busy, disabled, beside, children }: SubmitProps) => (
-  <div className="flex gap-2 bg-background pt-2 first:pt-0 max-sm:-mt-1 max-sm:-mb-3 max-sm:flex-col max-sm:py-3 max-sm:first:mt-0 max-sm:first:pt-0 tall-phone:sticky tall-phone:-bottom-6 tall-phone:before:pointer-events-none tall-phone:before:absolute tall-phone:before:inset-x-0 tall-phone:before:bottom-full tall-phone:before:h-2 tall-phone:before:bg-linear-to-t tall-phone:before:from-background">
-    <Button type="submit" variant="primary" size="lg" className="sm:flex-1" loading={busy !== undefined} disabled={disabled}>{busy === "browser" ? "Look at your browser…" : children}</Button>
-    {beside}
+export const Submit = ({ busy, disabled = false, beside, below, children }: SubmitProps) => (
+  <div className={cn(below && "flex-col", "flex gap-2 bg-background pt-2 first:pt-0 max-sm:-mt-1 max-sm:-mb-3 max-sm:flex-col max-sm:py-3 max-sm:first:mt-0 max-sm:first:pt-0 tall-phone:sticky tall-phone:-bottom-6 tall-phone:before:pointer-events-none tall-phone:before:absolute tall-phone:before:inset-x-0 tall-phone:before:bottom-full tall-phone:before:h-2 tall-phone:before:bg-linear-to-t tall-phone:before:from-background")}>
+    <Button type="submit" variant="primary" size="lg" className={below ? undefined : "sm:flex-1"} loading={busy === "server" || busy === "browser"} disabled={disabled || busy === "provider"}>{busy === "browser" ? "Look at your browser…" : children}</Button>
+    {beside}{below}
   </div>
 );

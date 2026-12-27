@@ -58,6 +58,10 @@ fn rule(id: &str) -> Rule {
         "setup.finish" | "auth.finish" | "invite.finish" => Rule::AnyoneWith("That took too long. Try again."),
         "auth.use_link" => Rule::AnyoneWith("This link doesn’t work."),
         "auth.demo" => Rule::AnyoneWith("There is nothing here."),
+        "auth.use_provider" | "invite.use_provider" => Rule::AnyoneWith("This server has no login provider."),
+        "provider.connect" | "provider.again" | "provider.disconnect" => {
+            Rule::AccountWith("This server has no login provider.")
+        }
         "account.sign_in_link" | "passkey.start" | "passkey.list" => Rule::Account,
         "passkey.finish" => Rule::AccountWith("That took too long. Try again."),
         "passkey.rename" | "passkey.remove" => Rule::AccountWith("You have no such passkey."),

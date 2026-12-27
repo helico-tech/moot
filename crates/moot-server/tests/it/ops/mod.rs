@@ -11,6 +11,7 @@ mod invite;
 mod message;
 mod passkey;
 mod presence;
+mod provider;
 pub mod push;
 mod search;
 mod server;
