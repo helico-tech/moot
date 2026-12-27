@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-27T19:14:41.482Z",
+  "updated": "2026-12-27T19:15:31.570Z",
   "phase": "build",
   "now": "",
   "milestones": [
@@ -400,7 +400,7 @@
         {
           "id": "M3-05",
           "title": "Release 0.5.0",
-          "status": "doing",
+          "status": "done",
           "note": "",
           "ui": false,
           "release": true
@@ -669,6 +669,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-27T19:15:31.570Z",
+      "text": "M3-05 done"
+    },
+    {
       "at": "2026-12-27T19:14:41.457Z",
       "text": "M3 released as v0.5.0, in Homebrew"
     },
@@ -783,10 +787,6 @@
     {
       "at": "2026-12-27T13:06:00.591Z",
       "text": "M2.5 e2e pass"
-    },
-    {
-      "at": "2026-12-27T12:56:33.469Z",
-      "text": "M2.5 ci pass"
     }
   ]
 }

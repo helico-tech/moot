@@ -134,7 +134,7 @@ nothing of M3-01 to M3-04 and go beside them.
 
 **Done when**
 
-- [ ] `release.yml` makes the three archives and `SHA256SUMS` of hosting 3 from the tag, and the GitHub release has them. Without all four
+- [x] `release.yml` makes the three archives and `SHA256SUMS` of hosting 3 from the tag, and the GitHub release has them. Without all four
       there is no release. `ci.yml` builds the Linux one on a change of `Cargo.lock` or of the workflow.
 - [ ] The Linux programs run on the oldest Debian and Ubuntu that still get updates, and on Alpine.
 - [ ] `deploy/systemd/moot.service` starts moot as its own user, keeps its data in `/var/lib/moot`, starts it again after a crash, and stops
@@ -203,11 +203,11 @@ name.
 
 - [x] The gates `ci`, `e2e`, `design` and `security` of M3 are `pass`, and `work/design-review/M3.md` is written.
 - [x] README and CHANGELOG say what works now.
-- [ ] `just release 0.5.0` ends without an error (release 6): tag, GitHub release with the programs, image, formula.
-- [ ] On the owner's Mac: upgraded with Homebrew, `moot --version` prints `moot 0.5.0`, the service runs, and search finds a
+- [x] `just release 0.5.0` ends without an error (release 6): tag, GitHub release with the programs, image, formula.
+- [x] On the owner's Mac: upgraded with Homebrew, `moot --version` prints `moot 0.5.0`, the service runs, and search finds a
       message written with 0.4.0.
-- [ ] There too, in a project folder: `moot init`, `moot start`, a message in the browser, `moot stop`, while the service of Homebrew goes on.
-- [ ] `work/progress.json` has M3 as `released`, `v0.5.0`, in Homebrew.
+- [x] There too, in a project folder: `moot init`, `moot start`, a message in the browser, `moot stop`, while the service of Homebrew goes on.
+- [x] `work/progress.json` has M3 as `released`, `v0.5.0`, in Homebrew.
 
 **Test**
 
