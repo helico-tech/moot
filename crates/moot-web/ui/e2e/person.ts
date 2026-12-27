@@ -23,9 +23,20 @@ export const VERA: Who = { handle: "vera" };
 /** She was in it once, and is in no workspace now. */
 export const NOOR: Who = { handle: "noor" };
 
-/** Safari has passkeys, and Playwright's WebKit on Linux has none: moot would show "This browser can’t use passkeys" in place of its pages. No test tagged @webkit uses one. */
+/**
+ * In a page: makes a browser without passkeys look as if it has them. `PublicKeyCredential` can be missing, be there without the
+ * function that moot looks for, and refuse to be written to.
+ */
+export function passkeysAsInSafari() {
+  const name = "parseCreationOptionsFromJSON", has = window.PublicKeyCredential as { [name]?: unknown } | undefined;
+  const put = (on: object, name: string, value: unknown) => Reflect.defineProperty(on, name, { value, configurable: true, writable: true });
+  if (has && (has[name] || put(has, name, () => {}))) return;
+  put(window, "PublicKeyCredential", { [name]() {} });
+}
+
+/** Safari has passkeys, and Playwright's WebKit on Linux has not: moot would show "This browser can’t use passkeys" in place of its pages. No test tagged @webkit uses one. */
 export async function likeSafari(context: BrowserContext) {
-  if (context.browser()?.browserType().name() === "webkit") await context.addInitScript(() => { window.PublicKeyCredential ??= { parseCreationOptionsFromJSON() {} } as unknown as typeof PublicKeyCredential; });
+  if (context.browser()?.browserType().name() === "webkit") await context.addInitScript(passkeysAsInSafari);
 }
 
 /** From here on `page.goto("/c/1")` is a page of the workspace, in every page of this browser. */

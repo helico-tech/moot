@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { expect, test } from "./fixtures";
+import { passkeysAsInSafari } from "./person";
 
 // What every other test leans on: a server of its own, and a page that cannot hide a fault.
 
@@ -45,6 +46,22 @@ test("the same binary is a client of the server", async ({ server }) => {
 test("a server that does not start says why", async ({ server }) => {
   await server.stop();
   await expect(server.start({ MOOT_ADDR: "", MOOT_URL: "nonsense" })).rejects.toThrow(/did not start: it ended with exit 2[^]*https:\/\/chat\.example\.com/);
+});
+
+// WebKit on Linux is one of these, and only GitHub runs it: here Chromium stands in for it.
+const WITHOUT: Record<string, () => unknown> = {
+  "is not there": () => Reflect.deleteProperty(window, "PublicKeyCredential"),
+  "is there and cannot do what moot needs": () => Reflect.deleteProperty(PublicKeyCredential, "parseCreationOptionsFromJSON"),
+  "is empty and cannot be written": () => Object.defineProperty(window, "PublicKeyCredential", { get: () => undefined, configurable: true }),
+  "can do nothing and cannot be changed": () => Object.defineProperty(window, "PublicKeyCredential", { value: Object.freeze(() => {}), configurable: true }),
+};
+for (const [how, takeAway] of Object.entries(WITHOUT)) test(`a browser whose PublicKeyCredential ${how} is made like Safari`, async ({ page }) => {
+  await page.addInitScript(takeAway);
+  await page.goto("/setup");
+  await expect(page.getByRole("heading", { name: "This browser can’t use passkeys" })).toBeVisible();
+  await page.addInitScript(passkeysAsInSafari);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Open the setup link" })).toBeVisible();
 });
 
 const FAULTS: Record<string, { does: () => unknown; heard: RegExp }> = {
