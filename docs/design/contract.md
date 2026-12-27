@@ -198,7 +198,12 @@ the whole tree, hand-made commands included.
 
 `moot login <url>/<workspace>` prints where a token is made (`<url>/<workspace>/settings/tokens`), reads one from the terminal
 without showing it, or from stdin, asks `client.boot` whose it is, and stores the two. The token is made in the browser, because a
-command line has no passkey.
+command line has no passkey. They are kept in `$XDG_CONFIG_HOME/moot/logins.json` (`~/.config/moot/logins.json`, on macOS too): one token for
+each address, and which login was the last. That one is where a command without `--server` goes. A token goes to its own address only, and to
+no operation of the server. Without one, or when it no longer works, the message says what to type: "Sign in first: moot login <url>/<workspace>".
+
+For people an answer is a table, or one field per line; ids of people and channels are shown as their names (one more call of
+`client.boot`), a time as `2026-03-12 14:30Z`. A list that goes on says on stderr which flag gives the rest.
 
 ### In a project folder
 
