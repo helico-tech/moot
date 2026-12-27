@@ -348,6 +348,44 @@ async fn a_slow_line_is_no_reason_to_stop() {
     assert!(answer(&mut tcp).await.starts_with("HTTP/1.1 200 "));
 }
 
+/// Else one person who asks for files and reads none of them takes all the files that the server may have open.
+#[tokio::test]
+async fn a_download_that_nobody_reads_ends() {
+    const SIZE: usize = 20_000_000;
+    let answer = Duration::from_millis(500);
+    let times = Times { answer, ..Default::default() };
+    let s = TestServer::with(Options { times, ..Default::default() }).await;
+    let ada = s.member("ada").await;
+    ada.upload("film.mp4", "video/mp4", &vec![b'a'; SIZE]).await;
+    let ask = async || {
+        let mut tcp = TcpStream::connect(s.addr).await.unwrap();
+        let get = format!(
+            "GET /test/files/1/film.mp4 HTTP/1.1\r\nhost: {}\r\ncookie: {}\r\nconnection: close\r\n\r\n",
+            s.addr,
+            ada.header("cookie")
+        );
+        tcp.write_all(get.as_bytes()).await.unwrap();
+        tcp
+    };
+    // What is on its way still comes, and then nothing more.
+    let mut idle = ask().await;
+    sleep(answer * 4).await;
+    let mut got = Vec::new();
+    let _ = timeout(Duration::from_secs(5), idle.read_to_end(&mut got)).await.expect("it goes on");
+    assert!(got.starts_with(b"HTTP/1.1 200 ") && got.len() < SIZE, "{}", got.len());
+
+    // It is the pause that counts, not how long all of it takes.
+    let (mut slow, mut count, begin) = (ask().await, 0, std::time::Instant::now());
+    loop {
+        match (&mut slow).take(1_000_000).read_to_end(&mut got).await.unwrap() {
+            0 => break,
+            more => count += more,
+        }
+        sleep(answer / 10).await;
+    }
+    assert!(count > SIZE && begin.elapsed() > answer, "{count} in {:?}", begin.elapsed());
+}
+
 #[tokio::test]
 async fn a_connection_that_breaks_leaves_nothing() {
     let s = TestServer::start().await;
@@ -452,6 +490,34 @@ async fn an_upload_never_loses_its_bytes_to_a_delete() {
     }
 }
 
+/// Not only from every answer: whoever reads the database file finds nothing of it either.
+#[tokio::test]
+async fn what_is_deleted_is_not_in_the_database_file() {
+    let s = TestServer::start().await;
+    let ada = s.member("ada").await;
+    let say = |text: String| ada.call("message.send", json!({"channel": "general", "text": text}));
+    say("Harbour".into()).await;
+    let file = ada.upload("zebrafish.txt", "text/plain", b"hi").await;
+    let long = format!("Quokka {}", "wombat ".repeat(1_000));
+    let sent = ada.call("message.send", json!({"channel": "general", "text": long, "files": [file]})).await;
+    // Of these only the old text goes.
+    let changed = say("Numbat".into()).await;
+    for i in 0..50 {
+        say(format!("After {i}")).await;
+    }
+    ada.call("message.edit", json!({"message_id": changed["id"], "text": "Lighthouse"})).await;
+    ada.call("message.delete", json!({"message_id": sent["id"]})).await;
+    drop(ada);
+    let dir = s.stop().await;
+    let db = fs::read(dir.path().join("workspaces/1/moot.db")).unwrap().to_ascii_lowercase();
+    let has = |what: &str| db.windows(what.len()).any(|part| part == what.as_bytes());
+    assert!(has("harbour") && has("lighthouse"));
+    // The index has a word without the letters that it shares with the one before.
+    for gone in ["quokka", "wombat", "ombat", "numbat", "zebrafish"] {
+        assert!(!has(gone), "{gone}");
+    }
+}
+
 /// contract.md, section 2, "Clean-up".
 #[tokio::test]
 async fn cleans_up() {
@@ -470,7 +536,8 @@ async fn cleans_up() {
     let files = s.dir().join("workspaces/1/files");
     let lost = format!("ab/ab{}", "0".repeat(62));
     fs::create_dir(files.join("ab")).unwrap();
-    for name in ["tmp/half", &lost, "ab/notes.txt"] {
+    let half = format!("tmp/{}", "h".repeat(43));
+    for name in [&half, &lost, "tmp/thesis.txt", "ab/notes.txt"] {
         fs::write(files.join(name), "left").unwrap();
     }
     let has = |s: &TestServer, name: &str| on_disk(s).iter().any(|there| there == name);
@@ -484,13 +551,14 @@ async fn cleans_up() {
     };
 
     let s = later(s, HOUR - Duration::from_secs(60)).await;
-    assert_eq!((on_disk(&s).len(), rows(&s).await), (6, json!(4)));
+    assert_eq!((on_disk(&s).len(), rows(&s).await), (7, json!(4)));
     let s = later(s, Duration::from_secs(120)).await;
-    assert!(!has(&s, "tmp/half") && !has(&s, &lost) && has(&s, "ab/notes.txt"), "{:?}", on_disk(&s));
-    assert_eq!((on_disk(&s).len(), rows(&s).await), (4, json!(4)));
+    assert!(!has(&s, &half) && !has(&s, &lost), "{:?}", on_disk(&s));
+    assert!(has(&s, "tmp/thesis.txt") && has(&s, "ab/notes.txt"), "{:?}", on_disk(&s));
+    assert_eq!((on_disk(&s).len(), rows(&s).await), (5, json!(4)));
 
     let s = later(s, 23 * HOUR).await;
-    assert_eq!((on_disk(&s).len(), rows(&s).await), (3, json!(2)));
+    assert_eq!((on_disk(&s).len(), rows(&s).await), (4, json!(2)));
     for (id, status) in [(1, 200), (2, 404), (3, 404), (4, 200)] {
         assert_eq!(get(&ada, &format!("/files/{id}/x"), &[]).await.status(), status, "{id}");
     }

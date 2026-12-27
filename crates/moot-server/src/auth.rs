@@ -142,6 +142,11 @@ pub fn secret() -> Result<String, ApiError> {
     Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
+/// Whether a text looks like one of [`secret`].
+pub fn is_secret(text: &str) -> bool {
+    text.len() == 43 && text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
 /// What the workspaces are to know a new account by.
 pub fn uid() -> Result<Uid, ApiError> {
     let mut bytes = [0; 16];

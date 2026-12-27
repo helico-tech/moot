@@ -252,14 +252,16 @@ test("a picture that did not come is asked for once more when the connection is 
 
 test("a sound that plays goes on while one scrolls away from it", async ({ server }) => {
   const mia = await server.setup();
-  const { id } = await mia.upload("bell.wav", "audio/wav", silence(60));
-  await mia.api("message.send", { channel: 1, text: "Listen", files: [id] });
+  const files = [];
+  for (const name of ["bell.wav", "horn.wav"]) files.push((await mia.upload(name, "audio/wav", silence(60))).id);
+  await mia.api("message.send", { channel: 1, text: "Listen", files });
   for (let i = 1; i <= 25; i++) await mia.api("message.send", { channel: 1, text: `number ${i}` });
-  const page = await mia.open("/c/1"), sound = page.locator("audio"), log = page.getByRole("log");
+  const page = await mia.open("/c/1"), sound = page.getByLabel("bell.wav").and(page.locator("audio")), other = page.getByLabel("horn.wav").and(page.locator("audio")), log = page.getByRole("log");
   const top = () => log.evaluate((el) => { el.scrollTop = 0; });
   await expect(message(page, "number 25")).toBeInViewport();
   await top();
-  await sound.evaluate((el: HTMLAudioElement) => { el.muted = true; return el.play(); });
+  for (const one of [sound, other]) await one.evaluate((el: HTMLAudioElement) => { el.muted = true; return el.play(); });
+  await other.evaluate((el: HTMLAudioElement) => el.pause()); // the first one of the message plays all the same
   for (let i = 26; i <= 45; i++) await mia.api("message.send", { channel: 1, text: `number ${i}` });
   await page.getByRole("button", { name: /new messages|Jump to latest/ }).click();
   await expect(message(page, "number 45")).toBeInViewport();

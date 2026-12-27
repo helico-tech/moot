@@ -1243,8 +1243,29 @@ async fn a_strange_project_folder() {
     ];
     let elsewhere = home.path().canonicalize().unwrap().join("elsewhere");
     fs::write(&elsewhere, "not to be changed").unwrap();
-    fs::create_dir(shop.file("data")).unwrap();
-    for name in ["settings", "moot.log", "moot.log.1", "stop", "data/moot.lock", "data", ""] {
+    fs::create_dir_all(shop.file("data/workspaces/1/files/tmp")).unwrap();
+    // Where moot writes, reads or removes something, and where nothing of it is.
+    for name in [
+        "settings",
+        "moot.log",
+        "moot.log.1",
+        "stop",
+        "data/moot.lock",
+        "data/server.db",
+        "data/server.db-wal",
+        "data/nowhere.db",
+        "data/workspaces/1/moot.db",
+        "data/workspaces/1/moot.db-shm",
+        "data/workspaces/1/files/tmp/part",
+        "data/workspaces/1/files/tmp",
+        "data/workspaces/1/files/ab",
+        "data/workspaces/1/files",
+        "data/workspaces/1",
+        "data/workspaces",
+        "data/notes",
+        "data",
+        "",
+    ] {
         let path = if name.is_empty() { shop.dir.join(".moot") } else { shop.file(name) };
         let aside = home.path().join("aside");
         let was_there = fs::rename(&path, &aside).is_ok();
@@ -1254,11 +1275,26 @@ async fn a_strange_project_folder() {
             shop.fails(command, 2, &why);
         }
         fs::remove_file(&path).unwrap();
+        // A pipe would keep whoever opens it.
+        if !name.is_empty() && !was_there {
+            assert!(Command::new("mkfifo").arg(&path).status().unwrap().success());
+            for command in commands {
+                let why = format!("{} is no file and no folder, so moot does not use this .moot.", path.display());
+                shop.fails(command, 2, &why);
+            }
+            fs::remove_file(&path).unwrap();
+        }
         if was_there {
             fs::rename(&aside, &path).unwrap();
         }
     }
+    fs::remove_dir_all(shop.file("data")).unwrap();
     assert_eq!(fs::read_to_string(&elsewhere).unwrap(), "not to be changed");
+
+    // A log that would drive the terminal. The last line has no end.
+    shop.write("moot.log", "\x1b]0;mine\x07\x1b[2Jhello\nand\r\u{202e}more");
+    shop.says(&["logs"], "\\u001b]0;mine\\u0007\\u001b[2Jhello\nand\\u000d\\u202emore");
+    fs::remove_file(shop.file("moot.log")).unwrap();
 
     // Each bit counts, and it changes nothing by itself.
     for mode in [0o710, 0o701, 0o740, 0o755, 0o777] {

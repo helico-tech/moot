@@ -3,9 +3,11 @@
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::future::poll_fn;
+use std::io;
 use std::net::SocketAddr;
 use std::pin::{Pin, pin};
 use std::sync::LazyLock;
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use axum::body::{Body, Bytes, HttpBody};
@@ -23,8 +25,9 @@ use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::service::TowerToHyperService;
 use moot_api::{ApiError, ErrorBody, ErrorCode};
 use serde_json::{Value, json};
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::task::JoinSet;
-use tokio::time::{sleep, timeout};
+use tokio::time::{Sleep, sleep, timeout};
 
 use crate::auth::Browser;
 use crate::ops::{self, Cx, Place, invalid};
@@ -220,6 +223,61 @@ async fn clean_up(server: &Server) {
     }
 }
 
+/// A connection that fails when its client takes nothing of an answer for a while. Else one person who asks for files and never
+/// reads them takes all the files that the server may have open.
+struct Taken<T> {
+    io: T,
+    most: Duration,
+    /// Since the client stopped taking.
+    stuck: Option<Pin<Box<Sleep>>>,
+}
+
+impl<T> Taken<T> {
+    fn or_too_slow<R>(&mut self, cx: &mut Context, sent: Poll<io::Result<R>>) -> Poll<io::Result<R>> {
+        if sent.is_ready() {
+            self.stuck = None;
+            return sent;
+        }
+        let most = self.most;
+        let stuck = self.stuck.get_or_insert_with(|| Box::pin(sleep(most)));
+        stuck.as_mut().poll(cx).map(|()| Err(io::ErrorKind::TimedOut.into()))
+    }
+}
+
+impl<T: AsyncRead + Unpin> AsyncRead for Taken<T> {
+    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context, buf: &mut ReadBuf) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.io).poll_read(cx, buf)
+    }
+}
+
+impl<T: AsyncWrite + Unpin> AsyncWrite for Taken<T> {
+    fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context, buf: &[u8]) -> Poll<io::Result<usize>> {
+        let sent = Pin::new(&mut self.io).poll_write(cx, buf);
+        self.or_too_slow(cx, sent)
+    }
+
+    fn poll_write_vectored(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context,
+        bufs: &[io::IoSlice],
+    ) -> Poll<io::Result<usize>> {
+        let sent = Pin::new(&mut self.io).poll_write_vectored(cx, bufs);
+        self.or_too_slow(cx, sent)
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        self.io.is_write_vectored()
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.io).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.io).poll_shutdown(cx)
+    }
+}
+
 /// Answers until `stop` ends. Then it takes nothing new, closes the streams with 1001 and lets open requests finish.
 /// Not `axum::serve`, which waits for ever for the headers of a request.
 pub async fn serve<L: Listener<Addr = SocketAddr>>(
@@ -254,6 +312,7 @@ pub async fn serve<L: Listener<Addr = SocketAddr>>(
             req.extensions_mut().insert(ConnectInfo(peer));
             service.call(req)
         });
+        let io = Taken { io, most: server.times.answer, stuck: None };
         let connection = http.serve_connection(TokioIo::new(io), service).with_upgrades();
         let server = server.clone();
         open.spawn(async move {

@@ -30,6 +30,8 @@ pub struct Times {
     pub head: Duration,
     /// For the body of a request.
     pub body: Duration,
+    /// How long a client may take nothing of an answer.
+    pub answer: Duration,
     /// Between two pings.
     pub ping: Duration,
     /// A client that leaves a ping without an answer for this long is gone.
@@ -47,6 +49,7 @@ impl Default for Times {
         Self {
             head: Duration::from_secs(10),
             body: Duration::from_secs(30),
+            answer: Duration::from_secs(60),
             ping: Duration::from_secs(15),
             silence: Duration::from_secs(45),
             write: Duration::from_secs(10),

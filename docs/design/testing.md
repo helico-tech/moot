@@ -890,6 +890,9 @@ drive a terminal.
 | the connection drops half way; the disk fills up half way | no file and no row is left |
 | a file id of someone else's upload, or one already attached elsewhere, in `message.send` | refused as `not_found` |
 | the same bytes from two people; one deletes theirs | the other's still downloads |
+| a download that nobody reads | the connection ends, and one that is read slowly comes whole |
+| the words of a deleted message and the name of its file, in the bytes of `moot.db` after a stop | not there |
+| a link or a named pipe anywhere in a `.moot`, also deep in `data/` | every command that would use it exits 2 and changes nothing (`cli.rs`) |
 
 ### 9.4 Requests from other sites
 

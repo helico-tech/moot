@@ -267,7 +267,10 @@ fn old_bytes(files: &Path, before: i64) -> io::Result<Vec<String>> {
         }
         for entry in inside(&folder.path())?.into_iter().filter(is_old) {
             if name == "tmp" {
-                fs::remove_file(entry.path())?;
+                // Only what `begin` made: whoever hosts may have put a link here, and nothing of theirs ever goes.
+                if entry.file_name().to_str().is_some_and(auth::is_secret) {
+                    fs::remove_file(entry.path())?;
+                }
             } else if let Ok(sha256) = entry.file_name().into_string()
                 && sha256.len() == 64
                 && path(files, &sha256) == entry.path()

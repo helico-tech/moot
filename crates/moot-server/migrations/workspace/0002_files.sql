@@ -30,4 +30,5 @@ END;
 CREATE TRIGGER messages_fts_delete AFTER DELETE ON messages BEGIN
   INSERT INTO messages_fts (messages_fts, rowid, text) VALUES ('delete', old.id, old.text);
 END;
+INSERT INTO messages_fts (messages_fts, rank) VALUES ('secure-delete', 1);  -- the words of a deleted message go from the file too
 INSERT INTO messages_fts (messages_fts) VALUES ('rebuild');  -- messages written before this version
