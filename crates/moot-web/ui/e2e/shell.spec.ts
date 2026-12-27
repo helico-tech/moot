@@ -500,6 +500,7 @@ for (const [width, height] of [[1280, 900], [1280, 420], [390, 844], [390, 480]]
     refuse[0]!();
     await free(`${what}, one toast`, [says(1)]);
     refuse[1]!();
+    await free(`${what}, two`, [says(2), says(1)]); // or the third can be the first to come in
     refuse[2]!();
     await free(`${what}, three`, [says(3), says(2), says(1)]);
     if (what === "a form") await expect(dialog.getByRole("button", { name: "Save", exact: true })).toBeInViewport({ ratio: 1 });
