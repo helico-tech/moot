@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-27T17:52:43.822Z",
+  "updated": "2026-12-27T19:14:41.482Z",
   "phase": "build",
-  "now": "Releasing 0.5.0: pushing the commit",
+  "now": "",
   "milestones": [
     {
       "id": "M0",
@@ -343,8 +343,11 @@
       "id": "M3",
       "title": "Files and search",
       "version": "0.5.0",
-      "status": "review",
-      "release": null,
+      "status": "released",
+      "release": {
+        "tag": "v0.5.0",
+        "brew": true
+      },
       "gates": {
         "ci": "pass",
         "e2e": "pass",
@@ -666,6 +669,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-27T19:14:41.457Z",
+      "text": "M3 released as v0.5.0, in Homebrew"
+    },
+    {
       "at": "2026-12-27T17:52:43.787Z",
       "text": "M3 e2e pass"
     },
@@ -780,10 +787,6 @@
     {
       "at": "2026-12-27T12:56:33.469Z",
       "text": "M2.5 ci pass"
-    },
-    {
-      "at": "2026-12-27T12:41:52.283Z",
-      "text": "M2.5 e2e pass"
     }
   ]
 }
