@@ -4,6 +4,8 @@ What changed for people who use or host moot. Newest first.
 
 ## Unreleased
 
+## 0.4.0 (2026-12-27)
+
 ### When you upgrade
 
 - **moot starts new.** No account, channel or message comes along from 0.3.0 or older. What was there goes, whole, into the folder `before-0.4.0` in the data folder, and moot never touches it again. Open the setup link that it prints, or make one with `moot setup-link`, and invite your team once more.
