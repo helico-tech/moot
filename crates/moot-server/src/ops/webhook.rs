@@ -11,7 +11,7 @@ use crate::{App, auth, text};
 const MOST: u32 = 50;
 
 pub async fn create(app: &App, cx: &Cx, input: CreateWebhook) -> Result<NewWebhook, ApiError> {
-    let me = cx.with_a_session()?.id;
+    let me = cx.caller()?.id;
     let name = input.name.map(|name| text::name(&name)).transpose().map_err(|e| e.at("name"))?;
     match input.kind {
         WebhookKind::Incoming => {

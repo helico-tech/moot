@@ -43,7 +43,17 @@ no service to start.
 - **Everything is an operation.** User-visible behaviour is one row in the table in `moot-api`
   with a handler in `moot-server/src/ops/`. HTTP, OpenAPI, MCP, the CLI and the web app's types
   all come from that row. Never add a route, a CLI command or an MCP tool by hand. The few
-  commands about the program itself are listed in [contract](docs/design/contract.md#in-a-project-folder).
+  commands about the program itself are listed in [contract](docs/design/contract.md#on-the-command-line).
+- **The same in all three.** Everything that somebody can do is in the web app, the command line and MCP, with the same input: there is
+  no word for "not here" ([ADR 0008](docs/adr/0008-one-table.md)). What protects is the right. Each row has one word that says what a token
+  needs for it: `read` looks, `write` is what a member writes, `manage` is what an admin does and what ends or lets in, `passkey` also
+  needs a person who says yes with a passkey, `browser` a person who does it there. A row for admins never has `read` or `write`. Each
+  also says what a second call does: `same`, `refused` or `another`. What only a page and the browser say to each other is a step in
+  `steps!`, over HTTP alone, and that list is closed.
+- **One voice in the help.** The texts stand in the row, and the help, the tool and the OpenAPI document use the same. The first line starts
+  with a verb, "Create", has at most 62 characters and no full stop. Details are whole sentences. A field says what to type: no
+  backticks, no default, no maximum, those come from the schema. A new noun gets a line in `NOUNS`. The rules are in
+  [contract](docs/design/contract.md#the-texts), and the test `every_text_has_the_form` holds them.
 - **Events out.** An operation that changes data other people see writes its events in the same transaction.
   Nothing learns about a change any other way.
 - **Only `store` has SQL.** User input reaches SQL only as bound parameters.
@@ -69,9 +79,10 @@ no service to start.
 
 ## Recipes
 
-**Add an operation.** 1. Input, output and the row in `moot-api`, under `server` or `workspace`, with [names that can stay](docs/design/contract.md#names). 2. The handler in
-`moot-server/src/ops/<noun>.rs`, with its events. 3. A test through the router: the good path, who
-may not call it, bad input. 4. `just gen`. 5. Use it from the web app if a screen needs it.
+**Add an operation.** 1. Input, output and the row in `moot-api`, under `server` or `workspace`, with
+[names that can stay](docs/design/contract.md#names): its texts, an example that runs in the demo, the word for its right, and what a second call does. 2. The handler in `moot-server/src/ops/<noun>.rs`, with its events. 3. A test
+through the router: the good path, who may not call it, bad input. A line in `access.rs` and one in `samples.rs`. 4. `just gen`. 5. Use it
+from the web app: everything that somebody can do is there too.
 
 **Add a table or a column.** A new numbered file in `crates/moot-server/migrations/server/` or
 `workspace/`; never edit an old one. The queries go in `store`.

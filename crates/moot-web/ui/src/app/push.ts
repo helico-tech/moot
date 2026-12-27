@@ -75,7 +75,7 @@ async function sure(ask: () => Promise<unknown>) {
 
 function send(subscription: PushSubscription) {
   const { endpoint = "", keys: { p256dh = "", auth = "" } = {} } = subscription.toJSON();
-  return sure(() => call("push.subscribe", { endpoint, p256dh, auth }));
+  return sure(() => call("push.keep", { endpoint, p256dh, auth }));
 }
 
 /** From a press, and before anything else is waited for: a browser asks for the permission only then. Says how it is after that. */

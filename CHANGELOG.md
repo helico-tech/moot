@@ -8,9 +8,14 @@ What changed for people who use or host moot. Newest first.
 
 - **Many names in the API have changed, so that they can stay from now on.** Who only uses the web app has to load it again, and that is all. A script, an agent or a program of yours needs the new ones: no old name works any more. All of them, old and new, are in [section 12 of the plan](work/full-api.md#12-names-and-shapes), and the rules are in [contract.md](docs/design/contract.md#names). These you meet first:
   - `search.messages` is `message.search`, `channel.members` is `channel.list_members`, `auth.sessions` is `auth.list_sessions`, `passkey.rename` is `passkey.update` and `passkey.remove` is `passkey.delete`.
-  - To send or list messages: `thread` is `thread_id`, and `files` is `file_ids`. In a message, `notifies` is `for_user_ids` and `mentions` is `named_user_ids`. On the command line: `--thread-id`, `--file-ids` and `--include-archived`.
+  - To send or list messages: `thread` is `thread_id`, and `files` is `file_ids`. In a message, `notifies` is `for_user_ids` and `mentions` is `named_user_ids`. On the command line: `--thread`, `--files` and `--include-archived`.
   - The address of a file or a picture has the workspace in it, `/harbour-bikes/files/12/plan.pdf`: join it to the address of the server.
   - A workspace says its own id and address. `account.sign_in_link` and `account.set_admin` take a handle, and no number.
+  - `invite.show` and `invite.join` are asked at the server, and take the whole link as `url`. `invite.join` answers the workspace.
+  - `channel.set_notify` needs a level, and `default` is one. A browser sends what it subscribed with to `push.keep`, and goes to the login provider with `provider.start`.
+  - On the command line a channel has a place, `moot message list website`, and what `update` changes has a flag, `moot workspace update --name "New name"`.
+- **A token reads and writes, and does no more for now.** What an admin does, and what makes or ends a key, asks for a browser: "Sign in with a browser to do this." So a script can no longer revoke a token, make a bot or close an invite.
+- An agent's tools changed: there is one for everything that you can do, also what it may not do yet. `https://chat.example.com/mcp` is new, for the server itself. A page of another site cannot reach either.
 - More values, fields and types of events can come in an answer: a program passes over what it does not know.
 - `docs` is not a name for a new workspace any more.
 - The events of every workspace start over once: a program that asks for what it missed gets a `reset`, and calls `client.boot` again. The web app does that by itself once it is the new one. A page that is open during the upgrade is still the old one, and says that something broke: press Reload there. The text that you were writing is still there; files that you had added to it you add again. A message that a browser could not send yet, with its files, is still sent.
@@ -18,7 +23,10 @@ What changed for people who use or host moot. Newest first.
 ### What is new
 
 - Settings, Access tokens is new. A token lets the command line, a script or an agent act as you, in one workspace. It is shown once; revoke it there, and whatever uses it stops at once.
-- `moot login https://chat.example.com/harbour-bikes` signs the command line in with such a token. After that `moot send general "hi"`, `moot send @ben "hi"`, `moot log general` and `moot channels` work without `--server`, and so does every other command. With `-` as the text, a message comes from stdin. In a project folder with a moot of its own, `moot login` needs no address.
+- `moot login https://chat.example.com/harbour-bikes` signs the command line in with such a token. After that `moot send general "hi"`, `moot send @ben "hi"`, `moot read general`, `moot search summer fair` and `moot channels` work without `--server`, and so does every other command. With `-` as the text, a message comes from stdin. In a project folder with a moot of its own, `moot login` needs no address.
+- Every command says what it does in the same way, with examples, its defaults and the most that it takes: `moot help`, and `--help` behind any command.
+- `@ben` stands for your direct message with Ben wherever a channel is asked for, over HTTP and for an agent too. A date in a search can be `2026-03-12`, `3d` or `12h` there too.
+- `moot invite show` and `moot invite join` take the link that you got. They send it to the server that it is of, and to no other one.
 - The command line shows tables, with names and times. `--json` still gives one line for programs. What others wrote cannot do anything to your terminal.
 - `moot watch` prints what happens as it happens, one line of JSON for each event, for scripts and agents. `moot watch --mentions` prints only the messages that are for you. When the server restarts it comes back by itself and prints what it missed.
 - `moot event list --since <seq>` gives the same events for a program that asks now and then.

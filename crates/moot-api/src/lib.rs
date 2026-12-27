@@ -9,17 +9,17 @@ mod types;
 pub use error::{ApiError, ErrorBody, ErrorCode};
 pub use event::{Event, EventBody, EventPage, OtherEvent};
 pub use openapi::openapi;
-pub use ops::{Kind, OPS, Op, Scope, Who};
+pub use ops::{Again, Kind, NOUNS, Noun, OPS, Op, Right, STEPS, Scope, Step, Title, Who};
 pub use types::{
-    Account, AccountShown, Boot, Channel, ChannelKind, ChannelRef, CreateBot, CreateChannel, CreateInvite, CreateToken,
-    CreateWebhook, CreateWorkspace, DeleteFile, DeletePasskey, DeleteWebhook, DemoPerson, Done, EditMessage, File,
-    Finish, FinishPasskey, Invite, InviteShown, JoinInvite, Level, List, ListAccounts, ListChannels, ListEvents,
-    ListMembers, ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership, Message,
-    MessagePage, MyWorkspace, NewChannelKind, NewInvite, NewToken, NewWebhook, Nothing, Notify, OneChannel, OneFile,
-    OneMember, OneMessage, OneUser, OpenDm, Passkey, PickDemoPerson, Presence, PushKey, ReactToMessage, Reaction,
-    RevokeInvite, RevokeSession, RevokeToken, Role, SearchMessages, SendMessage, ServerAccount, ServerInfo,
-    ServerWorkspace, Session, SetNotify, SetPresence, SetRole, SetServerAdmin, SetupDone, ShowInvite, SignInLink,
-    Standing, Start, StartInvite, StartSetup, SubscribePush, ThreadState, Time, ToProvider, Token, UnsubscribePush,
-    UpdateAccount, UpdateChannel, UpdatePasskey, UpdateUser, UpdateWorkspace, UseProvider, UseSignInLink, User,
-    UserKind, UserRef, Webhook, WebhookKind, Workspace,
+    Account, AccountShown, Boot, Channel, ChannelKind, ChannelRef, CreateBot, CreateChannel, CreateInvite,
+    CreatePasskey, CreateToken, CreateWebhook, CreateWorkspace, DeleteFile, DeletePasskey, DeleteWebhook, DemoPerson,
+    Done, EditMessage, File, Finish, FinishPasskey, Invite, InviteLink, InviteShown, KeepPush, Level, List,
+    ListAccounts, ListChannels, ListEvents, ListMembers, ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead,
+    Me, Member, Membership, Message, MessagePage, MyWorkspace, NewChannelKind, NewInvite, NewToken, NewWebhook,
+    Nothing, Notify, OneChannel, OneChat, OneFile, OneMember, OneMessage, OneUser, OpenDm, Passkey, PickDemoPerson,
+    Presence, PushKey, ReactToMessage, Reaction, RevokeInvite, RevokeSession, RevokeToken, Role, SearchMessages,
+    SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetPresence, SetRole, SetServerAdmin,
+    SetupDone, SignInLink, Standing, Start, StartInvite, StartSetup, ThreadState, Time, ToProvider, Token,
+    UnsubscribePush, UpdateAccount, UpdateChannel, UpdatePasskey, UpdateUser, UpdateWorkspace, UseProvider,
+    UseSignInLink, User, UserKind, UserRef, Webhook, WebhookKind, When, Workspace,
 };

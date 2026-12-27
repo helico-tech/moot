@@ -303,6 +303,55 @@ mod send {
         assert_eq!(s.ask("SELECT json_array(count(*)) FROM messages").await, json!([2]));
     }
 
+    /// `@ben` is the direct message of the two. The first message to him makes it, as `dm.open` would.
+    #[tokio::test]
+    async fn to_a_person() {
+        let s = TestServer::start().await;
+        let (ada, ben, cara) = (s.member("ada").await, s.member("ben").await, s.member("cara").await);
+        let (mut his, mut others) = (ben.events().await, cara.events().await);
+        let input = json!({"channel": "@ben", "text": "It is out.", "nonce": "7f3a"});
+        let first = ada.call("message.send", input.clone()).await;
+        assert_eq!(ada.call("message.send", input).await, first, "a second try with the same nonce");
+        assert_eq!(types(&his.up_to_now().await), ["channel.created", "read.updated", "message.created"]);
+        for (client, channel) in [(&ben, "@ada"), (&ada, " @Ben "), (&ada, "@ben")] {
+            let sent = client.call("message.send", json!({"channel": channel, "text": "Good."})).await;
+            assert_eq!(sent["channel_id"], first["channel_id"], "{channel}");
+        }
+        assert_eq!(types(&his.up_to_now().await), ["message.created"; 3]);
+        assert_eq!(ada.call("dm.open", json!({"users": ["ben"]})).await["id"], first["channel_id"]);
+        assert!(others.up_to_now().await.is_empty());
+        // To oneself: notes. And a bot does it with its token.
+        let note = ada.call("message.send", json!({"channel": "@ada", "text": "Milk"})).await;
+        assert_eq!(ada.call("channel.show", json!({"channel": "@ada"})).await["member_ids"], json!([ada.id]));
+        assert_ne!(note["channel_id"], first["channel_id"]);
+        s.bot("bot").await.call("message.send", json!({"channel": "@ben", "text": "Beep"})).await;
+
+        // Nobody is called so, and one who has gone: nothing is made.
+        let gus = s.gone("gus").await;
+        let channels = async || s.ask("SELECT json(count(*)) FROM channels").await;
+        let before = channels().await;
+        for (channel, status, why) in [
+            ("@nobody", 404, "That person doesn’t exist."),
+            ("@", 404, "That person doesn’t exist."),
+            ("@@ben", 404, "That person doesn’t exist."),
+            ("@gus", 409, "gus is deactivated."),
+        ] {
+            is(ada.fails("message.send", json!({"channel": channel, "text": "Hello?"})).await, status, why);
+        }
+        // One that is refused makes no direct message either.
+        let input = json!({"channel": "@cara", "text": "Look", "file_ids": [999]});
+        assert_eq!(ada.fails("message.send", input).await.status, 404);
+        assert_eq!(channels().await, before);
+        assert!(others.up_to_now().await.is_empty());
+        // What there was before somebody went stays open.
+        let back = "UPDATE users SET deactivated_at = NULL WHERE handle = 'gus'";
+        s.app.store.write(move |tx, _| Ok(tx.execute(back, [])?)).await.unwrap();
+        ada.call("message.send", json!({"channel": "@gus", "text": "Hello?"})).await;
+        let (id, now) = (gus.id, s.clock().now());
+        s.app.store.write(move |tx, _| moot_server::store::deactivate(tx, id, now)).await.unwrap();
+        ada.call("message.send", json!({"channel": "@gus", "text": "Bye"})).await;
+    }
+
     /// The nonce of a message does not lead back into a private channel.
     #[tokio::test]
     async fn twice_from_outside() {
@@ -431,7 +480,7 @@ mod send {
 mod list {
     use serde_json::{Value, json};
 
-    use crate::ops::{hidden_from_outsiders, no_such_channel, refused_without_a_session};
+    use crate::ops::{hidden_from_outsiders, is, no_such_channel, refused_without_a_session};
     use crate::server::{Client, TestServer};
 
     /// The ids of a page, and whether there are older and newer ones.
@@ -540,6 +589,39 @@ mod list {
         }
         assert_eq!(ada.fails("message.list", json!({"channel": "general", "thread_id": 3})).await.status, 404);
         assert_eq!(page(&ada, json!({"channel": "general"})).await.0, [1, 5, 7, 9]);
+    }
+
+    /// Wherever a channel is asked, `@ben` is one. Only a message makes it when it is not there yet.
+    #[tokio::test]
+    async fn of_a_person() {
+        let s = TestServer::start().await;
+        let (ada, ben, cara) = (s.member("ada").await, s.member("ben").await, s.member("cara").await);
+        let none = "This conversation doesn’t exist, or you’re not in it.";
+        let mut his = ben.events().await;
+        for id in ["message.list", "channel.show", "channel.mark_read", "channel.list_members", "typing.start"] {
+            is(ada.fails(id, json!({"channel": "@ben"})).await, 404, none);
+            is(ada.fails(id, json!({"channel": "@nobody"})).await, 404, "That person doesn’t exist.");
+        }
+        let search = json!({"query": "out", "channel": "@ben"});
+        is(ada.fails("message.search", search.clone()).await, 404, none);
+        assert!(his.up_to_now().await.is_empty(), "looking makes no conversation");
+
+        let sent = ben.call("message.send", json!({"channel": "@ada", "text": "It is out."})).await;
+        for channel in [json!("@ben"), sent["channel_id"].clone()] {
+            let page = ada.call("message.list", json!({"channel": channel})).await;
+            assert_eq!(page["items"], json!([sent]));
+        }
+        assert_eq!(ada.call("message.search", search).await["items"], json!([sent]));
+        assert_eq!(ada.call("channel.mark_read", json!({"channel": "@ben"})).await["unread_count"], 0);
+        ada.call("typing.start", json!({"channel": "@ben"})).await;
+        ada.call("channel.set_notify", json!({"channel": "@ben", "notify": "none"})).await;
+        is(ada.fails("channel.archive", json!({"channel": "@ben"})).await, 400, "This is a direct message.");
+        // Hers with him is not Cara's with him.
+        is(cara.fails("message.list", json!({"channel": "@ben"})).await, 404, none);
+        // What one wrote with somebody who has gone can still be read.
+        let (id, now) = (ben.id, s.clock().now());
+        s.app.store.write(move |tx, _| moot_server::store::deactivate(tx, id, now)).await.unwrap();
+        assert_eq!(ada.call("message.list", json!({"channel": "@ben"})).await["items"], json!([sent]));
     }
 
     #[tokio::test]
@@ -1306,6 +1388,13 @@ mod search {
             (json!({"to": begin + 60_000}), &["frame 1"]),
             (json!({"from": begin + 60_000, "to": begin + 60_001}), &["frame 2"]),
             (json!({"from": begin + 1, "to": begin}), &[]),
+            // As one says it, with the clock of the server.
+            (json!({"from": "0d"}), &["frame 3"]),
+            (json!({"from": "1h", "to": "0h"}), &["frame 2", "frame 1"]),
+            (json!({"from": " 3d "}), &["frame 3", "frame 2", "frame 1"]),
+            (json!({"to": "3d"}), &[]),
+            (json!({"from": "2020-02-29"}), &["frame 3", "frame 2", "frame 1"]),
+            (json!({"from": (begin + 60_000).to_string()}), &["frame 3", "frame 2"]),
         ] {
             let mut input = rest;
             input["query"] = json!("frame");
@@ -1419,12 +1508,18 @@ mod search {
             ("limit", json!(-1), None),
             ("query", json!(1), None),
             ("sort", json!("oldest"), None),
+            ("from", json!("yesterday"), Some("from")),
+            ("from", json!(""), Some("from")),
+            ("to", json!("2026-02-30"), Some("to")),
+            ("to", json!(1.5), None),
         ] {
             let mut input = json!({"query": "a"});
             input[key] = value;
             let e = ada.fails("message.search", input.clone()).await;
             assert_eq!((e.status, e.code.as_str(), e.field.as_deref()), (400, "invalid", field), "{input}");
         }
+        let e = ada.fails("message.search", json!({"query": "a", "from": "soon"})).await;
+        assert_eq!(e.message, "Write a date (2026-03-12), or how long ago (3d, 12h).");
         assert_eq!(ada.fails("message.search", nothing()).await.status, 400);
         let nobody = ada.fails("message.search", json!({"query": "a", "author": "nobody"})).await;
         is(nobody, 404, "That person doesn’t exist.");

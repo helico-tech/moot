@@ -185,7 +185,7 @@ mod revoke {
         assert_eq!(ada.call("invite.revoke", json!({"invite_id": 1})).await, nothing());
         ben.call("invite.revoke", json!({"invite_id": 2})).await;
         for token in [one, two] {
-            let e = s.nobody().fails("invite.show", json!({"token": token})).await;
+            let e = s.nobody().fails("invite.show", s.link(&token)).await;
             assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (410, "gone", "This invite was cancelled."));
         }
         assert!(events.up_to_now().await.is_empty(), "nobody is told");
@@ -199,7 +199,7 @@ mod revoke {
             ada.call("invite.revoke", json!({"invite_id": id})).await;
         }
         assert_eq!(s.ask(when).await, json!([before[0], before[1], null]));
-        assert_eq!(s.nobody().fails("invite.show", json!({"token": old})).await.message, "This invite has expired.");
+        assert_eq!(s.nobody().fails("invite.show", s.link(&old)).await.message, "This invite has expired.");
     }
 
     #[tokio::test]
@@ -208,12 +208,12 @@ mod revoke {
         let (ada, cara) = (s.member("ada").await, s.member("cara").await);
         let token = ada.invite(nothing()).await;
         // Another's, and one that never was.
-        for (client, id) in [(&cara, 1), (&s.bot("bot").await, 1), (&ada, 99), (&s.owner(), 2)] {
+        for (client, id) in [(&cara, 1), (&ada, 99), (&s.owner(), 2)] {
             let e = client.fails("invite.revoke", json!({"invite_id": id})).await;
             let got = (e.status, e.code.as_str(), e.message.as_str());
             assert_eq!(got, (404, "not_found", "That invite doesn’t exist."), "{id}");
         }
-        s.nobody().call("invite.show", json!({"token": token})).await;
+        s.nobody().call("invite.show", s.link(&token)).await;
         assert_eq!(s.ask("SELECT json_array(count(*)) FROM invites WHERE revoked_at IS NULL").await, json!([1]));
     }
 
@@ -233,7 +233,7 @@ mod show {
     use serde_json::json;
 
     use super::DAY;
-    use crate::server::{TestServer, nothing};
+    use crate::server::{Options, TestServer, nothing};
 
     #[tokio::test]
     async fn works() {
@@ -241,7 +241,7 @@ mod show {
         let ada = s.member("ada").await;
         let made = ada.call("invite.create", json!({"days": 1})).await;
         let token = made["url"].as_str().unwrap().split_once('#').unwrap().1;
-        let input = json!({"token": token});
+        let input = s.link(token);
         let shown = json!({
             "workspace_name": "Test", "invited_by_name": "ada", "expires_at": made["invite"]["expires_at"], "me": "none",
         });
@@ -273,15 +273,79 @@ mod show {
         let s = TestServer::start().await;
         let token = s.owner().invite(nothing()).await;
         // Neither a wrong one, nor part of the right one, nor a setup link.
-        for wrong in ["", "nothing", &token[..42], &format!("{token} "), &s.setup_token().await] {
-            let e = s.nobody().fails("invite.show", json!({"token": wrong})).await;
+        for wrong in ["nothing", &token[..42], &format!("{token}x"), &s.setup_token().await] {
+            let e = s.nobody().fails("invite.show", s.link(wrong)).await;
             let got = (e.status, e.code.as_str(), e.message.as_str());
             assert_eq!(got, (404, "not_found", "This invite link doesn’t work."), "{wrong}");
         }
-        for wrong in [nothing(), json!({"token": 1}), json!({"token": token, "handle": "ben"})] {
+        for wrong in [nothing(), json!({"url": 1}), json!({"url": s.link(&token)["url"], "handle": "ben"})] {
             assert_eq!(s.nobody().fails("invite.show", wrong).await.code, "invalid");
         }
+        super::only_links_of_this_server(&s.nobody(), "invite.show", &s, &token).await;
+        // As one copies it from a message.
+        let copied = format!(" {}\n", s.link(&token)["url"].as_str().unwrap());
+        s.nobody().call("invite.show", json!({"url": copied})).await;
     }
+
+    /// The address of a link is that of this server: what `MOOT_URL` says, or the one that was asked.
+    #[tokio::test]
+    async fn at_each_address_of_the_server() {
+        let url = Some("https://chat.example.com".to_string());
+        let s = TestServer::with(Options { url, ..Default::default() }).await;
+        let token = s.member("ada").await.invite(nothing()).await;
+        let port = s.addr.port();
+        for link in [
+            format!("https://chat.example.com/test/invite#{token}"),
+            // TLS ends in front of it, and an address has no capitals.
+            format!("http://Chat.Example.com:80/Test/invite#{token}"),
+            format!("http://localhost:{port}/test/invite#{token}"),
+        ] {
+            assert_eq!(s.nobody().call("invite.show", json!({"url": link})).await["workspace_name"], "Test", "{link}");
+        }
+        let link = format!("http://127.0.0.1:{port}/test/invite#{token}");
+        assert_eq!(s.nobody().fails("invite.show", json!({"url": link})).await.field.as_deref(), Some("url"));
+    }
+}
+
+/// One of another server says so, and what is no invite link says what one looks like. None of them says the secret again.
+async fn only_links_of_this_server(
+    client: &crate::server::Client,
+    op: &str,
+    s: &crate::server::TestServer,
+    token: &str,
+) {
+    let port = s.addr.port();
+    let none = "This is no invite link. One looks like https://chat.example.com/harbour-bikes/invite#…";
+    for (url, why) in [
+        (
+            format!("https://chat.b.example/test/invite#{token}"),
+            "This link is for another server: https://chat.b.example.",
+        ),
+        ("http://localhost:1/test/invite#x".into(), "This link is for another server: http://localhost:1."),
+        (
+            format!("https://localhost:{port}@chat.b.example/test/invite#{token}"),
+            "This link is for another server: https://chat.b.example.",
+        ),
+        ("".into(), none),
+        (token.into(), none),
+        (format!("/test/invite#{token}"), none),
+        (format!("localhost:{port}/test/invite#{token}"), none),
+        (format!("javascript://localhost:{port}/test/invite#{token}"), none),
+        (format!("http://localhost:{port}/test/invite"), none),
+        (format!("http://localhost:{port}/test/invite#"), none),
+        (format!("http://localhost:{port}/invite#{token}"), none),
+        (format!("http://localhost:{port}/test/c/1#{token}"), none),
+        (format!("http://localhost:{port}/link#{token}"), none),
+    ] {
+        let e = client.fails(op, serde_json::json!({"url": url})).await;
+        assert_eq!((e.status, e.message.as_str(), e.field.as_deref()), (400, why, Some("url")), "{url}");
+    }
+    // A workspace that is not there: word for word a secret that nobody has.
+    let none = client.fails(op, s.link("nothing")).await;
+    let nowhere = format!("http://localhost:{port}/nowhere/invite#{token}");
+    let e = client.fails(op, serde_json::json!({"url": nowhere})).await;
+    assert_eq!((e.status, e.message.as_str()), (404, "This invite link doesn’t work."));
+    assert_eq!(e, none);
 }
 
 mod start {
@@ -351,7 +415,7 @@ mod start {
         s.clock().advance(DAY);
         for (token, how) in [(used, "was already used"), (old, "has expired"), (cancelled, "was cancelled")] {
             // Said before anything about the handle.
-            for (op, input) in [("invite.start", input(&token, "ben")), ("invite.show", json!({"token": token}))] {
+            for (op, input) in [("invite.start", input(&token, "ben")), ("invite.show", s.link(&token))] {
                 let e = s.nobody().fails(op, input).await;
                 let got = (e.status, e.code.as_str(), e.message, e.field);
                 assert_eq!(got, (410, "gone", format!("This invite {how}."), None));
@@ -589,18 +653,19 @@ mod join {
         let other = s.workspace("other").await;
         let (olga, ben) = (s.owner(), other.member("ben").await);
         let (mut hers, seq) = (olga.events().await, olga.call("client.boot", nothing()).await["seq"].as_i64().unwrap());
-        let token = json!({"token": olga.invite(json!({"max_uses": 1})).await});
+        let token = s.link(&olga.invite(json!({"max_uses": 1})).await);
         let here = ben.at("test");
 
-        let user = here.call("invite.join", token.clone()).await;
+        let joined = ben.call("invite.join", token.clone()).await;
+        let workspace = json!({
+            "id": 1, "address": "test", "name": "Test", "role": "member", "unread": false, "mention_count": 0,
+        });
+        assert_eq!(joined, workspace);
         // With the handle and the name of the account, and as a member in `general` only.
-        assert_eq!(
-            user,
-            json!({
-                "id": 2, "kind": "human", "handle": "ben", "name": "ben", "role": "member", "status": "",
-                "avatar_url": null, "created_at": s.clock().now(), "deactivated_at": null,
-            })
-        );
+        let user = json!({
+            "id": 2, "kind": "human", "handle": "ben", "name": "ben", "role": "member", "status": "",
+            "avatar_url": null, "created_at": s.clock().now(), "deactivated_at": null,
+        });
         let boot = here.call("client.boot", nothing()).await;
         assert_eq!((&boot["me"]["user"], boot["channels"].as_array().unwrap().len()), (&user, 1));
         assert_eq!(
@@ -616,9 +681,10 @@ mod join {
         assert_eq!(types(&own[..3]), ["user.created", "member.joined", "read.updated"]);
 
         // Again: nothing changes, also now that the invite is used up. It is the same account, and one user.
-        assert_eq!(here.call("invite.join", token.clone()).await, user);
+        let again = ben.call("invite.join", token.clone()).await;
+        assert_eq!((&again["id"], &again["role"]), (&json!(1), &json!("member")));
         assert!(hers.up_to_now().await.is_empty());
-        assert_eq!(olga.call("invite.join", token).await["handle"], "olga");
+        assert_eq!(olga.call("invite.join", token).await["role"], "owner");
         assert_eq!(s.ask("SELECT json_array((SELECT count(*) FROM users), uses) FROM invites").await, json!([2, 1]));
         assert_eq!(s.ask_server("SELECT json(count(*)) FROM accounts").await, 3);
     }
@@ -627,15 +693,16 @@ mod join {
     async fn refused() {
         let s = TestServer::start().await;
         let (olga, gus, bot) = (s.owner(), s.gone("gus").await, s.bot("bot").await);
-        let token = json!({"token": olga.invite(json!({"max_uses": 1})).await});
+        let token = s.link(&olga.invite(json!({"max_uses": 1})).await);
         let mut hers = olga.events().await;
         let out = "You were taken out of this workspace. Ask an admin to let you back in.";
-        let browser = "Sign in with a browser to do this.";
+        let nobody = "Sign in to go on.";
         for (client, status, code, message) in [
             (&gus, 403, "forbidden", out),
-            (&bot, 403, "forbidden", browser),
-            (&olga.with_token().await, 403, "forbidden", browser),
-            (&s.nobody(), 401, "unauthorized", "Sign in to go on."),
+            // To the server a token is nobody.
+            (&bot, 401, "unauthorized", nobody),
+            (&olga.with_token().await, 401, "unauthorized", nobody),
+            (&s.nobody(), 401, "unauthorized", nobody),
         ] {
             let e = client.fails("invite.join", token.clone()).await;
             assert_eq!((e.status, e.code.as_str(), e.message.as_str(), e.field), (status, code, message, None));
@@ -652,11 +719,9 @@ mod join {
         s.outside("cara", false).await.call("invite.join", used.clone()).await;
         olga.call("invite.revoke", json!({"invite_id": 3})).await;
         s.clock().advance(DAY);
-        for (token, how) in [
-            (used, "was already used"),
-            (json!({"token": old}), "has expired"),
-            (json!({"token": cancelled}), "was cancelled"),
-        ] {
+        for (token, how) in
+            [(used, "was already used"), (s.link(&old), "has expired"), (s.link(&cancelled), "was cancelled")]
+        {
             let e = ben.fails("invite.join", token).await;
             assert_eq!((e.status, e.code.as_str(), e.message), (410, "gone", format!("This invite {how}.")));
         }
@@ -668,24 +733,23 @@ mod join {
         let s = TestServer::start().await;
         let ben = s.outside("ben", false).await;
         let token = s.owner().invite(nothing()).await;
-        for (client, wrong) in
-            [(&ben, "nothing"), (&ben, &token[..42]), (&s.owner(), "nothing"), (&ben.at("nowhere"), &token)]
-        {
-            let e = client.fails("invite.join", json!({"token": wrong})).await;
+        for (client, wrong) in [(&ben, "nothing"), (&ben, &token[..42]), (&s.owner(), "nothing")] {
+            let e = client.fails("invite.join", s.link(wrong)).await;
             assert_eq!((e.status, e.message.as_str()), (404, "This invite link doesn’t work."), "{wrong}");
         }
-        for wrong in [nothing(), json!({"token": 1}), json!({"token": token, "handle": "eve"})] {
+        for wrong in [nothing(), json!({"url": 1}), json!({"url": s.link(&token)["url"], "handle": "eve"})] {
             assert_eq!(ben.fails("invite.join", wrong).await.code, "invalid");
         }
+        super::only_links_of_this_server(&ben, "invite.join", &s, &token).await;
     }
 
     #[tokio::test]
     async fn of_two_at_once_one_gets_the_last_use() {
         let s = TestServer::start().await;
-        let token = json!({"token": s.owner().invite(json!({"max_uses": 1})).await});
+        let token = s.link(&s.owner().invite(json!({"max_uses": 1})).await);
         let (ben, cara) = (s.outside("ben", false).await, s.outside("cara", false).await);
         let call = async |client: &Client| {
-            client.raw(client.request(Method::POST, "/test/api/v1/invite.join").json(&token)).await.status().as_u16()
+            client.raw(client.request(Method::POST, "/api/v1/invite.join").json(&token)).await.status().as_u16()
         };
         // And who presses twice is in once.
         let (one, again, two) = join!(call(&ben), call(&ben), call(&cara));

@@ -3,9 +3,8 @@
 
 use std::collections::HashMap;
 
+use moot_server::time;
 use serde_json::{Map, Value};
-
-use crate::time;
 
 /// Whether a character does something to a terminal: the control characters, and those that turn the direction of what follows.
 fn acts(c: char) -> bool {
@@ -97,8 +96,8 @@ pub fn has_ids(output: &Value) -> bool {
 /// What an operation answered, for people.
 pub fn people(op: &str, output: &Value, names: &Names) -> String {
     let row: fn(&Value, &Names) -> Row = match op {
-        // A message that was deleted leaves nothing to show.
-        "message.delete" => return String::new(),
+        // Such as a message that was deleted.
+        _ if output.as_object().is_some_and(Map::is_empty) => return String::new(),
         _ if op.starts_with("message.") => message,
         "channel.list" => channel,
         "event.list" => event,
@@ -117,8 +116,11 @@ pub fn people(op: &str, output: &Value, names: &Names) -> String {
     text
 }
 
-/// What somebody has to add to get the rest.
+/// What somebody has to add to get the rest. Or that it is done, when there is nothing to show.
 pub fn more(output: &Value) -> Option<String> {
+    if output.as_object().is_some_and(Map::is_empty) {
+        return Some("Done.".into());
+    }
     let items = output["items"].as_array()?;
     if let Some(seq) = output["seq"].as_i64() {
         return Some(match (output["reset"] == true, output["truncated"] == true) {
@@ -389,6 +391,7 @@ id  time               channel  from  replies  text
         assert_eq!(people("message.list", &page, &names()), shown);
         assert_eq!(more(&page).unwrap(), "There are older ones: --before 14, and newer ones: --after 16");
         assert_eq!(people("message.delete", &json!({}), &names()), "");
+        assert_eq!(more(&json!({})).unwrap(), "Done.");
     }
 
     #[test]

@@ -1,15 +1,11 @@
-use moot_api::{ApiError, Done, ErrorCode, Presence, SetPresence, UserKind, UserRef};
+use moot_api::{ApiError, Done, Presence, SetPresence};
 
 use super::Cx;
-use crate::{App, store};
+use crate::App;
 
 pub async fn set(app: &App, cx: &Cx, input: SetPresence) -> Result<Done, ApiError> {
     let who = cx.caller()?;
-    let me = who.id;
-    let user = app.store.read(move |tx| store::user(tx, &UserRef::Id(me))).await?;
-    if user.kind == UserKind::Bot {
-        return Err(ApiError::new(ErrorCode::Forbidden, "Only a person can do this."));
-    }
+    super::people_only(app, who.id).await?;
     app.streams.say(who, (input.state == Presence::Active).then(|| app.clock.now()));
     app.active();
     Ok(Done {})

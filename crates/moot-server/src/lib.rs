@@ -17,6 +17,7 @@ pub mod provider;
 mod push;
 pub mod store;
 mod text;
+pub mod time;
 mod turns;
 
 use std::collections::BTreeMap;

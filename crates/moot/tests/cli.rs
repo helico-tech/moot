@@ -12,7 +12,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
-use moot_api::{OPS, Role, Scope};
+use moot_api::{OPS, Role, STEPS, Scope};
 use moot_server::store::{self, Kind, NewUser, Store};
 use moot_server::{Clock, auth};
 use serde_json::{Value, json};
@@ -534,7 +534,9 @@ async fn the_demo_is_in_memory() {
 
 /// Calls an operation as the web app does, with this cookie.
 async fn post(server: &impl Listens, op: &str, cookie: &str, body: String) -> reqwest::Response {
-    let ours = OPS.iter().any(|row| row.id == op && row.scope == Scope::Server);
+    let of_the_server = |(id, scope)| id == op && scope == Scope::Server;
+    let all = OPS.iter().map(|op| (op.id, op.scope));
+    let ours = all.chain(STEPS.iter().map(|step| (step.id, step.scope))).any(of_the_server);
     let workspace = if ours { "" } else { "/harbour-bikes" };
     let request = reqwest::Client::new().post(format!("http://{}{workspace}/api/v1/{op}", server.addr())).body(body);
     let request = request.header("content-type", "application/json").header("cookie", cookie);
@@ -648,7 +650,7 @@ async fn no_secret_is_written_down() {
     let invite = made["url"].as_str().unwrap().split_once("/invite#").unwrap().1;
     let join = json!({"token": invite, "handle": "ben", "name": "Ben Okafor"});
     let ben = cookie(&come_in(&server, "invite", join.clone()).await);
-    assert_eq!(post(&server, "invite.show", &ben, json!({"token": invite}).to_string()).await.status(), 200);
+    assert_eq!(post(&server, "invite.show", &ben, json!({"url": made["url"]}).to_string()).await.status(), 200);
     assert_eq!(come_in(&server, "invite", join).await.status(), 409);
     // Also where they do not belong, and in what cannot be read.
     let made: Value = post(&server, "account.sign_in_link", &first, "{}".into()).await.json().await.unwrap();
@@ -824,10 +826,10 @@ async fn login_and_send() {
     let sent = ok(&["send", "general", "The new rack is in."], "");
     assert!(sent.contains("@mia") && sent.contains("The new rack is in."), "{sent}");
     ok(&["send", "#general", "-"], "one\ntwo  – “three”\n");
-    ok(&["message", "send", "-", "--channel", "general"], "from the long form");
+    ok(&["message", "send", "general", "-"], "from the long form");
     let sent: Value = serde_json::from_str(&ok(&["send", "general", "--json", "wrogn"], "")).unwrap();
     ok(&["message", "edit", &sent["id"].to_string(), "-"], "wrong");
-    let log: Value = serde_json::from_str(&ok(&["log", "general", "--json"], "")).unwrap();
+    let log: Value = serde_json::from_str(&ok(&["read", "general", "--json"], "")).unwrap();
     let texts: Vec<_> = log["items"].as_array().unwrap().iter().map(|one| one["text"].as_str().unwrap()).collect();
     assert_eq!(texts[texts.len() - 4..], ["The new rack is in.", "one\ntwo  – “three”", "from the long form", "wrong"]);
 
@@ -839,7 +841,9 @@ async fn login_and_send() {
     ok(&["send", "@ben", "hi"], "");
     let channels = ok(&["channels"], "");
     assert!(channels.contains("#general") && channels.contains("  @ben "), "{channels}");
-    assert!(ok(&["log", "general"], "").lines().all(|line| !line.ends_with("  hi")), "it went to the channel");
+    assert!(ok(&["read", "general"], "").lines().all(|line| !line.ends_with("  hi")), "it went to the channel");
+    assert!(ok(&["read", "@ben"], "").trim_end().ends_with("  hi"));
+    assert!(ok(&["message", "search", "hi", "--channel", "@ben", "--from", "1h"], "").trim_end().ends_with("  hi"));
     let nobody = run(home, &["send", "@nobody", "hi"]);
     assert_eq!((nobody.0, nobody.2.as_str()), (Some(4), "That person doesn’t exist.\n"));
 
@@ -854,8 +858,9 @@ async fn login_and_send() {
 
     // Revoked, it says how to go on.
     let list: Value = serde_json::from_str(&ok(&["token", "list", "--json"], "")).unwrap();
-    ok(&["token", "revoke", &list["items"][1]["id"].to_string()], "");
-    let (code, _, stderr) = run(home, &["log", "general"]);
+    let revoke = json!({"token_id": list["items"][1]["id"]}).to_string();
+    assert_eq!(post(&server, "token.revoke", &cookie, revoke).await.status(), 200);
+    let (code, _, stderr) = run(home, &["read", "general"]);
     let again = format!("Your token does not work any more. Sign in again: moot login {there}\n");
     assert_eq!((code, stderr), (Some(3), again));
 
@@ -1104,7 +1109,7 @@ async fn output() {
     assert_eq!(write.await.unwrap(), 1);
     assert_eq!(run(home, &["send", "general", "last"]).0, Some(0));
 
-    let (code, stdout, stderr) = run(home, &["log", "general", "--limit", "2"]);
+    let (code, stdout, stderr) = run(home, &["read", "general", "--limit", "2"]);
     assert_eq!(code, Some(0));
     assert!(stderr.starts_with("There are older ones: --before ") && stderr.lines().count() == 1, "{stderr}");
     let lines: Vec<_> = stdout.lines().collect();
@@ -1114,7 +1119,7 @@ async fn output() {
     let [_, day, time, "#general", "@mia", "last"] = words[..] else { panic!("{stdout}") };
     assert!(day.len() == 10 && day.starts_with("20") && time.len() == 6 && time.ends_with('Z'), "{stdout}");
 
-    let (code, stdout, stderr) = run(home, &["log", "general", "--limit", "2", "--json"]);
+    let (code, stdout, stderr) = run(home, &["read", "general", "--limit", "2", "--json"]);
     assert_eq!((code, stdout.lines().count(), stderr.as_str()), (Some(0), 1, ""), "it is in the JSON");
     assert!(!stdout.contains(['\u{1b}', '\u{202e}']) && stdout.ends_with("}\n"), "{stdout}");
     let page: Value = serde_json::from_str(&stdout).unwrap();
@@ -1124,11 +1129,25 @@ async fn output() {
     let (_, stdout, _) = run(home, &["token", "list", "--json"]);
     let list: Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!((&list["count"], &list["limit"], &list["next_cursor"]), (&json!(1), &json!(50), &Value::Null));
-    let (code, stdout, stderr) = run(home, &["log", "general", "--after", "999999"]);
+    let (code, stdout, stderr) = run(home, &["read", "general", "--after", "999999"]);
     assert_eq!((code, stdout.as_str(), stderr.as_str()), (Some(0), "", "There is nothing to show.\n"));
+
+    // An answer without fields.
+    let done = (Some(0), String::new(), "Done.\n".to_string());
+    assert_eq!(run(home, &["message", "delete", &id.to_string()]), done);
+    let done = (Some(0), "{}\n".to_string(), String::new());
+    assert_eq!(run(home, &["typing", "start", "general", "--json"]), done);
+
+    // The help of what somebody typed, and the first page.
+    let (code, page, _) = run(home, &["message", "send", "--help"]);
+    assert_eq!(code, Some(0));
+    assert!(page.starts_with("Send a message to a channel or a person\n\nYou have to be in the channel. "), "{page}");
+    let (code, page, _) = run(home, &["help"]);
+    assert!(code == Some(0) && page.contains("\nChat:\n  read          List the messages"), "{page}");
+    assert_eq!(run(home, &[]), (Some(2), String::new(), page));
 }
 
-/// `moot log general | head -1`
+/// `moot read general | head -1`
 #[tokio::test]
 async fn closed_pipe() {
     let home = tempfile::tempdir().unwrap();
@@ -1139,9 +1158,9 @@ async fn closed_pipe() {
         assert_eq!(run_with(home, &["send", "general", "-"], &"long ".repeat(1500)).0, Some(0));
     }
     for more in [&["--json"][..], &[]] {
-        let mut log = moot(home);
-        let log = log.args(["log", "general"]).args(more).stdout(Stdio::piped()).stderr(Stdio::piped());
-        let mut child = log.spawn().unwrap();
+        let mut read = moot(home);
+        let read = read.args(["read", "general"]).args(more).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut child = read.spawn().unwrap();
         let mut first = [0; 10];
         child.stdout.take().unwrap().read_exact(&mut first).unwrap();
         let out = child.wait_with_output().unwrap();
@@ -1273,8 +1292,33 @@ async fn exit_codes() {
         assert_eq!(error, json!({ "error": rest }));
     };
 
-    fails(&["server", "info", "--nmae"], 2, "invalid", None, "unexpected argument '--nmae' found");
-    fails(&["server", "nothing"], 2, "invalid", None, "unrecognized subcommand 'nothing'");
+    fails(
+        &["server", "info", "--nmae"],
+        2,
+        "invalid",
+        None,
+        "Unexpected argument '--nmae' found. moot server info --help shows how.",
+    );
+    fails(
+        &["server", "nothing"],
+        2,
+        "invalid",
+        None,
+        "Unrecognized subcommand 'nothing'. moot server --help shows how.",
+    );
+    fails(&["message", "send"], 2, "invalid", None, "not provided: <channel>. moot message send --help shows how.");
+    fails(&["log", "general"], 2, "invalid", None, "Unrecognized subcommand 'log'. moot --help shows how.");
+    let anywhere =
+        "Sign in first: moot login https://chat.example.com/harbour-bikes, with the address of your workspace.";
+    for command in [&["channels"][..], &["watch"], &["account", "show"]] {
+        fails(command, 3, "unauthorized", None, anywhere);
+    }
+    let of_the_server = ["workspace", "list", "--server", "http://127.0.0.1:1"];
+    let first = "Sign in to the server first: moot login http://127.0.0.1:1";
+    fails(&of_the_server, 3, "unauthorized", None, first);
+    let (code, stdout, stderr) = run(home.path(), &["serve", "--server", "http://127.0.0.1:1"]);
+    let no_server = "moot serve asks no server. Leave out --server.\n";
+    assert_eq!((code, stdout.as_str(), stderr.as_str()), (Some(2), "", no_server));
     let no_url = ["server", "info", "--server", "chat.example.com"];
     fails(&no_url, 2, "invalid", None, "write it like https://chat.example.com/harbour-bikes");
     let deeper = ["server", "info", "--server", "https://chat.example.com/harbour-bikes/c/7"];
@@ -1283,7 +1327,7 @@ async fn exit_codes() {
     fails(&nowhere, 2, "invalid", None, "Say which workspace: --server https://chat.example.com/<workspace>");
 
     let (code, _, stderr) = run(home.path(), &["server", "--server", "http://127.0.0.1:1"]);
-    assert!(code == Some(2) && stderr.contains("requires a subcommand"), "{code:?} {stderr}");
+    assert_eq!((code, stderr.as_str()), (Some(2), "Say what to do. moot server --help shows how.\n"));
 
     // Nobody listens on port 1.
     let away = "Can’t reach moot at http://127.0.0.1:1: ";
@@ -1314,7 +1358,7 @@ async fn exit_codes() {
     fails(&nobody, 3, "unauthorized", Some(401), &format!("Sign in first: moot login {}/other", server.url()));
     fails(&["token", "create", "laptop"], 3, "forbidden", Some(403), "Sign in with a browser to do this.");
     fails(
-        &["log", "nothing", "--server", &there],
+        &["read", "nothing", "--server", &there],
         4,
         "not_found",
         Some(404),
@@ -1328,7 +1372,7 @@ async fn exit_codes() {
     let error = &error["error"];
     assert_eq!((code, &error["code"], &error["field"]), (Some(5), &json!("conflict"), &json!("name")));
     assert_eq!((&error["status"], &error["message"]), (&json!(409), &json!(taken)));
-    let (code, _, stderr) = run(home.path(), &["log", "general", "--limit", "0", "--json"]);
+    let (code, _, stderr) = run(home.path(), &["read", "general", "--limit", "0", "--json"]);
     let error: Value = serde_json::from_str(&stderr).unwrap();
     assert_eq!((code, &error["error"]["field"]), (Some(2), &json!("limit")));
 
@@ -1336,6 +1380,85 @@ async fn exit_codes() {
     store.write(|tx, _| Ok(tx.execute_batch("ALTER TABLE accounts RENAME TO gone")?)).await.unwrap();
     let url = server.url();
     fails(&["server", "info", "--server", &url], 1, "internal", Some(500), "That didn’t work. Try again.");
+}
+
+/// Listens as a server does, and keeps what it is asked. Its answer is that of a proxy whose moot is down.
+fn listener() -> (String, mpsc::Receiver<String>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://localhost:{}", listener.local_addr().unwrap().port());
+    let (to, asked) = mpsc::channel();
+    thread::spawn(move || {
+        for client in listener.incoming() {
+            let mut client = client.unwrap();
+            let (mut all, mut part) = (Vec::new(), [0; 1024]);
+            while !all.ends_with(b"}") {
+                match client.read(&mut part) {
+                    Ok(size) if size > 0 => all.extend_from_slice(&part[..size]),
+                    _ => break,
+                }
+            }
+            let _ = client.write_all(b"HTTP/1.1 502 Bad Gateway\r\ncontent-length: 7\r\n\r\n<html/>");
+            if to.send(String::from_utf8_lossy(&all).into_owned()).is_err() {
+                return;
+            }
+        }
+    });
+    (url, asked)
+}
+
+/// The link says which server it is of. Only that one gets it, and no token that is of another.
+#[tokio::test]
+async fn an_invite_link() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let (server, cookie, there) = signed_in(home).await;
+    let made: Value = post(&server, "invite.create", &cookie, "{}".into()).await.json().await.unwrap();
+    let link = made["url"].as_str().unwrap();
+    let secret = link.split_once('#').unwrap().1;
+    let (other, asked) = listener();
+    let quiet = || assert!(asked.try_recv().is_err(), "the other server was asked");
+
+    // Of the server where somebody is signed in, and of one that nobody named.
+    let (code, stdout, stderr) = run(home, &["invite", "show", link]);
+    assert_eq!((code, stderr.as_str()), (Some(0), ""));
+    assert!(stdout.contains("Harbour Bikes"), "{stdout}");
+    assert_eq!(run(home, &["invite", "show", link, "--server", &there]).0, Some(0));
+    let nowhere = tempfile::tempdir().unwrap();
+    assert_eq!(run(nowhere.path(), &["invite", "show", link]).0, Some(0));
+
+    // With another server beside it nothing is sent, to neither.
+    for verb in ["show", "join"] {
+        for more in [&[][..], &["--json"]] {
+            let named = [&["invite", verb, link, "--server", &other][..], more].concat();
+            let (code, stdout, stderr) = run(home, &named);
+            assert_eq!((code, stdout.as_str()), (Some(2), ""), "{stderr}");
+            assert!(stderr.contains(&format!("This link is for {}.", server.url())), "{stderr}");
+            assert!(!stderr.contains(secret), "{stderr}");
+        }
+    }
+    quiet();
+
+    // A link of the other server goes there, and not to the one of the last login. It gets no token, and hears nothing at all of
+    // one who is not signed in to it.
+    let strange = format!("{other}/harbour-bikes/invite#mti_not-a-real-invite");
+    let (code, _, stderr) = run(home, &["invite", "join", &strange]);
+    assert_eq!((code, stderr), (Some(3), format!("Sign in to the server first: moot login {other}\n")));
+    quiet();
+    let (code, _, stderr) = run(home, &["invite", "show", &strange]);
+    assert_eq!(code, Some(6), "{stderr}");
+    assert!(!stderr.contains("mti_not-a-real-invite"), "{stderr}");
+    let request = asked.recv_timeout(Duration::from_secs(10)).unwrap().to_lowercase();
+    assert!(request.starts_with("post /api/v1/invite.show http/1.1\r\n"), "{request}");
+    assert!(request.ends_with(&json!({"url": strange}).to_string()), "{request}");
+    assert!(!request.contains("authorization") && !request.contains("moot_"), "{request}");
+    quiet();
+
+    // What is no link goes nowhere.
+    let not_one = "This is no invite link. One looks like https://chat.example.com/harbour-bikes/invite#…\n";
+    for wrong in ["mti_not-a-real-invite", &there, &format!("{other}/invite#x"), &strange.replace("http://", "")] {
+        assert_eq!(run(home, &["invite", "show", wrong]), (Some(2), String::new(), not_one.to_string()), "{wrong}");
+    }
+    quiet();
 }
 
 /// A project with a folder below it. Its server ends when this goes, because its `.moot` does.
@@ -1605,7 +1728,7 @@ async fn project_folder() {
     other.says(&["stop"], "moot stopped.");
     shop.says(&["status"], &runs);
     assert_eq!(at_named.healthz().await, "ok");
-    shop.fails(&["stop", "--server", &url], 2, "moot stop is about the .moot of this folder only. Leave out --server.");
+    shop.fails(&["stop", "--server", &url], 2, "moot stop asks no server. Leave out --server.");
 
     // Others can look into it, as after unpacking a copy. The command in the message puts it right.
     let chmod = |args: &str| Command::new("sh").args(["-c", &format!("chmod -R {args}")]).status().unwrap().success();
@@ -1655,7 +1778,7 @@ async fn project_folder_and_a_login() {
     );
     assert_eq!(ok(&["login"], &secret), said);
     ok(&["send", "general", "The new rack is in."], "");
-    assert!(ok(&["find", "new", "rack"], "").contains("The new rack is in."));
+    assert!(ok(&["search", "new", "rack"], "").contains("The new rack is in."));
     let mut watch = shop.moot(&["watch"]);
     watch.envs(proxy);
     let watch = Watch::of(watch, "mia");
@@ -1663,8 +1786,9 @@ async fn project_folder_and_a_login() {
     watch.until("The door is open.");
     drop(watch);
     // It is no login for the commands of other folders.
-    let nowhere = "Say which workspace: --server http://localhost:8484/<workspace>\n".to_string();
-    assert_eq!(run(home.path(), &["channels"]), (Some(2), String::new(), nowhere));
+    let nowhere =
+        "Sign in first: moot login https://chat.example.com/harbour-bikes, with the address of your workspace.\n";
+    assert_eq!(run(home.path(), &["channels"]), (Some(3), String::new(), nowhere.to_string()));
     assert_eq!(run(home.path(), &["channels", "--server", &there]).0, Some(0));
 
     // With another one it does not guess.
@@ -1874,7 +1998,7 @@ async fn a_strange_project_folder() {
     program.set_nonblocking(true).unwrap();
     let addr = program.local_addr().unwrap();
     shop.write("settings", &format!("MOOT_ADDR={addr}\n"));
-    let asks: [&[&str]; 3] = [&["status"], &["server", "info"], &["message", "list", "--channel", "general"]];
+    let asks: [&[&str]; 3] = [&["status"], &["server", "info"], &["message", "list", "general"]];
     drop(shop.hold(&format!("killed\n{addr}\n")));
     let lock = fs::File::open(shop.file("data/moot.lock")).unwrap();
     until("nobody holds the lock", || lock.try_lock_shared().is_ok());

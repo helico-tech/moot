@@ -23,7 +23,7 @@ use hyper::server::conn::http1;
 use hyper::service::{Service, service_fn};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::service::TowerToHyperService;
-use moot_api::{ApiError, ErrorBody, ErrorCode};
+use moot_api::{ApiError, ErrorBody, ErrorCode, Scope};
 use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::task::JoinSet;
@@ -69,8 +69,13 @@ impl FromRequestParts<Server> for At {
 
     async fn from_request_parts(parts: &mut Parts, server: &Server) -> Result<Self, Infallible> {
         // As it stands there: an address has no letter that a browser would write in another way.
-        Ok(Self(server.at(parts.uri.path().split('/').nth(1).unwrap_or_default())))
+        Ok(Self(server.at(first_part(parts.uri.path()))))
     }
+}
+
+/// `harbour-bikes` of `/harbour-bikes/mcp`.
+pub fn first_part(path: &str) -> &str {
+    path.split('/').nth(1).unwrap_or_default()
 }
 
 /// `POST /api/v1/<noun>.<verb>`: the operations of the server.
@@ -234,8 +239,10 @@ async fn openapi() -> impl IntoResponse {
 
 /// Every route of the server, and those of a workspace under its address. The names in [`crate::OURS`] keep the two apart.
 pub fn router(server: Server) -> Router {
-    let mcp =
-        any_service(mcp::service(server.clone())).layer(middleware::from_fn_with_state(server.clone(), mcp::admit));
+    let mcp = |scope| {
+        let admit = middleware::from_fn_with_state((server.clone(), scope), mcp::admit);
+        any_service(mcp::service(server.clone(), scope)).layer(admit)
+    };
     Router::new()
         .route("/healthz", get(async || "ok"))
         .route("/oidc/start", get(to_provider))
@@ -246,7 +253,8 @@ pub fn router(server: Server) -> Router {
         .route("/{workspace}/api/v1/events", get(events::stream))
         .route("/{workspace}/api/v1/files", post(files::upload))
         .route("/{workspace}/files/{id}/{name}", get(files::download))
-        .route("/{workspace}/mcp", mcp)
+        .route("/{workspace}/mcp", mcp(Scope::Workspace))
+        .route("/mcp", mcp(Scope::Server))
         .route("/{workspace}/hooks/{token}", post(hook))
         // `{*rest}` is at least one character.
         .route("/api", any(nothing))

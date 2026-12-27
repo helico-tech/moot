@@ -4,414 +4,6 @@
  */
 
 export interface paths {
-    "/api/v1/server.info": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Version, whether setup is needed, and where one can sign in. */
-        post: operations["server.info"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/setup.start": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** What the browser needs to make the first passkey. */
-        post: operations["setup.start"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/setup.finish": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Makes the first account with that passkey, and the first workspace, and signs this browser in. */
-        post: operations["setup.finish"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth.start": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** What the browser needs to use a passkey. */
-        post: operations["auth.start"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth.finish": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Signs this browser in with a passkey. */
-        post: operations["auth.finish"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth.use_link": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Signs this browser in with a sign-in link, which then no longer works. */
-        post: operations["auth.use_link"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth.use_provider": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** The way to the login provider, to sign this browser in with the account there. */
-        post: operations["auth.use_provider"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth.demo": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Signs this browser in as somebody of the made-up team. Only `moot serve --demo` has it. */
-        post: operations["auth.demo"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth.logout": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Signs this browser out of all workspaces. */
-        post: operations["auth.logout"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth.list_sessions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Where you are signed in. */
-        post: operations["auth.list_sessions"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth.revoke_session": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Signs one of your browsers out of all workspaces. A sign-in link of yours stops working too. */
-        post: operations["auth.revoke_session"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/account.show": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Who you are, and your workspaces with what is new in each. */
-        post: operations["account.show"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/account.update": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Changes your handle, in all your workspaces. */
-        post: operations["account.update"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/account.sign_in_link": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Makes a link that signs one browser in, once, within an hour. The one before stops working. */
-        post: operations["account.sign_in_link"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/account.list": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Everyone with an account on this server, and which workspaces they are in. */
-        post: operations["account.list"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/account.set_admin": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Makes somebody a server admin, or takes it away. Then every open sign-in link of the server stops working. */
-        post: operations["account.set_admin"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/passkey.start": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** What the browser needs to make you one more passkey. */
-        post: operations["passkey.start"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/passkey.finish": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Keeps the passkey that the browser made. */
-        post: operations["passkey.finish"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/passkey.list": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Your passkeys. */
-        post: operations["passkey.list"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/passkey.update": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Gives a passkey another name. */
-        post: operations["passkey.update"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/passkey.delete": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Takes a passkey away, and signs out everywhere but here. One that works here is always left. */
-        post: operations["passkey.delete"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/provider.connect": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** The way to the login provider, to connect your account there: then you can sign in with it too. */
-        post: operations["provider.connect"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/provider.again": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** The way to the login provider, to show that it is you. */
-        post: operations["provider.again"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/provider.disconnect": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Forgets your account at the login provider, and signs out everywhere but here. A passkey is always left. */
-        post: operations["provider.disconnect"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/workspace.list": {
         parameters: {
             query?: never;
@@ -421,7 +13,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Every workspace: its name, its address and how many people are in it. */
+        /**
+         * List every workspace on the server
+         * @description Only server admins can. You see names, addresses and how many people there are, not what is in them. One that was deleted stays in the list until it is gone. Needs a token that may manage.
+         */
         post: operations["workspace.list"];
         delete?: never;
         options?: never;
@@ -438,7 +33,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Makes a workspace, with you as its owner. */
+        /**
+         * Create a workspace, with you as its owner
+         * @description Only server admins can. To write in it from a terminal, create an access token there first: that of the server opens no workspace. Needs a token that may manage.
+         */
         post: operations["workspace.create"];
         delete?: never;
         options?: never;
@@ -446,532 +44,325 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/{workspace}/api/v1/client.boot": {
+    "/api/v1/invite.show": {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                workspace: string;
-            };
+            path?: never;
             cookie?: never;
         };
         get?: never;
         put?: never;
-        /** Who you are, everyone, and your channels, as they are at one moment. */
-        post: operations["client.boot"];
+        /** Show which workspace an invite link is for */
+        post: operations["invite.show"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/{workspace}/api/v1/event.list": {
+    "/api/v1/invite.join": {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                workspace: string;
-            };
+            path?: never;
             cookie?: never;
         };
         get?: never;
         put?: never;
-        /** What happened after a place, for you to see. Without a place: where to start from. */
-        post: operations["event.list"];
+        /**
+         * Join a workspace with an invite link
+         * @description You join with the account that you have. Without one, open the link in the browser and make it there. Needs a token that may manage.
+         */
+        post: operations["invite.join"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/{workspace}/api/v1/workspace.update": {
+    "/api/v1/account.list": {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                workspace: string;
-            };
+            path?: never;
             cookie?: never;
         };
         get?: never;
         put?: never;
-        /** Gives the workspace another name. */
-        post: operations["workspace.update"];
+        /**
+         * List everyone with an account on the server
+         * @description Only server admins can. Needs a token that may manage.
+         */
+        post: operations["account.list"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/{workspace}/api/v1/user.list": {
+    "/api/v1/account.show": {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                workspace: string;
-            };
+            path?: never;
             cookie?: never;
         };
         get?: never;
         put?: never;
-        /** Everyone who has or had an account, bots too. */
-        post: operations["user.list"];
+        /**
+         * Show who you are, and your workspaces
+         * @description It says what is new in each, and which one was deleted.
+         */
+        post: operations["account.show"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/{workspace}/api/v1/user.show": {
+    "/api/v1/account.update": {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                workspace: string;
-            };
+            path?: never;
             cookie?: never;
         };
         get?: never;
         put?: never;
-        /** One person or bot. */
-        post: operations["user.show"];
+        /**
+         * Change your handle, in all your workspaces
+         * @description For 30 days nobody else can take the old one, and you can take it back.
+         */
+        post: operations["account.update"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/{workspace}/api/v1/user.update": {
+    "/api/v1/account.sign_in_link": {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                workspace: string;
-            };
+            path?: never;
             cookie?: never;
         };
         get?: never;
         put?: never;
-        /** Changes your name, status, picture or what you hear of. An admin can change a bot, and its handle. */
-        post: operations["user.update"];
+        /**
+         * Create a link that signs one browser in, once
+         * @description It works for an hour, or for 10 minutes when a program asked for it. The one before stops working. A server admin can create one for anybody. Needs a token that may manage, and a person who says yes in the browser with a passkey.
+         */
+        post: operations["account.sign_in_link"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/{workspace}/api/v1/user.set_role": {
+    "/api/v1/account.set_admin": {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                workspace: string;
-            };
+            path?: never;
             cookie?: never;
         };
         get?: never;
         put?: never;
-        /** Makes somebody an owner, an admin or a member. The last owner stays one. */
-        post: operations["user.set_role"];
+        /**
+         * Make somebody a server admin, or take that away
+         * @description Only server admins can. The last one stays one. Their tokens that may manage can only write from then on. Taking it away also ends every open sign-in link of the server. Needs a token that may manage, and a person who says yes in the browser with a passkey.
+         */
+        post: operations["account.set_admin"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/{workspace}/api/v1/user.deactivate": {
+    "/api/v1/auth.list_sessions": {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                workspace: string;
-            };
+            path?: never;
             cookie?: never;
         };
         get?: never;
         put?: never;
-        /** Takes somebody out of this workspace, and cancels every open invite. What they wrote stays. */
-        post: operations["user.deactivate"];
+        /** List the browsers where you are signed in */
+        post: operations["auth.list_sessions"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/{workspace}/api/v1/user.reactivate": {
+    "/api/v1/auth.revoke_session": {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                workspace: string;
-            };
+            path?: never;
             cookie?: never;
         };
         get?: never;
         put?: never;
-        /** Lets somebody who was taken out back in. */
-        post: operations["user.reactivate"];
+        /**
+         * Sign one of your browsers out
+         * @description It is then signed out of all workspaces. An open sign-in link of yours stops working too. Needs a token that may manage, and a person who says yes in the browser with a passkey.
+         */
+        post: operations["auth.revoke_session"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/{workspace}/api/v1/user.create_bot": {
+    "/api/v1/auth.logout": {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                workspace: string;
-            };
+            path?: never;
             cookie?: never;
         };
         get?: never;
         put?: never;
-        /** Makes a bot: a user for a program, without an account. It is in no channel yet. */
-        post: operations["user.create_bot"];
+        /**
+         * End what you are signed in with here
+         * @description A browser is then signed out of all workspaces. A token of the server ends, and those of your workspaces go on working.
+         */
+        post: operations["auth.logout"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/{workspace}/api/v1/token.create": {
+    "/api/v1/passkey.list": {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                workspace: string;
-            };
+            path?: never;
             cookie?: never;
         };
         get?: never;
         put?: never;
-        /** Makes an access token: a program that has it acts as you, in this workspace. It is told only once. */
-        post: operations["token.create"];
+        /** List your passkeys */
+        post: operations["passkey.list"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/{workspace}/api/v1/token.list": {
+    "/api/v1/passkey.create": {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                workspace: string;
-            };
+            path?: never;
             cookie?: never;
         };
         get?: never;
         put?: never;
-        /** Your access tokens, and when each was last used. */
-        post: operations["token.list"];
+        /**
+         * Make one more passkey
+         * @description Needs a token that may manage, and a person who does it in the browser.
+         */
+        post: operations["passkey.create"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/{workspace}/api/v1/token.revoke": {
+    "/api/v1/passkey.update": {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                workspace: string;
-            };
+            path?: never;
             cookie?: never;
         };
         get?: never;
         put?: never;
-        /** Takes an access token away. Whatever uses it stops working at once. */
-        post: operations["token.revoke"];
+        /** Change the name of a passkey */
+        post: operations["passkey.update"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/{workspace}/api/v1/channel.create": {
+    "/api/v1/passkey.delete": {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                workspace: string;
-            };
+            path?: never;
             cookie?: never;
         };
         get?: never;
         put?: never;
-        /** Makes a channel, with you in it. */
-        post: operations["channel.create"];
+        /**
+         * Delete a passkey, and sign out everywhere else
+         * @description One that works at the address where you say yes always stays. Your access tokens of the server end, also the one that asked. Those of your workspaces go on working. Needs a token that may manage, and a person who says yes in the browser with a passkey.
+         */
+        post: operations["passkey.delete"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/{workspace}/api/v1/channel.list": {
+    "/api/v1/provider.connect": {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                workspace: string;
-            };
+            path?: never;
             cookie?: never;
         };
         get?: never;
         put?: never;
-        /** Every public channel, and the private ones you are in. */
-        post: operations["channel.list"];
+        /**
+         * Connect your account with the login provider
+         * @description Then you can sign in with it too. Needs a token that may manage, and a person who does it in the browser.
+         */
+        post: operations["provider.connect"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/{workspace}/api/v1/channel.show": {
+    "/api/v1/provider.disconnect": {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                workspace: string;
-            };
+            path?: never;
             cookie?: never;
         };
         get?: never;
         put?: never;
-        /** One channel. */
-        post: operations["channel.show"];
+        /**
+         * Forget your account at the login provider
+         * @description It signs you out everywhere else, and ends your access tokens of the server, also the one that asked. You need a passkey first. Needs a token that may manage, and a person who says yes in the browser with a passkey.
+         */
+        post: operations["provider.disconnect"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/{workspace}/api/v1/channel.update": {
+    "/api/v1/server.info": {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                workspace: string;
-            };
+            path?: never;
             cookie?: never;
         };
         get?: never;
         put?: never;
-        /** Changes the name of a channel, or its topic. */
-        post: operations["channel.update"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/{workspace}/api/v1/channel.archive": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Closes a channel: nobody can write in it, and everyone who could read it still can. */
-        post: operations["channel.archive"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/{workspace}/api/v1/channel.unarchive": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Opens an archived channel again. */
-        post: operations["channel.unarchive"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/{workspace}/api/v1/channel.join": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Puts you in a public channel. */
-        post: operations["channel.join"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/{workspace}/api/v1/channel.leave": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Takes you out of a channel. */
-        post: operations["channel.leave"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/{workspace}/api/v1/channel.list_members": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Who is in a channel. */
-        post: operations["channel.list_members"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/{workspace}/api/v1/channel.add_member": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Puts somebody in a channel that you are in. They can read all of its past. */
-        post: operations["channel.add_member"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/{workspace}/api/v1/channel.remove_member": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Takes somebody out of a channel. You made it, or you are an admin. */
-        post: operations["channel.remove_member"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/{workspace}/api/v1/channel.mark_read": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Marks what is in a channel as read, up to a message. It never goes back. */
-        post: operations["channel.mark_read"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/{workspace}/api/v1/channel.set_notify": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Says which messages of a channel you hear of: all, mentions or none. */
-        post: operations["channel.set_notify"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/{workspace}/api/v1/dm.open": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** The direct message with these people, made if it is new. */
-        post: operations["dm.open"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/{workspace}/api/v1/message.send": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Writes a message in a channel that you are in. */
-        post: operations["message.send"];
+        /** Show the version of a server, and whether it is set up */
+        post: operations["server.info"];
         delete?: never;
         options?: never;
         head?: never;
@@ -989,8 +380,33 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** The newest messages of a channel, or those around, before or after one of them. */
+        /**
+         * List the messages of a channel, or of one thread
+         * @description It gives the newest ones, the oldest of them first. This marks nothing as read. Use at most one of before, after and around.
+         */
         post: operations["message.list"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/message.search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Find messages by their words
+         * @description It looks in every channel that you can read, and gives the newest first. A message has to have all the words. A word also finds longer ones that start with it: bik finds bikes.
+         */
+        post: operations["message.search"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1008,8 +424,30 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** One message. */
+        /** Show one message */
         post: operations["message.show"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/message.send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a message to a channel or a person
+         * @description You have to be in the channel. To answer a message, name it with thread. Give each message a nonce of its own, and the same one again when you try again: then nothing is sent twice.
+         */
+        post: operations["message.send"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1027,27 +465,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Changes the text of a message that you wrote. */
+        /**
+         * Change the text of a message that you wrote
+         * @description It then says that it was edited, and the old text is not kept. Nobody hears of it again.
+         */
         post: operations["message.edit"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/{workspace}/api/v1/message.delete": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Deletes a message for everyone. You wrote it, or you are an admin. */
-        post: operations["message.delete"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1065,7 +487,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Adds an emoji to a message, as you. Once it is there nothing changes. */
+        /**
+         * Add an emoji to a message
+         * @description If you added it before, nothing changes.
+         */
         post: operations["message.react"];
         delete?: never;
         options?: never;
@@ -1084,7 +509,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Takes your emoji off a message. */
+        /** Take your emoji off a message */
         post: operations["message.unreact"];
         delete?: never;
         options?: never;
@@ -1092,7 +517,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/{workspace}/api/v1/message.search": {
+    "/{workspace}/api/v1/message.delete": {
         parameters: {
             query?: never;
             header?: never;
@@ -1103,8 +528,307 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Finds messages by their words, the newest first, in every channel that you can read. */
-        post: operations["message.search"];
+        /**
+         * Delete a message for everyone
+         * @description Only who wrote it and admins can. Its files go too, and nobody can bring it back.
+         */
+        post: operations["message.delete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/channel.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * List the channels and direct messages that you can open
+         * @description These are every public channel, the private ones that you are in, and your direct messages.
+         */
+        post: operations["channel.list"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/channel.show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Show one channel */
+        post: operations["channel.show"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/channel.create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a channel, with you in it */
+        post: operations["channel.create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/channel.update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change the name or the topic of a channel
+         * @description You have to be in it. What you leave out stays as it is.
+         */
+        post: operations["channel.update"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/channel.join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Join a public channel */
+        post: operations["channel.join"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/channel.leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Leave a channel
+         * @description You cannot come back to a private one by yourself, so that one asks for sure. When you are the last one in it, nobody can ever read it again.
+         */
+        post: operations["channel.leave"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/channel.list_members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** List who is in a channel */
+        post: operations["channel.list_members"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/channel.add_member": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add somebody to a channel that you are in
+         * @description They can then read all of its past. A private one asks for sure, and needs a token that may manage.
+         */
+        post: operations["channel.add_member"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/channel.remove_member": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take somebody out of a channel
+         * @description Only who created the channel and admins can.
+         */
+        post: operations["channel.remove_member"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/channel.mark_read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark a channel as read
+         * @description Up to the newest message, or up to the one that you name. It never goes back.
+         */
+        post: operations["channel.mark_read"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/channel.set_notify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Choose what you hear of a channel
+         * @description all: every message. mentions: only what is for you. none: nothing. default: the level that you have for all channels.
+         */
+        post: operations["channel.set_notify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/channel.archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Archive a channel
+         * @description Nobody can write in it any more. Everyone who could read it still can. Only who created it and admins can do this.
+         */
+        post: operations["channel.archive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/channel.unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open an archived channel again
+         * @description Only admins can. Needs a token that may manage.
+         */
+        post: operations["channel.unarchive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/dm.open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open a direct message with one or more people
+         * @description The same people always share the same one. It is created when it is new.
+         */
+        post: operations["dm.open"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1122,7 +846,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** One file: its name, its type, its size and where to download it. */
+        /**
+         * Show the name, type, size and address of a file
+         * @description To get the file itself, use file.download.
+         */
         post: operations["file.show"];
         delete?: never;
         options?: never;
@@ -1141,8 +868,426 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Deletes a file for everyone. You uploaded it, or you are an admin. A message that has nothing else goes with it. */
+        /**
+         * Delete a file for everyone
+         * @description Only who uploaded it and admins can. A message with nothing else in it goes too, and nobody can bring it back.
+         */
         post: operations["file.delete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/user.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * List the people and bots of the workspace
+         * @description Those who were taken out are in the list too, with the time.
+         */
+        post: operations["user.list"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/user.show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Show one person or bot */
+        post: operations["user.show"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/user.create_bot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a bot: a user for a program
+         * @description Only admins can. It is in no channel yet, and it needs a token to sign in. Needs a token that may manage.
+         */
+        post: operations["user.create_bot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/user.update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change your name, status, picture or notifications
+         * @description What you leave out stays as it is. An admin can also change a bot.
+         */
+        post: operations["user.update"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/user.set_role": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make somebody an owner, an admin or a member
+         * @description Only admins can, and only an owner can make another owner. The last owner stays one. Their tokens that may manage can only write from then on. Needs a token that may manage, and a person who says yes in the browser with a passkey.
+         */
+        post: operations["user.set_role"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/user.deactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take somebody out of the workspace
+         * @description Only admins can. What they wrote stays. Their tokens stop working, and so does every open invite. Needs a token that may manage.
+         */
+        post: operations["user.deactivate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/user.reactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let somebody back in who was taken out
+         * @description Only admins can. They come back as a member, whatever they were before, and their old tokens do not come back. Needs a token that may manage.
+         */
+        post: operations["user.reactivate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/invite.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * List the invites that still work
+         * @description You see your own. An admin sees those of everyone.
+         */
+        post: operations["invite.list"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/invite.create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a link that lets people in
+         * @description It is shown only once. Whoever has it can join, and read every public channel. Needs a token that may manage, and a person who says yes in the browser with a passkey.
+         */
+        post: operations["invite.create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/invite.revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke an invite, so that nobody can join with it
+         * @description You can revoke your own. An admin can revoke any. Needs a token that may manage.
+         */
+        post: operations["invite.revoke"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/workspace.update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change the name of the workspace
+         * @description Only admins of the workspace can. The address stays. Needs a token that may manage.
+         */
+        post: operations["workspace.update"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/token.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * List your access tokens
+         * @description It says when each was last used, and never shows the token itself.
+         */
+        post: operations["token.list"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/token.create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create an access token
+         * @description A program that has it acts as you in this workspace, as far as you choose with may. A bot’s can read or write. It is shown only once. Yours ends when nobody uses it for 90 days. Needs a token that may manage, and a person who says yes in the browser with a passkey.
+         */
+        post: operations["token.create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/token.revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke an access token
+         * @description Whatever uses it stops working at once. Needs a token that may manage.
+         */
+        post: operations["token.revoke"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/webhook.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * List the webhooks
+         * @description Only admins can. Their secrets are not shown, and of an address only the host. Needs a token that may manage.
+         */
+        post: operations["webhook.list"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/webhook.create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a webhook
+         * @description Only admins can. incoming: another tool posts into a channel. outgoing: moot sends what happens in public channels to an address. The secret is shown only once. Without a server admin, moot sends to public addresses only. Needs a token that may manage, and a person who says yes in the browser with a passkey.
+         */
+        post: operations["webhook.create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/webhook.delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete a webhook
+         * @description Only admins can. It stops at once. What it wrote stays. Needs a token that may manage.
+         */
+        post: operations["webhook.delete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/client.boot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Show who you are, everyone, and your channels, at one moment
+         * @description A program calls this first. The seq in it is where the events go on.
+         */
+        post: operations["client.boot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/event.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * List what happened since an earlier answer
+         * @description For programs that cannot stay connected. Without since there are no events, only the seq to start from.
+         */
+        post: operations["event.list"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1160,46 +1305,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Tells the others in a channel that you are writing there, for 5 seconds. */
+        /**
+         * Tell a channel that you are writing, for 5 seconds
+         * @description A bot can use it while it works on an answer.
+         */
         post: operations["typing.start"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/{workspace}/api/v1/presence.set": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Says whether you are there: active or away. */
-        post: operations["presence.set"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/{workspace}/api/v1/push.key": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** The public key that a browser subscribes to this workspace's pushes with. */
-        post: operations["push.key"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1217,7 +1327,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Sends pushes to this browser, for as long as you are signed in there. */
+        /**
+         * Send notifications to a browser
+         * @description They come for as long as you are signed in there. Needs a token that may manage, and a person who does it in the browser.
+         */
         post: operations["push.subscribe"];
         delete?: never;
         options?: never;
@@ -1236,7 +1349,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Sends no more pushes to this browser. */
+        /** Send no more notifications to your browsers */
         post: operations["push.unsubscribe"];
         delete?: never;
         options?: never;
@@ -1244,76 +1357,187 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/{workspace}/api/v1/invite.create": {
+    "/api/v1/setup.start": {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                workspace: string;
-            };
+            path?: never;
             cookie?: never;
         };
         get?: never;
         put?: never;
-        /** Makes a link that lets people in. */
-        post: operations["invite.create"];
+        /** Give the browser what it needs to make the first passkey */
+        post: operations["setup.start"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/{workspace}/api/v1/invite.list": {
+    "/api/v1/setup.finish": {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                workspace: string;
-            };
+            path?: never;
             cookie?: never;
         };
         get?: never;
         put?: never;
-        /** The invites that still work: yours, or everyone's when you are an admin. */
-        post: operations["invite.list"];
+        /** Make the first account and workspace, and sign this browser in */
+        post: operations["setup.finish"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/{workspace}/api/v1/invite.revoke": {
+    "/api/v1/auth.start": {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                workspace: string;
-            };
+            path?: never;
             cookie?: never;
         };
         get?: never;
         put?: never;
-        /** Cancels an invite: nobody can join with it any more. */
-        post: operations["invite.revoke"];
+        /** Give the browser what it needs to use a passkey */
+        post: operations["auth.start"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/{workspace}/api/v1/invite.show": {
+    "/api/v1/auth.finish": {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                workspace: string;
-            };
+            path?: never;
             cookie?: never;
         };
         get?: never;
         put?: never;
-        /** What an invite link is for. */
-        post: operations["invite.show"];
+        /** Sign this browser in with a passkey */
+        post: operations["auth.finish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth.use_link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign this browser in with a sign-in link, which then ends */
+        post: operations["auth.use_link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth.use_provider": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Give the way to the login provider, to sign this browser in */
+        post: operations["auth.use_provider"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth.demo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign this browser in as somebody of the made-up team */
+        post: operations["auth.demo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/passkey.start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Give the browser what it needs to make one more passkey */
+        post: operations["passkey.start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/passkey.finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Keep the passkey that the browser made */
+        post: operations["passkey.finish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/provider.start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Give the way to the login provider, to connect the account */
+        post: operations["provider.start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/provider.again": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Give the way to the login provider, to show that it is you */
+        post: operations["provider.again"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1331,7 +1555,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** What the browser needs to make a passkey for a new account. */
+        /** Give the browser what it needs to make a new account */
         post: operations["invite.start"];
         delete?: never;
         options?: never;
@@ -1350,7 +1574,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Makes the account with that passkey, puts it in the workspace, and signs this browser in to it. */
+        /** Make the account, put it in the workspace, and sign it in */
         post: operations["invite.finish"];
         delete?: never;
         options?: never;
@@ -1369,7 +1593,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** The way to the login provider, to make a new account with the one there. */
+        /** Give the way to the login provider, to make a new account */
         post: operations["invite.use_provider"];
         delete?: never;
         options?: never;
@@ -1377,7 +1601,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/{workspace}/api/v1/invite.join": {
+    "/{workspace}/api/v1/push.key": {
         parameters: {
             query?: never;
             header?: never;
@@ -1388,15 +1612,15 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Puts you in the workspace with the account that you have. */
-        post: operations["invite.join"];
+        /** Give the key that a browser subscribes with */
+        post: operations["push.key"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/{workspace}/api/v1/webhook.create": {
+    "/{workspace}/api/v1/push.keep": {
         parameters: {
             query?: never;
             header?: never;
@@ -1407,15 +1631,15 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Makes an address where another tool posts into a channel, or sends the events of the workspace to one. Its secret is told only once. */
-        post: operations["webhook.create"];
+        /** Keep what the browser subscribed with */
+        post: operations["push.keep"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/{workspace}/api/v1/webhook.list": {
+    "/{workspace}/api/v1/presence.set": {
         parameters: {
             query?: never;
             header?: never;
@@ -1426,27 +1650,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** The webhooks, without their secrets. */
-        post: operations["webhook.list"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/{workspace}/api/v1/webhook.delete": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Deletes a webhook. It stops at once, and what an incoming one wrote stays. */
-        post: operations["webhook.delete"];
+        /** Say whether somebody is at this page */
+        post: operations["presence.set"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1459,12 +1664,430 @@ export interface components {
     schemas: {
         /** @description An input without fields. */
         Nothing: Record<string, never>;
+        CreateWorkspace: {
+            /** @description The name that people see */
+            name: string;
+            /** @description Its place behind the address of the server: 2 to 32 small letters, digits and dashes. It cannot change later */
+            address: string;
+        };
+        /** @description For what needs nothing but the invite link. */
+        InviteLink: {
+            /** @description The whole link that you got. Put it between quotes */
+            url: string;
+        };
+        ListAccounts: {
+            /**
+             * Format: uint32
+             * @description How many at once
+             * @default 200
+             */
+            limit?: number;
+            /** @description Where to go on: the next_cursor of the answer before */
+            cursor?: string | null;
+        };
+        UpdateAccount: {
+            /** @description What people type after @ to mention you */
+            handle: string;
+        };
+        MakeSignInLink: {
+            /** @description A person: the handle [default: you] */
+            account?: string | null;
+        };
+        SetServerAdmin: {
+            /** @description A person: the handle */
+            account: string;
+            /** @description Whether they are a server admin from now on */
+            server_admin: boolean;
+        };
+        RevokeSession: {
+            /**
+             * Format: int64
+             * @description The browser: the id that auth list-sessions shows
+             */
+            session_id: number;
+        };
+        CreatePasskey: {
+            /** @description What to call it, such as Safari on Mac [default: the browser that makes it] */
+            name?: string | null;
+        };
+        UpdatePasskey: {
+            /**
+             * Format: int64
+             * @description The passkey: its id
+             */
+            passkey_id: number;
+            /** @description The new name */
+            name: string;
+        };
+        DeletePasskey: {
+            /**
+             * Format: int64
+             * @description The passkey: its id
+             */
+            passkey_id: number;
+        };
+        ListMessages: {
+            /** @description A channel: its name, or its id. Or a person: @tom */
+            channel: components["schemas"]["ChannelRef"];
+            /**
+             * Format: int64
+             * @description Only this message and the replies to it
+             */
+            thread_id?: number | null;
+            /**
+             * Format: int64
+             * @description The ones just before this message
+             */
+            before?: number | null;
+            /**
+             * Format: int64
+             * @description The ones just after this message
+             */
+            after?: number | null;
+            /**
+             * Format: int64
+             * @description This message, with some before and after it
+             */
+            around?: number | null;
+            /**
+             * Format: uint32
+             * @description How many at once
+             * @default 50
+             */
+            limit?: number;
+        };
+        /** @description A channel's id, or its name. Or `@` and somebody's handle: the direct message of the two of you. */
+        ChannelRef: number | string;
+        /** @description What to look for, and where. */
+        SearchMessages: {
+            /** @description What to look for. Put words that stand together between double quotes */
+            query: string;
+            /** @description Only in this channel, or with this person: @tom */
+            channel?: components["schemas"]["ChannelRef"] | null;
+            /** @description Only from this person or bot */
+            author?: components["schemas"]["UserRef"] | null;
+            /** @description Only what was sent from then on: 2026-03-12, 3d or 12h */
+            from?: components["schemas"]["When"] | null;
+            /** @description Only what was sent before then: 2026-03-12, 3d or 12h */
+            to?: components["schemas"]["When"] | null;
+            /**
+             * Format: uint32
+             * @description How many at once
+             * @default 20
+             */
+            limit?: number;
+            /** @description Where to go on: the next_cursor of the answer before */
+            cursor?: string | null;
+        };
+        /** @description A person's or a bot's id, or their handle. */
+        UserRef: number | string;
+        /** @description A moment: Unix milliseconds, or a text such as `2026-03-12` or `3d`, which the server reads with its own clock. */
+        When: number | string;
+        /** @description For what needs nothing but the message. */
+        OneMessage: {
+            /**
+             * Format: int64
+             * @description The message: its id
+             */
+            message_id: number;
+        };
+        SendMessage: {
+            /** @description A channel: its name, or its id. Or a person: @tom */
+            channel: components["schemas"]["ChannelRef"];
+            /**
+             * @description What it says, in Markdown. It may be left out when there are files
+             * @default
+             */
+            text?: string;
+            /**
+             * Format: int64
+             * @description Answer this message, in its thread
+             */
+            thread_id?: number | null;
+            /**
+             * @description A file that you uploaded and have not sent yet: its id. Up to 10, in this order
+             * @default []
+             */
+            file_ids?: number[];
+            /** @description A text of your own, new for each message. A second try with the same one sends nothing new */
+            nonce?: string | null;
+        };
+        EditMessage: {
+            /**
+             * Format: int64
+             * @description The message: its id
+             */
+            message_id: number;
+            /** @description The new text, in Markdown */
+            text: string;
+        };
+        ReactToMessage: {
+            /**
+             * Format: int64
+             * @description The message: its id
+             */
+            message_id: number;
+            /** @description One emoji: 🎉 */
+            emoji: string;
+        };
+        ListChannels: {
+            /**
+             * @description Include the archived ones
+             * @default false
+             */
+            include_archived?: boolean;
+            /**
+             * Format: uint32
+             * @description How many at once
+             * @default 200
+             */
+            limit?: number;
+            /** @description Where to go on: the next_cursor of the answer before */
+            cursor?: string | null;
+        };
+        /** @description The same for what can be done to a direct message too. */
+        OneChat: {
+            /** @description A channel: its name, or its id. Or a person: @tom */
+            channel: components["schemas"]["ChannelRef"];
+        };
+        CreateChannel: {
+            /** @description The name: letters, numbers, dashes and underscores */
+            name: string;
+            /**
+             * @description Who can find and read it: everyone, or only the people in it
+             * @default public
+             */
+            kind?: components["schemas"]["NewChannelKind"];
+            /**
+             * @description What the channel is for
+             * @default
+             */
+            topic?: string;
+        };
+        /**
+         * @description Who can read a new channel: everyone, or only the people in it.
+         * @enum {string}
+         */
+        NewChannelKind: "public" | "private";
+        UpdateChannel: {
+            /** @description A channel: its name, or its id */
+            channel: components["schemas"]["ChannelRef"];
+            /** @description The new name */
+            name?: string | null;
+            /** @description The new topic. "" takes it away */
+            topic?: string | null;
+        };
+        /** @description For what needs nothing but the channel, and cannot be done to a direct message. */
+        OneChannel: {
+            /** @description A channel: its name, or its id */
+            channel: components["schemas"]["ChannelRef"];
+        };
+        ListMembers: {
+            /** @description A channel: its name, or its id. Or a person: @tom */
+            channel: components["schemas"]["ChannelRef"];
+            /**
+             * Format: uint32
+             * @description How many at once
+             * @default 200
+             */
+            limit?: number;
+            /** @description Where to go on: the next_cursor of the answer before */
+            cursor?: string | null;
+        };
+        /** @description Somebody in a channel, or somebody who will be. */
+        OneMember: {
+            /** @description A channel: its name, or its id */
+            channel: components["schemas"]["ChannelRef"];
+            /** @description A person or a bot: the handle, or the id */
+            user: components["schemas"]["UserRef"];
+        };
+        /** @description A place in a channel: everything up to it has been read. */
+        MarkRead: {
+            /** @description A channel: its name, or its id. Or a person: @tom */
+            channel: components["schemas"]["ChannelRef"];
+            /**
+             * Format: int64
+             * @description The last message that you have read [default: the newest]
+             */
+            message_id?: number | null;
+        };
+        /** @description What you want to hear of a channel. */
+        SetNotify: {
+            /** @description A channel: its name, or its id. Or a person: @tom */
+            channel: components["schemas"]["ChannelRef"];
+            /**
+             * @description What to hear of
+             * @enum {string}
+             */
+            notify: "all" | "mentions" | "none" | "default";
+        };
+        OpenDm: {
+            /** @description The people and bots: 1 to 8 handles or ids. Only yourself gives your notes */
+            users: components["schemas"]["UserRef"][];
+        };
+        OneFile: {
+            /**
+             * Format: int64
+             * @description The file: its id
+             */
+            file_id: number;
+        };
+        DeleteFile: {
+            /**
+             * Format: int64
+             * @description The file: its id
+             */
+            file_id: number;
+            /**
+             * @description Only when it was not sent yet
+             * @default false
+             */
+            only_unsent?: boolean;
+        };
+        ListUsers: {
+            /**
+             * Format: uint32
+             * @description How many at once
+             * @default 200
+             */
+            limit?: number;
+            /** @description Where to go on: the next_cursor of the answer before */
+            cursor?: string | null;
+        };
+        OneUser: {
+            /** @description A person or a bot: the handle, or the id */
+            user: components["schemas"]["UserRef"];
+        };
+        CreateBot: {
+            /** @description What people type after @ to mention the bot */
+            handle: string;
+            /** @description The name above its messages */
+            name: string;
+        };
+        UpdateUser: {
+            /** @description The new name, in this workspace */
+            name?: string | null;
+            /** @description The new handle of a bot. Yours is in your account */
+            handle?: string | null;
+            /** @description The new status, such as At the workshop. "" takes it away */
+            status?: string | null;
+            /**
+             * Format: int64
+             * @description The new picture: the id of a PNG, JPEG, GIF or WebP that you uploaded, 2 MB at most
+             */
+            avatar_id?: number | null;
+            /**
+             * @description Take the picture away
+             * @default false
+             */
+            remove_avatar?: boolean;
+            /** @description What to hear of in channels without a level of their own */
+            notify?: components["schemas"]["Notify"] | null;
+            /** @description The bot to change [default: you] */
+            user?: components["schemas"]["UserRef"] | null;
+        };
+        /**
+         * @description Which messages somebody hears of.
+         * @enum {string}
+         */
+        Notify: "all" | "mentions" | "none";
+        SetRole: {
+            /** @description A person or a bot: the handle, or the id */
+            user: components["schemas"]["UserRef"];
+            /** @description What they are from now on */
+            role: components["schemas"]["Role"];
+        };
+        /** @enum {string} */
+        Role: "owner" | "admin" | "member";
+        CreateInvite: {
+            /**
+             * Format: uint32
+             * @description How many days it works
+             * @default 7
+             */
+            days?: number;
+            /**
+             * Format: uint32
+             * @description How many people can use it
+             * @default 10
+             */
+            max_uses?: number;
+        };
+        RevokeInvite: {
+            /**
+             * Format: int64
+             * @description The invite: its id
+             */
+            invite_id: number;
+        };
+        UpdateWorkspace: {
+            /** @description The new name */
+            name: string;
+        };
+        ListTokens: {
+            /** @description A bot, to see its tokens. Only admins can [default: you] */
+            user?: components["schemas"]["UserRef"] | null;
+        };
+        CreateToken: {
+            /** @description What it is for, such as laptop */
+            name: string;
+            /** @description The bot that it is for. Only admins can [default: you] */
+            user?: components["schemas"]["UserRef"] | null;
+        };
+        RevokeToken: {
+            /**
+             * Format: int64
+             * @description The token: its id
+             */
+            token_id: number;
+        };
+        CreateWebhook: {
+            /** @description Which way the messages go */
+            kind: components["schemas"]["WebhookKind"];
+            /** @description The name above its messages. An outgoing one is called after its host without it */
+            name?: string | null;
+            /** @description For incoming: the channel that it posts in */
+            channel?: components["schemas"]["ChannelRef"] | null;
+            /** @description For outgoing: the address to send to */
+            url?: string | null;
+        };
+        /**
+         * @description Which way the messages go.
+         * @enum {string}
+         */
+        WebhookKind: "incoming" | "outgoing";
+        DeleteWebhook: {
+            /**
+             * Format: int64
+             * @description The webhook: its id
+             */
+            webhook_id: number;
+        };
+        ListEvents: {
+            /**
+             * Format: int64
+             * @description The seq of the answer before
+             */
+            since?: number | null;
+            /**
+             * Format: uint32
+             * @description How many at once
+             * @default 100
+             */
+            limit?: number;
+        };
+        UnsubscribePush: {
+            /** @description Only the browser with this address for notifications [default: all of yours] */
+            endpoint?: string | null;
+        };
         StartSetup: {
-            /** @description What stands behind `#` in the setup link */
+            /** @description What stands behind # in the setup link */
             token: string;
+            /** @description The name that people see */
             workspace_name: string;
-            /** @description Where it is: 2 to 32 small letters, digits and dashes. It cannot be changed later */
+            /** @description Its place behind the address of the server: 2 to 32 small letters, digits and dashes. It cannot change later */
             workspace_address: string;
+            /** @description Your name */
             name: string;
             /** @description What people type after @ to mention you */
             handle: string;
@@ -1477,7 +2100,7 @@ export interface components {
                 [key: string]: unknown;
             };
             /**
-             * @description What to call it, such as "Safari on Mac"
+             * @description What to call it, such as Safari on Mac
              * @default Passkey
              */
             name?: string;
@@ -1491,7 +2114,7 @@ export interface components {
             };
         };
         UseSignInLink: {
-            /** @description What stands behind `#` in the sign-in link */
+            /** @description What stands behind # in the sign-in link */
             token: string;
         };
         UseProvider: {
@@ -1505,358 +2128,21 @@ export interface components {
             /** @description Of somebody of the made-up team */
             handle: string;
         };
-        RevokeSession: {
-            /**
-             * Format: int64
-             * @description Its id, from the list
-             */
-            session_id: number;
-        };
-        UpdateAccount: {
+        StartInvite: {
+            /** @description What stands behind # in the invite link */
+            token: string;
+            /** @description Your name */
+            name: string;
             /** @description What people type after @ to mention you */
             handle: string;
         };
-        MakeSignInLink: {
-            /** @description Whom it signs in: their handle, and never an id. Without it: you */
-            account?: string | null;
-        };
-        ListAccounts: {
-            /**
-             * Format: uint32
-             * @description How many at once, 1000 at most
-             * @default 200
-             */
-            limit?: number;
-            /** @description The next_cursor of the page before */
-            cursor?: string | null;
-        };
-        SetServerAdmin: {
-            /** @description Whose account it is: their handle, and never an id */
-            account: string;
-            server_admin: boolean;
-        };
-        UpdatePasskey: {
-            /**
-             * Format: int64
-             * @description Its id, from the list
-             */
-            passkey_id: number;
-            /** @description The new name */
-            name: string;
-        };
-        DeletePasskey: {
-            /**
-             * Format: int64
-             * @description Its id, from the list
-             */
-            passkey_id: number;
-        };
-        CreateWorkspace: {
-            name: string;
-            /** @description 2 to 32 small letters, digits and dashes. It cannot be changed later */
-            address: string;
-        };
-        ListEvents: {
-            /**
-             * Format: int64
-             * @description The seq of the answer before: what happened after it. Without one: nothing yet, and the seq to go on from
-             */
-            since?: number | null;
-            /**
-             * Format: uint32
-             * @description How many at once, 500 at most
-             * @default 100
-             */
-            limit?: number;
-        };
-        UpdateWorkspace: {
-            /** @description The new name */
-            name: string;
-        };
-        ListUsers: {
-            /**
-             * Format: uint32
-             * @description How many at once, 1000 at most
-             * @default 200
-             */
-            limit?: number;
-            /** @description The next_cursor of the page before */
-            cursor?: string | null;
-        };
-        OneUser: {
-            /** @description A handle, or an id */
-            user: components["schemas"]["UserRef"];
-        };
-        /** @description A person's or a bot's id, or their handle. */
-        UserRef: number | string;
-        UpdateUser: {
-            /** @description The new name, in this workspace */
-            name?: string | null;
-            /** @description A new handle for a bot. People change theirs in their account */
-            handle?: string | null;
-            /** @description What they are doing. An empty one takes the status away */
-            status?: string | null;
-            /**
-             * Format: int64
-             * @description A picture that you uploaded: its id. PNG, JPEG, GIF or WebP, at most 2 MB
-             */
-            avatar_id?: number | null;
-            /**
-             * @description Takes the picture away
-             * @default false
-             */
-            remove_avatar?: boolean;
-            /** @description What to hear of in channels without a level of their own: every message, only what is for you, or nothing */
-            notify?: components["schemas"]["Notify"] | null;
-            /** @description A bot, when you are an admin. Without it: you */
-            user?: components["schemas"]["UserRef"] | null;
-        };
-        /**
-         * @description Which messages somebody hears of.
-         * @enum {string}
-         */
-        Notify: "all" | "mentions" | "none";
-        SetRole: {
-            /** @description A handle, or an id */
-            user: components["schemas"]["UserRef"];
-            /** @description What they are from now on. Only an owner can make another owner */
-            role: components["schemas"]["Role"];
-        };
-        /** @enum {string} */
-        Role: "owner" | "admin" | "member";
-        CreateBot: {
-            /** @description What people type after @ to mention it */
-            handle: string;
-            /** @description What stands above its messages */
-            name: string;
-        };
-        CreateToken: {
-            /** @description What it is for, such as "laptop" */
-            name: string;
-            /** @description A bot, when it is for one. Only an admin can do that */
-            user?: components["schemas"]["UserRef"] | null;
-        };
-        ListTokens: {
-            /** @description A bot, to see its tokens. Only an admin can do that */
-            user?: components["schemas"]["UserRef"] | null;
-        };
-        RevokeToken: {
-            /**
-             * Format: int64
-             * @description Its id, from the list
-             */
-            token_id: number;
-        };
-        CreateChannel: {
-            /** @description Letters, numbers, dashes and underscores */
-            name: string;
-            /** @description Whether everyone can find and read it, or only the people in it */
-            kind?: components["schemas"]["NewChannelKind"];
-            /**
-             * @description What it is for
-             * @default
-             */
-            topic?: string;
-        };
-        /**
-         * @description Who can read a new channel: everyone, or only the people in it.
-         * @enum {string}
-         */
-        NewChannelKind: "public" | "private";
-        ListChannels: {
-            /**
-             * @description Also the archived ones
-             * @default false
-             */
-            include_archived?: boolean;
-            /**
-             * Format: uint32
-             * @description How many at once, 1000 at most
-             * @default 200
-             */
-            limit?: number;
-            /** @description The next_cursor of the page before */
-            cursor?: string | null;
-        };
-        /** @description For what needs nothing but the channel. */
-        OneChannel: {
-            /** @description The channel's name, or its id */
-            channel: components["schemas"]["ChannelRef"];
-        };
-        /** @description A channel's id, or its name. */
-        ChannelRef: number | string;
-        UpdateChannel: {
-            /** @description The channel's name, or its id */
-            channel: components["schemas"]["ChannelRef"];
-            /** @description The new name */
-            name?: string | null;
-            /** @description What it is for. An empty one takes the topic away */
-            topic?: string | null;
-        };
-        ListMembers: {
-            /** @description The channel's name, or its id */
-            channel: components["schemas"]["ChannelRef"];
-            /**
-             * Format: uint32
-             * @description How many at once, 1000 at most
-             * @default 200
-             */
-            limit?: number;
-            /** @description The next_cursor of the page before */
-            cursor?: string | null;
-        };
-        /** @description Somebody in a channel, or somebody who will be. */
-        OneMember: {
-            /** @description The channel's name, or its id */
-            channel: components["schemas"]["ChannelRef"];
-            /** @description The person's handle, or their id */
-            user: components["schemas"]["UserRef"];
-        };
-        /** @description A place in a channel: everything up to it has been read. */
-        MarkRead: {
-            /** @description The channel's name, or its id */
-            channel: components["schemas"]["ChannelRef"];
-            /**
-             * Format: int64
-             * @description The last message that you have read. Without one: the newest of the channel
-             */
-            message_id?: number | null;
-        };
-        /** @description What you want to hear of a channel. */
-        SetNotify: {
-            /** @description The channel's name, or its id */
-            channel: components["schemas"]["ChannelRef"];
-            /** @description Every message, only what is for you, or nothing. With `default`, or without it: your level for all channels */
-            notify?: components["schemas"]["Level"] | null;
-        };
-        /**
-         * @description Which messages of one channel somebody hears of. `default`: those that they hear of in every channel without a level of its own.
-         * @enum {string}
-         */
-        Level: "all" | "mentions" | "none" | "default";
-        OpenDm: {
-            /** @description Their handles, or their ids: 1 to 8. You are in it anyway */
-            users: components["schemas"]["UserRef"][];
-        };
-        SendMessage: {
-            /** @description The channel's name, or its id */
-            channel: components["schemas"]["ChannelRef"];
-            /**
-             * @description What it says, in Markdown
-             * @default
-             */
-            text?: string;
-            /**
-             * Format: int64
-             * @description A message's id: this answers it, in its thread
-             */
-            thread_id?: number | null;
-            /**
-             * @description Ids of files that you uploaded and have not sent yet, 10 at most, in the order in which they are to stand. With one the text may be empty
-             * @default []
-             */
-            file_ids?: number[];
-            /** @description Any text of your own, up to 64 characters. The same one again sends nothing, and answers with the first message */
-            nonce?: string | null;
-        };
-        ListMessages: {
-            /** @description The channel's name, or its id */
-            channel: components["schemas"]["ChannelRef"];
-            /**
-             * Format: int64
-             * @description A message's id: its replies, and not the channel's own messages
-             */
-            thread_id?: number | null;
-            /**
-             * Format: int64
-             * @description A message's id: the newest ones before it
-             */
-            before?: number | null;
-            /**
-             * Format: int64
-             * @description A message's id: the oldest ones after it
-             */
-            after?: number | null;
-            /**
-             * Format: int64
-             * @description A message's id: that one, with those before and after it
-             */
-            around?: number | null;
-            /**
-             * Format: uint32
-             * @description How many at once, 200 at most
-             * @default 50
-             */
-            limit?: number;
-        };
-        /** @description For what needs nothing but the message. */
-        OneMessage: {
-            /**
-             * Format: int64
-             * @description Its id
-             */
-            message_id: number;
-        };
-        EditMessage: {
-            /**
-             * Format: int64
-             * @description Its id
-             */
-            message_id: number;
-            /** @description What it says from now on, in Markdown */
-            text: string;
-        };
-        ReactToMessage: {
-            /**
-             * Format: int64
-             * @description Its id
-             */
-            message_id: number;
-            /** @description One emoji: 🎉 */
-            emoji: string;
-        };
-        /** @description What to look for, and where. */
-        SearchMessages: {
-            /**
-             * @description Words, and "words in a row" between double quotes. A message has to have all of them. A word also finds longer ones that
-             *     start with it
-             */
-            query: string;
-            /** @description Only in this channel: its name, or its id */
-            channel?: components["schemas"]["ChannelRef"] | null;
-            /** @description Only what this person or bot wrote: a handle, or an id */
-            author?: components["schemas"]["UserRef"] | null;
-            /**
-             * Format: unix-ms
-             * @description Only what was sent from this moment on
-             */
-            from?: number | null;
-            /**
-             * Format: unix-ms
-             * @description Only what was sent before this moment
-             */
-            to?: number | null;
-            /**
-             * Format: uint32
-             * @description How many at once, 100 at most
-             * @default 20
-             */
-            limit?: number;
-            /** @description The `next_cursor` of the page before */
-            cursor?: string | null;
-        };
-        OneFile: {
-            /** Format: int64 */
-            file_id: number;
-        };
-        DeleteFile: {
-            /** Format: int64 */
-            file_id: number;
-            /**
-             * @description Only when no message has it yet. One that was sent stays
-             * @default false
-             */
-            only_unsent?: boolean;
+        KeepPush: {
+            /** @description Where the push service takes them, from the browser's subscription */
+            endpoint: string;
+            /** @description The browser's public key, in base64url */
+            p256dh: string;
+            /** @description The secret that goes with it, in base64url */
+            auth: string;
         };
         SetPresence: {
             /** @description Whether you are there. It says so for 10 minutes, as long as an event stream of yours is open */
@@ -1867,76 +2153,6 @@ export interface components {
          * @enum {string}
          */
         Presence: "active" | "away";
-        SubscribePush: {
-            /** @description Where the push service takes them, from the browser's subscription */
-            endpoint: string;
-            /** @description The browser's public key, in base64url */
-            p256dh: string;
-            /** @description The secret that goes with it, in base64url */
-            auth: string;
-        };
-        UnsubscribePush: {
-            /** @description The one that the browser subscribed with */
-            endpoint: string;
-        };
-        CreateInvite: {
-            /**
-             * Format: uint32
-             * @description How many days it works, 30 at most
-             * @default 7
-             */
-            days?: number;
-            /**
-             * Format: uint32
-             * @description How many people can use it, 100 at most
-             * @default 10
-             */
-            max_uses?: number;
-        };
-        RevokeInvite: {
-            /**
-             * Format: int64
-             * @description Its id, from the list
-             */
-            invite_id: number;
-        };
-        ShowInvite: {
-            /** @description What stands behind `#` in the invite link */
-            token: string;
-        };
-        StartInvite: {
-            /** @description What stands behind `#` in the invite link */
-            token: string;
-            name: string;
-            /** @description What people type after @ to mention you */
-            handle: string;
-        };
-        JoinInvite: {
-            /** @description What stands behind `#` in the invite link */
-            token: string;
-        };
-        CreateWebhook: {
-            /** @description Whether it posts into a channel, or gets the events of the workspace */
-            kind: components["schemas"]["WebhookKind"];
-            /** @description What stands above its messages. An outgoing one is called as its host without it */
-            name?: string | null;
-            /** @description Incoming: the channel it posts in, by name or id */
-            channel?: components["schemas"]["ChannelRef"] | null;
-            /** @description Outgoing: where the events go, with https:// or http:// */
-            url?: string | null;
-        };
-        /**
-         * @description Which way the messages go.
-         * @enum {string}
-         */
-        WebhookKind: "incoming" | "outgoing";
-        DeleteWebhook: {
-            /**
-             * Format: int64
-             * @description Its id, from the list
-             */
-            webhook_id: number;
-        };
         /** @description The body of every answer that is not a 200. */
         ErrorBody: {
             error: components["schemas"]["ApiError"];
@@ -1954,22 +2170,10 @@ export interface components {
              */
             retry_after: number | null;
         };
-        WebhookList: {
-            items: components["schemas"]["Webhook"][];
-            /**
-             * Format: uint32
-             * @description The length of `items`.
-             */
-            count: number;
-            /**
-             * Format: uint32
-             * @description The most there could be.
-             */
-            limit: number;
-            /** @description Whether more exist. */
-            truncated: boolean;
-            /** @description Send it back as `cursor` for the next page. `null` on the last one. */
-            next_cursor: string | null;
+        /** @description What a browser asks its push service with. */
+        PushKey: {
+            /** @description In base64url: the `applicationServerKey` */
+            key: string;
         };
         Workspace: {
             /**
@@ -2191,50 +2395,34 @@ export interface components {
              */
             counted_to: number;
         };
-        ServerInfo: {
-            version: string;
-            /** @description Whether nobody has an account yet: the setup link makes the first one. */
-            needs_setup: boolean;
-            /** @description The address to open instead, when nobody can sign in at the one that this was asked at: passkeys do not work there. */
-            open_url: string | null;
-            /** @description What the login provider is called, with which one can sign in too. `null` when there is none. */
-            provider: string | null;
-            /** @description Whom one can sign in as. `null`, but for `moot serve --demo`. */
-            demo: components["schemas"]["DemoPerson"][] | null;
-        };
-        /** @description Somebody of the made-up team. */
-        DemoPerson: {
+        ServerWorkspaceList: {
+            items: components["schemas"]["ServerWorkspace"][];
             /**
-             * Format: int64
-             * @description Of their `User` in the oldest of their workspaces, for the colour of the face.
+             * Format: uint32
+             * @description The length of `items`.
              */
-            id: number;
-            handle: string;
-            name: string;
-            /** @description Today: `owner`, `admin`, `member`. More can come. */
-            role: string;
+            count: number;
+            /**
+             * Format: uint32
+             * @description The most there could be.
+             */
+            limit: number;
+            /** @description Whether more exist. */
+            truncated: boolean;
+            /** @description Send it back as `cursor` for the next page. `null` on the last one. */
+            next_cursor: string | null;
         };
-        /** @description What the browser needs to make a passkey, or to use one. */
-        Start: {
-            /** @description To send back with what the browser answers: within 5 minutes, and once. */
-            attempt: string;
-            /** @description What `navigator.credentials` takes, in the JSON form of the standard. */
-            options: {
-                [key: string]: unknown;
-            };
-        };
-        SetupDone: {
-            account: components["schemas"]["Account"];
-            workspace: components["schemas"]["MyWorkspace"];
-        };
-        /** @description A person on this server. In each workspace that they are in they are a `User`. */
-        Account: {
+        /** @description A workspace as whoever runs the server sees it: not what is in it. */
+        ServerWorkspace: {
             /** Format: int64 */
             id: number;
-            /** @description The same in every workspace. */
-            handle: string;
+            address: string;
             name: string;
-            server_admin: boolean;
+            /**
+             * Format: uint32
+             * @description Bots are not counted.
+             */
+            people_count: number;
             /**
              * Format: unix-ms
              * @description Unix milliseconds, UTC.
@@ -2258,13 +2446,90 @@ export interface components {
              */
             mention_count: number;
         };
-        /** @description Where the browser goes next, to come to the login provider. */
-        ToProvider: {
-            /** @description A path of this server. It works once, within 5 minutes, and in this browser only. */
-            url: string;
+        /** @description What an invite link is for, as whoever has the link sees it. */
+        InviteShown: {
+            workspace_name: string;
+            /** @description The name of the person who made it. */
+            invited_by_name: string;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            expires_at: number;
+            /** @description Whether the account that is signed in here is in the workspace already. Today: `none`, `in`, `out`. More can come. */
+            me: string;
         };
-        /** @description It is done, and there is nothing to say. */
-        Done: Record<string, never>;
+        ServerAccountList: {
+            items: components["schemas"]["ServerAccount"][];
+            /**
+             * Format: uint32
+             * @description The length of `items`.
+             */
+            count: number;
+            /**
+             * Format: uint32
+             * @description The most there could be.
+             */
+            limit: number;
+            /** @description Whether more exist. */
+            truncated: boolean;
+            /** @description Send it back as `cursor` for the next page. `null` on the last one. */
+            next_cursor: string | null;
+        };
+        /** @description An account as whoever runs the server sees it. */
+        ServerAccount: {
+            /** Format: int64 */
+            id: number;
+            /** @description The same in every workspace. */
+            handle: string;
+            name: string;
+            server_admin: boolean;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            created_at: number;
+            /** @description Of the workspaces that they are in. */
+            workspace_addresses: string[];
+            /**
+             * Format: unix-ms
+             * @description When a session of theirs was last used, to the hour. `null`: they are signed in nowhere.
+             */
+            last_used_at: number | null;
+        };
+        AccountShown: {
+            account: components["schemas"]["Account"];
+            /** @description Whether you can sign in with the login provider of this server. */
+            connected: boolean;
+            /** @description Those that you are in, by name. */
+            workspaces: components["schemas"]["MyWorkspace"][];
+        };
+        /** @description A person on this server. In each workspace that they are in they are a `User`. */
+        Account: {
+            /** Format: int64 */
+            id: number;
+            /** @description The same in every workspace. */
+            handle: string;
+            name: string;
+            server_admin: boolean;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            created_at: number;
+        };
+        /** @description A link that signs one browser in, once. */
+        SignInLink: {
+            /** @description The link itself. It is told only here. */
+            url: string;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            expires_at: number;
+            /** @description Whom it signs in. */
+            handle: string;
+        };
         SessionList: {
             items: components["schemas"]["Session"][];
             /**
@@ -2306,27 +2571,10 @@ export interface components {
             /** @description Whether it is the one that asks. */
             current: boolean;
         };
-        AccountShown: {
-            account: components["schemas"]["Account"];
-            /** @description Whether you can sign in with the login provider of this server. */
-            connected: boolean;
-            /** @description Those that you are in, by name. */
-            workspaces: components["schemas"]["MyWorkspace"][];
-        };
-        /** @description A link that signs one browser in, once. */
-        SignInLink: {
-            /** @description The link itself. It is told only here. */
-            url: string;
-            /**
-             * Format: unix-ms
-             * @description Unix milliseconds, UTC.
-             */
-            expires_at: number;
-            /** @description Whom it signs in. */
-            handle: string;
-        };
-        ServerAccountList: {
-            items: components["schemas"]["ServerAccount"][];
+        /** @description It is done, and there is nothing to say. */
+        Done: Record<string, never>;
+        PasskeyList: {
+            items: components["schemas"]["Passkey"][];
             /**
              * Format: uint32
              * @description The length of `items`.
@@ -2341,27 +2589,6 @@ export interface components {
             truncated: boolean;
             /** @description Send it back as `cursor` for the next page. `null` on the last one. */
             next_cursor: string | null;
-        };
-        /** @description An account as whoever runs the server sees it. */
-        ServerAccount: {
-            /** Format: int64 */
-            id: number;
-            /** @description The same in every workspace. */
-            handle: string;
-            name: string;
-            server_admin: boolean;
-            /**
-             * Format: unix-ms
-             * @description Unix milliseconds, UTC.
-             */
-            created_at: number;
-            /** @description Of the workspaces that they are in. */
-            workspace_addresses: string[];
-            /**
-             * Format: unix-ms
-             * @description When a session of theirs was last used, to the hour. `null`: they are signed in nowhere.
-             */
-            last_used_at: number | null;
         };
         /** @description One of your passkeys. moot has only its public half. */
         Passkey: {
@@ -2385,124 +2612,32 @@ export interface components {
              */
             last_used_at: number;
         };
-        PasskeyList: {
-            items: components["schemas"]["Passkey"][];
-            /**
-             * Format: uint32
-             * @description The length of `items`.
-             */
-            count: number;
-            /**
-             * Format: uint32
-             * @description The most there could be.
-             */
-            limit: number;
-            /** @description Whether more exist. */
-            truncated: boolean;
-            /** @description Send it back as `cursor` for the next page. `null` on the last one. */
-            next_cursor: string | null;
-        };
-        ServerWorkspaceList: {
-            items: components["schemas"]["ServerWorkspace"][];
-            /**
-             * Format: uint32
-             * @description The length of `items`.
-             */
-            count: number;
-            /**
-             * Format: uint32
-             * @description The most there could be.
-             */
-            limit: number;
-            /** @description Whether more exist. */
-            truncated: boolean;
-            /** @description Send it back as `cursor` for the next page. `null` on the last one. */
-            next_cursor: string | null;
-        };
-        /** @description A workspace as whoever runs the server sees it: not what is in it. */
-        ServerWorkspace: {
-            /** Format: int64 */
-            id: number;
-            address: string;
-            name: string;
-            /**
-             * Format: uint32
-             * @description Bots are not counted.
-             */
-            people_count: number;
-            /**
-             * Format: unix-ms
-             * @description Unix milliseconds, UTC.
-             */
-            created_at: number;
-        };
-        /** @description All that a client starts with, as it was at one moment. */
-        Boot: {
-            me: components["schemas"]["Me"];
-            workspace: components["schemas"]["Workspace"];
-            /** @description Everyone, the deactivated too. */
-            users: components["schemas"]["User"][];
-            /** @description Yours, archived ones and direct messages too, each with `me`. */
-            channels: components["schemas"]["Channel"][];
-            /** @description Every other person is away. Bots have no presence. */
-            active_user_ids: number[];
-            /**
-             * Format: int64
-             * @description Open the event stream with `since` = this.
-             */
-            seq: number;
-            /** @description The server's. */
+        ServerInfo: {
             version: string;
-            /**
-             * Format: uint32
-             * @description The most characters in a message.
-             */
-            max_message: number;
-            /**
-             * Format: uint64
-             * @description The most bytes in a file.
-             */
-            max_upload: number;
+            /** @description Whether nobody has an account yet: the setup link makes the first one. */
+            needs_setup: boolean;
+            /** @description The address to open instead, when nobody can sign in at the one that this was asked at: passkeys do not work there. */
+            open_url: string | null;
+            /** @description What the login provider is called, with which one can sign in too. `null` when there is none. */
+            provider: string | null;
+            /** @description Whom one can sign in as. `null`, but for `moot serve --demo`. */
+            demo: components["schemas"]["DemoPerson"][] | null;
         };
-        Me: {
-            user: components["schemas"]["User"];
-            /** @description The level for channels without their own. Today: `all`, `mentions`, `none`. More can come. */
-            notify: string;
-        };
-        /** @description Some of the stored events, oldest first. */
-        EventPage: {
-            /** @description Each as it was stored. One from before an upgrade can lack a field that came later. */
-            items: (components["schemas"]["Event"] | components["schemas"]["OtherEvent"])[];
-            /** Format: uint32 */
-            count: number;
-            /** Format: uint32 */
-            limit: number;
-            /** @description Whether there are more after `seq`. */
-            truncated: boolean;
+        /** @description Somebody of the made-up team. */
+        DemoPerson: {
             /**
              * Format: int64
-             * @description The next `since`. It moves on, also when nothing was for you.
+             * @description Of their `User` in the oldest of their workspaces, for the colour of the face.
              */
-            seq: number;
-            /** @description What came after `since` is not all there any more: call `client.boot`. */
-            reset: boolean;
+            id: number;
+            handle: string;
+            name: string;
+            /** @description Today: `owner`, `admin`, `member`. More can come. */
+            role: string;
         };
-        /** @description An event of a type that is not in this document: pass over it. */
-        OtherEvent: {
-            /** Format: int64 */
-            seq?: number | null;
-            type: string;
-            /**
-             * Format: unix-ms
-             * @description Unix milliseconds, UTC.
-             */
-            at: number;
-            data: {
-                [key: string]: unknown;
-            };
-        };
-        UserList: {
-            items: components["schemas"]["User"][];
+        /** @description A part of a conversation, oldest first. */
+        MessagePage: {
+            items: components["schemas"]["Message"][];
             /**
              * Format: uint32
              * @description The length of `items`.
@@ -2513,41 +2648,13 @@ export interface components {
              * @description The most there could be.
              */
             limit: number;
-            /** @description Whether more exist. */
-            truncated: boolean;
-            /** @description Send it back as `cursor` for the next page. `null` on the last one. */
-            next_cursor: string | null;
+            has_older: boolean;
+            has_newer: boolean;
+            /** @description The message that a thread hangs on. `null` for a channel. */
+            root: components["schemas"]["Message"] | null;
         };
-        NewToken: {
-            token: components["schemas"]["Token"];
-            /** @description What the program sends: `Authorization: Bearer moot_…`. It is told only here. */
-            secret: string;
-        };
-        /** @description What a program signs in with, in this workspace only. The secret itself is told once, when it is made. */
-        Token: {
-            /** Format: int64 */
-            id: number;
-            /**
-             * Format: int64
-             * @description Whom it acts as.
-             */
-            user_id: number;
-            name: string;
-            /** Format: int64 */
-            created_by: number;
-            /**
-             * Format: unix-ms
-             * @description Unix milliseconds, UTC.
-             */
-            created_at: number;
-            /**
-             * Format: unix-ms
-             * @description To the hour. `null`: never.
-             */
-            last_used_at: number | null;
-        };
-        TokenList: {
-            items: components["schemas"]["Token"][];
+        MessageList: {
+            items: components["schemas"]["Message"][];
             /**
              * Format: uint32
              * @description The length of `items`.
@@ -2607,26 +2714,8 @@ export interface components {
              */
             joined_at: number;
         };
-        /** @description A part of a conversation, oldest first. */
-        MessagePage: {
-            items: components["schemas"]["Message"][];
-            /**
-             * Format: uint32
-             * @description The length of `items`.
-             */
-            count: number;
-            /**
-             * Format: uint32
-             * @description The most there could be.
-             */
-            limit: number;
-            has_older: boolean;
-            has_newer: boolean;
-            /** @description The message that a thread hangs on. `null` for a channel. */
-            root: components["schemas"]["Message"] | null;
-        };
-        MessageList: {
-            items: components["schemas"]["Message"][];
+        UserList: {
+            items: components["schemas"]["User"][];
             /**
              * Format: uint32
              * @description The length of `items`.
@@ -2642,15 +2731,27 @@ export interface components {
             /** @description Send it back as `cursor` for the next page. `null` on the last one. */
             next_cursor: string | null;
         };
-        /** @description What a browser asks its push service with. */
-        PushKey: {
-            /** @description In base64url: the `applicationServerKey` */
-            key: string;
+        Me: {
+            user: components["schemas"]["User"];
+            /** @description The level for channels without their own. Today: `all`, `mentions`, `none`. More can come. */
+            notify: string;
         };
-        NewInvite: {
-            invite: components["schemas"]["Invite"];
-            /** @description The link to send. It is told only here. */
-            url: string;
+        InviteList: {
+            items: components["schemas"]["Invite"][];
+            /**
+             * Format: uint32
+             * @description The length of `items`.
+             */
+            count: number;
+            /**
+             * Format: uint32
+             * @description The most there could be.
+             */
+            limit: number;
+            /** @description Whether more exist. */
+            truncated: boolean;
+            /** @description Send it back as `cursor` for the next page. `null` on the last one. */
+            next_cursor: string | null;
         };
         /** @description A link that lets people in. The link itself is told only once, to whoever makes it. */
         Invite: {
@@ -2676,8 +2777,13 @@ export interface components {
              */
             uses: number;
         };
-        InviteList: {
-            items: components["schemas"]["Invite"][];
+        NewInvite: {
+            invite: components["schemas"]["Invite"];
+            /** @description The link to send. It is told only here. */
+            url: string;
+        };
+        TokenList: {
+            items: components["schemas"]["Token"][];
             /**
              * Format: uint32
              * @description The length of `items`.
@@ -2693,26 +2799,50 @@ export interface components {
             /** @description Send it back as `cursor` for the next page. `null` on the last one. */
             next_cursor: string | null;
         };
-        /** @description What an invite link is for, as whoever has the link sees it. */
-        InviteShown: {
-            workspace_name: string;
-            /** @description The name of the person who made it. */
-            invited_by_name: string;
+        /** @description What a program signs in with, in this workspace only. The secret itself is told once, when it is made. */
+        Token: {
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description Whom it acts as.
+             */
+            user_id: number;
+            name: string;
+            /** Format: int64 */
+            created_by: number;
             /**
              * Format: unix-ms
              * @description Unix milliseconds, UTC.
              */
-            expires_at: number;
-            /** @description Whether the account that is signed in here is in the workspace already. Today: `none`, `in`, `out`. More can come. */
-            me: string;
+            created_at: number;
+            /**
+             * Format: unix-ms
+             * @description To the hour. `null`: never.
+             */
+            last_used_at: number | null;
         };
-        /** @description What it is used with is told only here. */
-        NewWebhook: {
-            webhook: components["schemas"]["Webhook"];
-            /** @description Incoming: where the other tool posts `{"text": "…"}`. */
-            post_url: string | null;
-            /** @description Outgoing: the key that moot signs with. The receiver checks `X-Moot-Signature` with it. */
-            secret: string | null;
+        NewToken: {
+            token: components["schemas"]["Token"];
+            /** @description What the program sends: `Authorization: Bearer moot_…`. It is told only here. */
+            secret: string;
+        };
+        WebhookList: {
+            items: components["schemas"]["Webhook"][];
+            /**
+             * Format: uint32
+             * @description The length of `items`.
+             */
+            count: number;
+            /**
+             * Format: uint32
+             * @description The most there could be.
+             */
+            limit: number;
+            /** @description Whether more exist. */
+            truncated: boolean;
+            /** @description Send it back as `cursor` for the next page. `null` on the last one. */
+            next_cursor: string | null;
         };
         /** @description Incoming: an address where another tool posts into a channel. Outgoing: an address that moot sends its events to. */
         Webhook: {
@@ -2743,6 +2873,92 @@ export interface components {
              * @description Unix milliseconds, UTC.
              */
             created_at: number;
+        };
+        /** @description What it is used with is told only here. */
+        NewWebhook: {
+            webhook: components["schemas"]["Webhook"];
+            /** @description Incoming: where the other tool posts `{"text": "…"}`. */
+            post_url: string | null;
+            /** @description Outgoing: the key that moot signs with. The receiver checks `X-Moot-Signature` with it. */
+            secret: string | null;
+        };
+        /** @description All that a client starts with, as it was at one moment. */
+        Boot: {
+            me: components["schemas"]["Me"];
+            workspace: components["schemas"]["Workspace"];
+            /** @description Everyone, the deactivated too. */
+            users: components["schemas"]["User"][];
+            /** @description Yours, archived ones and direct messages too, each with `me`. */
+            channels: components["schemas"]["Channel"][];
+            /** @description Every other person is away. Bots have no presence. */
+            active_user_ids: number[];
+            /**
+             * Format: int64
+             * @description Open the event stream with `since` = this.
+             */
+            seq: number;
+            /** @description The server's. */
+            version: string;
+            /**
+             * Format: uint32
+             * @description The most characters in a message.
+             */
+            max_message: number;
+            /**
+             * Format: uint64
+             * @description The most bytes in a file.
+             */
+            max_upload: number;
+        };
+        /** @description Some of the stored events, oldest first. */
+        EventPage: {
+            /** @description Each as it was stored. One from before an upgrade can lack a field that came later. */
+            items: (components["schemas"]["Event"] | components["schemas"]["OtherEvent"])[];
+            /** Format: uint32 */
+            count: number;
+            /** Format: uint32 */
+            limit: number;
+            /** @description Whether there are more after `seq`. */
+            truncated: boolean;
+            /**
+             * Format: int64
+             * @description The next `since`. It moves on, also when nothing was for you.
+             */
+            seq: number;
+            /** @description What came after `since` is not all there any more: call `client.boot`. */
+            reset: boolean;
+        };
+        /** @description An event of a type that is not in this document: pass over it. */
+        OtherEvent: {
+            /** Format: int64 */
+            seq?: number | null;
+            type: string;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            at: number;
+            data: {
+                [key: string]: unknown;
+            };
+        };
+        /** @description What the browser needs to make a passkey, or to use one. */
+        Start: {
+            /** @description To send back with what the browser answers: within 5 minutes, and once. */
+            attempt: string;
+            /** @description What `navigator.credentials` takes, in the JSON form of the standard. */
+            options: {
+                [key: string]: unknown;
+            };
+        };
+        SetupDone: {
+            account: components["schemas"]["Account"];
+            workspace: components["schemas"]["MyWorkspace"];
+        };
+        /** @description Where the browser goes next, to come to the login provider. */
+        ToProvider: {
+            /** @description A path of this server. It works once, within 5 minutes, and in this browser only. */
+            url: string;
         };
         WorkspaceUpdatedEvent: {
             /**
@@ -3212,7 +3428,7 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    "server.info": {
+    "workspace.list": {
         parameters: {
             query?: never;
             header?: never;
@@ -3231,7 +3447,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ServerInfo"];
+                    "application/json": components["schemas"]["ServerWorkspaceList"];
                 };
             };
             /** @description Not done */
@@ -3245,7 +3461,7 @@ export interface operations {
             };
         };
     };
-    "setup.start": {
+    "workspace.create": {
         parameters: {
             query?: never;
             header?: never;
@@ -3254,7 +3470,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["StartSetup"];
+                "application/json": components["schemas"]["CreateWorkspace"];
             };
         };
         responses: {
@@ -3264,7 +3480,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Start"];
+                    "application/json": components["schemas"]["MyWorkspace"];
                 };
             };
             /** @description Not done */
@@ -3278,7 +3494,7 @@ export interface operations {
             };
         };
     };
-    "setup.finish": {
+    "invite.show": {
         parameters: {
             query?: never;
             header?: never;
@@ -3287,7 +3503,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["FinishPasskey"];
+                "application/json": components["schemas"]["InviteLink"];
             };
         };
         responses: {
@@ -3297,7 +3513,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SetupDone"];
+                    "application/json": components["schemas"]["InviteShown"];
                 };
             };
             /** @description Not done */
@@ -3311,7 +3527,7 @@ export interface operations {
             };
         };
     };
-    "auth.start": {
+    "invite.join": {
         parameters: {
             query?: never;
             header?: never;
@@ -3320,7 +3536,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Nothing"];
+                "application/json": components["schemas"]["InviteLink"];
             };
         };
         responses: {
@@ -3330,7 +3546,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Start"];
+                    "application/json": components["schemas"]["MyWorkspace"];
                 };
             };
             /** @description Not done */
@@ -3344,7 +3560,7 @@ export interface operations {
             };
         };
     };
-    "auth.finish": {
+    "account.list": {
         parameters: {
             query?: never;
             header?: never;
@@ -3353,7 +3569,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Finish"];
+                "application/json": components["schemas"]["ListAccounts"];
             };
         };
         responses: {
@@ -3363,205 +3579,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Account"];
-                };
-            };
-            /** @description Not done */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    "auth.use_link": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UseSignInLink"];
-            };
-        };
-        responses: {
-            /** @description Done */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Account"];
-                };
-            };
-            /** @description Not done */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    "auth.use_provider": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UseProvider"];
-            };
-        };
-        responses: {
-            /** @description Done */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ToProvider"];
-                };
-            };
-            /** @description Not done */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    "auth.demo": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PickDemoPerson"];
-            };
-        };
-        responses: {
-            /** @description Done */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Account"];
-                };
-            };
-            /** @description Not done */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    "auth.logout": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["Nothing"];
-            };
-        };
-        responses: {
-            /** @description Done */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Done"];
-                };
-            };
-            /** @description Not done */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    "auth.list_sessions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["Nothing"];
-            };
-        };
-        responses: {
-            /** @description Done */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionList"];
-                };
-            };
-            /** @description Not done */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    "auth.revoke_session": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RevokeSession"];
-            };
-        };
-        responses: {
-            /** @description Done */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Done"];
+                    "application/json": components["schemas"]["ServerAccountList"];
                 };
             };
             /** @description Not done */
@@ -3674,39 +3692,6 @@ export interface operations {
             };
         };
     };
-    "account.list": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ListAccounts"];
-            };
-        };
-        responses: {
-            /** @description Done */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ServerAccountList"];
-                };
-            };
-            /** @description Not done */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
     "account.set_admin": {
         parameters: {
             query?: never;
@@ -3740,7 +3725,7 @@ export interface operations {
             };
         };
     };
-    "passkey.start": {
+    "auth.list_sessions": {
         parameters: {
             query?: never;
             header?: never;
@@ -3759,7 +3744,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Start"];
+                    "application/json": components["schemas"]["SessionList"];
                 };
             };
             /** @description Not done */
@@ -3773,7 +3758,7 @@ export interface operations {
             };
         };
     };
-    "passkey.finish": {
+    "auth.revoke_session": {
         parameters: {
             query?: never;
             header?: never;
@@ -3782,7 +3767,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["FinishPasskey"];
+                "application/json": components["schemas"]["RevokeSession"];
             };
         };
         responses: {
@@ -3792,7 +3777,40 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Passkey"];
+                    "application/json": components["schemas"]["Done"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "auth.logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Nothing"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Done"];
                 };
             };
             /** @description Not done */
@@ -3826,6 +3844,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PasskeyList"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "passkey.create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePasskey"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Passkey"];
                 };
             };
             /** @description Not done */
@@ -3914,7 +3965,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["UseProvider"];
+                "application/json": components["schemas"]["Nothing"];
             };
         };
         responses: {
@@ -3924,40 +3975,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ToProvider"];
-                };
-            };
-            /** @description Not done */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    "provider.again": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UseProvider"];
-            };
-        };
-        responses: {
-            /** @description Done */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ToProvider"];
+                    "application/json": components["schemas"]["Done"];
                 };
             };
             /** @description Not done */
@@ -4004,7 +4022,7 @@ export interface operations {
             };
         };
     };
-    "workspace.list": {
+    "server.info": {
         parameters: {
             query?: never;
             header?: never;
@@ -4023,7 +4041,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ServerWorkspaceList"];
+                    "application/json": components["schemas"]["ServerInfo"];
                 };
             };
             /** @description Not done */
@@ -4037,40 +4055,7 @@ export interface operations {
             };
         };
     };
-    "workspace.create": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateWorkspace"];
-            };
-        };
-        responses: {
-            /** @description Done */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MyWorkspace"];
-                };
-            };
-            /** @description Not done */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    "client.boot": {
+    "message.list": {
         parameters: {
             query?: never;
             header?: never;
@@ -4081,7 +4066,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Nothing"];
+                "application/json": components["schemas"]["ListMessages"];
             };
         };
         responses: {
@@ -4091,7 +4076,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Boot"];
+                    "application/json": components["schemas"]["MessagePage"];
                 };
             };
             /** @description Not done */
@@ -4105,7 +4090,7 @@ export interface operations {
             };
         };
     };
-    "event.list": {
+    "message.search": {
         parameters: {
             query?: never;
             header?: never;
@@ -4116,7 +4101,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ListEvents"];
+                "application/json": components["schemas"]["SearchMessages"];
             };
         };
         responses: {
@@ -4126,7 +4111,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EventPage"];
+                    "application/json": components["schemas"]["MessageList"];
                 };
             };
             /** @description Not done */
@@ -4140,7 +4125,7 @@ export interface operations {
             };
         };
     };
-    "workspace.update": {
+    "message.show": {
         parameters: {
             query?: never;
             header?: never;
@@ -4151,7 +4136,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["UpdateWorkspace"];
+                "application/json": components["schemas"]["OneMessage"];
             };
         };
         responses: {
@@ -4161,7 +4146,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Workspace"];
+                    "application/json": components["schemas"]["Message"];
                 };
             };
             /** @description Not done */
@@ -4175,7 +4160,7 @@ export interface operations {
             };
         };
     };
-    "user.list": {
+    "message.send": {
         parameters: {
             query?: never;
             header?: never;
@@ -4186,7 +4171,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ListUsers"];
+                "application/json": components["schemas"]["SendMessage"];
             };
         };
         responses: {
@@ -4196,7 +4181,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UserList"];
+                    "application/json": components["schemas"]["Message"];
                 };
             };
             /** @description Not done */
@@ -4210,7 +4195,7 @@ export interface operations {
             };
         };
     };
-    "user.show": {
+    "message.edit": {
         parameters: {
             query?: never;
             header?: never;
@@ -4221,7 +4206,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["OneUser"];
+                "application/json": components["schemas"]["EditMessage"];
             };
         };
         responses: {
@@ -4231,7 +4216,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["User"];
+                    "application/json": components["schemas"]["Message"];
                 };
             };
             /** @description Not done */
@@ -4245,7 +4230,7 @@ export interface operations {
             };
         };
     };
-    "user.update": {
+    "message.react": {
         parameters: {
             query?: never;
             header?: never;
@@ -4256,7 +4241,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["UpdateUser"];
+                "application/json": components["schemas"]["ReactToMessage"];
             };
         };
         responses: {
@@ -4266,7 +4251,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Me"];
+                    "application/json": components["schemas"]["Message"];
                 };
             };
             /** @description Not done */
@@ -4280,7 +4265,7 @@ export interface operations {
             };
         };
     };
-    "user.set_role": {
+    "message.unreact": {
         parameters: {
             query?: never;
             header?: never;
@@ -4291,7 +4276,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SetRole"];
+                "application/json": components["schemas"]["ReactToMessage"];
             };
         };
         responses: {
@@ -4301,7 +4286,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["User"];
+                    "application/json": components["schemas"]["Message"];
                 };
             };
             /** @description Not done */
@@ -4315,7 +4300,7 @@ export interface operations {
             };
         };
     };
-    "user.deactivate": {
+    "message.delete": {
         parameters: {
             query?: never;
             header?: never;
@@ -4326,182 +4311,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["OneUser"];
-            };
-        };
-        responses: {
-            /** @description Done */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["User"];
-                };
-            };
-            /** @description Not done */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    "user.reactivate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["OneUser"];
-            };
-        };
-        responses: {
-            /** @description Done */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["User"];
-                };
-            };
-            /** @description Not done */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    "user.create_bot": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateBot"];
-            };
-        };
-        responses: {
-            /** @description Done */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["User"];
-                };
-            };
-            /** @description Not done */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    "token.create": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateToken"];
-            };
-        };
-        responses: {
-            /** @description Done */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["NewToken"];
-                };
-            };
-            /** @description Not done */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    "token.list": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ListTokens"];
-            };
-        };
-        responses: {
-            /** @description Done */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TokenList"];
-                };
-            };
-            /** @description Not done */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    "token.revoke": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RevokeToken"];
+                "application/json": components["schemas"]["OneMessage"];
             };
         };
         responses: {
@@ -4512,41 +4322,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Done"];
-                };
-            };
-            /** @description Not done */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    "channel.create": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateChannel"];
-            };
-        };
-        responses: {
-            /** @description Done */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Channel"];
                 };
             };
             /** @description Not done */
@@ -4606,7 +4381,42 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["OneChannel"];
+                "application/json": components["schemas"]["OneChat"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Channel"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "channel.create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateChannel"];
             };
         };
         responses: {
@@ -4642,76 +4452,6 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateChannel"];
-            };
-        };
-        responses: {
-            /** @description Done */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Channel"];
-                };
-            };
-            /** @description Not done */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    "channel.archive": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["OneChannel"];
-            };
-        };
-        responses: {
-            /** @description Done */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Channel"];
-                };
-            };
-            /** @description Not done */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    "channel.unarchive": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["OneChannel"];
             };
         };
         responses: {
@@ -4980,7 +4720,7 @@ export interface operations {
             };
         };
     };
-    "dm.open": {
+    "channel.archive": {
         parameters: {
             query?: never;
             header?: never;
@@ -4991,7 +4731,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["OpenDm"];
+                "application/json": components["schemas"]["OneChannel"];
             };
         };
         responses: {
@@ -5015,7 +4755,7 @@ export interface operations {
             };
         };
     };
-    "message.send": {
+    "channel.unarchive": {
         parameters: {
             query?: never;
             header?: never;
@@ -5026,7 +4766,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SendMessage"];
+                "application/json": components["schemas"]["OneChannel"];
             };
         };
         responses: {
@@ -5036,7 +4776,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Message"];
+                    "application/json": components["schemas"]["Channel"];
                 };
             };
             /** @description Not done */
@@ -5050,7 +4790,7 @@ export interface operations {
             };
         };
     };
-    "message.list": {
+    "dm.open": {
         parameters: {
             query?: never;
             header?: never;
@@ -5061,7 +4801,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ListMessages"];
+                "application/json": components["schemas"]["OpenDm"];
             };
         };
         responses: {
@@ -5071,217 +4811,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MessagePage"];
-                };
-            };
-            /** @description Not done */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    "message.show": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["OneMessage"];
-            };
-        };
-        responses: {
-            /** @description Done */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Message"];
-                };
-            };
-            /** @description Not done */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    "message.edit": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["EditMessage"];
-            };
-        };
-        responses: {
-            /** @description Done */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Message"];
-                };
-            };
-            /** @description Not done */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    "message.delete": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["OneMessage"];
-            };
-        };
-        responses: {
-            /** @description Done */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Done"];
-                };
-            };
-            /** @description Not done */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    "message.react": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ReactToMessage"];
-            };
-        };
-        responses: {
-            /** @description Done */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Message"];
-                };
-            };
-            /** @description Not done */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    "message.unreact": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ReactToMessage"];
-            };
-        };
-        responses: {
-            /** @description Done */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Message"];
-                };
-            };
-            /** @description Not done */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    "message.search": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SearchMessages"];
-            };
-        };
-        responses: {
-            /** @description Done */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MessageList"];
+                    "application/json": components["schemas"]["Channel"];
                 };
             };
             /** @description Not done */
@@ -5365,7 +4895,7 @@ export interface operations {
             };
         };
     };
-    "typing.start": {
+    "user.list": {
         parameters: {
             query?: never;
             header?: never;
@@ -5376,7 +4906,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["OneChannel"];
+                "application/json": components["schemas"]["ListUsers"];
             };
         };
         responses: {
@@ -5386,7 +4916,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Done"];
+                    "application/json": components["schemas"]["UserList"];
                 };
             };
             /** @description Not done */
@@ -5400,7 +4930,7 @@ export interface operations {
             };
         };
     };
-    "presence.set": {
+    "user.show": {
         parameters: {
             query?: never;
             header?: never;
@@ -5411,7 +4941,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SetPresence"];
+                "application/json": components["schemas"]["OneUser"];
             };
         };
         responses: {
@@ -5421,7 +4951,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Done"];
+                    "application/json": components["schemas"]["User"];
                 };
             };
             /** @description Not done */
@@ -5435,7 +4965,182 @@ export interface operations {
             };
         };
     };
-    "push.key": {
+    "user.create_bot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateBot"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "user.update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateUser"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "user.set_role": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetRole"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "user.deactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OneUser"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "user.reactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OneUser"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "invite.list": {
         parameters: {
             query?: never;
             header?: never;
@@ -5456,7 +5161,427 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PushKey"];
+                    "application/json": components["schemas"]["InviteList"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "invite.create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateInvite"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewInvite"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "invite.revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevokeInvite"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Done"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "workspace.update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateWorkspace"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workspace"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "token.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListTokens"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenList"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "token.create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateToken"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewToken"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "token.revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevokeToken"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Done"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "webhook.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Nothing"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookList"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "webhook.create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateWebhook"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewWebhook"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "webhook.delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteWebhook"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Done"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "client.boot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Nothing"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Boot"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "event.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListEvents"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventPage"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "typing.start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OneChat"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Done"];
                 };
             };
             /** @description Not done */
@@ -5481,7 +5606,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SubscribePush"];
+                "application/json": components["schemas"]["Nothing"];
             };
         };
         responses: {
@@ -5540,18 +5665,16 @@ export interface operations {
             };
         };
     };
-    "invite.create": {
+    "setup.start": {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                workspace: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CreateInvite"];
+                "application/json": components["schemas"]["StartSetup"];
             };
         };
         responses: {
@@ -5561,7 +5684,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NewInvite"];
+                    "application/json": components["schemas"]["Start"];
                 };
             };
             /** @description Not done */
@@ -5575,13 +5698,44 @@ export interface operations {
             };
         };
     };
-    "invite.list": {
+    "setup.finish": {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                workspace: string;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FinishPasskey"];
             };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupDone"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "auth.start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
             cookie?: never;
         };
         requestBody: {
@@ -5596,7 +5750,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InviteList"];
+                    "application/json": components["schemas"]["Start"];
                 };
             };
             /** @description Not done */
@@ -5610,18 +5764,16 @@ export interface operations {
             };
         };
     };
-    "invite.revoke": {
+    "auth.finish": {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                workspace: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["RevokeInvite"];
+                "application/json": components["schemas"]["Finish"];
             };
         };
         responses: {
@@ -5631,7 +5783,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Done"];
+                    "application/json": components["schemas"]["Account"];
                 };
             };
             /** @description Not done */
@@ -5645,18 +5797,16 @@ export interface operations {
             };
         };
     };
-    "invite.show": {
+    "auth.use_link": {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                workspace: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ShowInvite"];
+                "application/json": components["schemas"]["UseSignInLink"];
             };
         };
         responses: {
@@ -5666,7 +5816,205 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InviteShown"];
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "auth.use_provider": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UseProvider"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToProvider"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "auth.demo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PickDemoPerson"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "passkey.start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Nothing"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Start"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "passkey.finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FinishPasskey"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Passkey"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "provider.start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UseProvider"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToProvider"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "provider.again": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UseProvider"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToProvider"];
                 };
             };
             /** @description Not done */
@@ -5785,77 +6133,7 @@ export interface operations {
             };
         };
     };
-    "invite.join": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["JoinInvite"];
-            };
-        };
-        responses: {
-            /** @description Done */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["User"];
-                };
-            };
-            /** @description Not done */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    "webhook.create": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateWebhook"];
-            };
-        };
-        responses: {
-            /** @description Done */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["NewWebhook"];
-                };
-            };
-            /** @description Not done */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    "webhook.list": {
+    "push.key": {
         parameters: {
             query?: never;
             header?: never;
@@ -5876,7 +6154,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WebhookList"];
+                    "application/json": components["schemas"]["PushKey"];
                 };
             };
             /** @description Not done */
@@ -5890,7 +6168,7 @@ export interface operations {
             };
         };
     };
-    "webhook.delete": {
+    "push.keep": {
         parameters: {
             query?: never;
             header?: never;
@@ -5901,7 +6179,42 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DeleteWebhook"];
+                "application/json": components["schemas"]["KeepPush"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Done"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "presence.set": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetPresence"];
             };
         };
         responses: {

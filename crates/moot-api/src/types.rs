@@ -491,12 +491,30 @@ pub enum UserRef {
     Handle(String),
 }
 
-/// A channel's id, or its name.
+/// A channel's id, or its name. Or `@` and somebody's handle: the direct message of the two of you.
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(untagged, expecting = "expected a channel's id or its name")]
 pub enum ChannelRef {
     Id(i64),
     Name(String),
+}
+
+impl ChannelRef {
+    /// Whom `@tom` names.
+    pub fn person(&self) -> Option<UserRef> {
+        match self {
+            Self::Name(text) if text.trim().starts_with('@') => Some(UserRef::Handle(text.trim().into())),
+            _ => None,
+        }
+    }
+}
+
+/// A moment: Unix milliseconds, or a text such as `2026-03-12` or `3d`, which the server reads with its own clock.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(untagged, expecting = "expected a date, or how long ago")]
+pub enum When {
+    At(Time),
+    Text(String),
 }
 
 /// All that a client starts with, as it was at one moment.
@@ -523,11 +541,13 @@ pub struct Boot {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StartSetup {
-    /// What stands behind `#` in the setup link
+    /// What stands behind # in the setup link
     pub token: String,
+    /// The name that people see
     pub workspace_name: String,
-    /// Where it is: 2 to 32 small letters, digits and dashes. It cannot be changed later
+    /// Its place behind the address of the server: 2 to 32 small letters, digits and dashes. It cannot change later
     pub workspace_address: String,
+    /// Your name
     pub name: String,
     /// What people type after @ to mention you
     pub handle: String,
@@ -545,7 +565,7 @@ pub struct Finish {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UseSignInLink {
-    /// What stands behind `#` in the sign-in link
+    /// What stands behind # in the sign-in link
     pub token: String,
 }
 
@@ -571,7 +591,7 @@ pub struct PickDemoPerson {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RevokeSession {
-    /// Its id, from the list
+    /// The browser: the id that auth list-sessions shows
     pub session_id: i64,
 }
 
@@ -585,25 +605,27 @@ pub struct UpdateAccount {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListAccounts {
-    /// How many at once, 1000 at most
+    /// How many at once
     #[serde(default = "page")]
+    #[schemars(range(max = 1000))]
     pub limit: u32,
-    /// The next_cursor of the page before
+    /// Where to go on: the next_cursor of the answer before
     pub cursor: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetServerAdmin {
-    /// Whose account it is: their handle, and never an id
+    /// A person: the handle
     pub account: String,
+    /// Whether they are a server admin from now on
     pub server_admin: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MakeSignInLink {
-    /// Whom it signs in: their handle, and never an id. Without it: you
+    /// A person: the handle [default: you]
     pub account: Option<String>,
 }
 
@@ -619,15 +641,22 @@ pub struct FinishPasskey {
     pub attempt: String,
     /// What the browser answered, in the JSON form of the standard
     pub credential: Map<String, Value>,
-    /// What to call it, such as "Safari on Mac"
+    /// What to call it, such as Safari on Mac
     #[serde(default = "a_passkey")]
     pub name: String,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct CreatePasskey {
+    /// What to call it, such as Safari on Mac [default: the browser that makes it]
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct UpdatePasskey {
-    /// Its id, from the list
+    /// The passkey: its id
     pub passkey_id: i64,
     /// The new name
     pub name: String,
@@ -636,15 +665,16 @@ pub struct UpdatePasskey {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DeletePasskey {
-    /// Its id, from the list
+    /// The passkey: its id
     pub passkey_id: i64,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreateWorkspace {
+    /// The name that people see
     pub name: String,
-    /// 2 to 32 small letters, digits and dashes. It cannot be changed later
+    /// Its place behind the address of the server: 2 to 32 small letters, digits and dashes. It cannot change later
     pub address: String,
 }
 
@@ -663,17 +693,18 @@ fn page() -> u32 {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListUsers {
-    /// How many at once, 1000 at most
+    /// How many at once
     #[serde(default = "page")]
+    #[schemars(range(max = 1000))]
     pub limit: u32,
-    /// The next_cursor of the page before
+    /// Where to go on: the next_cursor of the answer before
     pub cursor: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OneUser {
-    /// A handle, or an id
+    /// A person or a bot: the handle, or the id
     pub user: UserRef,
 }
 
@@ -682,41 +713,42 @@ pub struct OneUser {
 pub struct UpdateUser {
     /// The new name, in this workspace
     pub name: Option<String>,
-    /// A new handle for a bot. People change theirs in their account
+    /// The new handle of a bot. Yours is in your account
     pub handle: Option<String>,
-    /// What they are doing. An empty one takes the status away
+    /// The new status, such as At the workshop. "" takes it away
     pub status: Option<String>,
-    /// A picture that you uploaded: its id. PNG, JPEG, GIF or WebP, at most 2 MB
+    /// The new picture: the id of a PNG, JPEG, GIF or WebP that you uploaded, 2 MB at most
     pub avatar_id: Option<i64>,
-    /// Takes the picture away
+    /// Take the picture away
     #[serde(default)]
     pub remove_avatar: bool,
-    /// What to hear of in channels without a level of their own: every message, only what is for you, or nothing
+    /// What to hear of in channels without a level of their own
     pub notify: Option<Notify>,
-    /// A bot, when you are an admin. Without it: you
+    /// The bot to change [default: you]
     pub user: Option<UserRef>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetRole {
-    /// A handle, or an id
+    /// A person or a bot: the handle, or the id
     pub user: UserRef,
-    /// What they are from now on. Only an owner can make another owner
+    /// What they are from now on
     pub role: Role,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreateBot {
-    /// What people type after @ to mention it
+    /// What people type after @ to mention the bot
     pub handle: String,
-    /// What stands above its messages
+    /// The name above its messages
     pub name: String,
 }
 
 /// Who can read a new channel: everyone, or only the people in it.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+// `Serialize` puts the default into the schema.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum NewChannelKind {
     #[default]
@@ -727,12 +759,12 @@ pub enum NewChannelKind {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreateChannel {
-    /// Letters, numbers, dashes and underscores
+    /// The name: letters, numbers, dashes and underscores
     pub name: String,
-    /// Whether everyone can find and read it, or only the people in it
+    /// Who can find and read it: everyone, or only the people in it
     #[serde(default)]
     pub kind: NewChannelKind,
-    /// What it is for
+    /// What the channel is for
     #[serde(default)]
     pub topic: String,
 }
@@ -740,44 +772,54 @@ pub struct CreateChannel {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListChannels {
-    /// Also the archived ones
+    /// Include the archived ones
     #[serde(default)]
     pub include_archived: bool,
-    /// How many at once, 1000 at most
+    /// How many at once
     #[serde(default = "page")]
+    #[schemars(range(max = 1000))]
     pub limit: u32,
-    /// The next_cursor of the page before
+    /// Where to go on: the next_cursor of the answer before
     pub cursor: Option<String>,
 }
 
-/// For what needs nothing but the channel.
+/// For what needs nothing but the channel, and cannot be done to a direct message.
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OneChannel {
-    /// The channel's name, or its id
+    /// A channel: its name, or its id
+    pub channel: ChannelRef,
+}
+
+/// The same for what can be done to a direct message too.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OneChat {
+    /// A channel: its name, or its id. Or a person: @tom
     pub channel: ChannelRef,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateChannel {
-    /// The channel's name, or its id
+    /// A channel: its name, or its id
     pub channel: ChannelRef,
     /// The new name
     pub name: Option<String>,
-    /// What it is for. An empty one takes the topic away
+    /// The new topic. "" takes it away
     pub topic: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListMembers {
-    /// The channel's name, or its id
+    /// A channel: its name, or its id. Or a person: @tom
     pub channel: ChannelRef,
-    /// How many at once, 1000 at most
+    /// How many at once
     #[serde(default = "page")]
+    #[schemars(range(max = 1000))]
     pub limit: u32,
-    /// The next_cursor of the page before
+    /// Where to go on: the next_cursor of the answer before
     pub cursor: Option<String>,
 }
 
@@ -785,47 +827,49 @@ pub struct ListMembers {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OneMember {
-    /// The channel's name, or its id
+    /// A channel: its name, or its id
     pub channel: ChannelRef,
-    /// The person's handle, or their id
+    /// A person or a bot: the handle, or the id
     pub user: UserRef,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OpenDm {
-    /// Their handles, or their ids: 1 to 8. You are in it anyway
+    /// The people and bots: 1 to 8 handles or ids. Only yourself gives your notes
     pub users: Vec<UserRef>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SendMessage {
-    /// The channel's name, or its id
+    /// A channel: its name, or its id. Or a person: @tom
     pub channel: ChannelRef,
-    /// What it says, in Markdown
+    /// What it says, in Markdown. It may be left out when there are files
     #[serde(default)]
     pub text: String,
-    /// A message's id: this answers it, in its thread
+    /// Answer this message, in its thread
     pub thread_id: Option<i64>,
-    /// Ids of files that you uploaded and have not sent yet, 10 at most, in the order in which they are to stand. With one the text may be empty
+    /// A file that you uploaded and have not sent yet: its id. Up to 10, in this order
     #[serde(default)]
     pub file_ids: Vec<i64>,
-    /// Any text of your own, up to 64 characters. The same one again sends nothing, and answers with the first message
+    /// A text of your own, new for each message. A second try with the same one sends nothing new
     pub nonce: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OneFile {
+    /// The file: its id
     pub file_id: i64,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DeleteFile {
+    /// The file: its id
     pub file_id: i64,
-    /// Only when no message has it yet. One that was sent stays
+    /// Only when it was not sent yet
     #[serde(default)]
     pub only_unsent: bool,
 }
@@ -838,18 +882,19 @@ fn fifty() -> u32 {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListMessages {
-    /// The channel's name, or its id
+    /// A channel: its name, or its id. Or a person: @tom
     pub channel: ChannelRef,
-    /// A message's id: its replies, and not the channel's own messages
+    /// Only this message and the replies to it
     pub thread_id: Option<i64>,
-    /// A message's id: the newest ones before it
+    /// The ones just before this message
     pub before: Option<i64>,
-    /// A message's id: the oldest ones after it
+    /// The ones just after this message
     pub after: Option<i64>,
-    /// A message's id: that one, with those before and after it
+    /// This message, with some before and after it
     pub around: Option<i64>,
-    /// How many at once, 200 at most
+    /// How many at once
     #[serde(default = "fifty")]
+    #[schemars(range(max = 200))]
     pub limit: u32,
 }
 
@@ -862,21 +907,21 @@ fn twenty() -> u32 {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SearchMessages {
-    /// Words, and "words in a row" between double quotes. A message has to have all of them. A word also finds longer ones that
-    /// start with it
+    /// What to look for. Put words that stand together between double quotes
     pub query: String,
-    /// Only in this channel: its name, or its id
+    /// Only in this channel, or with this person: @tom
     pub channel: Option<ChannelRef>,
-    /// Only what this person or bot wrote: a handle, or an id
+    /// Only from this person or bot
     pub author: Option<UserRef>,
-    /// Only what was sent from this moment on
-    pub from: Option<Time>,
-    /// Only what was sent before this moment
-    pub to: Option<Time>,
-    /// How many at once, 100 at most
+    /// Only what was sent from then on: 2026-03-12, 3d or 12h
+    pub from: Option<When>,
+    /// Only what was sent before then: 2026-03-12, 3d or 12h
+    pub to: Option<When>,
+    /// How many at once
     #[serde(default = "twenty")]
+    #[schemars(range(max = 100))]
     pub limit: u32,
-    /// The `next_cursor` of the page before
+    /// Where to go on: the next_cursor of the answer before
     pub cursor: Option<String>,
 }
 
@@ -884,9 +929,9 @@ pub struct SearchMessages {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MarkRead {
-    /// The channel's name, or its id
+    /// A channel: its name, or its id. Or a person: @tom
     pub channel: ChannelRef,
-    /// The last message that you have read. Without one: the newest of the channel
+    /// The last message that you have read [default: the newest]
     pub message_id: Option<i64>,
 }
 
@@ -894,9 +939,11 @@ pub struct MarkRead {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetNotify {
-    /// The channel's name, or its id
+    /// A channel: its name, or its id. Or a person: @tom
     pub channel: ChannelRef,
-    /// Every message, only what is for you, or nothing. With `default`, or without it: your level for all channels
+    /// What to hear of
+    // Always there. An `Option`, so that the handler says what is missing, and where.
+    #[schemars(required)]
     pub notify: Option<Level>,
 }
 
@@ -908,10 +955,11 @@ fn hundred() -> u32 {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListEvents {
-    /// The seq of the answer before: what happened after it. Without one: nothing yet, and the seq to go on from
+    /// The seq of the answer before
     pub since: Option<i64>,
-    /// How many at once, 500 at most
+    /// How many at once
     #[serde(default = "hundred")]
+    #[schemars(range(max = 500))]
     pub limit: u32,
 }
 
@@ -919,23 +967,23 @@ pub struct ListEvents {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OneMessage {
-    /// Its id
+    /// The message: its id
     pub message_id: i64,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EditMessage {
-    /// Its id
+    /// The message: its id
     pub message_id: i64,
-    /// What it says from now on, in Markdown
+    /// The new text, in Markdown
     pub text: String,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReactToMessage {
-    /// Its id
+    /// The message: its id
     pub message_id: i64,
     /// One emoji: 🎉
     pub emoji: String,
@@ -967,7 +1015,7 @@ pub struct PushKey {
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct SubscribePush {
+pub struct KeepPush {
     /// Where the push service takes them, from the browser's subscription
     pub endpoint: String,
     /// The browser's public key, in base64url
@@ -979,47 +1027,44 @@ pub struct SubscribePush {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UnsubscribePush {
-    /// The one that the browser subscribed with
-    pub endpoint: String,
+    /// Only the browser with this address for notifications [default: all of yours]
+    pub endpoint: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreateInvite {
-    /// How many days it works, 30 at most
+    /// How many days it works
     #[serde(default = "week")]
+    #[schemars(range(max = 30))]
     pub days: u32,
-    /// How many people can use it, 100 at most
+    /// How many people can use it
     #[serde(default = "ten")]
+    #[schemars(range(max = 100))]
     pub max_uses: u32,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RevokeInvite {
-    /// Its id, from the list
+    /// The invite: its id
     pub invite_id: i64,
 }
 
+/// For what needs nothing but the invite link.
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct ShowInvite {
-    /// What stands behind `#` in the invite link
-    pub token: String,
-}
-
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct JoinInvite {
-    /// What stands behind `#` in the invite link
-    pub token: String,
+pub struct InviteLink {
+    /// The whole link that you got. Put it between quotes
+    pub url: String,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StartInvite {
-    /// What stands behind `#` in the invite link
+    /// What stands behind # in the invite link
     pub token: String,
+    /// Your name
     pub name: String,
     /// What people type after @ to mention you
     pub handle: String,
@@ -1028,42 +1073,42 @@ pub struct StartInvite {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreateToken {
-    /// What it is for, such as "laptop"
+    /// What it is for, such as laptop
     pub name: String,
-    /// A bot, when it is for one. Only an admin can do that
+    /// The bot that it is for. Only admins can [default: you]
     pub user: Option<UserRef>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListTokens {
-    /// A bot, to see its tokens. Only an admin can do that
+    /// A bot, to see its tokens. Only admins can [default: you]
     pub user: Option<UserRef>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RevokeToken {
-    /// Its id, from the list
+    /// The token: its id
     pub token_id: i64,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreateWebhook {
-    /// Whether it posts into a channel, or gets the events of the workspace
+    /// Which way the messages go
     pub kind: WebhookKind,
-    /// What stands above its messages. An outgoing one is called as its host without it
+    /// The name above its messages. An outgoing one is called after its host without it
     pub name: Option<String>,
-    /// Incoming: the channel it posts in, by name or id
+    /// For incoming: the channel that it posts in
     pub channel: Option<ChannelRef>,
-    /// Outgoing: where the events go, with https:// or http://
+    /// For outgoing: the address to send to
     pub url: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DeleteWebhook {
-    /// Its id, from the list
+    /// The webhook: its id
     pub webhook_id: i64,
 }

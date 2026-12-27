@@ -146,7 +146,7 @@ fn conflict(text: impl Into<String>) -> store::Error {
 }
 
 pub async fn set_role(app: &App, cx: &Cx, input: SetRole) -> Result<User, ApiError> {
-    let me = cx.with_a_session()?.id;
+    let me = cx.caller()?.id;
     let SetRole { user, role } = input;
     let changed = app.store.write(move |tx, out| {
         let (me, user) = beneath(tx, me, &user)?;

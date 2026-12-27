@@ -1,5 +1,9 @@
-//! A moment, as one types it on a command line and as people read it there: contract.md, section 1, `Time`. In UTC, so no library
-//! for dates is needed.
+//! A moment, as somebody types it and as people read it on a command line: contract.md, section 1, `Time` and `When`. In UTC, so no
+//! library for dates is needed.
+
+use moot_api::{ApiError, Time, When};
+
+use crate::ops::invalid;
 
 const DAY: i64 = 86_400_000;
 
@@ -22,7 +26,7 @@ fn civil(days: i64) -> (i64, i64, i64) {
 }
 
 /// `2026-03-12` (midnight UTC), `3d` or `12h` (ago), or Unix milliseconds.
-pub fn parse(typed: &str, now: i64) -> Result<i64, &'static str> {
+fn parse(typed: &str, now: i64) -> Option<i64> {
     let ago = |end, unit: i64| typed.strip_suffix(end)?.parse::<u32>().ok().map(|n| now - i64::from(n) * unit);
     let date = || {
         let mut parts = typed.splitn(3, '-').map(|part| part.parse::<u32>().ok().map(i64::from));
@@ -31,8 +35,18 @@ pub fn parse(typed: &str, now: i64) -> Result<i64, &'static str> {
         // Back again, because there is no 30 February.
         (typed.len() == 10 && civil(day) == (y, m, d)).then_some(day * DAY)
     };
-    let found = ago('d', DAY).or_else(|| ago('h', 3_600_000)).or_else(|| typed.parse().ok()).or_else(date);
-    found.ok_or("write a date (2026-03-12), or how long ago (3d, 12h)")
+    ago('d', DAY).or_else(|| ago('h', 3_600_000)).or_else(|| typed.parse().ok()).or_else(date)
+}
+
+/// The moment that somebody asks for.
+pub fn moment(when: &When, now: i64) -> Result<Time, ApiError> {
+    match when {
+        When::At(at) => Ok(*at),
+        When::Text(typed) => {
+            let at = parse(typed.trim(), now).map(Time);
+            at.ok_or_else(|| invalid("Write a date (2026-03-12), or how long ago (3d, 12h)."))
+        }
+    }
 }
 
 /// `2026-03-12 14:30Z`
@@ -57,12 +71,12 @@ mod tests {
             ("0d", now),
             ("1773325800000", now),
         ] {
-            assert_eq!(parse(typed, now), Ok(moment), "{typed}");
+            assert_eq!(parse(typed, now), Some(moment), "{typed}");
         }
         for typed in
             ["", "d", "yesterday", "2026-02-30", "2026-3-12", "2026-13-01", "12-03-2026", "3 d", "-3d", "99999999999d"]
         {
-            assert!(parse(typed, now).is_err(), "{typed}");
+            assert!(parse(typed, now).is_none(), "{typed}");
         }
     }
 

@@ -6,7 +6,7 @@ use moot_api::{
 use super::channel::can_write;
 use super::{Cx, Page, invalid};
 use crate::store::{self, Out, Part, Sent, Transaction};
-use crate::{App, auth, mentions, push, text};
+use crate::{App, auth, mentions, push, text, time};
 
 /// The longest page of messages. Whoever asks for more gets this.
 const LONGEST: u32 = 200;
@@ -28,11 +28,14 @@ pub async fn send(app: &App, cx: &Cx, input: SendMessage) -> Result<Message, Api
     input.nonce.as_deref().map_or(Ok(()), text::nonce).map_err(|e| e.at("nonce"))?;
     let now = app.clock.now();
     let send = move |tx: &Transaction, out: &mut Out| {
-        let channel = store::readable(tx, &input.channel, me)?;
+        let sent = input.nonce.as_deref().map(|nonce| store::message_with_nonce(tx, me, nonce)).transpose()?.flatten();
+        let channel = match input.channel.person() {
+            // The first message to somebody makes the place for it.
+            Some(person) if sent.is_none() => super::dm::with(tx, out, &[person], me, now)?,
+            _ => store::readable(tx, &input.channel, me)?,
+        };
         // Before the rest: whoever tries again gets the answer that was lost, also when the channel has been archived since.
-        if let Some(nonce) = &input.nonce
-            && let Some(first) = store::message_with_nonce(tx, me, nonce)?
-        {
+        if let Some(first) = sent {
             // It can be in another channel, and one that they are out of since.
             return if store::can_read(tx, first.channel_id, me)? { Ok((first, false)) } else { Err(gone().into()) };
         }
@@ -188,6 +191,9 @@ pub async fn search(app: &App, cx: &Cx, input: SearchMessages) -> Result<List<Me
     let me = cx.caller()?.id;
     let page = Page::of(input.limit.min(MOST_FOUND), input.cursor.as_deref())?;
     text::query(&input.query).map_err(|e| e.at("query"))?;
+    let now = app.clock.now().0;
+    let from = input.from.map(|at| time::moment(&at, now)).transpose().map_err(|e| e.at("from"))?;
+    let to = input.to.map(|at| time::moment(&at, now)).transpose().map_err(|e| e.at("to"))?;
     let words = store::fts_query(&input.query)
         .ok_or_else(|| invalid("Search for at least one letter or number.").at("query"))?;
     let found = app.store.read(move |tx| {
@@ -195,12 +201,7 @@ pub async fn search(app: &App, cx: &Cx, input: SearchMessages) -> Result<List<Me
         let author = input.author.map(|who| store::user(tx, &who)).transpose()?.map(|user| user.id);
         // The newest comes first, so the next page is what is before the cursor.
         let before = if input.cursor.is_some() { page.after } else { i64::MAX };
-        store::search(
-            tx,
-            me,
-            &store::Search { words, channel, author, from: input.from, to: input.to, before },
-            page.most(),
-        )
+        store::search(tx, me, &store::Search { words, channel, author, from, to, before }, page.most())
     });
     Ok(page.list(found.await?, |message| message.id))
 }

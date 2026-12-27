@@ -23,6 +23,9 @@ const whoIsHere = (signal: AbortSignal) => call("account.show", {}, signal).then
   throw error;
 });
 
+/** The whole link, as it was sent: with it the server knows the workspace, for a page as for a command. */
+const linkOf = (token: string) => `${location.origin}${base()}/invite#${token}`;
+
 /** Whether this link lets nobody in, now or later. */
 const isOver = (error: unknown) => error instanceof ApiError && (error.code === "gone" || error.code === "not_found");
 
@@ -31,7 +34,7 @@ export function Invite() {
   const navigate = useNavigate(), token = useToken("/invite"), { provider } = useServer();
   const here = useQuery({ queryKey: ["who is here"], queryFn: ({ signal }) => whoIsHere(signal), gcTime: 0 });
   const { data: invite, error, isFetching, refetch } = useQuery({
-    queryKey: ["invite.show", token], queryFn: ({ signal }) => call("invite.show", { token }, signal), enabled: token !== "", staleTime: Infinity, gcTime: 0,
+    queryKey: ["invite.show", token], queryFn: ({ signal }) => call("invite.show", { url: linkOf(token) }, signal), enabled: token !== "", staleTime: Infinity, gcTime: 0,
   });
   const [over, setOver] = useState<{ token: string; why: string }>(); // while they typed
 
@@ -101,7 +104,7 @@ type JoinProps = {
 function Join({ token, name, refused }: JoinProps) {
   const { press, busy, waits, notice } = usePress();
   const join = () => press(async () => {
-    await call("invite.join", { token });
+    await call("invite.join", { url: linkOf(token) });
     forgetLink("/invite");
     goTo(`${base()}/c/general`);
   }, (error) => error instanceof ApiError && refused(error));

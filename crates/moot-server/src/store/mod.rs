@@ -40,8 +40,8 @@ pub use accounts::{
     set_handle, set_name, set_server_admin, set_verified_at, still_signed_in, use_session, use_sign_in_link,
 };
 pub use channels::{
-    Door, add_channel, add_dm, add_member, archive, can_read, channel, channel_for, channels, channels_of, dm, door,
-    is_channel, mark_read, member, members, membership, name_workspace, notified, readable, remove_member,
+    Door, add_channel, add_dm, add_member, archive, can_read, channel, channel_for, channels, channels_of, dm, dm_key,
+    door, is_channel, mark_read, member, members, membership, name_workspace, notified, readable, remove_member,
     rename_workspace, set_notify, set_place, update_channel, workspace, workspace_name,
 };
 pub use events::{Frame, Live, Out, Page, Sent, events_after, newest_seq, start_over};
@@ -65,8 +65,8 @@ pub use people::{
     set_role, still_has_token, token_caller, uid_of, use_token, user, user_of_account, users,
 };
 pub use push::{
-    Subscription, add_subscription, end_subscription, end_subscriptions, push_key, remove_subscription, set_push_key,
-    subscribed_sessions, subscriptions_of,
+    Subscription, add_subscription, end_subscription, end_subscriptions, push_key, remove_subscription,
+    remove_subscriptions_of, set_push_key, subscribed_sessions, subscriptions_of,
 };
 pub use reactions::{add_reaction, remove_reaction};
 pub use tokens::{no_token, remove_token, token, tokens_of};

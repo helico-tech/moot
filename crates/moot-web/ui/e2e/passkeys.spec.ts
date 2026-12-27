@@ -254,7 +254,7 @@ test("E7-09 lost everything", async ({ server, page: fresh, expectErrors }) => {
 
   await tom.api("workspace.create", { name: "Other", address: "other" });
   const ben = await server.join("ben", "Ben Okafor"), { url } = await tom.in("/other")("invite.create", {});
-  await ben.in("/other")("invite.join", { token: new URL(url).hash.slice(1) });
+  await ben.api("invite.join", { url });
   const left = await tom.api("account.sign_in_link", { account: "mia" });
   await page.reload();
   await more(page, "Tom Becker", "No longer server admin");

@@ -1,4 +1,35 @@
 mod connect {
+    use crate::ops::is;
+    use crate::provider::{server, through, with_a_passkey};
+    use crate::server::{TestServer, nothing};
+
+    /// Only a browser can go there: whoever asks hears where.
+    #[tokio::test]
+    async fn works() {
+        let (s, small) = server().await;
+        let ben = with_a_passkey(&s, "ben").await;
+        let page = format!("Do this in the web app: http://localhost:{}/test/settings/account", s.addr.port());
+        for _ in 0..2 {
+            is(ben.fails("provider.connect", nothing()).await, 403, &page);
+        }
+        assert_eq!(ben.call("account.show", nothing()).await["connected"], false);
+        through(&small, &ben, "provider.start", nothing(), "9").await;
+        is(ben.fails("provider.connect", nothing()).await, 409, "Your account is connected already.");
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        let (s, _) = server().await;
+        for client in [s.nobody(), s.owner().with_token().await] {
+            is(client.fails("provider.connect", nothing()).await, 401, "Sign in to go on.");
+        }
+        let without = TestServer::start().await;
+        is(without.owner().fails("provider.connect", nothing()).await, 404, "This server has no login provider.");
+        assert_eq!(s.owner().fails("provider.connect", serde_json::json!({"to": "/"})).await.code, "invalid");
+    }
+}
+
+mod start {
     use serde_json::json;
 
     use crate::provider::{new_person, server, through, with_a_passkey};
@@ -9,13 +40,13 @@ mod connect {
         let (s, small) = server().await;
         let ben = with_a_passkey(&s, "ben").await;
         assert_eq!(ben.call("account.show", nothing()).await["connected"], false);
-        let (to, _) = through(&small, &ben, "provider.connect", json!({"to": "/test/settings/account"}), "9").await;
+        let (to, _) = through(&small, &ben, "provider.start", json!({"to": "/test/settings/account"}), "9").await;
         assert_eq!(to, "/test/settings/account");
         // The session is the one it was, and so is the passkey.
         assert_eq!(ben.call("account.show", nothing()).await["connected"], true);
         assert_eq!(ben.call("passkey.list", nothing()).await["count"], 1);
         assert_eq!(through(&small, &s.nobody(), "auth.use_provider", nothing(), "9").await.0, "/");
-        let e = ben.fails("provider.connect", nothing()).await;
+        let e = ben.fails("provider.start", nothing()).await;
         assert_eq!((e.status, e.message.as_str()), (409, "Your account is connected already."));
     }
 
@@ -24,22 +55,22 @@ mod connect {
         let (s, small) = server().await;
         let cara = new_person(&s, &small, "cara", "7").await;
         for client in [s.nobody(), s.owner().with_token().await] {
-            assert_eq!(client.fails("provider.connect", nothing()).await.status, 401);
+            assert_eq!(client.fails("provider.start", nothing()).await.status, 401);
         }
         let ben = with_a_passkey(&s, "ben").await;
         s.clock().advance(std::time::Duration::from_secs(660));
-        let e = ben.fails("provider.connect", nothing()).await;
+        let e = ben.fails("provider.start", nothing()).await;
         assert_eq!((e.status, e.field.as_deref()), (403, Some("session")));
-        let e = cara.fails("provider.connect", nothing()).await;
+        let e = cara.fails("provider.start", nothing()).await;
         assert_eq!((e.status, e.field.as_deref()), (403, Some("provider")));
-        let e = TestServer::start().await.owner().fails("provider.connect", nothing()).await;
+        let e = TestServer::start().await.owner().fails("provider.start", nothing()).await;
         assert_eq!((e.status, e.message.as_str()), (404, "This server has no login provider."));
     }
 
     #[tokio::test]
     async fn bad_input() {
         let (s, _) = server().await;
-        crate::ops::provider::paths(&s.owner(), "provider.connect").await;
+        crate::ops::provider::paths(&s.owner(), "provider.start").await;
     }
 }
 
@@ -95,7 +126,7 @@ mod disconnect {
         let other = ben.with_session().await;
         ben.call("provider.disconnect", nothing()).await;
         other.call("account.show", nothing()).await;
-        through(&small, &ben, "provider.connect", nothing(), "9").await;
+        through(&small, &ben, "provider.start", nothing(), "9").await;
         let link = ben.call("account.sign_in_link", nothing()).await["url"].as_str().unwrap().to_string();
 
         ben.call("provider.disconnect", nothing()).await;

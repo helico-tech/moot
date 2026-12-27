@@ -74,7 +74,7 @@ impl Limits {
             | "auth.use_provider"
             | "passkey.start"
             | "passkey.finish"
-            | "provider.connect"
+            | "provider.start"
             | "provider.again"
             | "invite.show"
             | "invite.start"

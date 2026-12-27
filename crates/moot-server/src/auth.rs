@@ -87,6 +87,8 @@ pub struct Browser {
     pub site: Option<Site>,
     /// Where people open moot, for a link that somebody sends: `MOOT_URL`, or else where this browser opened it.
     pub address: Option<String>,
+    /// The host and the port that it asks.
+    pub host: Option<String>,
     /// The value of its session cookie.
     session: Option<String>,
     /// The value of the cookie for its way to the login provider.
@@ -107,6 +109,7 @@ impl Browser {
         Self {
             site: passkeys::site_of(server.sites(), headers).cloned(),
             address: server.url.clone().or(opened),
+            host: text(headers, "host").map(str::to_string),
             session: cookie(headers, &name).map(str::to_string),
             name,
             tied: cookie(headers, &tie_name).map(str::to_string),
@@ -185,7 +188,7 @@ pub fn hash(secret: &str) -> [u8; 32] {
 /// it is `forbidden`. One with a bearer token may come from anywhere: its cookie is ignored, and to the server it is nobody.
 pub async fn identify(server: &Shared, app: Option<&App>, headers: &HeaderMap) -> Result<Asks, ApiError> {
     if bearer(headers).is_none() && session_cookie(server, headers).is_some() && !same_origin(headers) {
-        return Err(ApiError::new(ErrorCode::Forbidden, "This request came from another site."));
+        return Err(another_site());
     }
     who(server, app, headers).await
 }
@@ -466,6 +469,10 @@ pub fn address(server: &Shared, headers: &HeaderMap, peer: IpAddr) -> IpAddr {
     }
 }
 
+pub fn another_site() -> ApiError {
+    ApiError::new(ErrorCode::Forbidden, "This request came from another site.")
+}
+
 pub fn sign_in_first() -> ApiError {
     ApiError::new(ErrorCode::Unauthorized, "Sign in to go on.")
 }
@@ -482,6 +489,11 @@ pub fn no_workspace() -> ApiError {
 
 fn text<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers.get(name)?.to_str().ok()
+}
+
+/// Whether it came with a bearer token, one that works or not.
+pub fn has_token(headers: &HeaderMap) -> bool {
+    bearer(headers).is_some()
 }
 
 /// Another scheme, such as the `Basic` of a proxy in front, is not for moot.
@@ -522,16 +534,25 @@ fn is_https(server: &Shared, headers: &HeaderMap) -> bool {
         || ours.zip(text(headers, "host")).is_some_and(|(ours, host)| ours.eq_ignore_ascii_case(host))
 }
 
-/// A browser says where a request comes from. Host and port only: TLS may end at a proxy in front.
-fn same_origin(headers: &HeaderMap) -> bool {
-    let origin = headers.contains_key("origin").then(|| {
+/// Whether it says that it comes from here. `None`: it does not say where from. Host and port only: TLS may end at a proxy in front.
+fn origin_is_ours(headers: &HeaderMap) -> Option<bool> {
+    headers.contains_key("origin").then(|| {
         text(headers, "origin")
             .and_then(|origin| origin.split_once("://"))
             .zip(text(headers, "host"))
             .is_some_and(|((_, from), host)| from.eq_ignore_ascii_case(host))
-    });
+    })
+}
+
+/// Whether a page of another site sent this. A program says nothing about it.
+pub fn from_another_site(headers: &HeaderMap) -> bool {
+    origin_is_ours(headers) == Some(false)
+}
+
+/// A browser says where a request comes from.
+fn same_origin(headers: &HeaderMap) -> bool {
     let site = headers.contains_key("sec-fetch-site").then(|| text(headers, "sec-fetch-site") == Some("same-origin"));
-    match (origin, site) {
+    match (origin_is_ours(headers), site) {
         (None, None) => false,
         (origin, site) => origin.unwrap_or(true) && site.unwrap_or(true),
     }

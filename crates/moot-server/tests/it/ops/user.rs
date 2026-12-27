@@ -504,7 +504,7 @@ mod deactivate {
         let links = [olga.invite(nothing()).await, ben.invite(nothing()).await, cara.invite(nothing()).await];
         // Nothing of here reaches their devices any more.
         for (client, name) in [(&ben, "ben"), (&cara, "cara")] {
-            client.call("push.subscribe", Browser::at(&format!("{DEVICE}{name}")).input()).await;
+            client.call("push.keep", Browser::at(&format!("{DEVICE}{name}")).input()).await;
         }
         let place = s.app.store.read(newest_seq).await.unwrap();
         let mut hears = cara.events().await;
@@ -526,7 +526,7 @@ mod deactivate {
         }
         hers.call("client.boot", nothing()).await;
         for token in links {
-            let e = s.nobody().fails("invite.show", json!({"token": token})).await;
+            let e = s.nobody().fails("invite.show", s.link(&token)).await;
             assert_eq!((e.status, e.message.as_str()), (410, "This invite was cancelled."));
             let input = json!({"token": token, "handle": "benno", "name": "Ben"});
             assert_eq!(s.nobody().fails("invite.start", input).await.status, 410);
@@ -547,7 +547,7 @@ mod deactivate {
         let invite = s.owner().invite(nothing()).await;
         s.owner().call("user.deactivate", json!({"user": "bot"})).await;
         is(bot.fails("client.boot", nothing()).await, 401, "Sign in to go on.");
-        s.nobody().call("invite.show", json!({"token": invite})).await;
+        s.nobody().call("invite.show", s.link(&invite)).await;
     }
 
     #[tokio::test]
@@ -561,7 +561,7 @@ mod deactivate {
         let place = s.app.store.read(newest_seq).await.unwrap();
         assert_eq!(olga.call("user.deactivate", json!({"user": "ben"})).await, first);
         assert_eq!(s.app.store.read(newest_seq).await.unwrap(), place);
-        s.nobody().call("invite.show", json!({"token": invite})).await;
+        s.nobody().call("invite.show", s.link(&invite)).await;
     }
 
     #[tokio::test]
@@ -682,8 +682,8 @@ mod create_bot {
         assert_eq!(made, user);
         let told = hers.up_to_now().await;
         assert_eq!((types(&told), &told[0]["data"]["user"]), (vec!["user.created"], &made));
-        // An admin's token can do it too.
-        s.owner().with_token().await.call("user.create_bot", bot("other", "Other")).await;
+        // Another admin can do it too.
+        s.owner().call("user.create_bot", bot("other", "Other")).await;
 
         // It is in no channel, has no account, and no token until somebody makes one.
         assert_eq!(s.ask("SELECT json(count(*)) FROM members WHERE user_id > 3").await, 0);

@@ -207,8 +207,8 @@ mod list {
         ] {
             made.push(ben.call("webhook.create", input).await);
         }
-        // Every admin sees all of them, and also with a token. Never what they are used with, and of a private channel the id alone.
-        for client in [&ben, &cleo, &cleo.with_token().await] {
+        // Every admin sees all of them. Never what they are used with, and of a private channel the id alone.
+        for client in [&ben, &cleo] {
             let list = client.call("webhook.list", nothing()).await;
             assert_eq!(list["items"], json!([made[0]["webhook"], made[1]["webhook"]]));
             let text = list.to_string();
@@ -247,8 +247,8 @@ mod delete {
         let dm = ada.call("dm.open", json!({"users": [bot]})).await["id"].clone();
         let mut events = ada.events().await;
 
-        // Another admin can do it too, with a token.
-        let cleo = s.admin("cleo").await.with_token().await;
+        // Another admin can do it too.
+        let cleo = s.admin("cleo").await;
         assert_eq!(cleo.call("webhook.delete", json!({"webhook_id": hook["id"]})).await, nothing());
         let heard = events.up_to_now().await;
         assert_eq!(types(&heard), ["user.deactivated"]);

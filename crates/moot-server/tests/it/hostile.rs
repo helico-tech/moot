@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use axum::http::Method;
-use moot_api::{ErrorBody, OPS};
+use moot_api::{ErrorBody, OPS, STEPS};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -76,17 +76,17 @@ async fn junk_gets_an_answer() {
     let s = TestServer::start().await;
     let mut olga = s.owner().keeping(); // thousands of calls: a connection for each would use up the ports of the machine
     let mut stream = olga.events().await;
-    for op in OPS {
+    let all = OPS.iter().map(|op| (op.id, op.input_schema()));
+    for (id, schema) in all.chain(STEPS.iter().map(|step| (step.id, step.input_schema()))) {
         for body in bodies() {
             let what = format!("the body {:?}", String::from_utf8_lossy(&body[..body.len().min(20)]));
-            if send(&olga, op.id, JSON, body, &what).await == 200 {
+            if send(&olga, id, JSON, body, &what).await == 200 {
                 // What works may have signed her out, and then all that follows is a 401.
                 olga = olga.with_session().await;
             }
         }
 
-        let sample = sample(op.id);
-        let schema = op.input_schema();
+        let sample = sample(id);
         let known = schema.get("properties").and_then(Value::as_object).into_iter().flat_map(|all| all.keys());
         for field in known.map(String::as_str).chain(["no_such_field"]) {
             for value in values() {
@@ -94,18 +94,18 @@ async fn junk_gets_an_answer() {
                 input[field] = json!("HERE");
                 let body = input.to_string().replace("\"HERE\"", &value);
                 let what = format!("{field}: {}", &value[..value.len().min(30)]);
-                let status = send(&olga, op.id, JSON, body, &what).await;
+                let status = send(&olga, id, JSON, body, &what).await;
                 // `null` is a field left out.
-                assert!(status != 200 || field != "no_such_field" || value == "null", "{} took {what}", op.id);
+                assert!(status != 200 || field != "no_such_field" || value == "null", "{} took {what}", id);
                 if status == 200 {
                     olga = olga.with_session().await;
                 }
             }
         }
 
-        assert_eq!(send(&olga, op.id, "text/plain", sample.to_string(), "text/plain").await, 400);
+        assert_eq!(send(&olga, id, "text/plain", sample.to_string(), "text/plain").await, 400);
         for length in [1, 1000] {
-            wrong_length(&olga, op.id, length).await;
+            wrong_length(&olga, id, length).await;
         }
     }
 

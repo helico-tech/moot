@@ -5,7 +5,7 @@ use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use axum::http::Method;
-use moot_api::{OPS, Who};
+use moot_api::{OPS, STEPS, Who};
 use moot_server::store::Store;
 use serde_json::{Value, json};
 use tokio::join;
@@ -450,7 +450,7 @@ async fn signing_in_is_refused_where_passkeys_do_not_work() {
                     "invite.finish",
                     "auth.use_provider",
                     "invite.use_provider",
-                    "provider.connect",
+                    "provider.start",
                     "provider.again",
                     "provider.disconnect",
                 ] {
@@ -489,7 +489,8 @@ async fn signing_in_is_refused_where_passkeys_do_not_work() {
 /// So that a new operation of this kind cannot be forgotten: everything that gives a cookie is in the test above.
 #[test]
 fn who_signs_somebody_in_is_known() {
-    let all: Vec<_> = OPS.iter().filter(|op| op.who == Who::Anyone).map(|op| op.id).collect();
+    let steps = STEPS.iter().filter(|step| step.who == Who::Anyone).map(|step| step.id);
+    let all: Vec<_> = OPS.iter().filter(|op| op.who == Who::Anyone).map(|op| op.id).chain(steps).collect();
     let known = [
         "server.info",
         "setup.start",
@@ -574,7 +575,7 @@ mod links {
         let (link, invite) = (s.sign_in_token(&s.owner()).await, s.owner().invite(nothing()).await);
         is(s.nobody().fails("auth.use_link", token(&invite)).await, 404, WRONG);
         let wrong = "This invite link doesn’t work.";
-        is(s.nobody().fails("invite.show", token(&link)).await, 404, wrong);
+        is(s.nobody().fails("invite.show", s.link(&link)).await, 404, wrong);
         let input = json!({"token": link, "handle": "ben", "name": "Ben"});
         is(s.nobody().fails("invite.start", input).await, 404, wrong);
         for secret in [&link, &invite] {

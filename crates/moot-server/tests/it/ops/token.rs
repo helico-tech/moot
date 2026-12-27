@@ -269,8 +269,8 @@ mod revoke {
         assert!(events.up_to_now().await.is_empty(), "nobody is told");
         is(ada.fails("token.revoke", json!({"token_id": 1})).await, 404, "That token doesn’t exist.");
 
-        // A program can end itself, and an admin a bot.
-        two.call("token.revoke", json!({"token_id": 2})).await;
+        // An admin ends that of a bot. A program ends none, also not its own: see `access.rs`.
+        ada.call("token.revoke", json!({"token_id": 2})).await;
         assert_eq!(two.fails("client.boot", nothing()).await.status, 401);
         let bot = s.bot("bot").await;
         let id = bot.call("token.list", nothing()).await["items"][0]["id"].clone();
@@ -285,7 +285,7 @@ mod revoke {
         let ada = s.member("ada").await;
         let (hers, bot) = (ada.with_token().await, s.bot("bot").await);
         let none = "That token doesn’t exist.";
-        for client in [&bot, &s.admin("ben").await, &s.owner()] {
+        for client in [&s.admin("ben").await, &s.owner()] {
             is(client.fails("token.revoke", json!({"token_id": 1})).await, 404, none);
         }
         is(ada.fails("token.revoke", json!({"token_id": 2})).await, 404, none);

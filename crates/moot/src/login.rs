@@ -13,19 +13,29 @@ use moot_server::log;
 use serde_json::{Value, json};
 
 use crate::cli::{self, Address, Client, Failure};
+use crate::help;
 use crate::project::Project;
 use crate::serve::workspace_url;
 use crate::show::plain;
 
 pub fn command() -> Command {
-    let address = Arg::new("address")
-        .value_name("url")
-        .value_parser(workspace_url)
-        .help("The workspace: https://chat.example.com/harbour-bikes");
-    Command::new("login")
-        .about("Signs you in to a workspace with an access token, which you make in the browser")
-        .after_help("Example: moot login https://chat.example.com/harbour-bikes\n\nFrom a script: moot login <url> < file-with-the-token")
-        .arg(address)
+    let address = Arg::new("address").value_name("url").value_parser(workspace_url).help(
+        "A workspace, or a server. In a project folder with one workspace you can leave it out: then it is that one",
+    );
+    let details = "It asks for an access token, which you create in the browser. For a workspace that is in Settings, Access \
+                   tokens. For a server it is /account/tokens at its address. From then on commands go to the workspace of \
+                   your last login.";
+    let examples = [
+        "moot login https://chat.example.com/harbour-bikes",
+        "moot login https://chat.example.com",
+        "moot login https://chat.example.com/harbour-bikes < file-with-the-token",
+    ];
+    help::page(
+        Command::new("login").about("Sign in to a workspace, or to a server").arg(address),
+        details,
+        &examples,
+        false,
+    )
 }
 
 pub fn run(args: &ArgMatches) -> ExitCode {

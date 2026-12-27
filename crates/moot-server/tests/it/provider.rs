@@ -420,7 +420,7 @@ async fn an_answer_that_does_not_fit_lets_nobody_in() {
     let ways = [
         (s.nobody(), "auth.use_provider", nothing(), "7", "/login"),
         (s.nobody(), "invite.use_provider", join.clone(), "9", "/test/invite"),
-        (ada, "provider.connect", account, "9", "/test/settings/account"),
+        (ada, "provider.start", account, "9", "/test/settings/account"),
     ];
     for (what, change) in CHANGES {
         for (client, op, input, subject, page) in &ways {
@@ -715,13 +715,13 @@ async fn connecting_is_for_the_session_that_began() {
     let before = count(&s).await[2].clone();
 
     // Somebody there who is somebody else here.
-    let (to, _) = through(&small, &ada, "provider.connect", page.clone(), "7").await;
+    let (to, _) = through(&small, &ada, "provider.start", page.clone(), "7").await;
     assert_eq!(to, "/test/settings/account?provider=taken");
     // It ended meanwhile, or somebody else signed in to this browser.
     let ben = s.member("ben").await;
     for op in ["auth.logout", "auth.use_link"] {
         let mine = ada.with_session().await;
-        let (at, browser) = go(&mine, "provider.connect", page.clone()).await;
+        let (at, browser) = go(&mine, "provider.start", page.clone()).await;
         let same = browser.clone();
         let browser = match op {
             "auth.logout" => {
@@ -748,7 +748,7 @@ async fn connecting_is_for_the_session_that_began() {
         .await
         .unwrap();
     assert_eq!(ada.call("account.show", nothing()).await["connected"], false);
-    assert_eq!(through(&small, &ada, "provider.connect", page, "9").await.0, "/test/settings/account");
+    assert_eq!(through(&small, &ada, "provider.start", page, "9").await.0, "/test/settings/account");
     assert_eq!(ada.call("account.show", nothing()).await["connected"], true);
     assert_eq!(who(&through(&small, &s.nobody(), "auth.use_provider", nothing(), "9").await.1).await, "ada");
 }

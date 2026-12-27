@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use futures_util::StreamExt;
-use moot_api::{ErrorCode, Scope};
+use moot_api::{ErrorCode, Scope, Who};
 use moot_server::log;
 use serde_json::{Value, json};
 use tokio::time::{Instant, sleep, timeout};
@@ -17,6 +17,7 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::{self, Message, protocol::CloseFrame};
 
 use crate::cli::{self, Client, Failure};
+use crate::help;
 use crate::show::{self, plain};
 
 /// The server sends something every 15 seconds.
@@ -28,12 +29,10 @@ pub fn command() -> Command {
     let mentions = Arg::new("mentions")
         .long("mentions")
         .action(ArgAction::SetTrue)
-        .help("Only the new messages that are for you: a mention, a direct message, a thread that you are in");
-    Command::new("watch")
-        .about("Prints what happens from now on, one line of JSON for each event, until you stop it with Ctrl+C")
-        .after_help("Example: moot watch --mentions")
-        .arg(mentions)
-        .arg(cli::as_json("Every event is a line of JSON anyway. With this an error is one too"))
+        .help("Only new messages that are for you: a mention, a direct message, or a thread that you are in");
+    let command = Command::new("watch").about("Print what happens, as it happens").arg(mentions).arg(cli::as_json());
+    let details = "One line of JSON for each event, until you press Ctrl+C. After a break it prints what it missed.";
+    help::page(command, details, &["moot watch --mentions"], true)
 }
 
 pub fn run(args: &ArgMatches) -> ExitCode {
@@ -45,7 +44,7 @@ pub fn run(args: &ArgMatches) -> ExitCode {
 
 /// Ends when nobody reads what it prints, or with what no further try can change.
 async fn watch(args: &ArgMatches) -> Result<(), Failure> {
-    let client = Client::new(cli::address(Scope::Workspace, args)?, None)?.signed_in(Scope::Workspace)?;
+    let client = Client::new(cli::address(Scope::Workspace, Who::Member, args)?, None)?.signed_in()?;
     let boot = client.call("client.boot", &json!({})).await?;
     let (me, name) = (&boot["me"]["user"], |value: &Value| plain(value.as_str().unwrap_or_default()));
     log(format_args!("Watching {} as @{}. Ctrl+C stops it.", name(&boot["workspace"]["name"]), name(&me["handle"])));

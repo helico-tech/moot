@@ -1,22 +1,24 @@
 use moot_api::{
-    Account, ApiError, CreateInvite, Done, ErrorCode, EventBody, FinishPasskey, Invite, InviteShown, JoinInvite, List,
-    NewInvite, Nothing, RevokeInvite, Role, ShowInvite, Standing, Start, StartInvite, Time, ToProvider, User, UserRef,
+    Account, ApiError, CreateInvite, Done, ErrorCode, EventBody, FinishPasskey, Invite, InviteLink, InviteShown, List,
+    MyWorkspace, NewInvite, Nothing, RevokeInvite, Role, Standing, Start, StartInvite, Time, ToProvider, UserRef,
 };
 
-use super::{Cx, channel, invalid};
+use reqwest::Url;
+
+use super::{Cx, account, channel, invalid};
 use crate::auth::{Opening, Way, add_person};
 use crate::folder::settle;
 use crate::passkeys::{self, Person, What, Whose};
 use crate::provider::{self, Aim};
 use crate::store::{self, Handles, NewUser, Sent, Transaction, Uid};
-use crate::{App, auth, log, text};
+use crate::{App, Server, auth, log, text};
 
 /// How many can be open at the same time.
 const MOST: u32 = 100;
 const DAY: i64 = 86_400_000;
 
 pub async fn create(app: &App, cx: &Cx, input: CreateInvite) -> Result<NewInvite, ApiError> {
-    let me = cx.with_a_session()?.id;
+    let me = cx.caller()?.id;
     if !(1..=30).contains(&input.days) {
         return Err(invalid("Choose 1 to 30 days.").at("days"));
     }
@@ -79,8 +81,29 @@ fn invite_for(
     }
 }
 
-pub async fn show(app: &App, cx: &Cx, input: ShowInvite) -> Result<InviteShown, ApiError> {
-    let (token, now) = (auth::hash(&input.token), app.clock.now());
+/// The workspace that an invite link leads to, and the hash of its secret: contract.md, section 4, "invite, on the server". No error
+/// has the secret in it.
+fn behind(server: &Server, cx: &Cx, link: &str) -> Result<(App, [u8; 32]), ApiError> {
+    let wrong = |text: String| invalid(text).at("url");
+    let not_one =
+        || wrong("This is no invite link. One looks like https://chat.example.com/harbour-bikes/invite#…".into());
+    let url =
+        Url::parse(link.trim()).ok().filter(|url| matches!(url.scheme(), "http" | "https")).ok_or_else(not_one)?;
+    // Host and port: TLS may end at a proxy in front.
+    let place = |url: &Url| url.host_str().map(|host| url.port().map_or(host.into(), |port| format!("{host}:{port}")));
+    let ours = cx.browser.address.as_deref().and_then(|url| place(&Url::parse(url).ok()?));
+    if ![ours, cx.browser.host.clone()].iter().flatten().any(|one| Some(one.to_ascii_lowercase()) == place(&url)) {
+        return Err(wrong(format!("This link is for another server: {}.", url.origin().ascii_serialization())));
+    }
+    let workspace = url.path().strip_prefix('/').and_then(|path| path.strip_suffix("/invite"));
+    let secret = url.fragment().filter(|secret| !secret.is_empty());
+    let (workspace, secret) = workspace.filter(|one| !one.is_empty()).zip(secret).ok_or_else(not_one)?;
+    // For an address that nobody has it is one without invites: the same answer, after the same work.
+    Ok((server.at(workspace), auth::hash(secret)))
+}
+
+pub async fn show(server: &Server, cx: &Cx, input: InviteLink) -> Result<InviteShown, ApiError> {
+    let ((app, token), now) = (behind(server, cx, &input.url)?, server.clock.now());
     let uid = cx.asks.account.as_ref().map(|me| me.uid);
     let shown = app.store.read(move |tx| {
         let (invite, me, _) = invite_for(tx, &token, now, uid.as_ref())?;
@@ -151,8 +174,8 @@ pub async fn let_in(
 }
 
 /// The same for somebody who has an account.
-pub async fn join(app: &App, cx: &Cx, input: JoinInvite) -> Result<User, ApiError> {
-    let (me, token, app) = (cx.account()?.clone(), auth::hash(&input.token), app.clone());
+pub async fn join(server: &Server, cx: &Cx, input: InviteLink) -> Result<MyWorkspace, ApiError> {
+    let (me, (app, token)) = (cx.account()?.clone(), behind(server, cx, &input.url)?);
     auth::to_the_end(async move {
         let _turn = app.turn.clone().lock_owned().await;
         let (id, uid, now) = (me.id, me.uid, app.clock.now());
@@ -161,35 +184,36 @@ pub async fn join(app: &App, cx: &Cx, input: JoinInvite) -> Result<User, ApiErro
             Ok((store::account(tx, id)?, store::handles(tx)?))
         });
         let (account, handles) = account.await?;
-        bring_in(&app, token, uid, account, handles).await
+        bring_in(&app, token, uid, account, handles).await?;
+        // Whoever was taken out in this very moment is not in it.
+        account::mine(&app, uid).await?.ok_or_else(auth::no_workspace)
     })
     .await
 }
 
 /// Makes the user of this account in the workspace, and lets the server know. Whoever calls it holds the `turn`. For somebody who
 /// is in it already nothing changes, but that the server hears of it again.
-async fn bring_in(app: &App, token: [u8; 32], uid: Uid, account: Account, handles: Handles) -> Result<User, ApiError> {
+async fn bring_in(app: &App, token: [u8; 32], uid: Uid, account: Account, handles: Handles) -> Result<(), ApiError> {
     let Account { id, handle, name, .. } = account;
     let (now, own) = (app.clock.now(), handle.clone());
-    let user = app.store.write(move |tx, out| {
+    let written = app.store.write(move |tx, out| {
         let (invite, standing, known) = invite_for(tx, &token, now, Some(&uid))?;
         if standing == Standing::Out {
             let text = "You were taken out of this workspace. Ask an admin to let you back in.";
             return Err(ApiError::new(ErrorCode::Forbidden, text).into());
         }
-        if let Some(id) = known {
-            return Ok(store::me(tx, id)?.user);
+        if known.is_some() {
+            return Ok(());
         }
         settle(tx, out, &handles, Some(&own))?;
         let user = NewUser { account: Some(uid), handle: &own, name: &name, role: Role::Member };
         let id = store::add_user(tx, &user, now)?;
         store::count_use(tx, invite.id)?;
         let user = store::me(tx, id)?.user;
-        out.events.push(Sent::to_everyone(EventBody::UserCreated { user: user.clone() }));
-        channel::enter(tx, out, store::workspace(tx)?.general_channel_id, id, id, now)?;
-        Ok(user)
+        out.events.push(Sent::to_everyone(EventBody::UserCreated { user }));
+        channel::enter(tx, out, store::workspace(tx)?.general_channel_id, id, id, now)
     });
-    let user = user.await?;
+    written.await?;
     app.step().await;
     let workspace = app.id;
     // The next start does it again, so nothing has failed for whoever asked.
@@ -197,7 +221,7 @@ async fn bring_in(app: &App, token: [u8; 32], uid: Uid, account: Account, handle
         log(format_args!("The server does not know yet that @{handle} is in /{}: {e}", app.address));
     }
     app.step().await;
-    Ok(user)
+    Ok(())
 }
 
 /// The hash of the token, the handle and the name of somebody new, when the invite lets them in with that handle.

@@ -229,7 +229,7 @@ function Provider({ name, connected, works }: ProviderProps) {
   const button = useRef<HTMLButtonElement>(null), back = () => button.current, { fresh, dialog } = usePasskeyAgain(account, back), [asks, setAsks] = useState(false);
 
   const connect = () => void press(async () => {
-    const start = await fresh(() => call("provider.connect", { to: location.pathname }), nothingOver, restart);
+    const start = await fresh(() => call("provider.start", { to: location.pathname }), nothingOver, restart);
     if (start) leaveFor(start);
     else restart();
   });

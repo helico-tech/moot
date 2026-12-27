@@ -1,4 +1,7 @@
-use moot_api::{ApiError, DeletePasskey, Done, ErrorCode, FinishPasskey, List, Nothing, Passkey, Start, UpdatePasskey};
+use moot_api::{
+    ApiError, CreatePasskey, DeletePasskey, Done, ErrorCode, FinishPasskey, List, Nothing, Passkey, Start,
+    UpdatePasskey,
+};
 
 use super::Cx;
 use crate::auth::{self, Opening, SignedIn, still_there};
@@ -8,6 +11,24 @@ use crate::{Server, push, text};
 
 /// How many one account has.
 const MOST: u32 = 20;
+
+/// Only a browser can make one, on the page that says so.
+pub async fn create(server: &Server, cx: &Cx, input: CreatePasskey) -> Result<Passkey, ApiError> {
+    let me = cx.account()?.clone();
+    input.name.as_deref().map(text::name).transpose().map_err(|e| e.at("name"))?;
+    server.accounts.read(move |tx| room(tx, &me)).await?;
+    Err(account_page(server, cx).await?)
+}
+
+/// Where the account of whoever asks is looked after: in the settings of a workspace that they are in, the first by its address. Who
+/// is in none has it at `/`.
+pub async fn account_page(server: &Server, cx: &Cx) -> Result<ApiError, ApiError> {
+    let id = cx.account()?.id;
+    let places = server.accounts.read(move |tx| store::workspaces_of(tx, id)).await?;
+    let all = server.workspaces().into_iter().filter(|app| places.contains(&app.id));
+    let first = all.map(|app| app.address.to_string()).min();
+    Ok(cx.in_the_web_app(&first.map_or("/".into(), |address| format!("/{address}/settings/account"))))
+}
 
 pub async fn start(server: &Server, cx: &Cx, _: Nothing) -> Result<Start, ApiError> {
     let (site, me) = (cx.site(server)?, auth::fresh(server, cx).await?);

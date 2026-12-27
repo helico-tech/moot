@@ -26,22 +26,22 @@ use std::net::IpAddr;
 use std::pin::Pin;
 
 use moot_api::{
-    Account, AccountShown, ApiError, Boot, Channel, CreateBot, CreateChannel, CreateInvite, CreateToken, CreateWebhook,
-    CreateWorkspace, DeleteFile, DeletePasskey, DeleteWebhook, Done, EditMessage, ErrorCode, EventPage, File, Finish,
-    FinishPasskey, Invite, InviteShown, JoinInvite, List, ListAccounts, ListChannels, ListEvents, ListMembers,
-    ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership, Message, MessagePage,
-    MyWorkspace, NewInvite, NewToken, NewWebhook, Nothing, OPS, OneChannel, OneFile, OneMember, OneMessage, OneUser,
-    Op, OpenDm, Passkey, PickDemoPerson, PushKey, ReactToMessage, RevokeInvite, RevokeSession, RevokeToken, Role,
-    Scope, SearchMessages, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetPresence,
-    SetRole, SetServerAdmin, SetupDone, ShowInvite, SignInLink, Start, StartInvite, StartSetup, SubscribePush,
-    ToProvider, Token, UnsubscribePush, UpdateAccount, UpdateChannel, UpdatePasskey, UpdateUser, UpdateWorkspace,
-    UseProvider, UseSignInLink, User, Webhook, Who, Workspace,
+    Account, AccountShown, ApiError, Boot, Channel, CreateBot, CreateChannel, CreateInvite, CreatePasskey, CreateToken,
+    CreateWebhook, CreateWorkspace, DeleteFile, DeletePasskey, DeleteWebhook, Done, EditMessage, ErrorCode, EventPage,
+    File, Finish, FinishPasskey, Invite, InviteLink, InviteShown, KeepPush, List, ListAccounts, ListChannels,
+    ListEvents, ListMembers, ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership,
+    Message, MessagePage, MyWorkspace, NewInvite, NewToken, NewWebhook, Nothing, OPS, OneChannel, OneChat, OneFile,
+    OneMember, OneMessage, OneUser, OpenDm, Passkey, PickDemoPerson, PushKey, ReactToMessage, RevokeInvite,
+    RevokeSession, RevokeToken, Right, Role, STEPS, Scope, SearchMessages, SendMessage, ServerAccount, ServerInfo,
+    ServerWorkspace, Session, SetNotify, SetPresence, SetRole, SetServerAdmin, SetupDone, SignInLink, Start,
+    StartInvite, StartSetup, ToProvider, Token, UnsubscribePush, UpdateAccount, UpdateChannel, UpdatePasskey,
+    UpdateUser, UpdateWorkspace, UseProvider, UseSignInLink, User, UserKind, UserRef, Webhook, Who, Workspace,
 };
 use serde_json::Value;
 
 use crate::auth::{Asks, Browser, Caller, Key, SignedIn, sign_in_first, touch};
 use crate::passkeys::{self, Site};
-use crate::{App, Server, Shared};
+use crate::{App, Server, Shared, store};
 pub(crate) use invite::let_in;
 pub(crate) use message::send as send_message;
 pub(crate) use workspace::first_things;
@@ -72,13 +72,10 @@ impl Cx {
         self.asks.caller()
     }
 
-    /// For what a leaked token must not reach.
-    pub fn with_a_session(&self) -> Result<&Caller, ApiError> {
-        let caller = self.caller()?;
-        match caller.key {
-            Key::Session(_) => Ok(caller),
-            Key::Token(_) => Err(browsers_only()),
-        }
+    /// For what only a browser can do: where in the web app one does it. `path` starts with `/`.
+    fn in_the_web_app(&self, path: &str) -> ApiError {
+        let address = self.browser.address.as_deref().unwrap_or_default();
+        ApiError::new(ErrorCode::Forbidden, format!("Do this in the web app: {address}{path}"))
     }
 }
 
@@ -123,9 +120,9 @@ macro_rules! handler {
 
 macro_rules! handlers {
     ($($scope:ident {$(
-        #[doc = $summary:literal]
-        #[doc = $example:literal]
-        $noun:ident . $verb:ident ($($positional:ident),*): $kind:ident, $who:ident, mcp: $mcp:literal, $in:ty => $out:ty;
+        $(#[doc = $text:literal])+
+        $noun:ident . $verb:ident ($($positional:ident),*):
+            $kind:ident, $who:ident, $right:ident, $again:ident, $in:ty => $out:ty;
     )*})*) => {
         /// In the order of `OPS`: both come from the one table.
         static HANDLERS: &[Handler] = &[$($(handler!($scope, $noun.$verb, $in => $out)),*),*];
@@ -133,23 +130,42 @@ macro_rules! handlers {
 }
 moot_api::operations!(handlers);
 
-/// An operation and its handler.
-pub type Row = (&'static Op, &'static Handler);
+macro_rules! step_handlers {
+    ($($scope:ident {$(
+        #[doc = $text:literal]
+        $noun:ident . $verb:ident: $who:ident, $in:ty => $out:ty, of $of:literal;
+    )*})*) => {
+        /// In the order of `STEPS`.
+        static STEP_HANDLERS: &[Handler] = &[$($(handler!($scope, $noun.$verb, $in => $out)),*),*];
+    };
+}
+moot_api::steps!(step_handlers);
 
-pub fn find(id: &str) -> Option<Row> {
-    OPS.iter().zip(HANDLERS).find(|(op, _)| op.id == id)
+/// An operation or a step, as far as running it goes.
+#[derive(Clone, Copy)]
+pub struct Row {
+    id: &'static str,
+    pub scope: Scope,
+    who: Who,
+    /// `None`: a step, whose handler says what it takes.
+    right: Option<Right>,
+    run: &'static Handler,
 }
 
-/// Runs an operation for whoever asks. HTTP and MCP both go through here.
-pub async fn call(
-    place: &Place,
-    cx: &Cx,
-    (op, handler): Row,
-    input: Result<Value, ApiError>,
-) -> Result<Value, ApiError> {
+pub fn find(id: &str) -> Option<Row> {
+    let op = OPS.iter().zip(HANDLERS).find(|(op, _)| op.id == id);
+    let op = op.map(|(op, run)| Row { id: op.id, scope: op.scope, who: op.who, right: Some(op.right), run });
+    op.or_else(|| {
+        let (step, run) = STEPS.iter().zip(STEP_HANDLERS).find(|(step, _)| step.id == id)?;
+        Some(Row { id: step.id, scope: step.scope, who: step.who, right: None, run })
+    })
+}
+
+/// Runs an operation or a step for whoever asks. HTTP and MCP both go through here.
+pub async fn call(place: &Place, cx: &Cx, op: Row, input: Result<Value, ApiError>) -> Result<Value, ApiError> {
     let (shared, app) = place.parts();
     if (op.scope == Scope::Workspace) != app.is_some() {
-        return Err(elsewhere(op));
+        return Err(elsewhere(&op));
     }
     // Whether there is anybody at all comes before the limit; whether they are in here, and what they may do, after it.
     match op.who {
@@ -162,15 +178,16 @@ pub async fn call(
         shared.buckets.check(cx, op.id)?;
     }
     admit(cx, op.who)?;
+    key_opens(cx, op.right)?;
     // Only an object: serde would also fill the fields of a type from a list.
     let Value::Object(mut fields) = input? else { return Err(invalid("Send a JSON object.")) };
     // `null` and a field left out are the same, also for a field with a default.
     fields.retain(|_, value| !value.is_null());
     let input = Value::Object(fields);
-    let output = match (handler, place) {
+    let output = match (op.run, place) {
         (Handler::Server(run), Place::Server(server)) => run(server, cx, input).await,
         (Handler::Workspace(run), Place::Workspace(app)) => run(app, cx, input).await,
-        _ => Err(elsewhere(op)),
+        _ => Err(elsewhere(&op)),
     };
     // After the handler: the cookie of a new session goes before that of the one they came with.
     touch(shared, app, cx).await;
@@ -178,7 +195,7 @@ pub async fn call(
 }
 
 /// It is there, but not where it was asked for.
-fn elsewhere(op: &Op) -> ApiError {
+fn elsewhere(op: &Row) -> ApiError {
     let id = op.id;
     let text = match op.scope {
         Scope::Server => format!("{id} belongs to the server: POST /api/v1/{id}."),
@@ -205,6 +222,26 @@ fn admit(cx: &Cx, who: Who) -> Result<(), ApiError> {
         Who::Member => cx.caller().map(drop),
         Who::Admin if cx.caller()?.role == Role::Member => Err(admins_only()),
         Who::Admin => Ok(()),
+    }
+}
+
+/// Fails for a bot.
+async fn people_only(app: &App, user: i64) -> Result<(), ApiError> {
+    let user = app.store.read(move |tx| store::user(tx, &UserRef::Id(user))).await?;
+    if user.kind == UserKind::Bot {
+        return Err(ApiError::new(ErrorCode::Forbidden, "Only a person can do this."));
+    }
+    Ok(())
+}
+
+/// Whether what they came with may do this: contract.md, section 1, "The same in all three". No token can say yet that it may
+/// manage (M5-12), and no person can say yes for one (M5-17).
+fn key_opens(cx: &Cx, right: Option<Right>) -> Result<(), ApiError> {
+    let token = matches!(cx.asks.caller, Some(Caller { key: Key::Token(_), .. }));
+    match right {
+        Some(Right::Manage | Right::Passkey) if token => Err(browsers_only()),
+        // `Right::Browser`: the handler says to everybody where it goes.
+        _ => Ok(()),
     }
 }
 

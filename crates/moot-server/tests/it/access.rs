@@ -1,14 +1,17 @@
 //! Who may call what: every operation, called by every kind of caller.
 
 use axum::http::Method;
-use moot_api::{ChannelKind, Kind, OPS, Role, Scope, Who};
+use moot_api::{ChannelKind, Kind, OPS, Right, Role, STEPS, Scope, Who};
 use moot_server::store::{self, newest_seq};
 use rmcp::model::CallToolRequestParams;
+use rmcp::service::RunningService;
 use serde_json::{Value, json};
 
 use crate::mcp;
 use crate::samples::sample;
 use crate::server::{ApiError, Client, Events, TestServer, nothing};
+
+const BROWSER: &str = "Sign in with a browser to do this.";
 
 pub const NO_WORKSPACE: &str = "There is no workspace here, or you are not in it.";
 
@@ -18,15 +21,13 @@ enum Rule {
     Anyone,
     /// Who has a session, in no matter which workspace or in none.
     Account,
-    /// The same, and it asks for something that nobody here has.
+    /// The same, and it is refused for another reason than who they are: this is how that begins.
     AccountWith(&'static str),
     ServerAdmin,
     /// Everyone, and all are told the same: it asks for a secret that the sample has not got. Section 9.5 has the right one.
     AnyoneWith(&'static str),
     SignedIn,
     Admin,
-    /// The same, with a browser. The token of an admin gets nowhere.
-    AdminWithASession,
     /// In a public channel everyone who is signed in. In a private one those who are in it, and no admin more.
     CanRead,
     /// Who is in the channel.
@@ -39,8 +40,11 @@ enum Rule {
     Author,
     /// Who wrote the message, and an admin who can read it.
     AuthorOrAdmin,
-    /// Who is signed in with a browser. A token gets nowhere, and so a bot does not either.
+    /// Who is signed in with a browser. A token gets nowhere, and so a bot does not either. Only for a step: of an operation the word
+    /// of its row says it.
     WithASession,
+    /// Every person, and all are told where in the web app it is.
+    PersonInTheWebApp,
     /// Everyone who is signed in and is no bot.
     Person,
     /// Everyone who is signed in, about what they made themselves. An admin about everybody's.
@@ -50,7 +54,7 @@ enum Rule {
     OwnToken,
 }
 
-/// One line per operation. An id without one fails the test, so nobody forgets to say who may call a new operation.
+/// One line per operation and per step. An id without one fails the test, so nobody forgets to say who may call a new operation.
 fn rule(id: &str) -> Rule {
     match id {
         "server.info" | "auth.start" => Rule::Anyone,
@@ -59,28 +63,29 @@ fn rule(id: &str) -> Rule {
         "auth.use_link" => Rule::AnyoneWith("This link doesn’t work."),
         "auth.demo" => Rule::AnyoneWith("There is nothing here."),
         "auth.use_provider" | "invite.use_provider" => Rule::AnyoneWith("This server has no login provider."),
-        "provider.connect" | "provider.again" | "provider.disconnect" => {
+        "provider.connect" | "provider.start" | "provider.again" | "provider.disconnect" => {
             Rule::AccountWith("This server has no login provider.")
         }
         "account.sign_in_link" | "passkey.start" | "passkey.list" => Rule::Account,
+        "passkey.create" => Rule::AccountWith("Do this in the web app: "),
         "passkey.finish" => Rule::AccountWith("That took too long. Try again."),
         "passkey.update" | "passkey.delete" => Rule::AccountWith("You have no such passkey."),
         "auth.revoke_session" => Rule::AccountWith("You are not signed in there."),
         "invite.join" => Rule::AccountWith("This invite link doesn’t work."),
         "auth.logout" | "auth.list_sessions" | "account.show" | "account.update" => Rule::Account,
         "account.list" | "account.set_admin" | "workspace.list" | "workspace.create" => Rule::ServerAdmin,
-        "invite.create" | "push.subscribe" | "token.create" => Rule::WithASession,
+        "push.subscribe" => Rule::PersonInTheWebApp,
+        "push.keep" => Rule::WithASession,
         "token.list" | "token.revoke" => Rule::OwnToken,
         // Themselves: who may change whom is in `ops/user.rs`.
         "user.update" => Rule::SignedIn,
         "client.boot" | "event.list" | "user.list" | "user.show" | "channel.create" | "channel.list" | "dm.open"
-        | "message.search" | "push.key"
+        | "message.search" | "push.key" | "invite.create" | "token.create"
         // Of one that is not theirs it says the same, and changes nothing: `ops/push.rs`.
         | "push.unsubscribe" => Rule::SignedIn,
         "presence.set" => Rule::Person,
         "workspace.update" | "user.create_bot" | "user.deactivate" | "user.reactivate" => Rule::Admin,
-        "user.set_role" | "webhook.create" => Rule::AdminWithASession,
-        "webhook.list" | "webhook.delete" => Rule::Admin,
+        "user.set_role" | "webhook.create" | "webhook.list" | "webhook.delete" => Rule::Admin,
         "channel.show" | "channel.list_members" | "channel.join" | "channel.leave" | "message.list" | "message.show"
         | "file.show" => Rule::CanRead,
         "channel.update" | "channel.add_member" | "channel.mark_read" | "channel.set_notify" | "message.send"
@@ -93,6 +98,32 @@ fn rule(id: &str) -> Rule {
         "invite.show" | "invite.start" => Rule::AnyoneWith("This invite link doesn’t work."),
         _ => panic!("access.rs has no rule for {id}: add its line, from contract.md, section 9"),
     }
+}
+
+/// An operation, or a step.
+struct One {
+    id: &'static str,
+    scope: Scope,
+    who: Who,
+    right: Option<Right>,
+    reads: bool,
+}
+
+fn all() -> impl Iterator<Item = One> {
+    let ops = OPS.iter().map(|op| One {
+        id: op.id,
+        scope: op.scope,
+        who: op.who,
+        right: Some(op.right),
+        reads: op.kind == Kind::Query,
+    });
+    let step = |step: &moot_api::Step| One { id: step.id, scope: step.scope, who: step.who, right: None, reads: false };
+    ops.chain(STEPS.iter().map(step))
+}
+
+/// The input of [`sample`], with a link of this server.
+fn sample_at(s: &TestServer, id: &str) -> Value {
+    if ["invite.show", "invite.join"].contains(&id) { s.link("nothing") } else { sample(id) }
 }
 
 #[tokio::test]
@@ -119,19 +150,20 @@ async fn every_operation_lets_in_who_may_call_it() {
     let inside = ["author", "inside", "bot"];
     let ids: Vec<_> = callers.iter().filter(|(name, _)| inside.contains(name)).map(|(_, caller)| caller.id).collect();
     let (other, robot) = (s.member("cara").await, s.bot("robot").await);
-    for op in OPS {
+    for op in all() {
         let rule = rule(op.id);
         let who = match rule {
             Rule::Anyone | Rule::AnyoneWith(_) => Who::Anyone,
             Rule::Account | Rule::AccountWith(_) => Who::Account,
             Rule::ServerAdmin => Who::ServerAdmin,
-            Rule::Admin | Rule::AdminWithASession | Rule::AdminWhoCanRead => Who::Admin,
+            Rule::Admin | Rule::AdminWhoCanRead => Who::Admin,
             _ => Who::Member,
         };
         assert_eq!(who, op.who, "{}: the rule here and the one in the table", op.id);
+        let sample = |id: &str| sample_at(&s, id);
         // New ones for each operation: what it does to them lasts. The author made both.
-        let public = s.channel(ChannelKind::Public, &format!("open-{}", op.tool), &ids).await;
-        let secret = s.private(&format!("secret-{}", op.tool), &ids).await;
+        let public = s.channel(ChannelKind::Public, &format!("open-{}", op.id.replace('.', "_")), &ids).await;
+        let secret = s.private(&format!("secret-{}", op.id.replace('.', "_")), &ids).await;
         let of_message = sample(op.id).get("message_id").is_some();
         let of_file = sample(op.id).get("file_id").is_some();
         for (name, caller) in &callers {
@@ -169,6 +201,17 @@ async fn every_operation_lets_in_who_may_call_it() {
                 }
                 input
             };
+            // A token of who is in the workspace: as far as the word of the row, and the role before that.
+            let shut = matches!(op.right, Some(Right::Manage | Right::Passkey));
+            if op.scope == Scope::Workspace && shut && !nobody && !out {
+                let e = refused(&s, &caller.with_token().await, op.id, sample(op.id)).await;
+                let why = if op.who == Who::Admin && !admin { "Only an admin can do this." } else { BROWSER };
+                assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (403, "forbidden", why));
+                // It has nothing else.
+                if *name == "bot" {
+                    continue;
+                }
+            }
             match rule {
                 Rule::AnyoneWith(refusal) => {
                     assert_eq!(refused(&s, caller, op.id, sample(op.id)).await.message, refusal)
@@ -176,13 +219,8 @@ async fn every_operation_lets_in_who_may_call_it() {
                 Rule::Anyone => drop(caller.call(op.id, sample(op.id)).await),
                 Rule::Account | Rule::AccountWith(_) | Rule::ServerAdmin if no_session => {
                     let e = refused(&s, caller, op.id, sample(op.id)).await;
-                    // Its token counts in this workspace, and says who it is. To the server it is nobody.
-                    let known = *name == "bot" && op.scope == Scope::Workspace;
-                    let why = if known {
-                        (403, "forbidden", "Sign in with a browser to do this.")
-                    } else {
-                        (401, "unauthorized", "Sign in to go on.")
-                    };
+                    // To the server a token is nobody.
+                    let why = (401, "unauthorized", "Sign in to go on.");
                     assert_eq!((e.status, e.code.as_str(), e.message.as_str()), why);
                 }
                 Rule::ServerAdmin if *name != "server_admin" => {
@@ -191,7 +229,8 @@ async fn every_operation_lets_in_who_may_call_it() {
                     assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (403, "forbidden", admins));
                 }
                 Rule::AccountWith(refusal) => {
-                    assert_eq!(refused(&s, caller, op.id, sample(op.id)).await.message, refusal);
+                    let e = refused(&s, caller, op.id, sample(op.id)).await;
+                    assert!(e.message.starts_with(refusal), "{}", e.message);
                 }
                 Rule::Account | Rule::ServerAdmin => {
                     // In a session of its own: what this does may end it. A token of the same person gets nowhere.
@@ -219,7 +258,7 @@ async fn every_operation_lets_in_who_may_call_it() {
                     let nowhere = caller.at("nowhere");
                     assert_eq!(nowhere.fails(op.id, sample(op.id)).await, e, "it says that the workspace exists");
                 }
-                Rule::Admin | Rule::AdminWithASession if !admin => {
+                Rule::Admin if !admin => {
                     let e = refused(&s, caller, op.id, sample(op.id)).await;
                     let admins = "Only an admin can do this.";
                     assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (403, "forbidden", admins));
@@ -259,19 +298,18 @@ async fn every_operation_lets_in_who_may_call_it() {
                         }
                     }
                 }
-                Rule::WithASession | Rule::AdminWithASession => {
+                Rule::WithASession => {
                     let e = refused(&s, &caller.with_token().await, op.id, sample(op.id)).await;
-                    let browser = "Sign in with a browser to do this.";
-                    assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (403, "forbidden", browser));
+                    assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (403, "forbidden", BROWSER));
                     if *name != "bot" {
-                        let mut input = sample(op.id);
-                        // The owner of the sample is not for an admin.
-                        if op.id == "user.set_role" {
-                            input["user"] = json!(other.id);
-                            input["role"] = json!(if *name == "admin" { "admin" } else { "member" });
-                        }
-                        // In one of its own: what this does may end the session.
-                        caller.with_session().await.call(op.id, input).await;
+                        caller.with_session().await.call(op.id, sample(op.id)).await;
+                    }
+                }
+                Rule::PersonInTheWebApp if *name != "bot" => {
+                    for client in [caller, &caller.with_token().await] {
+                        let e = refused(&s, client, op.id, sample(op.id)).await;
+                        assert_eq!((e.status, e.code.as_str()), (403, "forbidden"));
+                        assert!(e.message.starts_with("Do this in the web app: http://localhost:"), "{}", e.message);
                     }
                 }
                 Rule::Own => {
@@ -320,19 +358,20 @@ async fn every_operation_lets_in_who_may_call_it() {
                         }
                     }
                 }
-                Rule::Person if *name == "bot" => {
+                Rule::Person | Rule::PersonInTheWebApp if *name == "bot" => {
                     let e = refused(&s, caller, op.id, sample(op.id)).await;
                     let people = "Only a person can do this.";
                     assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (403, "forbidden", people));
                 }
-                Rule::SignedIn | Rule::Admin | Rule::Person => {
+                Rule::SignedIn | Rule::Admin | Rule::Person | Rule::PersonInTheWebApp => {
                     let mut input = sample(op.id);
                     // An admin does nothing to the owner of the sample. Whoever is taken out here is let in again by the next one.
                     if rule == Rule::Admin && input.get("user").is_some() {
                         input["user"] = json!(other.id);
                     }
-                    // Two channels cannot have one name, and two bots not one handle.
+                    // Two channels cannot have one name, and two bots not one handle. An owner is not for an admin to make.
                     match op.id {
+                        "user.set_role" => input["role"] = json!(if *name == "admin" { "admin" } else { "member" }),
                         "channel.create" => input["name"] = json!(format!("by-{name}")),
                         "user.create_bot" => input["handle"] = json!(format!("bot-of-{name}")),
                         _ => {}
@@ -342,14 +381,88 @@ async fn every_operation_lets_in_who_may_call_it() {
                         let made = caller.with_session().await.call("webhook.create", sample("webhook.create")).await;
                         input["webhook_id"] = made["webhook"]["id"].clone();
                     }
-                    caller.call(op.id, input).await;
+                    // In a session of its own: what this does may end one.
+                    let own = if *name == "bot" { caller.clone() } else { caller.with_session().await };
+                    own.call(op.id, input).await;
                 }
             }
-            if op.kind == Kind::Query {
+            if op.reads {
                 assert_eq!(s.app.store.read(newest_seq).await.unwrap(), before, "{} writes an event", op.id);
             }
         }
     }
+}
+
+/// Where somebody asks makes no difference: whoever has a token, and who has none, hears over MCP what HTTP says, and what works in one
+/// works in the other.
+#[tokio::test]
+async fn mcp_says_what_http_says() {
+    let s = TestServer::start().await;
+    let ada = s.member("ada").await;
+    let callers = [
+        ("nobody", s.nobody()),
+        ("author", ada.with_token().await),
+        ("member", s.member("eve").await.with_token().await),
+        ("bot", s.bot("bot").await),
+        ("admin", s.admin("ben").await.with_token().await),
+        ("owner", s.owner().with_token().await),
+    ];
+    let (mut worked, mut refused) = (0, 0);
+    for (name, caller) in &callers {
+        // At the address that rmcp's client asks: an answer has it in it.
+        let host = s.addr.to_string();
+        let caller = caller.clone().with("host", &host);
+        let mut places = vec![(Scope::Workspace, mcp::connect(&caller).await)];
+        // To the server every token is a wrong one.
+        if *name == "nobody" {
+            places.push((Scope::Server, mcp::connect_to(&caller, "/mcp").await));
+        }
+        for op in OPS {
+            let Some((_, tools)) = places.iter().find(|(scope, _)| *scope == op.scope) else { continue };
+            println!("{} as {name}", op.id); // shown when it fails
+            // New ones for each call: what the first one did lasts.
+            let input = async || {
+                let mut input = sample(op.id);
+                if input.get("message_id").is_some() {
+                    let sent = ada.call("message.send", json!({"channel": "general", "text": "Hello"})).await;
+                    input["message_id"] = sent["id"].clone();
+                }
+                if input.get("file_id").is_some() {
+                    let id = ada.upload("plan.pdf", "application/pdf", b"%PDF-1.7").await;
+                    ada.call("message.send", json!({"channel": "general", "file_ids": [id]})).await;
+                    input["file_id"] = json!(id);
+                }
+                if op.id == "channel.create" {
+                    input["name"] = json!(format!("plans-{}", s.app.store.read(newest_seq).await.unwrap()));
+                }
+                if op.scope == Scope::Server && input.get("url").is_some() {
+                    input["url"] = json!(format!("http://{host}/test/invite#nothing"));
+                }
+                input
+            };
+            let http = caller.raw(caller.request(Method::POST, &caller.path(op.id)).json(&input().await)).await;
+            let (status, http) = (http.status(), http.json::<Value>().await.unwrap());
+            let before = s.app.store.read(newest_seq).await.unwrap();
+            let over_mcp = tool(tools, op.tool, input().await).await;
+            assert_eq!(over_mcp["isError"], status != 200, "{http}, {over_mcp}");
+            if status == 200 {
+                worked += 1;
+                continue;
+            }
+            refused += 1;
+            assert_eq!(over_mcp["structuredContent"], http);
+            if op.kind != Kind::Query && !["message_id", "file_id"].iter().any(|id| sample(op.id).get(id).is_some()) {
+                assert_eq!(s.app.store.read(newest_seq).await.unwrap(), before, "it says no, and changes something");
+            }
+        }
+    }
+    assert!(worked > 100 && refused > 100, "{worked} worked and {refused} did not: that is not every kind of caller");
+}
+
+/// What a tool answers.
+async fn tool(tools: &RunningService<rmcp::RoleClient, ()>, name: &'static str, input: Value) -> Value {
+    let input = input.as_object().cloned().unwrap();
+    json!(tools.call_tool(CallToolRequestParams::new(name).with_arguments(input)).await.unwrap())
 }
 
 /// What a refusal says. It changes nothing.
@@ -515,7 +628,7 @@ async fn no_trace(outsiders: &[Client], heard: Vec<Events>, names: &[Value], sai
         }
         // Every tool that an agent has: the same words about it as about one that never was.
         let tools = mcp::connect(&outsider.with_token().await).await;
-        for op in OPS.iter().filter(|op| op.mcp) {
+        for op in OPS.iter().filter(|op| op.scope == Scope::Workspace) {
             let ask = async |channel: &Value, message: &Value| {
                 let mut input = sample(op.id);
                 for (key, about) in [("channel", channel), ("message_id", message)] {
@@ -523,8 +636,7 @@ async fn no_trace(outsiders: &[Client], heard: Vec<Events>, names: &[Value], sai
                         input[key] = about.clone();
                     }
                 }
-                let input = input.as_object().cloned().unwrap();
-                json!(tools.call_tool(CallToolRequestParams::new(op.tool).with_arguments(input)).await.unwrap())
+                tool(&tools, op.tool, input).await
             };
             let input = sample(op.id);
             if input.get("channel").or(input.get("message_id")).is_some() {

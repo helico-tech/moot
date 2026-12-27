@@ -10,7 +10,7 @@ use crate::{App, auth, text};
 const MOST: u32 = 50;
 
 pub async fn create(app: &App, cx: &Cx, input: CreateToken) -> Result<NewToken, ApiError> {
-    let me = cx.with_a_session()?.id;
+    let me = cx.caller()?.id;
     let session = auth::fresh(app, cx).await?.clone();
     let name = text::name(&input.name).map_err(|e| e.at("name"))?;
     let secret = format!("moot_{}", auth::secret()?);

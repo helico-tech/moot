@@ -40,7 +40,7 @@ async function inTwo(server: TestServer) {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
   await mia.api("workspace.create", { name: "Other", address: "other" });
   const { url } = await mia.in("/other")("invite.create", {});
-  await ben.in("/other")("invite.join", { token: new URL(url).hash.slice(1) });
+  await ben.api("invite.join", { url });
   return { mia, ben };
 }
 
@@ -193,12 +193,12 @@ test("a server that does not answer turns nothing on, and nothing off", async ({
   const mia = await server.setup(), page = await device(mia);
   mia.expectErrors(/500/);
   const fails = (op: string) => page.route(`**/api/v1/${op}`, (route) => route.fulfill({ status: 500, json: { error: { code: "internal", message: "It broke." } } }));
-  await fails("push.subscribe");
+  await fails("push.keep");
   await toggle(page).click();
   await expect(page.getByText("It broke.")).toBeVisible();
   await expect(toggle(page)).not.toBeChecked();
   expect(await subscribed(page)).toEqual([]);
-  await page.unroute("**/api/v1/push.subscribe");
+  await page.unroute("**/api/v1/push.keep");
   await turnOn(page);
   await fails("push.unsubscribe");
   await toggle(page).click();
@@ -219,7 +219,7 @@ test("who leaves the page while it is on its way finds it done on the next one",
     await page.unroute(`**/api/v1/${op}`);
     await page.goto(PAGE);
   };
-  await leave("push.subscribe");
+  await leave("push.keep");
   await expect(toggle(page)).toBeChecked();
   expect(await subscribed(page)).toEqual(["/test/"]);
   await leave("push.unsubscribe");

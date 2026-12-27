@@ -1,280 +1,356 @@
-//! The operation table. HTTP, OpenAPI, MCP, the CLI and the web app's types all come from its rows.
+//! The operation table. HTTP, OpenAPI, MCP, the CLI and the web app's types all come from its rows. Beside it the steps: what a page
+//! of moot and the browser say to each other on the way.
 
 use schemars::generate::SchemaSettings;
 use schemars::{Schema, SchemaGenerator};
 use serde_json::{Map, Value};
 
 use crate::{
-    Account, AccountShown, Boot, Channel, CreateBot, CreateChannel, CreateInvite, CreateToken, CreateWebhook,
-    CreateWorkspace, DeleteFile, DeletePasskey, DeleteWebhook, Done, EditMessage, EventPage, File, Finish,
-    FinishPasskey, Invite, InviteShown, JoinInvite, List, ListAccounts, ListChannels, ListEvents, ListMembers,
-    ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership, Message, MessagePage,
-    MyWorkspace, NewInvite, NewToken, NewWebhook, Nothing, OneChannel, OneFile, OneMember, OneMessage, OneUser, OpenDm,
-    Passkey, PickDemoPerson, PushKey, ReactToMessage, RevokeInvite, RevokeSession, RevokeToken, SearchMessages,
-    SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetPresence, SetRole, SetServerAdmin,
-    SetupDone, ShowInvite, SignInLink, Start, StartInvite, StartSetup, SubscribePush, ToProvider, Token,
+    Account, AccountShown, Boot, Channel, CreateBot, CreateChannel, CreateInvite, CreatePasskey, CreateToken,
+    CreateWebhook, CreateWorkspace, DeleteFile, DeletePasskey, DeleteWebhook, Done, EditMessage, EventPage, File,
+    Finish, FinishPasskey, Invite, InviteLink, InviteShown, KeepPush, List, ListAccounts, ListChannels, ListEvents,
+    ListMembers, ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership, Message,
+    MessagePage, MyWorkspace, NewInvite, NewToken, NewWebhook, Nothing, OneChannel, OneChat, OneFile, OneMember,
+    OneMessage, OneUser, OpenDm, Passkey, PickDemoPerson, PushKey, ReactToMessage, RevokeInvite, RevokeSession,
+    RevokeToken, SearchMessages, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify,
+    SetPresence, SetRole, SetServerAdmin, SetupDone, SignInLink, Start, StartInvite, StartSetup, ToProvider, Token,
     UnsubscribePush, UpdateAccount, UpdateChannel, UpdatePasskey, UpdateUser, UpdateWorkspace, UseProvider,
     UseSignInLink, User, Webhook, Workspace,
 };
 
 /// The table. Give it the name of a macro; that macro gets every row, those of the server and those of a workspace apart.
 ///
-/// A row: what it does, an example, `noun.verb(what the CLI takes without a flag, in order)`,
-/// the kind, who may call it, whether it is an MCP tool, the input and the output. The CLI has the operations of a workspace
-/// and `server.info`; the example of any other one is its id and its input.
+/// A row: a line that says what it does, from its first word, a verb; a line with what else one has to know, when there is something;
+/// a line for each example, with `$` before it; and then `noun.verb(what the CLI takes without a flag, in order)`, the kind, who may call
+/// it, what a token needs for it, what a second call does, the input and the output. Contract.md, section 1, has the rules for the texts
+/// and what the words mean.
 #[macro_export]
 macro_rules! operations {
     ($with:ident) => {
         $with! {
             server {
-                /// Version, whether setup is needed, and where one can sign in.
-                /// moot server info
-                server.info(): Query, Anyone, mcp: true, Nothing => ServerInfo;
-                /// What the browser needs to make the first passkey.
-                /// setup.start {"token": "6Yx…", "workspace_name": "Harbour Bikes", "workspace_address": "harbour-bikes", "name": "Mia Larsen", "handle": "mia"}
-                setup.start(): Edit, Anyone, mcp: false, StartSetup => Start;
-                /// Makes the first account with that passkey, and the first workspace, and signs this browser in.
-                /// setup.finish {"attempt": "8sK…", "credential": {"id": "…"}, "name": "Safari on Mac"}
-                setup.finish(): Edit, Anyone, mcp: false, FinishPasskey => SetupDone;
-                /// What the browser needs to use a passkey.
-                /// auth.start {}
-                auth.start(): Edit, Anyone, mcp: false, Nothing => Start;
-                /// Signs this browser in with a passkey.
-                /// auth.finish {"attempt": "8sK…", "credential": {"id": "…"}}
-                auth.finish(): Edit, Anyone, mcp: false, Finish => Account;
-                /// Signs this browser in with a sign-in link, which then no longer works.
-                /// auth.use_link {"token": "6Yx…"}
-                auth.use_link(): Edit, Anyone, mcp: false, UseSignInLink => Account;
-                /// The way to the login provider, to sign this browser in with the account there.
-                /// auth.use_provider {"to": "/harbour-bikes/c/7"}
-                auth.use_provider(): Edit, Anyone, mcp: false, UseProvider => ToProvider;
-                /// Signs this browser in as somebody of the made-up team. Only `moot serve --demo` has it.
-                /// auth.demo {"handle": "mia"}
-                auth.demo(handle): Edit, Anyone, mcp: false, PickDemoPerson => Account;
-                /// Signs this browser out of all workspaces.
-                /// auth.logout {}
-                auth.logout(): Edit, Account, mcp: false, Nothing => Done;
-                /// Where you are signed in.
-                /// auth.list_sessions {}
-                auth.list_sessions(): Query, Account, mcp: false, Nothing => List<Session>;
-                /// Signs one of your browsers out of all workspaces. A sign-in link of yours stops working too.
-                /// auth.revoke_session {"session_id": 12}
-                auth.revoke_session(session_id): Destructive, Account, mcp: false, RevokeSession => Done;
-                /// Who you are, and your workspaces with what is new in each.
-                /// account.show {}
-                account.show(): Query, Account, mcp: false, Nothing => AccountShown;
-                /// Changes your handle, in all your workspaces.
-                /// account.update {"handle": "mia"}
-                account.update(handle): Edit, Account, mcp: false, UpdateAccount => Account;
-                /// Makes a link that signs one browser in, once, within an hour. The one before stops working.
-                /// account.sign_in_link {"account": "tom"}
-                account.sign_in_link(account): Edit, Account, mcp: false, MakeSignInLink => SignInLink;
-                /// Everyone with an account on this server, and which workspaces they are in.
-                /// account.list {}
-                account.list(): Query, ServerAdmin, mcp: false, ListAccounts => List<ServerAccount>;
-                /// Makes somebody a server admin, or takes it away. Then every open sign-in link of the server stops working.
-                /// account.set_admin {"account": "tom", "server_admin": true}
-                account.set_admin(account, server_admin): Edit, ServerAdmin, mcp: false, SetServerAdmin => Account;
-                /// What the browser needs to make you one more passkey.
-                /// passkey.start {}
-                passkey.start(): Edit, Account, mcp: false, Nothing => Start;
-                /// Keeps the passkey that the browser made.
-                /// passkey.finish {"attempt": "8sK…", "credential": {"id": "…"}, "name": "Safari on Mac"}
-                passkey.finish(): Edit, Account, mcp: false, FinishPasskey => Passkey;
-                /// Your passkeys.
-                /// passkey.list {}
-                passkey.list(): Query, Account, mcp: false, Nothing => List<Passkey>;
-                /// Gives a passkey another name.
-                /// passkey.update {"passkey_id": 3, "name": "The old laptop"}
-                passkey.update(passkey_id, name): Edit, Account, mcp: false, UpdatePasskey => Passkey;
-                /// Takes a passkey away, and signs out everywhere but here. One that works here is always left.
-                /// passkey.delete {"passkey_id": 3}
-                passkey.delete(passkey_id): Destructive, Account, mcp: false, DeletePasskey => Done;
-                /// The way to the login provider, to connect your account there: then you can sign in with it too.
-                /// provider.connect {"to": "/harbour-bikes/settings/account"}
-                provider.connect(): Edit, Account, mcp: false, UseProvider => ToProvider;
-                /// The way to the login provider, to show that it is you.
-                /// provider.again {"to": "/harbour-bikes/settings/account"}
-                provider.again(): Edit, Account, mcp: false, UseProvider => ToProvider;
-                /// Forgets your account at the login provider, and signs out everywhere but here. A passkey is always left.
-                /// provider.disconnect {}
-                provider.disconnect(): Destructive, Account, mcp: false, Nothing => Done;
-                /// Every workspace: its name, its address and how many people are in it.
-                /// workspace.list {}
-                workspace.list(): Query, ServerAdmin, mcp: false, Nothing => List<ServerWorkspace>;
-                /// Makes a workspace, with you as its owner.
-                /// workspace.create {"name": "Harbour Bikes", "address": "harbour-bikes"}
-                workspace.create(name, address): Edit, ServerAdmin, mcp: false, CreateWorkspace => MyWorkspace;
+                /// List every workspace on the server
+                /// Only server admins can. You see names, addresses and how many people there are, not what is in them. One that was deleted stays in the list until it is gone.
+                /// $ moot workspace list
+                workspace.list(): Query, ServerAdmin, manage, same, Nothing => List<ServerWorkspace>;
+                /// Create a workspace, with you as its owner
+                /// Only server admins can. To write in it from a terminal, create an access token there first: that of the server opens no workspace.
+                /// $ moot workspace create "Paint Shop" paint-shop
+                workspace.create(name, address): Edit, ServerAdmin, manage, refused, CreateWorkspace => MyWorkspace;
+                /// Show which workspace an invite link is for
+                /// $ moot invite show "https://chat.example.com/harbour-bikes/invite#not-a-real-invite"
+                invite.show(url): Query, Anyone, read, same, InviteLink => InviteShown;
+                /// Join a workspace with an invite link
+                /// You join with the account that you have. Without one, open the link in the browser and make it there.
+                /// $ moot invite join "https://chat.example.com/harbour-bikes/invite#not-a-real-invite"
+                invite.join(url): Edit, Account, manage, same, InviteLink => MyWorkspace;
+                /// List everyone with an account on the server
+                /// Only server admins can.
+                /// $ moot account list
+                account.list(): Query, ServerAdmin, manage, same, ListAccounts => List<ServerAccount>;
+                /// Show who you are, and your workspaces
+                /// It says what is new in each, and which one was deleted.
+                /// $ moot account show
+                account.show(): Query, Account, read, same, Nothing => AccountShown;
+                /// Change your handle, in all your workspaces
+                /// For 30 days nobody else can take the old one, and you can take it back.
+                /// $ moot account update --handle mia-larsen
+                account.update(): Edit, Account, write, same, UpdateAccount => Account;
+                /// Create a link that signs one browser in, once
+                /// It works for an hour, or for 10 minutes when a program asked for it. The one before stops working. A server admin can create one for anybody.
+                /// $ moot account sign-in-link tom
+                account.sign_in_link(account): Edit, Account, passkey, another, MakeSignInLink => SignInLink;
+                /// Make somebody a server admin, or take that away
+                /// Only server admins can. The last one stays one. Their tokens that may manage can only write from then on. Taking it away also ends every open sign-in link of the server.
+                /// $ moot account set-admin tom yes
+                account.set_admin(account, server_admin): Edit, ServerAdmin, passkey, same, SetServerAdmin => Account;
+                /// List the browsers where you are signed in
+                /// $ moot auth list-sessions
+                auth.list_sessions(): Query, Account, read, same, Nothing => List<Session>;
+                /// Sign one of your browsers out
+                /// It is then signed out of all workspaces. An open sign-in link of yours stops working too.
+                /// $ moot auth revoke-session 5
+                auth.revoke_session(session_id): Destructive, Account, passkey, refused, RevokeSession => Done;
+                /// End what you are signed in with here
+                /// A browser is then signed out of all workspaces. A token of the server ends, and those of your workspaces go on working.
+                /// $ moot auth logout
+                auth.logout(): Edit, Account, read, refused, Nothing => Done;
+                /// List your passkeys
+                /// $ moot passkey list
+                passkey.list(): Query, Account, read, same, Nothing => List<Passkey>;
+                /// Make one more passkey
+                /// $ moot passkey create
+                passkey.create(): Edit, Account, browser, another, CreatePasskey => Passkey;
+                /// Change the name of a passkey
+                /// $ moot passkey update 2 --name "Safari on Mac"
+                passkey.update(passkey_id): Edit, Account, write, same, UpdatePasskey => Passkey;
+                /// Delete a passkey, and sign out everywhere else
+                /// One that works at the address where you say yes always stays. Your access tokens of the server end, also the one that asked. Those of your workspaces go on working.
+                /// $ moot passkey delete 2
+                passkey.delete(passkey_id): Destructive, Account, passkey, refused, DeletePasskey => Done;
+                /// Connect your account with the login provider
+                /// Then you can sign in with it too.
+                /// $ moot provider connect
+                provider.connect(): Edit, Account, browser, same, Nothing => Done;
+                /// Forget your account at the login provider
+                /// It signs you out everywhere else, and ends your access tokens of the server, also the one that asked. You need a passkey first.
+                /// $ moot provider disconnect
+                provider.disconnect(): Destructive, Account, passkey, same, Nothing => Done;
+                /// Show the version of a server, and whether it is set up
+                /// $ moot server info --server https://chat.example.com
+                server.info(): Query, Anyone, read, same, Nothing => ServerInfo;
             }
             workspace {
-                /// Who you are, everyone, and your channels, as they are at one moment.
-                /// moot client boot
-                client.boot(): Query, Member, mcp: true, Nothing => Boot;
-                /// What happened after a place, for you to see. Without a place: where to start from.
-                /// moot event list --since 812
-                event.list(): Query, Member, mcp: true, ListEvents => EventPage;
-                /// Gives the workspace another name.
-                /// moot workspace update "Harbour Bikes"
-                workspace.update(name): Edit, Admin, mcp: true, UpdateWorkspace => Workspace;
-                /// Everyone who has or had an account, bots too.
-                /// moot user list
-                user.list(): Query, Member, mcp: true, ListUsers => List<User>;
-                /// One person or bot.
-                /// moot user show mia
-                user.show(user): Query, Member, mcp: true, OneUser => User;
-                /// Changes your name, status, picture or what you hear of. An admin can change a bot, and its handle.
-                /// moot user update --status "At the workshop"
-                user.update(): Edit, Member, mcp: true, UpdateUser => Me;
-                /// Makes somebody an owner, an admin or a member. The last owner stays one.
-                /// moot user set-role ben admin
-                user.set_role(user, role): Edit, Admin, mcp: false, SetRole => User;
-                /// Takes somebody out of this workspace, and cancels every open invite. What they wrote stays.
-                /// moot user deactivate ben
-                user.deactivate(user): Destructive, Admin, mcp: false, OneUser => User;
-                /// Lets somebody who was taken out back in.
-                /// moot user reactivate ben
-                user.reactivate(user): Edit, Admin, mcp: false, OneUser => User;
-                /// Makes a bot: a user for a program, without an account. It is in no channel yet.
-                /// moot user create-bot stock-bot "Stock bot"
-                user.create_bot(handle, name): Edit, Admin, mcp: false, CreateBot => User;
-                /// Makes an access token: a program that has it acts as you, in this workspace. It is told only once.
-                /// moot token create laptop
-                token.create(name): Edit, Member, mcp: false, CreateToken => NewToken;
-                /// Your access tokens, and when each was last used.
-                /// moot token list
-                token.list(): Query, Member, mcp: false, ListTokens => List<Token>;
-                /// Takes an access token away. Whatever uses it stops working at once.
-                /// moot token revoke 3
-                token.revoke(token_id): Destructive, Member, mcp: false, RevokeToken => Done;
-                /// Makes a channel, with you in it.
-                /// moot channel create plans --topic "What we build next"
-                channel.create(name): Edit, Member, mcp: true, CreateChannel => Channel;
-                /// Every public channel, and the private ones you are in.
-                /// moot channel list
-                channel.list(): Query, Member, mcp: true, ListChannels => List<Channel>;
-                /// One channel.
-                /// moot channel show plans
-                channel.show(channel): Query, Member, mcp: true, OneChannel => Channel;
-                /// Changes the name of a channel, or its topic.
-                /// moot channel update plans --name roadmap
-                channel.update(channel): Edit, Member, mcp: true, UpdateChannel => Channel;
-                /// Closes a channel: nobody can write in it, and everyone who could read it still can.
-                /// moot channel archive plans
-                channel.archive(channel): Destructive, Member, mcp: true, OneChannel => Channel;
-                /// Opens an archived channel again.
-                /// moot channel unarchive plans
-                channel.unarchive(channel): Edit, Admin, mcp: true, OneChannel => Channel;
-                /// Puts you in a public channel.
-                /// moot channel join plans
-                channel.join(channel): Edit, Member, mcp: true, OneChannel => Channel;
-                /// Takes you out of a channel.
-                /// moot channel leave plans
-                channel.leave(channel): Edit, Member, mcp: true, OneChannel => Done;
-                /// Who is in a channel.
-                /// moot channel list-members general
-                channel.list_members(channel): Query, Member, mcp: true, ListMembers => List<Member>;
-                /// Puts somebody in a channel that you are in. They can read all of its past.
-                /// moot channel add-member plans ben
-                channel.add_member(channel, user): Edit, Member, mcp: true, OneMember => Member;
-                /// Takes somebody out of a channel. You made it, or you are an admin.
-                /// moot channel remove-member plans ben
-                channel.remove_member(channel, user): Destructive, Member, mcp: true, OneMember => Done;
-                /// Marks what is in a channel as read, up to a message. It never goes back.
-                /// moot channel mark-read general
-                channel.mark_read(channel): Edit, Member, mcp: true, MarkRead => Membership;
-                /// Says which messages of a channel you hear of: all, mentions or none.
-                /// moot channel set-notify general mentions
-                channel.set_notify(channel, notify): Edit, Member, mcp: true, SetNotify => Membership;
-                /// The direct message with these people, made if it is new.
-                /// moot dm open ben cara
-                dm.open(users): Edit, Member, mcp: true, OpenDm => Channel;
-                /// Writes a message in a channel that you are in.
-                /// moot message send --channel plans "The new rack is in."
-                message.send(text): Edit, Member, mcp: true, SendMessage => Message;
-                /// The newest messages of a channel, or those around, before or after one of them.
-                /// moot message list --channel plans --limit 20
-                message.list(): Query, Member, mcp: true, ListMessages => MessagePage;
-                /// One message.
-                /// moot message show 4210
-                message.show(message_id): Query, Member, mcp: true, OneMessage => Message;
-                /// Changes the text of a message that you wrote.
-                /// moot message edit 4210 "The new rack is in, and it fits."
-                message.edit(message_id, text): Edit, Member, mcp: true, EditMessage => Message;
-                /// Deletes a message for everyone. You wrote it, or you are an admin.
-                /// moot message delete 4210
-                message.delete(message_id): Destructive, Member, mcp: true, OneMessage => Done;
-                /// Adds an emoji to a message, as you. Once it is there nothing changes.
-                /// moot message react 4210 🎉
-                message.react(message_id, emoji): Edit, Member, mcp: true, ReactToMessage => Message;
-                /// Takes your emoji off a message.
-                /// moot message unreact 4210 🎉
-                message.unreact(message_id, emoji): Edit, Member, mcp: true, ReactToMessage => Message;
-                /// Finds messages by their words, the newest first, in every channel that you can read.
-                /// moot message search "bike rack" --channel plans
-                message.search(query): Query, Member, mcp: true, SearchMessages => List<Message>;
-                /// One file: its name, its type, its size and where to download it.
-                /// moot file show 12
-                file.show(file_id): Query, Member, mcp: true, OneFile => File;
-                /// Deletes a file for everyone. You uploaded it, or you are an admin. A message that has nothing else goes with it.
-                /// moot file delete 12
-                file.delete(file_id): Destructive, Member, mcp: true, DeleteFile => Done;
-                /// Tells the others in a channel that you are writing there, for 5 seconds.
-                /// moot typing start general
-                typing.start(channel): Edit, Member, mcp: false, OneChannel => Done;
-                /// Says whether you are there: active or away.
-                /// moot presence set away
-                presence.set(state): Edit, Member, mcp: false, SetPresence => Done;
-                /// The public key that a browser subscribes to this workspace's pushes with.
-                /// moot push key
-                push.key(): Query, Member, mcp: false, Nothing => PushKey;
-                /// Sends pushes to this browser, for as long as you are signed in there.
-                /// moot push subscribe --endpoint https://fcm.googleapis.com/fcm/send/… --p256dh BNc… --auth tBH…
-                push.subscribe(): Edit, Member, mcp: false, SubscribePush => Done;
-                /// Sends no more pushes to this browser.
-                /// moot push unsubscribe --endpoint https://fcm.googleapis.com/fcm/send/…
-                push.unsubscribe(): Edit, Member, mcp: false, UnsubscribePush => Done;
-                /// Makes a link that lets people in.
-                /// moot invite create --days 7 --max-uses 10
-                invite.create(): Edit, Member, mcp: false, CreateInvite => NewInvite;
-                /// The invites that still work: yours, or everyone's when you are an admin.
-                /// moot invite list
-                invite.list(): Query, Member, mcp: true, Nothing => List<Invite>;
-                /// Cancels an invite: nobody can join with it any more.
-                /// moot invite revoke 12
-                invite.revoke(invite_id): Destructive, Member, mcp: true, RevokeInvite => Done;
-                /// What an invite link is for.
-                /// moot invite show --token 6Yx…
-                invite.show(): Query, Anyone, mcp: false, ShowInvite => InviteShown;
-                /// What the browser needs to make a passkey for a new account.
-                /// moot invite start --token 6Yx… --handle ben --name "Ben Okafor"
-                invite.start(): Edit, Anyone, mcp: false, StartInvite => Start;
-                /// Makes the account with that passkey, puts it in the workspace, and signs this browser in to it.
-                /// moot invite finish --attempt 8sK… --credential {}
-                invite.finish(): Edit, Anyone, mcp: false, FinishPasskey => Account;
-                /// The way to the login provider, to make a new account with the one there.
-                /// moot invite use-provider --token 6Yx… --handle ben --name "Ben Okafor"
-                invite.use_provider(): Edit, Anyone, mcp: false, StartInvite => ToProvider;
-                /// Puts you in the workspace with the account that you have.
-                /// moot invite join --token 6Yx…
-                invite.join(): Edit, Account, mcp: false, JoinInvite => User;
-                /// Makes an address where another tool posts into a channel, or sends the events of the workspace to one. Its secret is told only once.
-                /// moot webhook create incoming --name Deploys --channel deploys
-                webhook.create(kind): Edit, Admin, mcp: false, CreateWebhook => NewWebhook;
-                /// The webhooks, without their secrets.
-                /// moot webhook list
-                webhook.list(): Query, Admin, mcp: false, Nothing => List<Webhook>;
-                /// Deletes a webhook. It stops at once, and what an incoming one wrote stays.
-                /// moot webhook delete 3
-                webhook.delete(webhook_id): Destructive, Admin, mcp: false, DeleteWebhook => Done;
+                /// List the messages of a channel, or of one thread
+                /// It gives the newest ones, the oldest of them first. This marks nothing as read. Use at most one of before, after and around.
+                /// $ moot message list website --limit 20
+                /// $ moot message list website --thread 4210
+                message.list(channel): Query, Member, read, same, ListMessages => MessagePage;
+                /// Find messages by their words
+                /// It looks in every channel that you can read, and gives the newest first. A message has to have all the words. A word also finds longer ones that start with it: bik finds bikes.
+                /// $ moot message search bike rack --channel workshop
+                /// $ moot message search invoice --author tom --from 7d
+                message.search(query): Query, Member, read, same, SearchMessages => List<Message>;
+                /// Show one message
+                /// $ moot message show 4210
+                message.show(message_id): Query, Member, read, same, OneMessage => Message;
+                /// Send a message to a channel or a person
+                /// You have to be in the channel. To answer a message, name it with thread. Give each message a nonce of its own, and the same one again when you try again: then nothing is sent twice.
+                /// $ moot message send website "The new rack is in."
+                /// $ moot message send website "It fits." --thread 4210
+                /// $ git log -1 | moot message send @tom -
+                message.send(channel, text): Edit, Member, write, another, SendMessage => Message;
+                /// Change the text of a message that you wrote
+                /// It then says that it was edited, and the old text is not kept. Nobody hears of it again.
+                /// $ moot message edit 4210 "The new rack is in, and it fits."
+                message.edit(message_id, text): Overwrite, Member, write, same, EditMessage => Message;
+                /// Add an emoji to a message
+                /// If you added it before, nothing changes.
+                /// $ moot message react 4210 🎉
+                message.react(message_id, emoji): Edit, Member, write, same, ReactToMessage => Message;
+                /// Take your emoji off a message
+                /// $ moot message unreact 4210 🎉
+                message.unreact(message_id, emoji): Edit, Member, write, same, ReactToMessage => Message;
+                /// Delete a message for everyone
+                /// Only who wrote it and admins can. Its files go too, and nobody can bring it back.
+                /// $ moot message delete 4210
+                message.delete(message_id): Destructive, Member, write, refused, OneMessage => Done;
+                /// List the channels and direct messages that you can open
+                /// These are every public channel, the private ones that you are in, and your direct messages.
+                /// $ moot channel list
+                channel.list(): Query, Member, read, same, ListChannels => List<Channel>;
+                /// Show one channel
+                /// $ moot channel show website
+                channel.show(channel): Query, Member, read, same, OneChat => Channel;
+                /// Create a channel, with you in it
+                /// $ moot channel create plans --topic "What we build next"
+                /// $ moot channel create contracts --kind private
+                channel.create(name): Edit, Member, write, refused, CreateChannel => Channel;
+                /// Change the name or the topic of a channel
+                /// You have to be in it. What you leave out stays as it is.
+                /// $ moot channel update plans --name roadmap
+                channel.update(channel): Edit, Member, write, same, UpdateChannel => Channel;
+                /// Join a public channel
+                /// $ moot channel join photography
+                channel.join(channel): Edit, Member, write, same, OneChannel => Channel;
+                /// Leave a channel
+                /// You cannot come back to a private one by yourself, so that one asks for sure. When you are the last one in it, nobody can ever read it again.
+                /// $ moot channel leave photography
+                /// $ moot channel leave money
+                channel.leave(channel): Edit, Member, write, same, OneChannel => Done;
+                /// List who is in a channel
+                /// $ moot channel list-members website
+                channel.list_members(channel): Query, Member, read, same, ListMembers => List<Member>;
+                /// Add somebody to a channel that you are in
+                /// They can then read all of its past. A private one asks for sure, and needs a token that may manage.
+                /// $ moot channel add-member website aiko
+                /// $ moot channel add-member contracts priya
+                channel.add_member(channel, user): Edit, Member, write, same, OneMember => Member;
+                /// Take somebody out of a channel
+                /// Only who created the channel and admins can.
+                /// $ moot channel remove-member website aiko
+                channel.remove_member(channel, user): Destructive, Member, write, same, OneMember => Done;
+                /// Mark a channel as read
+                /// Up to the newest message, or up to the one that you name. It never goes back.
+                /// $ moot channel mark-read website
+                channel.mark_read(channel): Edit, Member, write, same, MarkRead => Membership;
+                /// Choose what you hear of a channel
+                /// all: every message. mentions: only what is for you. none: nothing. default: the level that you have for all channels.
+                /// $ moot channel set-notify website mentions
+                channel.set_notify(channel, notify): Edit, Member, write, same, SetNotify => Membership;
+                /// Archive a channel
+                /// Nobody can write in it any more. Everyone who could read it still can. Only who created it and admins can do this.
+                /// $ moot channel archive ideas
+                channel.archive(channel): Destructive, Member, write, same, OneChannel => Channel;
+                /// Open an archived channel again
+                /// Only admins can.
+                /// $ moot channel unarchive ideas
+                channel.unarchive(channel): Edit, Admin, manage, same, OneChannel => Channel;
+                /// Open a direct message with one or more people
+                /// The same people always share the same one. It is created when it is new.
+                /// $ moot dm open tom priya
+                /// $ moot dm open mia
+                dm.open(users): Edit, Member, write, same, OpenDm => Channel;
+                /// Show the name, type, size and address of a file
+                /// To get the file itself, use file.download.
+                /// $ moot file show 12
+                file.show(file_id): Query, Member, read, same, OneFile => File;
+                /// Delete a file for everyone
+                /// Only who uploaded it and admins can. A message with nothing else in it goes too, and nobody can bring it back.
+                /// $ moot file delete 12
+                file.delete(file_id): Destructive, Member, write, refused, DeleteFile => Done;
+                /// List the people and bots of the workspace
+                /// Those who were taken out are in the list too, with the time.
+                /// $ moot user list
+                user.list(): Query, Member, read, same, ListUsers => List<User>;
+                /// Show one person or bot
+                /// $ moot user show tom
+                user.show(user): Query, Member, read, same, OneUser => User;
+                /// Create a bot: a user for a program
+                /// Only admins can. It is in no channel yet, and it needs a token to sign in.
+                /// $ moot user create-bot stock-bot "Stock bot"
+                /// $ moot token create server --user stock-bot
+                user.create_bot(handle, name): Edit, Admin, manage, refused, CreateBot => User;
+                /// Change your name, status, picture or notifications
+                /// What you leave out stays as it is. An admin can also change a bot.
+                /// $ moot user update --status "At the workshop"
+                /// $ moot user update --user stock-bot --name "Stock"
+                user.update(): Edit, Member, write, same, UpdateUser => Me;
+                /// Make somebody an owner, an admin or a member
+                /// Only admins can, and only an owner can make another owner. The last owner stays one. Their tokens that may manage can only write from then on.
+                /// $ moot user set-role priya admin
+                user.set_role(user, role): Edit, Admin, passkey, same, SetRole => User;
+                /// Take somebody out of the workspace
+                /// Only admins can. What they wrote stays. Their tokens stop working, and so does every open invite.
+                /// $ moot user deactivate priya
+                user.deactivate(user): Destructive, Admin, manage, same, OneUser => User;
+                /// Let somebody back in who was taken out
+                /// Only admins can. They come back as a member, whatever they were before, and their old tokens do not come back.
+                /// $ moot user reactivate priya
+                user.reactivate(user): Edit, Admin, manage, same, OneUser => User;
+                /// List the invites that still work
+                /// You see your own. An admin sees those of everyone.
+                /// $ moot invite list
+                invite.list(): Query, Member, read, same, Nothing => List<Invite>;
+                /// Create a link that lets people in
+                /// It is shown only once. Whoever has it can join, and read every public channel.
+                /// $ moot invite create
+                /// $ moot invite create --days 1 --max-uses 1
+                invite.create(): Edit, Member, passkey, another, CreateInvite => NewInvite;
+                /// Revoke an invite, so that nobody can join with it
+                /// You can revoke your own. An admin can revoke any.
+                /// $ moot invite revoke 12
+                invite.revoke(invite_id): Destructive, Member, manage, same, RevokeInvite => Done;
+                /// Change the name of the workspace
+                /// Only admins of the workspace can. The address stays.
+                /// $ moot workspace update --name "Harbour Bikes"
+                workspace.update(): Edit, Admin, manage, same, UpdateWorkspace => Workspace;
+                /// List your access tokens
+                /// It says when each was last used, and never shows the token itself.
+                /// $ moot token list
+                token.list(): Query, Member, read, same, ListTokens => List<Token>;
+                /// Create an access token
+                /// A program that has it acts as you in this workspace, as far as you choose with may. A bot’s can read or write. It is shown only once. Yours ends when nobody uses it for 90 days.
+                /// $ moot token create laptop
+                token.create(name): Edit, Member, passkey, another, CreateToken => NewToken;
+                /// Revoke an access token
+                /// Whatever uses it stops working at once.
+                /// $ moot token revoke 3
+                token.revoke(token_id): Destructive, Member, manage, refused, RevokeToken => Done;
+                /// List the webhooks
+                /// Only admins can. Their secrets are not shown, and of an address only the host.
+                /// $ moot webhook list
+                webhook.list(): Query, Admin, manage, same, Nothing => List<Webhook>;
+                /// Create a webhook
+                /// Only admins can. incoming: another tool posts into a channel. outgoing: moot sends what happens in public channels to an address. The secret is shown only once. Without a server admin, moot sends to public addresses only.
+                /// $ moot webhook create incoming --name Deploys --channel deploys
+                /// $ moot webhook create outgoing --url https://status.example.com/moot
+                webhook.create(kind): Edit, Admin, passkey, another, CreateWebhook => NewWebhook;
+                /// Delete a webhook
+                /// Only admins can. It stops at once. What it wrote stays.
+                /// $ moot webhook delete 3
+                webhook.delete(webhook_id): Destructive, Admin, manage, refused, DeleteWebhook => Done;
+                /// Show who you are, everyone, and your channels, at one moment
+                /// A program calls this first. The seq in it is where the events go on.
+                /// $ moot client boot --json
+                client.boot(): Query, Member, read, same, Nothing => Boot;
+                /// List what happened since an earlier answer
+                /// For programs that cannot stay connected. Without since there are no events, only the seq to start from.
+                /// $ moot event list
+                /// $ moot event list --since 812
+                event.list(): Query, Member, read, same, ListEvents => EventPage;
+                /// Tell a channel that you are writing, for 5 seconds
+                /// A bot can use it while it works on an answer.
+                /// $ moot typing start website
+                typing.start(channel): Edit, Member, write, same, OneChat => Done;
+                /// Send notifications to a browser
+                /// They come for as long as you are signed in there.
+                /// $ moot push subscribe
+                push.subscribe(): Edit, Member, browser, same, Nothing => Done;
+                /// Send no more notifications to your browsers
+                /// $ moot push unsubscribe
+                push.unsubscribe(): Edit, Member, write, same, UnsubscribePush => Done;
             }
         }
     };
 }
 
+/// What a page of moot and the browser say to each other on the way, and nobody could want by itself. HTTP only. The list is closed.
+///
+/// A step: what it does, `noun.verb`, who may call it, the input and the output, and what it is of: an operation, or a page.
+#[macro_export]
+macro_rules! steps {
+    ($with:ident) => {
+        $with! {
+            server {
+                /// Give the browser what it needs to make the first passkey
+                setup.start: Anyone, StartSetup => Start, of "/setup";
+                /// Make the first account and workspace, and sign this browser in
+                setup.finish: Anyone, FinishPasskey => SetupDone, of "/setup";
+                /// Give the browser what it needs to use a passkey
+                auth.start: Anyone, Nothing => Start, of "/login";
+                /// Sign this browser in with a passkey
+                auth.finish: Anyone, Finish => Account, of "/login";
+                /// Sign this browser in with a sign-in link, which then ends
+                auth.use_link: Anyone, UseSignInLink => Account, of "/link";
+                /// Give the way to the login provider, to sign this browser in
+                auth.use_provider: Anyone, UseProvider => ToProvider, of "/login";
+                /// Sign this browser in as somebody of the made-up team
+                auth.demo: Anyone, PickDemoPerson => Account, of "/login";
+                /// Give the browser what it needs to make one more passkey
+                passkey.start: Account, Nothing => Start, of "passkey.create";
+                /// Keep the passkey that the browser made
+                passkey.finish: Account, FinishPasskey => Passkey, of "passkey.create";
+                /// Give the way to the login provider, to connect the account
+                provider.start: Account, UseProvider => ToProvider, of "provider.connect";
+                /// Give the way to the login provider, to show that it is you
+                provider.again: Account, UseProvider => ToProvider, of "provider.connect";
+            }
+            workspace {
+                /// Give the browser what it needs to make a new account
+                invite.start: Anyone, StartInvite => Start, of "invite.join";
+                /// Make the account, put it in the workspace, and sign it in
+                invite.finish: Anyone, FinishPasskey => Account, of "invite.join";
+                /// Give the way to the login provider, to make a new account
+                invite.use_provider: Anyone, StartInvite => ToProvider, of "invite.join";
+                /// Give the key that a browser subscribes with
+                push.key: Member, Nothing => PushKey, of "push.subscribe";
+                /// Keep what the browser subscribed with
+                push.keep: Member, KeepPush => Done, of "push.subscribe";
+                /// Say whether somebody is at this page
+                presence.set: Member, SetPresence => Done, of "/";
+            }
+        }
+    };
+}
+
+/// What an operation does to what is there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Query,
     Edit,
+    /// An edit, and nobody keeps what was there.
+    Overwrite,
     Destructive,
 }
 
@@ -302,48 +378,129 @@ pub enum Who {
     Admin,
 }
 
+/// What a token needs for it. There is no word for "not here": every operation is in the web app, on the command line and a tool.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Right {
+    /// Every token has it.
+    Read,
+    Write,
+    Manage,
+    /// Manage, and a person says yes in the browser with a passkey.
+    Passkey,
+    /// Manage, and a person does it in the browser: nothing else can.
+    Browser,
+}
+
+impl Right {
+    /// The last sentence of the details.
+    fn sentence(self) -> Option<&'static str> {
+        match self {
+            Self::Read | Self::Write => None,
+            Self::Manage => Some("Needs a token that may manage."),
+            Self::Passkey => {
+                Some("Needs a token that may manage, and a person who says yes in the browser with a passkey.")
+            }
+            Self::Browser => Some("Needs a token that may manage, and a person who does it in the browser."),
+        }
+    }
+}
+
+/// What the same call does when it comes a second time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Again {
+    /// Nothing changes, and the answer is that of the first.
+    Same,
+    /// It is an error: it was done.
+    Refused,
+    /// There is one more.
+    Another,
+}
+
 pub struct Op {
     /// `message.send`
     pub id: &'static str,
     /// `message_send`
     pub tool: &'static str,
-    summary: &'static str,
-    example: &'static str,
+    texts: &'static [&'static str],
     /// Input fields that the CLI takes without a flag, in order.
     pub positional: &'static [&'static str],
     pub kind: Kind,
     pub scope: Scope,
     pub who: Who,
-    pub mcp: bool,
+    pub right: Right,
+    pub again: Again,
     pub(crate) input: fn(&mut SchemaGenerator) -> Schema,
     pub(crate) output: fn(&mut SchemaGenerator) -> Schema,
 }
 
 impl Op {
-    /// Whether the command line has it. The rest of the server's needs a browser's session.
-    pub fn cli(&self) -> bool {
-        self.scope == Scope::Workspace || self.id == "server.info"
+    /// `message` and `send`.
+    pub fn parts(&self) -> (&'static str, &'static str) {
+        self.id.split_once('.').unwrap_or((self.id, ""))
     }
 
     // A doc comment reaches the macro with the space after `///`.
-    pub fn summary(&self) -> &'static str {
-        self.summary.trim()
+    fn lines(&self) -> impl Iterator<Item = &'static str> {
+        self.texts.iter().map(|text| text.trim())
     }
 
-    /// How to run it on a command line, or what to send when it is not there.
-    pub fn example(&self) -> &'static str {
-        self.example.trim()
+    /// What it does, without a full stop.
+    pub fn summary(&self) -> &'static str {
+        self.lines().next().unwrap_or_default()
+    }
+
+    /// What else one has to know, in whole sentences. Empty when there is nothing.
+    pub fn details(&self) -> String {
+        let own = self.lines().skip(1).filter(|line| !line.starts_with("$ "));
+        own.chain(self.right.sentence()).collect::<Vec<_>>().join(" ")
+    }
+
+    /// Both, as a program reads them.
+    pub fn text(&self) -> String {
+        format!("{}. {}", self.summary(), self.details()).trim_end().to_string()
+    }
+
+    /// How to run it on a command line. The first is of this operation, and one after it can be what comes next.
+    pub fn examples(&self) -> impl Iterator<Item = &'static str> {
+        self.lines().filter_map(|line| line.strip_prefix("$ "))
     }
 
     /// The input as one JSON Schema object without references: what MCP and the CLI read.
     pub fn input_schema(&self) -> Map<String, Value> {
-        let settings = SchemaSettings::draft2020_12().with(|s| {
-            s.inline_subschemas = true;
-            s.meta_schema = None;
-        });
-        let mut schema = (self.input)(&mut settings.into_generator());
-        std::mem::take(schema.ensure_object())
+        schema_of(self.input)
     }
+}
+
+pub struct Step {
+    /// `passkey.start`
+    pub id: &'static str,
+    text: &'static str,
+    pub scope: Scope,
+    pub who: Who,
+    /// The operation that it is a part of, or the page: `passkey.create`, `/login`.
+    pub of: &'static str,
+    pub(crate) input: fn(&mut SchemaGenerator) -> Schema,
+    pub(crate) output: fn(&mut SchemaGenerator) -> Schema,
+}
+
+impl Step {
+    /// What it does, without a full stop.
+    pub fn summary(&self) -> &'static str {
+        self.text.trim()
+    }
+
+    pub fn input_schema(&self) -> Map<String, Value> {
+        schema_of(self.input)
+    }
+}
+
+fn schema_of(input: fn(&mut SchemaGenerator) -> Schema) -> Map<String, Value> {
+    let settings = SchemaSettings::draft2020_12().with(|s| {
+        s.inline_subschemas = true;
+        s.meta_schema = None;
+    });
+    let mut schema = input(&mut settings.into_generator());
+    std::mem::take(schema.ensure_object())
 }
 
 macro_rules! scope {
@@ -355,23 +512,53 @@ macro_rules! scope {
     };
 }
 
+macro_rules! right {
+    (read) => {
+        Right::Read
+    };
+    (write) => {
+        Right::Write
+    };
+    (manage) => {
+        Right::Manage
+    };
+    (passkey) => {
+        Right::Passkey
+    };
+    (browser) => {
+        Right::Browser
+    };
+}
+
+macro_rules! again {
+    (same) => {
+        Again::Same
+    };
+    (refused) => {
+        Again::Refused
+    };
+    (another) => {
+        Again::Another
+    };
+}
+
 macro_rules! table {
     ($($scope:ident {$(
-        #[doc = $summary:literal]
-        #[doc = $example:literal]
-        $noun:ident . $verb:ident ($($positional:ident),*): $kind:ident, $who:ident, mcp: $mcp:literal, $in:ty => $out:ty;
+        $(#[doc = $text:literal])+
+        $noun:ident . $verb:ident ($($positional:ident),*):
+            $kind:ident, $who:ident, $right:ident, $again:ident, $in:ty => $out:ty;
     )*})*) => {
         /// Every operation, in the order of the table.
         pub static OPS: &[Op] = &[$($(Op {
             id: concat!(stringify!($noun), ".", stringify!($verb)),
             tool: concat!(stringify!($noun), "_", stringify!($verb)),
-            summary: $summary,
-            example: $example,
+            texts: &[$($text),+],
             scope: scope!($scope),
             positional: &[$(stringify!($positional)),*],
             kind: Kind::$kind,
             who: Who::$who,
-            mcp: $mcp,
+            right: right!($right),
+            again: again!($again),
             input: |g| g.subschema_for::<$in>(),
             output: |g| g.subschema_for::<$out>(),
         }),*),*];
@@ -379,11 +566,133 @@ macro_rules! table {
 }
 operations!(table);
 
+macro_rules! small_table {
+    ($($scope:ident {$(
+        #[doc = $text:literal]
+        $noun:ident . $verb:ident: $who:ident, $in:ty => $out:ty, of $of:literal;
+    )*})*) => {
+        /// Every step, in the order of the table.
+        pub static STEPS: &[Step] = &[$($(Step {
+            id: concat!(stringify!($noun), ".", stringify!($verb)),
+            text: $text,
+            scope: scope!($scope),
+            who: Who::$who,
+            of: $of,
+            input: |g| g.subschema_for::<$in>(),
+            output: |g| g.subschema_for::<$out>(),
+        }),*),*];
+    };
+}
+steps!(small_table);
+
+/// Under which title something stands on the first page of the help, in the order of that page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Title {
+    Chat,
+    People,
+    Tools,
+    SigningIn,
+    Server,
+    /// Only commands made by hand are here.
+    Project,
+    Programs,
+}
+
+impl Title {
+    pub const ALL: [Self; 7] =
+        [Self::Chat, Self::People, Self::Tools, Self::SigningIn, Self::Server, Self::Project, Self::Programs];
+
+    pub fn text(self) -> &'static str {
+        match self {
+            Self::Chat => "Chat",
+            Self::People => "People and workspaces",
+            Self::Tools => "Bots and tools",
+            Self::SigningIn => "Signing in",
+            Self::Server => "This server",
+            Self::Project => "This project",
+            Self::Programs => "For programs",
+        }
+    }
+}
+
+pub struct Noun {
+    pub name: &'static str,
+    /// What one can do there. Never the list of its verbs.
+    pub text: &'static str,
+    pub title: Title,
+}
+
+const fn noun(name: &'static str, title: Title, text: &'static str) -> Noun {
+    Noun { name, text, title }
+}
+
+/// What the operations are about, in the order of the first page of the help.
+pub static NOUNS: &[Noun] = &[
+    noun("message", Title::Chat, "Write, read, find and change messages"),
+    noun("channel", Title::Chat, "Create, join, change and archive channels"),
+    noun("dm", Title::Chat, "Open direct messages"),
+    noun("file", Title::Chat, "Send, get and delete files"),
+    noun("user", Title::People, "See who is here, and change people and bots"),
+    noun("invite", Title::People, "Let people in with a link"),
+    noun("workspace", Title::People, "Create, list, rename and delete workspaces"),
+    noun("token", Title::Tools, "Let a program act as you, or as a bot"),
+    noun("webhook", Title::Tools, "Connect other tools"),
+    noun("account", Title::SigningIn, "Look after your account, and see who is on the server"),
+    noun("auth", Title::SigningIn, "See where you are signed in, and sign out there"),
+    noun("passkey", Title::SigningIn, "Look after your passkeys"),
+    noun("provider", Title::SigningIn, "Sign in with the login provider of your organisation"),
+    noun("server", Title::Server, "Ask a server about itself"),
+    noun("client", Title::Programs, "Start a client"),
+    noun("event", Title::Programs, "Read what happened, for programs"),
+    noun("typing", Title::Programs, "Say that you are writing"),
+    noun("push", Title::Programs, "Choose which browsers get notifications"),
+];
+
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
+    use std::collections::{BTreeSet, HashSet};
 
     use super::*;
+
+    /// What a first line can start with. A new one says what somebody does.
+    const VERBS: &[&str] = &[
+        "Add", "Archive", "Change", "Choose", "Connect", "Create", "Delete", "End", "Find", "Forget", "Join", "Leave",
+        "Let", "List", "Make", "Mark", "Open", "Revoke", "Send", "Show", "Sign", "Take", "Tell",
+    ];
+    /// What the word after the dot can start with.
+    const SECOND: &[&str] = &[
+        "add",
+        "archive",
+        "connect",
+        "create",
+        "deactivate",
+        "delete",
+        "disconnect",
+        "edit",
+        "join",
+        "leave",
+        "list",
+        "logout",
+        "mark",
+        "open",
+        "react",
+        "reactivate",
+        "remove",
+        "revoke",
+        "search",
+        "send",
+        "set",
+        "show",
+        "sign",
+        "start",
+        "subscribe",
+        "unarchive",
+        "unreact",
+        "unsubscribe",
+        "update",
+    ];
+    /// Of these it is no verb: `moot status` asks servers of any version for the first, and the second starts a client.
+    const NO_VERB: &[&str] = &["server.info", "client.boot"];
 
     #[test]
     fn rows_are_sound() {
@@ -391,14 +700,13 @@ mod tests {
         for op in OPS {
             let id = op.id;
             assert!(ids.insert(id), "{id} is in the table twice");
-            assert!(op.summary().ends_with('.'), "{id}: the first line says what it does, in a sentence");
-            let command = format!("moot {}", id.replace('.', " ").replace('_', "-"));
-            let command = if op.cli() { command } else { format!("{id} {{") };
-            assert!(op.example().starts_with(&command), "{id}: the example starts with `{command}`");
-
-            // A workspace knows users, and the server accounts. Only whoever joins is not a user there yet.
-            let of_the_server = matches!(op.who, Who::Account | Who::ServerAdmin) && id != "invite.join";
+            // A workspace knows users, and the server accounts.
+            let of_the_server = matches!(op.who, Who::Account | Who::ServerAdmin);
             assert!(op.who == Who::Anyone || of_the_server == (op.scope == Scope::Server), "{id}: {:?}", op.who);
+            // Else a token that only writes does what an admin does.
+            let little = matches!(op.right, Right::Read | Right::Write);
+            assert!(!little || !matches!(op.who, Who::Admin | Who::ServerAdmin), "{id} is for admins: {:?}", op.right);
+            assert!(op.kind != Kind::Query || op.again == Again::Same, "{id} only reads");
 
             let input = op.input_schema();
             assert_eq!(input["type"], "object", "{id}: the input is an object");
@@ -406,6 +714,61 @@ mod tests {
             for name in op.positional {
                 assert!(input["properties"].get(name).is_some(), "{id}: the input has no field {name}");
             }
+            // What one may change has a flag: contract.md, section 1, "The texts".
+            if id.ends_with(".update") {
+                assert!(op.positional.iter().all(|name| name.ends_with("_id") || *name == "channel"), "{id}");
+            }
         }
+        for step in STEPS {
+            assert!(ids.insert(step.id), "{} is an operation too, or twice a step", step.id);
+            assert_eq!(step.input_schema()["additionalProperties"], false, "{}", step.id);
+        }
+    }
+
+    fn check_line(id: &str, line: &str) {
+        assert!((1..=62).contains(&line.chars().count()), "{id}: at most 62 characters: {line}");
+        assert!(!line.ends_with('.'), "{id}: no full stop at the end: {line}");
+    }
+
+    fn check_fields(id: &str, input: &Map<String, Value>) {
+        for (field, schema) in input.get("properties").and_then(Value::as_object).into_iter().flatten() {
+            let text = schema["description"].as_str().unwrap_or_else(|| panic!("{id}: {field} has no text"));
+            assert!(text.chars().count() <= 125, "{id}, {field}: at most 125 characters: {text}");
+            assert!(!text.ends_with('.') && !text.contains('`'), "{id}, {field}: no full stop, no backtick: {text}");
+        }
+    }
+
+    /// Contract.md, section 1, "The texts".
+    #[test]
+    fn every_text_has_the_form() {
+        for op in OPS {
+            let (id, line, (_, verb)) = (op.id, op.summary(), op.parts());
+            check_line(id, line);
+            let first = line.split(' ').next().unwrap_or_default();
+            assert!(VERBS.contains(&first), "{id} starts with a verb, as one tells somebody: {line}");
+            let second = verb.split('_').next().unwrap_or_default();
+            assert!(NO_VERB.contains(&id) || SECOND.contains(&second), "{id}: {second} is not in the list of verbs");
+            assert!(op.lines().all(|text| !text.is_empty()), "{id} has an empty line");
+            let details = op.details();
+            assert!(details.is_empty() || details.ends_with('.'), "{id}: whole sentences: {details}");
+            let command = format!("moot {}", id.replace('.', " ").replace('_', "-"));
+            let example = op.examples().next().unwrap_or_else(|| panic!("{id} has no example"));
+            assert!(example.starts_with(&command), "{id}: the first example is of this operation: {example}");
+            check_fields(id, &op.input_schema());
+        }
+        for step in STEPS {
+            check_line(step.id, step.summary());
+            check_fields(step.id, &step.input_schema());
+        }
+        let nouns: Vec<_> = NOUNS.iter().map(|noun| noun.name).collect();
+        let used: BTreeSet<_> = OPS.iter().map(|op| op.parts().0).collect();
+        assert_eq!(nouns.iter().copied().collect::<BTreeSet<_>>(), used, "NOUNS has the nouns of the table");
+        assert_eq!(nouns.len(), used.len(), "each once");
+        for noun in NOUNS {
+            check_line(noun.name, noun.text);
+        }
+        let mut titles: Vec<_> = NOUNS.iter().map(|noun| noun.title as usize).collect();
+        titles.dedup();
+        assert!(titles.is_sorted(), "the nouns are in the order of the first page");
     }
 }

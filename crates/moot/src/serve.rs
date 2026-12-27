@@ -18,6 +18,7 @@ use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
 
 use crate::cli::Failure;
+use crate::help;
 use crate::links;
 use crate::project::{LOCK, Project, Where, first_line, is_taken};
 
@@ -27,16 +28,21 @@ pub const ADDR: &str = "127.0.0.1:8484";
 pub const LISTENING: &str = "Listening on ";
 
 pub fn command() -> Command {
-    Command::new("serve")
-        .about("Runs the server, with the web app inside")
-        .args(where_it_is())
-        .arg(
-            Arg::new("demo")
-                .long("demo")
-                .action(ArgAction::SetTrue)
-                .help("Shows a made-up team. Everything is in memory, and gone when it stops"),
-        )
-        .after_help(format!("To let people sign in with a login provider too, set {}.", list(&OIDC)))
+    let demo = Arg::new("demo")
+        .long("demo")
+        .action(ArgAction::SetTrue)
+        .help("Show a made-up team. It is only in memory, and gone when it stops");
+    let details = format!(
+        "It runs until you press Ctrl+C. The variables MOOT_MAX_UPLOAD, and {} for a login provider, have no option.",
+        list(&OIDC)
+    );
+    let command = Command::new("serve").about("Run the server, with the web app inside").args(where_it_is()).arg(demo);
+    help::page(
+        command,
+        &details,
+        &["moot serve", "moot serve --url https://chat.example.com", "moot serve --demo"],
+        false,
+    )
 }
 
 /// What a login provider needs. Not flags: everybody on the machine can read those, and one is a secret.
@@ -72,19 +78,19 @@ pub fn where_it_is() -> [Arg; 3] {
             .env("MOOT_ADDR")
             .value_name("host:port")
             .default_value(ADDR)
-            .help("Where it listens"),
+            .help("Where the server listens"),
         Arg::new("data")
             .long("data")
             .env("MOOT_DATA")
             .value_name("folder")
             .value_parser(value_parser!(PathBuf))
-            .help(format!("Where it keeps everything [default: ~/{DATA}]")),
+            .help(format!("Where the server keeps everything [default: ~/{DATA}]")),
         Arg::new("url")
             .long("url")
             .env("MOOT_URL")
             .value_name("url")
             .value_parser(public_url)
-            .help("The address people open, when HTTPS is in front: https://chat.example.com"),
+            .help("The address that people open, when HTTPS is in front"),
     ]
 }
 

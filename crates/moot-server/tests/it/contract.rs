@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request};
 use axum::response::Response;
-use moot_api::{Kind, OPS, Op, Scope, Who};
+use moot_api::{Again, Kind, OPS, Op, STEPS, Scope, Who};
 use moot_server::{OURS, Server, Settings, VERSION, http};
 use moot_web::{Asset, answer};
 use serde_json::{Value, json};
@@ -161,7 +161,7 @@ async fn old_databases_open() {
             let mut input = sample(op.id);
             // Only the right one gets an answer.
             if op.id == "invite.show" {
-                input["token"] = json!(owner.invite(json!({})).await);
+                input = s.link(&owner.invite(json!({})).await);
             }
             // An old one may have no message.
             if op.id == "message.show" {
@@ -252,19 +252,18 @@ async fn no_workspace_takes_our_address() {
 async fn every_operation_says_where() {
     let s = TestServer::start().await;
     let (olga, nobody) = (s.owner(), s.nobody());
-    for op in OPS {
-        let (wrong, right) = match op.scope {
-            Scope::Server => (format!("/test/api/v1/{}", op.id), format!("the server: POST /api/v1/{}.", op.id)),
-            Scope::Workspace => {
-                (format!("/api/v1/{}", op.id), format!("a workspace: POST /<workspace>/api/v1/{}.", op.id))
-            }
+    let steps = STEPS.iter().map(|step| (step.id, step.scope));
+    for (id, scope) in OPS.iter().map(|op| (op.id, op.scope)).chain(steps) {
+        let (wrong, right) = match scope {
+            Scope::Server => (format!("/test/api/v1/{id}"), format!("the server: POST /api/v1/{id}.")),
+            Scope::Workspace => (format!("/api/v1/{id}"), format!("a workspace: POST /<workspace>/api/v1/{id}.")),
         };
         // Whoever asks: it is about the address.
         for client in [&olga, &nobody] {
-            let res = client.raw(client.request(Method::POST, &wrong).json(&sample(op.id))).await;
+            let res = client.raw(client.request(Method::POST, &wrong).json(&sample(id))).await;
             assert_eq!(res.status(), 404, "{wrong}");
             let error = res.json::<Value>().await.unwrap()["error"].take();
-            let expected = format!("{} belongs to {right}", op.id);
+            let expected = format!("{id} belongs to {right}");
             assert_eq!((&error["code"], &error["message"]), (&json!("not_found"), &json!(expected)));
         }
     }
@@ -399,65 +398,133 @@ async fn a_file_that_is_not_there_is_a_page_for_a_person() {
 
 #[test]
 fn every_operation_has_tests() {
-    for op in OPS {
-        let (noun, verb) = op.id.split_once('.').unwrap();
-        let input = sample(op.id);
-        assert!(input.is_object(), "samples.rs: the input of {} is an object", op.id);
+    let steps = STEPS.iter().map(|step| (step.id, step.who, step.input_schema()));
+    for (id, who, schema) in OPS.iter().map(|op| (op.id, op.who, op.input_schema())).chain(steps) {
+        let (noun, verb) = id.split_once('.').unwrap();
+        let input = sample(id);
+        assert!(input.is_object(), "samples.rs: the input of {id} is an object");
 
         let file = format!("tests/it/ops/{noun}.rs");
         let tests = fs::read_to_string(crates().join("moot-server").join(&file));
-        let tests = tests.unwrap_or_else(|_| panic!("{} has no tests: they go into {file}", op.id));
+        let tests = tests.unwrap_or_else(|_| panic!("{id} has no tests: they go into {file}"));
         let module =
             tests.split("\nmod ").map(|s| s.trim_start_matches("mod ")).find(|s| s.starts_with(&format!("{verb} {{")));
-        let module = module.unwrap_or_else(|| panic!("{file} has no `mod {verb}` with the tests of {}", op.id));
+        let module = module.unwrap_or_else(|| panic!("{file} has no `mod {verb}` with the tests of {id}"));
 
-        let has_fields =
-            op.input_schema().get("properties").and_then(Value::as_object).is_some_and(|all| !all.is_empty());
-        for (name, needed) in [("works", true), ("refused", op.who != Who::Anyone), ("bad_input", has_fields)] {
+        let has_fields = schema.get("properties").and_then(Value::as_object).is_some_and(|all| !all.is_empty());
+        for (name, needed) in [("works", true), ("refused", who != Who::Anyone), ("bad_input", has_fields)] {
             assert!(!needed || module.contains(&format!("fn {name}(")), "{file}: `mod {verb}` needs a test `{name}`");
         }
     }
 }
 
-/// Until M6 the document may list more than the code.
+/// Both ways: the document has each row, and nothing else.
 #[test]
 fn every_operation_is_in_the_spine() {
-    let of_the_server = spine("Of the server, at `/api/v1/`");
-    let of_a_workspace = spine("Of a workspace, at `/<workspace>/api/v1/`");
+    let (mut ours, mut listed) = (BTreeSet::new(), BTreeSet::new());
     for op in OPS {
-        let rows = if op.scope == Scope::Server { &of_the_server } else { &of_a_workspace };
-        let row = rows.iter().find(|row| code(&row[0]).next() == Some(op.id));
-        let row = row.unwrap_or_else(|| panic!("docs/architecture.md does not list {}", op.id));
-        let ours = (format!("{:?}", op.kind).to_lowercase(), if op.mcp { "yes" } else { "no" });
-        assert_eq!(
-            (row[1].clone(), row[4].as_str()),
-            ours,
-            "{}: its kind and MCP, in the document and in the code",
-            op.id
-        );
+        let words = [format!("{:?}", op.kind), format!("{:?}", op.right)].map(|word| word.to_lowercase());
+        ours.insert((op.scope == Scope::Server, op.id.to_string(), words));
     }
+    for (heading, server) in
+        [("Of the server, at `/api/v1/`", true), ("Of a workspace, at `/<workspace>/api/v1/`", false)]
+    {
+        let rows = spine(heading).into_iter();
+        listed.extend(rows.map(|row| (server, code(&row[0]).next().unwrap().into(), [row[1].clone(), row[4].clone()])));
+    }
+    assert_eq!(listed, ours, "docs/architecture.md and the table: the place, the id, the kind and the right");
+    let steps: Vec<_> = STEPS.iter().map(|step| (step.id.to_string(), step.of.to_string())).collect();
+    let rows = spine("Steps").into_iter();
+    let mut listed: Vec<_> =
+        rows.map(|row| (code(&row[0]).next().unwrap().into(), code(&row[3]).next().unwrap().into())).collect();
+    listed.sort();
+    assert_eq!(listed, steps.into_iter().collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>());
 }
 
+/// The list is closed: contract.md, section 1, "Steps". What a person could want by itself is an operation.
+#[test]
+fn the_steps_are_these() {
+    let page = doc("design/contract.md");
+    let section = page.split("### Steps\n").nth(1).unwrap().split("\n###").next().unwrap();
+    let mut listed = BTreeSet::new();
+    for row in section.lines().filter(|line| line.starts_with("| `")) {
+        let cells: Vec<_> = row.trim_matches('|').split(" | ").map(str::trim).collect();
+        let of = code(cells[2]).next().unwrap();
+        // An open page of a workspace is `/<workspace>/`, and moot's own list of pages has no name for it.
+        listed.extend(code(cells[0]).map(|id| (id.to_string(), cells[1].to_string(), of.to_string())));
+    }
+    let scope = |scope| if scope == Scope::Server { "server" } else { "workspace" };
+    let ours: BTreeSet<_> =
+        STEPS.iter().map(|step| (step.id.to_string(), scope(step.scope).to_string(), step.of.to_string())).collect();
+    assert_eq!(ours, listed, "contract.md, section 1, and `steps!`");
+    assert_eq!((ours.len(), STEPS.len()), (17, 17));
+
+    let pages = fs::read_to_string(crates().join("moot-web/ui/src/app/routes.tsx")).unwrap();
+    let document: Value = serde_json::from_str(&moot_api::openapi()).unwrap();
+    for step in STEPS {
+        let known = OPS.iter().any(|op| op.id == step.of) || pages.contains(&format!("\"{}\"", step.of));
+        assert!(known, "{} is of {}, which is no operation and no page", step.id, step.of);
+        assert!(OPS.iter().all(|op| op.id != step.id), "{} is a row too", step.id);
+        let path = if step.scope == Scope::Server { "" } else { "/{workspace}" };
+        assert_eq!(document["paths"][format!("{path}/api/v1/{}", step.id)]["post"]["x-step-of"], step.of);
+    }
+    let marked = document["paths"].as_object().unwrap().values().filter(|one| one["post"].get("x-step-of").is_some());
+    assert_eq!(marked.count(), STEPS.len(), "an operation is marked as a step");
+}
+
+/// Every row, at its own address, with its own words. An operation that is left out fails, and so does a tool by hand.
 #[tokio::test]
-async fn mcp_tools_are_the_flagged_operations() {
+async fn every_row_is_a_tool() {
     let s = TestServer::start().await;
-    let mcp = mcp::connect(&s.bot("bot").await).await;
     let tool = |op: &Op| {
         let hints = json!({
             "readOnlyHint": op.kind == Kind::Query,
-            "destructiveHint": op.kind == Kind::Destructive,
+            "destructiveHint": matches!(op.kind, Kind::Overwrite | Kind::Destructive),
+            "idempotentHint": op.again != Again::Another,
             "openWorldHint": true,
         });
-        json!({"name": op.tool, "description": op.summary(), "inputSchema": op.input_schema(), "annotations": hints})
+        let details = op.details();
+        let text =
+            if details.is_empty() { format!("{}.", op.summary()) } else { format!("{}. {details}", op.summary()) };
+        json!({"name": op.id.replace('.', "_"), "description": text, "inputSchema": op.input_schema(), "annotations": hints})
     };
-    let ours: Vec<_> = OPS.iter().filter(|op| op.mcp).map(tool).collect();
-    assert_eq!(json!(mcp.list_all_tools().await.unwrap()), json!(ours));
-
     let page = doc("design/contract.md");
     let quote =
         page.split("It gives these instructions, word for word:\n\n").nth(1).unwrap().split("\n\n").next().unwrap();
     let words: Vec<_> = quote.lines().map(|line| line.strip_prefix("> ").unwrap()).collect();
-    assert_eq!(mcp.peer_info().unwrap().instructions.as_deref(), Some(words.join(" ").as_str()));
+
+    let (nobody, bot) = (s.nobody(), s.bot("bot").await);
+    for (path, scope, client) in [
+        ("/mcp", Scope::Server, &nobody),
+        ("/test/mcp", Scope::Workspace, &nobody),
+        // The list is the whole table, whatever they may do.
+        ("/test/mcp", Scope::Workspace, &bot),
+    ] {
+        let mcp = mcp::connect_to(client, path).await;
+        let ours: Vec<_> = OPS.iter().filter(|op| op.scope == scope || op.id == "server.info").map(tool).collect();
+        let listed = json!(mcp.list_all_tools().await.unwrap());
+        let names = |tools: &[Value]| tools.iter().map(|one| one["name"].to_string()).collect::<Vec<_>>();
+        assert_eq!(names(listed.as_array().unwrap()), names(&ours), "{path}");
+        assert_eq!(listed, json!(ours), "{path}");
+        assert_eq!(mcp.peer_info().unwrap().instructions.as_deref(), Some(words.join(" ").as_str()));
+    }
+
+    // And the document has the same input for each. There a type with a name is a reference, so only the fields are compared here.
+    let document: Value = serde_json::from_str(&moot_api::openapi()).unwrap();
+    for op in OPS {
+        let path = if op.scope == Scope::Server { "" } else { "/{workspace}" };
+        let post = &document["paths"][format!("{path}/api/v1/{}", op.id)]["post"];
+        let mut schema = &post["requestBody"]["content"]["application/json"]["schema"];
+        if let Some(name) = schema["$ref"].as_str().and_then(|to| to.strip_prefix("#/components/schemas/")) {
+            schema = &document["components"]["schemas"][name];
+        }
+        let fields =
+            |schema: &Value| schema["properties"].as_object().map(|all| all.keys().cloned().collect::<BTreeSet<_>>());
+        let own = Value::Object(op.input_schema());
+        assert_eq!((fields(schema), &schema["required"]), (fields(&own), &own["required"]), "{}", op.id);
+        assert_eq!(post["summary"], op.summary());
+        assert_eq!(post["description"].as_str().unwrap_or_default(), op.details());
+    }
 }
 
 #[test]
@@ -499,7 +566,7 @@ fn types_of(field: &Value) -> (BTreeSet<&str>, bool) {
 }
 
 /// Whole numbers that are no id and no time: a place in the events or the messages, how many there are, and how large.
-const NUMBERS: [&str; 24] = [
+const NUMBERS: [&str; 22] = [
     "after",
     "around",
     "before",
@@ -522,8 +589,6 @@ const NUMBERS: [&str; 24] = [
     "max_upload",
     "size",
     "width", // how large
-    "from",
-    "to", // times, of a search
 ];
 
 /// The fields whose name does not say what is in them: contract.md, section 1, "Names".

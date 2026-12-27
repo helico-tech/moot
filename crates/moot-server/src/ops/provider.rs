@@ -1,19 +1,32 @@
 use moot_api::{ApiError, Done, ErrorCode, Nothing, ToProvider, UseProvider};
 
 use super::Cx;
-use super::passkey::{here, only_here};
+use super::passkey::{account_page, here, only_here};
 use crate::auth::{self, Shows, still_there};
 use crate::provider::{self, Aim};
 use crate::{Server, store};
 
-pub async fn connect(server: &Server, cx: &Cx, input: UseProvider) -> Result<ToProvider, ApiError> {
+/// Only a browser can go to the provider, from the page that says so.
+pub async fn connect(server: &Server, cx: &Cx, _: Nothing) -> Result<Done, ApiError> {
+    provider::of(server)?;
+    not_yet(server, cx.account()?.id).await?;
+    Err(account_page(server, cx).await?)
+}
+
+/// Fails when this account is connected with the provider that the server has now.
+async fn not_yet(server: &Server, account: i64) -> Result<(), ApiError> {
     let issuer = provider::of(server)?.issuer();
-    let to = provider::path(input.to)?;
-    let me = auth::fresh(server, cx).await?;
-    let id = me.id;
-    if server.accounts.read(move |tx| store::connected_to(tx, id)).await? == Some(issuer) {
+    if server.accounts.read(move |tx| store::connected_to(tx, account)).await? == Some(issuer) {
         return Err(ApiError::new(ErrorCode::Conflict, "Your account is connected already."));
     }
+    Ok(())
+}
+
+pub async fn start(server: &Server, cx: &Cx, input: UseProvider) -> Result<ToProvider, ApiError> {
+    provider::of(server)?;
+    let to = provider::path(input.to)?;
+    let me = auth::fresh(server, cx).await?;
+    not_yet(server, me.id).await?;
     provider::begin(server, cx, Aim::Connect { session: me.session, to })
 }
 

@@ -25,7 +25,8 @@ pub fn sample(id: &str) -> Value {
         // No attempt is called so.
         "setup.finish" | "auth.finish" | "invite.finish" => json!({"attempt": "nothing", "credential": {}}),
         "auth.use_link" => json!({"token": "nothing"}),
-        "auth.use_provider" | "provider.connect" | "provider.again" => json!({"to": "/test/settings/account"}),
+        "passkey.create" | "provider.connect" | "push.subscribe" => json!({}),
+        "auth.use_provider" | "provider.start" | "provider.again" => json!({"to": "/test/settings/account"}),
         "provider.disconnect" => json!({}),
         "auth.demo" => json!({"handle": "mia"}),
         // Nobody has this one, and olga is the first account.
@@ -76,12 +77,13 @@ pub fn sample(id: &str) -> Value {
         // The first one that is uploaded.
         "file.show" | "file.delete" => json!({"file_id": 1}),
         "presence.set" => json!({"state": "active"}),
-        "push.subscribe" => Browser::at("https://fcm.googleapis.com/fcm/send/test").input(),
+        "push.keep" => Browser::at("https://fcm.googleapis.com/fcm/send/test").input(),
         "push.unsubscribe" => json!({"endpoint": "https://fcm.googleapis.com/fcm/send/test"}),
         "invite.create" => json!({"days": 1, "max_uses": 1}),
         // The first one that is made.
         "invite.revoke" => json!({"invite_id": 1}),
-        "invite.show" | "invite.join" => json!({"token": "nothing"}),
+        // Of no server: whoever wants the answer of this one has `Workspace::link`.
+        "invite.show" | "invite.join" => json!({"url": "http://127.0.0.1:1/test/invite#nothing"}),
         "webhook.create" => json!({"kind": "incoming", "name": "Deploys", "channel": "#general"}),
         "webhook.list" => json!({}),
         // The first one that is made.

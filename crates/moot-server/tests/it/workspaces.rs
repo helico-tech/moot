@@ -48,7 +48,8 @@ async fn the_stream_says_no_more_than_the_rest() {
         for client in [s.nobody(), ada.with_token().await, bot.clone()] {
             assert_eq!(client.at(address).stream("").await.closed().await, close("signed out"), "{address}");
         }
-        for client in [&ada, &bot] {
+        // A cookie counts for nothing there, and who has no token gets as far as in a workspace that is there.
+        for client in [&ada.with_token().await, &bot] {
             let res = client.raw(client.request(Method::POST, &format!("/{address}/mcp")).json(&nothing())).await;
             assert_eq!(res.status(), 401);
             assert_eq!(res.json::<Value>().await.unwrap()["error"]["message"], "Sign in to go on.");
@@ -61,15 +62,17 @@ async fn an_invite_works_in_its_own_workspace_only() {
     let (s, b, ada, _) = two().await;
     let token = ada.invite(json!({"max_uses": 2})).await;
     let input = json!({"token": token, "handle": "cara", "name": "Cara"});
+    let ours = s.link(&token)["url"].as_str().unwrap().to_string();
     for address in ["other", "nowhere"] {
-        for (op, input) in [("invite.show", json!({"token": token})), ("invite.start", input.clone())] {
+        let link = json!({"url": ours.replace("/test/", &format!("/{address}/"))});
+        for (op, input) in [("invite.show", link.clone()), ("invite.start", input.clone())] {
             let e = s.nobody().at(address).fails(op, input).await;
             let wrong = "This invite link doesn’t work.";
             assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (404, "not_found", wrong));
         }
         // Not for somebody who has an account either, nor for who is in there.
         for client in [&ada, &s.outside(&format!("dan-{address}"), false).await] {
-            let e = client.at(address).fails("invite.join", json!({"token": token})).await;
+            let e = client.fails("invite.join", link.clone()).await;
             assert_eq!((e.status, e.message.as_str()), (404, "This invite link doesn’t work."));
         }
     }
@@ -187,7 +190,7 @@ async fn who_is_taken_out_of_one_stays_in_the_other() {
     let places = "SELECT json_group_array(workspace_id) FROM memberships WHERE account_id =
                     (SELECT id FROM accounts WHERE handle = 'ada')";
     assert_eq!(s.ask_server(places).await, json!([2]));
-    assert_eq!(s.nobody().at("other").call("invite.show", json!({"token": invite})).await["workspace_name"], "other");
+    assert_eq!(s.nobody().call("invite.show", b.link(&invite)).await["workspace_name"], "other");
     // Nor can they reach somebody there who is not here.
     let e = s.owner().at("other").fails("user.deactivate", json!({"user": "ada"})).await;
     assert_eq!((e.status, e.message.as_str()), (404, NO_WORKSPACE));
@@ -224,7 +227,7 @@ async fn a_bot_gives_way_to_an_account_that_joins() {
     let bot = s.bot("ben").await;
     let mut hers = s.owner().events().await;
     let token = s.owner().invite(nothing()).await;
-    assert_eq!(ben.at("test").call("invite.join", json!({"token": token})).await["handle"], "ben");
+    assert_eq!(ben.call("invite.join", s.link(&token)).await["address"], "test");
     let told = hers.up_to_now().await;
     assert_eq!(types(&told), ["user.updated", "user.created", "member.joined"]);
     let user = &told[0]["data"]["user"];
@@ -394,13 +397,13 @@ mod between_two_databases {
             let s = TestServer::start().await;
             s.bot("ben").await;
             let ben = s.outside("ben", false).await;
-            let token = json!({"token": s.owner().invite(json!({"max_uses": 1})).await});
+            let token = s.link(&s.owner().invite(json!({"max_uses": 1})).await);
             let s = stopped(s, &ben, "invite.join", &token, step).await;
 
             let ben = with_link(&s, &s.nobody(), &ben).await;
             assert_eq!(workspaces_of(&ben).await, ["test"]);
             // Whoever does it again is in once, and it costs no second use.
-            assert_eq!(ben.call("invite.join", token).await["handle"], "ben");
+            assert_eq!(ben.call("invite.join", token).await["address"], "test");
             let people = "SELECT json_group_array(handle) FROM (SELECT handle FROM users ORDER BY id)";
             assert_eq!(s.ask(people).await, json!(["olga", "ben-2", "ben"]));
             assert_eq!(s.ask("SELECT json(uses) FROM invites").await, 1);
@@ -437,7 +440,7 @@ mod between_two_databases {
     async fn joining_again_tells_the_server() {
         let s = TestServer::start().await;
         let ben = s.outside("ben", false).await;
-        let token = json!({"token": s.owner().invite(nothing()).await});
+        let token = s.link(&s.owner().invite(nothing()).await);
         ben.call("invite.join", token.clone()).await;
         let forget = "DELETE FROM memberships WHERE account_id = (SELECT id FROM accounts WHERE handle = 'ben')";
         s.server.accounts.write(move |tx, _| Ok(tx.execute(forget, [])?)).await.unwrap();

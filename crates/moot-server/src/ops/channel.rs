@@ -1,6 +1,6 @@
 use moot_api::{
-    ApiError, Channel, ChannelKind, ChannelRef, CreateChannel, Done, ErrorCode, EventBody, Level, List, ListChannels,
-    ListMembers, MarkRead, Member, Membership, NewChannelKind, OneChannel, OneMember, Role, SetNotify, Time,
+    ApiError, Channel, ChannelKind, ChannelRef, CreateChannel, Done, ErrorCode, EventBody, List, ListChannels,
+    ListMembers, MarkRead, Member, Membership, NewChannelKind, OneChannel, OneChat, OneMember, Role, SetNotify, Time,
     UpdateChannel,
 };
 
@@ -34,7 +34,7 @@ pub async fn list(app: &App, cx: &Cx, input: ListChannels) -> Result<List<Channe
     Ok(page.list(channels.await?, |channel| channel.id))
 }
 
-pub async fn show(app: &App, cx: &Cx, input: OneChannel) -> Result<Channel, ApiError> {
+pub async fn show(app: &App, cx: &Cx, input: OneChat) -> Result<Channel, ApiError> {
     let me = cx.caller()?.id;
     Ok(app.store.read(move |tx| seen(tx, &input.channel, me)).await?)
 }
@@ -192,11 +192,13 @@ pub async fn mark_read(app: &App, cx: &Cx, input: MarkRead) -> Result<Membership
 
 pub async fn set_notify(app: &App, cx: &Cx, input: SetNotify) -> Result<Membership, ApiError> {
     let me = cx.caller()?.id;
+    let say = || invalid("Say what to hear of: all, mentions, none or default.").at("notify");
+    let level = input.notify.ok_or_else(say)?;
     let membership = app.store.write(move |tx, out| {
         let id = store::readable(tx, &input.channel, me)?;
         // An archived one too: it can be opened again.
         is_in(&store::door(tx, id, me)?)?;
-        let changed = store::set_notify(tx, id, me, input.notify.unwrap_or(Level::Default))?;
+        let changed = store::set_notify(tx, id, me, level)?;
         let membership = store::membership(tx, id, me)?;
         if changed {
             let notify = store::me(tx, me)?.notify;

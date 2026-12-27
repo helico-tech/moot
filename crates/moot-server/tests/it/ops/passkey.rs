@@ -13,6 +13,46 @@ async fn refused_without_a_session(id: &str, input: Value) {
     s.gone("gus").await.call("passkey.list", nothing()).await;
 }
 
+mod create {
+    use serde_json::json;
+
+    use crate::ops::is;
+    use crate::server::{TestServer, nothing};
+    use crate::signing_in::another;
+
+    /// Only a browser can: whoever asks hears where, in the first workspace that they are in.
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let (ada, cara) = (s.member("ada").await, s.outside("cara", false).await);
+        let page = |path: &str| format!("Do this in the web app: http://localhost:{}{path}", s.addr.port());
+        is(cara.fails("passkey.create", nothing()).await, 403, &page("/"));
+        is(ada.fails("passkey.create", json!({"name": "Safari on Mac"})).await, 403, &page("/test/settings/account"));
+        s.workspace("other").await.member("ada").await;
+        is(ada.fails("passkey.create", nothing()).await, 403, &page("/other/settings/account"));
+        assert_eq!(s.ask_server("SELECT json(count(*)) FROM passkeys").await, 0);
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        super::refused_without_a_session("passkey.create", nothing()).await;
+        let s = TestServer::start().await;
+        let mut ada = s.member("ada").await;
+        for i in 0..20 {
+            ada = another(&ada, &format!("Number {i}")).await.2;
+        }
+        is(ada.fails("passkey.create", nothing()).await, 409, "You have 20 passkeys already. Remove one first.");
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        let s = TestServer::start().await;
+        let e = s.owner().fails("passkey.create", json!({"name": "x".repeat(81)})).await;
+        assert_eq!((e.status, e.field.as_deref()), (400, Some("name")));
+        assert_eq!(s.owner().fails("passkey.create", json!({"credential": {}})).await.code, "invalid");
+    }
+}
+
 mod start {
     use serde_json::json;
 

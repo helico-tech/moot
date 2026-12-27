@@ -1,10 +1,10 @@
-use moot_api::{ApiError, Done, EventBody, OneChannel};
+use moot_api::{ApiError, Done, EventBody, OneChat};
 
 use super::Cx;
 use super::channel::can_write;
 use crate::{App, store};
 
-pub async fn start(app: &App, cx: &Cx, input: OneChannel) -> Result<Done, ApiError> {
+pub async fn start(app: &App, cx: &Cx, input: OneChat) -> Result<Done, ApiError> {
     let me = cx.caller()?.id;
     let others = app.store.read(move |tx| {
         let channel = store::readable(tx, &input.channel, me)?;

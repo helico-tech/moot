@@ -11,13 +11,13 @@ use std::process::{ExitCode, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use clap::parser::ValueSource;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use moot_api::ErrorCode;
 use moot_server::{VERSION, auth, log};
 use serde_json::{Value, json};
 
 use crate::cli::{self, Address, Client, Failure};
+use crate::help;
 use crate::links;
 use crate::project::{Held, Project, Where, cannot_use, first_line, is_taken};
 use crate::serve::{LISTENING, OIDC, home};
@@ -31,14 +31,33 @@ const LONG_LOG: u64 = 1_000_000;
 
 pub fn commands() -> [Command; 5] {
     let follow = Arg::new("follow").short('f').long("follow").action(ArgAction::SetTrue);
+    let follow = follow.help("Go on until you press Ctrl+C");
     [
-        Command::new("init").about("Makes a moot for the project in this folder: .moot, with a port of its own"),
-        Command::new("start").about("Starts the moot of this project in the background"),
-        Command::new("stop").about("Stops the moot of this project"),
-        Command::new("status").about("Says whether the moot of this project runs, and where"),
-        Command::new("logs")
-            .about("Prints what the server of this project says. For the messages of a channel: moot log")
-            .arg(follow.help("Goes on until Ctrl+C. The server does not notice")),
+        help::page(
+            Command::new("init").about("Create a moot for the project in this folder"),
+            "It makes the folder .moot, with a port of its own. It starts nothing.",
+            &["moot init"],
+            false,
+        ),
+        help::page(
+            Command::new("start").about("Start the moot of this project, in the background"),
+            "",
+            &["moot start"],
+            false,
+        ),
+        help::page(Command::new("stop").about("Stop the moot of this project"), "", &["moot stop"], false),
+        help::page(
+            Command::new("status").about("Show whether the moot of this project runs, and where"),
+            "",
+            &["moot status"],
+            false,
+        ),
+        help::page(
+            Command::new("logs").about("Print what the server of this project says").arg(follow),
+            "For the messages of a channel, use moot read.",
+            &["moot logs -f"],
+            false,
+        ),
     ]
 }
 
@@ -52,15 +71,7 @@ pub fn run(name: &str, args: &ArgMatches) -> Option<ExitCode> {
         "logs" => |args| logs(args.get_flag("follow")),
         _ => return None,
     };
-    let done = match args.value_source("server") {
-        // Else `moot stop --server` would stop another one than was said.
-        Some(ValueSource::CommandLine) => Err(Failure::here(
-            ErrorCode::Invalid,
-            format!("moot {name} is about the .moot of this folder only. Leave out --server."),
-        )),
-        _ => command(args),
-    };
-    Some(match done {
+    Some(match command(args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(failure) => failure.print(false),
     })

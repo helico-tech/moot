@@ -979,7 +979,7 @@ mod set_notify {
         let s = TestServer::start().await;
         let ben = s.member("ben").await;
         let mut events = ben.events().await;
-        for input in [json!({"channel": 1, "notify": "none"}), json!({"channel": 1})] {
+        for input in [json!({"channel": 1, "notify": "none"}), json!({"channel": 1, "notify": "default"})] {
             let first = ben.call("channel.set_notify", input.clone()).await;
             assert_eq!(ben.call("channel.set_notify", input).await, first);
         }
@@ -1022,6 +1022,12 @@ mod set_notify {
         for input in [nothing(), json!({"channel": 1, "notify": "loud"}), json!({"channel": 1, "level": "none"})] {
             let e = ben.fails("channel.set_notify", input).await;
             assert_eq!((e.status, e.code.as_str(), e.field), (400, "invalid", None));
+        }
+        // Nobody chooses the default by forgetting to choose.
+        for input in [json!({"channel": 1}), json!({"channel": 1, "notify": null})] {
+            let e = ben.fails("channel.set_notify", input).await;
+            let say = "Say what to hear of: all, mentions, none or default.";
+            assert_eq!((e.status, e.message.as_str(), e.field.as_deref()), (400, say, Some("notify")));
         }
         assert!(events.up_to_now().await.is_empty());
     }

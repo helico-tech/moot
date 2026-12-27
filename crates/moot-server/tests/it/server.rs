@@ -11,7 +11,7 @@ use std::time::Duration;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method};
 use axum::serve::Listener;
 use futures_util::{SinkExt, StreamExt};
-use moot_api::{ChannelKind, OPS, Role, Scope, Time};
+use moot_api::{ChannelKind, OPS, Role, STEPS, Scope, Time};
 use moot_server::events::Times;
 use moot_server::provider::Provider;
 use moot_server::store::{self, NewAccount, NewUser, Store, Uid};
@@ -277,6 +277,11 @@ impl Workspace {
         ask(&self.app.store, sql).await
     }
 
+    /// What `invite.show` and `invite.join` take, for the secret of an invite here.
+    pub fn link(&self, secret: &str) -> Value {
+        json!({"url": format!("http://localhost:{}/{}/invite#{secret}", self.addr.port(), self.address)})
+    }
+
     /// No session, no token.
     pub fn nobody(&self) -> Client {
         Client::new(&self.server, self.addr, &self.address, 0, 0)
@@ -471,7 +476,8 @@ impl Client {
 
     /// Where an operation is: under the address of the workspace, or not.
     pub fn path(&self, id: &str) -> String {
-        match OPS.iter().find(|op| op.id == id).map(|op| op.scope) {
+        let op = OPS.iter().find(|op| op.id == id).map(|op| op.scope);
+        match op.or_else(|| STEPS.iter().find(|step| step.id == id).map(|step| step.scope)) {
             Some(Scope::Server) => format!("/api/v1/{id}"),
             _ => format!("/{}/api/v1/{id}", self.address),
         }
@@ -576,9 +582,14 @@ impl Client {
 
     /// The first owner of the same workspace, signed in anew.
     async fn owner(&self) -> Self {
-        let owner = "SELECT min(id) FROM users WHERE role = 'owner'";
-        let id = self.store().read(move |tx| Ok(tx.query_row(owner, [], |r| r.get(0))?)).await.unwrap();
-        Self { id, ..self.clone() }.with_token().await
+        let owner = "SELECT id, account FROM users WHERE role = 'owner' ORDER BY id LIMIT 1";
+        let store = self.store();
+        let of_one = store.read(move |tx| Ok(tx.query_row(owner, [], |r| Ok((r.get(0)?, r.get::<_, Uid>(1)?)))?));
+        let (id, uid) = of_one.await.unwrap();
+        let account = "SELECT id FROM accounts WHERE uid = ?1";
+        let account = self.server.accounts.read(move |tx| Ok(tx.query_row(account, [uid], |r| r.get(0))?)).await;
+        // With a cookie for plain HTTP, wherever this one asks.
+        Self::new(&self.server, self.addr, &self.address, id, account.unwrap()).with_session().await
     }
 }
 

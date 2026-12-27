@@ -1,10 +1,10 @@
 //! The OpenAPI document, made from the table.
 
-use schemars::SchemaGenerator;
 use schemars::generate::{Contract, SchemaSettings};
+use schemars::{Schema, SchemaGenerator};
 use serde_json::{Map, Value, json};
 
-use crate::{ErrorBody, Event, OPS, Scope, Who};
+use crate::{ErrorBody, Event, OPS, STEPS, Scope, Who};
 
 /// `docs/openapi.json`, byte for byte.
 pub fn openapi() -> String {
@@ -99,6 +99,9 @@ fn capitalized(word: &str) -> String {
     letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
 }
 
+/// What makes the schema of an input or an output.
+type Shape = fn(&mut SchemaGenerator) -> Schema;
+
 /// The document, and the names of types whose input and output shapes differ.
 fn build() -> (Value, Vec<String>) {
     // An input may leave out a field with a default; an output always has it. So: one generator each.
@@ -107,34 +110,47 @@ fn build() -> (Value, Vec<String>) {
     // Not named by any path but that of `event.list`, and the web app needs its type.
     output.subschema_for::<Event>();
     let mut paths = Map::new();
-    for op in OPS {
+    let mut call = |id: &str, summary: &str, scope, who, (takes, gives): (Shape, Shape), more: Value| {
         let mut post = json!({
-            "operationId": op.id,
-            "summary": op.summary(),
-            "tags": [op.id.split('.').next()],
-            "requestBody": {"required": true, "content": {"application/json": {"schema": (op.input)(&mut input)}}},
+            "operationId": id,
+            "summary": summary,
+            "tags": [id.split('.').next()],
+            "requestBody": {"required": true, "content": {"application/json": {"schema": takes(&mut input)}}},
             "responses": {
-                "200": {"description": "Done", "content": {"application/json": {"schema": (op.output)(&mut output)}}},
+                "200": {"description": "Done", "content": {"application/json": {"schema": gives(&mut output)}}},
                 "default": {"description": "Not done", "content": {"application/json": {"schema": error}}},
             },
         });
-        if op.who == Who::Anyone {
+        if who == Who::Anyone {
             post["security"] = json!([]);
         }
-        let (path, item) = match op.scope {
+        if let (Some(post), Value::Object(more)) = (post.as_object_mut(), more) {
+            post.extend(more);
+        }
+        let (path, item) = match scope {
             Scope::Server => {
-                if op.who != Who::Anyone {
+                if who != Who::Anyone {
                     post["security"] = json!([{"session": []}]);
                 }
-                (format!("/api/v1/{}", op.id), json!({"post": post}))
+                (format!("/api/v1/{id}"), json!({"post": post}))
             }
             Scope::Workspace => {
                 let address =
                     json!([{"name": "workspace", "in": "path", "required": true, "schema": {"type": "string"}}]);
-                (format!("/{{workspace}}/api/v1/{}", op.id), json!({"parameters": address, "post": post}))
+                (format!("/{{workspace}}/api/v1/{id}"), json!({"parameters": address, "post": post}))
             }
         };
         paths.insert(path, item);
+    };
+    for op in OPS {
+        let details = op.details();
+        let more = if details.is_empty() { json!({}) } else { json!({"description": details}) };
+        call(op.id, op.summary(), op.scope, op.who, (op.input, op.output), more);
+    }
+    for step in STEPS {
+        // No program needs one: they are here for the pages of moot, whose types come from this document.
+        let more = json!({"x-step-of": step.of});
+        call(step.id, step.summary(), step.scope, step.who, (step.input, step.output), more);
     }
     let mut schemas = input.take_definitions(true);
     let mut clash = Vec::new();

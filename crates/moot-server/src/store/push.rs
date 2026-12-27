@@ -63,7 +63,7 @@ pub fn end_subscription(tx: &Transaction, old: &Subscription) -> Result<()> {
 }
 
 /// Every one of this person.
-pub(super) fn remove_subscriptions_of(tx: &Transaction, user_id: i64) -> Result<()> {
+pub fn remove_subscriptions_of(tx: &Transaction, user_id: i64) -> Result<()> {
     tx.execute("DELETE FROM push_subscriptions WHERE user_id = ?1", [user_id])?;
     Ok(())
 }

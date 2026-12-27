@@ -40,7 +40,7 @@ impl Browser {
         URL_SAFE_NO_PAD.encode(self.secret.public_key().to_sec1_point(false).as_bytes())
     }
 
-    /// What `push.subscribe` takes.
+    /// What `push.keep` takes.
     pub fn input(&self) -> Value {
         json!({"endpoint": self.endpoint, "p256dh": self.p256dh(), "auth": URL_SAFE_NO_PAD.encode(self.auth)})
     }
@@ -61,7 +61,7 @@ struct Inbox {
     got: mpsc::UnboundedSender<Got>,
 }
 
-/// A push service on this machine. `push.subscribe` refuses it, so its subscriptions are written into the store.
+/// A push service on this machine. `push.keep` refuses it, so its subscriptions are written into the store.
 struct Service {
     url: String,
     status: Arc<Mutex<StatusCode>>,
@@ -187,7 +187,7 @@ mod key {
     }
 }
 
-mod subscribe {
+mod keep {
     use super::*;
 
     fn google(who: &str) -> Browser {
@@ -199,7 +199,7 @@ mod subscribe {
         let s = TestServer::start().await;
         let ada = s.member("ada").await;
         for _ in 0..2 {
-            assert_eq!(ada.call("push.subscribe", google("ada").input()).await, json!({}));
+            assert_eq!(ada.call("push.keep", google("ada").input()).await, json!({}));
         }
         let kept = "SELECT json_group_array(json_object('user', user_id, 'session', session_id, 'endpoint', endpoint,
                     'p256dh', p256dh, 'auth', auth)) FROM push_subscriptions";
@@ -212,10 +212,10 @@ mod subscribe {
     /// It asks for a browser: the token of a person gets no further than that of a bot.
     #[tokio::test]
     async fn refused() {
-        refused_without_a_session("push.subscribe", sample("push.subscribe")).await;
+        refused_without_a_session("push.keep", sample("push.keep")).await;
         let s = TestServer::start().await;
         for client in [s.bot("bot").await, s.member("ada").await.with_token().await] {
-            let e = client.fails("push.subscribe", sample("push.subscribe")).await;
+            let e = client.fails("push.keep", sample("push.keep")).await;
             super::super::is(e, 403, "Sign in with a browser to do this.");
         }
         assert_eq!(subscribed(&s).await.len(), 0);
@@ -240,13 +240,13 @@ mod subscribe {
         ] {
             let mut input = good.clone();
             input[field] = json!(wrong);
-            let e = ada.fails("push.subscribe", input).await;
+            let e = ada.fails("push.keep", input).await;
             assert_eq!((e.status, e.code.as_str(), e.field.as_deref()), (400, "invalid", Some(field)), "{wrong}");
         }
         for field in ["endpoint", "p256dh", "auth"] {
             let mut input = good.clone();
             input[field] = json!(null);
-            assert_eq!(ada.fails("push.subscribe", input).await.status, 400);
+            assert_eq!(ada.fails("push.keep", input).await.status, 400);
         }
         assert_eq!(subscribed(&s).await.len(), 0);
     }
@@ -256,8 +256,8 @@ mod subscribe {
     async fn a_known_browser_goes_to_whoever_has_it_now() {
         let s = TestServer::start().await;
         let (ada, ben) = (s.member("ada").await, s.member("ben").await);
-        ada.call("push.subscribe", google("shared").input()).await;
-        ben.call("push.subscribe", google("shared").input()).await;
+        ada.call("push.keep", google("shared").input()).await;
+        ben.call("push.keep", google("shared").input()).await;
         assert_eq!(s.ask("SELECT json_group_array(user_id) FROM push_subscriptions").await, json!([ben.id]));
     }
 
@@ -265,16 +265,41 @@ mod subscribe {
     async fn of_21_the_oldest_goes() {
         let s = TestServer::start().await;
         let (ada, ben) = (s.member("ada").await, s.member("ben").await);
-        ben.call("push.subscribe", google("ben").input()).await;
+        ben.call("push.keep", google("ben").input()).await;
         for i in 1..=20 {
-            ada.call("push.subscribe", google(&i.to_string()).input()).await;
+            ada.call("push.keep", google(&i.to_string()).input()).await;
         }
         // It says so again: it is the newest now.
-        ada.call("push.subscribe", google("1").input()).await;
+        ada.call("push.keep", google("1").input()).await;
         assert_eq!(subscribed(&s).await.len(), 21);
-        ada.call("push.subscribe", google("21").input()).await;
+        ada.call("push.keep", google("21").input()).await;
         let left: Vec<_> = ["ben".into()].into_iter().chain((3..=20).map(|i| i.to_string())).collect();
         assert_eq!(subscribed(&s).await, [left, vec!["1".into(), "21".into()]].concat());
+    }
+}
+
+mod subscribe {
+    use super::*;
+
+    /// Only the browser itself can: whoever asks hears where, and nothing changes.
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let page = format!("Do this in the web app: http://localhost:{}/test/settings/notifications", s.addr.port());
+        for client in [s.owner(), s.member("ada").await, s.member("ben").await.with_token().await] {
+            super::super::is(client.fails("push.subscribe", nothing()).await, 403, &page);
+        }
+        assert_eq!(subscribed(&s).await.len(), 0);
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        refused_without_a_session("push.subscribe", nothing()).await;
+        let s = TestServer::start().await;
+        let e = s.bot("bot").await.fails("push.subscribe", nothing()).await;
+        super::super::is(e, 403, "Only a person can do this.");
+        // What the browser subscribed with goes to the step.
+        assert_eq!(s.owner().fails("push.subscribe", sample("push.keep")).await.code, "invalid");
     }
 }
 
@@ -287,7 +312,7 @@ mod unsubscribe {
         let s = TestServer::start().await;
         let (ada, ben) = (s.member("ada").await, s.member("ben").await);
         let hers = Browser::at("https://fcm.googleapis.com/fcm/send/ada").input();
-        ada.call("push.subscribe", hers.clone()).await;
+        ada.call("push.keep", hers.clone()).await;
         let input = json!({"endpoint": hers["endpoint"]});
         // Nobody learns from the answer whether there is one.
         assert_eq!(ben.call("push.unsubscribe", input.clone()).await, json!({}));
@@ -295,6 +320,26 @@ mod unsubscribe {
         for _ in 0..2 {
             assert_eq!(ada.call("push.unsubscribe", input.clone()).await, json!({}));
             assert_eq!(subscribed(&s).await.len(), 0);
+        }
+    }
+
+    /// Without an endpoint all of their own, here: also with a token, that has no browser.
+    #[tokio::test]
+    async fn all_of_mine() {
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        let there = s.workspace("other").await;
+        let hers = there.member("ada").await;
+        let google = |who: &str| Browser::at(&format!("https://fcm.googleapis.com/fcm/send/{who}")).input();
+        for (client, who) in [(&ada, "one"), (&ada, "two"), (&ben, "ben"), (&hers, "elsewhere")] {
+            client.call("push.keep", google(who)).await;
+        }
+        for _ in 0..2 {
+            assert_eq!(ada.with_token().await.call("push.unsubscribe", nothing()).await, json!({}));
+            assert_eq!(
+                (subscribed(&s).await, subscribed(&there).await),
+                (vec!["ben".into()], vec!["elsewhere".into()])
+            );
         }
     }
 
@@ -306,7 +351,7 @@ mod unsubscribe {
     #[tokio::test]
     async fn bad_input() {
         let s = TestServer::start().await;
-        for input in [json!({}), json!({"endpoint": 1}), json!({"endpoint": "x", "p256dh": "y"})] {
+        for input in [json!({"endpoint": 1}), json!({"endpoint": "x", "p256dh": "y"})] {
             assert_eq!(s.owner().fails("push.unsubscribe", input).await.status, 400);
         }
     }
@@ -639,7 +684,7 @@ mod sending {
         service.is_quiet().await;
     }
 
-    /// What `push.subscribe` would refuse can still be in the database: the data folder can be somebody else's.
+    /// What `push.keep` would refuse can still be in the database: the data folder can be somebody else's.
     #[tokio::test]
     async fn a_hostile_row_is_never_called() {
         let s = TestServer::with(Options { real_pushes: true, ..Default::default() }).await;
@@ -690,7 +735,7 @@ mod sending {
         service.subscribe(&s.server.at("harbour-bikes"), &mia, "mia").await;
         // It is stored, as anywhere else.
         mia.call("push.key", nothing()).await;
-        mia.call("push.subscribe", Browser::at("https://fcm.googleapis.com/fcm/send/mia").input()).await;
+        mia.call("push.keep", Browser::at("https://fcm.googleapis.com/fcm/send/mia").input()).await;
         say(&tom, json!({"channel": "general", "text": "@mia"})).await;
         service.is_quiet().await;
     }

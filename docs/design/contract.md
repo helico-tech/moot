@@ -1274,7 +1274,7 @@ has the address of the workspace in it.
 |---|---|
 | `invalid`, field `url`, "This link is for another server: https://chat.b.example." | another host or port |
 | `invalid`, field `url`, "This is no invite link. One looks like https://chat.example.com/harbour-bikes/invite#…" | anything else |
-| `not_found`, "This invite doesn’t work." | nobody has that secret, or there is no workspace at that address: word for word the same |
+| `not_found`, "This invite link doesn’t work." | nobody has that secret, or there is no workspace at that address: word for word the same |
 | `gone` | it has ended, as in the [errors](#errors) |
 
 The secret of a link is in no log and in no error.
@@ -1305,7 +1305,7 @@ member; the ones they made, an admin all.
 `not_found`. Events: none. One that no longer works: nothing changes.
 
 **`invite.start`** · Step of `invite.join` — In: `token: string`, what stands behind `#` in the link, `name: string`, `handle: string`. Out: `Start`. Who: anyone with the link. Errors:
-`not_found`, "This invite doesn’t work."; `gone`; `conflict`, field `handle`, "That handle is taken. If it is yours, sign in.", when an account
+`not_found`, "This invite link doesn’t work."; `gone`; `conflict`, field `handle`, "That handle is taken. If it is yours, sign in.", when an account
 has it.
 
 **`invite.finish`** · Step of `invite.join`

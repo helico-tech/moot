@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use moot_api::{ApiError, Channel, ChannelKind, ChannelRef, ErrorCode, Level, Member, Membership, Time, Workspace};
 use rusqlite::{OptionalExtension, Row, Transaction, params, types::Type};
 
@@ -58,6 +60,11 @@ pub fn add_channel(
         params![kind, name, topic, created_by, now.0],
     )?;
     Ok(tx.last_insert_rowid())
+}
+
+/// What a direct message of these people is known by: contract.md, section 6, "Direct messages".
+pub fn dm_key(people: &BTreeSet<i64>) -> String {
+    people.iter().map(i64::to_string).collect::<Vec<_>>().join("-")
 }
 
 /// The direct message with this `dm_key`, everyone in it: contract.md, section 6, "Direct messages".
@@ -137,11 +144,16 @@ pub fn notified(tx: &Transaction, message_id: i64) -> Result<Vec<i64>> {
 }
 
 /// The channel that somebody means, when they can read it: it is public, or they are in it. Any other one does not exist for
-/// them, whatever their role is.
+/// them, whatever their role is. `@tom` is the direct message of the two, when there is one.
 pub fn readable(tx: &Transaction, channel: &ChannelRef, user_id: i64) -> Result<i64> {
-    let (id, name) = match channel {
-        ChannelRef::Id(id) => (Some(*id), None),
-        ChannelRef::Name(text) => {
+    let (id, name) = match (channel, channel.person()) {
+        (_, Some(person)) => {
+            let people = BTreeSet::from([user_id, super::user(tx, &person)?.id]);
+            // Nobody has the id 0.
+            (Some(dm(tx, &dm_key(&people))?.unwrap_or(0)), None)
+        }
+        (ChannelRef::Id(id), None) => (Some(*id), None),
+        (ChannelRef::Name(text), None) => {
             let name = text.trim().to_lowercase();
             (id_in(text), Some(name.strip_prefix('#').map(str::to_string).unwrap_or(name)))
         }

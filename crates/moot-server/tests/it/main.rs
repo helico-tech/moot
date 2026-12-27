@@ -15,6 +15,7 @@ mod ops;
 mod passkey;
 mod provider;
 mod samples;
+mod second;
 mod server;
 mod sessions;
 mod signing_in;

@@ -166,12 +166,12 @@ async fn the_links_have_one_bucket() {
         assert!(calls(&guesser, op, sample(op)).await < 20, "{op} has a bucket of its own");
     }
     let same = bea.with("x-forwarded-for", "203.0.113.9");
-    for op in ["invite.show", "invite.join", "passkey.start", "passkey.finish", "provider.connect", "provider.again"] {
+    for op in ["invite.show", "invite.join", "passkey.start", "passkey.finish", "provider.start", "provider.again"] {
         assert!(calls(&same, op, sample(op)).await < 20, "signing in helps with {op}");
     }
     // Nothing else is held up, and nobody elsewhere.
     same.call("client.boot", nothing()).await;
-    at("198.51.100.1").call("invite.show", json!({"token": token})).await;
+    at("198.51.100.1").call("invite.show", s.link(&token)).await;
 }
 
 /// testing.md, section 9.5: two hundred links that nobody made.

@@ -11,21 +11,23 @@ use moot_server::{Settings, auth, folder};
 use tokio::runtime;
 
 use crate::cli::Failure;
+use crate::help;
 use crate::project::Where;
 use crate::serve::where_it_is;
 
 pub fn setup_command() -> Command {
-    Command::new("setup-link")
-        .about("Makes a new link to set moot up with. Earlier ones stop working")
-        .args(where_it_is())
+    let command = Command::new("setup-link").about("Create the link that sets up a new server").args(where_it_is());
+    let details = "For whoever runs the server, on its own machine. Earlier links stop working.";
+    help::page(command, details, &["moot setup-link --url https://chat.example.com"], false)
 }
 
 pub fn sign_in_command() -> Command {
-    let handle = Arg::new("handle").required(true).help("Whom it signs in");
-    Command::new("sign-in-link")
-        .about("Makes a link that signs somebody in, once, within an hour. The one before stops working")
-        .arg(handle)
-        .args(where_it_is())
+    let handle = Arg::new("handle").value_name("handle").required(true).help("Whom it signs in");
+    let command = Command::new("sign-in-link").about("Create a link that signs somebody in, once");
+    let details =
+        "For whoever runs the server, on its own machine. It works for an hour, and the one before stops working.";
+    let command = command.arg(handle).args(where_it_is());
+    help::page(command, details, &["moot sign-in-link tom --url https://chat.example.com"], false)
 }
 
 /// The link goes to stdout, on a line of its own.

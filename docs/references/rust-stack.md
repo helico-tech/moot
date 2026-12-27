@@ -89,93 +89,69 @@ accepts this list; another crate needs an ADR of its own.
 data, `moot-server` turns the same rows into handlers.
 
 ```rust
-// moot-api/src/lib.rs
-/// The table. Give it the name of a macro; that macro gets every row.
+// moot-api/src/ops.rs
+/// The table. Give it the name of a macro; that macro gets every row, those of the server and those of a workspace apart.
 ///
-/// A row: what it does, an example, `noun.verb(what the CLI takes without a flag, in order)`,
-/// the kind, who, whether it is an MCP tool, the input and the output.
+/// A row: what it does, what else one has to know, an example or more with `$` before it, `noun.verb(what the CLI takes without a
+/// flag, in order)`, the kind, who, what a token needs for it, what a second call does, the input and the output.
 #[macro_export]
 macro_rules! operations {
     ($with:ident) => {
         $with! {
-            /// Name, version and whether setup is needed.
-            /// moot server info
-            server.info(): Query, Anyone, mcp: true, Nothing => ServerInfo;
-            // …
-            /// Sets how much a channel notifies you.
-            /// moot channel set-notify general mentions
-            channel.set_notify(channel, notify): Edit, Member, mcp: true, SetNotify => Nothing;
-            /// Sends a message to a channel or a thread.
-            /// moot message send --channel general "hi"
-            message.send(text): Edit, Member, mcp: true, SendMessage => Message;
-            /// Deletes a message.
-            /// moot message delete 7
-            message.delete(message_id): Destructive, Member, mcp: true, DeleteMessage => Nothing;
-            // …
+            server {
+                /// Show the version of a server, and whether it is set up
+                /// $ moot server info --server https://chat.example.com
+                server.info(): Query, Anyone, read, same, Nothing => ServerInfo;
+                // …
+            }
+            workspace {
+                /// Delete a message for everyone
+                /// Only who wrote it and admins can. Its files go too, and nobody can bring it back.
+                /// $ moot message delete 4210
+                message.delete(message_id): Destructive, Member, write, refused, OneMessage => Done;
+                // …
+            }
         }
     };
 }
 ```
 
+A macro that takes the rows matches them like this. A row without a word, or with one that `right!` does not know, does not compile.
+`steps!` has the calls that are HTTP only, in the same way.
+
 ```rust
-pub struct Op {
-    /// `message.send`
-    pub id: &'static str,
-    /// `message_send`
-    pub tool: &'static str,
-    summary: &'static str,
-    example: &'static str,
-    /// Input fields the CLI takes without a flag, in order.
-    pub positional: &'static [&'static str],
-    pub kind: Kind,
-    pub who: Who,
-    pub mcp: bool,
-    input: fn(&mut SchemaGenerator) -> Schema,
-    output: fn(&mut SchemaGenerator) -> Schema,
-}
-
-impl Op {
-    // A doc comment reaches the macro with the space after `///`.
-    pub fn summary(&self) -> &'static str {
-        self.summary.trim()
-    }
-
-    pub fn example(&self) -> &'static str {
-        self.example.trim()
-    }
-
-    /// The input as one JSON Schema object without references: what MCP and the CLI read.
-    pub fn input_schema(&self) -> Map<String, Value> {
-        let settings = SchemaSettings::draft2020_12().with(|s| {
-            s.inline_subschemas = true;
-            s.meta_schema = None;
-        });
-        let mut schema = (self.input)(&mut settings.into_generator());
-        std::mem::take(schema.ensure_object())
-    }
-}
-
 macro_rules! table {
-    ($(
-        #[doc = $summary:literal]
-        #[doc = $example:literal]
-        $noun:ident . $verb:ident ($($positional:ident),*): $kind:ident, $who:ident, mcp: $mcp:literal, $in:ty => $out:ty;
-    )*) => {
-        pub static OPS: &[Op] = &[$(Op {
+    ($($scope:ident {$(
+        $(#[doc = $text:literal])+
+        $noun:ident . $verb:ident ($($positional:ident),*):
+            $kind:ident, $who:ident, $right:ident, $again:ident, $in:ty => $out:ty;
+    )*})*) => {
+        pub static OPS: &[Op] = &[$($(Op {
             id: concat!(stringify!($noun), ".", stringify!($verb)),
             tool: concat!(stringify!($noun), "_", stringify!($verb)),
-            summary: $summary,
-            example: $example,
+            texts: &[$($text),+],
+            scope: scope!($scope),
             positional: &[$(stringify!($positional)),*],
             kind: Kind::$kind,
             who: Who::$who,
-            mcp: $mcp,
+            right: right!($right),
+            again: again!($again),
             input: |g| g.subschema_for::<$in>(),
             output: |g| g.subschema_for::<$out>(),
-        }),*];
+        }),*),*];
     };
 }
 operations!(table);
+
+/// The input as one JSON Schema object without references: what MCP and the CLI read.
+fn schema_of(input: fn(&mut SchemaGenerator) -> Schema) -> Map<String, Value> {
+    let settings = SchemaSettings::draft2020_12().with(|s| {
+        s.inline_subschemas = true;
+        s.meta_schema = None;
+    });
+    let mut schema = input(&mut settings.into_generator());
+    std::mem::take(schema.ensure_object())
+}
 ```
 
 ```rust
@@ -184,17 +160,17 @@ type Answer<'a> = Pin<Box<dyn Future<Output = Result<Value, ApiError>> + Send + 
 type Handler = for<'a> fn(&'a App, &'a Cx, Value) -> Answer<'a>;
 
 macro_rules! handlers {
-    ($(
-        #[doc = $summary:literal]
-        #[doc = $example:literal]
-        $noun:ident . $verb:ident ($($positional:ident),*): $kind:ident, $who:ident, mcp: $mcp:literal, $in:ty => $out:ty;
-    )*) => {
-        /// In the order of `moot_api::OPS`: both come from the one table.
-        pub static HANDLERS: &[Handler] = &[$(|app, cx, input| Box::pin(async move {
+    ($($scope:ident {$(
+        $(#[doc = $text:literal])+
+        $noun:ident . $verb:ident ($($positional:ident),*):
+            $kind:ident, $who:ident, $right:ident, $again:ident, $in:ty => $out:ty;
+    )*})*) => {
+        /// In the order of `moot_api::OPS`: both come from the one table. In the code those of the server take the server, not the app.
+        pub static HANDLERS: &[Handler] = &[$($(|app, cx, input| Box::pin(async move {
             let input: $in = serde_json::from_value(input).map_err(|e| ApiError::new(ErrorCode::Invalid, e.to_string()))?;
             let output: $out = $noun::$verb(app, cx, input).await?;
             serde_json::to_value(output).map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))
-        })),*];
+        })),*),*];
     };
 }
 moot_api::operations!(handlers);

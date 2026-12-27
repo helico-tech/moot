@@ -53,7 +53,7 @@ test("E5-03 a deactivated user @webkit", async ({ server, browser }) => {
   await mia.api("workspace.create", { name: "Other", address: "other" });
   // He comes in here with a link that others can use too.
   const invite = await mia.api("invite.create", {}), ben = await server.join("ben", "Ben Okafor", "/other");
-  await ben.api("invite.join", { token: new URL(invite.url).hash.slice(1) });
+  await ben.api("invite.join", { url: invite.url });
   const page = await mia.open("/c/general"), here = await ben.open("/c/general"), there = await ben.open(`${server.url}/other/c/general`);
   await send(here, "I was here");
   await expect(message(page, "I was here")).toBeVisible();

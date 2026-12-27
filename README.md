@@ -54,7 +54,7 @@ at the name where it was made.
 3. **Open the setup link** that `docker logs moot` shows. For a new one: `docker exec moot moot setup-link`. Without Docker it is
    in the terminal where moot started, and a new one needs the address:
    `moot-0.5.0-x86_64-linux/moot setup-link --url https://chat.example.com`. With systemd the link is in `journalctl -u moot`, and
-   both this command and `moot sign-in-link` need root and `--data /var/lib/moot`.
+   both this command and `moot sign-in-link <handle>` need root and `--data /var/lib/moot`.
 
 **When the name changes**, also from `localhost` to a real one, nothing is lost, but no passkey works at the new name. Stop moot
 (`docker rm --force moot`; the volume keeps everything) and start it with the new `MOOT_URL`. Make yourself a link with
@@ -74,12 +74,14 @@ The same program is the command line. Make an access token in the browser, under
 moot login https://chat.example.com/harbour-bikes   # asks for the token, and shows nothing of it
 moot channels
 moot send general "The new rack is in."
-git log -1 | moot send @ben -                       # to one person, with the text from another program
-moot log general --limit 20
+git log -1 | moot send @tom -                       # to one person, with the text from another program
+moot read general --limit 20
+moot search summer fair
 moot watch --mentions                               # each new message for you, as a line of JSON, until Ctrl+C
 ```
 
-Every command has `--help`, and `--json` for programs: then the answer is one line. `moot help` lists the rest: everything a workspace can do.
+Every command has `--help`, with examples, and `--json` for programs: then the answer is one line. `moot help` lists the rest:
+everything that you can do in the web app has a command.
 `--server <url>` asks another workspace than the last one you signed in to. The token stays in `~/.config/moot`, in a file that only you can
 read, and it goes to no other address than its own.
 
@@ -137,7 +139,7 @@ moot stop     # stops it. The messages stay
 ```
 
 `moot status` says whether it runs, and `moot logs -f` shows what the server says; all of them also work in the folders below. So does
-the [command line](#from-the-command-line): `moot login`, without an address, signs you in there, and after that `moot send` and the others
+the [command line](#from-the-command-line): `moot login`, without an address, signs you in there, and after that `moot channels` and the others
 go to the moot of the project. It does not start again by itself after a restart of the computer.
 
 - `git clean -dfx` removes `.moot`, and with it every message.
