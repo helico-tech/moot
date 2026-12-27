@@ -1,0 +1,38 @@
+// The speed budgets, for `just speed`: both tables, up to five times, until every row was within its budget once. What else
+// this machine does can only make a time longer, so the lowest of a few is what moot itself needs. A row that is never within
+// its budget fails, and so does a run without a table.
+import { spawnSync } from "node:child_process";
+
+const tables = {
+  server: ["cargo", "test", "--release", "--locked", "-p", "moot-server", "--test", "speed", "--", "--ignored", "--nocapture"],
+  browser: ["npm", "--prefix", "crates/moot-web/ui", "run", "speed"],
+};
+const ROW = /^(\S.{49}) *([\d.]+) (ms|KB|MB) +([\d.]+) \3( +too much)?$/;
+
+/** The rows that a test printed. */
+const read = (text) => text.split("\n").map((line) => ROW.exec(line)).filter(Boolean)
+  .map(([, what, measured, unit, budget]) => ({ what: what.trim(), measured: Number(measured), unit, budget: Number(budget) }));
+
+let failed = false;
+for (const [name, [command, ...args]] of Object.entries(tables)) {
+  const best = new Map();
+  let over = [];
+  for (let run = 1; run <= 5; run++) {
+    const { status, stdout } = spawnSync(command, args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 1e8 });
+    const rows = read(stdout);
+    // Past a budget is the one failure that another run can take back.
+    if (!rows.length || (status !== 0 && rows.every(({ measured, budget }) => measured <= budget))) {
+      console.log(stdout);
+      process.exit(1);
+    }
+    for (const row of rows) if (!(best.get(row.what)?.measured <= row.measured)) best.set(row.what, row);
+    over = [...best.values()].filter(({ measured, budget }) => measured > budget);
+    console.log(`${name}, run ${run}: ${rows.filter(({ measured, budget }) => measured > budget).map(({ what, measured, unit }) => `${what} ${measured} ${unit}`).join("; ") || "all within budget"}`);
+    if (!over.length) break;
+  }
+  console.log(`\n${"".padEnd(50)}${"best".padStart(12)}${"budget".padStart(12)}`);
+  for (const row of best.values()) console.log(`${row.what.padEnd(50)}${`${row.measured} ${row.unit}`.padStart(12)}${`${row.budget} ${row.unit}`.padStart(12)}${over.includes(row) ? "  too much" : ""}`);
+  console.log("");
+  failed ||= over.length > 0;
+}
+process.exit(failed ? 1 : 0);

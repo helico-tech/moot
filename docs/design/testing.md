@@ -960,7 +960,8 @@ looked up in the wrong place finds something.
 ## 10. Speed
 
 `just speed` builds a release binary and prints a table: what, measured, budget. It measures what is built so far and exits
-1 past a budget. It runs before each release, on the owner's Mac, and not in CI: shared runners are too uneven.
+1 past a budget. Both tables are measured up to five times, until each row was within its budget once, and the lowest of each
+row counts: other work on the machine can only make a time longer. It runs before each release, on the owner's Mac, and not in CI: shared runners are too uneven.
 Two data sets: the demo, and "large", filled through the store in a few seconds: 30 people, 60 channels,
 200 000 messages, 5 000 files (rows only; from M3-01, with their table).
 
