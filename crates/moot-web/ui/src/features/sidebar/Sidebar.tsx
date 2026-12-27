@@ -72,7 +72,7 @@ function You({ user, faceOnly, className, ...props }: YouProps) {
 }
 
 /** The left column; on a phone the home page. */
-export function Sidebar({ start: { boot, failed, mine, askMine, again, signOut }, open: show, invite, newChannel, newWorkspace, waits }: { start: Start; open: Open } & Make) {
+export function Sidebar({ start: { boot, failed, mine, askMine, again, signOut }, open: show, invite, newChannel, newMessage, newWorkspace, waits }: { start: Start; open: Open } & Make) {
   const navigate = useNavigate(), { pathname } = useLocation(), phone = usePhone();
   const toChannels = () => navigate("/channels", { state: { from: pathname } });
   const toSettings = () => navigate("/settings", { state: { from: pathname } });
@@ -124,7 +124,7 @@ export function Sidebar({ start: { boot, failed, mine, askMine, again, signOut }
                 <li className="mt-2"><NavItem icon="search" name="Browse channels" to="/channels" selected={pathname === "/channels"} /></li>
               </ul>
             </div>
-            <DirectMessages boot={boot} open={open} onNew={(event) => show("message", event)} />
+            <DirectMessages boot={boot} open={open} waits={waits === "newMessage"} onNew={newMessage} />
             <ul className="mt-2 px-2"><li><NavItem icon="plus" name="Invite people" loading={waits === "invite"} onClick={invite} /></li></ul>
           </NavList>
         ) : failed ? phone && <CantBoot again={again} /> : (

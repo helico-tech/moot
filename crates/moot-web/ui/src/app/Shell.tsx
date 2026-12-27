@@ -8,7 +8,6 @@ import { Failures } from "@/features/conversation/Failures";
 import { conversations, forYou, nextUnread } from "@/features/conversation/channels";
 import { Palette } from "@/features/palette/Palette";
 import { Shortcuts } from "@/features/palette/Shortcuts";
-import { NewMessage } from "@/features/people/NewMessage";
 import { FIELD, SEARCH } from "@/features/search/pages";
 import { SettingsNav } from "@/features/settings/SettingsNav";
 import { Sidebar } from "@/features/sidebar/Sidebar";
@@ -21,7 +20,7 @@ import { useBackCloses } from "./back";
 import { type End, isAdmin, SignOutContext, type Start, toLogin, useBoot, useStart } from "./boot";
 import { CantBoot } from "./CantBoot";
 import { ConnectionContext, hasBar } from "./connection";
-import { type Ask, useChannelForm, useInvite, useNewWorkspace } from "./later";
+import { type Ask, useChannelForm, useInvite, useNewMessage, useNewWorkspace } from "./later";
 import { NoWorkspace } from "./Entrance";
 import { NotFound } from "./NotFound";
 import { Page } from "./Page";
@@ -31,9 +30,9 @@ import { ForYou, titled, useDot, WorkspaceName } from "./title";
 import { Voice } from "./Voice";
 
 /** What opens over any page, by a key or from the sidebar. */
-type Over = "palette" | "shortcuts" | "message";
+type Over = "palette" | "shortcuts";
 export type Open = (over: Over, event: MouseEvent) => void;
-type Makes = "invite" | "newChannel" | "newWorkspace";
+type Makes = "invite" | "newChannel" | "newMessage" | "newWorkspace";
 /** Opens a dialog that makes something. `waits`: which of them is on its way. */
 export type Make = Record<Makes, Ask> & { waits: Makes | undefined };
 
@@ -67,8 +66,8 @@ export function Shell() {
   useEffect(() => { if (how !== "REPLACE") setOver(undefined); }, [pathname]);
 
   // Here, and not in the sidebar: that is another one after the window has crossed to another layout, and a dialog would go with it.
-  const invite = useInvite({}), channel = useChannelForm({}), workspace = useNewWorkspace({});
-  const make: Make = { invite: invite.ask, newChannel: channel.ask, newWorkspace: workspace.ask, waits: invite.waits ? "invite" : channel.waits ? "newChannel" : workspace.waits ? "newWorkspace" : undefined };
+  const invite = useInvite({}), channel = useChannelForm({}), message = useNewMessage({ boot }), workspace = useNewWorkspace({});
+  const make: Make = { invite: invite.ask, newChannel: channel.ask, newMessage: message.ask, newWorkspace: workspace.ask, waits: invite.waits ? "invite" : channel.waits ? "newChannel" : message.waits ? "newMessage" : workspace.waits ? "newWorkspace" : undefined };
 
   /** To the conversation above or below this one in the sidebar, or to the next one there with something new. From elsewhere: the first or the last. */
   const goBy = (step: 1 | -1, unread: boolean) => {
@@ -80,14 +79,17 @@ export function Shell() {
   // Those of `SHORTCUTS` that work everywhere. Esc is with what it closes.
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing) return;
-    const is = (keys: string) => pressed(event, keys), opens = is("Mod+K") ? "palette" : is("Mod+/") ? "shortcuts" : is("Mod+Shift+K") ? "message" : undefined;
+    const is = (keys: string) => pressed(event, keys), opens = is("Mod+K") ? "palette" : is("Mod+/") ? "shortcuts" : undefined, writes = is("Mod+Shift+K");
     const unread = is("Alt+Shift+Up") || is("Alt+Shift+Down"), by = is("Alt+Up") || is("Alt+Shift+Up") ? -1 : is("Alt+Down") || is("Alt+Shift+Down") ? 1 : undefined, area = is("F6") ? 1 : is("Shift+F6") ? -1 : undefined;
-    if (opens || by) event.preventDefault(); // also when there is nothing to do: the browser has something else on them
+    if (opens || writes || by) event.preventDefault(); // also when there is nothing to do: the browser has something else on them
     // What asks something, or is a choice, comes first. The names that the box offers are neither: they go when it loses the focus.
     if (!over && document.querySelector("[role=dialog], [role=alertdialog], [role=menu], [role=listbox]:not([data-slot=completions])")) return;
-    if (over === "message" || (opens === "message" && !boot)) return; // what was picked there stays
     if (opens) return over === opens ? setOver(undefined) : show(opens);
-    if (over) return;
+    if (writes && boot) {
+      setOver(undefined);
+      message.ask({ currentTarget: over ? opener.current : document.activeElement });
+    }
+    if (over || writes) return;
     if (is("Mod+F") && boot) {
       const field = document.querySelector<HTMLInputElement>(FIELD);
       if (field && field === document.activeElement) return; // once more: the browser searches the page
@@ -120,10 +122,9 @@ export function Shell() {
         </div>
         <Voice connection={connection} />
         {!end && boot && <Failures boot={boot} />}
-        {!end && <Palette {...layer("palette")} start={start} onShortcuts={() => setOver("shortcuts")} onMessage={() => setOver("message")} {...make} />}
-        {!end && boot && <NewMessage {...layer("message")} boot={boot} />}
+        {!end && <Palette {...layer("palette")} start={start} onShortcuts={() => setOver("shortcuts")} {...make} />}
         <Shortcuts {...layer("shortcuts")} />
-        {invite.dialog}{channel.dialog}{workspace.dialog}
+        {invite.dialog}{channel.dialog}{message.dialog}{workspace.dialog}
       </div>
     </ForYou></WorkspaceName></ConnectionContext>
   );

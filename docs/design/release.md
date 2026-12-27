@@ -226,7 +226,7 @@ Vite proxies `^/([a-z][a-z0-9-]*/)?api/v1/` (with `ws: true`), `^/[a-z][a-z0-9-]
 | `Cargo.toml` | `rust-version = "1.100"` | |
 | `.github/workflows/` | from `rust-toolchain.toml` | 24, the oldest that is supported |
 
-`Cargo.toml` sets `[profile.release]` to `lto = "thin"`, `codegen-units = 4`, `strip = "symbols"`.
+`Cargo.toml` sets `[profile.release]` to `lto = "fat"`, `codegen-units = 1`, `strip = "symbols"`.
 
 ## 4. CI
 

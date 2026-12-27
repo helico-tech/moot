@@ -225,6 +225,7 @@ test("who does not wait for a new conversation is not taken to it later", async 
   await page.goto("/c/1");
   await expect(box(page)).toBeFocused();
   await keys.press("ControlOrMeta+Shift+K");
+  await expect(dialog.getByRole("combobox", { name: "To" })).toBeFocused(); // it may still be on its way, as the page has just opened
   await keys.type("cara");
   await expect(page.getByRole("option")).toBeVisible();
   await keys.press("Enter");

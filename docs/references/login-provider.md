@@ -18,7 +18,7 @@ openidconnect = { version = "4.1.0", default-features = false }
 | Crates that moot's lock file does not have yet | 30, most of them small parts of an older RustCrypto family. `jsonwebtoken`, which only reads a token, would be 5 |
 | Two versions of one crate | `rsa` 0.9 beside 0.10, `sha2` 0.10 beside 0.11, `signature` 2 beside 3, `rand` 0.8 |
 | OpenSSL | none |
-| Release binary of `moot` with it, on this Mac, stripped and with the web app inside | 17.4 MB. The budget is 20 MB. What the library alone adds was not measured |
+| Release binary of `moot` with it, on this Mac, stripped and with the web app inside | 17.4 MB. The budget is 20 MB. What the library alone adds was not measured. With all of 0.7.0 it was 20.3 MB, and 15.6 MB once `lto = "fat"` and `codegen-units = 1` were set |
 
 | Feature | Take it |
 |---|---|

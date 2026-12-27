@@ -58,8 +58,8 @@ expect_used = "deny"
 panic = "deny"
 
 [profile.release]
-lto = "thin"
-codegen-units = 4
+lto = "fat"
+codegen-units = 1
 strip = "symbols"
 ```
 

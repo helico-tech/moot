@@ -31,7 +31,6 @@ type Props = Make & {
   onOpenChange: (open: boolean) => void;
   start: Start;
   onShortcuts: () => void;
-  onMessage: () => void;
   /** What was pressed to open it. */
   opener: RefObject<Element | null>;
 };
@@ -41,7 +40,7 @@ const rowOf = (boot: Boot) => (channel: Channel): Command =>
 const face = (user: Person): Command => ({ id: `u${user.id}`, label: user.name, note: `@${user.handle}`, user });
 
 /** Mod+K, or the box at the top of the sidebar: to any conversation or action with a few letters. */
-export function Palette({ open, onOpenChange, start: { boot, signOut }, onShortcuts, onMessage, opener, invite, newChannel }: Props) {
+export function Palette({ open, onOpenChange, start: { boot, signOut }, onShortcuts, opener, invite, newChannel, newMessage }: Props) {
   const navigate = useNavigate(), { pathname } = useLocation(), theme = useTheme(), { contains, startsWith } = useFinder(), openDirect = useOpenDirect(open);
   const { channels } = useChannelsWith(boot?.channels ?? [], open && boot !== undefined);
   const went = useRef<"here" | "away">(undefined), waits = useStill(open);
@@ -54,7 +53,7 @@ export function Palette({ open, onOpenChange, start: { boot, signOut }, onShortc
   };
   const actions: Action[] = [
     ...(boot ? [
-      { id: "new-message", label: "New message", icon: "plus", keys: "Mod+Shift+K", run: onMessage },
+      { id: "new-message", label: "New message", icon: "plus", keys: "Mod+Shift+K", late: true, run: () => newMessage({ currentTarget: opener.current }) },
       { id: "new-channel", label: "New channel", icon: "plus", late: true, run: () => newChannel({ currentTarget: opener.current }) },
       { id: "channels", label: "Browse channels", icon: "search", run: () => go("/channels") },
       { id: "invite", label: "Invite people", icon: "plus", late: true, run: () => invite({ currentTarget: opener.current }) },

@@ -32,13 +32,13 @@ export function DirectHeader({ channel, boot, opens }: Props & { /** What a butt
   );
   // A group: authors have buttons with the same name.
   if (phone) return (
-    <div role="group" aria-label={name} className="-mr-3 flex min-w-0 flex-1 items-center justify-between">
+    <div role="group" aria-label={name} className="-mr-3 flex min-w-0 flex-1 items-center">
       <h1 className="flex min-w-0">
         <Button variant="ghost" className="min-w-0 shrink justify-start gap-2 text-title font-semibold max-sm:pr-2 max-sm:pl-0" {...opens(several ? "people" : `u/${one.id}`)}>{face}{several ? <><span className="sr-only">{`${name}, ${people(channel)}`}</span><span aria-hidden="true" className="flex min-w-0">{inName}</span></> : inName}</Button>
       </h1>
       {tag}
       {there}
-      <div className="flex shrink-0">{bell}{menu}</div>
+      <div className="ml-auto flex shrink-0">{bell}{menu}</div>
     </div>
   );
   return (

@@ -89,6 +89,7 @@ const dialog = <P extends object>(which: (parts: Parts) => ComponentType<P & { r
 
 export const useInvite = dialog(({ InvitePeople }) => InvitePeople);
 export const useAddPeople = dialog(({ AddPeople }) => AddPeople);
+export const useNewMessage = dialog(({ NewMessage }) => NewMessage);
 export const useNewWorkspace = dialog(({ NewWorkspace }) => NewWorkspace);
 /** Of a new channel, or of the one that is given. */
 export const useChannelForm = dialog(({ ChannelForm }) => ChannelForm);

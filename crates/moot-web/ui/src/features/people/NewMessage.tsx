@@ -1,6 +1,7 @@
-import { type RefObject, useLayoutEffect, useRef, useState } from "react";
+import { type Ref, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { ApiError, words } from "@/api/client";
 import type { Boot } from "@/api/events";
+import type { Ask } from "@/app/later";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
 import { Dialog, DialogClose } from "@/components/ui/dialog";
@@ -10,7 +11,7 @@ import { useFinder } from "@/lib/find";
 import { front, giveBack, openedFrom } from "@/lib/focus";
 import { useOpenDirect } from "./direct";
 
-type Props = { open: boolean; onOpenChange: (open: boolean) => void; opener: RefObject<Element | null>; boot: Boot };
+type Props = { /** It opens only once there is one. */ boot: Boot | undefined };
 
 /** Puts the focus in the field at once, and not a frame later, as a dialog does it: who knows the keys types on right behind them. */
 function AtOnce() {
@@ -19,17 +20,22 @@ function AtOnce() {
   return <span ref={at} hidden />;
 }
 
-/** Mod+Shift+K, or the "+" beside "Direct messages": to one person or a few. */
-export function NewMessage({ open, onOpenChange, opener, boot: { users, me } }: Props) {
+/** Mod+Shift+K, or the "+" beside "Direct messages": to one person or a few. `ref` opens it. */
+export function NewMessage({ boot, ref }: Props & { ref: Ref<Ask> }) {
+  const users = boot?.users ?? [], me = boot?.me.user.id, [open, setOpen] = useState(false), opener = useRef<Element>(null);
   const find = useOpenDirect(open), { contains } = useFinder(), went = useRef(false);
   const [picked, setPicked] = useState<number[]>([]), [wrong, setWrong] = useState<string>(), [failure, setFailure] = useState<string>(), [sending, setSending] = useState(false);
-  const others = users.filter(({ id, deactivated_at }) => deactivated_at === null && id !== me.user.id).sort((a, b) => a.name.localeCompare(b.name));
+  const others = users.filter(({ id, deactivated_at }) => deactivated_at === null && id !== me).sort((a, b) => a.name.localeCompare(b.name));
 
-  const [was, setWas] = useState(open);
-  if (was !== open) {
-    setWas(open);
-    if (open) { setPicked([]); setWrong(undefined); setFailure(undefined); setSending(false); }
-  }
+  const ask: Ask = ({ currentTarget }) => {
+    opener.current = currentTarget;
+    setPicked([]);
+    setWrong(undefined);
+    setFailure(undefined);
+    setSending(false);
+    setOpen(true);
+  };
+  useImperativeHandle(ref, () => ask);
   // Not while the conversation is asked for: who came to it now would not be in it.
   const pick = (next: number[]) => { if (!sending) { setPicked(next); setWrong(undefined); } };
   const send = async () => {
@@ -40,7 +46,7 @@ export function NewMessage({ open, onOpenChange, opener, boot: { users, me } }: 
       const go = await find(picked);
       if (!go) return true; // it was closed meanwhile
       went.current = true;
-      if (!go()) onOpenChange(false);
+      if (!go()) setOpen(false);
       return true;
     } catch (error) {
       if (error instanceof ApiError && error.field) setWrong(words(error));
@@ -53,7 +59,7 @@ export function NewMessage({ open, onOpenChange, opener, boot: { users, me } }: 
     const wanted = typed.trim(), one = users.find((user) => contains(user.name, wanted) || contains(`@${user.handle}`, wanted));
     if (!wanted) return others.length > 0 ? "You picked everyone." : "Nobody else is here yet.";
     if (!one) return `Nobody matches “${wanted}”`;
-    return one.id === me.user.id ? "You’re in it already." : `${one.name} is ${one.deactivated_at === null ? "already picked" : "deactivated"}.`;
+    return one.id === me ? "You’re in it already." : `${one.name} is ${one.deactivated_at === null ? "already picked" : "deactivated"}.`;
   };
   const back = () => {
     const gone = went.current;
@@ -61,7 +67,7 @@ export function NewMessage({ open, onOpenChange, opener, boot: { users, me } }: 
     return gone ? giveBack(front(document.querySelector("main"))) : openedFrom(opener.current);
   };
   return (
-    <Dialog title="New message" open={open} onOpenChange={onOpenChange} onSubmit={send} back={back} buttons={<><DialogClose /><Button type="submit" variant="primary" loading={sending}>Open</Button></>}>
+    <Dialog title="New message" open={open} onOpenChange={setOpen} onSubmit={send} back={back} buttons={<><DialogClose /><Button type="submit" variant="primary" loading={sending}>Open</Button></>}>
       <AtOnce />
       {failure && <FormNotice kind="error">{failure}</FormNotice>}
       <Field label="To" error={wrong} hint={others.some(({ id, kind }) => kind === "bot" && picked.includes(id)) && "Admins can read what a bot can read."}>

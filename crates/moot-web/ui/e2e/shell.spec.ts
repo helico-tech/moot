@@ -283,6 +283,22 @@ test("a dialog that is slow to come opens for the last press, and over nothing t
     if (stays) await expect(dialogs).toHaveAccessibleName("New channel");
     await expect(dialogs).toHaveCount(stays ? 1 : 0);
   }
+
+  // By its keys: while it is on its way, and then from the palette, whose place it takes.
+  come = await start();
+  await page.keyboard.press("ControlOrMeta+Shift+K");
+  await come();
+  for (const again of [true, false]) {
+    await expect(dialogs).toHaveAccessibleName("New message");
+    await expect(page.getByRole("combobox", { name: "To" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(dialogs).toHaveCount(0);
+    await expect(box(page)).toBeFocused();
+    if (!again) break;
+    await page.keyboard.press("ControlOrMeta+K");
+    await expect(page.getByRole("combobox", { name: "Jump to or search" })).toBeFocused();
+    await page.keyboard.press("ControlOrMeta+Shift+K");
+  }
 });
 
 test("a dialog that does not come says so, to whoever still waits for it", async ({ server }) => {
