@@ -119,7 +119,10 @@ test("E3-09 a search with the keys alone, and on a phone @webkit", async ({ serv
   await expect(results(page).first()).toContainText("· in a thread");
 
   // Down goes from one to the next, and what is below comes on the way.
-  for (let i = 0; i < 30; i++) await keys.press("ArrowDown");
+  for (let i = 0; i < 30; i++) {
+    await expect(results(page).nth(i)).toBeAttached(); // the next page can take a moment, and at the last one Down does nothing
+    await keys.press("ArrowDown");
+  }
   const there = results(page).filter({ hasText: /crate 17$/ });
   await expect(there).toBeFocused();
   await expect(there).toBeInViewport();

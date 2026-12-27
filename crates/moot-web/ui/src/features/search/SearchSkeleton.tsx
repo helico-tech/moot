@@ -9,7 +9,7 @@ export const ResultsSkeleton = ({ rows = 4 }: { rows?: number }) => (
         <span className="flex h-5 items-center gap-1"><Skeleton shape="block" className="mx-0.5 size-4" /><Skeleton className="w-16" /></span>
         <span className="mt-1 flex gap-3">
           <Skeleton shape="circle" className="mt-0.5 size-9 shrink-0" />
-          <span className="grid min-w-0 flex-1 content-start *:my-1.25"><Skeleton className="w-32" /><Skeleton className={`${width} max-w-full`} /></span>
+          <span className="grid min-w-0 flex-1 grid-cols-1 content-start *:my-1.25"><Skeleton className="w-32" /><Skeleton className={`${width} max-w-full`} /></span>
         </span>
       </span>
     ))}
