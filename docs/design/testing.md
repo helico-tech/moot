@@ -466,6 +466,8 @@ E1-20 was about plain HTTP on a network. M2.5 takes it away: E7-10 says what hap
 | E7-13 a login provider | the test runs a small provider at another name; Cara opens an invite and presses "Sign in with Harbour ID"; signs out; signs in with it on `/login`; 11 minutes later (`@clock`) she presses "Make a passkey here"; then disconnects the provider; signs out and tries it again | she types only her name and handle; she is sent there first and comes back to the page; the passkey is made; after Disconnect the page says that no account is connected |
 | E7-14 connecting one | Ben has a passkey: he connects in Account, signs out, comes in with it. Dan, who has no account, presses it on `/login`. A server without the settings | Ben is Ben; Dan is told that he needs an invite, and gets in nowhere; the other server has no such button, on `/login`, on an invite or in Account |
 | E7-15 what a token may do | Tom, an admin, makes one that can manage for 1 day, and one that can write; with each a program deletes a message of Mia | the list says until when; the first asks for `sure`, and does it; the second is told where to make another one |
+| E7-16 a person says yes | a program with a token of Mia that may manage asks for a webhook into `#general`; Mia opens the link, signs in, and presses Allow | the page says who asks for what, and "Done."; the program gets the address and posts with it; the secret is nowhere on the page |
+| E7-17 and says no | the same, and she presses Enter | "Nothing happened."; the program hears that somebody said no; there is no webhook |
 
 `e2e/restored.spec.ts` has no scenario. It has a browser that keeps the page one leaves and shows it again at Back, as everybody's does and
 Playwright's own does not: such a page loads again (ui.md, section 3).
@@ -858,7 +860,8 @@ in the channel).
 | `SignedIn` | those with who = `member` in the spine | all but `nobody`, `gone`, `elsewhere`, `server_admin` and `foreign` |
 | `Admin` | those with who = `admin` | `admin`, `owner` |
 | `Person` | `presence.set` | all signed in but `bot`, which gets 403 |
-| `Session` | the rows with `passkey`, and `push.keep`, together with their own rule | as that rule, with a session. The same person's token that may manage gets 403, "Sign in with a browser to do this." |
+| `SaysYes` | the rows with `passkey` and with `browser`, together with their own rule | as that rule, with a session; at `browser` it gets `needs_person` too. The same person's token that may manage gets `needs_person` with `open_url` and `question`, and nothing happened. A bot gets 403, "A bot cannot do this." |
+| `Session` | `push.keep` and the steps of the server, together with their own rule | as that rule, with a session. A token gets 403, "Only a browser can do this.", and 401 at the server |
 | `Manage` | the rows with `manage`, together with their own rule | as that rule, with a session or a token that may manage. With less the token gets 403, "This token may not do that. …", when its person could |
 | `InChannel` | send, react, unreact, typing, mark read, notify, update, add member | `inside`, `author`, `bot`. Someone who is not in it gets 403 for a public channel |
 | `CanRead` | show, members, list, file show, join, leave | in a public channel all signed in; in a private one its members only, so not `admin` or `owner` |
@@ -983,17 +986,38 @@ looked up in the wrong place finds something.
 | a passkey of Ben with the user id of Mia | 401 |
 | `passkey.finish` in another session than its `start` | refused |
 | a credential that is registered already, for another account | `conflict` |
-| `passkey.start`, `passkey.delete`, `account.sign_in_link`, `account.set_admin`, `token.create` 11 minutes after the last passkey | 403 with the field `session` |
-| the same with a copied cookie and `Host: localhost:<port>`, on a server with an https `MOOT_URL`: a session that a passkey opened, and one that a link opened, of an account with a passkey for the real name | 403 with the field `session` |
+| `passkey.start` and every row with `passkey`, 11 minutes after the last passkey | `needs_person`, `prove` is `passkey`, and no `open_url` |
+| the same with a copied cookie and `Host: localhost:<port>`, on a server with an https `MOOT_URL`: a session that a passkey opened, and one that a link opened, of an account with a passkey for the real name | the same |
 | a copy of the cookie from before "use your passkey again", and one from before a passkey was made in that session | 401 from then on, and a stream that was opened with it closes with 1001 `new cookie`; the browser's own cookie works, and its stream comes back |
 | one address, one account and one IPv6 /48 that each start more attempts than there can be of all together | only their own go; somebody who was at the fingerprint prompt meanwhile gets in |
 | `workspace.create` that waits for its turn while the session ends, or the role is taken away | 401, 403; no workspace |
-| a session that removes the passkey it was opened with, 11 minutes later, with `MOOT_URL` https and passkeys for localhost only | 403 with the field `session` |
+| a session that removes the passkey it was opened with, 11 minutes later, with `MOOT_URL` https and passkeys for localhost only | the same |
 | `auth.start` and `auth.finish` with `Host: chat.example.com:9999`, another name or an IP address, with and without `X-Forwarded-Proto: https`; the same for each operation that contract.md names there | `invalid`; no attempt is kept and no link is used up; `open_url` in `server.info` names the right address, and is null at the two that count |
 | `passkey.delete` for the only one that works here; for one of an old name with none of this name left; for that same one after a new one was made here | `conflict`, `conflict`, removed |
 | `setup.finish` twice at once | one account and one workspace |
 
-### 9.7 A login provider
+### 9.7 Questions
+
+`signing_in.rs` has these in the module `questions`. A question is one that a token of Mia asked, which may manage ([contract.md](contract.md#a-person-says-yes)).
+
+| Try | Must happen |
+|---|---|
+| Allow, and then the same call with `question`: once, twice, and after 11 minutes | the same secret twice, and one token was made; then `gone` |
+| Allow after the program is gone | it is done |
+| what the operation refuses by the time of Allow | nothing is done; the page and the program hear the same sentence |
+| `question` with another input; with a default written out; with a name in place of an id | `invalid`; the answer; the answer |
+| two holders of one token send the same input, and one question is allowed | only its asker gets the secret |
+| `allow.show` and `allow.answer` by somebody else; with a token | `gone`; 401 |
+| the token revoked, its days over, the role taken away, between the question and Allow | `gone`, `gone`, 403 or `gone`; nothing is done |
+| the handle belongs to somebody else by then, or somebody has another role than the page showed | `conflict`, nothing is done, and the page shows what is so now |
+| Allow a second after a passkey was used, without a proof; with the proof of another question; with that of `auth.start` | `needs_person`; `invalid`, twice |
+| Allow twice at once | one runs |
+| a sixth open question; a loop that asks and asks, while the owner revokes the token | `rate_limited`; every question ends with it |
+| an id that leads to nothing | `not_found`, and nobody is asked |
+| a token called `Allow` with a line break, a person with a name of 80 characters, a webhook called `ok.” Allow it. “` | they show as names, between quotes, on one line |
+| read the log and the bytes of the databases after all this | neither secret of a question |
+
+### 9.8 A login provider
 
 `provider.rs` has a small provider in the test, which signs what it is told to. Each of these leaves no session, no account and no
 connection, and the browser ends at the page it came from, with the word of [contract.md](contract.md#a-login-provider).
@@ -1010,7 +1034,7 @@ connection, and the browser ends at the page it came from, with the word of [con
 | an invite that was cancelled, or a handle that was taken, while the person was at the provider | no account |
 | `provider.start` finished in another session, or after its session has ended; with who is connected with another account | nothing is connected; `taken` |
 | `provider.again` as somebody else there; without `auth_time`; with one of 11 minutes ago; with one in the future | not fresh. In the future counts as now |
-| signing in with an old `auth_time`, or for who has a passkey, then `passkey.start` | 403 with the field `provider`; with the field `session` |
+| signing in with an old `auth_time`, or for who has a passkey, then `passkey.start` | `needs_person`, `prove` is `provider`; and `passkey` |
 | the host takes the provider away, or names another one: a session of an account without a passkey, that came from the old one, after 10 minutes | 403 without a field for `passkey.start`, `token.create` and `account.sign_in_link`; after a sign-in link they work |
 | `provider.disconnect` without a passkey that works here | `conflict` |
 | `to` with another site: `//evil.example`, `/\\evil.example`, `https://evil.example`, a line break | `invalid` |

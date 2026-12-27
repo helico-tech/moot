@@ -265,6 +265,7 @@ Of the server:
 | `/` | signed out: goes to `/login`. With one workspace: goes to it. With more: to the last one this browser had, else the list of 5.15. With none: says so |
 | `/setup#<token>`, `/login`, `/link#<token>` | the signed-out pages |
 | `/server`, `/server/<page>` with `workspaces`, `people` | the server's settings, for a server admin |
+| `/account/allow#<secret>` | what a program asked for, and No and Allow ([5.16](#516-allow-accountallow)). Signed out: signs in first and comes back |
 | `/kit/<part>` | every component, in six parts; not linked, loaded on its own, needs no sign-in |
 
 Of a workspace. All of them are behind its address, which this page leaves out: `/c/7` is `/harbour-bikes/c/7`. The router has
@@ -291,7 +292,7 @@ Kept in the browser (`localStorage`, prefix `moot.`): `theme`, `user` (the id of
 `last` (conversation), `draft.<channel>` and `draft.<channel>.<root>`, `edit.<channel>.<message>` (a change that is not saved),
 `unsent` (messages the server has not taken), `emoji` (recent), `push/<address>` (notifications `on` or `off` here). Signing out clears all but `theme`, for every workspace, and the notifications of moot that this device still shows.
 So does the sign-in of somebody else. In the
-tab alone (`sessionStorage`): the link of `/setup`, `/link` and `/invite`, and what was typed there, until there is an account.
+tab alone (`sessionStorage`): the link of `/setup`, `/link` and `/invite`, and what was typed there, until there is an account; that of `/account/allow`, until it is answered.
 
 ## 4. Components
 
@@ -430,11 +431,11 @@ address). They show one of three notices in its place, the first that fits:
 | Another address than moot's own: HTTPS is in front, but `MOOT_URL` is not set or has another name | `open_url` in `server.info` is not null. The address in the notice is a link to the same page there, with what was behind `#` |
 | The browser is too old | there is no `PublicKeyCredential`, or it lacks `parseCreationOptionsFromJSON` |
 
-**Use your passkey again.** Any call can answer that a fresh passkey is needed (`forbidden`, field `session`). One place in the
+**Use your passkey again.** Any call can answer that a fresh passkey is needed (`needs_person`, `prove` is `passkey`). One place in the
 app deals with it: a `confirm` dialog with one button "Use passkey", then the same call again. Cancel leaves everything as it was.
 When another account's passkey was used, the page loads again and is theirs.
 
-Who has no passkey but the login provider gets the field `provider`, and the same place asks "Sign in with {Harbour ID} again", with one
+For who has no passkey but the login provider `prove` is `provider`, and the same place asks "Sign in with {Harbour ID} again", with one
 button "Go to {Harbour ID}". The browser leaves the page and comes back to it. Then the person presses once more, as the dialog says
 before they go. When it did not work, a toast says why.
 
@@ -777,6 +778,42 @@ It shows only when there is something to choose: more than one, and none that th
 signing in. **In no workspace:** "You’re in no workspace", "Ask somebody for an invite." and "Sign out"; for a server admin "Make
 a workspace, or ask somebody for an invite." and "New workspace".
 
+### 5.16 Allow, `/account/allow`
+
+A card as those of [5.1](#51-signed-out-pages), with the menu of nothing: whoever comes here came from a program and goes back to it. It calls
+`allow.show`, and `allow.answer` for each button.
+
+```
+laptop asks: Create an outgoing webhook, or an address that posts
+
+  In Harbour Bikes
+  “Deploys”, into #deploys
+
+Asked 1 minute ago from the command line, from 203.0.113.9.
+laptop is an access token of yours, made on 3 December.
+Did you not ask for this? Then say no, and revoke it.
+
+                                    [ No ]  [ Allow ]
+```
+
+- **The title is the server's first line of the row.** Below it, in a frame of its own, stand the workspace and the lines. What somebody wrote is between
+  quotes there, and wraps. The name of the token is `--text` 600 in the sentence and cut at 40 characters with "…": a name never looks like a button or a sentence of moot.
+- **No has the focus,** so Enter presses it. Allow is the primary button. On a phone they stand side by side at the bottom of the card, each half of the width.
+- Allow opens the browser's window for the passkey, each time. With the login provider the button says "Sign in with {Harbour ID}", goes there
+  and comes back, and then says Allow.
+- With an answer that has a secret in it, and asked over MCP, one line more says that the agent will see it.
+- "revoke it" is a link to the access tokens of that workspace.
+- "Allow" of `passkey.create`, `provider.connect` and `push.subscribe` goes on in the same card with the button that Account and Notifications have.
+
+| State | Shows |
+|---|---|
+| loading | the card with a skeleton |
+| nothing to show a passkey with | Make a passkey first, with the button "Make a passkey". Then the question again |
+| done, refused, no | a title and one sentence, no button |
+| changed | a notice above the lines, which are the new ones. Allow is there again |
+| over, or somebody else's | the title "This question is over." and one sentence |
+| not loaded | says so, with "Try again" |
+
 ## 6. Conversation behaviour
 
 **Order and grouping.** Oldest at the top, newest at the bottom. A message joins the one above when it has the same author, the same day,
@@ -1059,6 +1096,15 @@ archive, access token, incoming webhook, outgoing webhook.
 | For screen readers | {Tom Becker}: {the text} · {5} new messages · Message not sent · Connection lost · Connected · {3} messages found, 1 message found · The newest {20} messages found (there are more) |
 | Shown once | Copy it now. You won’t see it again. |
 | For one workspace | For {Harbour Bikes} only. |
+| A program needs a yes (the server) | Somebody has to say yes to this in the browser. Open the link, or give it to them. Then send the same again, with question. · Somebody said no to this in the browser. · This question is over. It may have been done: look first, and then ask again without question. · This belongs to another question. · There are already 5 open questions. Answer one, or wait. |
+| The same, in a terminal | Say yes in the browser: {link} · You can stop waiting with Ctrl+C. The question stays for 10 minutes. (without a terminal) Then run this: `moot {…} --question {…}` |
+| Allow | {laptop} asks: {Create a token for a script or an agent} · In {Harbour Bikes} · Asked {1 minute} ago {over MCP}, from {203.0.113.9}. (from the command line, over HTTP, in a browser) · {laptop} is an access token of yours, made on {3 December}. · Did you not ask for this? Then say no, and revoke it. (the last two words are a link) · No · Allow · Sign in with {Harbour ID} |
+| Allow, asked in a browser | A browser where you are signed in asks: {Make a passkey} · Did you not ask for this? Then say no, and look where you are signed in. |
+| Allow, a secret for an agent | The agent will see the new {token}, and it stays in its conversation. (token, invite link, webhook address, sign-in link) |
+| Allow, done | Done. · You can close this page. · {laptop} gets the new {token} now. If it does not, revoke it. (a webhook: delete it. A sign-in link: make a new one, and this one stops working.) |
+| Allow, refused · no | That didn’t work. (with what the server said) · Nothing happened. · You can close this page. |
+| Allow, changed · over | This changed since you looked. Look again. · This question is over. Ask again from where you came. |
+| Allow, no passkey yet | Make a passkey first · You have nothing yet to show that it is you. · Make a passkey |
 | Revoke token | Revoke “{laptop}”? · Anything using it stops working at once. |
 | Revoke invite | Revoke this invite? · Made by {Priya Nair}, {0 of 1 used}, ends {in 21 hours}. Nobody can join with it any more. |
 | Delete webhook | Delete “{Workshop bot}”? · Its address stops working at once. (outgoing: Made by {Tom Becker}, {2 March, 09:20}. Events are no longer sent to {status.example.com}.) |
@@ -1289,6 +1335,14 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `settings/provider-only` | connected, and no passkey: no Disconnect, and why | M5 |
 | `settings/provider-disconnect` | connected, Disconnect | M5 |
 | `settings/provider-again` | connected, no passkey, Add a device, `account.sign_in_link` answers that the provider is needed first | M5 |
+| `account/allow` | the link that `webhook.create` answers to a token of Mia that may manage: “Deploys”, into `#deploys` | M5 |
+| `account/allow-agent` | the same of `token.create`, asked over MCP | M5 |
+| `account/allow-browser` | the link of `push.subscribe` | M5 |
+| `account/allow-passkey-first` | signed in with a link, no passkey, on a server that is not the demo | M5 |
+| `account/allow-done` | Allow in `account/allow` | M5 |
+| `account/allow-refused` | the same, and `allow.answer` says that the operation refused | M5 |
+| `account/allow-no` | No in `account/allow` | M5 |
+| `account/allow-over` | `/account/allow#wrong` | M5 |
 | `server/workspaces` | `/server/workspaces`, with a third one that Mia is not in | M2.5 |
 | `server/people` | `/server/people` | M2.5 |
 | `server/people-menu` | ⋯ on Tom | M2.5 |
@@ -1429,7 +1483,7 @@ Each line is needed by a behaviour above. If the contract page differs, one of t
 | Limits: message length and upload size in `client.boot` | counter, hints |
 | `account.show`: my workspaces with address, name, whether something is unread, and how much is for me | switcher, the dot, `/` |
 | `server.info`: `open_url`, when passkeys do not work at the address of the page | the signed-out pages |
-| `forbidden` with the field `session` when a passkey is needed first, and with `provider` when it is the login provider | "Use your passkey again" and "Sign in with {Harbour ID} again", in one place |
+| `prove` in an error: `passkey` when a passkey is needed first, `provider` when it is the login provider | "Use your passkey again" and "Sign in with {Harbour ID} again", in one place |
 | `server.info`: `provider`, its name; `account.show`: `connected` | the signed-out pages, Account |
 | `Passkey.works_here` and `Passkey.current`; `invite.show`: whether I am in, out or neither; for a server admin the workspaces of each person | Account, the invite page, Server settings |
 | The version, in `client.boot` and in each `ping` | "moot was updated" |

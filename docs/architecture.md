@@ -228,6 +228,8 @@ What a page of moot and the browser say to each other on the way. HTTP only, no 
 | `auth.use_link` | anyone with a sign-in link | signs this browser in, once | `/link` |
 | `auth.use_provider` | anyone | the way to the login provider, to sign in | `/login` |
 | `auth.demo` | anyone, in the demo only | signs in as one of the made-up people | `/login` |
+| `allow.show` | account | what a program asked for, on the page where one says yes | `/account/allow` |
+| `allow.answer` | account | yes or no. A yes does it, there and then | `/account/allow` |
 | `passkey.start` | account | what the browser needs to make one more | `passkey.create` |
 | `passkey.finish` | account | keeps it | `passkey.create` |
 | `provider.start` | account | the way to the login provider, to connect my account there | `provider.connect` |

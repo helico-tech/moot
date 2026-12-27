@@ -34,8 +34,8 @@ Not chosen:
 ## What follows
 
 - An agent can do more, and it reads what others write. `docs/design/contract.md`, section 1, says what holds that. A token that may manage is
-  something that a person has to choose, and it ends by itself (M5-12). For what gives power a person says yes with a passkey (M5-17). Until
-  those two are there, no token gets that far.
+  something that a person has to choose, and it ends by itself (M5-12). For what gives power a person says yes in the browser with a passkey, and
+  the program that asked fetches the answer (M5-17).
 - Every tool costs an agent room to think: 65 in place of 29. Many clients load a tool when they need it. When it hurts, shorter texts come first.
 - A new operation needs its texts, an example, a command, a tool and a place in the web app. `AGENTS.md` has the recipe.
 - `invite.show` and `invite.join` belong to the server: who joins is not in the workspace yet, and has no key for it.
