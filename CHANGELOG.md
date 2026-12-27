@@ -15,6 +15,8 @@ What changed for people who use or host moot. Newest first.
 - Two moots on `localhost` no longer sign each other out. For that the session has another name in the browser: whoever opens moot at `http://localhost:8484`, or at another address without HTTPS, signs in once more after this upgrade.
 - A passkey that you make at `localhost` has the port in its name, such as `mia (localhost:8484)`, so you can tell those of several moots apart.
 
+## 0.4.0 (2026-12-27)
+
 ### When you upgrade
 
 - **moot starts new.** No account, channel or message comes along from 0.3.0 or older. What was there goes, whole, into the folder `before-0.4.0` in the data folder, and moot never touches it again. Open the setup link that it prints, or make one with `moot setup-link`, and invite your team once more.
