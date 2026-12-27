@@ -38,6 +38,8 @@ enum Rule {
     AuthorOrAdmin,
     /// Who is signed in with a browser. A token gets nowhere, and so a bot does not either.
     WithASession,
+    /// The same, and an admin.
+    AdminWithASession,
     /// Everyone who is signed in, about what they made themselves. An admin about everybody's.
     Own,
     /// Everyone who is signed in, about their own token. An admin also about that of a bot, and nobody about that of another
@@ -64,6 +66,8 @@ fn rule(id: &str) -> Rule {
         "token.list" | "token.revoke" => Rule::OwnToken,
         "client.boot" | "user.list" | "user.show" | "channel.create" | "channel.list" | "dm.open" => Rule::SignedIn,
         "workspace.update" => Rule::Admin,
+        "webhook.create" => Rule::AdminWithASession,
+        "webhook.list" | "webhook.delete" => Rule::Admin,
         "channel.show" | "channel.members" | "channel.join" | "channel.leave" | "message.list" | "message.show" => {
             Rule::CanRead
         }
@@ -109,7 +113,7 @@ async fn every_operation_lets_in_who_may_call_it() {
             Rule::Anyone | Rule::AnyoneWith(_) => Who::Anyone,
             Rule::Account | Rule::AccountWith(_) => Who::Account,
             Rule::ServerAdmin => Who::ServerAdmin,
-            Rule::Admin | Rule::AdminWhoCanRead => Who::Admin,
+            Rule::Admin | Rule::AdminWhoCanRead | Rule::AdminWithASession => Who::Admin,
             _ => Who::Member,
         };
         assert_eq!(who, op.who, "{}: the rule here and the one in the table", op.id);
@@ -195,7 +199,7 @@ async fn every_operation_lets_in_who_may_call_it() {
                     let nowhere = caller.at("nowhere");
                     assert_eq!(nowhere.fails(op.id, sample(op.id)).await, e, "it says that the workspace exists");
                 }
-                Rule::Admin if !admin => {
+                Rule::Admin | Rule::AdminWithASession if !admin => {
                     let e = refused(&s, caller, op.id, sample(op.id)).await;
                     let admins = "Only an admin can do this.";
                     assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (403, "forbidden", admins));
@@ -235,7 +239,7 @@ async fn every_operation_lets_in_who_may_call_it() {
                         }
                     }
                 }
-                Rule::WithASession => {
+                Rule::WithASession | Rule::AdminWithASession => {
                     let e = refused(&s, &caller.with_token().await, op.id, sample(op.id)).await;
                     let browser = "Sign in with a browser to do this.";
                     assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (403, "forbidden", browser));
@@ -295,6 +299,11 @@ async fn every_operation_lets_in_who_may_call_it() {
                     // Two channels cannot have one name.
                     if op.id == "channel.create" {
                         input["name"] = json!(format!("by-{name}"));
+                    }
+                    // It takes one away, so there is one first.
+                    if op.id == "webhook.delete" {
+                        let made = caller.with_session().await.call("webhook.create", sample("webhook.create")).await;
+                        input["webhook_id"] = made["webhook"]["id"].clone();
                     }
                     caller.call(op.id, input).await;
                 }

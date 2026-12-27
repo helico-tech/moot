@@ -63,6 +63,11 @@ pub fn user(tx: &Transaction, who: &UserRef) -> Result<User> {
     user.ok_or_else(|| ApiError::new(ErrorCode::NotFound, "That person doesn’t exist.").into())
 }
 
+/// Whether anybody here has this handle, a bot or somebody who is out of it too.
+pub fn has_handle(tx: &Transaction, handle: &str) -> Result<bool> {
+    Ok(tx.prepare_cached("SELECT 1 FROM users WHERE handle = ?1")?.exists([handle])?)
+}
+
 /// A user, as they see themselves.
 pub fn me(tx: &Transaction, user_id: i64) -> Result<Me> {
     let sql = format!("SELECT {USER}, notify FROM users WHERE id = ?1");

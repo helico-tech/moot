@@ -60,6 +60,10 @@ pub fn sample(id: &str) -> Value {
         // The first one that is made.
         "invite.revoke" => json!({"invite_id": 1}),
         "invite.show" | "invite.join" => json!({"token": "nothing"}),
+        "webhook.create" => json!({"kind": "incoming", "name": "Deploys", "channel": "#general"}),
+        "webhook.list" => json!({}),
+        // The first one that is made.
+        "webhook.delete" => json!({"webhook_id": 1}),
         _ => panic!("samples.rs has no input for {id}: add one"),
     }
 }

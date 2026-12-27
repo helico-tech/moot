@@ -28,7 +28,7 @@ use tokio::time::{sleep, timeout};
 
 use crate::auth::Browser;
 use crate::ops::{self, Cx, Place, invalid};
-use crate::{App, Server, auth, events, log, mcp, passkeys, store};
+use crate::{App, Server, auth, events, hooks, log, mcp, passkeys, store};
 
 /// The most bytes of JSON in one request.
 pub const MAX_BODY: usize = 256 * 1024;
@@ -116,6 +116,22 @@ async fn operation(place: Place, peer: SocketAddr, id: Id, headers: HeaderMap, b
     Ok(res)
 }
 
+/// `POST /<workspace>/hooks/{token}`: an incoming webhook. Whoever has the token may post.
+async fn hook(
+    At(app): At,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    id: Id,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Response, Fail> {
+    let body = timeout(app.times.body, read(body)).await.unwrap_or_else(|_| Err(broke_off()));
+    let Ok(Path(path)) = id else { return Err(nothing().await) };
+    let token = path.get("token").map(String::as_str).unwrap_or_default();
+    hooks::take_in(&app, token, body, auth::address(&app, &headers, peer.ip())).await?;
+    // What Slack says.
+    Ok(([(header::CONTENT_TYPE, "text/plain"), (header::CACHE_CONTROL, "no-store")], "ok").into_response())
+}
+
 fn broke_off() -> ApiError {
     invalid("The request broke off.")
 }
@@ -168,6 +184,7 @@ pub fn router(server: Server) -> Router {
         .route("/{workspace}/api/v1/{op}", post(of_a_workspace))
         .route("/{workspace}/api/v1/events", get(events::stream))
         .route("/{workspace}/mcp", mcp)
+        .route("/{workspace}/hooks/{token}", post(hook))
         // `{*rest}` is at least one character.
         .route("/api", any(nothing))
         .route("/api/", any(nothing))
@@ -226,6 +243,7 @@ pub async fn serve<L: Listener<Addr = SocketAddr>>(
     open.spawn(async move {
         tokio::select! { () = cleaner.stopped() => {}, () = keep_clean(&cleaner) => {} }
     });
+    server.senders.start_all(&server).await;
     let port = listener.local_addr().ok().map(|at| at.port());
     let _ = server.sites.set(passkeys::sites(server.url.as_deref(), port));
     let mut stop = pin!(stop);
@@ -258,6 +276,7 @@ pub async fn serve<L: Listener<Addr = SocketAddr>>(
     server.stopping.send_replace(true);
     let finished = async {
         while open.join_next().await.is_some() {}
+        server.senders.finished().await;
         // A connection that became a stream is no longer one of them.
         while server.workspaces().iter().any(|app| !app.streams.is_empty()) {
             sleep(Duration::from_millis(10)).await;

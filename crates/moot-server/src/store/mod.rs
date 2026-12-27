@@ -10,6 +10,7 @@ mod passkeys;
 mod people;
 mod reactions;
 mod tokens;
+mod webhooks;
 mod workspaces;
 
 use std::fmt;
@@ -52,11 +53,15 @@ pub use passkeys::{
     use_passkey,
 };
 pub use people::{
-    NewUser, add_token, add_user, deactivate, demo_people, handle_changes, is_deactivated, known_here, me, people,
-    set_handles, set_status, still_has_token, token_caller, use_token, user, user_of_account, users,
+    NewUser, add_token, add_user, deactivate, demo_people, handle_changes, has_handle, is_deactivated, known_here, me,
+    people, set_handles, set_status, still_has_token, token_caller, use_token, user, user_of_account, users,
 };
 pub use reactions::{add_reaction, remove_reaction};
 pub use tokens::{no_token, remove_token, token, tokens_of};
+pub use webhooks::{
+    Due, Hook, Way, add_webhook, is_bot_of_webhook, leave_channels, move_cursor, next_for, outgoing, remove_webhook,
+    webhook, webhook_behind, webhooks,
+};
 pub use workspaces::{
     Place, add_membership, add_workspace, all_workspaces, call_workspace, make_ready, remove_unready, set_memberships,
     workspaces, workspaces_in, workspaces_of,
@@ -76,7 +81,10 @@ impl Kind {
     fn migrations(self) -> &'static [&'static str] {
         match self {
             Self::Server => &[include_str!("../../migrations/server/0001_start.sql")],
-            Self::Workspace => &[include_str!("../../migrations/workspace/0001_start.sql")],
+            Self::Workspace => &[
+                include_str!("../../migrations/workspace/0001_start.sql"),
+                include_str!("../../migrations/workspace/0004_webhooks.sql"),
+            ],
         }
     }
 }

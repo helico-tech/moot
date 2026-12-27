@@ -8,6 +8,9 @@ What changed for people who use or host moot. Newest first.
 - `moot login https://chat.example.com/harbour-bikes` signs the command line in with such a token. After that `moot send general "hi"`, `moot send @ben "hi"`, `moot log general` and `moot channels` work without `--server`, and so does every other command. With `-` as the text, a message comes from stdin.
 - The command line shows tables, with names and times. `--json` still gives one line for programs. What others wrote cannot do anything to your terminal.
 - Over HTTP: `token.create`, `token.list` and `token.revoke`.
+- Settings, Webhooks is new, for admins. An incoming webhook is an address where another tool posts into one channel, under a name you pick: `curl -d '{"text": "Hello"}' <address>`. What sends to Slack this way can send to moot. The address is shown once; delete the webhook, and it stops at once.
+- An outgoing webhook sends everything that happens in public channels to an address of yours, in order and signed. A receiver that is down gets it later. It stops when whoever made it is no longer an admin. Private channels and direct messages never go out.
+- Over HTTP: `webhook.create`, `webhook.list` and `webhook.delete`.
 - **moot starts empty after this upgrade.** What was there goes, whole, into the folder `before-0.4.0` in the data folder, and moot never touches it again. Open the setup link that it prints, and invite your team once more.
 - A server can hold several workspaces, each with an address of its own: `https://chat.example.com/harbour-bikes`. You choose the first one's when you set moot up. So links to channels and messages have the workspace in them, and older links lead nowhere.
 - Go from one workspace to another in the menu behind its name. It shows what is new in each, and a dot stands behind the name while something is new in another one. Each keeps its own drafts, and opens at the conversation you had there last.

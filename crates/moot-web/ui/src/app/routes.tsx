@@ -9,7 +9,8 @@ import { People as Accounts, Workspaces } from "@/features/server/pages";
 import { FormSkeleton } from "@/features/settings/FormSkeleton";
 import { InvitesSkeleton } from "@/features/settings/InvitesSkeleton";
 import { TokensSkeleton } from "@/features/settings/TokensSkeleton";
-import { Account, ACCOUNT, DEVICE, Invites, INVITES, Settings, SETTINGS, Tokens, TOKENS, WORKSPACE, Workspace } from "@/features/settings/pages";
+import { WebhooksSkeleton } from "@/features/settings/WebhooksSkeleton";
+import { Account, ACCOUNT, DEVICE, Invites, INVITES, Settings, SETTINGS, Tokens, TOKENS, Webhooks, WEBHOOKS, WORKSPACE, Workspace } from "@/features/settings/pages";
 import { Thread } from "@/features/thread/Thread";
 import { base } from "@/lib/address";
 import { Entrance } from "./Entrance";
@@ -68,6 +69,7 @@ const OfWorkspace = () => (
         <Route path={TOKENS.to} element={<Page title={TOKENS.name} back={SETTINGS} loading={<TokensSkeleton />}><Tokens /></Page>} />
         <Route path={INVITES.to} element={<Page title={INVITES.name} back={SETTINGS} loading={<InvitesSkeleton />}><Invites /></Page>} />
         <Route element={<Admins />}>
+          <Route path={WEBHOOKS.to} element={<Page title={WEBHOOKS.name} back={SETTINGS} loading={<WebhooksSkeleton />}><Webhooks /></Page>} />
           <Route path={WORKSPACE.to} element={<Page title={WORKSPACE.name} back={SETTINGS} loading={<FormSkeleton />}><Workspace /></Page>} />
         </Route>
       </Route>

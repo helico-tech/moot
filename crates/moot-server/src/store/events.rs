@@ -50,7 +50,7 @@ impl Frame {
 }
 
 /// The payload goes out as it is stored, never through today's types, so an event of an older version cannot fail.
-fn frame_text(seq: i64, kind: &str, at: i64, payload: &str) -> String {
+pub(super) fn frame_text(seq: i64, kind: &str, at: i64, payload: &str) -> String {
     format!(r#"{{"seq":{seq},"type":"{kind}","at":{at},"data":{payload}}}"#)
 }
 
