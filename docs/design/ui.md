@@ -746,6 +746,7 @@ navigation, rows below it lead to Account (from M2.5), Invites and, for an admin
 | The workspace is not there for you: a wrong address, or you were taken out of it | a page of the server, without a sidebar: "There’s no workspace here for you", why, and "Go to your workspaces", which is `/`. While you are in it and it happens: the same page, at once |
 | A settings page for admins, opened by someone else | the not-found page; when you stop being an admin the pages go away at once |
 | Unknown address | main area (or a plain page when signed out): "This page doesn't exist", why, "Go to your messages". On a phone the header has the back arrow and the workspace's name |
+| The address of a file, opened as a page | signed out: `/login`, and after it the file. Gone, or in a conversation that you are not in: the not-found page with "That file is gone". Never JSON |
 | A screen crashes, or a part of it does not load | an error boundary per pane: "Something broke here", "Try again"; its header and the other panes go on. "Try again" asks for the part again, and for what the server had answered, and does not reload the page. The sidebar is a pane too |
 | A binary built without the web app | the server's own page: `<title>moot</title>`, the mark, "The web app is not in this build", "Run `npm ci && npm run build` in `crates/moot-web/ui`, then build moot again.", "The API and the CLI work." System font, `color-scheme: light dark`, text column 480 px, no script |
 
@@ -957,6 +958,8 @@ archive, access token, incoming webhook, outgoing webhook.
 | Archived | This channel is archived. Nobody can write here. · Bring it back |
 | No access, not found | There’s nothing here for you · This conversation doesn’t exist, or you’re not in it. · Go to your messages |
 | Page not found | This page doesn’t exist · The address may be wrong, or the page has moved. · Go to your messages |
+| File gone, opened by its address | That file is gone · It was deleted, or you’re not in its conversation. · Go to your messages |
+| Signed in for a file that the browser saves | You’re signed in · Your file is on its way. · Go to your messages |
 | Messages failed | Can’t load these messages · Check your connection and try again. |
 | Boot failed | Can’t load your messages · moot didn’t answer. Check your connection and try again. |
 | Crash | Something broke here · Try again. If it keeps happening, reload the page. |

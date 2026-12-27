@@ -68,14 +68,23 @@ test("E3-05 a file is as private as its channel", async ({ server }) => {
 
   const his = await ben.open(`/c/${channel}`), hers = await cara.open("/c/1");
   await shown(picture(his, "chain.webp"));
-  const status = async (page: Page) => { const answer = await page.goto(address); return [answer!.status(), answer!.status() === 200 ? "" : await page.locator("body").innerText()] as const; };
-  expect((await status(his))[0]).toBe(200);
-  const [code, words] = await status(hers);
-  expect([code, words]).toEqual([404, expect.stringContaining("That file is gone.")]);
+  const status = async (page: Page) => (await page.goto(address))!.status(), gone = (page: Page) => page.getByRole("heading", { name: "That file is gone" });
+  // What a program is told, which is what the server says about it.
+  const words = async (page: Page, url = address) => { const answer = await page.request.get(server.at(url)); return [answer.status(), await answer.text()] as const; };
+  expect(await status(his)).toBe(200);
+  expect(await status(hers)).toBe(404);
+  await expect(gone(hers)).toBeVisible();
+  const never = await words(hers, address.replace(/files\/\d+/, "files/999"));
+  expect(never).toEqual([404, expect.stringContaining("That file is gone.")]);
+  expect(await words(hers)).toEqual(never);
 
   await ben.api("channel.leave", { channel });
   // The browser has it from before, and asks all the same.
-  expect(await status(his)).toEqual([404, words]);
+  expect(await status(his)).toBe(404);
+  await expect(gone(his)).toBeVisible();
+  expect(await words(his)).toEqual(never);
+  await his.getByRole("button", { name: "Go to your messages" }).click();
+  await expect(box(his)).toBeVisible();
 });
 
 test("E3-08 a file that its owner deletes goes for everybody, live", async ({ server }) => {
@@ -125,7 +134,7 @@ test("E3-08 a file that its owner deletes goes for everybody, live", async ({ se
   await ask("wheel.webp", "Delete");
   for (const page of [hers, his]) await expect(page.getByRole("article")).toHaveCount(1);
   expect((await his.goto(last!.url))!.status()).toBe(404);
-  await expect(his.locator("body")).toContainText("That file is gone.");
+  await expect(his.getByRole("heading", { name: "That file is gone" })).toBeVisible();
 });
 
 test("a message that is only a file has the name of the file for its words, and its text can go while the file stays", async ({ server }) => {

@@ -1,6 +1,9 @@
 //! The web app, compiled into the binary.
 
+use axum::Router;
+use axum::extract::{MatchedPath, Request};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 
 /// One file of the web app.
@@ -40,6 +43,39 @@ pub async fn asset(method: Method, uri: Uri, headers: HeaderMap) -> Response {
         }
         _ => res,
     }
+}
+
+/// The routes of the server, where a person who opens the address of a file that is not there for them gets a page and no JSON.
+pub fn with_file_pages(routes: Router) -> Router {
+    routes.layer(middleware::from_fn(file_page))
+}
+
+/// In place of a refusal: the app, which asks who is not signed in to do that, and says to anybody else that the file is gone.
+/// The status stays, so a download fails as it did. The page is the same whatever the reason, as the JSON is.
+async fn file_page(req: Request, next: Next) -> Response {
+    let is_file =
+        req.extensions().get::<MatchedPath>().is_some_and(|at| at.as_str() == "/{workspace}/files/{id}/{name}");
+    let asked =
+        (is_file && is_opened(req.headers())).then(|| (req.method().clone(), req.uri().clone(), req.headers().clone()));
+    let res = next.run(req).await;
+    let status = res.status();
+    match asked {
+        Some((method, uri, headers)) if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::NOT_FOUND) => {
+            let mut page = asset(method, uri, headers).await;
+            if page.status() == StatusCode::OK {
+                *page.status_mut() = status;
+            }
+            page
+        }
+        _ => res,
+    }
+}
+
+/// Whether somebody opens this address in a browser. On plain HTTP that says only what it would like to get. A picture in a page
+/// and a program ask for no HTML.
+fn is_opened(headers: &HeaderMap) -> bool {
+    let has = |name, what| headers.get(name).and_then(|v| v.to_str().ok()).is_some_and(|v: &str| v.contains(what));
+    has("sec-fetch-mode", "navigate") || has("accept", "text/html")
 }
 
 /// `http://localhost:8484` for who asks this machine by its number: browsers have no passkeys there, and another cookie.
