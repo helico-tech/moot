@@ -156,7 +156,7 @@ function Passkeys({ list }: { list: List<Passkey> }) {
   }, still, () => setAsk(undefined));
 
   const row = (one: Passkey, all: Passkey[]) => {
-    const text = one.works_here ? lastUsed(one.last_used_at) : `Made at ${one.host}. It does not work here.`;
+    const text = one.works_here ? lastUsed(one.last_used_at) : `Does not work here. Made at ${one.host}.`;
     // One that works here is always left.
     const last = !all.some(({ id, works_here }) => works_here && id !== one.id);
     const asks = (what: "rename" | "remove") => () => { opener.current = document.getElementById(`passkey-${one.id}`); setOne(one); setAsk(what); };
