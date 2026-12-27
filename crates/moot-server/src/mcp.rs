@@ -108,11 +108,16 @@ impl ServerHandler for Mcp {
         let cx = Cx { asks, address, browser };
         let place = match row.0.scope {
             Scope::Server => Place::Server(self.server.clone()),
-            Scope::Workspace => Place::Workspace(app),
+            Scope::Workspace => Place::Workspace(app.clone()),
         };
         let input = Value::Object(req.arguments.unwrap_or_default());
+        let answer = ops::call(&place, &cx, row, Ok(input)).await;
+        if row.0.scope == Scope::Server {
+            // `ops::call` knows of no workspace then, and the token that was used is in one.
+            auth::touch(&self.server, Some(&app), &cx).await;
+        }
         // A failed operation is a tool error and not a protocol error, so that the agent can read it.
-        Ok(match ops::call(&place, &cx, row, Ok(input)).await {
+        Ok(match answer {
             Ok(output) => CallToolResult::structured(output),
             Err(error) => CallToolResult::structured_error(json!(ErrorBody { error })),
         }

@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-27T08:01:56.654Z",
+  "updated": "2026-12-27T08:18:05.026Z",
   "phase": "build",
-  "now": "0.4.0: checks and review of the whole version",
+  "now": "M2.5: stories joined, ready for the gate",
   "milestones": [
     {
       "id": "M0",
@@ -268,7 +268,7 @@
       "id": "M2.5",
       "title": "Workspaces and passkeys",
       "version": "0.4.0",
-      "status": "review",
+      "status": "doing",
       "release": null,
       "gates": {
         "ci": "pending",
@@ -352,7 +352,7 @@
         {
           "id": "M3-01",
           "title": "Files on the server",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": false
         },
@@ -380,14 +380,14 @@
         {
           "id": "M3-06",
           "title": "A program to download",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": false
         },
         {
           "id": "M3-07",
           "title": "moot in a project folder",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": false
         },
@@ -475,14 +475,14 @@
         {
           "id": "M5-02",
           "title": "People and roles",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": true
         },
         {
           "id": "M5-04",
           "title": "Access tokens and the CLI",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": true
         },
@@ -663,6 +663,30 @@
   ],
   "log": [
     {
+      "at": "2026-12-27T08:05:14.365Z",
+      "text": "M3-07 doing"
+    },
+    {
+      "at": "2026-12-27T08:05:13.036Z",
+      "text": "M5-04 doing"
+    },
+    {
+      "at": "2026-12-27T08:04:57.873Z",
+      "text": "M3-06 doing"
+    },
+    {
+      "at": "2026-12-27T08:04:54.771Z",
+      "text": "M3-01 doing"
+    },
+    {
+      "at": "2026-12-27T08:04:47.199Z",
+      "text": "M5-02 doing"
+    },
+    {
+      "at": "2026-12-27T08:02:44.436Z",
+      "text": "M2.5 doing"
+    },
+    {
       "at": "2026-12-27T08:01:56.622Z",
       "text": "M2.5 review"
     },
@@ -757,30 +781,6 @@
     {
       "at": "2026-12-26T07:32:28.512Z",
       "text": "M2-06 done"
-    },
-    {
-      "at": "2026-12-26T07:13:30.023Z",
-      "text": "M2-05 done"
-    },
-    {
-      "at": "2026-12-26T07:00:43.691Z",
-      "text": "M2-03 done"
-    },
-    {
-      "at": "2026-12-26T06:45:41.062Z",
-      "text": "M2-02 done"
-    },
-    {
-      "at": "2026-12-26T06:18:32.112Z",
-      "text": "M2-01 done"
-    },
-    {
-      "at": "2026-12-26T05:49:26.514Z",
-      "text": "M2 doing"
-    },
-    {
-      "at": "2026-12-26T05:49:22.817Z",
-      "text": "M1-11 done"
     }
   ]
 }

@@ -52,11 +52,17 @@ async fn server_info_answers() {
     let bot = s.bot("bot").await;
     // At the address that `connect` asks, which is one of numbers: the answer says where people can sign in instead.
     let over_http = bot.clone().with("host", &s.addr.to_string()).call("server.info", nothing()).await;
+    let used = async || {
+        let sql = "SELECT last_used_at FROM tokens";
+        s.app.store.read(move |tx| Ok(tx.query_row(sql, [], |r| r.get::<_, Option<i64>>(0))?)).await.unwrap()
+    };
+    assert_eq!(used().await, None, "to the server a token is nobody");
     let discover = ClientLifecycleMode::Discover { preferred_versions: vec![ProtocolVersion::LATEST] };
     for start in [ClientLifecycleMode::Initialize, discover] {
         let mcp = connect_as(&bot, start).await;
         let answer = mcp.call_tool(CallToolRequestParams::new("server_info")).await.unwrap();
         assert_eq!((answer.is_error, answer.structured_content.as_ref()), (Some(false), Some(&over_http)));
+        assert_eq!(used().await, Some(s.clock().now().0), "it is in no workspace, and the token is");
 
         // What is wrong with a call is for the agent to read, with the code that HTTP gives.
         let input = json!({"nmae": "x"}).as_object().cloned().unwrap();
