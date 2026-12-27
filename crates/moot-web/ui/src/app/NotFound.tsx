@@ -6,12 +6,12 @@ import { Page } from "./Page";
 
 const title = "This page doesn’t exist", text = "The address may be wrong, or the page has moved.", way = "Go to your messages";
 
-/** For every address in a workspace that is none of ours. */
-export function NotFound() {
-  const navigate = useNavigate();
+/** For every address in a workspace that is none of ours. `file`: for that of a file, which the server answers with this page when it has none for you. */
+export function NotFound({ file = false }: { file?: boolean }) {
+  const navigate = useNavigate(), says = file ? "That file is gone" : title;
   return (
-    <Page title={title}>
-      <EmptyState as="h1" icon="doc" title={title} text={text} action={<Button onClick={() => navigate("/")}>{way}</Button>} />
+    <Page title={says}>
+      <EmptyState as="h1" icon="doc" title={says} text={file ? "It was deleted, or you’re not in its conversation." : text} action={<Button onClick={() => navigate("/")}>{way}</Button>} />
     </Page>
   );
 }

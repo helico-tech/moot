@@ -390,6 +390,18 @@ test("leaving while a part of the app is on its way is no failure, and who stays
   await held.abort();
   await expect(system).toBeVisible({ timeout: 10_000 });
   expect(opened, "without a reload").toBe(0);
+
+  // One can also have left before the part is asked for, here while the app still starts.
+  const boot = Promise.withResolvers<void>(), booting = Promise.withResolvers<void>();
+  await page.route("**/api/v1/client.boot", async (route) => { booting.resolve(); await boot.promise; await route.continue(); }, { times: 1 });
+  await page.route(part, (route) => route.abort(), { times: 1 });
+  await page.goto("/settings");
+  await booting.promise;
+  opened = 0;
+  await page.evaluate(() => { dispatchEvent(new Event("beforeunload")); });
+  boot.resolve();
+  await expect(system).toBeVisible({ timeout: 10_000 });
+  expect(opened, "without a reload").toBe(0);
 });
 
 test("a part of the app that is gone after an upgrade brings the new app", async ({ server }) => {

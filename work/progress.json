@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-27T14:02:12.899Z",
+  "updated": "2026-12-27T19:17:23.842Z",
   "phase": "build",
   "now": "",
   "milestones": [
@@ -343,61 +343,64 @@
       "id": "M3",
       "title": "Files and search",
       "version": "0.5.0",
-      "status": "todo",
-      "release": null,
+      "status": "released",
+      "release": {
+        "tag": "v0.5.0",
+        "brew": true
+      },
       "gates": {
-        "ci": "pending",
-        "e2e": "pending",
-        "design": "pending",
-        "security": "pending"
+        "ci": "pass",
+        "e2e": "pass",
+        "design": "pass",
+        "security": "pass"
       },
       "stories": [
         {
           "id": "M3-01",
           "title": "Files on the server",
-          "status": "review",
+          "status": "done",
           "note": "",
           "ui": false
         },
         {
           "id": "M3-02",
           "title": "Add files to a message",
-          "status": "review",
+          "status": "done",
           "note": "",
           "ui": true
         },
         {
           "id": "M3-03",
           "title": "Files in a conversation",
-          "status": "review",
+          "status": "done",
           "note": "",
           "ui": true
         },
         {
           "id": "M3-04",
           "title": "Search",
-          "status": "review",
+          "status": "done",
           "note": "",
           "ui": true
         },
         {
           "id": "M3-06",
           "title": "A program to download",
-          "status": "review",
+          "status": "done",
           "note": "",
           "ui": false
         },
         {
           "id": "M3-07",
           "title": "moot in a project folder",
-          "status": "review",
+          "status": "done",
           "note": "",
           "ui": false
         },
         {
           "id": "M3-05",
           "title": "Release 0.5.0",
-          "status": "todo",
+          "status": "done",
           "note": "",
           "ui": false,
           "release": true
@@ -666,6 +669,114 @@
   ],
   "log": [
     {
+      "at": "2026-12-27T19:17:23.841Z",
+      "text": "M3-05 done"
+    },
+    {
+      "at": "2026-12-27T19:15:31.570Z",
+      "text": "M3-05 done"
+    },
+    {
+      "at": "2026-12-27T19:14:41.457Z",
+      "text": "M3 released as v0.5.0, in Homebrew"
+    },
+    {
+      "at": "2026-12-27T17:52:43.787Z",
+      "text": "M3 e2e pass"
+    },
+    {
+      "at": "2026-12-27T17:41:59.982Z",
+      "text": "M3 ci pass"
+    },
+    {
+      "at": "2026-12-27T17:24:13.672Z",
+      "text": "M3 e2e pass"
+    },
+    {
+      "at": "2026-12-27T17:14:46.597Z",
+      "text": "M3 ci pass"
+    },
+    {
+      "at": "2026-12-27T17:03:37.260Z",
+      "text": "M3 e2e fail"
+    },
+    {
+      "at": "2026-12-27T16:50:06.570Z",
+      "text": "M3 ci pass"
+    },
+    {
+      "at": "2026-12-27T16:48:05.458Z",
+      "text": "M3-05 doing"
+    },
+    {
+      "at": "2026-12-27T16:48:05.420Z",
+      "text": "M3 design pass"
+    },
+    {
+      "at": "2026-12-27T16:19:16.685Z",
+      "text": "M3 security pass"
+    },
+    {
+      "at": "2026-12-27T16:19:16.643Z",
+      "text": "M3 design fail"
+    },
+    {
+      "at": "2026-12-27T15:49:24.891Z",
+      "text": "M3 e2e pass"
+    },
+    {
+      "at": "2026-12-27T15:44:01.463Z",
+      "text": "M3 ci pass"
+    },
+    {
+      "at": "2026-12-27T15:28:25.733Z",
+      "text": "M3 e2e fail"
+    },
+    {
+      "at": "2026-12-27T15:22:48.790Z",
+      "text": "M3 ci pass"
+    },
+    {
+      "at": "2026-12-27T14:27:04.463Z",
+      "text": "M3 e2e pass"
+    },
+    {
+      "at": "2026-12-27T14:22:01.770Z",
+      "text": "M3 ci pass"
+    },
+    {
+      "at": "2026-12-27T14:20:20.833Z",
+      "text": "M3 review"
+    },
+    {
+      "at": "2026-12-27T14:10:21.927Z",
+      "text": "M3 doing"
+    },
+    {
+      "at": "2026-12-27T14:10:05.683Z",
+      "text": "M3-07 done"
+    },
+    {
+      "at": "2026-12-27T14:10:05.650Z",
+      "text": "M3-06 done"
+    },
+    {
+      "at": "2026-12-27T14:10:05.618Z",
+      "text": "M3-04 done"
+    },
+    {
+      "at": "2026-12-27T14:10:05.582Z",
+      "text": "M3-03 done"
+    },
+    {
+      "at": "2026-12-27T14:10:05.547Z",
+      "text": "M3-02 done"
+    },
+    {
+      "at": "2026-12-27T14:10:05.508Z",
+      "text": "M3-01 done"
+    },
+    {
       "at": "2026-12-27T14:02:12.898Z",
       "text": "M2.5-08 done"
     },
@@ -676,114 +787,6 @@
     {
       "at": "2026-12-27T14:00:34.024Z",
       "text": "M2.5 released as v0.4.0, in Homebrew"
-    },
-    {
-      "at": "2026-12-27T13:06:00.591Z",
-      "text": "M2.5 e2e pass"
-    },
-    {
-      "at": "2026-12-27T12:56:33.469Z",
-      "text": "M2.5 ci pass"
-    },
-    {
-      "at": "2026-12-27T12:41:52.283Z",
-      "text": "M2.5 e2e pass"
-    },
-    {
-      "at": "2026-12-27T12:01:00.167Z",
-      "text": "M4-05 review"
-    },
-    {
-      "at": "2026-12-27T11:49:38.040Z",
-      "text": "M2.5 ci pass"
-    },
-    {
-      "at": "2026-12-27T11:39:59.440Z",
-      "text": "M2.5 e2e fail"
-    },
-    {
-      "at": "2026-12-27T11:30:03.338Z",
-      "text": "M2.5 ci pass"
-    },
-    {
-      "at": "2026-12-27T11:29:54.543Z",
-      "text": "M5-10 review"
-    },
-    {
-      "at": "2026-12-27T11:05:19.712Z",
-      "text": "M5-08 review"
-    },
-    {
-      "at": "2026-12-27T11:03:02.959Z",
-      "text": "M2.5-08 doing"
-    },
-    {
-      "at": "2026-12-27T11:02:13.187Z",
-      "text": "M2.5 design pass"
-    },
-    {
-      "at": "2026-12-27T11:01:07.772Z",
-      "text": "M2.5 security pass"
-    },
-    {
-      "at": "2026-12-27T11:01:07.722Z",
-      "text": "M2.5 design fail"
-    },
-    {
-      "at": "2026-12-27T11:00:56.411Z",
-      "text": "M4-05 doing"
-    },
-    {
-      "at": "2026-12-27T10:58:05.294Z",
-      "text": "M4-04 review"
-    },
-    {
-      "at": "2026-12-27T10:35:55.810Z",
-      "text": "M5-10 doing"
-    },
-    {
-      "at": "2026-12-27T10:35:54.252Z",
-      "text": "M5-08 doing"
-    },
-    {
-      "at": "2026-12-27T10:32:03.434Z",
-      "text": "M5-07 review"
-    },
-    {
-      "at": "2026-12-27T10:31:18.989Z",
-      "text": "M3-04 review"
-    },
-    {
-      "at": "2026-12-27T10:30:46.182Z",
-      "text": "M2.5 e2e pass"
-    },
-    {
-      "at": "2026-12-27T10:27:00.395Z",
-      "text": "M3-03 review"
-    },
-    {
-      "at": "2026-12-27T10:25:11.665Z",
-      "text": "M2.5 ci pass"
-    },
-    {
-      "at": "2026-12-27T10:20:10.950Z",
-      "text": "M3-02 review"
-    },
-    {
-      "at": "2026-12-27T10:16:13.429Z",
-      "text": "M4-02 review"
-    },
-    {
-      "at": "2026-12-27T10:08:57.419Z",
-      "text": "M4-04 doing"
-    },
-    {
-      "at": "2026-12-27T10:06:10.916Z",
-      "text": "M4-03 review"
-    },
-    {
-      "at": "2026-12-27T09:59:23.406Z",
-      "text": "M5-06 review"
     }
   ]
 }

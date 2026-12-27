@@ -614,7 +614,7 @@ me" — its label is cut off`.
 | `unnamed` | a control or image with no accessible name, and axe's other findings. The invisible stops that Base UI puts around an open list are excepted: they hand the focus on | any |
 | `twins` | two controls with one name that are not each in their own row, list item or group | any |
 | `clipped` | a menu, list or dialog cut off by its container | less than 95 % visible |
-| `stacked` | two dialogs at once | more than one |
+| `stacked` | two dialogs at once. The image viewer is not counted: its bin asks on top of it | more than one |
 | `target` (new) | a control that is hard to hit. Links inside message text are excepted | under 44×44 px on the phone, 24×24 px on the desktop |
 | `contrast` | text or a placeholder too faint on what is behind it, or text on a gradient. Disabled controls are excepted. What axe leaves open, such as a single digit, we measure ourselves | under 4.5:1; under 3:1 from 24 px, or 18.66 px bold. (Icons, ring and controls: the token test of section 3) |
 | `small` (new) | text too small | under 11 px |
@@ -638,6 +638,7 @@ me" — its label is cut off`.
 | `page-header` | the header of a pane | `size`, `edge` |
 | `nav-item`, `button`, `icon-button`, `input`, `select` | the part whose height ui.md gives | `size` |
 | `popover` | the popover: its role is `dialog`, but it is no dialog | `stacked`, `size` |
+| `image-viewer` | the image viewer: a dialog that has all of the window | `stacked`, `size` |
 | `list-row` | a row that is no `li` | `twins` |
 | `avatar` | the face, round it all | `type`, `token` |
 | `message`, and in it `message-author`, `message-text`, `message-files`, `message-reactions`, `message-thread` | each part whose left edge counts | `edge`; links and words in `message-text` are a person's own (`target`, `broken`) |

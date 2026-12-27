@@ -1862,7 +1862,7 @@ said. If not: the request's `Content-Type`, unless it is missing, malformed, or 
 | `application/pdf` | `%PDF-` |
 
 **Download.** `GET /files/{id}/{name}`, checked like `file.show`. `{name}` is only for people: any name gives
-the file. Errors have the JSON error body. A single `Range` is answered with 206, a bad one with 416: Safari
+the file. Errors have the JSON error body. But a person who opens the address in a browser (`Sec-Fetch-Mode: navigate`, or `text/html` in `Accept`) gets the web app in place of a 401 or a 404, with the same status, and the same page whatever the reason. A single `Range` is answered with 206, a bad one with 416: Safari
 plays no video without it. More than one range gets the whole file. With `If-Range`, a range counts only when the `ETag` is that one.
 `If-None-Match` gives 304. No rate limit counts it, only [how many go on at once](#rate-and-size-limits), and it does not move `last_used_at`.
 

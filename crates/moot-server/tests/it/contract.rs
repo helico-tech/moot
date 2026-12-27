@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use axum::body::Body;
+use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request};
 use axum::response::Response;
 use moot_api::{Kind, OPS, Op, Scope, Who};
@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 
 use crate::samples::sample;
-use crate::server::{Options, TestServer};
+use crate::server::{Client, Options, TestServer};
 use crate::{events, mcp};
 
 fn crates() -> PathBuf {
@@ -333,6 +333,54 @@ async fn pages_have_the_policy() {
         let request = Request::get(path).body(Body::empty()).unwrap();
         let res = router.clone().oneshot(request).await.unwrap();
         assert_eq!(has(&res), if moot_web::ASSETS.is_empty() { not_built } else { app }, "{path}");
+    }
+}
+
+/// Who opens the address of a file in a browser and cannot have it gets the app, and never JSON. All else gets what it got.
+#[tokio::test]
+async fn a_file_that_is_not_there_is_a_page_for_a_person() {
+    let s = TestServer::start().await;
+    let router = moot_web::with_file_pages(http::router(s.server.clone())).fallback(moot_web::asset);
+    let file = s.member("ada").await.upload("hi.txt", "text/plain", b"hi").await;
+    let ask = async |path: &str, client: &Client, headers: &[(&str, &str)]| {
+        let mut request = client.request(Method::GET, path);
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let request = Request::try_from(request.build().unwrap()).unwrap().map(|_| Body::empty());
+        let res = router.clone().oneshot(request).await.unwrap();
+        let header = |name| res.headers().get(name).map_or("", |v| v.to_str().unwrap()).to_string();
+        let (status, kind, policy) = (res.status().as_u16(), header("content-type"), header("content-security-policy"));
+        let body = to_bytes(res.into_body(), 1_000_000).await.unwrap();
+        (status, kind, policy, String::from_utf8_lossy(&body).into_owned())
+    };
+    let (html, json) = ("text/html; charset=utf-8", "application/json");
+    let opened: [&[(&str, &str)]; 2] = [
+        &[("accept", "text/html,application/xhtml+xml,*/*;q=0.8")], // on plain HTTP a browser says no more
+        &[("accept", "*/*"), ("sec-fetch-mode", "navigate")],
+    ];
+    let within: [&[(&str, &str)]; 3] =
+        [&[], &[("accept", "image/avif,image/webp,*/*;q=0.8"), ("sec-fetch-mode", "no-cors")], &[("accept", "*/*")]];
+    // Somebody who is not signed in, one for whom the workspace is not there, and one who cannot read the file.
+    let (nobody, cara, ben) = (s.nobody(), s.outside("cara", false).await, s.member("ben").await);
+    for (client, status) in [(&nobody, 401), (&cara, 404), (&ben, 404)] {
+        let app = ask("/test/c/1", client, &[]).await;
+        for headers in opened {
+            let page = ask(&format!("/test/files/{file}/hi.txt"), client, headers).await;
+            assert_eq!((page.0, page.1.as_str()), (status, html));
+            assert_eq!((&page.2, &page.3), (&app.2, &app.3), "it is the app, and says nothing about the file");
+            // Of a file that never was, and in a workspace that nobody has: the same.
+            assert_eq!(ask("/test/files/999/hi.txt", client, headers).await, page);
+            assert_eq!(ask("/nowhere/files/1/hi.txt", client, headers).await, page);
+        }
+        for headers in within {
+            let answer = ask(&format!("/test/files/{file}/hi.txt"), client, headers).await;
+            assert_eq!((answer.0, answer.1.as_str()), (status, json), "{headers:?}");
+        }
+    }
+    // An address of the API is never a page.
+    for path in ["/test/api/v1/nothing", "/api/v1/nothing"] {
+        assert_eq!(ask(path, &nobody, opened[0]).await.1, json, "{path}");
     }
 }
 

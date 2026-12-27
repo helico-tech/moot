@@ -228,7 +228,7 @@ The whole list. A test compares the router to the table plus this list.
 |---|---|
 | `GET /{workspace}/api/v1/events` | a WebSocket, not a request and an answer |
 | `POST /{workspace}/api/v1/files` | the body is the file's bytes |
-| `GET /{workspace}/files/{id}/{name}` | answers with bytes; checked like `file.show` |
+| `GET /{workspace}/files/{id}/{name}` | answers with bytes; checked like `file.show`. Refused to a browser that opens it as a page: the web app, with the same status |
 | `POST /{workspace}/hooks/{token}` | an incoming webhook; accepts Slack's `{"text": …}` shape |
 | `/{workspace}/mcp` | MCP's own protocol |
 | `GET /api/v1/openapi.json`, `GET /healthz` | plain reads for tools and probes, of the server |

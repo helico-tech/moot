@@ -59,6 +59,9 @@ for (const [height, width, covers] of [[844, 390, 336], [568, 320, 253]] as cons
     const page = await mia.open("/c/1", { size: "phone" }), list = page.getByRole("log");
     await page.setViewportSize({ width, height });
     const sits = async (at: number) => {
+      // No keyboard closes and opens again between two pictures of the screen. The list would then hear of neither.
+      await page.evaluate(async () => { for (let frame = 0; frame < 2; frame++) await new Promise(requestAnimationFrame); });
+      await expect(message(page, "number 20")).toBeInViewport({ ratio: 1 }); // it can be out of the page for one of them
       await expect.poll(() => bottom(composer(page))).toBeLessThanOrEqual(at);
       expect(await bottom(composer(page))).toBeGreaterThan(at - 20);
       await expect.poll(() => bottom(message(page, "number 20"))).toBeLessThanOrEqual((await composer(page).boundingBox())!.y);

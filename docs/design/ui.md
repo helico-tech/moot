@@ -97,7 +97,7 @@ class ([testing](testing.md#3-web-unit-tests)).
 | `--mark` | #FFE9A8 | #5C4A12 | found words in search results |
 | `--shadow-color` | rgba(0,0,0,.14) | rgba(0,0,0,.43) | shadows |
 | `--scrim` | rgba(0,0,0,.28) | rgba(0,0,0,.5) | behind dialogs and sheets |
-| `--scrim-image` | rgba(0,0,0,.96) | rgba(0,0,0,.96) | behind the image viewer; its text and icons are white |
+| `--scrim-image` | rgba(0,0,0,.96) | rgba(0,0,0,.96) | behind the image viewer; its text and icons are white, and below the mouse an icon has 15% of white behind it, pressed 25% |
 
 Contrast (light / dark), the worst place each pair is used:
 
@@ -565,7 +565,7 @@ lines break where they will once the message is sent.
 | `#` | at the start or after a space: channels you are in and public ones, not the archived; inserts `#name ` |
 | `:` | after two letters: emoji by short name; inserts the character. `:tada:` typed in full becomes the character. The first of them is a letter, "+" or "-", so ":30" opens nothing, and in code nothing changes |
 | Completion list | above the box, up to 8 rows, box width up to 400 px. Up, Down, Enter or Tab, Esc, which closes it for this name. Closes when nothing matches. Opens only for who types, and not in a block of code. What starts with the text comes first. It is there in the box of an edit too. Phone: the full width of the screen |
-| Files | button, paste, or drop anywhere on the conversation (a `--accent` dashed frame, "Drop files to add them to #general"; "to your message" in a direct message, "to your reply" in a thread). Up to 10. Each uploads at once (`POST /api/v1/files`), one after the other, and shows as a 56 px tile: small picture or type icon, name, size, ✕, a progress line. Failed: `--danger` text and "Try again". Too big, or one too many: never uploaded, an error toast says the limit. Pasting text that has a picture beside it, as Office does, pastes the text. The files stay while one looks at another conversation, until the page is loaded again. ✕ on one that is there deletes it on the server too (`file.delete`) |
+| Files | button, paste, or drop anywhere on the conversation (a `--accent` dashed frame, "Drop files to add them to #general"; "to your message" in a direct message, "to your reply" in a thread). Up to 10. Each uploads at once (`POST /api/v1/files`), one after the other, and shows as a 56 px tile: small picture or type icon, name, size, ✕, a progress line. Three rows show whole. When there are more the list scrolls and fades at its ends, and the file that failed or is on its way comes into view. Failed: `--danger` text and "Try again". Too big, empty, or one too many: never uploaded, an error toast says which one and why. Pasting text that has a picture beside it, as Office does, pastes the text. The files stay while one looks at another conversation, until the page is loaded again. ✕ on one that is there deletes it on the server too (`file.delete`) |
 | Send during an upload | remembered: the button spins, the box is read-only, and the message goes when the last file is in. Esc takes it back, and so does taking a file off. It goes also when one is in another conversation by then. When a file fails it does not go, and who is elsewhere gets the toast "Message not sent in #general." Send tries what failed once more |
 | Too long | from 500 characters before the limit a counter appears on the line below; past it the counter is `--danger` and send is disabled. It counts as the server does: a face is one character, and spaces at the end do not count |
 | Draft | kept per conversation and thread with every letter, restored with its text (not its files) and the caret after it |
@@ -643,7 +643,7 @@ The last press counts. A press elsewhere, a key, another page or another layer t
 | Invite people | Expires after (1, 7 or 30 days; default 7), People who can use it (1, 10, 100; default 10), "Create link". Then: the link in a `copy-field`, "Anyone with this link can join until 31 December, 10 people at most. It is shown only once.", "Done". When the link's host is `localhost`: a `warn` notice above it, because the link works only on this computer | `invite.create` |
 | New workspace | Name, Address (with the server's address as its prefix; suggested from the name), "Create workspace". For a server admin | `workspace.create`, opens it. Address taken or refused: field error. Closed before the answer comes: one stays where one is and the workspace is in the lists; what went wrong is a toast |
 | Keyboard shortcuts | the table of section 7 in two columns: what a key does, and the key | none |
-| Image viewer | all of the window: the picture on `--scrim-image`, at most its own size; name, author (cut when it is long), time (on a phone the short one); for the uploader or an admin a bin (it asks), Download, ✕; arrows between the message's pictures, also with ← and →. On a phone the arrows are below the picture, with "1 of 4" between them. Esc, Back and a press beside the picture close it. When the picture that shows is deleted, the next one takes its place | `file.delete` |
+| Image viewer | all of the window: the picture on `--scrim-image`, at most its own size; name, author (cut when it is long), time (on a phone the short one); for the uploader or an admin a bin, Download, ✕; arrows between the message's pictures, also with ← and →. On a phone the arrows are below the picture, with "1 of 4" between them. Esc, Back and a press beside the picture close it. The bin asks on top of it: Cancel and Esc go back to the same picture, with the focus on the bin. When the picture that shows is deleted, the next one takes its place; when none is left it closes | `file.delete` |
 
 ### 5.10 Channel browser, `/channels`
 
@@ -751,6 +751,7 @@ page or closes the tab, the browser asks in its own words.
 | The workspace is not there for you: a wrong address, or you were taken out of it | a page of the server, without a sidebar: "There’s no workspace here for you", why, and "Go to your workspaces", which is `/`. While you are in it and it happens: the same page, at once |
 | A settings page for admins, opened by someone else | the not-found page; when you stop being an admin the pages go away at once |
 | Unknown address | main area (or a plain page when signed out): "This page doesn't exist", why, "Go to your messages". On a phone the header has the back arrow and the workspace's name |
+| The address of a file, opened as a page | signed out: `/login`, and after it the file. Gone, or in a conversation that you are not in: the not-found page with "That file is gone". Never JSON |
 | A screen crashes, or a part of it does not load | an error boundary per pane: "Something broke here", "Try again"; its header and the other panes go on. "Try again" asks for the part again, and for what the server had answered, and does not reload the page. The sidebar is a pane too |
 | A binary built without the web app | the server's own page: `<title>moot</title>`, the mark, "The web app is not in this build", "Run `npm ci && npm run build` in `crates/moot-web/ui`, then build moot again.", "The API and the CLI work." System font, `color-scheme: light dark`, text column 480 px, no script |
 
@@ -962,6 +963,8 @@ archive, access token, incoming webhook, outgoing webhook.
 | Archived | This channel is archived. Nobody can write here. · Bring it back |
 | No access, not found | There’s nothing here for you · This conversation doesn’t exist, or you’re not in it. · Go to your messages |
 | Page not found | This page doesn’t exist · The address may be wrong, or the page has moved. · Go to your messages |
+| File gone, opened by its address | That file is gone · It was deleted, or you’re not in its conversation. · Go to your messages |
+| Signed in for a file that the browser saves | You’re signed in · Your file is on its way. · Go to your messages |
 | Messages failed | Can’t load these messages · Check your connection and try again. |
 | Boot failed | Can’t load your messages · moot didn’t answer. Check your connection and try again. |
 | Crash | Something broke here · Try again. If it keeps happening, reload the page. |
@@ -979,7 +982,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | Invite made | Anyone with this link can join until {31 December}, {10 people} at most. It is shown only once. (one: 1 person at most) · Done |
 | Invite, too many or not found (the server) | There are already 100 open invites. Revoke one first. · That invite doesn’t exist. · Choose 1 to 30 days. · Choose 1 to 100 people. |
 | Invite on this computer only | This link works only on this computer. Give moot an address with HTTPS that others can open, then make a new link. Below it the link "Run it for your team", to that part of the README |
-| Upload | {photo.png} is too big. The limit is {50 MB}. · Upload failed. · You can add 10 files at a time. · You can add files, but no folders. · Drop files to add them to #{general}. Drop files to add them to your message. Drop files to add them to your reply. · The server’s disk is full. Ask the person who runs it to make room. |
+| Upload | {photo.png} is too big. The limit is {50 MB}. · {notes.txt} is empty. · Upload failed. · You can add 10 files at a time. {2} were left out. (one: 1 was left out.) · You can add files, but no folders. · Drop files to add them to #{general}. Drop files to add them to your message. Drop files to add them to your reply. · The server’s disk is full. Ask the person who runs it to make room. |
 | Deleted | This message was deleted. |
 | Message link gone (and the server) | That message is gone. |
 | Message refused (the server) | Write something first. · Use at most {8000} characters. |
@@ -1177,6 +1180,8 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `conversation/typing` | `#general`, Priya types | M4 |
 | `conversation/pictures` | `#workshop` | M3 |
 | `conversation/viewer` | `#workshop`, press the message of four pictures | M3 |
+| `conversation/viewer-one` | `#workshop`, press "Tandem on stand one", the only picture of its message | M3 |
+| `conversation/viewer-delete` | the bin in `conversation/viewer` | M3 |
 | `conversation/files-failed` | `#workshop`, the pictures answer 404 | M3 |
 | `direct/one` | Tom | M2 |
 | `direct/several` | Priya and Jonas | M2 |
