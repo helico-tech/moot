@@ -82,6 +82,7 @@ test("the old picture does not come back for a moment when it is saved that it i
   await page.routeWebSocket("**/api/v1/events*", (ours) => { const theirs = ours.connectToServer(); theirs.onMessage((said) => { if (!String(said).includes("user.updated")) ours.send(said); }); });
   await page.goto(PROFILE);
   await pick(page, await drawn(page));
+  await expect(picture(page)).toHaveAttribute("src", /^blob:/); // before that there is nothing to save
   await button(page, "Save changes").click();
   await expect(picture(page)).toHaveAttribute("src", /^\/test\/files\//);
   await button(page, "Remove").click();

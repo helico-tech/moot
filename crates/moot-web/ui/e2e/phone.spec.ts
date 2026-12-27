@@ -197,7 +197,7 @@ test("on a phone what opens slides in from the right, and Back slides it out", a
           const { pseudoElement } = move.effect as KeyframeEffect, frame = (move.effect as KeyframeEffect).getKeyframes().find(({ translate, opacity }) => translate === "100%" || opacity === "0")!;
           if (move.animationName.startsWith("page-")) slides.push(`${/-(old|new)\(/.exec(pseudoElement!)![1]} ${frame.translate ? "moves" : "fades"} ${frame.offset ? "away" : "in"} in ${move.effect!.getTiming().duration}`);
         }
-      });
+      }, () => {}); // another one came in its place before it began
       return one;
     };
   });
