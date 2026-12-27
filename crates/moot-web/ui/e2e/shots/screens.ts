@@ -39,6 +39,11 @@ export type Screen = {
 };
 
 const press = (page: Page, name: string) => page.getByRole("button", { name }).click();
+/** Opens a picture in the viewer. */
+const viewing = (name: string) => async (page: Page) => {
+  await press(page, `Open ${name}`);
+  await page.getByRole("dialog", { name }).getByRole("img").evaluate((img: HTMLImageElement) => img.decode());
+};
 const make = (page: Page) => press(page, "Make a passkey");
 const fill = async (page: Page, fields: Record<string, string>) => {
   for (const [name, text] of Object.entries(fields)) await page.getByRole("textbox", { name, exact: true }).fill(text);
@@ -461,7 +466,17 @@ export const screens: Screen[] = [
   },
   { id: "conversation/thread-open", path: threadOf(14), reach: inThread },
   { id: "conversation/pictures", path: "/c/workshop", reach: (page) => page.getByRole("button", { name: "Open Coffee and a drawing.webp" }).waitFor() },
-  { id: "conversation/viewer", path: "/c/workshop", reach: async (page) => { await press(page, "Open Tandem at sunset.webp"); await page.getByRole("dialog", { name: "Tandem at sunset.webp" }).getByRole("img").evaluate((img: HTMLImageElement) => img.decode()); } },
+  { id: "conversation/viewer", path: "/c/workshop", reach: viewing("Tandem at sunset.webp") },
+  { id: "conversation/viewer-one", path: "/c/workshop", reach: viewing("Tandem on stand one.webp") },
+  {
+    id: "conversation/viewer-delete",
+    path: "/c/workshop",
+    reach: async (page) => {
+      await viewing("Tandem at sunset.webp")(page);
+      await press(page, "Delete file");
+      await page.getByRole("alertdialog", { name: "Delete Tandem at sunset.webp?" }).waitFor();
+    },
+  },
   { id: "conversation/files-failed", path: "/c/workshop", before: (page) => page.route("**/files/**", (route) => route.fulfill({ status: 404 })), reach: (page) => page.getByText("Can’t show this file").last().waitFor(), allow: [/404/] },
   { id: "conversation/thread-one", path: threadOf(1), reach: inThread },
   { id: "conversation/thread-empty", path: "/c/general", reach: replyTo(TOMS) },

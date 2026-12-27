@@ -291,7 +291,7 @@ function Shown({ ref, channel, boot, top, covered = false, thread, onThread, onL
 
   // One at a time.
   const [editing, setEditing] = useState<{ id: number; keyed: boolean; reopened?: boolean } | undefined>(back && { id: back.id, keyed: false, reopened: true }), stop = () => setEditing(undefined);
-  const [asks, setAsks] = useState<{ message: Of; file?: File; open: boolean }>();
+  const [asks, setAsks] = useState<{ message: Of; file?: File; from?: Element; open: boolean }>();
   const edit = useCallback<Act>(({ id }, keyed) => setEditing({ id, keyed }), []);
   const writes = !!place && archived_at === null, answers = takesText(channel, boot), admin = isAdmin(boot), box = useRef<HTMLDivElement>(null);
   // The same ones for as long as they are here, or each message would be drawn again with every address.
@@ -337,21 +337,28 @@ function Shown({ ref, channel, boot, top, covered = false, thread, onThread, onL
   // Once the question is answered a message has the focus again when a key asked: this one, or its neighbour when it is gone. The event can take it away before the answer comes.
   const rowOf = (id: number) => box.current!.parentElement!.querySelector(`[data-message="${id}"]`)?.closest("[data-index]");
   const around = useRef<(Element | null | undefined)[]>([]), next = useRef<HTMLElement>(null);
-  const askFor = useCallback((message: Of, keyed: boolean, file?: File) => {
-    const row = rowOf(message.id);
+  const standAt = useCallback(({ id }: Of, keyed: boolean) => {
+    const row = rowOf(id);
     around.current = keyed ? [row, row?.nextElementSibling, row?.previousElementSibling] : [];
-    setAsks({ message, file, open: true });
   }, []);
+  const near = (rows = around.current) => rows.find((row) => row?.isConnected)?.querySelector("article") ?? front(pageOf(box.current));
+  const askFor = useCallback((message: Of, keyed: boolean, file?: File) => {
+    standAt(message, keyed);
+    setAsks({ message, file, open: true });
+  }, [standAt]);
   const ask = useCallback<Act>((message, keyed) => askFor(message, keyed), [askFor]);
   /** `gone`: the message is, also when it was for its last file. */
   const answered = (gone: boolean) => {
-    const near = around.current.slice(gone ? 1 : 0).find((row) => row?.isConnected);
-    next.current = !gone && editing ? null : near?.querySelector("article") ?? front(pageOf(box.current));
+    next.current = !gone && editing ? null : near(around.current.slice(gone ? 1 : 0));
     if (gone) stop();
     if (gone && asks) keep(editKey(asks.message), "");
     setAsks((asks) => asks && { ...asks, open: false });
   };
 
+  // One from the bin of the viewer stands on top of it, and gives the focus back to the bin, if that is still there.
+  const question = asks && (asks.file
+    ? <DeleteFile key={`file ${asks.file.id}`} message={asks.message} file={asks.file} open={asks.open} back={() => (asks.from ? asks.from.isConnected && asks.from : next.current)} onClose={answered} />
+    : <DeleteMessage key={asks.message.id} message={asks.message} open={asks.open} back={() => next.current} onClose={answered} />);
   // The message as it is now: a picture can go while somebody looks at it.
   const [viewed, setViewed] = useState<{ message: number; file: number }>(), looked = viewed && messages.find(({ id }) => id === viewed.message);
   const viewer = useImageViewer({
@@ -359,7 +366,10 @@ function Shown({ ref, channel, boot, top, covered = false, thread, onThread, onL
     file: viewed?.file,
     author: users.get(looked?.user_id ?? 0)?.name ?? "Somebody",
     onFile: (file: number) => setViewed((viewed) => viewed && { ...viewed, file }),
-    onDelete: looked && !("failed" in looked) && (admin || looked.user_id === me) ? (file: File, keyed: boolean) => askFor(looked, keyed, file) : undefined,
+    onDelete: looked && !("failed" in looked) && (admin || looked.user_id === me) ? (file: File, from: Element) => setAsks({ message: looked, file, from, open: true }) : undefined,
+    question: asks?.from && question,
+    asks: !!asks?.from && asks.open,
+    back: near,
   });
   const views = useRef(viewer.ask);
   useEffect(() => { views.current = viewer.ask; });
@@ -370,10 +380,11 @@ function Shown({ ref, channel, boot, top, covered = false, thread, onThread, onL
     onPlays: ({ id }, file, plays) => setPlaying((all) => [...all.filter((one) => one.file !== file.id), ...(plays ? [{ message: id, file: file.id }] : [])]),
     onOpen: (message, file, from, keyed) => {
       setViewed({ message: message.id, file: file.id });
+      standAt(message, keyed);
       views.current({ currentTarget: keyed ? from : front(pageOf(from)) }); // who used the mouse goes on writing
     },
     onDelete: (message, file, keyed) => askFor(message, keyed, file),
-  }), [me, admin, askFor]);
+  }), [me, admin, askFor, standAt]);
 
   // Somebody else deleted what I am changing, or I did on another device. My own question about it is answered first.
   const lost = editing !== undefined && !asks?.open && isGone(page, editing.id);
@@ -471,9 +482,7 @@ function Shown({ ref, channel, boot, top, covered = false, thread, onThread, onL
           </>;
         }}
       />
-      {asks && (asks.file
-        ? <DeleteFile key={`file ${asks.file.id}`} message={asks.message} file={asks.file} open={asks.open} back={() => next.current} onClose={answered} />
-        : <DeleteMessage key={asks.message.id} message={asks.message} open={asks.open} back={() => next.current} onClose={answered} />)}
+      {!asks?.from && question}
       {viewer.dialog}
       {((page.has_newer && !(mine.length > 0 && atEnd)) || far || (fresh > 0 && !atEnd)) && (
         <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center">

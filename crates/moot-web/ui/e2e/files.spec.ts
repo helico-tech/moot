@@ -216,10 +216,93 @@ test("the pictures of a message, one after the other, with the keys and with the
   await expect(viewer(page, "wheel.webp")).toBeVisible();
   await page.getByRole("button", { name: "Delete file" }).click();
   await page.getByRole("alertdialog", { name: "Delete wheel.webp?" }).getByRole("button", { name: "Delete" }).click();
-  await expect(page.getByRole("alertdialog")).toHaveCount(0); // while it is there nothing behind it counts
+  await expect(viewer(page, "bench.webp")).toBeVisible();
+  await keys.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(picture(page, "wheel.webp")).toHaveCount(0);
   await expect(mia.api("file.show", { file_id: second!.id })).rejects.toThrow("not_found");
   await expect(picture(page, "bench.webp")).toBeVisible();
+});
+
+test("a picture stands in the middle of the viewer at its own size, alone in its message and among others", async ({ server }) => {
+  const mia = await server.setup(), dot = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABgAAAAQCAIAAACDRijCAAAAGklEQVR42mP4n8ZAFcQwatCoQaMGjRpEGQIAZrkXn02Hgx0AAAAASUVORK5CYII=", "base64");
+  const { id } = await mia.upload("dot.png", "image/png", dot, "width=24&height=16");
+  await mia.api("message.send", { channel: 1, files: [id] });
+  for (const name of ["chain.webp", "wheel.webp", "wall.webp"] as const) await mia.api("message.send", { channel: 1, files: await put(mia, name) });
+  await mia.api("message.send", { channel: 1, files: await put(mia, "bench.webp", "wheel.webp") });
+  const page = await mia.open("/c/1"), size = page.viewportSize()!;
+  const look = async (name: string, own: readonly [number, number], nth = 0) => {
+    await picture(page, name).nth(nth).click();
+    await shown(viewer(page, name));
+    for (const width of [size.width, 700, 390]) {
+      await page.setViewportSize({ ...size, width });
+      const img = viewer(page, name).getByRole("img", { name });
+      // The header is 60 px high and there are 16 below it, or 8 on a phone. Beside it is the room of the arrows, which on a phone are below it.
+      const room = width < 700 ? { width, height: size.height - 68 - (nth ? 52 : 0) } : { width: width - 128, height: size.height - 76 };
+      const scale = Math.min(1, room.width / own[0], room.height / own[1]);
+      await expect(async () => {
+        const at = (await img.boundingBox())!;
+        expect(Math.abs(at.width - own[0] * scale), `${name} at ${width}: ${at.width} wide`).toBeLessThan(2);
+        expect(Math.abs(at.height - own[1] * scale), `${name} at ${width}: ${at.height} high`).toBeLessThan(2);
+        expect(Math.abs(at.x + at.width / 2 - width / 2), `${name} at ${width}: starts at ${at.x}`).toBeLessThan(2);
+      }).toPass({ timeout: 2_000 });
+    }
+    await page.setViewportSize(size);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  };
+  await look("dot.png", [24, 16]);
+  for (const name of ["chain.webp", "wheel.webp", "wall.webp"] as const) await look(name, PICTURES[name]);
+  await look("wheel.webp", PICTURES["wheel.webp"], 1);
+});
+
+test("the bin of the viewer asks on top of the picture, and the next one takes its place", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/c/1"), keys = page.keyboard;
+  await mia.api("message.send", { channel: 1, text: "Before", files: await put(mia, "wall.webp") });
+  await mia.api("message.send", { channel: 1, text: "Two", files: await put(mia, "chain.webp", "wheel.webp") });
+  const bin = page.getByRole("button", { name: "Delete file" }), under = page.locator("[data-slot=image-viewer]");
+  const question = (name: string) => page.getByRole("alertdialog", { name: `Delete ${name}?` });
+  await picture(page, "chain.webp").click();
+  // Whoever thinks better of it is back at the picture. The arrows are for the question while it is there.
+  for (const no of [() => question("chain.webp").getByRole("button", { name: "Cancel" }).click(), () => keys.press("Escape"), () => page.evaluate(() => history.back())]) {
+    await bin.click();
+    await expect(question("chain.webp").getByRole("button", { name: "Cancel" })).toBeFocused();
+    await expect(under.locator("img")).toBeVisible();
+    await keys.press("ArrowRight");
+    await no();
+    await expect(question("chain.webp")).toHaveCount(0);
+    await expect(viewer(page, "chain.webp")).toContainText("1 of 2");
+    await expect(bin).toBeFocused();
+  }
+  await bin.click();
+  await question("chain.webp").getByRole("button", { name: "Delete" }).click();
+  await expect(question("chain.webp")).toHaveCount(0);
+  await expect(viewer(page, "wheel.webp")).toBeVisible();
+  await expect(bin).toBeFocused();
+  // Somebody else is faster, and it was the last one: once the question is answered there is nothing to go back to.
+  const { items } = await mia.api("message.list", { channel: 1 });
+  await bin.click();
+  await expect(question("wheel.webp").getByRole("button", { name: "Cancel" })).toBeFocused();
+  await mia.api("file.delete", { file_id: items.at(-1)!.files[0]!.id });
+  await expect(under.locator("img")).toHaveCount(0);
+  await expect(question("wheel.webp").getByRole("button", { name: "Cancel" })).toBeFocused();
+  await keys.press("Enter");
+  await expect(page.locator("[role=alertdialog], [data-slot=image-viewer]")).toHaveCount(0);
+  await expect(box(page)).toBeFocused();
+  await expect(message(page, "Two")).toBeVisible();
+
+  // With the keys: the message has the focus when its last picture is gone, and the picture that had it with it.
+  await picture(page, "wall.webp").focus();
+  await keys.press("Enter");
+  await expect(viewer(page, "wall.webp")).toBeFocused();
+  await keys.press("Tab");
+  await expect(bin).toBeFocused();
+  await keys.press("Enter");
+  await expect(question("wall.webp").getByRole("button", { name: "Cancel" })).toBeFocused();
+  await keys.press("Tab");
+  await keys.press("Enter");
+  await expect(page.locator("[role=alertdialog], [data-slot=image-viewer]")).toHaveCount(0);
+  await expect(message(page, "Before")).toBeFocused();
 });
 
 test("a picture has its room before it comes, and nothing moves", async ({ server }) => {
