@@ -1,0 +1,39 @@
+# moot on a Linux server, with systemd. As root, in the folder that has the program and this file:
+#
+#   install -m 755 moot /usr/local/bin/
+#   install -m 644 moot.service /etc/systemd/system/
+#   echo MOOT_URL=https://chat.example.com > /etc/moot.env      # the address people will open
+#   systemctl enable --now moot
+#   journalctl -u moot                                          # the setup link
+#
+# A new link:  moot setup-link --data /var/lib/moot --url https://chat.example.com
+# Upgrade:     the first line again, with the new program, and systemctl restart moot
+#
+# Other settings go into /etc/moot.env too, one on a line. This file then stays as it is.
+
+[Unit]
+Description=moot, team chat
+After=network.target
+
+[Service]
+ExecStart=/usr/local/bin/moot serve
+Environment=MOOT_DATA=/var/lib/moot
+EnvironmentFile=-/etc/moot.env
+
+# A user of its own, that systemd makes. It can write in /var/lib/moot and nowhere else, and only root and moot can look there.
+DynamicUser=yes
+User=moot
+StateDirectory=moot
+StateDirectoryMode=0700
+UMask=0077
+ProtectHome=yes
+
+# After a crash. It never gives up: the reason may go away.
+Restart=on-failure
+RestartSec=5
+
+# Each open tab is one open file. The usual limit is 1024.
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

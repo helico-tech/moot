@@ -85,8 +85,8 @@ gate() { # its name, then the recipes that decide it
 # Whatever stops the script between a changed version and its commit: the next run has to find a clean tree.
 undo() {
   git reset --quiet
-  git restore -- Cargo.toml Cargo.lock CHANGELOG.md docs/openapi.json crates/moot-web/ui/src/api/schema.gen.ts
-  rm -f Cargo.toml.bak CHANGELOG.md.bak
+  git restore -- Cargo.toml Cargo.lock CHANGELOG.md README.md docs/openapi.json crates/moot-web/ui/src/api/schema.gen.ts
+  rm -f Cargo.toml.bak CHANGELOG.md.bak README.md.bak
   rm -rf "crates/moot-server/tests/data/$tag" # the two databases of this version
 }
 
@@ -112,6 +112,7 @@ if ! grep -qxF "$tag" <<< "$tags"; then
     sed -i.bak "/^\[workspace.package\]/,/^\[/ s/^version = .*/version = \"$version\"/" Cargo.toml && rm Cargo.toml.bak
     cargo update --workspace --offline
     just gen
+    sed -i.bak -E "s/(moot-|\/v)[0-9]+\.[0-9]+\.[0-9]+/\1$version/g" README.md && rm README.md.bak # what it says to download
     UPDATE_DB=1 cargo test --quiet -p moot-server --test it old_databases_open
     sed -i.bak "s/^## Unreleased\$/## Unreleased\\
 \\
@@ -138,7 +139,7 @@ git fetch --quiet --tags --force origin
 commit="$(git rev-parse "$tag^{commit}")"
 
 # ---- 8. Wait for the image and the GitHub release
-step "waiting for the image and the GitHub release"
+step "waiting for the image, the programs and the GitHub release"
 wait_for release.yml "$commit" || stop "release.yml did not pass on $tag"
 
 # ---- 9. Update the tap

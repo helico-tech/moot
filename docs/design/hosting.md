@@ -46,10 +46,22 @@ Each GitHub release has, from 0.5.0:
 | `moot-<version>-aarch64-macos.tar.gz` | not notarized: fine with `curl`; a browser's download is stopped by macOS |
 | `SHA256SUMS` | |
 
-In each: `moot`, both licences, and on Linux `moot.service` for systemd (its own user, `StateDirectory=moot`,
-`Restart=on-failure`). No install script, no `.deb`, no `.rpm`. A data folder that moot cannot write stops the start with one line: the
-folder, the user that moot runs as, and what to do. The workflow of the release makes them, beside the image and from the
-same tag. The release fails when one is missing.
+In each, in a folder with the name of the file: `moot`, both licences, and on Linux
+[`moot.service`](../../deploy/systemd/moot.service) for systemd (its own user, `StateDirectory=moot`, `Restart=on-failure`). No install
+script, no `.deb`, no `.rpm`. `just program` makes the one for the machine it runs on, and starts what came out. The workflow of the
+release makes them so, beside the image and from the same tag. The release fails when one is missing.
+
+With systemd, `MOOT_URL` and the other settings are in `/etc/moot.env`, one on a line. The user is one that systemd makes
+(`DynamicUser`), so nobody has to add it. Only root can look into `/var/lib/moot`, so the commands that work beside the server
+are for root, with `--data /var/lib/moot`.
+
+A data folder that moot cannot write stops the start with one line, and exit code 1:
+
+```
+moot cannot write in /data. It runs as the user moot (10001). Give the folder and what is in it to that user, or name another folder with --data.
+```
+
+For a folder that is still to be made it says "Make the folder and give it to that user", and for a disk that is read-only that.
 
 ## 4. Kubernetes
 

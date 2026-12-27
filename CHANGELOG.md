@@ -4,6 +4,9 @@ What changed for people who use or host moot. Newest first.
 
 ## Unreleased
 
+- A program to download, for a server without Docker: each release at GitHub has one for Linux, on x86-64 and on ARM, and one for Macs with Apple silicon, with `SHA256SUMS` to check them. The Linux ones run on any Linux, also on Alpine. `moot.service` is with them: it runs moot with systemd, as a user of its own, and starts it again after a crash. The README has the steps.
+- When moot cannot write in its data folder it says so in one line, with the user that it runs as and what to do.
+
 - **moot starts empty after this upgrade.** What was there goes, whole, into the folder `before-0.4.0` in the data folder, and moot never touches it again. Open the setup link that it prints, and invite your team once more.
 - A server can hold several workspaces, each with an address of its own: `https://chat.example.com/harbour-bikes`. You choose the first one's when you set moot up. So links to channels and messages have the workspace in them, and older links lead nowhere.
 - Go from one workspace to another in the menu behind its name. It shows what is new in each, and a dot stands behind the name while something is new in another one. Each keeps its own drafts, and opens at the conversation you had there last.

@@ -48,6 +48,11 @@ gen: _npm
     UPDATE_OPENAPI=1 cargo test --quiet -p moot-server --test it openapi_is_current
     cd {{ui}} && npm run gen
 
+# The program to download, for the kind of machine this runs on, into target/programs/
+program: _npm
+    cd {{ui}} && npm run build
+    scripts/program.sh
+
 # Release a version from main, for example `just release 0.2.0`
 release version:
     scripts/release.sh {{version}}

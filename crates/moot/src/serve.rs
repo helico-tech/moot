@@ -1,7 +1,7 @@
 //! `moot serve`: opens the data folder and answers until it is told to stop.
 
 use std::fs::{self, File, TryLockError};
-use std::io::Write;
+use std::io::{self, ErrorKind, Write};
 use std::net::SocketAddr;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
@@ -136,13 +136,51 @@ const DATA: &str = if cfg!(target_os = "macos") { "Library/Application Support/m
 
 /// Makes the folder, and holds it for as long as the file lives: one server per folder.
 fn lock(data: &Path) -> Result<File, String> {
-    let failed = |e| format!("Cannot use {}: {e}", data.display());
+    let failed = |e| cannot_use(data, &e);
     fs::DirBuilder::new().recursive(true).mode(0o700).create(data).map_err(failed)?;
     let file = File::options().create(true).append(true).mode(0o600).open(data.join("moot.lock")).map_err(failed)?;
     match file.try_lock() {
-        Ok(()) => Ok(file),
+        Ok(()) => can_write(data).map(|()| file).map_err(failed),
         Err(TryLockError::WouldBlock) => Err(format!("Another moot is already using {}.", data.display())),
         Err(TryLockError::Error(e)) => Err(failed(e)),
+    }
+}
+
+/// The lock may be from a day when this user could still make files here. Whoever calls it holds that.
+fn can_write(data: &Path) -> io::Result<()> {
+    let file = data.join("moot.lock.try");
+    File::options().create(true).append(true).mode(0o600).open(&file)?;
+    fs::remove_file(file)
+}
+
+/// One line for whoever starts moot. hosting.md, section 3.
+fn cannot_use(data: &Path, e: &io::Error) -> String {
+    let folder = data.display();
+    match e.kind() {
+        ErrorKind::PermissionDenied => format!(
+            "moot cannot write in {folder}. It runs as {}. {} to that user, or name another folder with --data.",
+            user(),
+            if data.exists() { "Give the folder and what is in it" } else { "Make the folder and give it" },
+        ),
+        ErrorKind::ReadOnlyFilesystem => format!(
+            "moot cannot write in {folder}. It runs as {}, and nobody can write there: the disk is read-only. Name \
+             another folder with --data.",
+            user()
+        ),
+        _ => format!("Cannot use {folder}: {e}"),
+    }
+}
+
+/// Who runs this process, as `id` says it: std does not know. The name is missing in a container that got only a number.
+fn user() -> String {
+    let id = |what| {
+        let out = std::process::Command::new("id").arg(what).output().ok().filter(|out| out.status.success())?;
+        Some(String::from_utf8(out.stdout).ok()?.trim().to_string())
+    };
+    match (id("-un"), id("-u")) {
+        (Some(name), Some(number)) => format!("the user {name} ({number})"),
+        (None, Some(number)) => format!("the user {number}"),
+        _ => "another user".into(),
     }
 }
 

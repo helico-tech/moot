@@ -1298,7 +1298,7 @@ Measured on an earlier draft of about the same size: rows 2 to 4.
 
 | What | Why it matters |
 |---|---|
-| Linux, musl, Windows, cross-compiling | only macOS on arm64 was built. `aws-lc-sys` and SQLite compile C |
+| Windows | nothing was built there. On Linux with musl all of it builds, with `musl-tools` for `aws-lc-sys` and SQLite, which are C. The speed budgets held there too (arm64, December 2026) |
 | Any Rust below 1.100.1 | `rust-version` is not proven for older ones |
 | `moot watch` | not written. In a program of its own, beside `reqwest`, `rustls-tls-native-roots` made the TLS connection to an ordinary website; no WebSocket over TLS was opened |
 | 4429, and the reason `deactivated` | not written |

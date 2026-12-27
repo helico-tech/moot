@@ -50,3 +50,4 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | M6-03 | [As a Homebrew service moot can have 256 open files](issues/open-files.md) |
 | when somebody has an account there | [Railway and Render](issues/railway-and-render.md) |
 | M5-07 | [Let Cargo warn about unused libraries again](issues/unused-dependencies.md) |
+| M5-07 | [Without the system's certificates moot says only "builder error"](issues/no-certificates.md) |

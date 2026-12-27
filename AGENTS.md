@@ -15,6 +15,7 @@ just shots    # every screen, light and dark, desktop and phone, into target/sho
 just gen      # rewrites docs/openapi.json and ui/src/api/schema.gen.ts
 just speed    # the speed budgets, on a release binary
 just site     # from M6. The product site: fresh pictures, then photograph and scan it
+just program  # the program to download, for this kind of machine, into target/programs/
 just release <version>   # section 6 of docs/design/release.md
 cargo run -p moot -- serve --demo     # a made-up team in memory
 cargo run -p moot -- help             # the CLI
@@ -32,7 +33,7 @@ no service to start.
 | `crates/moot-web` | the web app compiled into the binary; `ui/` is the React app |
 | `crates/moot` | the binary: `serve`, `setup-link`, `sign-in-link`, the CLI made from the table; `init`, `start`, `stop`, `status`, `logs` (from M3-07), `watch` (from M5), `backup` (from M6) |
 | `site/` | the product site for moot.helico.app (static files, Cloudflare; from M6) |
-| `deploy/` | Dockerfile; systemd (from M3), the chart for Kubernetes (from M5.5), compose with Caddy (from M6) |
+| `deploy/` | Dockerfile; `moot.service` for systemd, the chart for Kubernetes (from M5.5), compose with Caddy (from M6) |
 | `skills/moot/` | the skill that teaches Claude Code to use moot (from M5) |
 | `docs/` | [vision](docs/vision.md), [architecture](docs/architecture.md), [design](docs/design/), [ADRs](docs/adr/), [references](docs/references/) (checked notes on the libraries: read before using one) |
 | `work/` | [queue](work/queue.md), [epics](work/epics/), [issues](work/issues/), `progress.json` (the status), `design-review/` |
