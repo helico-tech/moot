@@ -28,7 +28,7 @@ use tokio::time::{sleep, timeout};
 
 use crate::auth::Browser;
 use crate::ops::{self, Cx, Place, invalid};
-use crate::{App, Server, auth, events, files, log, mcp, passkeys, store};
+use crate::{App, Server, auth, events, files, log, mcp, passkeys, push, store};
 
 /// The most bytes of JSON in one request.
 pub const MAX_BODY: usize = 256 * 1024;
@@ -209,6 +209,7 @@ async fn clean_up(server: &Server) {
     if let Err(e) = server.accounts.write(move |tx, _| store::clean_up_accounts(tx, now)).await {
         log(format_args!("The clean-up failed: {e}"));
     }
+    push::end_old(server).await;
     for app in server.workspaces() {
         let done = match app.store.write(move |tx, _| store::clean_up(tx, now)).await {
             Ok(loose) => app.files.clean_up(&app.store, now, loose).await,

@@ -561,6 +561,8 @@ export const screens: Screen[] = [
 ];
 ```
 
+The camera's browser has no service workers, but for a screen with `workers: true`.
+
 | Matter | Rule |
 |---|---|
 | Server | each screen and size gets its own new `moot serve --demo` (or an empty one), because opening a channel changes what is unread |

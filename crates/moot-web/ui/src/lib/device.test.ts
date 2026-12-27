@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { deviceName } from "./device";
+import { deviceName, isApple } from "./device";
 
 const SAFARI = "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0", CHROME = "AppleWebKit/537.36 (KHTML, like Gecko)";
 
@@ -12,4 +12,7 @@ test.each([
   ["Edge on Windows", `Mozilla/5.0 (Windows NT 10.0; Win64; x64) ${CHROME} Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0`, 10],
   ["Firefox on Linux", "Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0", 0],
   ["Browser", "something of its own", 0],
-])("%s", (name, agent, fingers) => expect(deviceName(agent, fingers)).toBe(name));
+])("%s", (name, agent, fingers) => {
+  expect(deviceName(agent, fingers)).toBe(name);
+  expect(isApple(agent, fingers)).toBe(/iPhone|iPad/.test(name));
+});

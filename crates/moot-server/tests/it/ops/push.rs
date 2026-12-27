@@ -1,0 +1,592 @@
+//! Web Push. What is sent goes to a push service of the test, which opens it as a browser would.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::body::Bytes;
+use axum::extract::State;
+use axum::handler::Handler;
+use axum::http::{HeaderMap, StatusCode, Uri};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use moot_server::store::{self, Subscription};
+use moot_server::{App, auth};
+use serde_json::{Value, json};
+use tokio::net::TcpListener;
+use tokio::sync::mpsc;
+use tokio::time::timeout;
+use web_push_native::jwt_simple::prelude::*;
+use web_push_native::{decrypt, p256::SecretKey, p256::elliptic_curve::sec1::ToSec1Point};
+
+use super::refused_without_a_session;
+use crate::samples::sample;
+use crate::server::{Client, Options, TestServer, Workspace, nothing};
+
+/// The keys of a browser, and where its pushes go.
+#[derive(Clone)]
+pub struct Browser {
+    secret: SecretKey,
+    auth: [u8; 16],
+    endpoint: String,
+}
+
+impl Browser {
+    pub fn at(endpoint: &str) -> Self {
+        Self { secret: SecretKey::from_slice(&[7; 32]).unwrap(), auth: [9; 16], endpoint: endpoint.into() }
+    }
+
+    fn p256dh(&self) -> String {
+        URL_SAFE_NO_PAD.encode(self.secret.public_key().to_sec1_point(false).as_bytes())
+    }
+
+    /// What `push.subscribe` takes.
+    pub fn input(&self) -> Value {
+        json!({"endpoint": self.endpoint, "p256dh": self.p256dh(), "auth": URL_SAFE_NO_PAD.encode(self.auth)})
+    }
+}
+
+/// A push as it came in, opened.
+#[derive(Debug)]
+struct Got {
+    /// Which browser it is for: the path.
+    who: String,
+    headers: HeaderMap,
+    says: Value,
+}
+
+#[derive(Clone)]
+struct Inbox {
+    status: Arc<Mutex<StatusCode>>,
+    got: mpsc::UnboundedSender<Got>,
+}
+
+/// A push service on this machine. `push.subscribe` refuses it, so its subscriptions are written into the store.
+struct Service {
+    url: String,
+    status: Arc<Mutex<StatusCode>>,
+    got: mpsc::UnboundedReceiver<Got>,
+}
+
+impl Service {
+    async fn start() -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let status = Arc::new(Mutex::new(StatusCode::CREATED));
+        let (tell, got) = mpsc::unbounded_channel();
+        let service = take.with_state(Inbox { status: status.clone(), got: tell }).into_make_service();
+        tokio::spawn(async move { axum::serve(listener, service).await });
+        Self { url, status, got }
+    }
+
+    fn answers(&self, status: StatusCode) {
+        *self.status.lock().unwrap() = status;
+    }
+
+    fn browser(&self, who: &str) -> Browser {
+        Browser::at(&format!("{}/{who}", self.url))
+    }
+
+    /// Lets this person have their pushes here, in the session of this client.
+    async fn subscribe(&self, app: &App, client: &Client, who: &str) {
+        let hash = auth::hash(client.header("cookie").strip_prefix("moot_session=").unwrap());
+        let now = app.clock.now();
+        let session = app.accounts.read(move |tx| store::session(tx, &hash, now)).await.unwrap().unwrap().session;
+        let browser = self.browser(who);
+        let new = Subscription {
+            user_id: client.id,
+            session_id: session,
+            endpoint: browser.endpoint.clone(),
+            p256dh: browser.p256dh(),
+            auth: URL_SAFE_NO_PAD.encode(browser.auth),
+        };
+        app.store.write(move |tx, _| store::add_subscription(tx, &new, now)).await.unwrap();
+    }
+
+    async fn next(&mut self) -> Got {
+        timeout(Duration::from_secs(5), self.got.recv()).await.expect("no push for 5 s").unwrap()
+    }
+
+    /// For whom the next ones are, by their names.
+    async fn next_for(&mut self, count: usize) -> Vec<String> {
+        let mut all = Vec::new();
+        for _ in 0..count {
+            all.push(self.next().await.who);
+        }
+        all.sort();
+        all
+    }
+
+    /// Nothing is on its way. What should not come would come at once.
+    async fn is_quiet(&mut self) {
+        if let Ok(got) = timeout(Duration::from_millis(300), self.got.recv()).await {
+            panic!("a push that nobody should get: {got:?}");
+        }
+    }
+}
+
+async fn take(State(inbox): State<Inbox>, uri: Uri, headers: HeaderMap, body: Bytes) -> StatusCode {
+    let browser = Browser::at("");
+    let says = decrypt(body.to_vec(), &browser.secret, &browser.auth).unwrap();
+    let says = serde_json::from_slice(&says).unwrap();
+    let _ = inbox.got.send(Got { who: uri.path()[1..].into(), headers, says });
+    *inbox.status.lock().unwrap()
+}
+
+async fn say(client: &Client, input: Value) -> i64 {
+    client.call("message.send", input).await["id"].as_i64().unwrap()
+}
+
+/// Whose subscriptions a workspace has, by the end of their endpoints, the oldest first.
+async fn subscribed(at: &Workspace) -> Vec<String> {
+    let all = at.ask("SELECT json_group_array(endpoint ORDER BY id) FROM push_subscriptions").await;
+    let all = all.as_array().unwrap().iter().map(|one| one.as_str().unwrap().rsplit('/').next().unwrap().to_string());
+    all.collect()
+}
+
+/// What happens after an answer is not waited for by whoever asked.
+async fn soon_subscribed(at: &Workspace, who: &[&str]) {
+    let wait = async {
+        while subscribed(at).await != who {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    if timeout(Duration::from_secs(5), wait).await.is_err() {
+        assert_eq!(subscribed(at).await, who);
+    }
+}
+
+mod key {
+    use super::*;
+
+    /// It is the public half, and it stays.
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let other = s.workspace("other").await;
+        let key = async |client: &Client| client.call("push.key", nothing()).await["key"].as_str().unwrap().to_string();
+        let first = key(&s.owner()).await;
+        let bytes = URL_SAFE_NO_PAD.decode(&first).unwrap();
+        assert_eq!((bytes.len(), bytes[0]), (65, 4), "a browser wants a whole point of P-256");
+        assert_eq!(key(&s.member("ada").await).await, first);
+        assert_ne!(key(&other.owner()).await, first);
+
+        let ada = s.member("ben").await;
+        let s = s.restart().await;
+        assert_eq!(key(&ada).await, first, "every subscription is lost with it");
+        // One from before there were pushes.
+        s.app.store.write(|tx, _| Ok(tx.execute_batch("UPDATE workspace SET push_key = NULL")?)).await.unwrap();
+        let _s = s.restart().await;
+        let second = key(&ada).await;
+        assert_eq!((second.len(), second != first), (first.len(), true));
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        refused_without_a_session("push.key", nothing()).await;
+    }
+}
+
+mod subscribe {
+    use super::*;
+
+    fn google(who: &str) -> Browser {
+        Browser::at(&format!("https://fcm.googleapis.com/fcm/send/{who}"))
+    }
+
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let ada = s.member("ada").await;
+        for _ in 0..2 {
+            assert_eq!(ada.call("push.subscribe", google("ada").input()).await, json!({}));
+        }
+        let kept = "SELECT json_group_array(json_object('user', user_id, 'session', session_id, 'endpoint', endpoint,
+                    'p256dh', p256dh, 'auth', auth)) FROM push_subscriptions";
+        let session = s.ask_server("SELECT json(max(id)) FROM sessions").await;
+        let mut one = google("ada").input();
+        (one["user"], one["session"]) = (json!(ada.id), session);
+        assert_eq!(s.ask(kept).await, json!([one]));
+    }
+
+    /// It asks for a browser: the token of a person gets no further than that of a bot.
+    #[tokio::test]
+    async fn refused() {
+        refused_without_a_session("push.subscribe", sample("push.subscribe")).await;
+        let s = TestServer::start().await;
+        for client in [s.bot("bot").await, s.member("ada").await.with_token().await] {
+            let e = client.fails("push.subscribe", sample("push.subscribe")).await;
+            super::super::is(e, 403, "Sign in with a browser to do this.");
+        }
+        assert_eq!(subscribed(&s).await.len(), 0);
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        let s = TestServer::start().await;
+        let ada = s.member("ada").await;
+        let good = google("ada").input();
+        for (field, wrong) in [
+            ("endpoint", "https://example.com/fcm/send/ada"),
+            ("endpoint", "http://fcm.googleapis.com/fcm/send/ada"),
+            ("endpoint", "http://127.0.0.1:8484/"),
+            ("endpoint", ""),
+            ("p256dh", ""),
+            ("p256dh", "not base64url"),
+            // 65 bytes that are no point of the curve.
+            ("p256dh", &URL_SAFE_NO_PAD.encode([4; 65])),
+            ("auth", ""),
+            ("auth", &URL_SAFE_NO_PAD.encode([1; 15])),
+        ] {
+            let mut input = good.clone();
+            input[field] = json!(wrong);
+            let e = ada.fails("push.subscribe", input).await;
+            assert_eq!((e.status, e.code.as_str(), e.field.as_deref()), (400, "invalid", Some(field)), "{wrong}");
+        }
+        for field in ["endpoint", "p256dh", "auth"] {
+            let mut input = good.clone();
+            input[field] = json!(null);
+            assert_eq!(ada.fails("push.subscribe", input).await.status, 400);
+        }
+        assert_eq!(subscribed(&s).await.len(), 0);
+    }
+
+    /// Somebody else signed in, in the same browser.
+    #[tokio::test]
+    async fn a_known_browser_goes_to_whoever_has_it_now() {
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        ada.call("push.subscribe", google("shared").input()).await;
+        ben.call("push.subscribe", google("shared").input()).await;
+        assert_eq!(s.ask("SELECT json_group_array(user_id) FROM push_subscriptions").await, json!([ben.id]));
+    }
+
+    #[tokio::test]
+    async fn of_21_the_oldest_goes() {
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        ben.call("push.subscribe", google("ben").input()).await;
+        for i in 1..=20 {
+            ada.call("push.subscribe", google(&i.to_string()).input()).await;
+        }
+        // It says so again: it is the newest now.
+        ada.call("push.subscribe", google("1").input()).await;
+        assert_eq!(subscribed(&s).await.len(), 21);
+        ada.call("push.subscribe", google("21").input()).await;
+        let left: Vec<_> = ["ben".into()].into_iter().chain((3..=20).map(|i| i.to_string())).collect();
+        assert_eq!(subscribed(&s).await, [left, vec!["1".into(), "21".into()]].concat());
+    }
+}
+
+mod unsubscribe {
+    use super::*;
+
+    /// Only one of their own.
+    #[tokio::test]
+    async fn works() {
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        let hers = Browser::at("https://fcm.googleapis.com/fcm/send/ada").input();
+        ada.call("push.subscribe", hers.clone()).await;
+        let input = json!({"endpoint": hers["endpoint"]});
+        // Nobody learns from the answer whether there is one.
+        assert_eq!(ben.call("push.unsubscribe", input.clone()).await, json!({}));
+        assert_eq!(subscribed(&s).await, ["ada"]);
+        for _ in 0..2 {
+            assert_eq!(ada.call("push.unsubscribe", input.clone()).await, json!({}));
+            assert_eq!(subscribed(&s).await.len(), 0);
+        }
+    }
+
+    #[tokio::test]
+    async fn refused() {
+        refused_without_a_session("push.unsubscribe", sample("push.unsubscribe")).await;
+    }
+
+    #[tokio::test]
+    async fn bad_input() {
+        let s = TestServer::start().await;
+        for input in [json!({}), json!({"endpoint": 1}), json!({"endpoint": "x", "p256dh": "y"})] {
+            assert_eq!(s.owner().fails("push.unsubscribe", input).await.status, 400);
+        }
+    }
+}
+
+mod sending {
+    use super::*;
+
+    /// All that contract.md, section 6, says of one.
+    #[tokio::test]
+    async fn a_push_is_what_the_contract_says() {
+        let url = Some("https://chat.example.com".to_string());
+        for (url, contact) in [(None, "https://moot.helico.app"), (url, "https://chat.example.com")] {
+            let s = TestServer::with(Options { url, ..Default::default() }).await;
+            let mut service = Service::start().await;
+            let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+            service.subscribe(&s.app, &ada, "ada").await;
+            let text = "## **Hello** @ada,\nsee [the plan](https://x.nl)";
+            let id = say(&ben, json!({"channel": "general", "text": text})).await;
+            let got = service.next().await;
+            let tag = |id: i64| format!("{}-message-{id}", s.app.id);
+            let (general, title) = (s.general, "ben in #general");
+            let link = format!("/test/c/{general}?m={id}");
+            let says = json!({"title": title, "body": "Hello @ada, see the plan", "tag": tag(id), "url": link});
+            assert_eq!((got.who.as_str(), got.says), ("ada", says));
+
+            let header = |name: &str| got.headers[name].to_str().unwrap();
+            assert_eq!((header("ttl"), header("urgency")), ("43200", "high"));
+            assert_eq!(header("content-encoding"), "aes128gcm");
+            let (token, key) = header("authorization").strip_prefix("vapid t=").unwrap().split_once(", k=").unwrap();
+            assert_eq!(ada.call("push.key", nothing()).await["key"], key);
+            let key = ES256PublicKey::from_bytes(&URL_SAFE_NO_PAD.decode(key).unwrap()).unwrap();
+            let options = VerificationOptions {
+                allowed_audiences: Some(["http://127.0.0.1".to_string()].into()),
+                required_subject: Some(contact.into()),
+                ..Default::default()
+            };
+            key.verify_token::<NoCustomClaims>(token, Some(options)).unwrap();
+
+            // A reply, and a direct message.
+            let reply = say(&ben, json!({"channel": "general", "thread": id, "text": "@ada again"})).await;
+            let link = format!("/test/c/{general}/t/{id}?m={reply}");
+            let says = json!({"title": title, "body": "@ada again", "tag": tag(reply), "url": link});
+            assert_eq!(service.next().await.says, says);
+            let dm = ben.call("dm.open", json!({"users": ["ada"]})).await["id"].as_i64().unwrap();
+            let direct = say(&ben, json!({"channel": dm, "text": "Psst"})).await;
+            let link = format!("/test/c/{dm}?m={direct}");
+            let says = json!({"title": "ben", "body": "Psst", "tag": tag(direct), "url": link});
+            assert_eq!(service.next().await.says, says);
+        }
+    }
+
+    /// The table of "Who is notified" is tested in `ops/message.rs`; this is that the pushes follow it.
+    #[tokio::test]
+    async fn only_who_is_notified_gets_one_on_every_device() {
+        let s = TestServer::start().await;
+        let mut service = Service::start().await;
+        let (ada, ben, cara, dan) =
+            (s.member("ada").await, s.member("ben").await, s.member("cara").await, s.member("dan").await);
+        for (client, who) in [(&ada, "ada"), (&ben, "ben"), (&cara, "cara"), (&dan, "dan")] {
+            service.subscribe(&s.app, client, who).await;
+        }
+        service.subscribe(&s.app, &ada.with_session().await, "ada-phone").await;
+        cara.call("channel.set_notify", json!({"channel": "general", "notify": "all"})).await;
+        dan.call("channel.set_notify", json!({"channel": "general", "notify": "none"})).await;
+
+        say(&ben, json!({"channel": "general", "text": "For @ada and @dan"})).await;
+        assert_eq!(service.next_for(3).await, ["ada", "ada-phone", "cara"]);
+        let first = say(&ben, json!({"channel": "general", "text": "For nobody"})).await;
+        assert_eq!(service.next_for(1).await, ["cara"]);
+        // A change of it is no news, and neither is a reaction.
+        ben.call("message.edit", json!({"message_id": first, "text": "For @ada"})).await;
+        cara.call("message.react", json!({"message_id": first, "emoji": "🎉"})).await;
+        // They cannot read it.
+        let secret = s.private("secret", &[ben.id, dan.id]).await;
+        say(&ben, json!({"channel": secret, "text": "Not for @ada"})).await;
+        service.is_quiet().await;
+    }
+
+    #[tokio::test]
+    async fn a_second_try_with_the_same_nonce_is_no_news() {
+        let s = TestServer::start().await;
+        let mut service = Service::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        service.subscribe(&s.app, &ada, "ada").await;
+        let input = json!({"channel": "general", "text": "@ada", "nonce": "one"});
+        say(&ben, input.clone()).await;
+        service.next().await;
+        say(&ben, input).await;
+        service.is_quiet().await;
+    }
+
+    #[tokio::test]
+    async fn who_is_in_two_workspaces_sees_which_one_it_is() {
+        let s = TestServer::start().await;
+        let other = s.workspace("other").await;
+        let mut service = Service::start().await;
+        let (ada, there) = (s.member("ada").await, other.member("ada").await);
+        let (ben, bens) = (s.member("ben").await, s.owner());
+        service.subscribe(&s.app, &ada, "ada-here").await;
+        service.subscribe(&other.app, &there, "ada-there").await;
+        service.subscribe(&s.app, &ben, "ben").await;
+        say(&bens, json!({"channel": "general", "text": "@channel"})).await;
+        let mut titles = Vec::new();
+        for _ in 0..2 {
+            let got = service.next().await;
+            titles.push((got.who, got.says["title"].as_str().unwrap().to_string()));
+        }
+        titles.sort();
+        let title = |who: &str, title: &str| (who.to_string(), title.to_string());
+        assert_eq!(titles, [title("ada-here", "olga in #general · Test"), title("ben", "olga in #general")]);
+        say(&other.owner(), json!({"channel": "general", "text": "@ada"})).await;
+        let got = service.next().await;
+        assert_eq!((got.who.as_str(), &got.says["title"]), ("ada-there", &json!("olga-other in #general · other")));
+        assert!(got.says["url"].as_str().unwrap().starts_with("/other/c/"));
+    }
+
+    #[tokio::test]
+    async fn a_browser_that_took_it_back_is_forgotten_and_any_other_failure_is_not() {
+        let s = TestServer::start().await;
+        let mut service = Service::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        for status in [StatusCode::NOT_FOUND, StatusCode::GONE] {
+            service.subscribe(&s.app, &ada, "ada").await;
+            for other in [StatusCode::TOO_MANY_REQUESTS, StatusCode::INTERNAL_SERVER_ERROR, StatusCode::FORBIDDEN] {
+                service.answers(other);
+                say(&ben, json!({"channel": "general", "text": "@ada"})).await;
+                service.next().await;
+            }
+            service.is_quiet().await;
+            assert_eq!(subscribed(&s).await, ["ada"]);
+            service.answers(status);
+            say(&ben, json!({"channel": "general", "text": "@ada"})).await;
+            service.next().await;
+            soon_subscribed(&s, &[]).await;
+        }
+    }
+
+    /// A push service that takes the connection and says nothing.
+    #[tokio::test]
+    async fn nobody_waits_for_a_push_service() {
+        let s = TestServer::start().await;
+        let silent = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", silent.local_addr().unwrap());
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        let service = Service { url, ..Service::start().await };
+        service.subscribe(&s.app, &ada, "ada").await;
+        let sent = say(&ben, json!({"channel": "general", "text": "@ada"}));
+        timeout(Duration::from_secs(5), sent).await.expect("the message waited for the push");
+        timeout(Duration::from_secs(5), silent.accept()).await.expect("nothing was sent").unwrap();
+    }
+
+    /// Who presses Send and puts the phone away.
+    #[tokio::test]
+    async fn it_goes_out_when_whoever_wrote_it_is_gone() {
+        let s = TestServer::start().await;
+        let mut service = Service::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        service.subscribe(&s.app, &ada, "ada").await;
+        // The database is busy, so that the message waits.
+        let (held, holds) = tokio::sync::oneshot::channel();
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let store = s.app.store.clone();
+        let busy = tokio::spawn(async move {
+            let hold = store.write(move |_, _| {
+                let _ = held.send(());
+                let _ = wait.recv();
+                Ok(())
+            });
+            hold.await.unwrap();
+        });
+        holds.await.unwrap();
+        let request = ben.request(axum::http::Method::POST, &ben.path("message.send"));
+        let request = request.json(&json!({"channel": "general", "text": "@ada"})).timeout(Duration::from_millis(300));
+        assert!(request.send().await.is_err_and(|e| e.is_timeout()));
+        // Until the server has seen that the connection is closed.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        go.send(()).unwrap();
+        busy.await.unwrap();
+        assert_eq!(service.next_for(1).await, ["ada"]);
+    }
+
+    #[tokio::test]
+    async fn nothing_of_the_demo_leaves_the_server() {
+        let s = TestServer::with(Options { demo: true, empty: true, ..Default::default() }).await;
+        let mut service = Service::start().await;
+        let (_, _, mia) = s.nobody().at("harbour-bikes").sign_in("auth.demo", json!({"handle": "mia"})).await;
+        let (_, _, tom) = s.nobody().at("harbour-bikes").sign_in("auth.demo", json!({"handle": "tom"})).await;
+        service.subscribe(&s.server.at("harbour-bikes"), &mia, "mia").await;
+        // It is stored, as anywhere else.
+        mia.call("push.key", nothing()).await;
+        mia.call("push.subscribe", Browser::at("https://fcm.googleapis.com/fcm/send/mia").input()).await;
+        say(&tom, json!({"channel": "general", "text": "@mia"})).await;
+        service.is_quiet().await;
+    }
+}
+
+mod signing_out {
+    use super::*;
+
+    /// Ada has two browsers and is in two workspaces, Ben has one browser.
+    async fn everyone(s: &TestServer, other: &Workspace, service: &Service) -> (Client, Client) {
+        let (ada, there) = (s.member("ada").await, other.member("ada").await);
+        // The same browser, so the same session.
+        let there = ada.at(&there.address).with_id(there.id);
+        let phone = ada.with_session().await;
+        service.subscribe(&s.app, &ada, "ada").await;
+        service.subscribe(&other.app, &there, "ada-there").await;
+        service.subscribe(&s.app, &phone, "ada-phone").await;
+        service.subscribe(&s.app, &s.member("ben").await, "ben").await;
+        (ada, phone)
+    }
+
+    #[tokio::test]
+    async fn a_session_takes_its_pushes_with_it_in_every_workspace() {
+        for how in ["here", "from another device", "with its passkey"] {
+            let s = TestServer::start().await;
+            let other = s.workspace("other").await;
+            let mut service = Service::start().await;
+            let (ada, phone) = everyone(&s, &other, &service).await;
+            let left: &[&str] = &["ada-phone", "ben"];
+            match how {
+                "here" => drop(ada.call("auth.logout", nothing()).await),
+                "from another device" => {
+                    let list = ada.call("auth.sessions", nothing()).await;
+                    let hers = list["items"].as_array().unwrap().iter().find(|one| one["current"] == true);
+                    let session = &hers.unwrap()["id"];
+                    phone.call("auth.revoke_session", json!({"session_id": session})).await;
+                }
+                _ => {
+                    let add =
+                        "INSERT INTO passkeys (account_id, credential_id, data, host, name, created_at, last_used_at)
+                               SELECT id, CAST(?1 AS BLOB), '{}', 'localhost', 'x', 0, 0 FROM accounts WHERE handle = 'ada'";
+                    let add = s.server.accounts.write(move |tx, _| {
+                        tx.execute(add, ["1"])?;
+                        Ok(tx.execute(add, ["2"])?)
+                    });
+                    add.await.unwrap();
+                    let id = s.ask_server("SELECT json(min(id)) FROM passkeys").await;
+                    phone.call("passkey.remove", json!({"passkey_id": id})).await;
+                }
+            }
+            assert_eq!(subscribed(&s).await, left, "{how}");
+            assert_eq!(subscribed(&other).await.len(), 0, "{how}");
+            say(&s.owner(), json!({"channel": "general", "text": "@channel"})).await;
+            assert_eq!(service.next_for(2).await, left);
+            say(&other.owner(), json!({"channel": "general", "text": "@channel"})).await;
+            service.is_quiet().await;
+        }
+    }
+
+    /// The end of a session is written in another database, and a crash can come in between.
+    #[tokio::test]
+    async fn before_it_sends_the_server_looks_whether_the_session_is_there() {
+        let s = TestServer::start().await;
+        let other = s.workspace("other").await;
+        let mut service = Service::start().await;
+        everyone(&s, &other, &service).await;
+        let end = "DELETE FROM sessions WHERE id = (SELECT min(id) FROM sessions WHERE account_id =
+                   (SELECT id FROM accounts WHERE handle = 'ada'))";
+        s.server.accounts.write(move |tx, _| Ok(tx.execute(end, [])?)).await.unwrap();
+        say(&s.owner(), json!({"channel": "general", "text": "@channel"})).await;
+        assert_eq!(service.next_for(2).await, ["ada-phone", "ben"]);
+        soon_subscribed(&s, &["ada-phone", "ben"]).await;
+        service.is_quiet().await;
+        // Nobody wrote anything there, so the clean-up takes that one.
+        assert_eq!(subscribed(&other).await, ["ada-there"]);
+        let s = s.restart().await;
+        // It is done before the first answer.
+        s.nobody().call("server.info", nothing()).await;
+        assert_eq!(s.server.at("other").store.read(store::subscribed_sessions).await.unwrap(), [0; 0]);
+        assert_eq!(subscribed(&s).await, ["ada-phone", "ben"]);
+    }
+
+    #[tokio::test]
+    async fn who_is_deactivated_gets_nothing_more() {
+        let s = TestServer::start().await;
+        let service = Service::start().await;
+        let gus = s.member("gus").await;
+        service.subscribe(&s.app, &gus, "gus").await;
+        let now = s.clock().now();
+        s.app.store.write(move |tx, _| store::deactivate(tx, gus.id, now)).await.unwrap();
+        assert_eq!(subscribed(&s).await.len(), 0);
+    }
+}

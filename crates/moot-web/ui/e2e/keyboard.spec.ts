@@ -150,7 +150,7 @@ test.describe("with the demo team", () => {
     await expect(palette(page).getByRole("group", { name: "Recent" }).getByRole("option", { name: "random" })).toHaveCount(1); // of that one she hears nothing
     for (const name of ["website", "Tom Becker", "deploys"]) await expect(palette(page).getByRole("group", { name: "Recent" }).getByRole("option", { name })).toHaveCount(0);
     await expect(palette(page).getByRole("group", { name: "Recent" }).getByRole("option", { name: "general" })).toHaveCount(0); // one is there
-    await expect(palette(page).getByRole("group", { name: "Actions" }).getByRole("option")).toHaveText([/New message/, /New channel/, /Browse channels/, /Invite people/, /Settings/, /Keyboard shortcuts/, /light theme/, /dark theme/, /Sign out/]);
+    await expect(palette(page).getByRole("group", { name: "Actions" }).getByRole("option")).toHaveText([/New message/, /New channel/, /Browse channels/, /Invite people/, /Notifications/, /Settings/, /Keyboard shortcuts/, /light theme/, /dark theme/, /Sign out/]);
     await keys.type("wO");
     await expect(rows(page)).toHaveText([/^workshop$/, /Workshop bot/]);
     await expect(rows(page).first().locator("b")).toHaveText("wo");

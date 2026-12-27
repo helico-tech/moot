@@ -162,8 +162,9 @@ pub fn uid_of(tx: &Transaction, user_id: i64) -> Result<Option<Uid>> {
     Ok(tx.prepare_cached("SELECT account FROM users WHERE id = ?1")?.query_row([user_id], |r| r.get(0))?)
 }
 
-/// From here on this workspace does not exist for them.
+/// From here on this workspace does not exist for them, and nothing of it reaches their devices.
 pub fn deactivate(tx: &Transaction, user_id: i64, now: Time) -> Result<()> {
+    super::push::remove_subscriptions_of(tx, user_id)?;
     tx.execute("UPDATE users SET deactivated_at = ?2 WHERE id = ?1", params![user_id, now.0])?;
     Ok(())
 }

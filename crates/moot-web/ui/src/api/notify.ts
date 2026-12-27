@@ -1,26 +1,34 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { toast } from "@/components/ui/toast";
 import { call, type Schema, words } from "./client";
-import { BOOT, type Boot, putLevel } from "./events";
+import { BOOT, type Boot, patchBoot, putLevel } from "./events";
 
 export type Level = Schema<"Notify">;
 
-/** The level that somebody wants last, of each channel where one is on its way. */
-const wanted = new Map<number, Level>();
+/** The level that somebody wants last, of each channel where one is on its way, and of all the others. */
+const wanted = new Map<number | "mine", Level>();
 
-/** Says what I hear of a channel. It shows at once, and is undone when the server refuses. */
-export async function setNotify(qc: QueryClient, channel: number, level: Level) {
-  const waits = wanted.has(channel);
-  wanted.set(channel, level);
-  let there = qc.getQueryData<Boot>(BOOT)?.channels.find(({ id }) => id === channel)?.me?.notify ?? null;
-  putLevel(qc, channel, level);
+/** Shows a level at once with `put`, and what the server had again when it refuses. */
+async function change<L extends Level | null>(of: number | "mine", level: Level, there: L, put: (level: L | Level) => void, tell: (level: Level) => Promise<unknown>) {
+  const waits = wanted.has(of);
+  let known: L | Level = there;
+  wanted.set(of, level);
+  put(level);
   if (waits) return;
   // One at a time: two quick choices could arrive the other way round.
   try {
-    for (let want; (want = wanted.get(channel)!) !== there; there = want) await call("channel.set_notify", { channel, notify: want });
+    for (let want; (want = wanted.get(of)!) !== known; known = want) await tell(want);
   } catch (error) {
     toast(words(error), { kind: "error" });
   }
-  wanted.delete(channel);
-  putLevel(qc, channel, there);
+  wanted.delete(of);
+  put(known);
 }
+
+/** Says what I hear of a channel. */
+export const setNotify = (qc: QueryClient, channel: number, level: Level) =>
+  change(channel, level, qc.getQueryData<Boot>(BOOT)?.channels.find(({ id }) => id === channel)?.me?.notify ?? null, (level) => putLevel(qc, channel, level), (notify) => call("channel.set_notify", { channel, notify }));
+
+/** Says what I hear of every channel that has no level of its own. */
+export const setMyNotify = (qc: QueryClient, level: Level) =>
+  change("mine", level, qc.getQueryData<Boot>(BOOT)?.me.notify ?? level, (notify) => qc.setQueryData<Boot>(BOOT, (boot) => boot && patchBoot(boot, { type: "notify.updated", at: 0, data: { notify, membership: null } })), (notify) => call("user.update", { notify }));

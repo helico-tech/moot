@@ -4,7 +4,7 @@ use super::Cx;
 use crate::auth::{self, Opening, SignedIn, still_there};
 use crate::passkeys::{self, What, Whose};
 use crate::store::{self, Transaction};
-use crate::{Server, text};
+use crate::{Server, push, text};
 
 /// How many one account has.
 const MOST: u32 = 20;
@@ -82,7 +82,9 @@ pub async fn remove(server: &Server, cx: &Cx, input: RemovePasskey) -> Result<No
         out.check.push(me.id);
         Ok(Nothing {})
     });
-    Ok(removed.await?)
+    let removed = removed.await?;
+    push::end_old(server).await;
+    Ok(removed)
 }
 
 /// The host name that was asked, when passkeys work there.

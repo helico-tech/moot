@@ -722,6 +722,7 @@ webhooks are removed.
 |---|---|
 | events | older than 30 days, but never the newest row |
 | sessions | not used for 90 days |
+| push subscriptions | when their session has ended: signing out takes them at once, this is for what a crash or another end left |
 | invites | 30 days after they were withdrawn or expired. One that was used up counts from the day on which it would have expired: when the last person joined is not written down |
 | sign-in links | when they have expired |
 | files with no message | 24 hours after the upload, unless they are someone's avatar |
@@ -1549,7 +1550,7 @@ Edits, deletes, reactions and joining notify nobody. "Notified" means:
 A push carries `{"title", "body", "tag", "url"}`. `url` is where a press leads: `/harbour-bikes/c/7?m=42`, and for a reply
 `/harbour-bikes/c/7/t/40?m=42`. Title: `Anna in #plans`, or `Anna` in a DM; with ` · Harbour Bikes` behind it when the person is
 in more than one workspace. Body: the text on one line, a link as its label, without `` ` ``, `*`, `~` and a `#` or `>` that
-starts a line, cut to 140 characters; or `Sent plan.pdf` with no text.
+starts a line, cut to 140 characters, the last of them `…`; or `Sent plan.pdf` with no text, and `Sent plan.pdf, rack.png` for more files.
 Tag: `<workspace id>-message-<id>`. Before it sends, the server looks whether the session of the subscription still exists; when
 not, the subscription goes. TTL 12 hours, header `Urgency: high`. The VAPID `sub` is the public URL when it is HTTPS, else
 `https://moot.helico.app`. It is sent after the commit, tried once, with a 10 second timeout. 404 or 410

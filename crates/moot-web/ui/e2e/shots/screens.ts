@@ -1,9 +1,10 @@
-import type { Locator, Page, Route } from "@playwright/test";
+import { expect, type Locator, type Page, type Route } from "@playwright/test";
 import type { Output } from "../../src/api/client";
 import { box, message, send, toStart } from "../chat";
 import type { TestServer } from "../fixtures";
 import { type Passkey, passkeys, stranger, under } from "../passkey";
 import { callerOf, MIA, NOOR, PRIYA, signIn, TOM, VERA, type Who } from "../person";
+import { fakePushService, subscribed } from "../push";
 import type { Serve } from "../server";
 
 /**
@@ -32,6 +33,8 @@ export type Screen = {
   only?: "desktop" | "phone";
   /** Something on it stays busy: a loading state, or a spinner in the kit. */
   busy?: true;
+  /** It needs a service worker, for the notifications. Without this the browser of the camera has none. */
+  workers?: true;
   /** What the browser may complain about, because this state needs a fault. */
   allow?: RegExp[];
 };
@@ -630,6 +633,16 @@ export const screens: Screen[] = [
     path: "/settings/profile",
     reach: async (page) => { await fill(page, { Name: "Mia L" }); await page.getByRole("button", { name: "Back to settings" }).or(page.getByRole("link", { name: "Back to chat" })).click(); await page.getByRole("alertdialog").waitFor(); },
   },
+  { id: "settings/notifications", path: "/settings/notifications", workers: true },
+  {
+    id: "settings/notifications-on",
+    path: "/settings/notifications",
+    workers: true,
+    before: async (page) => { await fakePushService(page); await page.context().grantPermissions(["notifications"]); },
+    reach: async (page) => { await page.getByRole("switch").click(); await expect.poll(() => subscribed(page)).toEqual(["/harbour-bikes/"]); },
+  },
+  // A headless browser refuses for whoever is asked.
+  { id: "settings/notifications-blocked", path: "/settings/notifications", workers: true, reach: async (page) => { await page.getByRole("switch").click(); await page.getByText("Your browser blocks notifications").waitFor(); } },
   { id: "settings/invites", path: "/settings/invites" },
   { id: "settings/invites-member", path: "/settings/invites", as: PRIYA },
   { id: "settings/invites-empty", path: "/settings/invites", server: "empty", before: ownServer },
