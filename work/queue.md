@@ -59,7 +59,6 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | M6-03 | [One person can fill the disk of the server with uploads](issues/upload-quota.md) |
 | when somebody has an account there | [Railway and Render](issues/railway-and-render.md) |
 | M5-07 | [Without the system's certificates moot says only "builder error"](issues/no-certificates.md) |
-| M5-09 | [With the keyboard of a phone open, the newest message is sometimes not in view](issues/keyboard-hides-the-newest.md) |
 | the next change that takes away or renames something in an answer | [A page from before an upgrade can meet answers that it cannot read](issues/old-page-new-answers.md) |
 | when somebody runs moot in such a network | [A server that reaches the internet only through a proxy cannot send webhooks](issues/webhooks-behind-a-proxy.md) |
 | M6-03 | [A webhook can reach an address that moot cannot see as its own](issues/addresses-that-moot-cannot-see.md) |

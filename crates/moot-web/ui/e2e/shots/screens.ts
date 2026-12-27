@@ -388,7 +388,7 @@ export const screens: Screen[] = [
     at: "server",
     before: (page) => page.route("**/api/v1/account.show", async (route) => {
       const response = await route.fetch(), mine = (await response.json()) as Output<"account.show">;
-      await route.fulfill({ response, json: { ...mine, workspaces: { ...mine.workspaces, items: [] } } });
+      await route.fulfill({ response, json: { ...mine, workspaces: [] } satisfies Output<"account.show"> });
     }),
   },
   { id: "invite/empty", path: inviteLink(), as: "nobody", allow: [/401/] },
