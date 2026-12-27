@@ -764,6 +764,11 @@ fn run_with(home: &Path, args: &[&str], stdin: &str) -> (Option<i32>, String, St
 /// Runs a command at a terminal, where somebody types this once it asks: how it ended, and all that the terminal shows. `script` makes the
 /// terminal; macOS and Linux each have their own.
 fn at_a_terminal(home: &Path, args: &[&str], answer: &str) -> (Option<i32>, String) {
+    at_a_terminal_while(home, args, answer, || ())
+}
+
+/// The same, with something that happens while the question stands there.
+fn at_a_terminal_while(home: &Path, args: &[&str], answer: &str, meanwhile: impl Fn()) -> (Option<i32>, String) {
     let program = env!("CARGO_BIN_EXE_moot");
     let mut script = Command::new("/usr/bin/script");
     if cfg!(target_os = "macos") {
@@ -780,6 +785,7 @@ fn at_a_terminal(home: &Path, args: &[&str], answer: &str) -> (Option<i32>, Stri
     while stdout.read(&mut byte).unwrap() > 0 {
         shown.push(byte[0]);
         if !typed && shown.ends_with(b"[y/N] ") {
+            meanwhile();
             stdin.write_all(answer.as_bytes()).unwrap();
             typed = true;
         }
@@ -1031,11 +1037,29 @@ async fn asks_first() {
     let line = "Leave a channel?\n#money. Nobody else is in it. Once you leave, nobody can read it any more.\nIn Harbour Bikes.\n";
     assert!(code == Some(2) && shown.starts_with(line), "{shown}");
 
+    // Yes is to what was shown, whoever has the name by then.
+    for name in ["old-notes", "website"] {
+        assert_eq!(run(home, &["channel", "create", name]).0, Some(0));
+    }
+    let (code, shown) = at_a_terminal_while(home, &["channel", "archive", "old-notes"], "y\n", || {
+        for (from, to) in [("old-notes", "old-notes-2"), ("website", "old-notes")] {
+            assert_eq!(run(home, &["channel", "update", from, "--name", to]).0, Some(0));
+        }
+    });
+    assert_eq!(code, Some(0), "{shown}");
+    let is_archived = |name: &str| {
+        let shown: Value = serde_json::from_str(&run(home, &["channel", "show", name, "--json"]).1).unwrap();
+        !shown["archived_at"].is_null()
+    };
+    assert_eq!((is_archived("old-notes-2"), is_archived("old-notes")), (true, false));
+
     // The log says what a token did that destroys, or what only one that may manage can: what it hit, and never a text or a secret.
     let input = json!({"name": "clean-up", "may": "manage", "manage_days": 1});
     let token: Value = post(&server, "token.create", &cookie, input.to_string()).await.json().await.unwrap();
     login(home, &format!("{}/harbour-bikes", server.url()), token["secret"].as_str().unwrap());
     assert_eq!(run(home, &["channel", "archive", "money", "--sure"]).0, Some(0));
+    // The name of a private channel is no more for the log than a text is.
+    assert_eq!(run(home, &["channel", "unarchive", "money"]).0, Some(0));
     assert_eq!(run(home, &["user", "create-bot", "stock-bot", "Stock Bot"]).0, Some(0));
     assert_eq!(run(home, &["webhook", "list"]).0, Some(0));
     let log = fs::read_to_string(&server.log).unwrap();
@@ -1045,13 +1069,18 @@ async fn asks_first() {
     let all = [
         &deleted("1"),
         &deleted("2"),
+        "channel.archive channel=3, by user 1 with token 1",
         "channel.archive channel=2, by user 1 with token 2",
+        "channel.unarchive channel=2, by user 1 with token 2",
         "user.create_bot handle=\"stock-bot\", by user 1 with token 2",
         "webhook.list, by user 1 with token 2",
     ];
     assert_eq!(did, all);
     assert!(lines.iter().all(|(at, _)| at.len() == 17 && at.ends_with('Z')), "{lines:?}");
-    assert!(!log.contains("rack") && !log.contains("Stock Bot") && !log.contains("moot_"), "{log}");
+    assert!(
+        !log.contains("rack") && !log.contains("Stock Bot") && !log.contains("money") && !log.contains("moot_"),
+        "{log}"
+    );
 }
 
 /// Writes in `#general`.

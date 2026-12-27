@@ -190,7 +190,7 @@ Every list has one envelope. The API answers with it and the CLI prints it:
 | `field` | the input at fault, also one that is missing, unknown or of the wrong type; or `null`. A field that nobody knows is cut to 64 characters. Until M5-17 it is `session` or `provider` in one case that is about no input ([fresh sessions](#a-fresh-session)) |
 | `retry_after` | whole seconds to wait. Any code can have it; today only `rate_limited` does. The `Retry-After` header says the same |
 | `open_url` | the page where a person can solve it. `unauthorized` has it when there is no key, or one that no longer works: `<url>/<workspace>/settings/tokens`, where one makes a token, and at the server `<url>/login`. `forbidden` has it when only the token stands in the way ([what a token may do](#what-a-token-may-do)): the same page. It is made from the address that was asked, so it tells nothing about whether a workspace is there |
-| `about` | what would happen, for a person who has to mean it: `{action, workspace?, lines}`. `invalid` with the field `sure` has it ([asking first](#asking-first)) |
+| `about` | what would happen, for a person who has to mean it: `{action, workspace?, lines, input}`. `invalid` with the field `sure` has it ([asking first](#asking-first)) |
 | `question`, `expires_at`, `prove` | for what a person has to say yes to in the browser: the text to send back, when it is over, and `passkey` or `provider` to show again. Always `null` until M5-17 |
 
 **The input is compared with the schema of the operation** before the handler reads it, over HTTP and MCP alike, and the answer names the field:
@@ -274,7 +274,7 @@ for it. A row without one does not compile, and there is no word for "not here".
 | The word | Rows | With a token | In the web app |
 |---|---|---|---|
 | `read` | look at what a member can look at, and signing out | every token | as you are signed in |
-| `write` | what a member writes: messages, files, channels, your own name and status | a token that may write | the same |
+| `write` | what a member writes: messages, files, channels, your own name and status. Every [step](#steps) too: with `presence.set` one is there for all to see | a token that may write | the same |
 | `manage` | what an admin does, and what ends or lets in | a token that may manage | the same |
 | `passkey` | what gives power, or takes away everything | a token that may manage, and a person who says yes in the browser with a passkey | a [fresh session](#a-fresh-session), where section 4 says so |
 | `browser` | what only a browser can do: make a passkey, go to the login provider, show notifications | a token that may manage, and a person who does it in the browser | the button that is there |
@@ -304,8 +304,8 @@ Whoever makes a token says it, and it is one of three:
 | `manage` | all that its person may do |
 
 - **With `read` and `write` a token has the rights of a member, whatever its person is.** That of an admin cannot delete what somebody else
-  wrote. The person's role and the token's are looked up at each call, and again in the transaction that writes: `store::rights` is the one
-  place for that.
+  wrote. The person's role and the token's are looked up at each call. What changes a person, a token or a webhook looks them up again in the
+  transaction that writes: `store::rights` is the one place for that.
 - **Manage ends by itself,** after 1 to 90 days, and 7 when nobody says. From then on the token may write, so a terminal goes on chatting.
   An answer has what it may do now.
 - **When somebody's role changes, up or down, their tokens that may manage become `write`,** in the same transaction. Else one that they
@@ -333,7 +333,8 @@ the answer says what would:
 { "error": { "code": "invalid", "field": "sure",
              "message": "Delete a message for everyone? Nothing happened yet. Send sure when you mean it.",
              "about": { "action": "Delete a message for everyone", "workspace": "Harbour Bikes",
-                        "lines": ["@tom in #website, 3 December: “The new rack is in.”", "and 2 files"] } } }
+                        "lines": ["@tom in #website, 3 December: “The new rack is in.”", "and 2 files"],
+                        "input": { "message_id": 4210 } } } }
 ```
 
 - `action` is the first line of the row. The checks of the handler come first, so `not_found` and "Make someone else an owner first." come
@@ -342,6 +343,8 @@ the answer says what would:
   between “ and ”, on one line, at most 80 characters. In it each “, ” and " becomes ', and control and direction characters go. So nothing in it can end the quote
   and go on as the server. One function does that for all three.
 - What runs is what was checked: the handler gets the ids, not the handles and names that were typed.
+- `input` is what to send with the yes: the input with ids for the names that were typed. A name can belong to another channel by the time that
+  somebody says yes. So a terminal sends `input` with `sure`, and an agent should.
 - A day in a line is that of UTC.
 
 | Row | Its lines |
@@ -351,7 +354,7 @@ the answer says what would:
 | `channel.archive` | #website, 11 people |
 | `channel.leave`, a private one only | #money. You can come back only when someone adds you. (the last one in it: #money. Nobody else is in it. Once you leave, nobody can read it any more.) |
 | `channel.add_member`, a private one only | @priya, into #money. They can then read all 1,240 messages in it. (one: the one message in it. None: what is written in it.) |
-| `channel.remove_member` | @priya, out of #website |
+| `channel.remove_member` | @priya, out of #website (yourself: as `channel.leave`, so only at a private one) |
 | `user.deactivate` | @priya, “Priya Nair” |
 | `token.revoke` | “laptop”, of @mia, last used 2 hours ago · This is the one that you are using. |
 | `invite.revoke` | made by @tom, 3 of 10 used, works until 10 January |
@@ -361,12 +364,12 @@ the answer says what would:
 |---|---|
 | Web app | its dialog says it, and the button sends `sure` |
 | Terminal | it prints "Delete a message for everyone?", the lines below it and "In Harbour Bikes.", and asks "Go on? [y/N]". Yes sends `sure`. Anything else: "Nothing happened.", exit 2. `--sure` skips the question. Without a terminal, and with `--json`, it does not ask and does not guess: it says what the server says, with the same lines, exit 2 |
-| Agent | the same error, until it sends `sure`. The tool has the destructive hint, so many clients ask their person first |
+| Agent | the same error, until it sends `input` with `sure`. The tool has the destructive hint, so many clients ask their person first |
 
 The server cannot see whether a person stood behind a `sure`. It stops a slip, not somebody who wants to.
 
 **The log** has a line for every row with `manage` or `sure` that a token called and that was done: when, the workspace, who, which token, and what it hit,
-as numbers and handles. Never the text.
+as numbers and handles. Never the text, and a channel never by its name.
 
 ### Steps
 
@@ -1618,7 +1621,7 @@ changes. In a private channel they can read all of its past.
 
 **`channel.remove_member`** — In: `<channel>: ChannelRef`, `<user>: UserRef`, [`sure`](#asking-first). Out: `{}`. Who: can read; not a
 DM; admin or its creator. Errors: `conflict` for the general channel. Events: `member.left`. Not in it:
-nothing changes. Yourself: the same as `channel.leave`.
+nothing changes. Yourself: the same as `channel.leave`, and it asks the same.
 
 **`channel.mark_read`** — In: `<channel>: ChannelRef`, `message_id?: Id` (default: the newest). Out:
 `Membership`. Who: in. Errors: `invalid` for a message of another channel. Events: `read.updated`. The mark
@@ -2280,7 +2283,7 @@ Token buckets in memory: a bucket holds `size` and refills at the given rate. Em
 | uploads | user of a workspace | 60 | 1 a second |
 | `/hooks/{token}` | webhook | 30 | 1 a second |
 | every other operation | session or token, or the address when there is none | 300 | 20 a second |
-| what destroys: a row with [`sure`](#asking-first) where it was needed, and every `message.edit`, which keeps nothing of the old text | session or token | 30 | 1 every 10 seconds |
+| what destroys: a row with [`sure`](#asking-first) where it was needed, but for `channel.add_member` in the web app, and every `message.edit`, which keeps nothing of the old text | session or token | 30 | 1 every 10 seconds |
 | what makes something for everybody: `channel.create`, `user.create_bot`, and a direct message that is new | user of a workspace | 30 | 1 a minute |
 
 The last two come on top of the others. A question that nobody answered costs nothing, and neither does `dm.open` of one that is there, or a

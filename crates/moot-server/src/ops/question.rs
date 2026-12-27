@@ -2,7 +2,7 @@
 
 use std::pin::Pin;
 
-use moot_api::{About, ApiError, Right};
+use moot_api::{About, ApiError, ChannelRef, Right};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -38,36 +38,48 @@ pub async fn meant(app: &App, cx: &Cx, op: &Row, fields: Map<String, Value>) -> 
         input = found.input;
         if let Some(lines) = found.lines {
             if !is_sure {
-                return Err(question(app, op.action, lines).await?);
+                return Err(question(app, op.action, lines, &input).await?);
             }
             asked = true;
         }
     }
-    // An edit keeps nothing of the old text.
-    if app.limits && (asked || op.id == "message.edit") {
+    // An edit keeps nothing of the old text. And whoever lets a team into a channel destroys nothing; a program that does it can be a thief's.
+    let is_kind = op.id == "channel.add_member" && cx.caller()?.token().is_none();
+    if app.limits && (asked && !is_kind || op.id == "message.edit") {
         app.buckets.check_destroys(cx.caller()?)?;
     }
     Ok((input, asked))
 }
 
 /// The sentence has the server's own words only. What others wrote is in the lines.
-async fn question(app: &App, action: &str, lines: Vec<String>) -> Result<ApiError, ApiError> {
+async fn question(app: &App, action: &str, lines: Vec<String>, input: &Value) -> Result<ApiError, ApiError> {
     let workspace = app.store.read(store::workspace).await?.name;
-    let about = About { action: action.into(), workspace: Some(workspace), lines };
+    let mut input = input.as_object().cloned().unwrap_or_default();
+    input.retain(|name, value| name != "sure" && !value.is_null());
+    let about = About { action: action.into(), workspace: Some(workspace), lines, input };
     let text = format!("{} Nothing happened yet. Send sure when you mean it.", about.question());
     Ok(ApiError { about: Some(Box::new(about)), ..invalid(text).at("sure") })
 }
 
 /// For the log, once a token did what destroys something, or what only one that may manage can: when, who, with which token, and what it
 /// hit. Ids and handles, and never a text or a name.
-pub fn line(app: &App, cx: &Cx, op: &Row, asked: bool, input: &Value) -> Option<String> {
+pub async fn line(app: &App, cx: &Cx, op: &Row, asked: bool, input: &Value) -> Option<String> {
     let caller = cx.asks.caller.as_ref()?;
     let token = caller.token()?;
     if !asked && !matches!(op.right, Some(Right::Manage | Right::Passkey)) {
         return None;
     }
     let is_id = |name: &str| name.ends_with("_id") || matches!(name, "channel" | "user" | "handle");
-    let hit = input.as_object().into_iter().flatten().filter(|(name, value)| is_id(name) && !value.is_null());
+    let mut hit = input.as_object()?.clone();
+    if let Some(channel) = hit.get_mut("channel")
+        && let Some(name) = channel.as_str().map(String::from)
+    {
+        // The name of a private one is a secret. Without an id the call fails, and has no line.
+        let me = caller.id;
+        let id = app.store.read(move |tx| store::readable(tx, &ChannelRef::Name(name), me)).await;
+        *channel = id.map_or(Value::Null, Value::from);
+    }
+    let hit = hit.iter().filter(|(name, value)| is_id(name) && !value.is_null());
     // As JSON, so nothing that was typed ends the line.
     let hit: String = hit.map(|(name, value)| format!(" {name}={value}")).collect();
     let (now, user) = (time::show(app.clock.now().0), caller.id);

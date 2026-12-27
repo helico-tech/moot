@@ -680,6 +680,22 @@ test.describe("with the demo team", () => {
     await expect(chat(page, "website")).not.toContainText("is archived");
   });
 
+  test("on a phone with the keyboard open one still sees what they can then read", async () => {
+    const page = await mia.open("/c/money", { size: "phone" });
+    await page.setViewportSize({ width: 390, height: 508 }); // what a keyboard leaves
+    await inMenu(page, "Add people");
+    const add = dialog(page).getByRole("combobox", { name: "People" }), says = dialog(page).getByText(/They can then read all \d+ messages in #money\./);
+    await add.fill("priya");
+    await page.getByRole("option", { name: "Priya Nair" }).click();
+    await expect(button(page, "Remove Priya Nair")).toBeVisible();
+    await expect(add).toHaveAccessibleDescription(/They can then read all \d+ messages in #money\./);
+    // Without scrolling, and with nothing over it.
+    await expect.poll(() => says.evaluate((line) => {
+      const { left, right, top, bottom } = line.getBoundingClientRect(), middle = (left + right) / 2;
+      return [top + 2, bottom - 2].every((y) => line.contains(document.elementFromPoint(middle, y)));
+    })).toBe(true);
+  });
+
   test("people are added by name or handle, and the dialog says who cannot be @webkit", async () => {
     const page = await mia.open("/c/money"), add = dialog(page).getByRole("combobox", { name: "People" }), option = page.getByRole("option");
     for (const name of ["Add people", "Edit channel"]) await expect(page.getByRole("group", { name: "#money" }).getByRole("button", { name })).toBeVisible();
@@ -701,7 +717,7 @@ test.describe("with the demo team", () => {
     await add.fill("bot");
     await expect(option).toContainText(["Bot"]);
     await add.press("Enter");
-    await expect(add).toHaveAccessibleDescription("Admins can read what a bot can read.");
+    await expect(add).toHaveAccessibleDescription(/^They can then read all \d+ messages in #money\. Admins can read what a bot can read\.$/);
     // What does not get through stays, and what did does not go again.
     mia.expectErrors(/500/);
     await page.route("**/api/v1/channel.add_member", (route) => (route.request().postDataJSON() as { user: number }).user === 12 ? route.fulfill({ status: 500 }) : route.continue());

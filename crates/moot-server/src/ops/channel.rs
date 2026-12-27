@@ -126,16 +126,19 @@ pub mod asks {
         let asked = app.store.read(move |tx| {
             let (channel, name) = named(tx, &input.channel, me)?;
             can_be_left(tx, channel.id, &name)?;
-            let hurts = channel.kind == ChannelKind::Private && channel.me.is_some();
-            let line = match channel.member_count {
-                ..=1 => {
-                    format!("#{name}. Nobody else is in it. Once you leave, nobody can read it any more.")
-                }
-                _ => format!("#{name}. You can come back only when someone adds you."),
-            };
-            Asked::new(LeaveChannel { channel: ChannelRef::Id(channel.id), ..input }, hurts.then(|| vec![line]))
+            Asked::new(LeaveChannel { channel: ChannelRef::Id(channel.id), ..input }, leaving(&channel, &name))
         });
         Ok(asked.await?)
+    }
+
+    /// What it means to go oneself. `None`: they can come back, or are not in it.
+    fn leaving(channel: &Channel, name: &str) -> Option<Vec<String>> {
+        let hurts = channel.kind == ChannelKind::Private && channel.me.is_some();
+        let line = match channel.member_count {
+            ..=1 => format!("#{name}. Nobody else is in it. Once you leave, nobody can read it any more."),
+            _ => format!("#{name}. You can come back only when someone adds you."),
+        };
+        hurts.then(|| vec![line])
     }
 
     /// Everybody can read a public one already.
@@ -163,9 +166,13 @@ pub mod asks {
         let caller = cx.caller()?.clone();
         let asked = app.store.read(move |tx| {
             let (channel, name, user) = removable(tx, &input, &caller)?;
-            let is_in = store::member(tx, channel.id, user.id)?.is_some();
-            let line = format!("@{}, out of #{name}", user.handle);
-            Asked::new(member(&channel, &user, input.sure), is_in.then(|| vec![line]))
+            let lines = if user.id == caller.id {
+                leaving(&channel, &name)
+            } else {
+                let is_in = store::member(tx, channel.id, user.id)?.is_some();
+                is_in.then(|| vec![format!("@{}, out of #{name}", user.handle)])
+            };
+            Asked::new(member(&channel, &user, input.sure), lines)
         });
         Ok(asked.await?)
     }

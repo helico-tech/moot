@@ -5554,12 +5554,18 @@
               "type": "string"
             },
             "description": "To whom or to what, in names. What others wrote stands between quotes."
+          },
+          "input": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "What to send with the yes: the input with ids for names. A name can belong to something else by then."
           }
         },
         "required": [
           "action",
           "workspace",
-          "lines"
+          "lines",
+          "input"
         ],
         "description": "What a question is about."
       },

@@ -88,7 +88,7 @@ export function People() {
                 {runs && (
                   <>
                     {ROLES.filter(([one]) => one !== role && (one !== "owner" || me.role === "owner")).map(([one, , label]) => <MenuItem key={one} icon={one === "member" ? "user" : "settings"} onClick={() => void setRole(user, one)}>{label}</MenuItem>)}
-                    <MenuNote>Their tokens that may manage can only write from then on.</MenuNote>
+                    <MenuNote>With a new role, their Manage tokens can only write.</MenuNote>
                     <MenuLine />
                     <MenuItem icon="leave" danger onClick={() => { setAsked(user); setAsks(true); }}>Deactivate</MenuItem>
                   </>

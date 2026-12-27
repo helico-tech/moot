@@ -96,10 +96,13 @@ pub fn run(name: &str, args: &ArgMatches) -> ExitCode {
         let output = match op.id {
             "message.send" => send(&client, input).await?,
             _ => match client.call(op.id, &input).await {
-                Err(e) if !as_json && at_a_terminal() && e.about().is_some() => {
-                    if !e.about().is_some_and(|about| go_on(&about)) {
+                Err(e) if !as_json && at_a_terminal() => {
+                    let Some(about) = e.about() else { return Err(e) };
+                    if !go_on(&about) {
                         return Err(Failure::here(ErrorCode::Invalid, "Nothing happened."));
                     }
+                    // What was shown, and not what was typed: somebody can have given that name to another channel meanwhile.
+                    let mut input = Value::Object(about.input);
                     input["sure"] = true.into();
                     client.call(op.id, &input).await?
                 }

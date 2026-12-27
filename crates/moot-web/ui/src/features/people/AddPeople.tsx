@@ -69,6 +69,8 @@ export function AddPeople({ channel, invite, ref }: Props & { ref: Ref<Ask> }) {
     if (still()) setSending(false);
     return left.length === 0;
   };
+  // In the room below the field, so that it is there on a phone with the keyboard open too, and is said with the field.
+  const reads = secret && [`They can then read ${all(shown?.message_count ?? 0)} in #${name}.`, chosen.some((user) => user.kind === "bot") && "Admins can read what a bot can read."].filter(Boolean).join(" ");
   const nobody = (typed: string) => {
     const wanted = typed.trim(), one = active.find((user) => contains(user.name, wanted) || contains(`@${user.handle}`, wanted));
     if (!wanted) return "You picked everyone.";
@@ -94,10 +96,9 @@ export function AddPeople({ channel, invite, ref }: Props & { ref: Ref<Ask> }) {
       buttons={<><DialogClose /><Button type="submit" variant="primary" loading={sending}>Add</Button></>}
     >
       {failure && <FormNotice kind="error">{failure}</FormNotice>}
-      <Field label="People" error={wrong} hint={secret && chosen.some((user) => user.kind === "bot") && "Admins can read what a bot can read."}>
+      <Field label="People" error={wrong} hint={reads}>
         <Combobox many options={options.map((user) => ({ id: user.id, name: user.name, note: `@${user.handle}`, user }))} placeholder="Name or handle" empty={nobody} value={picked} onValueChange={pick} />
       </Field>
-      {secret && <p className="text-muted-foreground">{`They can then read ${all(shown?.message_count ?? 0)} in #${name}.`}</p>}
     </Dialog>
   );
 }

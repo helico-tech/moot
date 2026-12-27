@@ -1,10 +1,11 @@
 mod set {
     use std::time::Duration;
 
+    use moot_api::May;
     use moot_server::events::Times;
     use serde_json::{Value, json};
 
-    use crate::ops::{is, refused_without_a_session};
+    use crate::ops::{is, needs_another_key, refused_without_a_session};
     use crate::server::{Client, Events, Options, TestServer, nothing};
 
     const PING: Duration = Duration::from_millis(50);
@@ -108,6 +109,15 @@ mod set {
         let mut events = bot.events().await;
         is(bot.fails("presence.set", input).await, 403, "Only a person can do this.");
         assert_eq!((events.up_to_now().await, at_boot(&bot).await), (vec![], json!([])));
+
+        // With a token that may only read nobody makes its person active, or away: that would keep their phone silent.
+        let ada = s.member("ada").await;
+        let reads = ada.with_token_that(May::Read).await;
+        let _hers = reads.events().await;
+        for state in ["active", "away"] {
+            needs_another_key(reads.fails("presence.set", json!({"state": state})).await);
+        }
+        assert_eq!(at_boot(&bot).await, json!([]));
     }
 
     #[tokio::test]

@@ -33,11 +33,15 @@ pub fn line(text: &str) -> String {
 /// What others wrote or chose, in a line of the server: between quotes, on one line, at most 80 characters. Nothing in it ends the quote or
 /// turns the text around, so it never sounds like the server. The only place that does this: contract.md, section 1, "Asking first".
 pub fn quoted(text: &str) -> String {
-    let marks = |c: char| matches!(c, '“' | '”' | '„' | '‟' | '"' | '＂' | '″' | '‶' | '〝' | '〞' | '〟');
+    let marks = |c: char| {
+        matches!(c, '“' | '”' | '„' | '‟' | '"' | '＂' | '″' | '‶' | '〝' | '〞' | '〟')
+            || matches!(c, '❝' | '❞' | '❠' | 'ʺ' | 'ˮ')
+    };
     // Marks of a direction and other signs that nobody sees, beside those of `line`.
     let hidden = |c: char| {
         matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}')
             || matches!(c, '\u{feff}' | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e007f}')
+            || matches!(c, '\u{34f}' | '\u{115f}' | '\u{1160}' | '\u{3164}' | '\u{ffa0}')
     };
     let plain: String = line(text).chars().filter(|c| !hidden(*c)).map(|c| if marks(c) { '\'' } else { c }).collect();
     let mut shown: String = plain.chars().take(MAX_QUOTED).collect();

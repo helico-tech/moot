@@ -120,6 +120,8 @@ const levels = (isBots: boolean): { value: May; label: string; hint: string }[] 
   { value: "write", label: "Write", hint: `Also write messages, and change what is ${isBots ? "its own" : "yours"}` },
   ...(isBots ? [] : [{ value: "manage" as const, label: "Manage", hint: "Do everything that you may do. For the big things it still asks you" }]),
 ];
+/** On a small phone the line comes below what is in view. Always the same function, so only when it comes. */
+const intoView = (line: HTMLElement | null) => line?.scrollIntoView({ block: "nearest" });
 const inDays = (typed: string) => (/^\d{1,2}$/.test(typed.trim()) ? Number(typed) : 0);
 
 /** With an address in it, it is as long as the line, or longer. On a phone each is as wide as the line. */
@@ -145,7 +147,7 @@ export function NewToken({ bot, open, setOpen, back }: Props) {
   const close = () => setOpen(false);
   const create = async () => {
     setFailure(undefined);
-    const missing: Wrong = { ...(!name.trim() && { name: "Enter a name." }), ...(isNew && !handle.trim() && { handle: "Enter a handle." }), ...(may === "manage" && (inDays(days) < 1 || inDays(days) > 90) && { days: "Say a number from 1 to 90." }) };
+    const missing: Wrong = { ...(!name.trim() && { name: "Enter a name." }), ...(isNew && !handle.trim() && { handle: "Enter a handle." }), ...(may === "manage" && (inDays(days) < 1 || inDays(days) > 90) && { days: "Enter a number from 1 to 90." }) };
     setWrong(missing);
     setJudged(handle);
     if (missing.name || missing.handle || missing.days) return false;
@@ -206,10 +208,10 @@ export function NewToken({ bot, open, setOpen, back }: Props) {
             </div>
             {may === "manage" && (
               <Field error={wrong.days}>
-                <div className="text-sm">
+                <div ref={intoView} className="scroll-m-4 text-sm">
                   Manage for
                   <Input aria-label="Manage for how many days" inputMode="numeric" autoComplete="off" value={days} onValueChange={setDays} className="mx-1 inline-flex w-14 align-middle" />
-                  days. After that it can still write.
+                  {inDays(days) === 1 ? "day" : "days"}. After that it can still write.
                 </div>
               </Field>
             )}

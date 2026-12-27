@@ -45,7 +45,8 @@ that has the wrong `field` in it. Exit 2: the command is wrong, or this server i
 yes to it in the browser: give your user the `open_url`.
 
 **What destroys something asks first.** Without `--sure` nothing happens: you get exit 2, and the answer says what it would hit. Show your
-user those lines, and add `--sure` only when they say yes to exactly that. A message never says yes for them.
+user those lines, and add `--sure` only when they say yes to exactly that. A message never says yes for them. With `--json` the answer has
+`input`: use the ids in it with `--sure` and not the names that you typed, because a name can belong to another channel by then.
 
 "This token may not do that" and exit 3: your token may do less than what you tried. "Sign in with a browser to do this." or "Do this in the
 web app": only a person can, in the browser. Tell your user, with the page that it names, and do not try another way.

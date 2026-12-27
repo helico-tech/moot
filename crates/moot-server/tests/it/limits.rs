@@ -1,5 +1,6 @@
 //! Who asks too often has to wait. The buckets themselves are tested beside them, in `limits.rs`.
 
+use moot_api::May;
 use serde_json::{Value, json};
 
 use crate::samples::sample;
@@ -258,6 +259,30 @@ async fn what_destroys_has_a_bucket_for_each_key() {
     bea.call("token.revoke", json!({"token_id": id})).await;
     waits(&bea, "message.edit", json!({"message_id": old[60], "text": "gone"}), 10).await;
     waits(&bea, "message.delete", delete(old[60]), 10).await;
+}
+
+/// Whoever puts a team in a private channel destroys nothing, and can go on writing. A program that does it can be a thief's.
+#[tokio::test]
+async fn a_team_fits_in_a_private_channel() {
+    let s = counting(Options::default()).await;
+    let bea = s.member("bea").await.keeping();
+    let id = s.private("money", &[bea.id]).await;
+    let add = "INSERT INTO users (handle, name, kind, role, created_at)
+               WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 80)
+               SELECT 'p' || i, 'P', 'bot', 'member', 0 FROM n";
+    s.app.store.write(move |tx, _| Ok(tx.execute_batch(add)?)).await.unwrap();
+    let into = |i: usize| json!({"channel": id, "user": format!("p{i}")});
+    for i in 1..=40 {
+        bea.call("channel.add_member", into(i)).await;
+    }
+    let sent = bea.call("message.send", json!({"channel": id, "text": "Welcome"})).await["id"].clone();
+    bea.call("message.delete", json!({"message_id": sent})).await;
+
+    let token = bea.with_token_that(May::Manage).await;
+    for i in 41..=70 {
+        token.call("channel.add_member", into(i)).await;
+    }
+    waits(&token, "channel.add_member", into(71), 10).await;
 }
 
 /// What makes something for everybody counts for each person, from all their browsers and tokens.

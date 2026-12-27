@@ -31,7 +31,7 @@ test("E5-02 roles @webkit", async ({ server }) => {
   await expect(more).toHaveCount(1);
   await more.click();
   await expect(his.getByRole("menuitem")).toHaveText(["Make admin", "Deactivate"]);
-  await expect(his.getByRole("menu")).toContainText("Their tokens that may manage can only write from then on.");
+  await expect(his.getByRole("menu")).toContainText("With a new role, their Manage tokens can only write.");
   await his.keyboard.press("Escape");
   await link.click();
   await expect(his.getByRole("textbox", { name: "Name" })).toHaveValue("Test");

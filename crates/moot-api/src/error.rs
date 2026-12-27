@@ -1,5 +1,6 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 use crate::Time;
 
@@ -78,6 +79,8 @@ pub struct About {
     pub workspace: Option<String>,
     /// To whom or to what, in names. What others wrote stands between quotes.
     pub lines: Vec<String>,
+    /// What to send with the yes: the input with ids for names. A name can belong to something else by then.
+    pub input: Map<String, Value>,
 }
 
 impl About {

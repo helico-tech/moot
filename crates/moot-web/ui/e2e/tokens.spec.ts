@@ -58,9 +58,12 @@ test("a new token is shown once, works, and stops when it is revoked", async ({ 
   for (const wrong of ["", "0", "91", "x"]) {
     await days.fill(wrong);
     await button(page, "Create").click();
-    await expect(days).toHaveAccessibleDescription(/Say a number from 1 to 90\./);
+    await expect(days).toHaveAccessibleDescription(/Enter a number from 1 to 90\./);
     await expect(days).toBeFocused();
   }
+  await expect(dialog(page)).toContainText("days. After that it can still write.");
+  await days.fill("1");
+  await expect(dialog(page)).toContainText("day. After that it can still write.");
   await button(page, "Cancel").click();
   // Enter sends it from a radio too.
   await button(page, "New token").click();
@@ -85,6 +88,19 @@ test("a new token is shown once, works, and stops when it is revoked", async ({ 
   await expect(page.getByRole("heading", { name: "No tokens yet" })).toBeVisible();
   await expect(button(page, "New token")).toBeFocused();
   expect((await withToken(server.url, token)).status).toBe(401);
+});
+
+test("on a small phone the days of Manage come into view", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/settings/tokens", { size: "phone" });
+  await page.setViewportSize({ width: 360, height: 640 });
+  await button(page, "New token").click();
+  const manage = page.getByRole("radio", { name: "Manage", exact: true }), line = dialog(page).getByText("After that it can still write.");
+  await manage.click();
+  await expect(manage).toBeFocused();
+  await expect.poll(() => line.evaluate((line) => {
+    const { left, right, top, bottom } = line.getBoundingClientRect(), middle = (left + right) / 2;
+    return [top + 2, bottom - 2].every((y) => line.contains(document.elementFromPoint(middle, y)));
+  })).toBe(true);
 });
 
 test.describe("a session that is not fresh @clock", () => {

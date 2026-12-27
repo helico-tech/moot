@@ -2273,6 +2273,10 @@ export interface components {
             workspace: string | null;
             /** @description To whom or to what, in names. What others wrote stands between quotes. */
             lines: string[];
+            /** @description What to send with the yes: the input with ids for names. A name can belong to something else by then. */
+            input: {
+                [key: string]: unknown;
+            };
         };
         /** @description What a browser asks its push service with. */
         PushKey: {

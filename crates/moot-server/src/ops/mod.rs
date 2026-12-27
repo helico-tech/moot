@@ -230,7 +230,7 @@ pub async fn call(place: &Place, cx: &Cx, op: Row, input: Result<Value, ApiError
         (Handler::Server(run), Place::Server(server)) => run(server, cx, Value::Object(fields)).await,
         (Handler::Workspace(run), Place::Workspace(app)) => match question::meant(app, cx, &op, fields).await {
             Ok((input, asked)) => {
-                let line = question::line(app, cx, &op, asked, &input);
+                let line = question::line(app, cx, &op, asked, &input).await;
                 let output = run(app, cx, input).await;
                 if let (Ok(_), Some(line)) = (&output, line) {
                     log(line);
@@ -304,8 +304,9 @@ fn key_opens(cx: &Cx, op: &Row, input: Option<&Value>) -> Result<(), ApiError> {
         return Ok(());
     };
     let least = match op.right {
-        None | Some(Right::Read) => May::Read,
-        Some(Right::Write) => May::Write,
+        Some(Right::Read) => May::Read,
+        // A step too: `presence.set` shows its person to others, and keeps their phone silent.
+        None | Some(Right::Write) => May::Write,
         Some(Right::Manage | Right::Passkey) => May::Manage,
         // The handler says to everybody where it goes.
         Some(Right::Browser) => May::Read,
