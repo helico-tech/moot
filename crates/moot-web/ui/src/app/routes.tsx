@@ -8,7 +8,7 @@ import { Profile } from "@/features/people/Profile";
 import { People as Accounts, Workspaces } from "@/features/server/pages";
 import { FormSkeleton } from "@/features/settings/FormSkeleton";
 import { InvitesSkeleton } from "@/features/settings/InvitesSkeleton";
-import { Account, ACCOUNT, DEVICE, Invites, INVITES, Settings, SETTINGS, WORKSPACE, Workspace } from "@/features/settings/pages";
+import { Account, ACCOUNT, DEVICE, Invites, INVITES, People as Everyone, PEOPLE as EVERYONE, Settings, SETTINGS, WORKSPACE, Workspace } from "@/features/settings/pages";
 import { Thread } from "@/features/thread/Thread";
 import { base } from "@/lib/address";
 import { Entrance } from "./Entrance";
@@ -64,6 +64,7 @@ const OfWorkspace = () => (
         <Route path="/channels" element={<Channels />} />
         <Route path={DEVICE.to} element={<Page title="Settings" back={HOME} loading={<FormSkeleton heading />}><Settings /></Page>} />
         <Route path={ACCOUNT.to} element={<Page title={ACCOUNT.name} back={SETTINGS} loading={<FormSkeleton />}><Account /></Page>} />
+        <Route path={EVERYONE.to} element={<Page title={EVERYONE.name} back={SETTINGS} loading={<InvitesSkeleton face />}><Everyone /></Page>} />
         <Route path={INVITES.to} element={<Page title={INVITES.name} back={SETTINGS} loading={<InvitesSkeleton />}><Invites /></Page>} />
         <Route element={<Admins />}>
           <Route path={WORKSPACE.to} element={<Page title={WORKSPACE.name} back={SETTINGS} loading={<FormSkeleton />}><Workspace /></Page>} />

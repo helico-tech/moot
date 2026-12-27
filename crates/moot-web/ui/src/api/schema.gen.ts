@@ -454,6 +454,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/{workspace}/api/v1/user.set_role": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Makes somebody an owner, an admin or a member. The last owner stays one. */
+        post: operations["user.set_role"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/user.deactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Takes somebody out of this workspace, and cancels every open invite. What they wrote stays. */
+        post: operations["user.deactivate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/user.reactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Lets somebody who was taken out back in. */
+        post: operations["user.reactivate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/{workspace}/api/v1/channel.create": {
         parameters: {
             query?: never;
@@ -1102,12 +1159,20 @@ export interface components {
             /** @description The next_cursor of the page before */
             cursor?: string | null;
         };
-        ShowUser: {
+        OneUser: {
             /** @description A handle, or an id */
             user: components["schemas"]["UserRef"];
         };
         /** @description A person's or a bot's id, or their handle. */
         UserRef: number | string;
+        SetRole: {
+            /** @description A handle, or an id */
+            user: components["schemas"]["UserRef"];
+            /** @description What they are from now on. Only an owner can make another owner */
+            role: components["schemas"]["Role"];
+        };
+        /** @enum {string} */
+        Role: "owner" | "admin" | "member";
         CreateChannel: {
             /** @description Letters, numbers, dashes and underscores */
             name: string;
@@ -1360,6 +1425,12 @@ export interface components {
             };
         } | {
             /** @constant */
+            type: "user.deactivated";
+            data: {
+                user: components["schemas"]["User"];
+            };
+        } | {
+            /** @constant */
             type: "message.created";
             data: {
                 message: components["schemas"]["Message"];
@@ -1509,8 +1580,6 @@ export interface components {
         };
         /** @enum {string} */
         UserKind: "human" | "bot";
-        /** @enum {string} */
-        Role: "owner" | "admin" | "member";
         Message: {
             /**
              * Format: int64
@@ -2958,7 +3027,112 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ShowUser"];
+                "application/json": components["schemas"]["OneUser"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "user.set_role": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetRole"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "user.deactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OneUser"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "user.reactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OneUser"];
             };
         };
         responses: {

@@ -13,10 +13,11 @@ import { toast } from "@/components/ui/toast";
 import { base } from "@/lib/address";
 import { usePhone } from "@/lib/phone";
 import { Content } from "./Content";
-import { ACCOUNT, INVITES, WORKSPACE } from "./pages";
+import { ACCOUNT, INVITES, PEOPLE, WORKSPACE } from "./pages";
 
 export { Account } from "./Account";
 export { Invites } from "./Invites";
+export { People } from "./People";
 
 const THEMES = [{ value: "system", label: "System", icon: "screen" }, { value: "light", label: "Light", icon: "sun" }, { value: "dark", label: "Dark", icon: "moon" }] as const;
 const DOCS = "https://github.com/helico-tech/moot#readme";
@@ -33,6 +34,7 @@ export function Settings() {
       {phone && (
         <ul className="-mx-2 mt-6">
           <ListRow title={ACCOUNT.name} text="Your handle, passkeys and devices" to={ACCOUNT.to} onward lined />
+          <ListRow title={PEOPLE.name} text={`Who is in ${boot.workspace.name}`} to={PEOPLE.to} onward />
           <ListRow title={INVITES.name} text="Links that let people in" to={INVITES.to} onward />
           {isAdmin(boot) && <ListRow title={WORKSPACE.name} text={boot.workspace.name} to={WORKSPACE.to} onward />}
         </ul>

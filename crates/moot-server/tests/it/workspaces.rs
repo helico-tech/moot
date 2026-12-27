@@ -131,6 +131,42 @@ async fn a_stream_has_the_events_of_its_own_workspace_only() {
     drop(s);
 }
 
+/// The owner of one takes somebody out who is also in the other: only their place here is gone.
+#[tokio::test]
+async fn who_is_taken_out_of_one_stays_in_the_other() {
+    let s = TestServer::start().await;
+    let b = s.workspace("other").await;
+    let ada = s.member("ada").await;
+    let there = b.member("ada").await;
+    let ada = ada.at("other");
+    let kept = "SELECT json_array((SELECT count(*) FROM sessions), (SELECT count(*) FROM passkeys), (SELECT count(*) FROM accounts))";
+    let before = s.ask_server(kept).await;
+    let token = there.with_token().await;
+    let invite = b.owner().invite(nothing()).await;
+    s.owner().call("user.deactivate", json!({"user": "ada"})).await;
+
+    assert_eq!(s.ask_server(kept).await, before);
+    assert_eq!(ada.at("test").fails("client.boot", nothing()).await.message, NO_WORKSPACE);
+    for client in [&ada, &token] {
+        client.call("message.send", json!({"channel": "general", "text": "Still here"})).await;
+    }
+    assert_eq!(workspaces_of(&ada).await, ["other"]);
+    assert_eq!(b.ask("SELECT json(count(*)) FROM users WHERE deactivated_at IS NOT NULL").await, 0);
+    // The server's own list knows it at once, and not only at the next start.
+    let places = "SELECT json_group_array(workspace_id) FROM memberships WHERE account_id =
+                    (SELECT id FROM accounts WHERE handle = 'ada')";
+    assert_eq!(s.ask_server(places).await, json!([2]));
+    assert_eq!(s.nobody().at("other").call("invite.show", json!({"token": invite})).await["workspace_name"], "other");
+    // Nor can they reach somebody there who is not here.
+    let e = s.owner().at("other").fails("user.deactivate", json!({"user": "ada"})).await;
+    assert_eq!((e.status, e.message.as_str()), (404, NO_WORKSPACE));
+
+    s.owner().call("user.reactivate", json!({"user": "ada"})).await;
+    let mut both = s.ask_server(places).await;
+    both.as_array_mut().unwrap().sort_by_key(|id| id.as_i64());
+    assert_eq!(both, json!([1, 2]));
+}
+
 #[tokio::test]
 async fn a_bot_gives_way_to_who_joins() {
     let s = TestServer::start().await;
@@ -337,6 +373,31 @@ mod between_two_databases {
             let people = "SELECT json_group_array(handle) FROM (SELECT handle FROM users ORDER BY id)";
             assert_eq!(s.ask(people).await, json!(["olga", "ben-2", "ben"]));
             assert_eq!(s.ask("SELECT json(uses) FROM invites").await, 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn taking_somebody_out_and_letting_them_in() {
+        // The user; that the server knows of it.
+        for step in 1..=2 {
+            println!("after step {step}");
+            let s = TestServer::start().await;
+            let (olga, ada) = (s.owner(), s.member("ada").await);
+            s.workspace("other").await.member("ada").await;
+            let user = json!({"user": "ada"});
+            let s = stopped(s, &olga, "user.deactivate", &user, step).await;
+            assert_eq!(workspaces_of(&ada).await, ["other"]);
+            assert_eq!(ada.fails("client.boot", nothing()).await.message, NO_WORKSPACE);
+            let places = "SELECT json_group_array(workspace_id) FROM memberships WHERE account_id =
+                            (SELECT id FROM accounts WHERE handle = 'ada')";
+            assert_eq!(s.ask_server(places).await, json!([2]));
+            assert_eq!(olga.call("user.deactivate", user.clone()).await["handle"], "ada");
+
+            let s = stopped(s, &olga, "user.reactivate", &user, step).await;
+            assert_eq!(workspaces_of(&ada).await, ["other", "test"]);
+            assert_eq!(ada.call("client.boot", nothing()).await["me"]["user"]["handle"], "ada");
+            assert_eq!(s.ask_server(places).await, json!([1, 2]));
+            assert_eq!(olga.call("user.reactivate", user).await["deactivated_at"], Value::Null);
         }
     }
 

@@ -41,7 +41,9 @@ pub use channels::{
     rename_workspace, set_notify, update_channel, workspace, workspace_name,
 };
 pub use events::{Frame, Live, Out, Page, Sent, events_after, newest_seq};
-pub use invites::{add_invite, count_use, find_invite, invite_behind, open_invites, revoke_invite};
+pub use invites::{
+    add_invite, count_use, find_invite, invite_behind, open_invites, revoke_invite, revoke_open_invites,
+};
 pub use messages::{
     Part, add_message, channel_of_message, delete_message, edit_message, message, message_for, message_with_nonce,
     messages, newest_message, root_of, set_mentions, thread_of,
@@ -51,13 +53,14 @@ pub use passkeys::{
     use_passkey,
 };
 pub use people::{
-    NewUser, add_token, add_user, deactivate, demo_people, handle_changes, is_deactivated, known_here, me, people,
-    set_handles, set_status, still_has_token, token_caller, use_token, user, user_of_account, users,
+    NewUser, account_of, add_token, add_user, deactivate, demo_people, handle_changes, is_deactivated, is_last_owner,
+    known_here, me, people, reactivate, remove_tokens, remove_tokens_for_bots, set_handles, set_role, set_status,
+    still_has_token, token_caller, use_token, user, user_of_account, users,
 };
 pub use reactions::{add_reaction, remove_reaction};
 pub use workspaces::{
-    Place, add_membership, add_workspace, all_workspaces, call_workspace, make_ready, remove_unready, set_memberships,
-    workspaces, workspaces_in, workspaces_of,
+    Place, add_membership, add_workspace, all_workspaces, call_workspace, make_ready, remove_unready, set_membership,
+    set_memberships, workspaces, workspaces_in, workspaces_of,
 };
 
 /// Which of the two kinds of database: contract.md, section 2.

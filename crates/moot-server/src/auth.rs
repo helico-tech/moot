@@ -199,7 +199,9 @@ pub async fn still(app: &App, account: Option<&SignedIn>, who: &Caller) -> Resul
             }
         }
         Key::Token(token) => {
-            if !app.store.read(move |tx| store::still_has_token(tx, token)).await? {
+            // The tokens of who is taken out go too: that is still why.
+            let look = move |tx: &Transaction| Ok((store::still_has_token(tx, token)?, store::is_deactivated(tx, id)?));
+            if let (false, false) = app.store.read(look).await? {
                 return Ok(Still::SignedOut);
             }
         }

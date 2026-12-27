@@ -46,6 +46,8 @@ const EVENTS: Record<string, { event: Event; boot: Partial<Boot> }> = {
   "a workspace with a new name": { event: { seq: 6, at: 1, type: "workspace.updated", data: { workspace } }, boot: { workspace } },
   "a new person": { event: { seq: 6, at: 1, type: "user.created", data: { user: ben } }, boot: { users: [mia, ben] } },
   "somebody with another handle": { event: { seq: 6, at: 1, type: "user.updated", data: { user: { ...ben, handle: "benno" } } }, boot: { users: [mia, { ...ben, handle: "benno" }] } },
+  "somebody who is deactivated": { event: { seq: 6, at: 1, type: "user.deactivated", data: { user: { ...ben, deactivated_at: 9 } } }, boot: { users: [mia, { ...ben, deactivated_at: 9 }] } },
+  "me, as an admin": { event: { seq: 6, at: 1, type: "user.updated", data: { user: { ...mia, role: "admin" } } }, boot: { users: [{ ...mia, role: "admin" }], me: { ...start.me, user: { ...mia, role: "admin" } } } },
   "me, with another handle": { event: { seq: 6, at: 1, type: "user.updated", data: { user: { ...mia, handle: "maria" } } }, boot: { users: [{ ...mia, handle: "maria" }], me: { ...start.me, user: { ...mia, handle: "maria" } } } },
   "a channel that somebody made": { event: { seq: 6, at: 1, type: "channel.created", data: { channel: channel(2, "random") } }, boot: {} },
   "somebody who joins my channel": { event: joined(channel(1, "general", 2), 2), boot: { channels: [{ ...channel(1, "general", 2), me: place(1, 5) }] } },
@@ -115,6 +117,40 @@ test("who joins a channel has the list of its people read again, and no other li
   expect(old()).toEqual([true, false]);
   applyEvent(qc, left(channel(2, "random"), 2));
   expect(old()).toEqual([true, true]);
+});
+
+test("who is deactivated or let in again counts in my channels as the server says, also when somebody joins meanwhile", async () => {
+  const gone = { ...ben, deactivated_at: 9 }, qc = new QueryClient(), answers: ((count: number) => void)[] = [];
+  vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((answer) => {
+    answers.push((count) => answer(Response.json({ items: [channel(1, "general", count)], count: 1, next_cursor: null })));
+  })));
+  const count = () => qc.getQueryData<Boot>(BOOT)!.channels[0]!.member_count, asked = (times: number) => vi.waitFor(() => expect(answers.length).toBe(times));
+  qc.setQueryData<Boot>(BOOT, { ...start, users: [mia, ben], channels: [{ ...channel(1, "general", 2), me: place(1, 5) }] });
+  qc.setQueryData([...MEMBERS, 1], { items: [] });
+  const out: Event = { seq: 6, at: 1, type: "user.deactivated", data: { user: gone } };
+  applyEvent(qc, out);
+  expect(qc.getQueryState([...MEMBERS, 1])?.isInvalidated).toBe(true);
+  await asked(1);
+  answers[0]!(1);
+  await vi.waitFor(() => expect(count()).toBe(1));
+  expect(qc.getQueryData<Boot>(BOOT)!.channels[0]!.me).toEqual(place(1, 5));
+
+  // The same once more, and another handle: nobody comes or goes by that.
+  applyEvent(qc, out);
+  applyEvent(qc, { seq: 7, at: 1, type: "user.updated", data: { user: { ...gone, handle: "benno" } } });
+  await new Promise((done) => setTimeout(done));
+  expect(answers.length).toBe(1);
+
+  // The second answer was read before somebody joined, so it is not taken.
+  applyEvent(qc, { seq: 8, at: 1, type: "user.updated", data: { user: ben } });
+  await asked(2);
+  applyEvent(qc, { ...joined(channel(1, "general", 3), 3), seq: 9 });
+  await asked(3);
+  answers[1]!(2);
+  answers[2]!(3);
+  await vi.waitFor(() => expect(qc.isFetching()).toBe(0));
+  expect(count()).toBe(3);
+  vi.unstubAllGlobals();
 });
 
 test("who is out of a private channel keeps nothing of it, and who is out of a public one keeps what they can still read", () => {

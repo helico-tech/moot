@@ -52,6 +52,12 @@ pub fn revoke_invite(tx: &Transaction, id: i64, of: Option<i64>, now: Time) -> R
     Ok(())
 }
 
+/// The same for every invite that still works.
+pub fn revoke_open_invites(tx: &Transaction, now: Time) -> Result<()> {
+    tx.execute(&format!("UPDATE invites SET revoked_at = ?1 WHERE {OPEN}"), [now.0])?;
+    Ok(())
+}
+
 /// The invite behind the token with this hash, or why it lets nobody in.
 pub fn invite_behind(tx: &Transaction, hash: &[u8; 32], now: Time) -> Result<Invite> {
     match find_invite(tx, hash, now)? {

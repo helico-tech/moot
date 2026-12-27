@@ -8,10 +8,10 @@ use crate::{
     Account, AccountShown, Boot, Channel, CreateChannel, CreateInvite, CreateWorkspace, EditMessage, Finish,
     FinishPasskey, Invite, InviteShown, JoinInvite, List, ListAccounts, ListChannels, ListMembers, ListMessages,
     ListUsers, MakeSignInLink, MarkRead, Member, Membership, Message, MessagePage, MyWorkspace, NewInvite, Nothing,
-    OneChannel, OneMember, OneMessage, OpenDm, Passkey, PickDemoPerson, ReactToMessage, RemovePasskey, RenamePasskey,
-    RevokeInvite, RevokeSession, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify,
-    SetServerAdmin, SetupDone, ShowInvite, ShowUser, SignInLink, Start, StartInvite, StartSetup, UpdateAccount,
-    UpdateChannel, UpdateWorkspace, UseSignInLink, User, Workspace,
+    OneChannel, OneMember, OneMessage, OneUser, OpenDm, Passkey, PickDemoPerson, ReactToMessage, RemovePasskey,
+    RenamePasskey, RevokeInvite, RevokeSession, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session,
+    SetNotify, SetRole, SetServerAdmin, SetupDone, ShowInvite, SignInLink, Start, StartInvite, StartSetup,
+    UpdateAccount, UpdateChannel, UpdateWorkspace, UseSignInLink, User, Workspace,
 };
 
 /// The table. Give it the name of a macro; that macro gets every row, those of the server and those of a workspace apart.
@@ -103,7 +103,16 @@ macro_rules! operations {
                 user.list(): Query, Member, mcp: true, ListUsers => List<User>;
                 /// One person or bot.
                 /// moot user show mia
-                user.show(user): Query, Member, mcp: true, ShowUser => User;
+                user.show(user): Query, Member, mcp: true, OneUser => User;
+                /// Makes somebody an owner, an admin or a member. The last owner stays one.
+                /// moot user set-role ben admin
+                user.set_role(user, role): Edit, Admin, mcp: false, SetRole => User;
+                /// Takes somebody out of this workspace, and cancels every open invite. What they wrote stays.
+                /// moot user deactivate ben
+                user.deactivate(user): Destructive, Admin, mcp: false, OneUser => User;
+                /// Lets somebody who was taken out back in.
+                /// moot user reactivate ben
+                user.reactivate(user): Edit, Admin, mcp: false, OneUser => User;
                 /// Makes a channel, with you in it.
                 /// moot channel create plans --topic "What we build next"
                 channel.create(name): Edit, Member, mcp: true, CreateChannel => Channel;

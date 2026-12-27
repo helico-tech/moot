@@ -301,7 +301,7 @@ test("who is signed out elsewhere hears it, and comes back to the same page", as
   await expect(page.getByRole("radio", { name: "System" })).toBeVisible(); // the address is there before the page is loaded
   await expect(page).toHaveURL(server.at("/settings"));
 
-  // Nobody can be deactivated in this version, so the stream is ours here. M5-02 has the real thing.
+  // The stream is ours here, for the page that it closes on first. E5-03 has the real thing.
   await page.goto("/kit/lists");
   await page.routeWebSocket(/\/api\/v1\/events/, (socket) => { void socket.close({ code: 4401, reason: "deactivated" }); });
   await page.goto("/settings");

@@ -21,9 +21,9 @@ use moot_api::{
     Account, AccountShown, ApiError, Boot, Channel, CreateChannel, CreateInvite, CreateWorkspace, EditMessage,
     ErrorCode, Finish, FinishPasskey, Invite, InviteShown, JoinInvite, List, ListAccounts, ListChannels, ListMembers,
     ListMessages, ListUsers, MakeSignInLink, MarkRead, Member, Membership, Message, MessagePage, MyWorkspace,
-    NewInvite, Nothing, OPS, OneChannel, OneMember, OneMessage, Op, OpenDm, Passkey, PickDemoPerson, ReactToMessage,
-    RemovePasskey, RenamePasskey, RevokeInvite, RevokeSession, Role, Scope, SendMessage, ServerAccount, ServerInfo,
-    ServerWorkspace, Session, SetNotify, SetServerAdmin, SetupDone, ShowInvite, ShowUser, SignInLink, Start,
+    NewInvite, Nothing, OPS, OneChannel, OneMember, OneMessage, OneUser, Op, OpenDm, Passkey, PickDemoPerson,
+    ReactToMessage, RemovePasskey, RenamePasskey, RevokeInvite, RevokeSession, Role, Scope, SendMessage, ServerAccount,
+    ServerInfo, ServerWorkspace, Session, SetNotify, SetRole, SetServerAdmin, SetupDone, ShowInvite, SignInLink, Start,
     StartInvite, StartSetup, UpdateAccount, UpdateChannel, UpdateWorkspace, UseSignInLink, User, Who, Workspace,
 };
 use serde_json::Value;
@@ -179,6 +179,10 @@ fn browsers_only() -> ApiError {
     ApiError::new(ErrorCode::Forbidden, "Sign in with a browser to do this.")
 }
 
+fn admins_only() -> ApiError {
+    ApiError::new(ErrorCode::Forbidden, "Only an admin can do this.")
+}
+
 fn admit(cx: &Cx, who: Who) -> Result<(), ApiError> {
     let forbidden = |text| Err(ApiError::new(ErrorCode::Forbidden, text));
     match who {
@@ -187,7 +191,7 @@ fn admit(cx: &Cx, who: Who) -> Result<(), ApiError> {
         Who::ServerAdmin if !cx.account()?.server_admin => forbidden("Only a server admin can do this."),
         Who::ServerAdmin => Ok(()),
         Who::Member => cx.caller().map(drop),
-        Who::Admin if cx.caller()?.role == Role::Member => forbidden("Only an admin can do this."),
+        Who::Admin if cx.caller()?.role == Role::Member => Err(admins_only()),
         Who::Admin => Ok(()),
     }
 }

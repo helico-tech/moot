@@ -1,0 +1,139 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { call, type Schema, words } from "@/api/client";
+import { applyEvent } from "@/api/events";
+import { isAdmin, useBoot } from "@/app/boot";
+import { useInvite } from "@/app/later";
+import { Avatar } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { IconButton } from "@/components/ui/icon-button";
+import { SearchInput } from "@/components/ui/input";
+import { ListRow } from "@/components/ui/list-row";
+import { Menu, MenuItem, MenuLine, MenuTitle } from "@/components/ui/menu";
+import { Tag } from "@/components/ui/tag";
+import { toast } from "@/components/ui/toast";
+import { Ask } from "@/features/channels/Ask";
+import { useOpenDirect } from "@/features/people/direct";
+import { useFinder } from "@/lib/find";
+import { openedFrom } from "@/lib/focus";
+import { usePhone } from "@/lib/phone";
+import { Content } from "./Content";
+
+type Person = Schema<"User">;
+type Role = Schema<"Role">;
+const ROLES = [["owner", "Owner", "Make owner"], ["admin", "Admin", "Make admin"], ["member", undefined, "Make member"]] as const;
+
+/** The control of somebody's row that does something to them. */
+const moreOf = (id: number) => document.getElementById(`person-${id}`);
+
+/** `/settings/people`: who is in this workspace. Admins say who runs it, and who is in it no more. Nothing here is about an account. */
+export function People() {
+  const boot = useBoot(), { me: { user: me }, users, workspace } = boot, admin = isAdmin(boot), phone = usePhone(), qc = useQueryClient();
+  const { contains } = useFinder(), [typed, setTyped] = useState(""), { ask: invite, dialog, waits } = useInvite({}), find = useOpenDirect();
+  const [busy, setBusy] = useState<string>(), [asked, setAsked] = useState<Person>(), [asks, setAsks] = useState(false), moves = useRef<{ id: number; out: boolean }>(undefined);
+
+  // Whom I take out or let in goes to the other list, with the answer or with the event before it, and the focus was in the row that they had.
+  useEffect(() => {
+    const { id, out } = moves.current ?? {};
+    if (id === undefined || users.some((one) => one.id === id && (one.deactivated_at !== null) !== out)) return;
+    if (document.activeElement === document.body) moreOf(id)?.focus();
+    moves.current = undefined;
+  }, [users]);
+
+  /** The answer is what the event says, which comes before it or after it. */
+  const put = (user: Person) => applyEvent(qc, { type: "user.updated", at: 0, data: { user } });
+  /** One thing at a time. */
+  const press = async (what: string, run: () => Promise<unknown>) => {
+    if (busy !== undefined) return;
+    setBusy(what);
+    try { await run(); } catch (error) { toast(words(error), { kind: "error" }); }
+    setBusy(undefined);
+  };
+  const write = ({ id }: Person) => press(`write ${id}`, async () => (await find([id]))?.());
+  const move = async (op: "user.deactivate" | "user.reactivate", id: number) => {
+    moves.current = { id, out: op === "user.deactivate" };
+    try { put(await call(op, { user: id })); } catch (error) { moves.current = undefined; throw error; }
+  };
+  const setRole = ({ id }: Person, role: Role) => press(`role ${id}`, async () => put(await call("user.set_role", { user: id, role })));
+  const letIn = ({ id }: Person) => press(`in ${id}`, () => move("user.reactivate", id));
+
+  const wanted = typed.trim(), found = users.filter(({ name, handle }) => contains(name, wanted) || contains(`@${handle}`, wanted)).sort((a, b) => a.name.localeCompare(b.name));
+  const active = found.filter(({ deactivated_at }) => deactivated_at === null), gone = admin ? found.filter(({ deactivated_at }) => deactivated_at !== null) : [];
+  /** An admin does nothing to an owner. */
+  const beneath = ({ role }: Person) => admin && (me.role === "owner" || role !== "owner");
+  const more = (user: Person, items: ReactNode) => (
+    <Menu align="end" trigger={<IconButton id={`person-${user.id}`} icon="more" label={`More about ${user.name}`} size="sm" />}>
+      {phone && <MenuTitle title={user.name} text={`@${user.handle}`} />}
+      {items}
+    </Menu>
+  );
+  // shortcut: draws everybody, draw those in view when a workspace has more than a thousand people
+  const row = (user: Person) => {
+    // What a bot may do is on the page of the bots.
+    const { id, name, handle, role, kind } = user, mine = id === me.id, runs = !mine && kind === "human" && beneath(user), tag = ROLES.find(([one]) => one === role)?.[1];
+    return (
+      <ListRow
+        key={id}
+        start={<Avatar user={user} />}
+        title={name}
+        tags={kind === "bot" ? <Tag>Bot</Tag> : tag && <Tag>{tag}</Tag>}
+        text={`@${handle}`}
+        actions={!mine && (
+          <>
+            {!phone && <Button size="sm" aria-label={`Message ${name}`} loading={busy === `write ${id}`} onClick={() => void write(user)}>Message</Button>}
+            {(phone || runs) && more(user, (
+              <>
+                {phone && <MenuItem icon="comment" onClick={() => void write(user)}>Message</MenuItem>}
+                {runs && (
+                  <>
+                    {ROLES.filter(([one]) => one !== role && (one !== "owner" || me.role === "owner")).map(([one, , label]) => <MenuItem key={one} icon="user" onClick={() => void setRole(user, one)}>{label}</MenuItem>)}
+                    <MenuLine />
+                    <MenuItem icon="leave" danger onClick={() => { setAsked(user); setAsks(true); }}>Deactivate</MenuItem>
+                  </>
+                )}
+              </>
+            ))}
+          </>
+        )}
+      />
+    );
+  };
+  const goneRow = (user: Person) => (
+    <ListRow
+      key={user.id}
+      start={<Avatar user={user} />}
+      title={user.name}
+      tags={user.kind === "bot" && <Tag>Bot</Tag>}
+      text={`@${user.handle}`}
+      actions={beneath(user) && (phone ? more(user, <MenuItem icon="user" onClick={() => void letIn(user)}>Reactivate</MenuItem>)
+        : <Button id={`person-${user.id}`} size="sm" aria-label={`Reactivate ${user.name}`} loading={busy === `in ${user.id}`} onClick={() => void letIn(user)}>Reactivate</Button>)}
+    />
+  );
+  return (
+    <Content>
+      <Button variant="primary" icon="plus" loading={waits} onClick={invite}>Invite people</Button>
+      <SearchInput aria-label="Find someone" placeholder="Find someone" value={typed} onValueChange={setTyped} className="mt-4 max-w-100" />
+      {active.length > 0 && <ul aria-label="People" className="-mx-2 mt-4">{active.map(row)}</ul>}
+      {gone.length > 0 && (
+        <section className="mt-8 border-t pt-6">
+          <h2 className="mb-2 text-sm font-semibold">Deactivated</h2>
+          <ul aria-label="Deactivated" className="-mx-2">{gone.map(goneRow)}</ul>
+        </section>
+      )}
+      {active.length + gone.length === 0 && <EmptyState inline icon="search" title={`Nobody matches “${wanted}”`} />}
+      {dialog}
+      {asked && (
+        <Ask
+          title={`Deactivate ${asked.name}?`}
+          text={`They can’t open ${workspace.name} until you reactivate them. Other workspaces they are in stay open to them. Their messages stay. Open invite links stop working. Make new ones. Bots whose token they made, and outgoing webhooks they made, stop until an admin makes new ones.`}
+          verb="Deactivate"
+          open={asks}
+          onClose={() => setAsks(false)}
+          onYes={() => move("user.deactivate", asked.id)}
+          back={() => openedFrom(moreOf(asked.id))}
+        />
+      )}
+    </Content>
+  );
+}

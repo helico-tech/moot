@@ -24,6 +24,8 @@ enum Rule {
     AnyoneWith(&'static str),
     SignedIn,
     Admin,
+    /// The same, with a browser. The token of an admin gets nowhere.
+    AdminWithASession,
     /// In a public channel everyone who is signed in. In a private one those who are in it, and no admin more.
     CanRead,
     /// Who is in the channel.
@@ -59,7 +61,8 @@ fn rule(id: &str) -> Rule {
         "account.list" | "account.set_admin" | "workspace.list" | "workspace.create" => Rule::ServerAdmin,
         "invite.create" => Rule::WithASession,
         "client.boot" | "user.list" | "user.show" | "channel.create" | "channel.list" | "dm.open" => Rule::SignedIn,
-        "workspace.update" => Rule::Admin,
+        "workspace.update" | "user.deactivate" | "user.reactivate" => Rule::Admin,
+        "user.set_role" => Rule::AdminWithASession,
         "channel.show" | "channel.members" | "channel.join" | "channel.leave" | "message.list" | "message.show" => {
             Rule::CanRead
         }
@@ -105,7 +108,7 @@ async fn every_operation_lets_in_who_may_call_it() {
             Rule::Anyone | Rule::AnyoneWith(_) => Who::Anyone,
             Rule::Account | Rule::AccountWith(_) => Who::Account,
             Rule::ServerAdmin => Who::ServerAdmin,
-            Rule::Admin | Rule::AdminWhoCanRead => Who::Admin,
+            Rule::Admin | Rule::AdminWithASession | Rule::AdminWhoCanRead => Who::Admin,
             _ => Who::Member,
         };
         assert_eq!(who, op.who, "{}: the rule here and the one in the table", op.id);
@@ -191,7 +194,7 @@ async fn every_operation_lets_in_who_may_call_it() {
                     let nowhere = caller.at("nowhere");
                     assert_eq!(nowhere.fails(op.id, sample(op.id)).await, e, "it says that the workspace exists");
                 }
-                Rule::Admin if !admin => {
+                Rule::Admin | Rule::AdminWithASession if !admin => {
                     let e = refused(&s, caller, op.id, sample(op.id)).await;
                     let admins = "Only an admin can do this.";
                     assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (403, "forbidden", admins));
@@ -265,8 +268,21 @@ async fn every_operation_lets_in_who_may_call_it() {
                         );
                     }
                 }
+                Rule::AdminWithASession => {
+                    let e = refused(&s, &caller.with_token().await, op.id, sample(op.id)).await;
+                    let browser = "Sign in with a browser to do this.";
+                    assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (403, "forbidden", browser));
+                    let mut input = sample(op.id);
+                    input["user"] = json!(other.id);
+                    input["role"] = json!(if *name == "admin" { "admin" } else { "member" });
+                    caller.call(op.id, input).await;
+                }
                 Rule::SignedIn | Rule::Admin => {
                     let mut input = sample(op.id);
+                    // An admin does nothing to the owner of the sample. Whoever is taken out here is let in again by the next one.
+                    if rule == Rule::Admin && input.get("user").is_some() {
+                        input["user"] = json!(other.id);
+                    }
                     // Two channels cannot have one name.
                     if op.id == "channel.create" {
                         input["name"] = json!(format!("by-{name}"));

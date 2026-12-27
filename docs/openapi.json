@@ -1177,7 +1177,160 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ShowUser"
+                "$ref": "#/components/schemas/OneUser"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/{workspace}/api/v1/user.set_role": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "user.set_role",
+        "summary": "Makes somebody an owner, an admin or a member. The last owner stays one.",
+        "tags": [
+          "user"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetRole"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/{workspace}/api/v1/user.deactivate": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "user.deactivate",
+        "summary": "Takes somebody out of this workspace, and cancels every open invite. What they wrote stays.",
+        "tags": [
+          "user"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OneUser"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/{workspace}/api/v1/user.reactivate": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "user.reactivate",
+        "summary": "Lets somebody who was taken out back in.",
+        "tags": [
+          "user"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OneUser"
               }
             }
           }
@@ -2907,7 +3060,7 @@
           }
         }
       },
-      "ShowUser": {
+      "OneUser": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
@@ -2931,6 +3084,32 @@
           }
         ],
         "description": "A person's or a bot's id, or their handle."
+      },
+      "SetRole": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/UserRef",
+            "description": "A handle, or an id"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role",
+            "description": "What they are from now on. Only an owner can make another owner"
+          }
+        },
+        "required": [
+          "user",
+          "role"
+        ]
+      },
+      "Role": {
+        "type": "string",
+        "enum": [
+          "owner",
+          "admin",
+          "member"
+        ]
       },
       "CreateChannel": {
         "type": "object",
@@ -3538,6 +3717,31 @@
             "properties": {
               "type": {
                 "type": "string",
+                "const": "user.deactivated"
+              },
+              "data": {
+                "type": "object",
+                "properties": {
+                  "user": {
+                    "$ref": "#/components/schemas/User"
+                  }
+                },
+                "required": [
+                  "user"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "data"
+            ],
+            "description": "They are out of this workspace. What they wrote stays."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
                 "const": "message.created"
               },
               "data": {
@@ -4075,14 +4279,6 @@
         "enum": [
           "human",
           "bot"
-        ]
-      },
-      "Role": {
-        "type": "string",
-        "enum": [
-          "owner",
-          "admin",
-          "member"
         ]
       },
       "Message": {
