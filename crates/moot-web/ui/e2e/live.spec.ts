@@ -556,6 +556,43 @@ test("sending goes to the newest message, also while more of the old ones are on
   await expect(message(page, "number 20")).toHaveCount(0);
 });
 
+test("sending goes to the newest message, also when the server has it before the page has heard of it", async ({ server }) => {
+  const mia = await server.setup(), ids: number[] = [];
+  for (let n = 1; n <= 120; n++) ids.push((await mia.api("message.send", { channel: 1, text: `number ${n}` })).id);
+  const page = await mia.open("/kit/lists");
+  await page.waitForLoadState("networkidle"); // or she leaves a page that is still loading a part of the app
+  // The cache tells the page of a change with a timer of 0 ms. A browser that is busy can have the server's answer first: WebKit had on GitHub.
+  await page.addInitScript(() => {
+    const real = window.setTimeout.bind(window), late: (() => void)[] = [];
+    let held = false;
+    window.setTimeout = ((run: (...args: unknown[]) => void, ms = 0, ...args: unknown[]) => (held && !ms ? late.push(() => run(...args)) : real(run, ms, ...args))) as typeof window.setTimeout;
+    addEventListener("hold-timers", () => { held = true; });
+    addEventListener("free-timers", () => { held = false; for (const run of late.splice(0)) run(); });
+  });
+  const timers = (what: "hold" | "free") => page.evaluate((name) => { dispatchEvent(new Event(name)); }, `${what}-timers`);
+  const sends = async (text: string, before: string) => {
+    await box(page).pressSequentially(text);
+    await timers("hold");
+    await box(page).press("Enter");
+    await expect.poll(() => drafts(page)).toEqual([]); // the server has it
+    await expect(message(page, text)).toHaveCount(0);
+    await timers("free");
+    await expect(message(page, text)).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => texts(page).allTextContents().then((all) => all.slice(-2))).toEqual([before, text]);
+    await expect.poll(() => below(page)).toBeLessThanOrEqual(1);
+  };
+
+  // Among old ones, with others missing between them and the newest.
+  await page.goto(`/c/1?m=${ids[9]}`);
+  await expect(message(page, "number 10")).toBeInViewport();
+  await sends("from long ago", "number 120");
+
+  // And above the newest, with nothing missing.
+  await log(page).evaluate((el) => { el.scrollTop = 0; });
+  await expect(button(page, "Jump to latest")).toBeVisible();
+  await sends("from above", "from long ago");
+});
+
 test("while the messages cannot be loaded one can write, and then they come", async ({ server }) => {
   const mia = await server.setup(), page = await mia.open("/kit/lists");
   mia.expectErrors(/500/);

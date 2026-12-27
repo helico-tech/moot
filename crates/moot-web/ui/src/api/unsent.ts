@@ -1,4 +1,4 @@
-import { type QueryClient, queryOptions, useQuery } from "@tanstack/react-query";
+import { notifyManager, type QueryClient, queryOptions, useQuery } from "@tanstack/react-query";
 import { keep, kept } from "@/lib/kept";
 import { ApiError, call, type Schema } from "./client";
 import { listKey, type Message, type Page, patchLists } from "./messages";
@@ -51,6 +51,10 @@ export const unsentQuery = (me: number) => queryOptions({
 export const useUnsent = (channel: number, me: number, thread?: number) =>
   useQuery({ ...unsentQuery(me), select: (all) => all.filter((message) => message.channel_id === channel && message.thread_id === (thread ?? null)) }).data;
 
+const writtenKey = (channel: number, thread?: number) => ["written", channel, thread ?? null] as const;
+/** Another number, and a higher one, each time that something was written there. Not to be seen from `useUnsent`: the server can have a message before the page has heard that it was on its way. */
+export const useWritten = (channel: number, thread?: number) => useQuery({ queryKey: writtenKey(channel, thread), enabled: false, initialData: 0 }).data;
+
 const notSent = (all: Unsent[]) => all.filter(({ failed }) => failed);
 /** Those that wait for a person, of every channel. */
 export const useNotSent = (me: number) => useQuery({ ...unsentQuery(me), select: notSent }).data;
@@ -63,7 +67,12 @@ export function send(qc: QueryClient, me: number, channel: number, text: string,
   const nonce = crypto.randomUUID();
   const one = { nonce, channel, ...(thread !== undefined && { thread }), text, ...(files.length > 0 && { files }), at: Date.now() };
   store(nonce, one);
-  change(qc, (all) => [...all, unsent(me, one, false)]);
+  const message = unsent(me, one, false);
+  // The page hears of both at once.
+  notifyManager.batch(() => {
+    change(qc, (all) => [...all, message]);
+    qc.setQueryData<number>(writtenKey(channel, thread), message.id);
+  });
   void work(qc);
 }
 
