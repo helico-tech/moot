@@ -1,6 +1,8 @@
 //! `/<workspace>/mcp` and `/mcp`, as rmcp's own client sees them.
 
 use axum::http::Method;
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use moot_api::ErrorBody;
 use rmcp::model::{CallToolRequestParams, ProtocolVersion};
 use rmcp::service::{ClientLifecycleMode, RunningService, serve_client_with_lifecycle};
@@ -191,6 +193,66 @@ async fn message_send_posts() {
     let heard = events.up_to_now().await;
     assert_eq!(heard.last().unwrap()["data"]["message"], sent.structured_content.unwrap());
     assert_eq!(heard.iter().filter(|e| e["type"] == "message.created").count(), 1);
+}
+
+/// What comes back to an agent that asked for a file with `inline`.
+async fn seen(mcp: &RunningService<RoleClient, ()>, id: &Value) -> Value {
+    let input = json!({"file_id": id, "inline": true}).as_object().cloned().unwrap();
+    json!(mcp.call_tool(CallToolRequestParams::new("file_download").with_arguments(input)).await.unwrap())
+}
+
+/// An agent without a shell sends a picture and looks at one. It is in the answer once.
+#[tokio::test]
+async fn an_agent_sees_a_file() {
+    let s = TestServer::start().await;
+    let bot = s.bot("bot").await;
+    bot.call("channel.join", json!({"channel": "general"})).await;
+    let mcp = connect(&bot).await;
+    let call = async |tool: &'static str, input: Value| {
+        let request = CallToolRequestParams::new(tool).with_arguments(input.as_object().cloned().unwrap());
+        mcp.call_tool(request).await.unwrap().structured_content.unwrap()
+    };
+    let picture = STANDARD.encode(b"\x89PNG\r\n\x1a\nand so on");
+    let made = call("file_upload", json!({"name": "rack.png", "content": picture})).await;
+    let sent = call("message_send", json!({"channel": "general", "file_ids": [made["file"]["id"]]})).await;
+    let answer = seen(&mcp, &sent["files"][0]["id"]).await;
+    assert_eq!(answer["content"][1], json!({"type": "image", "data": picture, "mimeType": "image/png"}));
+    assert_eq!((answer["content"].as_array().unwrap().len(), answer.get("structuredContent")), (2, None));
+    let about: Value = serde_json::from_str(answer["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!((&about["file"], &about["content"]), (&sent["files"][0], &Value::Null));
+    assert!(about["download_url"].as_str().unwrap().contains("?key="));
+    assert_eq!(answer.to_string().matches(&picture).count(), 1);
+
+    // Without `inline` it is an answer as any other, and a refusal too.
+    let got = call("file_download", json!({"file_id": made["file"]["id"]})).await;
+    assert_eq!((&got["file"], &got["content"]), (&sent["files"][0], &Value::Null));
+    let no = seen(&mcp, &json!(999)).await;
+    assert_eq!((&no["isError"], &no["structuredContent"]["error"]["code"]), (&json!(true), &json!("not_found")));
+}
+
+/// Claude Code puts an answer of more than 50,000 characters into a file, and an agent without a shell cannot read that.
+#[tokio::test]
+async fn the_longest_file_fits_in_a_conversation() {
+    let s = TestServer::start().await;
+    let ada = s.member("ada").await.with_token().await;
+    let mcp = connect(&ada).await;
+    let text = "茶".repeat(40_000);
+    let pdf = [&b"%PDF-"[..], &[0; 29_995]].concat();
+    let in_base64 = STANDARD.encode(&pdf);
+    // The longest name too, and each of its characters is nine in the address.
+    let name = "漬".repeat(300) + ".pdf";
+    for (kind, bytes, content) in [("text/plain", text.as_bytes(), &text), ("", &pdf[..], &in_base64)] {
+        let id = ada.upload(&name, kind, bytes).await;
+        let answer = seen(&mcp, &json!(id)).await;
+        assert_eq!(answer["content"][1], json!({"type": "text", "text": content}));
+        let all = answer["content"].as_array().unwrap().iter().map(|part| part["text"].as_str().unwrap());
+        let long: usize = all.map(|part| part.encode_utf16().count()).sum();
+        assert!((40_000..50_000).contains(&long), "{long}");
+        assert_eq!(answer.get("structuredContent"), None);
+    }
+    let tools = json!(mcp.list_all_tools().await.unwrap());
+    let tool = tools.as_array().unwrap().iter().find(|tool| tool["name"] == "file_download").unwrap();
+    assert_eq!(tool["_meta"], json!({"anthropic/maxResultSizeChars": 50_000}));
 }
 
 /// What the agent reads is what a program gets over HTTP: the same code and the same words.

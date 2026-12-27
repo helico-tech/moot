@@ -2088,6 +2088,110 @@
         "description": "To get the file itself, use file.download."
       }
     },
+    "/{workspace}/api/v1/file.upload": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "file.upload",
+        "summary": "Upload a file, to send it with a message",
+        "tags": [
+          "file"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadFile"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileUpload"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "description": "One that is in no message goes after 24 hours. A small file can be in the call itself. Else the answer has an address that takes the file, once, for 10 minutes."
+      }
+    },
+    "/{workspace}/api/v1/file.download": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "file.download",
+        "summary": "Get a file",
+        "tags": [
+          "file"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DownloadFile"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileDownload"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "description": "The answer has an address that gives the file, for 10 minutes."
+      }
+    },
     "/{workspace}/api/v1/file.delete": {
       "parameters": [
         {
@@ -4457,7 +4561,8 @@
               "format": "int64"
             },
             "description": "A file that you uploaded and have not sent yet: its id. Up to 10, in this order",
-            "default": []
+            "default": [],
+            "format": "upload"
           },
           "nonce": {
             "type": [
@@ -4809,6 +4914,72 @@
           "file_id"
         ]
       },
+      "UploadFile": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "What to call the file"
+          },
+          "content": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The file itself in base64, at most 180 KB of it"
+          },
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its type, such as image/png. The file itself decides first"
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint16",
+            "minimum": 1,
+            "maximum": 65535,
+            "description": "The size of a picture in pixels, so that it gets its place before it is there"
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint16",
+            "minimum": 1,
+            "maximum": 65535,
+            "description": "The size of a picture in pixels, so that it gets its place before it is there"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "DownloadFile": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "file_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The file: its id"
+          },
+          "inline": {
+            "type": "boolean",
+            "description": "Put the file in the answer too: a picture of at most 1 MB, or 40,000 characters of anything else",
+            "default": false
+          }
+        },
+        "required": [
+          "file_id"
+        ]
+      },
       "DeleteFile": {
         "type": "object",
         "additionalProperties": false,
@@ -4915,7 +5086,7 @@
               "integer",
               "null"
             ],
-            "format": "int64",
+            "format": "upload",
             "description": "The new picture: the id of a PNG, JPEG, GIF or WebP that you uploaded, 2 MB at most"
           },
           "remove_avatar": {
@@ -6871,6 +7042,78 @@
           "joined_at"
         ],
         "description": "Somebody in a channel, as the others see it."
+      },
+      "FileUpload": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/File"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it was in the call."
+          },
+          "upload_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Else: takes the bytes of the file as the body of a `POST`, once, and asks for no key. It answers with the `File`."
+          },
+          "expires_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "unix-ms",
+            "description": "When `upload_url` ends."
+          }
+        },
+        "required": [
+          "file",
+          "upload_url",
+          "expires_at"
+        ],
+        "description": "Either the file, or where to send it."
+      },
+      "FileDownload": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "$ref": "#/components/schemas/File"
+          },
+          "download_url": {
+            "type": "string",
+            "description": "Gives the bytes of the file, and asks for no key."
+          },
+          "expires_at": {
+            "type": "integer",
+            "format": "unix-ms",
+            "description": "When `download_url` ends."
+          },
+          "content": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The file itself, when `inline` asked for it. Over MCP it stands beside this and not in it."
+          },
+          "content_is_base64": {
+            "type": "boolean",
+            "description": "Whether `content` is base64, and not the text itself."
+          }
+        },
+        "required": [
+          "file",
+          "download_url",
+          "expires_at",
+          "content",
+          "content_is_base64"
+        ]
       },
       "UserList": {
         "type": "object",

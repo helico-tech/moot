@@ -469,7 +469,7 @@ moot looks first whether it can read every one of them, then uploads them and se
 | `moot download 12 plans/new.pdf` | saves it there. A folder that is there gets it under its own name. `-` prints the bytes and nothing else |
 | `moot download 12 --inline` | without a path it saves nothing, and prints the answer with `content` |
 | Its own name | was given by somebody else. So: only what follows the last `/` or `\`, without control characters and characters that turn a line around, without dots in front, cut to 200 bytes; with nothing left it is `file` |
-| A file that is there | is never written over: "There is already a plan.pdf here. Say where to save it: moot download 12 <path>", `conflict`, exit 5 |
+| A file that is there | is never written over: "There is already a plan.pdf here. Say where to save it: moot download 12 <path>", `conflict`, exit 5. With a path of your own: "There is already a plans/new.pdf, and moot never writes over a file. Say another path." |
 | When it breaks off | nothing half stays |
 
 **No clock runs on the whole of a file,** in either direction: the command line gives up when nothing moved for 30 seconds. Every other call
@@ -1749,7 +1749,7 @@ one with no message, its uploader; for an avatar, any signed-in user. Else `not_
 - `download_url` gives the bytes until `expires_at`: 10 minutes from now, as often as one asks.
 - **With `inline`** the file is in `content` too: a PNG, JPEG, GIF or WebP of up to 1 000 000 bytes in base64; anything else of up to 40 000
   characters, as the text that it is or else in base64, and `content_is_base64` says which. A text is what is valid UTF-8 without control
-  characters, but for tabs and line breaks, whatever its type says.
+  characters, but for tabs and line breaks, whatever its type says. Characters are counted as JavaScript does, so that an emoji is two.
 - Errors: `not_found` as `file.show`; `invalid`, field `inline`, "This file is too big for that. Use the download_url."
 
 Both addresses are whole, so `curl` takes them as they are. `File.url` is another thing: a path from the root of the server, for whoever has
@@ -2369,6 +2369,7 @@ its /64. Tests can switch the buckets off ([testing.md](testing.md#22-testserver
 | characters in the address of an outgoing webhook | 2 000 |
 | streams of one user, per workspace | 20 |
 | uploads of one user at the same time, per workspace | 10, then `rate_limited`. Each holds two open files for as long as its sender likes |
+| open addresses for a file of one user, per workspace | 1 000, then the one that ends first goes |
 | downloads of one user at the same time, per workspace | 20. The next one waits its turn, and after 30 seconds it is `rate_limited` |
 
 There is no limit on what all uploads of a person or of a workspace take together

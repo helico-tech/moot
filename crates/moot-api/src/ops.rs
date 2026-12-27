@@ -8,14 +8,15 @@ use serde_json::{Map, Value};
 use crate::{
     Account, AccountShown, ArchiveChannel, Boot, Channel, CreateBot, CreateChannel, CreateInvite, CreatePasskey,
     CreateToken, CreateWebhook, CreateWorkspace, DeactivateUser, DeleteFile, DeleteMessage, DeletePasskey,
-    DeleteWebhook, Done, EditMessage, EventPage, File, Finish, FinishPasskey, Invite, InviteLink, InviteShown,
-    KeepPush, LeaveChannel, List, ListAccounts, ListChannels, ListEvents, ListMembers, ListMessages, ListTokens,
-    ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership, Message, MessagePage, MyWorkspace, NewInvite,
-    NewToken, NewWebhook, Nothing, OneChannel, OneChat, OneFile, OneMember, OneMessage, OneUser, OpenDm, Passkey,
-    PickDemoPerson, PushKey, ReactToMessage, RevokeInvite, RevokeSession, RevokeToken, SearchMessages, SendMessage,
-    ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetPresence, SetRole, SetServerAdmin, SetupDone,
-    SignInLink, Start, StartInvite, StartSetup, ToProvider, Token, UnsubscribePush, UpdateAccount, UpdateChannel,
-    UpdatePasskey, UpdateUser, UpdateWorkspace, UseProvider, UseSignInLink, User, Webhook, Workspace,
+    DeleteWebhook, Done, DownloadFile, EditMessage, EventPage, File, FileDownload, FileUpload, Finish, FinishPasskey,
+    Invite, InviteLink, InviteShown, KeepPush, LeaveChannel, List, ListAccounts, ListChannels, ListEvents, ListMembers,
+    ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership, Message, MessagePage,
+    MyWorkspace, NewInvite, NewToken, NewWebhook, Nothing, OneChannel, OneChat, OneFile, OneMember, OneMessage,
+    OneUser, OpenDm, Passkey, PickDemoPerson, PushKey, ReactToMessage, RevokeInvite, RevokeSession, RevokeToken,
+    SearchMessages, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetPresence, SetRole,
+    SetServerAdmin, SetupDone, SignInLink, Start, StartInvite, StartSetup, ToProvider, Token, UnsubscribePush,
+    UpdateAccount, UpdateChannel, UpdatePasskey, UpdateUser, UpdateWorkspace, UploadFile, UseProvider, UseSignInLink,
+    User, Webhook, Workspace,
 };
 
 /// The table. Give it the name of a macro; that macro gets every row, those of the server and those of a workspace apart.
@@ -118,6 +119,7 @@ macro_rules! operations {
                 /// You have to be in the channel. To answer a message, name it with thread. Give each message a nonce of its own, and the same one again when you try again: then nothing is sent twice.
                 /// $ moot message send website "The new rack is in."
                 /// $ moot message send website "It fits." --thread 4210
+                /// $ moot message send website "The drawing." --files plan.pdf
                 /// $ git log -1 | moot message send @tom -
                 message.send(channel, text): Edit, Member, write, another, SendMessage => Message;
                 /// Change the text of a message that you wrote
@@ -195,6 +197,15 @@ macro_rules! operations {
                 /// To get the file itself, use file.download.
                 /// $ moot file show 12
                 file.show(file_id): Query, Member, read, same, OneFile => File;
+                /// Upload a file, to send it with a message
+                /// One that is in no message goes after 24 hours. A small file can be in the call itself. Else the answer has an address that takes the file, once, for 10 minutes.
+                /// $ moot file upload plan.pdf
+                file.upload(name): Edit, Member, write, another, UploadFile => FileUpload;
+                /// Get a file
+                /// The answer has an address that gives the file, for 10 minutes.
+                /// $ moot file download 12
+                /// $ moot file download 12 plans/new.pdf
+                file.download(file_id): Query, Member, read, same, DownloadFile => FileDownload;
                 /// Delete a file for everyone
                 /// Only who uploaded it and admins can. A message with nothing else in it goes too, and nobody can bring it back.
                 /// $ moot file delete 12
@@ -658,8 +669,8 @@ mod tests {
 
     /// What a first line can start with. A new one says what somebody does.
     const VERBS: &[&str] = &[
-        "Add", "Archive", "Change", "Choose", "Connect", "Create", "Delete", "End", "Find", "Forget", "Join", "Leave",
-        "Let", "List", "Make", "Mark", "Open", "Revoke", "Send", "Show", "Sign", "Take", "Tell",
+        "Add", "Archive", "Change", "Choose", "Connect", "Create", "Delete", "End", "Find", "Forget", "Get", "Join",
+        "Leave", "Let", "List", "Make", "Mark", "Open", "Revoke", "Send", "Show", "Sign", "Take", "Tell", "Upload",
     ];
     /// What the word after the dot can start with.
     const SECOND: &[&str] = &[
@@ -670,6 +681,7 @@ mod tests {
         "deactivate",
         "delete",
         "disconnect",
+        "download",
         "edit",
         "join",
         "leave",
@@ -692,6 +704,7 @@ mod tests {
         "unreact",
         "unsubscribe",
         "update",
+        "upload",
     ];
     /// Of these it is no verb: `moot status` asks servers of any version for the first, and the second starts a client.
     const NO_VERB: &[&str] = &["server.info", "client.boot"];

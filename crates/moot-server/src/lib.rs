@@ -1,5 +1,6 @@
 //! The moot server: the store, the operations, the event stream and the router.
 
+mod addresses;
 pub mod auth;
 mod clock;
 pub mod demo;
@@ -260,7 +261,8 @@ impl App {
     }
 }
 
-/// The server's log is stderr. It never has a token, a cookie, what a passkey answered, message text or the path of `/hooks/`.
+/// The server's log is stderr. It never has a token, a cookie, what a passkey answered, message text, the path of `/hooks/` or the key of an
+/// address for a file.
 pub fn log(line: impl Display) {
     // Not `eprintln!`, which panics when nobody reads the log any more.
     let _ = writeln!(std::io::stderr(), "{line}");

@@ -16,6 +16,8 @@ enum Shape {
     Int,
     Bool,
     Choice(Vec<String>),
+    /// The id of an upload, or the path of a file, that is uploaded first.
+    Upload,
     List(Box<Shape>),
 }
 
@@ -26,7 +28,10 @@ fn shape(schema: &Value) -> Option<Shape> {
     types.retain(|kind| *kind != "null");
     types.sort_unstable();
     types.dedup();
+    let is_upload = schema["format"] == "upload";
     Some(match types.as_slice() {
+        ["integer"] if is_upload => Shape::Upload,
+        ["array"] if is_upload => Shape::List(Box::new(Shape::Upload)),
         ["string"] if !choices.is_empty() => Shape::Choice(choices),
         ["string"] | ["integer", "string"] => Shape::Text,
         ["integer"] => Shape::Int,
@@ -65,7 +70,8 @@ fn flag(field: &str) -> String {
 fn kind(field: &str) -> String {
     match field {
         "text" | "topic" | "status" | "nonce" | "cursor" => "text".into(),
-        "limit" | "days" | "max_uses" => "n".into(),
+        "limit" | "days" | "max_uses" | "width" | "height" => "n".into(),
+        "content" => "base64".into(),
         "thread_id" | "before" | "after" | "around" => "message-id".into(),
         "file_ids" | "avatar_id" => "file".into(),
         "author" | "users" => "user".into(),
@@ -88,12 +94,16 @@ fn bounds(schema: &Value) -> Option<String> {
     (!all.is_empty()).then(|| format!(" [{}]", all.join(", ")))
 }
 
-/// What the help says of a field: its text, what only a terminal has, and the bounds.
-fn help(field: &str, schema: &Value) -> String {
+/// What the help says of a field: its text, what only a terminal has, and the bounds. `op`: the id of the operation.
+fn help(op: &str, field: &str, schema: &Value) -> String {
     let text = schema["description"].as_str().unwrap_or_default().replace('\n', " ");
-    let here = match field {
-        "text" => ". - reads it from stdin",
-        "nonce" => " [default here: a random one]",
+    let here = match (op, field) {
+        (_, "text") => ". - reads it from stdin",
+        (_, "nonce") => " [default here: a random one]",
+        ("file.upload", "name") => ". Here: its path on this computer",
+        ("file.upload", "content") => ". Not needed here: moot sends the file",
+        ("file.upload", "type") => ". moot takes it from the ending of the name",
+        _ if schema["format"] == "upload" => ". Or a path on this computer",
         _ => "",
     };
     format!("{text}{here}{}", bounds(schema).unwrap_or_default())
@@ -101,7 +111,12 @@ fn help(field: &str, schema: &Value) -> String {
 
 /// The details of an operation, with what only a terminal has.
 pub fn details(op: &Op) -> String {
-    let hint = (op.id == "event.list").then_some("To follow along, use moot watch.");
+    let hint = match op.id {
+        "event.list" => Some("To follow along, use moot watch."),
+        "file.upload" => Some("moot sends the file there itself."),
+        "file.download" => Some("moot saves it here under its own name, and never writes over a file that is there."),
+        _ => None,
+    };
     let where_to = "This asks the server and not a workspace. Sign in to it with moot login https://chat.example.com.";
     let of_the_server = (op.scope == Scope::Server && op.who != Who::Anyone).then_some(where_to);
     let own = op.details();
@@ -115,13 +130,34 @@ fn fields(input: &Map<String, Value>) -> impl Iterator<Item = (&String, &Value, 
     all.filter_map(|(name, schema)| Some((name, schema, shape(schema)?)))
 }
 
-/// The arguments of an operation. The ones in `positional` have a place, in that order.
-pub fn from_schema(input: &Map<String, Value>, positional: &[&str]) -> Vec<Arg> {
+/// The fields that take an upload, so a path too.
+pub fn uploads(input: &Map<String, Value>) -> Vec<String> {
+    let is_one = |shape: &Shape| match shape {
+        Shape::List(one) => **one == Shape::Upload,
+        one => *one == Shape::Upload,
+    };
+    fields(input).filter(|(.., shape)| is_one(shape)).map(|(name, ..)| name.clone()).collect()
+}
+
+/// `17` is an id, and anything else is a path. `many`: `17,18` are two of them, as an error of `moot send` writes them.
+fn upload(typed: &str, many: bool) -> Result<Value, String> {
+    let is_id = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    let id = |part: &str| part.parse::<i64>().map(Value::from).map_err(|_| format!("no file has the number {part}"));
+    match typed {
+        "" => Err("say which file".into()),
+        one if is_id(one) => id(one),
+        all if many && all.split(',').all(is_id) => all.split(',').map(id).collect(),
+        path => Ok(path.into()),
+    }
+}
+
+/// The arguments of the operation with this id. The ones in `positional` have a place, in that order.
+pub fn from_schema(op: &str, input: &Map<String, Value>, positional: &[&str]) -> Vec<Arg> {
     let is_required =
         |name: &str| input.get("required").and_then(Value::as_array).is_some_and(|r| r.iter().any(|n| n == name));
     let one = |(name, schema, shape): (&String, &Value, Shape)| {
         let place = positional.iter().position(|p| p == name);
-        let arg = Arg::new(name.clone()).required(is_required(name)).help(help(name, schema));
+        let arg = Arg::new(name.clone()).required(is_required(name)).help(help(op, name, schema));
         let (shape, many) = match shape {
             Shape::List(one) => (*one, true),
             // Words, and nobody has to put them in quotes.
@@ -135,6 +171,7 @@ pub fn from_schema(input: &Map<String, Value>, positional: &[&str]) -> Vec<Arg> 
                 .hide_possible_values(true)
                 .value_parser(PossibleValuesParser::new(["yes", "no"]).map(|yes| Value::from(yes == "yes"))),
             (Shape::Int, _) => arg.value_name(kind(name)).value_parser(|s: &str| s.parse::<i64>().map(Value::from)),
+            (Shape::Upload, _) => arg.value_name(kind(name)).value_parser(move |s: &str| upload(s, many)),
             (Shape::Choice(values), _) => arg
                 .value_name(values.join("|"))
                 .hide_possible_values(true)
@@ -156,7 +193,10 @@ pub fn to_input(input: &Map<String, Value>, positional: &[&str], args: &ArgMatch
     let typed = |(name, _, shape): (&String, &Value, Shape)| {
         let value = match shape {
             Shape::Bool if !positional.contains(&name.as_str()) => args.get_flag(name).then_some(Value::Bool(true)),
-            Shape::List(_) => args.get_many::<Value>(name).map(|all| all.cloned().collect()),
+            // `--files 17,18` is a list itself.
+            Shape::List(_) => args.get_many::<Value>(name).map(|all| {
+                all.flat_map(|one| one.as_array().map_or(std::slice::from_ref(one), Vec::as_slice)).cloned().collect()
+            }),
             // One, or the words of what `moot search` looks for.
             Shape::Text => args
                 .get_many::<Value>(name)
@@ -187,7 +227,8 @@ mod tests {
                 "from": {"anyOf": [{"type": "integer", "format": "unix-ms"}, {"type": "string"}, {"type": "null"}]},
                 "notify_level": {"anyOf": [{"type": "string", "enum": ["all", "none"]}, {"type": "null"}]},
                 "private": {"type": "boolean", "default": false},
-                "file_ids": {"type": "array", "items": {"type": "integer", "format": "int64"}, "default": []},
+                "file_ids": {"type": "array", "items": {"type": "integer", "format": "int64"}, "format": "upload", "default": []},
+                "avatar_id": {"type": ["integer", "null"], "format": "upload"},
             },
             "required": ["channel", "text"],
             "additionalProperties": false,
@@ -196,7 +237,7 @@ mod tests {
     }
 
     fn parse(typed: &[&str]) -> Result<Value, clap::Error> {
-        let command = Command::new("x").no_binary_name(true).args(from_schema(&schema(), &["text"]));
+        let command = Command::new("x").no_binary_name(true).args(from_schema("x", &schema(), &["text"]));
         Ok(to_input(&schema(), &["text"], &command.try_get_matches_from(typed)?))
     }
 
@@ -225,6 +266,28 @@ mod tests {
         }
     }
 
+    /// contract.md, section 1: digits are an id, and anything else is a path.
+    #[test]
+    fn an_upload_is_an_id_or_a_path() {
+        for (typed, input) in [
+            ("--files 17 --files plan.pdf", json!({"file_ids": [17, "plan.pdf"]})),
+            ("--files 17,18 --files 3", json!({"file_ids": [17, 18, 3]})),
+            ("--files ./12 --files 12a --files 1,b", json!({"file_ids": ["./12", "12a", "1,b"]})),
+            ("--avatar 17", json!({"avatar_id": 17})),
+            ("--avatar mia.png", json!({"avatar_id": "mia.png"})),
+            ("--avatar 1,2", json!({"avatar_id": "1,2"})),
+        ] {
+            let typed = format!("--channel 7 hi {typed}");
+            let mut got = parse(&typed.split(' ').collect::<Vec<_>>()).unwrap();
+            got.as_object_mut().unwrap().retain(|name, _| input.get(name).is_some());
+            assert_eq!(got, input, "{typed}");
+        }
+        for wrong in ["99999999999999999999", ""] {
+            assert!(parse(&["--channel", "7", "hi", "--files", wrong]).is_err(), "{wrong}");
+        }
+        assert_eq!(uploads(&schema()), ["file_ids", "avatar_id"]);
+    }
+
     #[test]
     fn what_has_a_place_and_what_has_many_words() {
         let schema = json!({"type": "object", "properties": {"query": {"type": "string"}, "on": {"type": "boolean"}}});
@@ -233,7 +296,7 @@ mod tests {
             (&["query"][..], "summer fair --on", json!({"query": "summer fair", "on": true})),
             (&["on", "query"], "no summer", json!({"query": "summer", "on": false})),
         ] {
-            let command = Command::new("x").no_binary_name(true).args(from_schema(&schema, places));
+            let command = Command::new("x").no_binary_name(true).args(from_schema("x", &schema, places));
             let typed = command.try_get_matches_from(typed.split(' ')).unwrap();
             assert_eq!(to_input(&schema, places, &typed), input);
         }
@@ -241,7 +304,7 @@ mod tests {
 
     #[test]
     fn the_help_has_the_bounds_and_what_a_terminal_has() {
-        let help = Command::new("x").args(from_schema(&schema(), &["text"])).render_help().to_string();
+        let help = Command::new("x").args(from_schema("x", &schema(), &["text"])).render_help().to_string();
         for line in ["<text>  Markdown, as you type it. - reads it from stdin", "How many [default: 200, at most 1000]"]
         {
             assert!(help.contains(line), "{help}");

@@ -857,6 +857,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/{workspace}/api/v1/file.upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload a file, to send it with a message
+         * @description One that is in no message goes after 24 hours. A small file can be in the call itself. Else the answer has an address that takes the file, once, for 10 minutes.
+         */
+        post: operations["file.upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/file.download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get a file
+         * @description The answer has an address that gives the file, for 10 minutes.
+         */
+        post: operations["file.download"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/{workspace}/api/v1/file.delete": {
         parameters: {
             query?: never;
@@ -1805,6 +1849,7 @@ export interface components {
              */
             thread_id?: number | null;
             /**
+             * Format: upload
              * @description A file that you uploaded and have not sent yet: its id. Up to 10, in this order
              * @default []
              */
@@ -1969,6 +2014,36 @@ export interface components {
              */
             file_id: number;
         };
+        UploadFile: {
+            /** @description What to call the file */
+            name: string;
+            /** @description The file itself in base64, at most 180 KB of it */
+            content?: string | null;
+            /** @description Its type, such as image/png. The file itself decides first */
+            type?: string | null;
+            /**
+             * Format: uint16
+             * @description The size of a picture in pixels, so that it gets its place before it is there
+             */
+            width?: number | null;
+            /**
+             * Format: uint16
+             * @description The size of a picture in pixels, so that it gets its place before it is there
+             */
+            height?: number | null;
+        };
+        DownloadFile: {
+            /**
+             * Format: int64
+             * @description The file: its id
+             */
+            file_id: number;
+            /**
+             * @description Put the file in the answer too: a picture of at most 1 MB, or 40,000 characters of anything else
+             * @default false
+             */
+            inline?: boolean;
+        };
         DeleteFile: {
             /**
              * Format: int64
@@ -2014,7 +2089,7 @@ export interface components {
             /** @description The new status, such as At the workshop. "" takes it away */
             status?: string | null;
             /**
-             * Format: int64
+             * Format: upload
              * @description The new picture: the id of a PNG, JPEG, GIF or WebP that you uploaded, 2 MB at most
              */
             avatar_id?: number | null;
@@ -2826,6 +2901,32 @@ export interface components {
              * @description Unix milliseconds, UTC.
              */
             joined_at: number;
+        };
+        /** @description Either the file, or where to send it. */
+        FileUpload: {
+            /** @description When it was in the call. */
+            file: components["schemas"]["File"] | null;
+            /** @description Else: takes the bytes of the file as the body of a `POST`, once, and asks for no key. It answers with the `File`. */
+            upload_url: string | null;
+            /**
+             * Format: unix-ms
+             * @description When `upload_url` ends.
+             */
+            expires_at: number | null;
+        };
+        FileDownload: {
+            file: components["schemas"]["File"];
+            /** @description Gives the bytes of the file, and asks for no key. */
+            download_url: string;
+            /**
+             * Format: unix-ms
+             * @description When `download_url` ends.
+             */
+            expires_at: number;
+            /** @description The file itself, when `inline` asked for it. Over MCP it stands beside this and not in it. */
+            content: string | null;
+            /** @description Whether `content` is base64, and not the text itself. */
+            content_is_base64: boolean;
         };
         UserList: {
             items: components["schemas"]["User"][];
@@ -4969,6 +5070,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["File"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "file.upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UploadFile"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileUpload"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "file.download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DownloadFile"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileDownload"];
                 };
             };
             /** @description Not done */
