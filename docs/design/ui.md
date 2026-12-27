@@ -756,7 +756,7 @@ page or closes the tab, the browser asks in its own words.
 #### Access tokens of the server, `/account/tokens`
 
 For everybody with an account, and so not under `/server`. It stands in the frame of the server's settings; whoever is no server admin has only "You" with "Access
-tokens" in the navigation. On a phone the arrow leads back to the workspace that one came from.
+tokens" in the navigation. On a phone the arrow leads back to the workspace that one came from, or to Workspaces from there.
 
 It is the page of a workspace's tokens with other words: what they are for, "New token" with the same form, the secret shown once with the command
 `moot login <url>` and the MCP address `<url>/mcp`, where `<url>` is the address of the server, a row for each with "Revoke" (asks), and the same states: none yet, just made, not

@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { ListRow, ListSkeleton } from "@/components/ui/list-row";
 import { Menu, MenuItem, MenuLine, MenuNote, MenuTitle } from "@/components/ui/menu";
 import { Tag } from "@/components/ui/tag";
+import { TextLink } from "@/components/ui/text-link";
 import { toast } from "@/components/ui/toast";
 import { nothingOver, usePasskeyAgain } from "@/features/auth/Again";
 import { usePress } from "@/features/auth/press";
@@ -27,6 +28,7 @@ import { lastUsed } from "@/lib/format";
 import { usePhone } from "@/lib/phone";
 import { useStill } from "@/lib/still";
 import { Content } from "./Content";
+import { OF_SERVER } from "./pages";
 
 type Passkey = Schema<"Passkey">;
 type Session = Schema<"Session">;
@@ -91,7 +93,7 @@ function Handle() {
 }
 
 /** What goes with a way in. */
-const SIGNS_OUT = <>You can’t sign in with it any more, and you are signed out everywhere but here. Your unused <span className="whitespace-nowrap">sign-in</span> links stop working too. Access tokens go on working. Look at them in each workspace.</>;
+const SIGNS_OUT = <>You can’t sign in with it any more, and you are signed out everywhere but here. Your unused <span className="whitespace-nowrap">sign-in</span> links and your access tokens of the server stop working too. Access tokens of a workspace go on working. Look at them in each workspace.</>;
 
 /** No event tells of these lists: they are read again when the tab is shown. */
 const useList = <T,>(queryKey: QueryKey, read: (signal: AbortSignal) => Promise<{ items: T[] }>) =>
@@ -345,7 +347,7 @@ function Sessions({ list }: { list: List<Session> }) {
   };
   return (
     <Group title="Where you are signed in" of={list} what="where you are signed in" row={row}>
-      <p className="mt-4 text-sm text-pretty text-muted-foreground">Access tokens go on working. Look at them in each workspace.</p>
+      <p className="mt-4 text-sm text-pretty text-muted-foreground">Access tokens go on working. Look at them in each workspace, and at <span className="whitespace-nowrap"><TextLink href={OF_SERVER.to}>those of the server</TextLink>.</span></p>
       {dialog}
     </Group>
   );

@@ -1,6 +1,6 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
-import { ApiError, call, type Output, type Schema, words } from "@/api/client";
+import { type QueryKey, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { ApiError, call, type Schema, words } from "@/api/client";
 import { ACCOUNT, type Mine } from "@/app/account";
 import { useBoot } from "@/app/boot";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { ListRow } from "@/components/ui/list-row";
 import { Menu, MenuItem, MenuTitle } from "@/components/ui/menu";
 import { RadioGroup } from "@/components/ui/radio-group";
+import { TextLink } from "@/components/ui/text-link";
 import { toast } from "@/components/ui/toast";
 import { usePasskeyAgain } from "@/features/auth/Again";
 import { Ask } from "@/features/channels/Ask";
@@ -24,24 +25,65 @@ import { handleFrom } from "@/lib/handle";
 import { usePhone } from "@/lib/phone";
 import { useStill } from "@/lib/still";
 import { Content } from "./Content";
-import { AboutTokens, TokensSkeleton } from "./TokensSkeleton";
+import { OF_SERVER } from "./pages";
+import { AboutTokens, TokensSkeleton, useAbout } from "./TokensSkeleton";
 
 export type Token = Schema<"Token">;
+/** One of a workspace, or of the server. */
+type One = Token | Schema<"AccountToken">;
 type May = Schema<"May">;
 
 /** What it may do, for a list. */
-const mayDo = ({ may, manage_until }: Token) => (manage_until === null ? may === "read" ? "Read" : "Write" : `Manage until ${date(manage_until)}`);
+const mayDo = ({ may, manage_until }: One) => (manage_until === null ? may === "read" ? "Read" : "Write" : `Manage until ${date(manage_until)}`);
 
 /** Every list of tokens begins with it: yours, and those of the bots. */
 export const TOKENS = ["token.list"] as const;
 
+type NewOne = { name: string; may: May; /** With `manage` only. */ manage_days?: number };
+/** Where tokens are for: a workspace, or the server. */
+export type Place = {
+  /** Where the cache keeps the list of yours. */
+  key: QueryKey;
+  /** What they are for. */
+  about: string;
+  /** The same in the dialog of a new one. */
+  short: string;
+  empty: string;
+  /** What `moot login` takes. An agent asks `/mcp` below it. */
+  address: string;
+  levels: { value: May; label: string; hint: string }[];
+  list: (signal: AbortSignal) => Promise<{ items: One[] }>;
+  create: (one: NewOne) => Promise<{ secret: string }>;
+  revoke: (id: number) => Promise<unknown>;
+};
+
+const revoke = (id: number) => call("token.revoke", { token_id: id, sure: true });
+
+/** This workspace. `bot`: the token is not yours, but that of this bot. */
+function useHere(bot?: Schema<"User"> | "new"): Place {
+  const { workspace } = useBoot(), of = bot === "new" ? undefined : bot;
+  return {
+    key: TOKENS, about: useAbout(), short: `For ${workspace.name} only.`, empty: "A token lets the CLI, a script or an agent act as you.", address: `${location.origin}${base()}`, levels: levels(bot !== undefined),
+    list: (signal) => call("token.list", {}, signal), create: (one) => call("token.create", { ...one, user: of?.id ?? null }), revoke,
+  };
+}
+
 /** `/settings/tokens`: what lets a program act as whoever is here, in this workspace. */
 export function Tokens() {
+  return (
+    <TokenList of={useHere()}>
+      To look after your account and the server from the command line, make an <span className="whitespace-nowrap"><TextLink href={OF_SERVER.to}>access token of the server</TextLink>.</span>
+    </TokenList>
+  );
+}
+
+/** Your tokens of one place, and the way to a new one. `children`: a line at the end. */
+export function TokenList({ of, children }: { of: Place; children?: ReactNode }) {
   const qc = useQueryClient();
   // No event tells of them: they are read again when the tab is shown.
-  const { data, error, refetch } = useQuery({ queryKey: TOKENS, queryFn: ({ signal }) => call("token.list", {}, signal), refetchOnWindowFocus: "always" });
+  const { data, error, refetch } = useQuery({ queryKey: of.key, queryFn: ({ signal }) => of.list(signal), refetchOnWindowFocus: "always" });
   const [makes, setMakes] = useState(false), start = useRef<HTMLButtonElement>(null);
-  const revoke = useRevoke((id) => qc.setQueryData<Output<"token.list">>(TOKENS, (list) => list && { ...list, items: list.items.filter((one) => one.id !== id) }), () => start.current);
+  const revoke = useRevoke((id) => qc.setQueryData<typeof data>(of.key, (list) => list && { ...list, items: list.items.filter((one) => one.id !== id) }), () => start.current, of.revoke);
 
   if (!data) return error ? (
     <EmptyState
@@ -50,29 +92,36 @@ export function Tokens() {
       text="Check your connection and try again."
       action={<Button onClick={(event) => { event.currentTarget.closest("main")?.focus(); void refetch(); }}>Try again</Button>}
     />
-  ) : <TokensSkeleton />;
+  ) : <TokensSkeleton about={of.about} />;
 
   const make = <Button ref={start} variant="primary" icon="plus" onClick={() => setMakes(true)}>New token</Button>;
+  const line = children && <p className="mt-6 text-sm text-pretty text-muted-foreground">{children}</p>;
   return (
     <>
-      {data.items.length === 0 ? <EmptyState icon="key" title="No tokens yet" text="A token lets the CLI, a script or an agent act as you." action={make} /> : (
+      {data.items.length === 0 ? (
+        <div className="flex min-h-full flex-col">
+          <EmptyState icon="key" title="No tokens yet" text={of.empty} action={make} className="min-h-0 flex-1" />
+          {line && <Content>{line}</Content>}
+        </div>
+      ) : (
         <Content>
-          <AboutTokens />
+          <AboutTokens>{of.about}</AboutTokens>
           {make}
           <TokenRows label="Access tokens" tokens={data.items} onRevoke={revoke.ask} className="-mx-2 mt-4" />
+          {line}
         </Content>
       )}
-      <NewToken open={makes} setOpen={setMakes} back={() => start.current} />
+      <TokenDialog of={of} open={makes} setOpen={setMakes} back={() => start.current} />
       {revoke.dialog}
     </>
   );
 }
 
-type RowsProps = { label: string; tokens: Token[]; /** The bot that has them, where there are more lists than one. */ of?: string; onRevoke: (one: Token) => void; className?: string };
+type RowsProps<T> = { label: string; tokens: T[]; /** The bot that has them, where there are more lists than one. */ of?: string; onRevoke: (one: T) => void; className?: string };
 const buttonOf = (id: number) => `token-${id}`;
 
 /** A row for each token, with the button that takes it away. On a phone that is behind ⋯. */
-export function TokenRows({ label, tokens, of, onRevoke, className }: RowsProps) {
+export function TokenRows<T extends One>({ label, tokens, of, onRevoke, className }: RowsProps<T>) {
   const phone = usePhone();
   return (
     <ul aria-label={label} className={className}>
@@ -97,25 +146,22 @@ export function TokenRows({ label, tokens, of, onRevoke, className }: RowsProps)
 }
 
 /** Asks before a token is taken away. `gone` takes it out of its list, and `back` is what has the focus then: the row took its button along. */
-export function useRevoke(gone: (id: number) => void, back: () => Element | null) {
-  const [one, setOne] = useState<Token>(), [asks, setAsks] = useState(false);
-  const revoke = async ({ id }: Token) => {
-    await call("token.revoke", { token_id: id, sure: true });
-    gone(id);
-  };
+export function useRevoke(gone: (id: number) => void, back: () => Element | null, end: Place["revoke"] = revoke) {
+  const [one, setOne] = useState<One>(), [asks, setAsks] = useState(false);
   return {
-    ask: (one: Token) => { setOne(one); setAsks(true); },
+    ask: (one: One) => { setOne(one); setAsks(true); },
     dialog: one && (
-      <Ask title={`Revoke “${one.name}”?`} text="Anything using it stops working at once." verb="Revoke" open={asks} onClose={() => setAsks(false)} onYes={() => revoke(one)} back={() => document.getElementById(buttonOf(one.id)) ?? back()} />
+      <Ask title={`Revoke “${one.name}”?`} text="Anything using it stops working at once." verb="Revoke" open={asks} onClose={() => setAsks(false)} onYes={async () => { await end(one.id); gone(one.id); }} back={() => document.getElementById(buttonOf(one.id)) ?? back()} />
     ),
   };
 }
 
-type Props = { /** Whose token it is, when it is not yours: that of a bot, or of a new one, which it makes first. */ bot?: Schema<"User"> | "new"; open: boolean; setOpen: (open: boolean) => void; back: () => Element | null };
+type OpenProps = { open: boolean; setOpen: (open: boolean) => void; back: () => Element | null };
+type BotProps = { /** Whose token it is, when it is not yours: that of a bot, or of a new one, which it makes first. */ bot?: Schema<"User"> | "new" };
 type Wrong = { name?: string; handle?: string; days?: string };
 
 /** The three that a token can be, with what each may do. That of a bot is one of the first two. */
-const levels = (isBots: boolean): { value: May; label: string; hint: string }[] => [
+const levels = (isBots: boolean): Place["levels"] => [
   { value: "read", label: "Read", hint: "Read what a member can read" },
   { value: "write", label: "Write", hint: `Also write messages, and change what is ${isBots ? "its own" : "yours"}` },
   ...(isBots ? [] : [{ value: "manage" as const, label: "Manage", hint: "Do everything that you may do. For the big things it still asks you" }]),
@@ -127,14 +173,17 @@ const inDays = (typed: string) => (/^\d{1,2}$/.test(typed.trim()) ? Number(typed
 /** With an address in it, it is as long as the line, or longer. On a phone each is as wide as the line. */
 const Command = ({ children }: { children: string }) => <span className="my-1 inline-block max-w-full max-sm:block max-sm:*:w-full"><Code>{children}</Code></span>;
 
+/** A new one of this workspace. */
+export const NewToken = ({ bot, ...open }: BotProps & OpenProps) => <TokenDialog of={useHere(bot)} bot={bot} {...open} />;
+
 /** Asks for a name and what it may do, and for a new bot also for its handle, and shows the new token once. When a passkey is asked for in between, that takes its place. */
-export function NewToken({ bot, open, setOpen, back }: Props) {
-  const { workspace } = useBoot(), qc = useQueryClient(), account = qc.getQueryData<Mine>(ACCOUNT)!.account.id, { fresh, dialog } = usePasskeyAgain(account, back);
+function TokenDialog({ of: { key, short, address, levels, create: createOne }, bot, open, setOpen, back }: { of: Place } & BotProps & OpenProps) {
+  const qc = useQueryClient(), account = qc.getQueryData<Mine>(ACCOUNT)!.account.id, { fresh, dialog } = usePasskeyAgain(account, back);
   const isNew = bot === "new", [name, setName] = useState(""), [typed, setTyped] = useState<string>(), handle = typed ?? handleFrom(name); // suggested from the name, until somebody types one
   const [may, setMay] = useState<May>("write"), [days, setDays] = useState("7");
   const [wrong, setWrong] = useState<Wrong>({}), [judged, setJudged] = useState(""); // what is wrong with a handle is about the one that was sent
   const [failure, setFailure] = useState<string>(), [sending, setSending] = useState(false);
-  const [secret, setSecret] = useState<string>(), [seen, setSeen] = useState(false), [was, setWas] = useState(open), waits = useStill(open), address = `${location.origin}${base()}`;
+  const [secret, setSecret] = useState<string>(), [seen, setSeen] = useState(false), [was, setWas] = useState(open), waits = useStill(open);
   // It starts anew each time that somebody opens it: not when it comes back with the token in it.
   if (was !== open) {
     setWas(open);
@@ -157,8 +206,9 @@ export function NewToken({ bot, open, setOpen, back }: Props) {
     try {
       if (isNew) of = await call("user.create_bot", { name, handle });
       const made = await fresh(async () => {
-        const made = await call("token.create", { name: isNew ? "First token" : name, user: of?.id ?? null, may, ...(may === "manage" && { manage_days: inDays(days) }) });
-        void qc.invalidateQueries({ queryKey: TOKENS }); // also when nobody waits for it any more: then it can be revoked
+        const wanted = { name, may, ...(may === "manage" && { manage_days: inDays(days) }) };
+        const made = await (isNew && of ? call("token.create", { ...wanted, name: "First token", user: of.id }) : createOne(wanted));
+        void qc.invalidateQueries({ queryKey: key }); // also when nobody waits for it any more: then it can be revoked
         return made;
       }, still, close);
       if (made) { setSecret(made.secret); setOpen(true); }
@@ -178,7 +228,7 @@ export function NewToken({ bot, open, setOpen, back }: Props) {
     <>
       <Dialog
         title={isNew ? "New bot" : bot ? `New token for ${bot.name}` : "New access token"}
-        text={secret ? undefined : isNew ? "It is in no channel at first. Add it where it should post." : `For ${workspace.name} only.`}
+        text={secret ? undefined : isNew ? "It is in no channel at first. Add it where it should post." : short}
         open={open}
         onOpenChange={() => { close(); setSeen(true); }}
         onSubmit={create}
@@ -204,7 +254,7 @@ export function NewToken({ bot, open, setOpen, back }: Props) {
             )}
             {/* Enter sends a form, and a radio takes it for itself. */}
             <div className="contents" onKeyDown={({ key, target }) => { if (key === "Enter") (target as Element).closest("form")?.requestSubmit(); }}>
-              <Field label="What it may do"><RadioGroup options={levels(bot !== undefined)} value={may} onValueChange={setMay} /></Field>
+              <Field label="What it may do"><RadioGroup options={levels} value={may} onValueChange={setMay} /></Field>
             </div>
             {may === "manage" && (
               <Field error={wrong.days}>

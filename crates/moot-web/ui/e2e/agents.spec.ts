@@ -537,7 +537,7 @@ test("E7-15 what a token may do", async ({ server }) => {
     return program(server.url, token);
   };
   const manages = await make("clean-up", "Manage", "1"), writes = await make("deploys", "Write");
-  const until = new Date(Date.now() + 86_400_000).toLocaleDateString("en-GB", { day: "numeric", month: "long" }).replace(" ", "\\s");
+  const until = new Date(Date.now() + 86_400_000).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" }).replace(" ", "\\s");
   await expect(page.getByRole("list", { name: "Access tokens" }).getByRole("listitem")).toHaveText([new RegExp(`^clean-upManage until ${until}.* · Not used yet`), /^deploysWrite · Not used yet/]);
 
   await send(hers, "Wrong channel, sorry.");
@@ -557,4 +557,45 @@ test("E7-15 what a token may do", async ({ server }) => {
   await expect(message(hers, "Wrong channel, sorry.")).toBeVisible();
   expect((await manages("message.delete", { message_id, sure: true })).status).toBe(200);
   await expect(message(hers, "Wrong channel, sorry.")).toHaveCount(0);
+});
+
+test("E7-18 a token of the server", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  const page = await ben.open("/settings/tokens"), hers = await mia.open("/settings/people");
+  await expect(hers.getByRole("main")).toContainText("@ben");
+  await page.getByRole("link", { name: "access token of the server" }).click();
+  await expect(page).toHaveURL(`${server.url}/account/tokens`);
+  await expect(page).toHaveTitle("Access tokens of the server · moot");
+  // Whoever runs nothing has only what is theirs.
+  const nav = page.getByRole("navigation", { name: "Server settings" });
+  await expect(nav.getByRole("link")).toHaveText([/^Access tokens/]);
+  await expect(nav.getByRole("button")).toHaveText([/^Back to Test/]);
+
+  await button(page, "New token").click();
+  const dialog = page.getByRole("dialog", { name: "New access token" });
+  await expect(dialog).toHaveAccessibleDescription("It opens no workspace.");
+  await field(page, "Name").fill("laptop");
+  await button(page, "Create").click();
+  await expect(secret(page)).toHaveText(/^moot_server_.{43}$/);
+  await expect(dialog).toContainText(`run this and paste the token: moot login ${server.url}For an agent`);
+  await expect(dialog.getByText(`${server.url}/mcp`, { exact: true })).toBeVisible();
+  const token = (await secret(page).textContent())!;
+  await button(page, "Done").click();
+
+  const login = await server.cli(["login", server.url], `${token}\n`);
+  expect(login.stderr).toContain(`Signed in to the server ${server.url} as @ben.`);
+  const renamed = await server.cli(["account", "update", "--handle", "benny"]);
+  expect(renamed.code, renamed.stderr).toBe(0);
+  await expect(hers.getByRole("main")).toContainText("@benny"); // live
+  expect(await server.cli(["workspace", "list"])).toEqual({ code: 3, stdout: "", stderr: "Only a server admin can do this.\n" });
+
+  await page.reload();
+  const rows = page.getByRole("list", { name: "Access tokens" }).getByRole("listitem");
+  await expect(rows).toHaveText([/^laptopWrite · Last used today/]);
+  expect(await page.content(), "it was shown only once").not.toContain(token);
+  await button(page, "Revoke laptop, Write · Last used today").click();
+  await page.getByRole("alertdialog", { name: "Revoke “laptop”?" }).getByRole("button", { name: "Revoke" }).click();
+  await expect(page.getByRole("heading", { name: "No tokens yet" })).toBeVisible();
+  const ended = `Your token does not work any more. Sign in again: moot login ${server.url}\n`;
+  expect(await server.cli(["account", "show"])).toEqual({ code: 3, stdout: "", stderr: ended });
 });

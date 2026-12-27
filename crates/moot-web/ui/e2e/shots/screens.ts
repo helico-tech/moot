@@ -84,6 +84,19 @@ const sameToken = (page: Page) => page.route("**/api/v1/token.create", async (ro
   const response = await route.fetch(), made = (await response.json()) as Output<"token.create">;
   await route.fulfill({ response, json: { ...made, secret: "moot_demo-token-not-real-0000000000000000000000000" } });
 });
+/** Those of the server: one of each kind, of which one was used. The day that Manage ends is that of the pictures. */
+const serverTokens = async (page: Page, server: TestServer) => {
+  const api = callerOf(server, MIA);
+  for (const one of [{ name: "status page", may: "read" }, { name: "laptop", may: "write" }, { name: "clean-up of June", may: "manage", manage_days: 7 }] as const) await api("account.create_token", one);
+  await page.route("**/api/v1/account.list_tokens", async (route) => {
+    const response = await route.fetch(), list = (await response.json()) as Output<"account.list_tokens">;
+    await route.fulfill({ response, json: { ...list, items: list.items.map((one) => ({ ...one, last_used_at: one.name === "laptop" ? 1_773_325_800_000 : null })) } });
+  });
+};
+const sameServerToken = (page: Page) => page.route("**/api/v1/account.create_token", async (route) => {
+  const response = await route.fetch(), made = (await response.json()) as Output<"account.create_token">;
+  await route.fulfill({ response, json: { ...made, secret: "moot_server_demo-token-not-real-00000000000000000000" } });
+});
 /** The same for the address of a webhook. */
 const sameWebhook = (page: Page) => page.route("**/api/v1/webhook.create", async (route) => {
   const response = await route.fetch(), made = (await response.json()) as Output<"webhook.create">;
@@ -99,6 +112,13 @@ const about = (name: string, item?: string) => async (page: Page) => {
   await page.getByRole("button", { name: `More about ${name}`, exact: true }).click();
   await page.getByRole("menuitem").first().waitFor();
   if (item) await page.getByRole("menuitem", { name: item }).click();
+};
+/** Revoke on a token. On a phone it is behind ⋯. */
+const revokeLaptop = async (page: Page) => {
+  const one = page.getByRole("listitem").filter({ hasText: "laptop" });
+  await one.getByRole("button").click();
+  if (await one.getByRole("button", { name: /^More/ }).count()) await page.getByRole("menuitem", { name: "Revoke" }).click();
+  await page.getByRole("alertdialog").waitFor();
 };
 /** A bot that signs in with tokens, of which one was used. */
 const stockBot = async (page: Page, server: TestServer) => {
@@ -881,13 +901,7 @@ export const screens: Screen[] = [
   {
     id: "settings/token-revoke",
     path: "/settings/tokens",
-    // On a phone it is behind ⋯.
-    reach: async (page) => {
-      const one = page.getByRole("listitem").filter({ hasText: "laptop" });
-      await one.getByRole("button").click();
-      if (await one.getByRole("button", { name: /^More/ }).count()) await page.getByRole("menuitem", { name: "Revoke" }).click();
-      await page.getByRole("alertdialog").waitFor();
-    },
+    reach: revokeLaptop,
   },
   // Beside the one of the webhook. The time is that of the pictures.
   { id: "settings/bots", path: "/settings/bots", before: stockBot },
@@ -991,6 +1005,23 @@ export const screens: Screen[] = [
   },
   { id: "account/allow-no", path: allowLink(asksForAWebhook), at: "server", reach: (page) => press(page, "No") },
   { id: "account/allow-over", path: "/account/allow#wrong", at: "server", allow: [/410/] },
+  { id: "account/tokens", path: "/account/tokens", at: "server", before: serverTokens },
+  { id: "account/tokens-empty", path: "/account/tokens", at: "server", as: PRIYA },
+  { id: "account/token-new", path: "/account/tokens", at: "server", reach: async (page) => { await press(page, "New token"); await page.getByRole("dialog").waitFor(); } },
+  {
+    id: "account/token-created",
+    path: "/account/tokens",
+    at: "server",
+    before: sameServerToken,
+    reach: async (page) => {
+      await press(page, "New token");
+      await fill(page, { Name: "laptop" });
+      await press(page, "Create");
+      await page.getByRole("group", { name: "Access token" }).waitFor();
+      await samePort(page);
+    },
+  },
+  { id: "account/token-revoke", path: "/account/tokens", at: "server", before: serverTokens, reach: revokeLaptop },
   { id: "not-found/conversation", path: "/c/99999" },
   {
     id: "server/workspaces",

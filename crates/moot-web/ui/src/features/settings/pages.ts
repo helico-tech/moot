@@ -6,6 +6,8 @@ export const PROFILE = { name: "Profile", to: "/settings/profile" };
 export const ACCOUNT = { name: "Account", to: "/settings/account" };
 export const NOTIFICATIONS = { name: "Notifications", to: "/settings/notifications" };
 export const TOKENS = { name: "Access tokens", to: "/settings/tokens" };
+/** Those of the server: another page, for everybody with an account. */
+export const OF_SERVER = { name: TOKENS.name, to: "/account/tokens" };
 export const PEOPLE = { name: "People", to: "/settings/people" };
 export const INVITES = { name: "Invites", to: "/settings/invites" };
 export const BOTS = { name: "Bots", to: "/settings/bots" };

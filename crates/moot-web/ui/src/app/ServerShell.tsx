@@ -6,6 +6,7 @@ import { NavItem } from "@/components/ui/nav-item";
 import { SectionLabel } from "@/components/ui/section-label";
 import { Toasts } from "@/components/ui/toast";
 import { fetchServer } from "@/features/server/pages";
+import { OF_SERVER } from "@/features/settings/pages";
 import { goTo } from "@/lib/address";
 import { inUse } from "@/lib/kept";
 import { usePhone } from "@/lib/phone";
@@ -23,16 +24,16 @@ export function wayBack(mine: Mine) {
   return { label: to ? `Back to ${to.name}` : "Back", to: address, leave: () => goTo(address) };
 }
 
-/** The frame of the server's settings: their navigation and the page. Whoever is no server admin finds nothing here. */
+/** The frame of the server's settings: their navigation and the page. Whoever is no server admin finds only their own page here. */
 export function ServerShell() {
-  const qc = useQueryClient(), { data, error, isFetching, refetch } = useAccount(), phone = usePhone();
+  const qc = useQueryClient(), { data, error, isFetching, refetch } = useAccount(), phone = usePhone(), { pathname } = useLocation();
   useEffect(() => onSignedOut(() => toLogin(qc.getQueryData(ACCOUNT) || inUse() ? "signed out" : "nobody")), [qc]);
   useBackCloses();
   usePageFocus();
   useEffect(fetchServer, []);
 
   if (!data) return error && !(error instanceof ApiError && error.status === 401) && <CantAsk again={() => void refetch()} loading={isFetching} />;
-  if (!data.account.server_admin) return <NoPage />;
+  if (!data.account.server_admin && !pathname.startsWith("/account")) return <NoPage />;
   return (
     <div className="flex h-(--screen) overflow-hidden bg-sidebar pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
       {!phone && <div className="w-64 shrink-0 border-r"><Pane as="h2"><ServerNav mine={data} /></Pane></div>}
@@ -52,11 +53,13 @@ export const PEOPLE = { name: "People", to: "/server/people" };
 
 function ServerNav({ mine }: { mine: Mine }) {
   const { pathname } = useLocation(), { label, leave } = wayBack(mine);
+  const page = (page: { name: string; to: string }) => <NavItem key={page.to} {...page} selected={pathname === page.to} />;
   return (
     <nav aria-label="Server settings" className="h-full overflow-y-auto px-2 py-3">
       <NavItem icon="chevron-left" name={label} onClick={leave} />
-      <SectionLabel>Server</SectionLabel>
-      {[WORKSPACES, PEOPLE].map((page) => <NavItem key={page.to} {...page} selected={pathname === page.to} />)}
+      {mine.account.server_admin && <><SectionLabel>Server</SectionLabel>{[WORKSPACES, PEOPLE].map(page)}</>}
+      <SectionLabel>You</SectionLabel>
+      {page(OF_SERVER)}
     </nav>
   );
 }

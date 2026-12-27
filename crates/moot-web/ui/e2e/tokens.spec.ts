@@ -111,6 +111,39 @@ test("on a small phone the days of Manage come into view, and what is wrong with
   await inView(dialog(page).getByText("Enter a number from 1 to 90."));
 });
 
+test("the page of the server is for everybody, also on a phone @webkit", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  const his = await ben.open(`${server.url}/account/tokens`, { size: "phone" });
+  await expect(his.getByRole("main", { name: "Access tokens of the server" })).toContainText("It opens no workspace.");
+  await button(his, "New token").tap();
+  await expect(his.getByRole("radio", { name: "Read", exact: true })).toHaveAccessibleDescription("Look at your account, your passkeys and where you are signed in");
+  await expect(his.getByRole("radio", { name: "Write", exact: true })).toHaveAccessibleDescription("Also change your handle, and name your passkeys");
+  await button(his, "Cancel").tap();
+  await button(his, "Back to Test").tap();
+  await expect(his).toHaveURL(`${server.url}/test`);
+
+  // A server admin comes there from the workspaces, and back to them.
+  const hers = await mia.open(`${server.url}/server/workspaces`, { size: "phone" });
+  await hers.getByRole("link", { name: /^Access tokens/ }).tap();
+  await expect(hers.getByRole("main", { name: "Access tokens of the server" })).toBeFocused();
+  await button(hers, "Back to workspaces").tap();
+  await expect(hers.getByRole("main", { name: "Workspaces" })).toBeVisible();
+});
+
+test("the page of the server when nobody is signed in, and when the list does not come", async ({ page, server, expectErrors }) => {
+  const mia = await server.setup();
+  expectErrors(/401/, /503/);
+  await passkeys(page, mia);
+  await page.route("**/api/v1/account.list_tokens", (route) => route.fulfill({ status: 503 }));
+  await page.goto(`${server.url}/account/tokens`);
+  await expect(page).toHaveURL(`${server.url}/login`);
+  await button(page, "Sign in with a passkey").click();
+  await expect(page.getByRole("heading", { name: "Can’t load the access tokens" })).toBeVisible();
+  await page.unroute("**/api/v1/account.list_tokens");
+  await button(page, "Try again").click();
+  await expect(page.getByRole("heading", { name: "No tokens yet" })).toBeVisible();
+});
+
 test.describe("a session that is not fresh @clock", () => {
   const NOW = 1_773_325_800_000, LATER = NOW + 11 * 60_000;
   test.use({ serve: { env: { MOOT_TEST_NOW: String(NOW) } } });

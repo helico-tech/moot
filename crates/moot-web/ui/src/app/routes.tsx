@@ -6,15 +6,15 @@ import { Channels } from "@/features/channels/Channels";
 import { Conversation } from "@/features/conversation/Conversation";
 import { People } from "@/features/people/People";
 import { Profile } from "@/features/people/Profile";
-import { People as Accounts, Workspaces } from "@/features/server/pages";
+import { People as Accounts, Tokens as ServerTokens, Workspaces } from "@/features/server/pages";
 import { Search, SEARCH } from "@/features/search/pages";
 import { SearchSkeleton } from "@/features/search/SearchSkeleton";
 import { BotsSkeleton } from "@/features/settings/BotsSkeleton";
 import { FormSkeleton, NotificationsSkeleton } from "@/features/settings/FormSkeleton";
 import { InvitesSkeleton } from "@/features/settings/InvitesSkeleton";
-import { TokensSkeleton } from "@/features/settings/TokensSkeleton";
+import { TokensLoading } from "@/features/settings/TokensSkeleton";
 import { WebhooksSkeleton } from "@/features/settings/WebhooksSkeleton";
-import { Account, ACCOUNT, Bots, BOTS, Invites, INVITES, Notifications, NOTIFICATIONS, People as Everyone, PEOPLE as EVERYONE, Profile as ProfileSettings, PROFILE, Settings, SETTINGS, Tokens, TOKENS, Webhooks, WEBHOOKS, WORKSPACE, Workspace } from "@/features/settings/pages";
+import { Account, ACCOUNT, Bots, BOTS, Invites, INVITES, Notifications, NOTIFICATIONS, OF_SERVER, People as Everyone, PEOPLE as EVERYONE, Profile as ProfileSettings, PROFILE, Settings, SETTINGS, Tokens, TOKENS, Webhooks, WEBHOOKS, WORKSPACE, Workspace } from "@/features/settings/pages";
 import { Thread } from "@/features/thread/Thread";
 import { base } from "@/lib/address";
 import { usePhone } from "@/lib/phone";
@@ -50,11 +50,12 @@ const OfServer = () => (
     <Route path="/link" element={<Link />} />
     <Route path="/account/allow" element={<Allow />} />
     <Route path="/" element={<Entrance />} />
-    <Route path="/server" element={<ServerShell />}>
-      <Route index element={<Navigate to={WORKSPACES.to} replace />} />
+    <Route element={<ServerShell />}>
+      <Route path="/server" element={<Navigate to={WORKSPACES.to} replace />} />
       <Route path={WORKSPACES.to} element={<Workspaces />} />
       <Route path={PEOPLE.to} element={<Accounts />} />
-      <Route path="*" element={<NoPage />} />
+      <Route path="/server/*" element={<NoPage />} />
+      <Route path={OF_SERVER.to} element={<ServerTokens />} />
     </Route>
     <Route path="*" element={<NoPage />} />
   </Routes>
@@ -92,7 +93,7 @@ const OfWorkspace = () => (
         <Route path={PROFILE.to} element={<ProfilePage />} />
         <Route path={ACCOUNT.to} element={<Page title={ACCOUNT.name} back={SETTINGS} loading={<FormSkeleton />}><Account /></Page>} />
         <Route path={NOTIFICATIONS.to} element={<Page title={NOTIFICATIONS.name} back={SETTINGS} loading={<NotificationsSkeleton />}><Notifications /></Page>} />
-        <Route path={TOKENS.to} element={<Page title={TOKENS.name} back={SETTINGS} loading={<TokensSkeleton />}><Tokens /></Page>} />
+        <Route path={TOKENS.to} element={<Page title={TOKENS.name} back={SETTINGS} loading={<TokensLoading />}><Tokens /></Page>} />
         <Route path={EVERYONE.to} element={<Page title={EVERYONE.name} back={SETTINGS} loading={<InvitesSkeleton face />}><Everyone /></Page>} />
         <Route path={INVITES.to} element={<Page title={INVITES.name} back={SETTINGS} loading={<InvitesSkeleton />}><Invites /></Page>} />
         <Route path="/files/*" element={<NotFound file />} />

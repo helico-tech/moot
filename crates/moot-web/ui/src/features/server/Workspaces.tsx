@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { ListRow, ListSkeleton } from "@/components/ui/list-row";
 import { people } from "@/features/conversation/channels";
 import { Content } from "@/features/settings/Content";
+import { OF_SERVER } from "@/features/settings/pages";
 import { usePhone } from "@/lib/phone";
 
 /** `/server/workspaces`: every workspace of the server, by name and number of people, and the way to a new one. */
@@ -44,7 +45,12 @@ export default function Workspaces() {
           />
         ) : <ListSkeleton rows={3} className="-mx-2 mt-4" />}
         {/* There is no room for the navigation. Not before the rows above it are there: it would move. */}
-        {phone && (data || error) && <ul className="-mx-2 mt-6"><ListRow title={PEOPLE.name} text="Everyone with an account on this server" to={PEOPLE.to} onward lined /></ul>}
+        {phone && (data || error) && (
+          <ul className="-mx-2 mt-6">
+            <ListRow title={PEOPLE.name} text="Everyone with an account on this server" to={PEOPLE.to} onward lined />
+            <ListRow title={OF_SERVER.name} text="For the command line or an agent, at the server" to={OF_SERVER.to} onward />
+          </ul>
+        )}
       </Content>
       {dialog}
     </Page>
