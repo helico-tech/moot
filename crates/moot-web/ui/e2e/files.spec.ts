@@ -68,14 +68,23 @@ test("E3-05 a file is as private as its channel", async ({ server }) => {
 
   const his = await ben.open(`/c/${channel}`), hers = await cara.open("/c/1");
   await shown(picture(his, "chain.webp"));
-  const status = async (page: Page) => { const answer = await page.goto(address); return [answer!.status(), answer!.status() === 200 ? "" : await page.locator("body").innerText()] as const; };
-  expect((await status(his))[0]).toBe(200);
-  const [code, words] = await status(hers);
-  expect([code, words]).toEqual([404, expect.stringContaining("That file is gone.")]);
+  const status = async (page: Page) => (await page.goto(address))!.status(), gone = (page: Page) => page.getByRole("heading", { name: "That file is gone" });
+  // What a program is told, which is what the server says about it.
+  const words = async (page: Page, url = address) => { const answer = await page.request.get(server.at(url)); return [answer.status(), await answer.text()] as const; };
+  expect(await status(his)).toBe(200);
+  expect(await status(hers)).toBe(404);
+  await expect(gone(hers)).toBeVisible();
+  const never = await words(hers, address.replace(/files\/\d+/, "files/999"));
+  expect(never).toEqual([404, expect.stringContaining("That file is gone.")]);
+  expect(await words(hers)).toEqual(never);
 
   await ben.api("channel.leave", { channel });
   // The browser has it from before, and asks all the same.
-  expect(await status(his)).toEqual([404, words]);
+  expect(await status(his)).toBe(404);
+  await expect(gone(his)).toBeVisible();
+  expect(await words(his)).toEqual(never);
+  await his.getByRole("button", { name: "Go to your messages" }).click();
+  await expect(box(his)).toBeVisible();
 });
 
 test("E3-08 a file that its owner deletes goes for everybody, live", async ({ server }) => {
@@ -125,7 +134,35 @@ test("E3-08 a file that its owner deletes goes for everybody, live", async ({ se
   await ask("wheel.webp", "Delete");
   for (const page of [hers, his]) await expect(page.getByRole("article")).toHaveCount(1);
   expect((await his.goto(last!.url))!.status()).toBe(404);
-  await expect(his.locator("body")).toContainText("That file is gone.");
+  await expect(his.getByRole("heading", { name: "That file is gone" })).toBeVisible();
+});
+
+test("a message that is only a file has the name of the file for its words, and its text can go while the file stays", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await mia.open("/c/1"), his = await ben.open("/c/1");
+  await expect(box(his)).toBeFocused();
+  await mia.api("message.send", { channel: 1, files: await put(mia, "chain.webp") });
+  await expect(his.locator("[data-slot=voice][aria-live=polite]")).toHaveText("Mia Larsen: chain.webp");
+  // There is no text to copy.
+  await picture(page, "chain.webp").hover();
+  await page.getByRole("button", { name: "More about your message" }).click();
+  await expect(page.getByRole("menuitem")).toHaveText(["Copy link", "Edit", "Delete"]);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+
+  // Without a file an empty text asks whether the message should go. With one there is nothing to ask.
+  await mia.api("message.send", { channel: 1, text: "The bench", files: await put(mia, "bench.webp") });
+  await expect(message(page, "The bench")).toBeVisible();
+  await box(page).press("ArrowUp");
+  const editor = page.getByRole("textbox", { name: "Edit message" });
+  await expect(editor).toHaveValue("The bench");
+  await editor.fill("");
+  await editor.press("Enter");
+  await expect(editor).toHaveCount(0);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  for (const on of [page, his]) {
+    await expect(on.locator("[data-slot=message-text]")).toHaveText(["(edited)"]);
+    for (const name of ["chain.webp", "bench.webp"]) await expect(picture(on, name)).toBeVisible();
+  }
 });
 
 test("the pictures of a message, one after the other, with the keys and with the mouse", async ({ server }) => {

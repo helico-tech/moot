@@ -87,6 +87,7 @@ const OfWorkspace = () => (
         <Route path={TOKENS.to} element={<Page title={TOKENS.name} back={SETTINGS} loading={<TokensSkeleton />}><Tokens /></Page>} />
         <Route path={EVERYONE.to} element={<Page title={EVERYONE.name} back={SETTINGS} loading={<InvitesSkeleton face />}><Everyone /></Page>} />
         <Route path={INVITES.to} element={<Page title={INVITES.name} back={SETTINGS} loading={<InvitesSkeleton />}><Invites /></Page>} />
+        <Route path="/files/*" element={<NotFound file />} />
         <Route element={<Admins />}>
           <Route path={BOTS.to} element={<Page title={BOTS.name} back={SETTINGS} loading={<BotsSkeleton />}><Bots /></Page>} />
           <Route path={WEBHOOKS.to} element={<Page title={WEBHOOKS.name} back={SETTINGS} loading={<WebhooksSkeleton />}><Webhooks /></Page>} />

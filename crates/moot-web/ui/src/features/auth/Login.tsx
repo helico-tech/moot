@@ -1,10 +1,11 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { call, type Schema } from "@/api/client";
 import { showPasskey } from "@/api/passkey";
 import type { Way } from "@/app/boot";
 import { useServer } from "@/app/server";
 import { Avatar } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
 import { Form } from "@/components/ui/field";
 import { FormNotice } from "@/components/ui/form-notice";
 import { ListRow } from "@/components/ui/list-row";
@@ -19,10 +20,18 @@ import { leaveFor, useCameBack, WithProvider } from "./provider";
 /** Where everybody goes who is not signed in. */
 export function Login() {
   const { needsSetup, demo } = useServer(), navigate = useNavigate(), way = useLocation().state as Way | null;
+  const [saves, setSaves] = useState(false);
   if (needsSetup) return <Card title="This server isn’t set up yet" text={<>Open the setup link it printed, or run <Command>setup-link</Command></>} />;
 
+  // Only seen when the browser saves the file: one that it shows takes the place of this page.
+  if (saves) return <Card title="You’re signed in" text="Your file is on its way."><Button variant="primary" size="lg" className="w-full" onClick={() => goTo("/")}>Go to your messages</Button></Card>;
+
   /** To where one was going. */
-  const goOn = () => { if (way) goTo(way.from); else navigate("/", { replace: true }); };
+  const goOn = () => {
+    if (!way) return navigate("/", { replace: true });
+    setSaves(/^\/[^/]+\/files\//.test(way.from));
+    goTo(way.from);
+  };
   const out = way?.why === "signed out" && <FormNotice>You were signed out. Sign in to go on.</FormNotice>;
   return demo ? <Demo people={demo} out={out} goOn={goOn} /> : <SignIn out={out} goOn={goOn} from={way?.from} />;
 }

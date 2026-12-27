@@ -435,6 +435,34 @@ async fn a_private_channel_leaves_no_trace() {
     assert_eq!(ada.call("search.messages", json!({"query": "nobody hears"})).await["count"], 0);
 }
 
+/// Who was deactivated gets no file and brings none: the two routes outside the table ask who it is by themselves.
+#[tokio::test]
+async fn the_files_are_closed_to_who_has_gone() {
+    let s = TestServer::start().await;
+    let ada = s.member("ada").await;
+    let file = ada.upload("merger.pdf", "application/pdf", b"%PDF-1.4").await;
+    ada.call("message.send", json!({"channel": "general", "files": [file]})).await;
+    assert_eq!(download(&s.member("ben").await, file).await.0, 200);
+    let gus = s.gone("gus").await;
+    let rows = async || s.ask("SELECT json(count(*)) FROM files").await;
+    let before = rows().await;
+    for (client, status) in [(gus.clone(), 404), (gus.with_token().await, 401)] {
+        let ask = async |method, path: &str, header: (&str, &str)| {
+            let res = client.raw(client.request(method, path).header(header.0, header.1).body("hi")).await;
+            (res.status().as_u16(), res.text().await.unwrap())
+        };
+        let zip = ("content-type", "application/zip");
+        // As the workspace that is not there for them, also when they say that they have the file already.
+        let none = ask(Method::GET, "/nowhere/files/1/merger.pdf", zip).await;
+        assert_eq!(none.0, status);
+        for header in [zip, ("if-none-match", "*")] {
+            assert_eq!(ask(Method::GET, &format!("/test/files/{file}/merger.pdf"), header).await, none);
+        }
+        assert_eq!(ask(Method::POST, "/test/api/v1/files?name=a.zip", zip).await, none);
+    }
+    assert_eq!(rows().await, before);
+}
+
 /// What the address of a file says, but for its headers.
 async fn download(client: &Client, id: i64) -> (u16, String) {
     let res = client.raw(client.request(Method::GET, &format!("/test/files/{id}/merger.pdf"))).await;

@@ -89,8 +89,8 @@ test.describe("with a limit of 1 MB", () => {
     const mia = await server.setup(), page = await mia.open("/c/1"), asked: string[] = [];
     page.on("request", (request) => { if (request.url().includes("/api/v1/files")) asked.push(new URL(request.url()).searchParams.get("name")!); });
     await box(page).fill("Both of them.");
-    await pick(page, [bytes("film.mp4", 2_000_000), bytes("small.zip", 1000)]);
-    await expect(page.getByRole("alert")).toContainText("film.mp4 is too big. The limit is 1 MB.");
+    await pick(page, [bytes("film.mp4", 2_000_000), bytes("small.zip", 1000), bytes("nothing.txt", 0)]);
+    for (const why of ["film.mp4 is too big. The limit is 1 MB.", "nothing.txt is empty."]) await expect(page.getByRole("alert").filter({ hasText: why })).toBeVisible();
     await expect(tiles(page)).toHaveCount(1);
     await expect(box(page)).toHaveValue("Both of them.");
     await page.keyboard.press("Enter");
@@ -100,7 +100,7 @@ test.describe("with a limit of 1 MB", () => {
 
     // Ten at a time.
     await pick(page, Array.from({ length: 12 }, (_, i) => bytes(`${i + 1}.zip`, 10)));
-    await expect(page.getByRole("alert").filter({ hasText: "You can add 10 files at a time." })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "You can add 10 files at a time. 2 were left out." })).toBeVisible();
     await expect(tiles(page)).toHaveCount(10);
     await button(page, "Send").click();
     await expect(sent(page)).toHaveText(["small.zip1 KB", ...Array.from({ length: 10 }, (_, i) => `${i + 1}.zip10 bytes`)]);
@@ -229,6 +229,28 @@ test("a message that did not go because of its file says so to who has left the 
   await button(page, "Try again").click();
   await expect(page.getByText("Not sent.")).toHaveCount(0);
   await expect(async () => expect((await mia.api("message.list", { channel: 1 })).items.map(({ text, files }) => [text, files.map(({ name }) => name)])).toEqual([["With the file.", ["a.zip"]]])).toPass();
+});
+
+test("three files on a phone are all there to see, and of more the one that failed comes into view", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/c/1", { size: "phone" });
+  mia.expectErrors(/ERR_FAILED/);
+  await page.route("**/api/v1/files?name=5.zip*", (route) => route.abort());
+  const list = composer(page).getByRole("list", { name: "Files" });
+  /** How far the list shows this one, with the 8 px in which it fades left out. */
+  const whole = (name: string) => tile(page, name).evaluate((el) => {
+    const its = el.getBoundingClientRect(), all = el.parentElement!.getBoundingClientRect();
+    return its.top >= all.top + 7.5 && its.bottom <= all.bottom - 7.5;
+  });
+  const files = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => bytes(`${from + i}.zip`, 10));
+  await pick(page, files(1, 3));
+  await expect(tiles(page)).toHaveCount(3);
+  for (const name of ["1.zip", "2.zip", "3.zip"]) expect(await whole(name)).toBe(true);
+
+  await pick(page, files(4, 9));
+  await expect(tile(page, "5.zip")).toContainText("Upload failed.");
+  await expect(progress(page)).toHaveCount(0);
+  await expect.poll(() => whole("5.zip")).toBe(true);
+  expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
 });
 
 test("a thread that goes leaves its files to the channel, and a text that is pasted is a text", async ({ server }) => {

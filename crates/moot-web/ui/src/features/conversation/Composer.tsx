@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type ComponentProps, type KeyboardEvent, type Ref, useEffect, useEffectEvent, useImperativeHandle, useRef, useState } from "react";
+import { type ComponentProps, type KeyboardEvent, type Ref, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { call } from "@/api/client";
 import type { Boot } from "@/api/events";
 import { send } from "@/api/unsent";
@@ -68,7 +68,7 @@ export function Composer({ ref, channel, boot, thread, onEditLast }: Props) {
     },
   }));
   const write = () => { if (!onTouch()) box.current?.focus(); };
-  const says = (text: string) => toast(text, { kind: "error" }), tooMany = () => says(`You can add ${MOST} files at a time.`);
+  const says = (text: string) => toast(text, { kind: "error" }), tooMany = (left = 0) => says(`You can add ${MOST} files at a time.${left ? ` ${left} ${left === 1 ? "was" : "were"} left out.` : ""}`);
   const submit = () => {
     if (uploads.length > MOST) return tooMany(); // with those of a thread that is gone
     // Also when they are somewhere else by then.
@@ -85,10 +85,10 @@ export function Composer({ ref, channel, boot, thread, onEditLast }: Props) {
   }
 
   const add = (files: File[], folders = false) => {
-    const fit = files.filter((file) => file.size <= boot.max_upload), room = Math.max(0, MOST - uploads.length);
+    const fit = files.filter((file) => file.size > 0 && file.size <= boot.max_upload), room = Math.max(0, MOST - uploads.length);
     if (folders) says("You can add files, but no folders.");
-    for (const file of files) if (!fit.includes(file)) says(`${file.name} is too big. The limit is ${size(boot.max_upload)}.`);
-    if (fit.length > room) tooMany();
+    for (const file of files) if (!fit.includes(file)) says(file.size ? `${file.name} is too big. The limit is ${size(boot.max_upload)}.` : `${file.name} is empty.`);
+    if (fit.length > room) tooMany(fit.length - room);
     addFiles(draft, fit.slice(0, room));
     write();
   };
@@ -141,6 +141,25 @@ const DropArea = ({ children }: { children: string }) => (
   </div>
 );
 
+/** The space around the tiles, in px. They fade in it, as the list of messages does at its ends. */
+const EDGE = 8;
+
+/** The files: three rows of them, and of a fourth one the top, so that one sees that there is more. The one that failed last, or else the one on its way, is always in view when that begins. */
+function Tiles({ uploads, onAgain, onRemove }: Pick<BoxProps, "onAgain" | "onRemove"> & { uploads: Upload[] }) {
+  const list = useRef<HTMLUListElement>(null);
+  const { key } = uploads.findLast(({ failed }) => failed) ?? uploads.find(({ file }) => !file) ?? {};
+  useLayoutEffect(() => {
+    const all = list.current!, tile = all.children[uploads.findIndex((one) => one.key === key)] as HTMLElement | undefined;
+    // Not `scrollIntoView`, which would also move the page around it.
+    if (tile) all.scrollTop = Math.min(tile.offsetTop - EDGE, Math.max(all.scrollTop, tile.offsetTop + tile.offsetHeight + EDGE - all.clientHeight));
+  }, [key]);
+  return (
+    <ul ref={list} aria-label="Files" className="relative flex max-h-[min(--spacing(54),calc(var(--screen)*.3))] scroll-py-2 flex-wrap gap-2 overflow-y-auto mask-[linear-gradient(transparent,black_8px_calc(100%-8px),transparent)] p-2 max-sm:-order-2 max-sm:col-span-full">
+      {uploads.map((upload) => <FileTile key={upload.key} upload={upload} onAgain={() => onAgain(upload.key)} onRemove={() => onRemove(upload.key)} />)}
+    </ul>
+  );
+}
+
 type BoxProps = Pick<ComponentProps<typeof WriteBox>, "box" | "boot" | "text" | "onText" | "onSubmit" | "onKey" | "completing" | "onFiles"> & {
   /** "#general", "Tom Becker" */
   to: string;
@@ -181,12 +200,7 @@ export function ComposerBox({ to, inThread = false, typists = [], text, uploads 
         className="max-sm:grid max-sm:grid-cols-[auto_minmax(0,1fr)_auto_auto] max-sm:items-end max-sm:[&_:is(textarea,textarea+span)]:pl-0 max-sm:rounded-[22px] max-sm:border-0 max-sm:before:pointer-events-none max-sm:before:absolute max-sm:before:inset-0 max-sm:before:rounded-[inherit] max-sm:before:border max-sm:before:border-inherit"
         start={!phone && typing}
         below={!onTouch() && (busy ? <p className="shrink-0">Waiting for the upload. Esc to cancel</p> : text && <p className="shrink-0">Shift+Enter for a new line</p>)}
-        above={uploads.length > 0 && (
-          // The third row shows to below its name: there is more.
-          <ul aria-label="Files" className="flex max-h-[min(--spacing(41),calc(var(--screen)*.3))] flex-wrap gap-2 overflow-y-auto p-2 pb-0 max-sm:-order-2 max-sm:col-span-full max-sm:pb-1">
-            {uploads.map((upload) => <FileTile key={upload.key} upload={upload} onAgain={() => onAgain(upload.key)} onRemove={() => onRemove(upload.key)} />)}
-          </ul>
-        )}
+        above={uploads.length > 0 && <Tiles uploads={uploads} onAgain={onAgain} onRemove={onRemove} />}
         lineClass="max-sm:hidden"
       >
         <div className="flex shrink-0 justify-between max-sm:contents sm:px-2 sm:pb-1.5">

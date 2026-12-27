@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { box, tabBack } from "./chat";
 import { expect, passkeys, test } from "./fixtures";
+import { picture } from "./given";
 import { stranger } from "./passkey";
 import { signIn, SIZES } from "./person";
 
@@ -145,6 +146,29 @@ test("E0-05 a deep link when signed out", async ({ page, server, expectErrors })
   await enter(page).click();
   await expect(general(page)).toBeVisible();
   await expect(page).toHaveURL(link);
+});
+
+test("the address of a file when signed out leads to the sign-in page, and from there to the file", async ({ page, server, expectErrors }) => {
+  const mia = await server.setup(), png = picture("rack.png", 60, 40);
+  const shown = await mia.upload(png.name, png.mimeType, new Uint8Array(png.buffer)), saved = await mia.upload("parts.zip", "application/zip", "PK");
+  await mia.api("message.send", { channel: 1, files: [shown.id, saved.id] });
+  await passkeys(page, mia);
+  expectErrors(/401/, /frame is sandboxed/);
+  expect((await page.goto(server.at(shown.url)))!.status()).toBe(401);
+  await expect(heading(page, "Sign in to moot")).toBeVisible();
+  await enter(page).click();
+  await expect(page.locator("img")).toHaveJSProperty("naturalWidth", 60); // first: the address is there before the page is
+  await expect(page).toHaveURL(server.at(shown.url));
+
+  // One that the browser saves leaves the page where it is, and that goes on from there.
+  await page.context().clearCookies();
+  await page.goto(server.at(saved.url));
+  const file = page.waitForEvent("download");
+  await enter(page).click();
+  expect((await file).suggestedFilename()).toBe("parts.zip");
+  await expect(heading(page, "You’re signed in")).toBeVisible();
+  await page.getByRole("button", { name: "Go to your messages" }).click();
+  await expect(general(page)).toBeVisible();
 });
 
 test("E0-06 keyboard only", async ({ page, server }) => {

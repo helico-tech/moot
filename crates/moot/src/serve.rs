@@ -219,7 +219,7 @@ async fn serve(
 
     // A small frame goes out at once and does not wait for the answer to the one before.
     let listener = listener.tap_io(|tcp| drop(tcp.set_nodelay(true)));
-    let router = http::router(server.clone()).fallback(moot_web::asset);
+    let router = moot_web::with_file_pages(http::router(server.clone())).fallback(moot_web::asset);
     http::serve(listener, server, router, stop).await;
     Ok(())
 }
