@@ -43,8 +43,8 @@ export default function Workspaces() {
             action={<Button onClick={(event) => { event.currentTarget.closest("main")?.focus(); void refetch(); }}>Try again</Button>}
           />
         ) : <ListSkeleton rows={3} className="-mx-2 mt-4" />}
-        {/* There is no room for the navigation. */}
-        {phone && <ul className="-mx-2 mt-6"><ListRow title={PEOPLE.name} text="Everyone with an account on this server" to={PEOPLE.to} onward lined /></ul>}
+        {/* There is no room for the navigation. Not before the rows above it are there: it would move. */}
+        {phone && (data || error) && <ul className="-mx-2 mt-6"><ListRow title={PEOPLE.name} text="Everyone with an account on this server" to={PEOPLE.to} onward lined /></ul>}
       </Content>
       {dialog}
     </Page>

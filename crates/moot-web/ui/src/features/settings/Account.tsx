@@ -31,6 +31,7 @@ type Passkey = Schema<"Passkey">;
 type Session = Schema<"Session">;
 
 const PASSKEYS = ["passkey.list"] as const, SESSIONS = ["auth.sessions"] as const;
+const readPasskeys = (signal: AbortSignal) => call("passkey.list", {}, signal);
 const HOUR = 3_600_000;
 
 /** `/settings/account`: what is the same in all workspaces of whoever is here. */
@@ -112,7 +113,7 @@ function Group<T>({ title, of: { data, error, refetch }, what, row, children }: 
 
 function Passkeys() {
   const qc = useQueryClient(), phone = usePhone(), account = qc.getQueryData<Mine>(ACCOUNT)!.account.id;
-  const list = useList<Passkey>(PASSKEYS, (signal) => call("passkey.list", {}, signal)), { press, notice, restart, busy } = usePress();
+  const list = useList<Passkey>(PASSKEYS, readPasskeys), { press, notice, restart, busy } = usePress();
   // What was pressed. An item of a menu is gone by then, and the button of its menu had the focus before.
   const opener = useRef<Element>(null), back = () => openedFrom(opener.current), { fresh, dialog } = usePasskeyAgain(account, back);
   const [link, setLink] = useState<string>(), [shows, setShows] = useState(false), [making, setMaking] = useState(false);
@@ -250,7 +251,7 @@ function Rename({ one, open, onClose, back }: RenameProps) {
 
 function Sessions() {
   const qc = useQueryClient(), phone = usePhone(), signOut = use(SignOutContext), [ending, setEnding] = useState<number>();
-  const list = useList<Session>(SESSIONS, (signal) => call("auth.sessions", {}, signal));
+  const list = useList<Session>(SESSIONS, (signal) => call("auth.sessions", {}, signal)), above = useList<Passkey>(PASSKEYS, readPasskeys);
 
   const end = async ({ id, current }: Session) => {
     if (current) return signOut();
@@ -284,5 +285,7 @@ function Sessions() {
       />
     );
   };
+  // Nobody knows how high the passkeys above it get, and nothing may move once it is there.
+  if (above.isPending) return null;
   return <Group title="Where you are signed in" of={list} what="where you are signed in" row={row} />;
 }
