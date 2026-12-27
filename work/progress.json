@@ -473,13 +473,6 @@
       },
       "stories": [
         {
-          "id": "M5-01",
-          "title": "Where you are signed in",
-          "status": "todo",
-          "note": "",
-          "ui": true
-        },
-        {
           "id": "M5-02",
           "title": "People and roles",
           "status": "todo",
