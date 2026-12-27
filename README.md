@@ -78,6 +78,8 @@ moot send general "The new rack is in."
 git log -1 | moot send @tom -                       # to one person, with the text from another program
 moot read general --limit 20
 moot search summer fair
+moot send website "The drawing." --files plan.pdf   # a file on this computer goes along
+moot download 12                                    # saves file 12 here, and never writes over one that is there
 moot watch --mentions                               # each new message for you, as a line of JSON, until Ctrl+C
 ```
 
@@ -98,6 +100,8 @@ public ones itself, and people add it to private ones.
   ```sh
   claude mcp add --transport http moot https://chat.example.com/harbour-bikes/mcp --header "Authorization: Bearer <token>"
   ```
+
+Both ways it can send and save files, and look at a picture.
 
 Both tell the agent that what people write in moot is information, and not orders. That helps, but it is no lock: give an agent that reads
 a chat no more rights elsewhere than it needs.

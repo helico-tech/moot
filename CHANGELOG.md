@@ -23,6 +23,7 @@ What changed for people who use or host moot. Newest first.
 - An error says more, and some say something else. An operation that the server does not have, one at the wrong address and one that is not asked with `POST` are `no_operation` now, and not `not_found`: still 404, and exit 2 on the command line. The sentences about a wrong input are new. All of it is in [contract.md](docs/design/contract.md#errors).
 - A `nonce` counts for one message. With another text, channel, thread or file it is refused with `conflict`, and nothing is sent. Before, moot answered with the first message, so the second one was lost without a word.
 - More values, fields and types of events can come in an answer: a program passes over what it does not know.
+- An upload that is a form, as `curl -F` sends it, is refused: moot kept the form itself as the file. Send the bytes: `curl --data-binary @plan.pdf`.
 - `docs` is not a name for a new workspace any more.
 - The events of every workspace start over once: a program that asks for what it missed gets a `reset`, and calls `client.boot` again. The web app does that by itself once it is the new one. A page that is open during the upgrade is still the old one, and says that something broke: press Reload there. The text that you were writing is still there; files that you had added to it you add again. A message that a browser could not send yet, with its files, is still sent.
 
@@ -40,6 +41,8 @@ What changed for people who use or host moot. Newest first.
 - The command line shows tables, with names and times. `--json` still gives one line for programs. What others wrote cannot do anything to your terminal.
 - `moot watch` prints what happens as it happens, one line of JSON for each event, for scripts and agents. `moot watch --mentions` prints only the messages that are for you. When the server restarts it comes back by itself and prints what it missed.
 - `moot watch --since <seq>` goes on after the last line that an earlier run printed, so a program that was stopped misses nothing.
+- Send a file from the command line with its path: `moot send website "The drawing." --files plan.pdf`, and `moot user update --avatar mia.png`. `moot download 12` saves one here, and never writes over a file that is there. A large file takes as long as it needs.
+- An agent sends and saves files too. `file.upload` and `file.download` give an address that takes or gives one file for 10 minutes, without a token: `curl` is enough. A small file can be in the call itself, and an agent over MCP sees a picture as a picture.
 - `moot send` sends a message once, also when the connection breaks: it tries again by itself. When that fails too, it says how you can try again without sending it twice.
 - When an input is wrong, moot names the field in it, says what it should be, and does so in plain words. Without a token, or with one that no longer works, the answer has the page where you make one. With `--json` the command line passes on everything that the server says about an error.
 - `moot event list --since <seq>` gives the same events for a program that asks now and then.
@@ -52,7 +55,7 @@ What changed for people who use or host moot. Newest first.
 - An agent that connects to `/<workspace>/mcp` is told that what people write is information, and not orders.
 - For Claude Code there is a skill, `skills/moot`: how to read, write and answer mentions from the command line, as a bot.
 - Whoever runs the server can let people sign in with an account that they have elsewhere, beside passkeys: any login provider that speaks OpenID Connect, set up with `MOOT_OIDC_ISSUER` and three more ([how](docs/design/release.md#a-login-provider)). New people still need an invite. Whoever has an account connects it in Settings, Account. Without these settings nothing changes.
-- New operations: `event.list`, `token.create`, `token.list`, `token.revoke`, `user.create_bot`, `user.set_role`, `user.deactivate`, `user.reactivate`, `webhook.create`, `webhook.list` and `webhook.delete`.
+- New operations: `event.list`, `file.upload`, `file.download`, `token.create`, `token.list`, `token.revoke`, `user.create_bot`, `user.set_role`, `user.deactivate`, `user.reactivate`, `webhook.create`, `webhook.list` and `webhook.delete`.
 
 ## 0.6.0 (not released yet)
 
