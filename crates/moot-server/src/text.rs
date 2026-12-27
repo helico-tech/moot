@@ -8,6 +8,7 @@ use crate::ops::invalid;
 const MAX_NAME: usize = 80;
 const MAX_HANDLE: usize = 32;
 const MAX_TOPIC: usize = 300;
+const MAX_STATUS: usize = 80;
 pub const MAX_MESSAGE: usize = 8_000;
 const MAX_FILE: usize = 200;
 const MAX_QUERY: usize = 200;
@@ -111,6 +112,12 @@ pub fn name(text: &str) -> Result<String, ApiError> {
 pub fn topic(text: &str) -> Result<String, ApiError> {
     let topic = line(text);
     if topic.chars().count() > MAX_TOPIC { Err(too_long(MAX_TOPIC)) } else { Ok(topic) }
+}
+
+/// What somebody is doing. It may be empty.
+pub fn status(text: &str) -> Result<String, ApiError> {
+    let status = line(text);
+    if status.chars().count() > MAX_STATUS { Err(too_long(MAX_STATUS)) } else { Ok(status) }
 }
 
 /// The name of a channel, without its `#`: contract.md, section 6, "Channel names".

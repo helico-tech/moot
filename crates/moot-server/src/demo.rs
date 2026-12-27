@@ -135,6 +135,14 @@ const TEAM: People = &[
 
 const BOT: &str = "workshop-bot";
 
+/// Who has a picture at Harbour Bikes. They are drawn: nobody looks like this.
+const PICTURES: &[(&str, &[u8])] = &[
+    ("mia", include_bytes!("../demo/mia.png")),
+    ("tom", include_bytes!("../demo/tom.png")),
+    ("priya", include_bytes!("../demo/priya.png")),
+    ("jonas", include_bytes!("../demo/jonas.png")),
+];
+
 /// The other workspace, so that there is something to switch to. Two of the team are in it, and Mia has another name there.
 const ROWERS: People =
     &[("vera", "Vera Lindqvist", Role::Owner), ("tom", "Tom Becker", Role::Member), ("mia", "Mia (cox)", Role::Member)];
@@ -213,12 +221,7 @@ pub async fn server(settings: Settings) -> Result<Server> {
     everyone.await?;
 
     let bikes = workspace(&server, "harbour-bikes", "Harbour Bikes", TEAM, start).await?;
-    let noor = bikes.store.write(|tx, _| {
-        let id = |handle: &str| store::user(tx, &UserRef::Handle(handle.into())).map(|user| user.id);
-        store::set_status(tx, id("priya")?, "At the workshop")?;
-        id("noor")
-    });
-    let noor = noor.await?;
+    let noor = id_of(&bikes, "noor").await?;
     at_the_shop(&bikes).await?;
     // There is no operation for it yet. It was the evening of her last day.
     let left = Time(server.clock.now().0 - 21 * HOUR);
@@ -304,6 +307,11 @@ fn read(channels: Channels, everyone: &'static [&'static str], left_by_mia: &[(&
     deeds
 }
 
+async fn id_of(app: &App, handle: &str) -> Result<i64> {
+    let who = UserRef::Handle(handle.into());
+    app.store.read(move |tx| Ok(store::user(tx, &who)?.id)).await
+}
+
 /// What they all did at the rowing club since.
 async fn at_the_club(app: &App) -> Result<()> {
     let mut deeds = channels(AT_THE_CLUB, CLUB_TALK);
@@ -318,6 +326,13 @@ async fn at_the_shop(app: &App) -> Result<()> {
     let topic = "Who is where, deliveries and visitors. News for everyone at Harbour Bikes.";
     let mut deeds = channels(CHANNELS, TALK);
     deeds.push((299 * DAY, "mia", "channel.update", json!({"channel": "general", "topic": topic})));
+    for &(handle, picture) in PICTURES {
+        let ago = 298 * DAY;
+        let (then, _, user) = back_then(app, ago, handle).await?;
+        let file = files::made_up(&then, user.id, "me.png", picture, "image/png", None).await?;
+        deeds.push((ago, handle, "user.update", json!({"avatar": file.id})));
+    }
+    deeds.push((5 * HOUR, "priya", "user.update", json!({"status": "At the workshop"})));
     deeds.push((200 * DAY, "tom", "channel.archive", json!({"channel": "summer-fair-2025"})));
     // He takes back what others have answered already.
     deeds.push((2 * HOUR, "sam", "message.delete", json!({"message_id": 2 * HOUR + 12 * MINUTE})));

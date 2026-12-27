@@ -159,10 +159,6 @@ the same commit. When a problem is fixed, take its line out, and delete this fil
   "Open the new link to go on."
 - **setup/no-token**, desktop and phone, both themes (polish; R2-34). The command cannot be copied with a press. **Do:**
   A copy field; setup/bad-token too.
-- **settings/list**, desktop and phone, light (minor; R1-148, R4-106). One cannot change one's own name or password.
-  **Do:** It comes with the account page, M4. Until then the name and handle at the top of your menu.
-- **profile/me**, desktop and phone, both themes (polish; R4-46). Your own profile says nothing about being yours.
-  **Do:** "This is you.", until "Edit profile" comes with M4.
 - **conversation/people**, phone, light (polish; R2-97, R3-117). The list does not mark you, or the owner. **Do:** "You"
   and "Owner" after the name.
 - **message-new/empty**, desktop, light (minor; R2-93). Who is alone in the workspace finds nobody and is not told why.
@@ -441,10 +437,7 @@ the same commit. When a problem is fixed, take its line out, and delete this fil
   the middle, and repeats "New channel". **Do:** More room above, and a button that takes the typed name.
 - **settings/invites**, phone, both themes (minor; R1-95, R1-122, R2-63, R3-77, R3-88, R4-77). On a phone the ⋯ of a row
   stands 12 px further in than the chevrons and the ⋯ of a header. **Do:** Let its 44 px reach past the row.
-- **settings/list**, desktop, both themes (minor; R2-64, R3-89, R4-76). The title is "Settings", the row "On this
-  device", and a heading says it again. **Do:** "On this device" as the title, without the heading; a phone keeps
-  "Settings".
-- **settings/list**, desktop and phone, both themes (polish; R2-58). The moon stands further from its word than the sun.
+- **settings/profile**, desktop and phone, both themes (polish; R2-58). The moon stands further from its word than the sun.
   **Do:** 1 px to the right.
 - **settings/workspace**, desktop, both themes (polish; R1-98). The field and the line below it end at different places.
   **Do:** The line as wide as the form.

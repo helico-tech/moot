@@ -623,7 +623,7 @@ States: loading and failed, both below the filter and the first row, which are t
 ```
 
 The ‹ is there for who came from the list of people, and goes back to it; otherwise the pane closes to the conversation. The address of nobody says "That person doesn't exist". What the pane shows comes from `client.boot`, so it never loads.
-Your own: "Edit profile" instead (from M4, with the page it opens). A bot: the "Bot" tag and no presence. Deactivated: the tag, no button. A name or
+Your own: "Edit profile" instead, which opens `/settings/profile`. A bot: the "Bot" tag and no presence. Deactivated: the tag, no button. A name or
 avatar anywhere (message, reaction list, mention) opens this pane. Long names wrap to two lines here.
 
 ### 5.9 Dialogs from the shell
@@ -720,8 +720,11 @@ Workspace
 
 On a phone a table row keeps its first two facts and puts actions behind ⋯.
 
-Until Profile is there (M4), `/settings` itself is the page "On this device", under "You" in the navigation. On a phone, which has no
-navigation, rows below it lead to Account (from M2.5), Invites and, for an admin, to Workspace.
+`/settings` is Profile. On a phone, which has no navigation, it is the list: Profile, Account, Invites and, for an admin, Workspace.
+
+A picture that somebody picks, and one that they remove, shows on the page alone until "Save changes", as what they type does. Whoever leaves
+with changes is asked first, whatever way they go: a link, the browser's Back, the palette, signing out. Before it loads another
+page or closes the tab, the browser asks in its own words.
 
 **Server settings**, `/server`. The same page with its own navigation, "Workspaces" and "People", and "‹ Back to Harbour Bikes"
 (or "‹ Back" when one is in none).
@@ -1008,6 +1011,9 @@ archive, access token, incoming webhook, outgoing webhook.
 | Not for this channel (the server) | Join #{website} first. · #{website} is archived. · Only an admin can do this, or the person who made #{website}. · Only the person who wrote it can do this. · Only an admin can do this, or the person who wrote it. · Everyone starts in #{general}. Nobody can leave it. · Everyone starts in #{general}. It stays open. · This is a direct message. |
 | Bell | Notifications · Notify me about (until M4-04: Follow · moot can’t send notifications yet, and keeps your choice until it can. “Nothing” also makes it quiet in your list.) · Every message · Mentions · Nothing · {general}, quiet (its row, for a screen reader) |
 | Back arrow of a pane, of a conversation | Back to #{general}, Back to {Tom Becker}, Back to People · Back to your conversations, {2} new for you · Back to the search (from a result) |
+| Profile page | Change picture · Remove · Status: What you are doing, such as “At the workshop”. · Save changes · On this device · Theme · Set a status (your menu) · Edit profile (your own profile) |
+| Picture refused (the page, the server) | That picture can’t be opened. Use a PNG, JPEG, GIF or WebP picture. · Use a PNG, JPEG, GIF or WebP picture. · That picture is too big. The limit is 2 MB. · Give a picture, or take it away. Not both. |
+| Somebody else’s profile (the server) | Only they can change this. |
 | Workspace page | Save changes · moot {1.4.2} · Documentation |
 | Push off / on | Show notifications on this device, even when moot is closed. |
 | Push blocked | Your browser blocks notifications from moot. Allow them in the browser’s site settings. |
@@ -1022,12 +1028,12 @@ archive, access token, incoming webhook, outgoing webhook.
 | Revoke token | Revoke “{laptop}”? · Anything using it stops working at once. |
 | Revoke invite | Revoke this invite? · Made by {Priya Nair}, {0 of 1 used}, ends {in 21 hours}. Nobody can join with it any more. |
 | Delete webhook | Delete “{Workshop bot}”? · Its address stops working at once. (outgoing: Events are no longer sent to {address}.) |
-| Leaving with changes | Leave without saving? · Leave · Stay |
+| Leaving with changes | Leave without saving? · What you changed here is lost. · Leave · Stay |
 | Bots none | No bots yet · A bot is an account for a program. It posts with a token. |
 | Webhooks none | No webhooks yet · Let another tool post into a channel, or send moot’s events to an address. |
 | Invites none | No open invites · Create a link and send it to someone. |
 | Invites failed | Can’t load the invites · Check your connection and try again. |
-| Invites, on a phone in Settings | Links that let people in |
+| Rows of Settings on a phone | Your name, picture and status · Your handle, passkeys and devices · Links that let people in · {Harbour Bikes} |
 | Deactivate | Deactivate {Noor de Vries}? · They can’t open {Harbour Bikes} until you reactivate them. Other workspaces they are in stay open to them. Their messages stay. Open invite links stop working. Make new ones. Bots whose token they made, and outgoing webhooks they made, stop until an admin makes new ones. |
 | Webhook stopped | Stopped, because {Tom} is no longer an admin. Make a new one. |
 | Push title | {Tom} in #{website} · {Tom} (in more than one workspace: {Tom} in #{website} · {Harbour Bikes}) |
@@ -1236,9 +1242,10 @@ messages are the demo team in [testing](testing.md), section 5; how a state is r
 | `server/people` | `/server/people` | M2.5 |
 | `server/people-menu` | ⋯ on Tom | M2.5 |
 | `server/sign-in-link` | then Make a sign-in link, and yes | M2.5 |
-| `settings/list` | `/settings`. M0 to M3: "On this device" with Theme, on every size. For an admin on a phone also the row Workspace. From M4: the list on a phone, Profile when wider | M0 |
+| `settings/list` | `/settings`: the list on a phone, Profile when wider | M0 |
 | `settings/profile` | `/settings/profile` | M4 |
 | `settings/profile-saved` | change the name, Save | M4 |
+| `settings/profile-leave` | change the name, then the way out | M4 |
 | `settings/notifications` | permission not asked yet | M4 |
 | `settings/notifications-on` | switched on | M4 |
 | `settings/notifications-blocked` | permission denied | M4 |

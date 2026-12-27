@@ -16,7 +16,7 @@ export function usePageFocus() {
   useEffect(() => {
     if (at.current === pathname) return;
     const first = at.current === undefined;
-    if (first && pathname === "/" && !phone) return; // it goes on to a conversation, and nobody has pressed anything
+    if (first && ["/", "/settings"].includes(pathname) && !phone) return; // it goes on to a conversation, or to the first page of settings, and nobody has pressed anything
     at.current = pathname;
     if (!first && how !== "REPLACE") moved.current = true;
     const page = inFront();

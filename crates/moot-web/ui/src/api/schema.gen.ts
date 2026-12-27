@@ -454,6 +454,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/{workspace}/api/v1/user.update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Changes your name, status, picture or what you hear of. An admin can change a bot, and its handle. */
+        post: operations["user.update"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/{workspace}/api/v1/channel.create": {
         parameters: {
             query?: never;
@@ -1165,6 +1184,33 @@ export interface components {
         };
         /** @description A person's or a bot's id, or their handle. */
         UserRef: number | string;
+        UpdateUser: {
+            /** @description The new name, in this workspace */
+            name?: string | null;
+            /** @description A new handle for a bot. People change theirs in their account */
+            handle?: string | null;
+            /** @description What they are doing. An empty one takes the status away */
+            status?: string | null;
+            /**
+             * Format: int64
+             * @description The id of a picture that you have uploaded: PNG, JPEG, GIF or WebP, at most 2 MB
+             */
+            avatar?: number | null;
+            /**
+             * @description Takes the picture away
+             * @default false
+             */
+            remove_avatar?: boolean;
+            /** @description What to hear of in channels without a level of their own: every message, only what is for you, or nothing */
+            notify?: components["schemas"]["Notify"] | null;
+            /** @description A bot, when you are an admin. Without it: you */
+            user?: components["schemas"]["UserRef"] | null;
+        };
+        /**
+         * @description Which messages somebody hears of.
+         * @enum {string}
+         */
+        Notify: "all" | "mentions" | "none";
         CreateChannel: {
             /** @description Letters, numbers, dashes and underscores */
             name: string;
@@ -1247,11 +1293,6 @@ export interface components {
             /** @description Every message, only what is for you, or nothing. Without it: your level for all channels */
             notify?: components["schemas"]["Notify"] | null;
         };
-        /**
-         * @description Which messages somebody hears of.
-         * @enum {string}
-         */
-        Notify: "all" | "mentions" | "none";
         OpenDm: {
             /** @description Their handles, or their ids: 1 to 8. You are in it anyway */
             users: components["schemas"]["UserRef"][];
@@ -3082,6 +3123,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["User"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "user.update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateUser"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
                 };
             };
             /** @description Not done */

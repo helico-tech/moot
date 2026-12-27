@@ -570,6 +570,26 @@ pub struct ShowUser {
     pub user: UserRef,
 }
 
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateUser {
+    /// The new name, in this workspace
+    pub name: Option<String>,
+    /// A new handle for a bot. People change theirs in their account
+    pub handle: Option<String>,
+    /// What they are doing. An empty one takes the status away
+    pub status: Option<String>,
+    /// The id of a picture that you have uploaded: PNG, JPEG, GIF or WebP, at most 2 MB
+    pub avatar: Option<i64>,
+    /// Takes the picture away
+    #[serde(default)]
+    pub remove_avatar: bool,
+    /// What to hear of in channels without a level of their own: every message, only what is for you, or nothing
+    pub notify: Option<Notify>,
+    /// A bot, when you are an admin. Without it: you
+    pub user: Option<UserRef>,
+}
+
 /// Who can read a new channel: everyone, or only the people in it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]

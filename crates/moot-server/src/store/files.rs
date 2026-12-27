@@ -31,7 +31,12 @@ const FILE: &str = file_json!();
 const AVATAR: &str = "EXISTS (SELECT 1 FROM users WHERE avatar_file_id = f.id)";
 
 pub(super) fn with_url(file: File) -> File {
-    File { url: format!("/files/{}/{}", file.id, text::percent_encoded(&file.name)), ..file }
+    File { url: file_url(file.id, &file.name), ..file }
+}
+
+/// From the address of the workspace.
+pub(super) fn file_url(id: i64, name: &str) -> String {
+    format!("/files/{id}/{}", text::percent_encoded(name))
 }
 
 fn file_of(r: &Row) -> rusqlite::Result<File> {
@@ -91,6 +96,27 @@ pub fn is_avatar(tx: &Transaction, id: i64) -> Result<bool> {
 pub fn remove_file(tx: &Transaction, id: i64) -> Result<()> {
     tx.execute("DELETE FROM files WHERE id = ?1", [id])?;
     Ok(())
+}
+
+/// An upload of this person that is on no message and is nobody's picture.
+pub fn loose_file(tx: &Transaction, id: i64, user_id: i64) -> Result<Option<File>> {
+    let sql =
+        format!("SELECT {FILE} FROM files f WHERE id = ?1 AND user_id = ?2 AND message_id IS NULL AND NOT {AVATAR}");
+    Ok(tx.prepare_cached(&sql)?.query_row([id, user_id], file_of).optional()?)
+}
+
+/// The id of somebody's picture.
+pub fn avatar_of(tx: &Transaction, user_id: i64) -> Result<Option<i64>> {
+    let sql = "SELECT avatar_file_id FROM users WHERE id = ?1";
+    Ok(tx.prepare_cached(sql)?.query_row([user_id], |r| r.get(0))?)
+}
+
+/// Gives somebody another picture, or none. The one before is removed, and `remove_files_of` says what comes back.
+pub fn set_avatar(tx: &Transaction, user_id: i64, file: Option<i64>) -> Result<Vec<String>> {
+    let old = avatar_of(tx, user_id)?.filter(|old| Some(*old) != file);
+    tx.execute("UPDATE users SET avatar_file_id = ?2 WHERE id = ?1", params![user_id, file])?;
+    let mut remove = tx.prepare_cached("DELETE FROM files WHERE id = ?1 RETURNING sha256")?;
+    Ok(remove.query_map([old], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Gives the sha256 of each: their bytes go when no other row names them.

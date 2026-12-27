@@ -90,18 +90,18 @@ async function measured(file: Blob): Promise<Record<string, string>> {
   } catch { return {}; }
 }
 
-/** Uploads a file, for a message that is sent later. `told`: how much of it is on its way, from 0 to 1. `fetch` does not say that. */
-export async function upload(file: File, told: (part: number) => void, signal: AbortSignal) {
+/** Uploads a file, for a message or a profile that is sent later. `told`: how much of it is on its way, from 0 to 1. `fetch` does not say that. */
+export async function upload(file: File, told?: (part: number) => void, signal?: AbortSignal) {
   const url = `${base()}/api/v1/files?${new URLSearchParams({ name: file.name, ...(await measured(file)) })}`;
   return answerTo<Schema<"File">>(() => new Promise((done, fail) => {
-    signal.throwIfAborted();
+    signal?.throwIfAborted();
     const ask = new XMLHttpRequest();
     ask.open("POST", url);
-    ask.upload.onprogress = ({ loaded, total }) => told(total ? loaded / total : 1);
+    ask.upload.onprogress = ({ loaded, total }) => told?.(total ? loaded / total : 1);
     ask.onload = () => done(new Response(ask.responseText, { status: ask.status }));
     ask.onerror = () => fail(new ApiError(0));
-    ask.onabort = () => fail(signal.reason);
-    signal.addEventListener("abort", () => ask.abort());
+    ask.onabort = () => fail(signal?.reason);
+    signal?.addEventListener("abort", () => ask.abort());
     ask.send(file);
   }));
 }

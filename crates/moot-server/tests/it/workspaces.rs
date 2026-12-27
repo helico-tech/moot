@@ -395,6 +395,20 @@ mod between_two_databases {
         assert_eq!(s.ask_server("SELECT json_array(name) FROM workspaces").await, json!(["Harbour"]));
     }
 
+    /// Everybody here has it, and the account not yet: until she changes it again.
+    #[tokio::test]
+    async fn a_new_name() {
+        let s = TestServer::start().await;
+        let ada = s.member("ada").await;
+        let of_the_account = "SELECT json_array(name) FROM accounts WHERE handle = 'ada'";
+        let before = s.ask_server(of_the_account).await;
+        let s = stopped(s, &ada, "user.update", &json!({"name": "Ada L"}), 1).await;
+        assert_eq!(s.ask_server(of_the_account).await, before);
+        assert_eq!(ada.call("client.boot", nothing()).await["me"]["user"]["name"], "Ada L");
+        ada.call("user.update", json!({"name": "Ada L"})).await;
+        assert_eq!(s.ask_server(of_the_account).await, json!(["Ada L"]));
+    }
+
     #[tokio::test]
     async fn changing_a_handle() {
         // The account; the first workspace; the second.

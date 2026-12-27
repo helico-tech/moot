@@ -463,9 +463,7 @@ async fn cleans_up() {
     // Nobody sent this one either, but some bytes are those of the first.
     ada.upload("loose too", "text/plain", b"sent").await;
     let avatar = ada.upload("me.png", "image/png", PNG).await;
-    let sql = "UPDATE users SET avatar_file_id = ?1 WHERE id = ?2";
-    let me = ada.id;
-    s.app.store.write(move |tx, _| Ok(tx.execute(sql, [avatar, me])?)).await.unwrap();
+    ada.call("user.update", json!({"avatar": avatar})).await;
     // What a crash leaves, and something that is not ours.
     let files = s.dir().join("workspaces/1/files");
     let lost = format!("ab/ab{}", "0".repeat(62));
@@ -503,14 +501,89 @@ async fn an_avatar_is_for_everybody_here() {
     let (ada, ben) = (s.member("ada").await, s.member("ben").await);
     let id = ada.upload("me.png", "image/png", PNG).await;
     assert_eq!(ben.fails("file.show", json!({"file_id": id})).await.status, 404);
-    let (sql, me) = ("UPDATE users SET avatar_file_id = ?1 WHERE id = ?2", ada.id);
-    s.app.store.write(move |tx, _| Ok(tx.execute(sql, [id, me])?)).await.unwrap();
+    ada.call("user.update", json!({"avatar": id})).await;
     assert_eq!(ben.call("file.show", json!({"file_id": id})).await["id"], id);
     let url = format!("/files/{id}/me.png");
     assert_eq!(get(&s.bot("bot").await, &url, &[]).await.status(), 200);
     assert_eq!(get(&s.nobody(), &url, &[]).await.status(), 401);
     let e = ada.fails("message.send", json!({"channel": "general", "files": [id]})).await;
     assert_eq!((e.status, e.message.as_str()), (404, GONE));
+}
+
+/// contract.md, section 4, `user.update`: only an upload of one's own that is nowhere yet, and only a picture that is not large.
+#[tokio::test]
+async fn what_can_be_a_picture_of_somebody() {
+    let s = TestServer::start().await;
+    let (ada, ben) = (s.member("ada").await, s.admin("ben").await);
+    let bot = s.bot("bot").await;
+    let no = async |client: &Client, id: i64, status: u16, message: &str| {
+        let e = client.fails("user.update", json!({"avatar": id})).await;
+        assert_eq!((e.status, e.message.as_str(), e.field.as_deref()), (status, message, Some("avatar")));
+    };
+    let mut events = ben.events().await;
+
+    // Somebody else's, one that is on a message, one that is a picture of somebody already, and none at all.
+    let hers = ada.upload("me.png", "image/png", PNG).await;
+    no(&ben, hers, 404, GONE).await;
+    let sent = ada.upload("sent.png", "image/png", PNG).await;
+    ada.call("message.send", json!({"channel": "general", "files": [sent]})).await;
+    no(&ada, sent, 404, GONE).await;
+    let of_the_bot = ben.upload("bot.png", "image/png", PNG).await;
+    ben.call("user.update", json!({"user": bot.id, "avatar": of_the_bot})).await;
+    no(&ben, of_the_bot, 404, GONE).await;
+    for id in [0, -1, 999] {
+        no(&ada, id, 404, GONE).await;
+    }
+
+    // What the first bytes say counts, and not what somebody calls it.
+    let gif = [&b"GIF89a"[..], &[0; 2_000_000 - 6]].concat();
+    let types = "Use a PNG, JPEG, GIF or WebP picture.";
+    for (bytes, said) in [
+        (&b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>"[..], "image/svg+xml"),
+        (b"<script>1</script>", "image/png"),
+        (b"\0\0\0\x1cftypavif", "image/avif"),
+        (b"%PDF-1.7", "application/pdf"),
+    ] {
+        no(&ada, ada.upload("me.png", said, bytes).await, 400, types).await;
+    }
+    let large = ada.upload("me.gif", "image/gif", &[&gif[..], b"!"].concat()).await;
+    no(&ada, large, 400, "That picture is too big. The limit is 2 MB.").await;
+    assert_eq!(events.up_to_now().await.iter().filter(|e| e["type"] == "user.updated").count(), 1, "that of the bot");
+
+    for bytes in [PNG, b"\xff\xd8\xff\xe0", b"RIFF\0\0\0\0WEBP", &gif] {
+        let id = ada.upload("me", "text/plain", bytes).await;
+        ada.call("user.update", json!({"avatar": id})).await;
+    }
+}
+
+/// The one before goes, with its bytes when nobody else needs them.
+#[tokio::test]
+async fn a_new_picture_takes_the_place_of_the_old_one() {
+    let s = TestServer::start().await;
+    let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+    let first = ada.upload("me.png", "image/png", PNG).await;
+    let me = ada.call("user.update", json!({"avatar": first})).await;
+    assert_eq!(me["user"]["avatar_url"], format!("/files/{first}/me.png"));
+    let second = ada.upload("Me now.gif", "image/gif", b"GIF89a").await;
+    let me = ada.call("user.update", json!({"avatar": second})).await;
+    assert_eq!(me["user"]["avatar_url"], format!("/files/{second}/Me%20now.gif"));
+    assert_eq!(get(&ben, &format!("/files/{first}/me.png"), &[]).await.status(), 404);
+    assert_eq!(get(&ben, &format!("/files/{second}/x"), &[]).await.bytes().await.unwrap(), &b"GIF89a"[..]);
+    assert_eq!((on_disk(&s).len(), rows(&s).await), (1, json!(1)));
+
+    // The same one again changes nothing. Another change leaves it.
+    let mut events = ben.events().await;
+    assert_eq!(ada.call("user.update", json!({"avatar": second})).await, me);
+    assert!(events.up_to_now().await.is_empty());
+    ada.call("user.update", json!({"status": "Out"})).await;
+    assert_eq!(get(&ben, &format!("/files/{second}/x"), &[]).await.status(), 200);
+
+    // Ben has a file with the same bytes: his stays.
+    let his = ben.upload("same.gif", "image/gif", b"GIF89a").await;
+    assert_eq!(ada.call("user.update", json!({"remove_avatar": true})).await["user"]["avatar_url"], json!(null));
+    assert_eq!(get(&ada, &format!("/files/{second}/x"), &[]).await.status(), 404);
+    assert_eq!(get(&ben, &format!("/files/{his}/x"), &[]).await.status(), 200);
+    assert_eq!((on_disk(&s).len(), rows(&s).await), (1, json!(1)));
 }
 
 #[tokio::test]

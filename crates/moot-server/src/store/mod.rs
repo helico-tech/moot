@@ -33,8 +33,8 @@ pub use accounts::{
     Account, Handles, NewAccount, SESSIONS, Uid, account, account_with, add_account, add_session, add_setup_link,
     add_sign_in_link, all_accounts, end_old_sessions, end_other_sessions, end_session, handles, has_accounts,
     is_last_server_admin, is_setup_link, remove_setup_link, remove_sign_in_links, remove_sign_in_links_of,
-    renew_session, session, session_hash, sessions, set_handle, set_server_admin, still_signed_in, use_session,
-    use_sign_in_link,
+    renew_session, session, session_hash, sessions, set_handle, set_name, set_server_admin, still_signed_in,
+    use_session, use_sign_in_link,
 };
 pub use channels::{
     Door, add_channel, add_dm, add_member, archive, can_read, channel, channel_for, channels, channels_of, dm, door,
@@ -42,7 +42,9 @@ pub use channels::{
     rename_workspace, set_notify, update_channel, workspace, workspace_name,
 };
 pub use events::{Frame, Live, Out, Page, Sent, events_after, newest_seq};
-pub use files::{NewFile, add_file, all_named, attach, file_for, is_avatar, is_named, remove_file};
+pub use files::{
+    NewFile, add_file, all_named, attach, avatar_of, file_for, is_avatar, is_named, loose_file, remove_file, set_avatar,
+};
 pub use invites::{add_invite, count_use, find_invite, invite_behind, open_invites, revoke_invite};
 pub use messages::{
     Part, Search, add_message, channel_of_message, delete_message, edit_message, fts_query, message, message_for,
@@ -53,8 +55,9 @@ pub use passkeys::{
     use_passkey,
 };
 pub use people::{
-    NewUser, add_token, add_user, deactivate, demo_people, handle_changes, is_deactivated, known_here, me, people,
-    set_handles, set_status, still_has_token, token_caller, use_token, user, user_of_account, users,
+    NewUser, add_token, add_user, deactivate, demo_people, handle_changes, is_deactivated, is_handle_taken, known_here,
+    me, people, set_handles, set_profile, still_has_token, token_caller, uid_of, use_token, user, user_of_account,
+    users,
 };
 pub use reactions::{add_reaction, remove_reaction};
 pub use workspaces::{

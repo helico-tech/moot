@@ -680,6 +680,17 @@ export const screens: Screen[] = [
   },
   { id: "shortcuts/default", path: "/", reach: (page) => page.keyboard.press("ControlOrMeta+/") },
   { id: "settings/list", path: "/settings" },
+  { id: "settings/profile", path: "/settings/profile" },
+  {
+    id: "settings/profile-saved",
+    path: "/settings/profile",
+    reach: async (page) => { await fill(page, { Name: "Mia L" }); await press(page, "Save changes"); await page.getByText("Saved.").waitFor(); },
+  },
+  {
+    id: "settings/profile-leave",
+    path: "/settings/profile",
+    reach: async (page) => { await fill(page, { Name: "Mia L" }); await page.getByRole("button", { name: "Back to settings" }).or(page.getByRole("link", { name: "Back to chat" })).click(); await page.getByRole("alertdialog").waitFor(); },
+  },
   { id: "settings/invites", path: "/settings/invites" },
   { id: "settings/invites-member", path: "/settings/invites", as: PRIYA },
   { id: "settings/invites-empty", path: "/settings/invites", server: "empty", before: ownServer },

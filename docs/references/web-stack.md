@@ -165,6 +165,10 @@ error page takes the place of the app. Use `late` from `app/Pane.tsx`, which ask
 ask the server again (run). `lazy` keeps a failure for good. And it holds back a part that is there already: what stands in its
 place, once drawn, stays for 300 ms (run). `late` shows the part in the next frame, and its `fetch` gets it before it is shown.
 
+`useBlocker` and `unstable_usePrompt` need the data router, and fail under `BrowserRouter`. `app/Guarded.tsx` puts a navigator that asks in
+`UNSAFE_NavigationContext` instead: `Link`, `Navigate` and `useNavigate` all take it from there. A step back or forward does not
+come by it: `app/back.ts`. Look at both when the router is upgraded.
+
 `<BrowserRouter useTransitions={false}>`: by itself the router wraps every change of the address in `startTransition`. The address is
 then the new one while the old page still stands there and takes what comes in, for more than 100 ms on a slow machine: a message
 that arrived after a press on another channel was marked read (seen in WebKit). Without it the new page is there before the next event.
