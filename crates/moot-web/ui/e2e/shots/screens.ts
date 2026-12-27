@@ -86,7 +86,7 @@ const sameToken = (page: Page) => page.route("**/api/v1/token.create", async (ro
 /** The same for the address of a webhook. */
 const sameWebhook = (page: Page) => page.route("**/api/v1/webhook.create", async (route) => {
   const response = await route.fetch(), made = (await response.json()) as Output<"webhook.create">;
-  await route.fulfill({ response, json: { ...made, url: "https://chat.example.com/harbour-bikes/hooks/demo-webhook-not-real-000000000000000000000" } });
+  await route.fulfill({ response, json: { ...made, post_url: "https://chat.example.com/harbour-bikes/hooks/demo-webhook-not-real-000000000000000000000" } });
 });
 const newWebhook = (kind: "Incoming" | "Outgoing") => async (page: Page) => {
   await press(page, "New webhook");
