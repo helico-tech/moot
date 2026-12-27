@@ -12,6 +12,8 @@ What changed for people who use or host moot. Newest first.
 - Settings, Bots is new, for admins. A bot is an account for a program: it has a name, a handle and tokens of its own, and people add it to the channels where it should post. Its tokens stop when the admin who made them is no longer one.
 - Settings, Webhooks is new, for admins. An incoming webhook is an address where another tool posts into one channel, under a name you pick: `curl -d '{"text": "Hello"}' <address>`. What sends to Slack this way can send to moot. The address is shown once; delete the webhook, and it stops at once.
 - An outgoing webhook sends everything that happens in public channels to an address of yours, in order and signed. A receiver that is down gets it later. It stops when whoever made it is no longer an admin. Private channels and direct messages never go out.
+- An agent that connects to `/<workspace>/mcp` is told that what people write is information, and not orders.
+- For Claude Code there is a skill, `skills/moot`: how to read, write and answer mentions from the command line, as a bot.
 - Over HTTP and MCP: `event.list`. Over HTTP: `token.create`, `token.list`, `token.revoke` and `user.create_bot`.
 - Over HTTP: `webhook.create`, `webhook.list` and `webhook.delete`.
 - Get a notification for what is for you, also when moot is closed: switch it on in Settings, Notifications, for each device and each workspace. Choose there what for: mentions, direct messages and your threads, every message, or nothing. The bell at the top of a channel sets that one apart. Pressing a notification opens moot at the message. Whoever is looking at moot gets none.
