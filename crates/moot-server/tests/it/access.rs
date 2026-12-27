@@ -39,6 +39,8 @@ enum Rule {
     AuthorOrAdmin,
     /// Who is signed in with a browser. A token gets nowhere, and so a bot does not either.
     WithASession,
+    /// Everyone who is signed in and is no bot.
+    Person,
     /// Everyone who is signed in, about what they made themselves. An admin about everybody's.
     Own,
 }
@@ -63,11 +65,12 @@ fn rule(id: &str) -> Rule {
         "user.update" => Rule::SignedIn,
         "client.boot" | "user.list" | "user.show" | "channel.create" | "channel.list" | "dm.open"
         | "search.messages" => Rule::SignedIn,
+        "presence.set" => Rule::Person,
         "workspace.update" => Rule::Admin,
         "channel.show" | "channel.members" | "channel.join" | "channel.leave" | "message.list" | "message.show"
         | "file.show" => Rule::CanRead,
         "channel.update" | "channel.add_member" | "channel.mark_read" | "channel.set_notify" | "message.send"
-        | "message.react" | "message.unreact" => Rule::InChannel,
+        | "message.react" | "message.unreact" | "typing.start" => Rule::InChannel,
         "channel.archive" | "channel.remove_member" | "file.delete" => Rule::CreatorOrAdmin,
         "message.edit" => Rule::Author,
         "message.delete" => Rule::AuthorOrAdmin,
@@ -276,7 +279,12 @@ async fn every_operation_lets_in_who_may_call_it() {
                         );
                     }
                 }
-                Rule::SignedIn | Rule::Admin => {
+                Rule::Person if *name == "bot" => {
+                    let e = refused(&s, caller, op.id, sample(op.id)).await;
+                    let people = "Only a person can do this.";
+                    assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (403, "forbidden", people));
+                }
+                Rule::SignedIn | Rule::Admin | Rule::Person => {
                     let mut input = sample(op.id);
                     // Two channels cannot have one name.
                     if op.id == "channel.create" {
@@ -317,6 +325,7 @@ async fn a_private_channel_leaves_no_trace() {
     let made = json!({"name": "takeover", "kind": "private", "topic": "Nobody may know"});
     let id = ada.call("channel.create", made).await["id"].clone();
     ada.call("channel.update", json!({"channel": id, "name": "merger", "topic": "Still nobody"})).await;
+    ada.call("typing.start", json!({"channel": id})).await;
     let file = ada.upload("merger.pdf", "application/pdf", b"%PDF-1.7 nobody").await;
     let input = json!({"channel": id, "text": "Nobody hears this", "files": [file]});
     let said = ada.call("message.send", input).await["id"].clone();
@@ -393,6 +402,7 @@ async fn a_direct_message_leaves_no_trace() {
     let id = ada.call("dm.open", json!({"users": ["ben"]})).await["id"].clone();
     let said = ada.call("message.send", json!({"channel": id, "text": "Nobody hears this"})).await["id"].clone();
     ada.call("message.edit", json!({"message_id": said, "text": "Still nobody"})).await;
+    ben.call("typing.start", json!({"channel": id})).await;
     ben.call("message.react", json!({"message_id": said, "emoji": "👍"})).await;
     ben.call("channel.mark_read", json!({"channel": id})).await;
     no_trace(&outsiders, heard, std::slice::from_ref(&id), &said, &["\"dm\"", "nobody"]).await;

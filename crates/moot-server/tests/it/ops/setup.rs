@@ -135,7 +135,7 @@ mod finish {
         );
 
         let mut events = mia.events_since(0).await.until(|e| e["type"] == "ping").await;
-        events.pop();
+        events.truncate(events.len() - 2); // who is there, and the ping
         let told: Vec<_> = events.iter().map(|e| (e["type"].as_str().unwrap(), &e["data"])).collect();
         let mut new = general.clone();
         new["member_count"] = json!(0);

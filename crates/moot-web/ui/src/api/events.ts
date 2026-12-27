@@ -4,6 +4,7 @@ import { isOthers, unwrite, writtenIn } from "@/lib/kept";
 import { againIn, ApiError, call, COOKIE, type Schema } from "./client";
 import { catchUp, listKey, type Message, patchLists, readAgain } from "./messages";
 import { patchFound, SEARCH } from "./search";
+import { typing, wrote } from "./typing";
 import { arrived, dropAll, UNSENT, unsentIn } from "./unsent";
 import { dropUploads } from "./uploads";
 
@@ -27,6 +28,8 @@ type Handlers = {
   event: (event: Event) => void;
   /** Up to date, and with this version of the server. Every ping. */
   live: (version: string) => void;
+  /** The first ping of each connection. */
+  up: () => void;
   /** Not connected. The next try is at this time. */
   lost: (retryAt: number) => void;
   /** Call client.boot, then connect again. */
@@ -68,6 +71,7 @@ export function connect(since: number, on: Handlers) {
     if (isOthers()) { stop(); return on.others(); } // the server would take this connection, as one of theirs
     drop();
     const ws = (socket = new WebSocket(`${base()}/api/v1/events?since=${seq}`));
+    let first = true;
     heard(); // a connection that never opens is lost after the same time
     ws.onopen = () => { if (ws === socket) openedAt = Date.now(); };
     ws.onmessage = (message) => {
@@ -76,8 +80,11 @@ export function connect(since: number, on: Handlers) {
       asked = false;
       const event = JSON.parse(message.data as string) as Event;
       if (event.type === "reset") return restart();
-      if (event.type === "ping") on.live(event.data.version);
-      else if (event.seq == null || event.seq > seq) on.event(event); // else: applied before
+      if (event.type === "ping") {
+        on.live(event.data.version);
+        if (first) on.up();
+        first = false;
+      } else if (event.seq == null || event.seq > seq) on.event(event); // else: applied before
       seq = Math.max(seq, event.seq ?? 0);
     };
     ws.onclose = ({ code, reason }) => {
@@ -184,6 +191,8 @@ export function patchBoot(boot: Boot, event: Event): Boot {
       const channels = boot.channels.map((channel) => (membership && channel.me && channel.id === membership.channel_id ? { ...channel, me: { ...placed(membership, channel.me), notify: membership.notify } } : channel));
       return { ...boot, me: { ...boot.me, notify }, channels };
     }
+    case "presence":
+      return { ...boot, active_user_ids: event.data.active_user_ids };
     default:
       return boot;
   }
@@ -254,11 +263,16 @@ function recount(qc: QueryClient, channel: number) {
 
 /** Every change of server data that somebody else can make goes through here. */
 export function applyEvent(qc: QueryClient, event: Event) {
+  if (event.type === "typing") return typing(qc, event.data);
   qc.setQueryData<Boot>(BOOT, (boot) => boot && patchBoot(boot, event));
+  if (event.type === "presence") return;
   patchLists(qc, event);
   const me = qc.getQueryData<Boot>(BOOT)?.me.user.id;
   if (event.type === "member.left" && event.data.user_id === me && event.data.channel.kind !== "public") return dropChannel(qc, event.data.channel.id);
-  if (event.type === "message.created") arrived(qc, event.data.message); // my own, before its answer
+  if (event.type === "message.created") {
+    arrived(qc, event.data.message); // my own, before its answer
+    wrote(qc, event.data.message);
+  }
   if (event.type === "message.updated" || event.type === "message.deleted") {
     patchFound(qc, event.data.message);
     const { id, channel_id } = event.data.message, place = placeIn(qc, channel_id);

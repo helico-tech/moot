@@ -94,7 +94,7 @@ test("E1-01 invite to first message", async ({ page: ben, server, expectErrors }
   await expect(message(ben, "Hello everyone!")).toBeVisible();
   await expect(message(page, "Hello everyone!")).toHaveAccessibleName(/^Ben Okafor, /);
   await button(page, "2 people").click();
-  await expect(page.getByRole("complementary").getByRole("list", { name: "People" }).getByRole("listitem")).toHaveText([/Ben Okafor@ben/, /Mia Larsen/]);
+  await expect(page.getByRole("complementary").getByRole("list", { name: "People" }).getByRole("listitem")).toHaveText([/Ben Okaforactive@ben/, /Mia Larsen/]);
 });
 
 test("E1-03 a handle that is taken", async ({ page, server, expectErrors }) => {
@@ -198,7 +198,7 @@ test("a link from the dialog lets somebody in, and everyone sees them at once", 
   await expect(ben).toHaveTitle("#general · Test");
   await expect(button(ben, "2 people")).toBeVisible();
   await button(page, "2 people").click();
-  await expect(page.getByRole("complementary").getByRole("list", { name: "People" }).getByRole("listitem")).toHaveText([/Ben Okafor@ben-okafor/, /Mia Larsen/]);
+  await expect(page.getByRole("complementary").getByRole("list", { name: "People" }).getByRole("listitem")).toHaveText([/Ben Okaforactive@ben-okafor/, /Mia Larsen/]);
 
   // The next one starts over.
   await button(page, "Close").click();

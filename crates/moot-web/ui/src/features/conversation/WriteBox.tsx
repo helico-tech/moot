@@ -41,14 +41,16 @@ type Props = {
   above?: ReactNode;
   /** Its buttons. */
   children: ReactNode;
-  /** What stands on the line below it. The counter takes its place when there are few characters left. */
+  /** On the line below it, on the left. */
+  start?: ReactNode;
+  /** What stands on that line. The counter takes its place when there are few characters left. */
   below?: ReactNode;
   /** Of that line. */
   lineClass?: string;
 };
 
 /** The box that one writes Markdown in: a new message, or one that is changed. */
-export function WriteBox({ label, placeholder, text, onText, onSubmit, onFiles, onKey, completing, busy = false, boot, box, className, above, children, below, lineClass }: Props) {
+export function WriteBox({ label, placeholder, text, onText, onSubmit, onFiles, onKey, completing, busy = false, boot, box, className, above, children, start, below, lineClass }: Props) {
   const told = useId(), { left, near } = measure(text, boot), over = -left;
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -112,7 +114,8 @@ export function WriteBox({ label, placeholder, text, onText, onSubmit, onFiles, 
       {completing?.list}
       {(near || below !== undefined) && (
         <div className={cn("flex h-6 items-center justify-end gap-4 text-xs text-faint", !near && lineClass)}>
-          {near ? <p id={told} className={cn("tabular-nums", over > 0 && "text-destructive")}>{over > 0 ? `${over} ${over === 1 ? "character" : "characters"} too long` : `${left} ${left === 1 ? "character" : "characters"} left`}</p> : below}
+          {start}
+          {near ? <p id={told} className={cn("shrink-0 tabular-nums", over > 0 && "text-destructive")}>{over > 0 ? `${over} ${over === 1 ? "character" : "characters"} too long` : `${left} ${left === 1 ? "character" : "characters"} left`}</p> : below}
         </div>
       )}
     </>

@@ -222,6 +222,8 @@ pub async fn server(settings: Settings) -> Result<Server> {
 
     let bikes = workspace(&server, "harbour-bikes", "Harbour Bikes", TEAM, start).await?;
     let noor = id_of(&bikes, "noor").await?;
+    let there = vec![id_of(&bikes, "tom").await?, id_of(&bikes, "priya").await?];
+    bikes.streams.keep(there);
     at_the_shop(&bikes).await?;
     // There is no operation for it yet. It was the evening of her last day.
     let left = Time(server.clock.now().0 - 21 * HOUR);

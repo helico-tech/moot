@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type ComponentProps, type KeyboardEvent, type Ref, useEffect, useEffectEvent, useImperativeHandle, useRef, useState } from "react";
+import { call } from "@/api/client";
 import type { Boot } from "@/api/events";
 import { send } from "@/api/unsent";
 import { addFiles, MOST, removeFile, sendWith, takeBack, type Upload, uploadAgain, useUploads } from "@/api/uploads";
@@ -13,10 +14,11 @@ import { focusPage, pageOf } from "@/lib/focus";
 import { size } from "@/lib/format";
 import { keep, kept } from "@/lib/kept";
 import { pressed } from "@/lib/keys";
-import { onTouch } from "@/lib/phone";
+import { onTouch, usePhone } from "@/lib/phone";
 import { type Channel, nameOf } from "./channels";
 import { EmojiPicker } from "./EmojiPicker";
 import { FileTile } from "./FileTile";
+import { Typing, useTypists } from "./Typing";
 import { useCompletions } from "./useCompletions";
 import { measure, WriteBox } from "./WriteBox";
 
@@ -35,6 +37,9 @@ type Props = {
   onEditLast: () => boolean;
 };
 
+/** The others hear that somebody writes this often at most, in ms. */
+const TELL = 3_000;
+
 /** Where a message stays that is not sent, and the box that its files are in. */
 export const draftKey = (channel: number, thread?: number) => (thread === undefined ? `draft.${channel}` : `draft.${channel}.${thread}`);
 /** A text that has lost its place, after what is there. */
@@ -46,6 +51,14 @@ export function Composer({ ref, channel, boot, thread, onEditLast }: Props) {
   const draft = draftKey(id, thread), [text, setText] = useState(() => kept(draft) ?? ""), { uploads, go, sent } = useUploads(draft), waits = go !== undefined;
   const { shown } = measure(text, boot), completing = useCompletions(box, channel, boot);
   const type = (now: string) => { setText(now); keep(draft, now); };
+  // Of a thread nobody hears.
+  const typists = useTypists(id, boot), told = useRef(-Infinity);
+  const onText = (now: string) => {
+    type(now);
+    if (thread !== undefined || !now.trim() || Date.now() - told.current < TELL) return;
+    told.current = Date.now();
+    void call("typing.start", { channel: id }).catch(() => {}); // the next letter says it again
+  };
   useImperativeHandle(ref, () => ({
     take: (more) => {
       const page = pageOf(box.current), on = document.activeElement;
@@ -108,7 +121,7 @@ export function Composer({ ref, channel, boot, thread, onEditLast }: Props) {
   return (
     <>
       <ComposerBox
-        box={box} boot={boot} to={nameOf(channel, boot)} inThread={thread !== undefined} text={text} onText={type} onSubmit={submit} onKey={onKey} completing={completing}
+        box={box} boot={boot} to={nameOf(channel, boot)} inThread={thread !== undefined} text={text} onText={onText} typists={thread === undefined ? typists : undefined} onSubmit={submit} onKey={onKey} completing={completing}
         uploads={uploads} busy={waits} onAdd={add} onFiles={take}
         onAgain={(key) => { uploadAgain(draft, key); write(); }}
         onRemove={(key) => { removeFile(draft, key); write(); }}
@@ -132,6 +145,8 @@ type BoxProps = Pick<ComponentProps<typeof WriteBox>, "box" | "boot" | "text" | 
   /** "#general", "Tom Becker" */
   to: string;
   inThread?: boolean;
+  /** The names of who else writes here. */
+  typists?: string[];
   uploads?: Upload[];
   /** Send was pressed, and it waits for the files. */
   busy?: boolean;
@@ -141,8 +156,9 @@ type BoxProps = Pick<ComponentProps<typeof WriteBox>, "box" | "boot" | "text" | 
 };
 
 /** What it looks like. `onSubmit` comes only with a message that can go. */
-export function ComposerBox({ to, inThread = false, text, uploads = [], busy = false, onSubmit, onAdd, onAgain, onRemove, ...props }: BoxProps) {
+export function ComposerBox({ to, inThread = false, typists = [], text, uploads = [], busy = false, onSubmit, onAdd, onAgain, onRemove, ...props }: BoxProps) {
   const { shown, left } = measure(text, props.boot), ready = (shown !== "" || uploads.length > 0) && left >= 0, submit = () => { if (ready && !busy) onSubmit(); };
+  const phone = usePhone(), typing = typists.length > 0 && <Typing who={typists} />;
   const files = useRef<HTMLInputElement>(null);
   const insert = (what: (before: string) => string) => {
     const field = props.box.current!;
@@ -151,7 +167,9 @@ export function ComposerBox({ to, inThread = false, text, uploads = [], busy = f
   };
   const [picking, setPicking] = useState(false);
   return (
-    <div className="shrink-0 px-(--gutter) max-sm:pb-2">
+    <div className="relative shrink-0 px-(--gutter) max-sm:pb-2">
+      {/* A phone has no line below: there it lies over the end of the list, and moves nothing. */}
+      {phone && typing && <div className="absolute inset-x-0 bottom-full flex h-6 items-center bg-background px-(--gutter) text-xs text-faint">{typing}</div>}
       <WriteBox
         {...props}
         label={inThread ? "Reply in thread" : `Message ${to}`}
@@ -161,7 +179,8 @@ export function ComposerBox({ to, inThread = false, text, uploads = [], busy = f
         onSubmit={submit}
         // On a phone all is in one row, the files above it. The line lies over it, so that its 44 px are all for the button.
         className="max-sm:grid max-sm:grid-cols-[auto_minmax(0,1fr)_auto_auto] max-sm:items-end max-sm:[&_:is(textarea,textarea+span)]:pl-0 max-sm:rounded-[22px] max-sm:border-0 max-sm:before:pointer-events-none max-sm:before:absolute max-sm:before:inset-0 max-sm:before:rounded-[inherit] max-sm:before:border max-sm:before:border-inherit"
-        below={!onTouch() && (busy ? <p>Waiting for the upload. Esc to cancel</p> : text && <p>Shift+Enter for a new line</p>)}
+        start={!phone && typing}
+        below={!onTouch() && (busy ? <p className="shrink-0">Waiting for the upload. Esc to cancel</p> : text && <p className="shrink-0">Shift+Enter for a new line</p>)}
         above={uploads.length > 0 && (
           // The third row shows to below its name: there is more.
           <ul aria-label="Files" className="flex max-h-[min(--spacing(41),30dvh)] flex-wrap gap-2 overflow-y-auto p-2 pb-0 max-sm:-order-2 max-sm:col-span-full max-sm:pb-1">

@@ -1,6 +1,7 @@
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { type KeyboardEvent, type ReactNode, type Ref, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { pressed } from "@/lib/keys";
+import { usePhone } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 
 /** So near the end still counts as the end, in px. */
@@ -66,7 +67,7 @@ type Props<T extends Row> = {
 
 /** Messages that can be ten thousand, with the newest at the bottom. Only those on the screen are in the page. */
 export function MessageList<T extends Row>({ label, messages, row, top, middle = false, fromTop = false, barred = false, start, takes = false, hasOlder, loadOlder, held, hasNewer, loadNewer, onPlace, ref }: Props<T>) {
-  const scroller = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null), phone = usePhone();
   // Whether the first loaded one joins the one before it, or starts a day, is known once that is loaded. It waits for that, or it would change under the reader's eyes.
   const lead = hasOlder ? 1 : -1, count = Math.max(0, messages.length - lead), at = (index: number) => messages[index + lead];
   const newest = takes ? at(count - 1) : undefined, [focused, setFocused] = useState<string | number | undefined>(newest && keyOf(newest));
@@ -85,7 +86,7 @@ export function MessageList<T extends Row>({ label, messages, row, top, middle =
     getItemKey: (index) => keyOf(at(index)),
     estimateSize: () => 56,
     overscan: 8,
-    paddingEnd: 16,
+    paddingEnd: phone && !fromTop ? 28 : 16, // on a phone who is typing lies over it, 24 px high
     scrollPaddingStart: room.current,
     scrollPaddingEnd: FADE,
     anchorTo: "end", // older rows on top, and rows that grow, leave the view in place

@@ -23,7 +23,7 @@ use std::sync::{
 };
 use std::time::Duration;
 
-use moot_api::{ApiError, ErrorCode, Time};
+use moot_api::{ApiError, ErrorCode, EventBody, Time};
 pub use rusqlite::Transaction;
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use tokio::sync::broadcast;
@@ -242,6 +242,12 @@ impl Store {
         .await
     }
 
+    /// Tells these people, or everyone, what is over in a moment. It is stored nowhere, and has no place among the events.
+    pub fn pass(&self, body: EventBody, to: Option<Vec<i64>>) -> Result<()> {
+        let _ = self.live.send(Arc::new(Live::Event(Frame::passing(self.clock.now(), body, to)?)));
+        Ok(())
+    }
+
     /// One read transaction: everything in it sees the same moment.
     pub async fn read<T: Send + 'static>(
         self: &Arc<Self>,
@@ -422,8 +428,6 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
     use std::pin::pin;
     use std::task::{Context, Wake};
-
-    use moot_api::EventBody;
 
     use super::*;
 

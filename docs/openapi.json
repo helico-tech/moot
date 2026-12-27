@@ -2481,6 +2481,108 @@
         }
       }
     },
+    "/{workspace}/api/v1/typing.start": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "typing.start",
+        "summary": "Tells the others in a channel that you are writing there, for 5 seconds.",
+        "tags": [
+          "typing"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OneChannel"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Nothing"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/{workspace}/api/v1/presence.set": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "presence.set",
+        "summary": "Says whether you are there: active or away.",
+        "tags": [
+          "presence"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetPresence"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Nothing"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/{workspace}/api/v1/invite.create": {
       "parameters": [
         {
@@ -3650,6 +3752,27 @@
           "file_id"
         ]
       },
+      "SetPresence": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/Presence",
+            "description": "Whether you are there. It says so for 10 minutes, as long as an event stream of yours is open"
+          }
+        },
+        "required": [
+          "state"
+        ]
+      },
+      "Presence": {
+        "type": "string",
+        "enum": [
+          "active",
+          "away"
+        ],
+        "description": "Whether somebody is there. Bots have none."
+      },
       "CreateInvite": {
         "type": "object",
         "additionalProperties": false,
@@ -3803,7 +3926,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "The place to resume from. Not on `reset`."
+            "description": "The place to resume from. Not on `typing`, `presence` and `reset`."
           },
           "at": {
             "type": "integer",
@@ -4298,6 +4421,66 @@
               "data"
             ],
             "description": "What you hear of: your own level, and your place in the channel when it was about one."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "typing"
+              },
+              "data": {
+                "type": "object",
+                "properties": {
+                  "channel_id": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  "user_id": {
+                    "type": "integer",
+                    "format": "int64"
+                  }
+                },
+                "required": [
+                  "channel_id",
+                  "user_id"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "data"
+            ],
+            "description": "Somebody writes in a channel. It goes to the others in it, and holds for 5 seconds. Never stored."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "presence"
+              },
+              "data": {
+                "type": "object",
+                "properties": {
+                  "active_user_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "format": "int64"
+                    }
+                  }
+                },
+                "required": [
+                  "active_user_ids"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "data"
+            ],
+            "description": "Everybody who is there. It takes the place of the list before it. Never stored."
           },
           {
             "type": "object",

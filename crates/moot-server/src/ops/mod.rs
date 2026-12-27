@@ -10,9 +10,11 @@ pub(crate) mod file;
 mod invite;
 mod message;
 mod passkey;
+mod presence;
 mod search;
 mod server;
 mod setup;
+mod typing;
 mod user;
 mod workspace;
 
@@ -25,9 +27,9 @@ use moot_api::{
     ListMembers, ListMessages, ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership, Message, MessagePage,
     MyWorkspace, NewInvite, Nothing, OPS, OneChannel, OneFile, OneMember, OneMessage, Op, OpenDm, Passkey,
     PickDemoPerson, ReactToMessage, RemovePasskey, RenamePasskey, RevokeInvite, RevokeSession, Role, Scope,
-    SearchMessages, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetServerAdmin,
-    SetupDone, ShowInvite, ShowUser, SignInLink, Start, StartInvite, StartSetup, UpdateAccount, UpdateChannel,
-    UpdateUser, UpdateWorkspace, UseSignInLink, User, Who, Workspace,
+    SearchMessages, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetPresence,
+    SetServerAdmin, SetupDone, ShowInvite, ShowUser, SignInLink, Start, StartInvite, StartSetup, UpdateAccount,
+    UpdateChannel, UpdateUser, UpdateWorkspace, UseSignInLink, User, Who, Workspace,
 };
 use serde_json::Value;
 

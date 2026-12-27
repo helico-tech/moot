@@ -6,7 +6,7 @@ use crate::{Channel, Membership, Message, Notify, ThreadState, Time, User, Works
 /// One frame of `GET /api/v1/events`.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct Event {
-    /// The place to resume from. Not on `reset`.
+    /// The place to resume from. Not on `typing`, `presence` and `reset`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub seq: Option<i64>,
     pub at: Time,
@@ -56,6 +56,12 @@ pub enum EventBody {
     /// What you hear of: your own level, and your place in the channel when it was about one.
     #[serde(rename = "notify.updated")]
     NotifyUpdated { notify: Notify, membership: Option<Membership> },
+    /// Somebody writes in a channel. It goes to the others in it, and holds for 5 seconds. Never stored.
+    #[serde(rename = "typing")]
+    Typing { channel_id: i64, user_id: i64 },
+    /// Everybody who is there. It takes the place of the list before it. Never stored.
+    #[serde(rename = "presence")]
+    Presence { active_user_ids: Vec<i64> },
     /// Everything up to `seq` has been sent. Never stored.
     #[serde(rename = "ping")]
     Ping { version: String },

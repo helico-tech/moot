@@ -391,7 +391,7 @@ test("an event changes the page without a reload", async ({ server }) => {
   const opens = page.waitForEvent("websocket");
   await page.goto("/");
   const { payload } = await (await opens).waitForEvent("framereceived");
-  expect(JSON.parse(String(payload)).type, "the server's own stream").toBe("ping");
+  expect(JSON.parse(String(payload)).type, "the server's own stream").toBe("presence");
   const me = await mia.api("client.boot", {});
   expect(me.channels.map(({ name }) => name)).toEqual(["general"]);
   await mia.api("workspace.update", { name: "Harbour Bikes" });

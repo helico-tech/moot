@@ -476,7 +476,7 @@ function Shown({ ref, channel, boot, top, covered = false, thread, onThread, onL
         : <DeleteMessage key={asks.message.id} message={asks.message} open={asks.open} back={() => next.current} onClose={answered} />)}
       {viewer.dialog}
       {((page.has_newer && !(mine.length > 0 && atEnd)) || far || (fresh > 0 && !atEnd)) && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center">
+        <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center max-sm:bottom-8">{/* on a phone above the line of who is typing */}
           <Button
             ref={pill}
             icon="arrow-down"

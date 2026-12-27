@@ -78,6 +78,7 @@ export const call = <O extends Op>(op: O, input: Input<O>, signal?: AbortSignal)
   headers: { "content-type": "application/json" },
   body: JSON.stringify(input),
   signal: signal ?? null,
+  keepalive: op === "presence.set", // the last one goes out while the page closes
 }).catch((e: unknown) => { throw signal?.aborted ? e : new ApiError(0); }), op !== "auth.finish"); // to that one it is a passkey that moot does not know
 
 /** The width and the height of a picture as it is shown, turned the way the photo says. Nothing for what this browser cannot show. */

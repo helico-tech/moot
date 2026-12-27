@@ -41,7 +41,7 @@ pub fn sample(id: &str) -> Value {
         "channel.list" => json!({"archived": true, "limit": 2}),
         // For `channel.archive` and `channel.leave` this is the wrong one: whoever wants to see them work makes another.
         "channel.show" | "channel.members" | "channel.archive" | "channel.unarchive" | "channel.join"
-        | "channel.leave" | "channel.mark_read" => json!({"channel": "#general"}),
+        | "channel.leave" | "channel.mark_read" | "typing.start" => json!({"channel": "#general"}),
         // For `channel.remove_member` it is the wrong one too.
         "channel.add_member" | "channel.remove_member" => json!({"channel": "#general", "user": "@olga"}),
         "channel.update" => json!({"channel": "#general", "topic": "News"}),
@@ -56,6 +56,7 @@ pub fn sample(id: &str) -> Value {
         "search.messages" => json!({"query": "hello", "limit": 2}),
         // The first one that is uploaded.
         "file.show" | "file.delete" => json!({"file_id": 1}),
+        "presence.set" => json!({"state": "active"}),
         "invite.create" => json!({"days": 1, "max_uses": 1}),
         // The first one that is made.
         "invite.revoke" => json!({"invite_id": 1}),

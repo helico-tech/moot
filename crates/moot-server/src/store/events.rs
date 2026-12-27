@@ -1,4 +1,4 @@
-use moot_api::{EventBody, Time};
+use moot_api::{Event, EventBody, Time};
 use rusqlite::{Transaction, params};
 
 use super::Result;
@@ -34,16 +34,21 @@ pub enum Live {
     Check(i64),
 }
 
-/// A stored event, as every stream sends it.
+/// An event, as every stream sends it.
 #[derive(Debug)]
 pub struct Frame {
-    pub seq: i64,
+    /// `None`: it is not stored, and only who listens now hears it.
+    pub seq: Option<i64>,
     pub text: String,
     /// `None`: everyone.
     to: Option<Vec<i64>>,
 }
 
 impl Frame {
+    pub(super) fn passing(at: Time, body: EventBody, to: Option<Vec<i64>>) -> Result<Self> {
+        Ok(Self { seq: None, text: serde_json::to_string(&Event { seq: None, at, body })?, to })
+    }
+
     pub fn is_for(&self, user_id: i64) -> bool {
         self.to.as_ref().is_none_or(|to| to.contains(&user_id))
     }
@@ -85,7 +90,7 @@ pub(super) fn add_event(tx: &Transaction, sent: &Sent, at: Time) -> Result<Frame
             .collect::<rusqlite::Result<_>>()?,
         ),
     };
-    Ok(Frame { seq, text: frame_text(seq, kind, at.0, &payload), to })
+    Ok(Frame { seq: Some(seq), text: frame_text(seq, kind, at.0, &payload), to })
 }
 
 /// Stored events that one person may see, oldest first.
