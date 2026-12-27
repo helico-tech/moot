@@ -1,7 +1,7 @@
 //! Who may call what: every operation, called by every kind of caller.
 
 use moot_api::{ChannelKind, Kind, OPS, Role, Scope, Who};
-use moot_server::store::newest_seq;
+use moot_server::store::{self, newest_seq};
 use rmcp::model::CallToolRequestParams;
 use serde_json::{Value, json};
 
@@ -38,8 +38,13 @@ enum Rule {
     AuthorOrAdmin,
     /// Who is signed in with a browser. A token gets nowhere, and so a bot does not either.
     WithASession,
+    /// The same, and an admin.
+    AdminWithASession,
     /// Everyone who is signed in, about what they made themselves. An admin about everybody's.
     Own,
+    /// Everyone who is signed in, about their own token. An admin also about that of a bot, and nobody about that of another
+    /// person.
+    OwnToken,
 }
 
 /// One line per operation. An id without one fails the test, so nobody forgets to say who may call a new operation.
@@ -57,9 +62,12 @@ fn rule(id: &str) -> Rule {
         "invite.join" => Rule::AccountWith("This invite link doesn’t work."),
         "auth.logout" | "auth.sessions" | "account.show" | "account.update" => Rule::Account,
         "account.list" | "account.set_admin" | "workspace.list" | "workspace.create" => Rule::ServerAdmin,
-        "invite.create" => Rule::WithASession,
+        "invite.create" | "token.create" => Rule::WithASession,
+        "token.list" | "token.revoke" => Rule::OwnToken,
         "client.boot" | "user.list" | "user.show" | "channel.create" | "channel.list" | "dm.open" => Rule::SignedIn,
         "workspace.update" => Rule::Admin,
+        "webhook.create" => Rule::AdminWithASession,
+        "webhook.list" | "webhook.delete" => Rule::Admin,
         "channel.show" | "channel.members" | "channel.join" | "channel.leave" | "message.list" | "message.show" => {
             Rule::CanRead
         }
@@ -98,14 +106,14 @@ async fn every_operation_lets_in_who_may_call_it() {
     let author = callers.iter().find(|(name, _)| *name == "author").unwrap().1.clone();
     let inside = ["author", "inside", "bot"];
     let ids: Vec<_> = callers.iter().filter(|(name, _)| inside.contains(name)).map(|(_, caller)| caller.id).collect();
-    let other = s.member("cara").await;
+    let (other, robot) = (s.member("cara").await, s.bot("robot").await);
     for op in OPS {
         let rule = rule(op.id);
         let who = match rule {
             Rule::Anyone | Rule::AnyoneWith(_) => Who::Anyone,
             Rule::Account | Rule::AccountWith(_) => Who::Account,
             Rule::ServerAdmin => Who::ServerAdmin,
-            Rule::Admin | Rule::AdminWhoCanRead => Who::Admin,
+            Rule::Admin | Rule::AdminWhoCanRead | Rule::AdminWithASession => Who::Admin,
             _ => Who::Member,
         };
         assert_eq!(who, op.who, "{}: the rule here and the one in the table", op.id);
@@ -191,7 +199,7 @@ async fn every_operation_lets_in_who_may_call_it() {
                     let nowhere = caller.at("nowhere");
                     assert_eq!(nowhere.fails(op.id, sample(op.id)).await, e, "it says that the workspace exists");
                 }
-                Rule::Admin if !admin => {
+                Rule::Admin | Rule::AdminWithASession if !admin => {
                     let e = refused(&s, caller, op.id, sample(op.id)).await;
                     let admins = "Only an admin can do this.";
                     assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (403, "forbidden", admins));
@@ -231,7 +239,7 @@ async fn every_operation_lets_in_who_may_call_it() {
                         }
                     }
                 }
-                Rule::WithASession => {
+                Rule::WithASession | Rule::AdminWithASession => {
                     let e = refused(&s, &caller.with_token().await, op.id, sample(op.id)).await;
                     let browser = "Sign in with a browser to do this.";
                     assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (403, "forbidden", browser));
@@ -265,11 +273,37 @@ async fn every_operation_lets_in_who_may_call_it() {
                         );
                     }
                 }
+                Rule::OwnToken => {
+                    for (user, may) in [(caller.id, true), (robot.id, admin), (other.id, false)] {
+                        let id = token_of(&s, user).await;
+                        let list = op.id == "token.list";
+                        let input = if list { json!({"user": user}) } else { json!({"token_id": id}) };
+                        if may {
+                            let answer = caller.call(op.id, input).await;
+                            let ids = answer["items"].as_array().into_iter().flatten().map(|one| one["id"].as_i64());
+                            assert!(!list || ids.max() == Some(Some(id)), "{answer}");
+                            continue;
+                        }
+                        let e = refused(&s, caller, op.id, input).await;
+                        if list {
+                            assert_eq!((e.status, e.code.as_str()), (403, "forbidden"));
+                        } else {
+                            assert_eq!((e.status, e.code.as_str()), (404, "not_found"));
+                            let none = caller.fails(op.id, json!({"token_id": 999_999})).await;
+                            assert_eq!(e, none, "it says that it exists");
+                        }
+                    }
+                }
                 Rule::SignedIn | Rule::Admin => {
                     let mut input = sample(op.id);
                     // Two channels cannot have one name.
                     if op.id == "channel.create" {
                         input["name"] = json!(format!("by-{name}"));
+                    }
+                    // It takes one away, so there is one first.
+                    if op.id == "webhook.delete" {
+                        let made = caller.with_session().await.call("webhook.create", sample("webhook.create")).await;
+                        input["webhook_id"] = made["webhook"]["id"].clone();
                     }
                     caller.call(op.id, input).await;
                 }
@@ -403,6 +437,12 @@ async fn no_trace(outsiders: &[Client], heard: Vec<Events>, names: &[Value], sai
             }
         }
     }
+}
+
+/// The id of a new token of this person or bot.
+async fn token_of(s: &TestServer, user: i64) -> i64 {
+    let (hash, now) = (moot_server::auth::hash(&moot_server::auth::secret().unwrap()), s.clock().now());
+    s.app.store.write(move |tx, _| store::add_token(tx, user, "a test", &hash, user, now)).await.unwrap()
 }
 
 /// The id of a new invite by this person.

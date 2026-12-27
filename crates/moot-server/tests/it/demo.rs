@@ -295,4 +295,26 @@ async fn what_mia_is_signed_in_with() {
     assert_eq!(passkeys, ["mia|Safari on Mac|localhost", "mia|Safari on iPhone|chat.old.example"]);
     // Now, three days ago and ten days ago.
     assert_eq!(sessions, ["mia|20", "mia|1|4320", "mia|14400"]);
+    let bikes = server.at("harbour-bikes");
+    let tokens = bikes.store.read(|tx| {
+        let sql = "SELECT concat_ws('|', handle, t.name, (? - last_used_at) / 60000) FROM tokens t JOIN users u ON u.id = user_id
+                   ORDER BY t.id";
+        Ok(tx.prepare(sql)?.query_map([NOW], |r| r.get(0))?.collect::<Result<Vec<String>, _>>()?)
+    });
+    assert_eq!(tokens.await.unwrap(), ["mia|laptop|120", "mia|stock-count script"]);
+}
+
+/// testing.md, section 5: the bot has a webhook for `#deploys`, and Tom made one that would send what happens.
+#[tokio::test]
+async fn the_webhooks() {
+    let app = filled().await;
+    let (all, deploys) = app
+        .store
+        .read(|tx| Ok((store::webhooks(tx)?, store::readable(tx, &ChannelRef::Name("deploys".into()), 1)?)))
+        .await
+        .unwrap();
+    let all: Vec<_> =
+        all.iter().map(|w| (w.name.as_str(), w.channel_id, w.user_id, w.url.as_deref(), w.created_by)).collect();
+    let (host, url) = ("status.harbour-bikes.example", "https://status.harbour-bikes.example/moot");
+    assert_eq!(all, [("Workshop bot", Some(deploys), Some(12), None, 1), (host, None, None, Some(url), 2)]);
 }

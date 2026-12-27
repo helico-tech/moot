@@ -270,7 +270,7 @@ fn seen(tx: &Transaction, channel: &ChannelRef, me: i64) -> store::Result<Channe
 }
 
 /// The same with its name, for what cannot be done to a direct message.
-fn named(tx: &Transaction, channel: &ChannelRef, me: i64) -> store::Result<(Channel, String)> {
+pub fn named(tx: &Transaction, channel: &ChannelRef, me: i64) -> store::Result<(Channel, String)> {
     let channel = seen(tx, channel, me)?;
     let name = channel.name.clone().ok_or_else(|| invalid("This is a direct message."))?;
     Ok((channel, name))

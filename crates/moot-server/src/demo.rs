@@ -4,13 +4,13 @@ use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::net::Ipv4Addr;
 
-use moot_api::{ChannelKind, Role, Time, UserRef};
+use moot_api::{ChannelKind, ChannelRef, Role, Time, UserRef};
 use serde_json::{Value, json};
 
 use crate::auth::{Asks, Browser, Caller, Key};
 use crate::ops::{self, Cx, Place};
 use crate::passkeys::New;
-use crate::store::{self, Kind, Known, NewAccount, NewUser, Result, Store, Uid};
+use crate::store::{self, Kind, Known, NewAccount, NewUser, Result, Store, Uid, Way};
 use crate::{App, Clock, Server, Settings, Shared};
 
 const MINUTE: i64 = 60_000;
@@ -116,6 +116,7 @@ const TEAM: People = &[
     (BOT, "Workshop bot", Role::Member),
 ];
 
+/// It is the bot of the incoming webhook for `#deploys`.
 const BOT: &str = "workshop-bot";
 
 /// The other workspace, so that there is something to switch to. Two of the team are in it, and Mia has another name there.
@@ -150,6 +151,9 @@ const SESSIONS: &[(&str, bool, i64, i64)] = &[
     ("Mozilla/5.0 (X11; Linux x86_64; rv:135.0) Gecko/20100101 Firefox/135.0", false, 40 * DAY, 10 * DAY),
 ];
 
+/// The access tokens of Mia: what each is called, how many days ago it was made, and how long ago it was last used.
+const TOKENS: &[(&str, i64, Option<i64>)] = &[("laptop", 60, Some(2 * HOUR)), ("stock-count script", 12, None)];
+
 /// What Mia is signed in with, so that her page has something to show.
 fn sign_in_mia(tx: &store::Transaction, account_id: i64, now: Time) -> Result<()> {
     let mut first = None;
@@ -169,6 +173,20 @@ fn sign_in_mia(tx: &store::Transaction, account_id: i64, now: Time) -> Result<()
         let id = store::add_session(tx, account_id, &[n; 32], passkey, agent, Time(now.0 - opened))?;
         store::use_session(tx, id, Time(now.0 - used), now)?;
     }
+    Ok(())
+}
+
+/// The two webhooks. Nobody has the token of the first, and [`crate::hooks::Senders`] sends nothing for the second.
+fn webhooks(tx: &store::Transaction, now: Time) -> Result<()> {
+    let id = |handle: &str| store::user(tx, &UserRef::Handle(handle.into())).map(|user| user.id);
+    let (mia, tom, bot) = (id("mia")?, id("tom")?, id(BOT)?);
+    let channel_id = store::readable(tx, &ChannelRef::Name("deploys".into()), mia)?;
+    // The hash of nothing that anybody can send.
+    let incoming = Way::Incoming { channel_id, user_id: bot, hash: &[1; 32] };
+    store::add_webhook(tx, "Workshop bot", incoming, mia, Time(now.0 - 240 * DAY))?;
+    let outgoing =
+        Way::Outgoing { url: "https://status.harbour-bikes.example/moot", secret: "demo-signing-key-not-a-real-one" };
+    store::add_webhook(tx, "status.harbour-bikes.example", outgoing, tom, Time(now.0 - 40 * DAY))?;
     Ok(())
 }
 
@@ -196,13 +214,22 @@ pub async fn server(settings: Settings) -> Result<Server> {
     everyone.await?;
 
     let bikes = workspace(&server, "harbour-bikes", "Harbour Bikes", TEAM, start).await?;
-    let noor = bikes.store.write(|tx, _| {
+    let noor = bikes.store.write(move |tx, _| {
         let id = |handle: &str| store::user(tx, &UserRef::Handle(handle.into())).map(|user| user.id);
         store::set_status(tx, id("priya")?, "At the workshop")?;
+        let mia = id("mia")?;
+        for (n, &(name, made, used)) in (1..).zip(TOKENS) {
+            // The hash of nothing that anybody can send.
+            let token = store::add_token(tx, mia, name, &[n; 32], mia, Time(now.0 - made * DAY))?;
+            if let Some(used) = used {
+                store::use_token(tx, token, Time(now.0 - used), now)?;
+            }
+        }
         id("noor")
     });
     let noor = noor.await?;
     at_the_shop(&bikes).await?;
+    bikes.store.write(move |tx, _| webhooks(tx, now)).await?;
     // There is no operation for it yet. It was the evening of her last day.
     let left = Time(server.clock.now().0 - 21 * HOUR);
     bikes.store.write(move |tx, _| store::deactivate(tx, noor, left)).await?;

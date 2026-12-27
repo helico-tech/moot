@@ -27,6 +27,8 @@ const fn rate(size: u32, every: Duration) -> Rate {
 const LINK: Rate = rate(120, Duration::from_secs(1));
 /// What one person writes, from all their browsers and tokens.
 const MESSAGES: Rate = rate(30, Duration::from_secs(1));
+/// What one incoming webhook posts.
+const HOOK: Rate = rate(30, Duration::from_secs(1));
 const OTHER: Rate = rate(300, Duration::from_millis(50));
 
 /// Whose bucket it is.
@@ -35,6 +37,8 @@ enum Key {
     Link(IpAddr),
     /// The workspace, and the user in it.
     Writer(i64, i64),
+    /// The workspace, and the webhook in it.
+    Hook(i64, i64),
     Session(i64),
     /// The workspace, and the token in it.
     Token(i64, i64),
@@ -64,6 +68,15 @@ impl Limits {
                 (whose, OTHER)
             }
         };
+        self.take(key, rate)
+    }
+
+    /// The same for what comes in through a webhook.
+    pub fn check_hook(&self, workspace: i64, webhook: i64) -> Result<(), ApiError> {
+        self.take(Key::Hook(workspace, webhook), HOOK)
+    }
+
+    fn take(&self, key: Key, rate: Rate) -> Result<(), ApiError> {
         let mut buckets = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         buckets.take(key, rate, Instant::now()).map_err(too_many)
     }

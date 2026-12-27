@@ -68,6 +68,21 @@ const sameSignInLink = (page: Page) => page.route("**/api/v1/account.sign_in_lin
   const response = await route.fetch(), made = (await response.json()) as Output<"account.sign_in_link">;
   await route.fulfill({ response, json: { ...made, url: "https://chat.example.com/link#demo-link-not-real" } });
 });
+/** The same for an access token, and for the address that stands below it. */
+const sameToken = (page: Page) => page.route("**/api/v1/token.create", async (route) => {
+  const response = await route.fetch(), made = (await response.json()) as Output<"token.create">;
+  await route.fulfill({ response, json: { ...made, secret: "moot_demo-token-not-real-0000000000000000000000000" } });
+});
+/** The same for the address of a webhook. */
+const sameWebhook = (page: Page) => page.route("**/api/v1/webhook.create", async (route) => {
+  const response = await route.fetch(), made = (await response.json()) as Output<"webhook.create">;
+  await route.fulfill({ response, json: { ...made, url: "https://chat.example.com/harbour-bikes/hooks/demo-webhook-not-real-000000000000000000000" } });
+});
+const newWebhook = (kind: "Incoming" | "Outgoing") => async (page: Page) => {
+  await press(page, "New webhook");
+  await page.getByRole("menuitem", { name: `${kind} webhook` }).click();
+  await page.getByRole("dialog", { name: `New ${kind.toLowerCase()} webhook` }).waitFor();
+};
 /** An item of the ⋯ of a passkey of Mia, or of somebody on the server. */
 const about = (name: string, item?: string) => async (page: Page) => {
   await page.getByRole("button", { name: `More about ${name}`, exact: true }).click();
@@ -638,6 +653,48 @@ export const screens: Screen[] = [
     })),
     reach: async (page) => { await press(page, "Add a device"); await page.getByRole("alertdialog").waitFor(); },
     allow: [/403/],
+  },
+  { id: "settings/tokens", path: "/settings/tokens" },
+  { id: "settings/tokens-empty", path: "/settings/tokens", as: PRIYA },
+  {
+    id: "settings/token-created",
+    path: "/settings/tokens",
+    before: sameToken,
+    reach: async (page) => {
+      await press(page, "New token");
+      await fill(page, { Name: "backup script" });
+      await press(page, "Create");
+      await page.getByRole("group", { name: "Access token" }).waitFor();
+      await samePort(page);
+    },
+  },
+  {
+    id: "settings/token-revoke",
+    path: "/settings/tokens",
+    // On a phone it is behind ⋯.
+    reach: async (page) => {
+      const one = page.getByRole("listitem").filter({ hasText: "laptop" });
+      await one.getByRole("button").click();
+      if (await one.getByRole("button", { name: /^More/ }).count()) await page.getByRole("menuitem", { name: "Revoke" }).click();
+      await page.getByRole("alertdialog").waitFor();
+    },
+  },
+  { id: "settings/webhooks", path: "/settings/webhooks" },
+  { id: "settings/webhooks-empty", path: "/settings/webhooks", server: "empty", before: ownServer },
+  { id: "settings/webhook-incoming", path: "/settings/webhooks", reach: newWebhook("Incoming") },
+  { id: "settings/webhook-outgoing", path: "/settings/webhooks", reach: newWebhook("Outgoing") },
+  {
+    id: "settings/webhook-created",
+    path: "/settings/webhooks",
+    before: sameWebhook,
+    reach: async (page) => {
+      await newWebhook("Incoming")(page);
+      await fill(page, { Name: "Build bot" });
+      await page.getByRole("combobox", { name: "Channel" }).fill("deploys");
+      await page.getByRole("option", { name: "deploys" }).click();
+      await press(page, "Create");
+      await page.getByRole("group", { name: "Address" }).waitFor();
+    },
   },
   { id: "not-found/conversation", path: "/c/99999" },
   {

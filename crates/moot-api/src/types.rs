@@ -351,6 +351,61 @@ pub struct NewInvite {
     pub url: String,
 }
 
+/// What a program signs in with, in this workspace only. The secret itself is told once, when it is made.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Token {
+    pub id: i64,
+    /// Whom it acts as.
+    pub user_id: i64,
+    pub name: String,
+    pub created_by: i64,
+    pub created_at: Time,
+    /// To the hour. `null`: never.
+    pub last_used_at: Option<Time>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct NewToken {
+    pub token: Token,
+    /// What the program sends: `Authorization: Bearer moot_…`. It is told only here.
+    pub secret: String,
+}
+
+/// Which way the messages go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum WebhookKind {
+    Incoming,
+    Outgoing,
+}
+
+/// Incoming: an address where another tool posts into a channel. Outgoing: an address that moot sends its events to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Webhook {
+    pub id: i64,
+    pub kind: WebhookKind,
+    pub name: String,
+    /// Incoming: where it posts.
+    pub channel_id: Option<i64>,
+    /// Incoming: the bot that its messages are from.
+    pub user_id: Option<i64>,
+    /// Outgoing: where the events go.
+    pub url: Option<String>,
+    /// An outgoing one works for as long as this person is an admin.
+    pub created_by: i64,
+    pub created_at: Time,
+}
+
+/// What it is used with is told only here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct NewWebhook {
+    pub webhook: Webhook,
+    /// Incoming: where the other tool posts `{"text": "…"}`.
+    pub url: Option<String>,
+    /// Outgoing: the key that moot signs with. The receiver checks `X-Moot-Signature` with it.
+    pub secret: Option<String>,
+}
+
 /// What an invite link is for, as whoever has the link sees it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct InviteShown {
@@ -786,4 +841,47 @@ pub struct StartInvite {
     pub name: String,
     /// What people type after @ to mention you
     pub handle: String,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreateToken {
+    /// What it is for, such as "laptop"
+    pub name: String,
+    /// A bot, when it is for one. Only an admin can do that
+    pub user: Option<UserRef>,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListTokens {
+    /// A bot, to see its tokens. Only an admin can do that
+    pub user: Option<UserRef>,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RevokeToken {
+    /// Its id, from the list
+    pub token_id: i64,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreateWebhook {
+    /// Whether it posts into a channel, or gets the events of the workspace
+    pub kind: WebhookKind,
+    /// What stands above its messages. An outgoing one is called as its host without it
+    pub name: Option<String>,
+    /// Incoming: the channel it posts in, by name or id
+    pub channel: Option<ChannelRef>,
+    /// Outgoing: where the events go, with https:// or http://
+    pub url: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DeleteWebhook {
+    /// Its id, from the list
+    pub webhook_id: i64,
 }

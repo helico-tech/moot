@@ -454,6 +454,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/{workspace}/api/v1/token.create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Makes an access token: a program that has it acts as you, in this workspace. It is told only once. */
+        post: operations["token.create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/token.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Your access tokens, and when each was last used. */
+        post: operations["token.list"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/token.revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Takes an access token away. Whatever uses it stops working at once. */
+        post: operations["token.revoke"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/{workspace}/api/v1/channel.create": {
         parameters: {
             query?: never;
@@ -986,6 +1043,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/{workspace}/api/v1/webhook.create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Makes an address where another tool posts into a channel, or sends the events of the workspace to one. Its secret is told only once. */
+        post: operations["webhook.create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/webhook.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The webhooks, without their secrets. */
+        post: operations["webhook.list"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/{workspace}/api/v1/webhook.delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Deletes a webhook. It stops at once, and what an incoming one wrote stays. */
+        post: operations["webhook.delete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1108,6 +1222,23 @@ export interface components {
         };
         /** @description A person's or a bot's id, or their handle. */
         UserRef: number | string;
+        CreateToken: {
+            /** @description What it is for, such as "laptop" */
+            name: string;
+            /** @description A bot, when it is for one. Only an admin can do that */
+            user?: components["schemas"]["UserRef"] | null;
+        };
+        ListTokens: {
+            /** @description A bot, to see its tokens. Only an admin can do that */
+            user?: components["schemas"]["UserRef"] | null;
+        };
+        RevokeToken: {
+            /**
+             * Format: int64
+             * @description Its id, from the list
+             */
+            token_id: number;
+        };
         CreateChannel: {
             /** @description Letters, numbers, dashes and underscores */
             name: string;
@@ -1307,6 +1438,28 @@ export interface components {
             /** @description What stands behind `#` in the invite link */
             token: string;
         };
+        CreateWebhook: {
+            /** @description Whether it posts into a channel, or gets the events of the workspace */
+            kind: components["schemas"]["WebhookKind"];
+            /** @description What stands above its messages. An outgoing one is called as its host without it */
+            name?: string | null;
+            /** @description Incoming: the channel it posts in, by name or id */
+            channel?: components["schemas"]["ChannelRef"] | null;
+            /** @description Outgoing: where the events go, with https:// or http:// */
+            url?: string | null;
+        };
+        /**
+         * @description Which way the messages go.
+         * @enum {string}
+         */
+        WebhookKind: "incoming" | "outgoing";
+        DeleteWebhook: {
+            /**
+             * Format: int64
+             * @description Its id, from the list
+             */
+            webhook_id: number;
+        };
         /** @description The body of every answer that is not a 200. */
         ErrorBody: {
             error: components["schemas"]["ApiError"];
@@ -1355,6 +1508,12 @@ export interface components {
         } | {
             /** @constant */
             type: "user.updated";
+            data: {
+                user: components["schemas"]["User"];
+            };
+        } | {
+            /** @constant */
+            type: "user.deactivated";
             data: {
                 user: components["schemas"]["User"];
             };
@@ -1979,6 +2138,51 @@ export interface components {
             /** @description Send it back as `cursor` for the next page. `null` on the last one. */
             next_cursor: string | null;
         };
+        NewToken: {
+            token: components["schemas"]["Token"];
+            /** @description What the program sends: `Authorization: Bearer moot_…`. It is told only here. */
+            secret: string;
+        };
+        /** @description What a program signs in with, in this workspace only. The secret itself is told once, when it is made. */
+        Token: {
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description Whom it acts as.
+             */
+            user_id: number;
+            name: string;
+            /** Format: int64 */
+            created_by: number;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            created_at: number;
+            /**
+             * Format: unix-ms
+             * @description To the hour. `null`: never.
+             */
+            last_used_at: number | null;
+        };
+        TokenList: {
+            items: components["schemas"]["Token"][];
+            /**
+             * Format: uint32
+             * @description The length of `items`.
+             */
+            count: number;
+            /**
+             * Format: uint32
+             * @description The most there could be.
+             */
+            limit: number;
+            /** @description Whether more exist. */
+            truncated: boolean;
+            /** @description Send it back as `cursor` for the next page. `null` on the last one. */
+            next_cursor: string | null;
+        };
         ChannelList: {
             items: components["schemas"]["Channel"][];
             /**
@@ -2107,6 +2311,60 @@ export interface components {
          * @enum {string}
          */
         Standing: "none" | "in" | "out";
+        /** @description What it is used with is told only here. */
+        NewWebhook: {
+            webhook: components["schemas"]["Webhook"];
+            /** @description Incoming: where the other tool posts `{"text": "…"}`. */
+            url: string | null;
+            /** @description Outgoing: the key that moot signs with. The receiver checks `X-Moot-Signature` with it. */
+            secret: string | null;
+        };
+        /** @description Incoming: an address where another tool posts into a channel. Outgoing: an address that moot sends its events to. */
+        Webhook: {
+            /** Format: int64 */
+            id: number;
+            kind: components["schemas"]["WebhookKind"];
+            name: string;
+            /**
+             * Format: int64
+             * @description Incoming: where it posts.
+             */
+            channel_id: number | null;
+            /**
+             * Format: int64
+             * @description Incoming: the bot that its messages are from.
+             */
+            user_id: number | null;
+            /** @description Outgoing: where the events go. */
+            url: string | null;
+            /**
+             * Format: int64
+             * @description An outgoing one works for as long as this person is an admin.
+             */
+            created_by: number;
+            /**
+             * Format: unix-ms
+             * @description Unix milliseconds, UTC.
+             */
+            created_at: number;
+        };
+        WebhookList: {
+            items: components["schemas"]["Webhook"][];
+            /**
+             * Format: uint32
+             * @description The length of `items`.
+             */
+            count: number;
+            /**
+             * Format: uint32
+             * @description The most there could be.
+             */
+            limit: number;
+            /** @description Whether more exist. */
+            truncated: boolean;
+            /** @description Send it back as `cursor` for the next page. `null` on the last one. */
+            next_cursor: string | null;
+        };
     };
     responses: never;
     parameters: never;
@@ -2969,6 +3227,111 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["User"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "token.create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateToken"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewToken"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "token.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListTokens"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenList"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "token.revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevokeToken"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Nothing"];
                 };
             };
             /** @description Not done */
@@ -3949,6 +4312,111 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["User"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "webhook.create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateWebhook"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewWebhook"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "webhook.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Nothing"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookList"];
+                };
+            };
+            /** @description Not done */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    "webhook.delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteWebhook"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Nothing"];
                 };
             };
             /** @description Not done */

@@ -104,6 +104,10 @@ pub fn to_input(input: &Map<String, Value>, args: &ArgMatches) -> Value {
         let value = match shape {
             Shape::Bool => args.get_flag(name).then_some(Value::Bool(true)),
             Shape::List(_) => args.get_many::<Value>(name).map(|all| all.cloned().collect()),
+            // One, or the words of what `moot find` looks for.
+            Shape::Text => args
+                .get_many::<Value>(name)
+                .map(|all| all.filter_map(Value::as_str).collect::<Vec<_>>().join(" ").into()),
             _ => args.get_one::<Value>(name).cloned(),
         };
         Some((name.clone(), value?))
@@ -167,6 +171,14 @@ mod tests {
         ] {
             assert!(parse(&wrong.split(' ').collect::<Vec<_>>()).is_err(), "{wrong}");
         }
+    }
+
+    #[test]
+    fn words_become_one_text() {
+        let command = Command::new("x").no_binary_name(true).args(from_schema(&schema(), &["text"]));
+        let command = command.mut_arg("text", |text| text.num_args(1..));
+        let typed = command.try_get_matches_from(["--channel", "7", "summer", "fair"]).unwrap();
+        assert_eq!(to_input(&schema(), &typed), json!({"channel": "7", "text": "summer fair"}));
     }
 
     #[test]

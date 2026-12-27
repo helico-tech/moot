@@ -10,6 +10,7 @@ use tokio::net::TcpStream;
 use tokio::time::timeout;
 
 use crate::contract::doc;
+use crate::hooks;
 use crate::samples::sample;
 use crate::server::{Client, TestServer};
 use crate::signing_in::come_in;
@@ -108,6 +109,13 @@ async fn junk_gets_an_answer() {
         }
     }
 
+    let (path, _) = hooks::incoming(&olga, json!("general")).await;
+    for body in bodies() {
+        let start = String::from_utf8_lossy(&body[..body.len().min(20)]).to_string();
+        let e = hooks::post(&s, &path, body).await.unwrap_err();
+        assert!([400, 413].contains(&e.status), "a webhook with {start}: {e:?}");
+    }
+
     // No lock and no writer died.
     olga.call("message.send", json!({"channel": "general", "text": "still here"})).await;
     stream.until(|e| e["data"]["message"]["text"] == "still here").await;
@@ -157,6 +165,7 @@ async fn text_that_tries_to_run_is_text() {
         let e = olga.fails(id, input.clone()).await;
         assert_eq!((e.status, e.field.as_deref()), (400, Some(field)), "{input}");
     };
+    let (hook, _) = hooks::incoming(&olga, json!("general")).await;
     for text in scripts() {
         // One that cannot be seen is left out, and in a name so is one that turns the text round.
         let seen = text.replace('\0', "");
@@ -170,6 +179,14 @@ async fn text_that_tries_to_run_is_text() {
             assert_eq!(sent["text"], seen);
             let edited = json!({"message_id": sent["id"], "text": format!("Now {text}")});
             assert_eq!(olga.call("message.edit", edited).await["text"], format!("Now {seen}"));
+        }
+        // What another tool posts is as strange as what anybody else writes.
+        match hooks::post(&s, &hook, json!({"text": text}).to_string()).await {
+            Err(e) => assert_eq!((e.status, seen.as_str()), (400, "")),
+            Ok(_) => {
+                let page = olga.call("message.list", json!({"channel": "general", "limit": 1})).await;
+                assert_eq!(page["items"][0]["text"], seen);
+            }
         }
 
         // Neither a channel nor a handle can have such a name.
