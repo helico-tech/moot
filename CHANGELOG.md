@@ -10,7 +10,7 @@ What changed for people who use or host moot. Newest first.
 - On a phone pages slide in and out, the box for a message stays on the keyboard, and nothing is under the notch or the home bar.
 - See who is there: a green dot is somebody who used moot in the last 10 minutes, a ring is somebody who is away. The people of a channel start with who is there.
 - See who is writing, below the messages. Nobody is told that you write in a thread.
-- Settings, Profile: your name, a status such as "At the workshop", and a picture, which moot cuts to a square. They are those of one workspace, so you can have others in another one. Leave with something unsaved, on any page that saves, and moot asks first.
+- Settings, Profile: your name, a status such as "At the workshop", and a picture, which moot cuts to a square. They are those of one workspace, so you can have others in another one. Leave the page with a change that you did not save, and moot asks first.
 - "New message" has a "Cancel", as every form.
 - The emoji on a phone take the full width of the sheet.
 - Over HTTP: `user.update`, `presence.set` and `typing.start`, and for a browser `push.key`, `push.subscribe` and `push.unsubscribe`.
