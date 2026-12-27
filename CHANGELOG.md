@@ -6,6 +6,9 @@ What changed for people who use or host moot. Newest first.
 
 - A program to download, for a server without Docker: each release at GitHub has one for Linux, on x86-64 and on ARM, and one for Macs with Apple silicon, with `SHA256SUMS` to check them. The Linux ones run on any Linux, also on Alpine. `moot.service` is with them: it runs moot with systemd, as a user of its own, and starts it again after a crash. The README has the steps.
 - When moot cannot write in its data folder it says so in one line, with the user that it runs as and what to do.
+- Keep a moot in a project folder. `moot init` makes `.moot` there, with a port of its own, and `moot start` runs it in the background and prints the setup link. `moot status`, `moot logs -f` and `moot stop` are for that one, in the folder and in every folder below it, beside every other moot on the computer. Commands that need a login, such as `moot message send`, come with 0.7.0.
+- Two moots on `localhost` no longer sign each other out. For that the session has another name in the browser: whoever opens moot at `http://localhost:8484`, or at another address without HTTPS, signs in once more after this upgrade.
+- A passkey that you make at `localhost` has the port in its name, such as `mia (localhost:8484)`, so you can tell those of several moots apart.
 
 - **moot starts empty after this upgrade.** What was there goes, whole, into the folder `before-0.4.0` in the data folder, and moot never touches it again. Open the setup link that it prints, and invite your team once more.
 - A server can hold several workspaces, each with an address of its own: `https://chat.example.com/harbour-bikes`. You choose the first one's when you set moot up. So links to channels and messages have the workspace in them, and older links lead nowhere.

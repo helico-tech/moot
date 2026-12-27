@@ -1,8 +1,10 @@
 //! The `moot` binary: `serve`, and the CLI made from the operation table.
 
 mod args;
+mod background;
 mod cli;
 mod links;
+mod project;
 mod serve;
 
 use std::process::ExitCode;
@@ -18,8 +20,9 @@ fn command() -> Command {
     // The operations first: clap then sees when a command made by hand has the name of a noun.
     let root = cli::add_operations(root);
     root.subcommand(serve::command().display_order(0))
-        .subcommand(links::setup_command().display_order(1))
-        .subcommand(links::sign_in_command().display_order(1))
+        .subcommands((1..).zip(background::commands()).map(|(place, command)| command.display_order(place)))
+        .subcommand(links::setup_command().display_order(8))
+        .subcommand(links::sign_in_command().display_order(9))
 }
 
 fn main() -> ExitCode {
@@ -30,14 +33,11 @@ fn main() -> ExitCode {
     match args.subcommand() {
         Some(("serve", args)) => match serve::run(args) {
             Ok(()) => ExitCode::SUCCESS,
-            Err(why) => {
-                moot_server::log(why);
-                ExitCode::FAILURE
-            }
+            Err(failure) => failure.print(false),
         },
         Some(("setup-link", args)) => links::setup(args),
         Some(("sign-in-link", args)) => links::sign_in(args),
-        Some((noun, args)) => cli::run(noun, args),
+        Some((name, args)) => background::run(name, args).unwrap_or_else(|| cli::run(name, args)),
         None => ExitCode::SUCCESS,
     }
 }

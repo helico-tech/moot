@@ -260,8 +260,10 @@ pub fn ask_for_new(
     name: &str,
     have: Vec<Vec<u8>>,
 ) -> Result<(Map<String, Value>, PasskeyRegistration), ApiError> {
+    // A browser offers the passkeys of every port of `localhost` in one list, and there can be a moot on each.
+    let handle = if site.host() == "localhost" { format!("{handle} ({})", site.0.authority()) } else { handle.into() };
     let (mut ask, state) =
-        library(site)?.start_passkey_registration(Uuid::from_bytes(*uid), handle, name, Some(have)).map_err(broken)?;
+        library(site)?.start_passkey_registration(Uuid::from_bytes(*uid), &handle, name, Some(have)).map_err(broken)?;
     // The library asks for one that signs in only after a handle was typed. The browser is to find ours by itself.
     if let Some(want) = &mut ask.public_key.authenticator_selection {
         want.resident_key = Some(ResidentKeyRequirement::Required);

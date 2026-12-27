@@ -22,7 +22,8 @@ mod start {
         let token = s.setup_token().await;
         let start = s.nobody().call("setup.start", input(&token)).await;
         let user = &start["options"]["publicKey"]["user"];
-        assert_eq!((&user["name"], &user["displayName"]), (&json!("mia"), &json!("Mia Larsen")));
+        let name = format!("mia (localhost:{})", s.addr.port());
+        assert_eq!((&user["name"], &user["displayName"]), (&json!(name), &json!("Mia Larsen")));
         assert_eq!(start["options"]["publicKey"]["excludeCredentials"], json!([]));
         // Until the finish there is nothing.
         assert_eq!(s.nobody().call("server.info", nothing()).await["needs_setup"], true);

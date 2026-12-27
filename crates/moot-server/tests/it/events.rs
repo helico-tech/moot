@@ -512,14 +512,17 @@ async fn closes_with_4401_when_nobody_is_signed_in() {
     assert_eq!(s.nobody().events_since(0).await.closed().await, out);
 
     // A cookie's value is no token, and a token no cookie. With a token the cookie does not count.
-    let secret = ada.header("cookie").split_once('=').unwrap().1.to_string();
+    let secret = ada.secret();
     let token = bot.header("authorization").split_once(' ').unwrap().1.to_string();
     let wrong = [
         ada.clone().without("cookie").with("authorization", &format!("Bearer {secret}")),
         ada.clone().with("authorization", &format!("Bearer {secret}")),
         ada.clone().with("authorization", "Bearer "),
-        ada.clone().with("cookie", &format!("moot_session={token}")),
-        ada.clone().with("cookie", "moot_session="),
+        ada.clone().with_cookie(&token),
+        // The name on another port, and the one from before 0.5.0.
+        ada.clone().with("cookie", &format!("moot_session_1={secret}")),
+        ada.clone().with("cookie", &format!("moot_session={secret}")),
+        ada.clone().with_cookie(""),
         ada.clone().with("cookie", &format!("other={secret}")),
         bot.clone().with("authorization", &format!("Basic {token}")),
     ];
@@ -527,7 +530,7 @@ async fn closes_with_4401_when_nobody_is_signed_in() {
         assert_eq!(client.stream("").await.closed().await, out, "case {i}");
     }
     // What a proxy in front asks for does not hide the cookie, nor do other cookies.
-    let cookies = format!("a=1; moot_session={secret}; b=2");
+    let cookies = format!("a=1; {}; b=2", ada.header("cookie"));
     ada.clone().with("authorization", "Basic YTpi").with("cookie", &cookies).events().await;
 }
 
@@ -891,7 +894,7 @@ async fn an_upgrade_from_another_site_is_a_403() {
 async fn only_the_cookie_that_fits_the_address_counts() {
     let s = TestServer::with(Options { url: Some("https://chat.example.com".into()), ..Default::default() }).await;
     let ada = s.member("ada").await;
-    let host = ada.clone().with("cookie", &ada.header("cookie").replace("moot_", "__Host-moot_"));
+    let host = ada.clone().with_secure_cookie(&ada.secret());
     let out = close(4401, "signed out");
 
     // Plain HTTP on the machine itself, beside the public address.

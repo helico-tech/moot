@@ -835,6 +835,9 @@ test("E1-15 silent connection", async ({ server }) => {
   try {
     const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await ben.open("/kit/lists");
     const address = relay.address() as { port: number };
+    // The port is in the name of the cookie, so that two moots on one machine stay apart.
+    const [cookie] = await page.context().cookies(server.url);
+    await page.context().addCookies([{ ...cookie!, name: `moot_session_${address.port}` }]);
     await page.clock.install();
     await page.goto(`http://localhost:${address.port}/test`);
     await mia.api("message.send", { channel: 1, text: "before" });

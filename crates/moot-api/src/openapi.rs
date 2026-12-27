@@ -75,7 +75,11 @@ fn build() -> (Value, Vec<String>) {
             "schemas": schemas,
             "securitySchemes": {
                 "token": {"type": "http", "scheme": "bearer"},
-                "session": {"type": "apiKey", "in": "cookie", "name": "moot_session"},
+                "session": {
+                    "type": "apiKey", "in": "cookie", "name": "moot_session",
+                    "description": "On plain HTTP with the port of the address behind it, when there is one: \
+                        `moot_session_8484`. On HTTPS `__Host-moot_session`.",
+                },
             },
         },
     });

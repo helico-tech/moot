@@ -393,8 +393,24 @@ impl Client {
         self.clone().without("authorization").in_browser(&cookie)
     }
 
-    fn in_browser(self, cookie: &str) -> Self {
-        self.with("cookie", &format!("moot_session={cookie}")).with("sec-fetch-site", "same-origin")
+    fn in_browser(self, secret: &str) -> Self {
+        self.with_cookie(secret).with("sec-fetch-site", "same-origin")
+    }
+
+    /// The same client with this secret in its cookie, under the name that fits a request on plain HTTP to its `Host`.
+    pub fn with_cookie(self, secret: &str) -> Self {
+        let port = self.header("host").rsplit_once(':').map_or(String::new(), |(_, port)| format!("_{port}"));
+        self.with("cookie", &format!("moot_session{port}={secret}"))
+    }
+
+    /// The same on HTTPS.
+    pub fn with_secure_cookie(self, secret: &str) -> Self {
+        self.with("cookie", &format!("__Host-moot_session={secret}"))
+    }
+
+    /// What is in its cookie.
+    pub fn secret(&self) -> String {
+        self.header("cookie").split_once('=').unwrap().1.to_string()
     }
 
     /// The same client, asking the workspace at this address. They need not be in it, and it need not be there.

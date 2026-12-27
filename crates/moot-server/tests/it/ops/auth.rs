@@ -145,7 +145,7 @@ mod use_link {
         let end = "; Path=/; HttpOnly; SameSite=Lax; Max-Age=7776000";
         let nobody = s.nobody();
         for (client, name, end) in [
-            (nobody.clone(), "moot_session", end.to_string()),
+            (nobody.clone(), &*format!("moot_session_{}", s.addr.port()), end.to_string()),
             (nobody.clone().with("x-forwarded-proto", "https"), "__Host-moot_session", format!("{end}; Secure")),
             (nobody.with("host", "chat.example.com"), "__Host-moot_session", format!("{end}; Secure")),
         ] {
@@ -273,7 +273,8 @@ mod logout {
         let (other, token) = (ada.with_session().await, ada.with_token().await);
         // So that this call would also note that the session is used, and send the cookie again.
         s.clock().advance(std::time::Duration::from_secs(3600));
-        assert_eq!(sign_out(&ada).await, "moot_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0");
+        let name = format!("moot_session_{}", s.addr.port());
+        assert_eq!(sign_out(&ada).await, format!("{name}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"));
 
         // The cookie is worth nothing, also to who kept it.
         for op in ["client.boot", "auth.logout"] {
@@ -284,8 +285,7 @@ mod logout {
         token.call("client.boot", nothing()).await;
         assert_eq!(s.app.store.read(newest_seq).await.unwrap(), 0, "it writes no event");
 
-        let secure = other.header("cookie").replace("moot_session", "__Host-moot_session");
-        let other = other.with("cookie", &secure).with("x-forwarded-proto", "https");
+        let other = other.clone().with_secure_cookie(&other.secret()).with("x-forwarded-proto", "https");
         assert_eq!(sign_out(&other).await, "__Host-moot_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure");
     }
 
@@ -400,7 +400,8 @@ mod revoke_session {
         assert!(!res.headers()["set-cookie"].to_str().unwrap().contains("Max-Age=0"));
         let request = ada.request(Method::POST, "/api/v1/auth.revoke_session").json(&own(&ada).await);
         let res = ada.raw(request).await;
-        assert_eq!(res.headers()["set-cookie"], "moot_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0");
+        let gone = format!("moot_session_{}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0", s.addr.port());
+        assert_eq!(res.headers()["set-cookie"], *gone);
         assert_eq!(ada.fails("client.boot", nothing()).await.status, 401);
         assert_eq!(s.app.store.read(newest_seq).await.unwrap(), 0, "it writes no event");
     }

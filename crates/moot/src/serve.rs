@@ -5,16 +5,25 @@ use std::io::{self, ErrorKind, Write};
 use std::net::SocketAddr;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use axum::http::Uri;
 use axum::serve::ListenerExt;
 use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
-use moot_server::{Clock, Server, Settings, VERSION, demo, http, log};
+use moot_api::ErrorCode;
+use moot_server::{Clock, Server, Settings, VERSION, auth, demo, http, log};
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
 
+use crate::cli::Failure;
 use crate::links;
+use crate::project::{LOCK, Project, Where, first_line, is_taken};
+
+/// Where it listens when nobody says.
+pub const ADDR: &str = "127.0.0.1:8484";
+/// The start of the first line on stdout. `moot start` waits for it.
+pub const LISTENING: &str = "Listening on ";
 
 pub fn command() -> Command {
     Command::new("serve").about("Runs the server, with the web app inside").args(where_it_is()).arg(
@@ -32,7 +41,7 @@ pub fn where_it_is() -> [Arg; 3] {
             .long("addr")
             .env("MOOT_ADDR")
             .value_name("host:port")
-            .default_value("127.0.0.1:8484")
+            .default_value(ADDR)
             .help("Where it listens"),
         Arg::new("data")
             .long("data")
@@ -50,11 +59,16 @@ pub fn where_it_is() -> [Arg; 3] {
 }
 
 /// The data folder that was named, or that of the OS.
-pub fn folder(args: &ArgMatches) -> Result<PathBuf, String> {
+pub fn folder(args: &ArgMatches) -> Result<PathBuf, Failure> {
+    let none = || failed("There is no home folder. Pass --data.");
     match args.get_one::<PathBuf>("data") {
         Some(data) => Ok(data.clone()),
-        None => Ok(std::env::home_dir().ok_or("There is no home folder. Pass --data.")?.join(DATA)),
+        None => Ok(std::env::home_dir().ok_or_else(none)?.join(DATA)),
     }
+}
+
+fn failed(why: impl Into<String>) -> Failure {
+    Failure::here(ErrorCode::Internal, why)
 }
 
 /// Where a person on this machine opens it, without a slash at the end. It says `localhost` where it can: browsers have no
@@ -70,21 +84,22 @@ pub fn home(url: Option<&str>, addr: &str) -> String {
     }
 }
 
-pub fn run(args: &ArgMatches) -> Result<(), String> {
+pub fn run(args: &ArgMatches) -> Result<(), Failure> {
     // Also with a data folder in the environment, as in the Docker image: the demo never touches it.
-    let data = if args.get_flag("demo") { None } else { Some(folder(args)?) };
-    let addr = args.get_one::<String>("addr").map_or("", String::as_str);
-    let url = args.get_one::<String>("url").cloned();
-
-    let max_upload = max_upload()?;
+    let place = if args.get_flag("demo") { None } else { Some(Where::of(args)?) };
+    let (addr, url) = match &place {
+        Some(place) => (place.addr()?, place.url.clone()),
+        None => (args.get_one::<String>("addr").cloned().unwrap_or_default(), args.get_one::<String>("url").cloned()),
+    };
+    let max_upload = max_upload().map_err(failed)?;
 
     // Until this function ends, so also while the last write finishes.
-    let _lock = data.as_deref().map(lock).transpose()?;
-    let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
-    let done = runtime.block_on(serve(data.as_deref(), addr, url, max_upload));
+    let lock = place.as_ref().map(|place| Lock::take(&place.data)).transpose().map_err(failed)?.map(Arc::new);
+    let runtime = tokio::runtime::Runtime::new().map_err(|e| failed(e.to_string()))?;
+    let done = runtime.block_on(serve(place.as_ref().zip(lock.as_ref()), &addr, url, max_upload));
     // A write that is still running may finish.
     runtime.shutdown_timeout(Duration::from_secs(1));
-    done
+    done.map_err(failed)
 }
 
 /// The most bytes in one file.
@@ -95,7 +110,13 @@ fn max_upload() -> Result<u64, String> {
 }
 
 /// Without a data folder: the demo.
-async fn serve(data: Option<&Path>, addr: &str, url: Option<String>, max_upload: u64) -> Result<(), String> {
+async fn serve(held: Option<(&Where, &Arc<Lock>)>, addr: &str, url: Option<String>, max_upload: u64) -> Result<(), String> {
+    let data = held.map(|(place, _)| place.data.as_path());
+    let project = held.and_then(|(place, _)| place.project.clone());
+    if let Some(data) = data.filter(|_| project.is_some()) {
+        // The first line of `moot.log`: the number is for a person whose server hangs.
+        log(format_args!("moot {VERSION}, process {}, data in {}", std::process::id(), data.display()));
+    }
     let (clock, limits) = clock_and_limits()?;
     let settings = Settings { clock, url, limits, max_upload, ..Default::default() };
     let server = match data {
@@ -107,9 +128,14 @@ async fn serve(data: Option<&Path>, addr: &str, url: Option<String>, max_upload:
     // Before the first line on stdout: whoever reads that may send the signal at once.
     let mut term = signal(SignalKind::terminate()).map_err(|e| e.to_string())?;
     let mut int = signal(SignalKind::interrupt()).map_err(|e| e.to_string())?;
+    let lock = held.map(|(_, lock)| lock.clone());
+    let told = project.clone().zip(lock.clone());
     let stop = async move {
-        tokio::select! { _ = term.recv() => {}, _ = int.recv() => {} }
+        tokio::select! { _ = term.recv() => {}, _ = int.recv() => {}, () = told_to_stop(told) => {} }
         log("Stopping");
+        if let Some(lock) = lock {
+            lock.stops();
+        }
         // Such as when the disk is slow: closing the databases can take longer than anybody waits. Docker kills after 10 seconds.
         // What was written is safe without that. It is in the `-wal` files, and the next start puts it into the databases.
         let late = || {
@@ -121,20 +147,32 @@ async fn serve(data: Option<&Path>, addr: &str, url: Option<String>, max_upload:
         let _ = std::thread::Builder::new().spawn(late);
     };
 
+    let port = addr.parse::<SocketAddr>().map_or(0, |addr| addr.port());
+    if let Some(project) = project.as_ref().filter(|_| port != 0 && is_taken(port)) {
+        let settings = project.settings();
+        return Err(format!(
+            "Another program has port {port}. End that one, or change the port in {}.",
+            settings.display()
+        ));
+    }
     let listener = TcpListener::bind(addr).await.map_err(|e| format!("Cannot listen on {addr}: {e}"))?;
     let local = listener.local_addr().map_err(|e| e.to_string())?;
     let setup = links::new_setup_token(&server.accounts, server.clock.now()).await.map_err(|e| e.to_string())?;
     match data {
+        Some(_) if project.is_some() => {}
         Some(data) => log(format_args!("moot {VERSION}, data in {}", data.display())),
         None => log(format_args!("moot {VERSION}, a demo in memory")),
     }
     for line in server.warnings(local).await.map_err(|e| e.to_string())? {
         log(line);
     }
+    if let Some((_, lock)) = held {
+        lock.listens(local).map_err(|e| format!("Cannot write in {LOCK}: {e}"))?;
+    }
     let mut out = std::io::stdout();
     // stdout may be a file, or closed; neither stops the server.
     let mut say = |line: String| drop(writeln!(out, "{line}").and_then(|()| out.flush()));
-    say(format!("Listening on {}", home(None, &local.to_string())));
+    say(format!("{LISTENING}{}", home(None, &local.to_string())));
     if let Some(token) = setup {
         say(format!("Set up moot: {}", links::setup_url(&home(server.url.as_deref(), &local.to_string()), &token)));
     }
@@ -155,15 +193,68 @@ const STOP: Duration = Duration::from_millis(9500);
 /// The data folder of the OS, from the home folder.
 const DATA: &str = if cfg!(target_os = "macos") { "Library/Application Support/moot" } else { ".local/share/moot" };
 
-/// Makes the folder, and holds it for as long as the file lives: one server per folder.
-fn lock(data: &Path) -> Result<File, String> {
-    let failed = |e| cannot_use(data, &e);
-    fs::DirBuilder::new().recursive(true).mode(0o700).create(data).map_err(failed)?;
-    let file = File::options().create(true).append(true).mode(0o600).open(data.join("moot.lock")).map_err(failed)?;
-    match file.try_lock() {
-        Ok(()) => can_write(data).map(|()| file).map_err(failed),
-        Err(TryLockError::WouldBlock) => Err(format!("Another moot is already using {}.", data.display())),
-        Err(TryLockError::Error(e)) => Err(failed(e)),
+/// Ends when `moot stop` means this server, and when its folder was removed or moved: there may be a new one by then.
+async fn told_to_stop(who: Option<(Project, Arc<Lock>)>) {
+    let Some((project, lock)) = who else { return std::future::pending().await };
+    let (stop, ours) = (project.stop(), project.data().join(LOCK));
+    loop {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        if first_line(&stop).is_ok_and(|run| run.as_ref() == Some(&lock.run)) {
+            return;
+        }
+        let gone = match first_line(&ours) {
+            Ok(run) => run.as_ref() != Some(&lock.run),
+            Err(e) => matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory),
+        };
+        if gone {
+            return log(format_args!("{} was removed or moved", project.folder.display()));
+        }
+    }
+}
+
+/// One server per folder: held for as long as this lives. In the file is who holds it, for the commands of a project folder:
+/// contract.md, section 2, "One server per folder".
+struct Lock {
+    file: File,
+    /// The first line: new at each start.
+    run: String,
+}
+
+impl Lock {
+    /// Makes the folder too.
+    fn take(data: &Path) -> Result<Self, String> {
+        let failed = |e| cannot_use(data, &e);
+        fs::DirBuilder::new().recursive(true).mode(0o700).create(data).map_err(failed)?;
+        let mut file = File::options().create(true).append(true).mode(0o600).open(data.join(LOCK)).map_err(failed)?;
+        let since = Instant::now();
+        loop {
+            match file.try_lock() {
+                Ok(()) => break,
+                // Perhaps by a command that only looks, for a moment.
+                Err(TryLockError::WouldBlock) if since.elapsed() < Duration::from_secs(1) => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Err(TryLockError::WouldBlock) => {
+                    return Err(format!("Another moot is already using {}.", data.display()));
+                }
+                Err(TryLockError::Error(e)) => return Err(failed(e)),
+            }
+        }
+        can_write(data).map_err(failed)?;
+        file.set_len(0).map_err(failed)?;
+        let run = auth::secret().map_err(|e| e.message)?;
+        file.write_all(format!("{run}\n").as_bytes()).map_err(failed)?;
+        Ok(Self { file, run })
+    }
+
+    /// Adds the second line: where it listens.
+    fn listens(&self, addr: SocketAddr) -> std::io::Result<()> {
+        (&self.file).write_all(format!("{addr}\n").as_bytes())
+    }
+
+    /// Takes it out again. A command then sends nothing any more.
+    fn stops(&self) {
+        let _ = self.file.set_len(self.run.len() as u64 + 1);
     }
 }
 
