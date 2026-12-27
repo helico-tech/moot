@@ -865,7 +865,9 @@ say 404 for the workspace (contract.md, section 5).
 The same matrix covers the ways around operations: `GET /files/{id}/{name}`, the event stream,
 `client.boot`, `event.list`, `message.search` and MCP. For each, `outsider` finds no trace of a private
 channel: not its name, its members, its messages, its files or its count. An outgoing webhook never carries an event
-of a private channel or a DM, and stops when its maker is no longer an admin. A push goes only to people the
+of a private channel or a DM, and stops when its maker is no longer an admin. No answer but that of `webhook.create` has a part of the
+address that it sends to, but for the host, and neither has the log. It reaches nothing in the server's own network, unless a server
+admin made it (contract.md, section 8). A push goes only to people the
 message is for, and who may still read it when its turn comes.
 
 ### 9.2 Text that tries to run

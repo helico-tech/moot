@@ -415,6 +415,7 @@ whole, with columns that later milestones use.
 | M4 Notifications | `workspace/0003_push.sql` | `push_subscriptions`, `workspace.push_key` |
 | M5 Agents and admin | `workspace/0004_webhooks.sql` | `webhooks` |
 | | `workspace/0005_place.sql` | `workspace.server_id`, `workspace.address` |
+| | `workspace/0006_deliveries.sql` | `webhooks.missed` |
 | M6 Release | none | |
 
 The files start again at 1 with M2.5, because nothing is carried over from before. Until 0.4.0 is released its two first files may
@@ -703,6 +704,12 @@ ALTER TABLE workspace ADD COLUMN server_id INTEGER;  -- workspaces.id and .addre
 ALTER TABLE workspace ADD COLUMN address   TEXT;     -- files. Null in a folder of before 0.7.0, until the server has opened it
 ```
 
+```sql
+-- workspace/0006_deliveries.sql
+ALTER TABLE webhooks ADD COLUMN missed INTEGER NOT NULL DEFAULT 0;  -- outgoing: 1 when cursor_seq moved over something that was not
+                                                                    -- delivered. The next delivery says so
+```
+
 **When the server opens a folder whose row does not say its id and its address,** it writes both and starts the events over, in one transaction
 ([below](#stored-events)). That is once, at the first start with 0.7.0. The types inside events changed with it.
 
@@ -784,7 +791,7 @@ webhooks are removed.
 
 | Removes | When |
 |---|---|
-| events | older than 30 days, but never the newest row |
+| events | older than 30 days, but never the newest row. An outgoing webhook whose place is among them [goes on behind them](#what-was-missed) |
 | sessions | not used for 90 days |
 | push subscriptions | when their session has ended: signing out takes them at once, this is for what a crash or another end left |
 | invites | 30 days after they were withdrawn or expired. One that was used up counts from the day on which it would have expired: when the last person joined is not written down |
@@ -923,6 +930,13 @@ struct Webhook {
 
 struct Event { seq: Id?, type: String, at: Time, data: <by type, section 5> }   // in the document a schema for each type: MessageCreatedEvent, …
 struct OtherEvent { seq: Id?, type: String, at: Time, data: Json }              // of a type that this list does not have
+
+struct Delivery {                                     // what an outgoing webhook sends: an Event, and with it (section 8)
+  seq: Id, type: String, at: Time, data: <by type>,
+  workspace: { id: Id, address: String, name: String, url: String },
+  missed: bool,                                       // something before this one was not delivered
+  channel: Channel?, user: User?,                     // of the event, as they are now. `channel` without `me`
+}
 
 struct Boot {
   me: Me, workspace: Workspace, users: Vec<User>,             // everyone, deactivated too
@@ -1431,8 +1445,8 @@ endpoint: nothing changes.
   the channel. Its handle is the name in lower case with every other character turned into `-`,
   made to fit the handle rule (`hook` when nothing is left), with `-2`, `-3` and so on when somebody
   here or an account has it: the same function as for a bot that [gives way](#accounts-and-users).
-- Outgoing: `url` is required, `http` or `https`; `channel` is `invalid`; `name` defaults to the URL's host.
-  Section 8.
+- Outgoing: `url` is required, `http` or `https`; `channel` is `invalid`; `name` defaults to the URL's host. An address in the
+  server's own network only from a server admin ([where it may send](#where-it-may-send)). The secret is `whsec_` and 44 characters.
 - Errors: `conflict` at 50 webhooks.
 - Events: for an incoming one `user.created`, `member.joined`, `read.updated`; for an outgoing one none.
 
@@ -1927,7 +1941,8 @@ every session is fresh.
 ### Lifetimes and secrets
 
 Every secret is 32 random bytes from the OS, as base64url without padding (43 characters). The database has
-only the SHA-256 of it. The one exception is an outgoing webhook's signing key.
+only the SHA-256 of it. The one exception is an outgoing webhook's signing key: it is `whsec_` and the bytes in base64 with padding, as
+[Standard Webhooks](#outgoing) has it, and the database has it as it is, because signing needs it.
 
 | Secret | Form | Works until |
 |---|---|---|
@@ -2084,6 +2099,8 @@ them. The hourly clean-up catches what a crash left.
   then `&lt;`, `&gt;`, `&amp;` become `<`, `>`, `&`. Nothing else is changed.
 - Text over 8 000 characters is cut to 7 999 and `…`: a cut alert is better than none.
 - It is then `message.send` by the webhook's bot: mentions, events and notifications are the same.
+- **`nonce`** makes a second try safe, by the rule of `message.send`: `{"text": "Build 212 passed", "nonce": "build-212"}`, posted twice,
+  is one message. One that is no text counts as none, for the senders of Slack send what they like.
 - The answer is 200, `text/plain`, `ok`, as Slack's is. Errors have the JSON error body:
 
 | Case | Answer |
@@ -2091,7 +2108,7 @@ them. The hourly clean-up catches what a crash left.
 | unknown token, its bot is deactivated, or its maker is no active admin | 404 `not_found` |
 | the bot was taken out of the channel | 403 `forbidden` |
 | the channel is archived | 409 `conflict` |
-| no `text`, or it is not JSON | 400 `invalid` |
+| no `text`, or it is not JSON; a `nonce` that [`message.send`](#message) refuses | 400 `invalid` |
 
 **Its maker must still be an admin**, as with a bot's token: they saw the address, and whoever has it can post. When that person
 (`created_by`) is not an active owner or admin, the webhook answers as if it was not there, and the web app says so beside it. It
@@ -2100,35 +2117,78 @@ works again when they are an admin again.
 ### Outgoing
 
 An outgoing webhook gets what everyone in the workspace may see. The server posts each event to `url`, one at a time
-and in `seq` order. The body is the same object as on the stream: `{"seq":812,"type":"message.created","at":…,"data":{…}}`.
+and in `seq` order. The body is the same object as on the stream, and beside it where it comes from and who it was:
+
+```json
+{"seq":812,"type":"message.created","at":1773325800000,"data":{"message":{…},"thread":null},
+ "workspace":{"id":1,"address":"harbour-bikes","name":"Harbour Bikes","url":"https://chat.example.com/harbour-bikes"},
+ "missed":false,"channel":{"id":7,"name":"website",…},"user":{"id":2,"kind":"human","handle":"tom","name":"Tom Becker",…}}
+```
+
+- `workspace.url` starts with `MOOT_URL`, or else with `http://localhost:` and the port. The address of a file in `data` joins to it.
+- `channel` and `user` are as they are when it is sent, also at a second try. `channel` is the one that the event is about, else null.
+  `user` is the person or bot who wrote the message, reacted, joined or left, or made the channel, and null for the rest.
+- `missed` says that something before this event was not delivered ([below](#what-was-missed)).
+
+**It has the form of [Standard Webhooks](../references/standard-webhooks.md)**, so a receiver takes a library that is there:
 
 | Header | Value |
 |---|---|
-| `Content-Type` | `application/json` |
-| `User-Agent` | `moot/<version>` |
-| `X-Moot-Event` | the type |
-| `X-Moot-Signature` | `t=<Unix seconds>,v1=<hex>`: HMAC-SHA256, with the secret's 43 characters as the key, of `<t>.<body>` |
+| `webhook-id` | `4-812`: the webhook and the `seq`. The same at each try |
+| `webhook-timestamp` | Unix seconds, new at each try |
+| `webhook-signature` | `v1,` and the base64 of HMAC-SHA256 over `<webhook-id>.<webhook-timestamp>.<body>` |
 
-The receiver works out the same HMAC over the raw body, compares in constant time, and refuses a `t` older
-than 5 minutes. It uses `seq` to notice an event it has had: delivery is at least once.
+Beside them are only `Content-Type: application/json` and `User-Agent: moot/<version>`. The secret is `whsec_` and 32 random bytes in
+base64; the key is those bytes. The receiver works out the same over the raw body, compares in constant time, and refuses a time
+more than 5 minutes away. Delivery is at least once: a `webhook-id` that it has had is the same event again. Who gets the events of
+more than one webhook looks at `workspace.id` too, for another workspace can have a webhook 4.
 
 **Which events.** Every stored event of a public channel, and every one for everyone. Never one of a private
 channel or a DM, and never `read.updated` or `notify.updated`. For those, use a bot that is in the channel and
 reads the stream. The receiver looks at the type and leaves out what it does not need.
 
+**Delivery.** `cursor_seq` starts at the newest event and moves on after a 2xx. Redirects are not followed, the answer's body is not
+read, the timeout is 10 seconds. Anything but 2xx is a failure, and one line in the server's log, without the address: the same event is
+tried again after 5 seconds, 30 seconds, 2 minutes, 10 minutes, then every 30 minutes. Later events wait, so none comes out of order.
+**One that fails and is older than 3 days is left out**, and the next one goes. So each is tried at least once, however long the receiver
+or the server was away. A restart goes on from `cursor_seq`. Each webhook has its own task, so a slow receiver delays nothing else.
+
 **Its maker must still be an admin.** Before each delivery the server looks up `created_by`. When that person is
 not an active owner or admin, events are skipped and `cursor_seq` moves on. The web app says so beside the webhook.
 
-**Delivery.** `cursor_seq` starts at the newest event and moves on after a 2xx, or past an event that is not
-for this webhook. Redirects are not followed, the answer's body is not read, the timeout is 10 seconds.
-Anything but 2xx is a failure, and one line in the server's log: the same event is tried again after 5 seconds, 30
-seconds, 2 minutes, 10 minutes, then every 30 minutes for as long as the webhook exists. Later events wait, so
-none is lost or out of order. A restart goes on from `cursor_seq`. Each webhook has its own task, so a slow
-receiver delays nothing else. When `cursor_seq` is older than the 30 days of events, or newer than the newest (a
-backup was put back), it goes on from the oldest there is.
+#### What was missed
 
-The URL may be a private address: the receiver is often on the same machine or network. Only an admin can set
-it, and nothing of the answer is shown.
+`missed` is true in the first delivery after `cursor_seq` moved over something that did not arrive, at each of its tries, and false again
+in the one after it. A receiver that keeps a copy then has to read again: `client.boot`, `message.list`. It is kept in the row of the
+webhook, in the same write that moves `cursor_seq`:
+
+- an event was left out after 3 days;
+- its maker was no active admin, and what happened meanwhile was skipped;
+- `cursor_seq` is newer than the newest event, because a backup was put back. It goes on from the oldest there is, and what the receiver
+  has may never have happened;
+- `cursor_seq` is older than what is stored, because the events started over. That is where the stream says `reset`. It goes on from the
+  oldest there is. The clean-up after 30 days moves `cursor_seq` itself, and sets `missed` only when there was an event for this webhook
+  among those that it removes.
+
+#### Where it may send
+
+An admin of a workspace is not the one who runs the server. So a webhook sends to the open internet, and anywhere else **only while who
+made it is a server admin too**. Else `webhook.create` is `invalid`, field `url`: "Only an admin of this workspace who is a server admin
+too can send to an address in the server’s own network."
+
+- **What is not surely the open internet counts as inside.** The open internet is, for IPv4, all but `0/8`, `10/8`, `100.64/10`, `127/8`,
+  `169.254/16`, `172.16/12`, `192.0.0/24`, `192.0.2/24`, `192.168/16`, `198.18/15`, `198.51.100/24`, `203.0.113/24` and `224/3`. For IPv6
+  only `2000::/3` without `2001:db8::/32`. An IPv4 address inside an IPv6 one (`::ffff:0:0/96`, `64:ff9b::/96`, `2002::/16`) counts as
+  the IPv4 one.
+- **Link-local addresses are for nobody**, for there a cloud keeps its keys: "moot sends nothing to a link-local address."
+- **It is looked up at each delivery**, for a name can lead somewhere else tomorrow, and with the rights that the maker has then. The
+  server connects to an address that it has looked at, and to no other one of that name. It keeps no connection for the next event, and
+  goes through no proxy, whatever `HTTPS_PROXY` says: there it could not see where an event goes. When it may not send, the delivery fails
+  like any other.
+- `webhook.create` looks the name up too, so that one hears it at once. A name that is not found, or not within 5 seconds, is taken: the
+  receiver may come later.
+- There is no setting. It would open the network for the admins of every workspace, also of those that come later.
+  `shortcut: no list of allowed addresses, upgrade when a host asks for one`.
 
 ## 9. Access matrix
 
