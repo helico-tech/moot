@@ -231,6 +231,28 @@ test("a message that did not go because of its file says so to who has left the 
   await expect(async () => expect((await mia.api("message.list", { channel: 1 })).items.map(({ text, files }) => [text, files.map(({ name }) => name)])).toEqual([["With the file.", ["a.zip"]]])).toPass();
 });
 
+test("three files on a phone are all there to see, and of more the one that failed comes into view", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/c/1", { size: "phone" });
+  mia.expectErrors(/ERR_FAILED/);
+  await page.route("**/api/v1/files?name=5.zip*", (route) => route.abort());
+  const list = composer(page).getByRole("list", { name: "Files" });
+  /** How far the list shows this one, with the 8 px in which it fades left out. */
+  const whole = (name: string) => tile(page, name).evaluate((el) => {
+    const its = el.getBoundingClientRect(), all = el.parentElement!.getBoundingClientRect();
+    return its.top >= all.top + 7.5 && its.bottom <= all.bottom - 7.5;
+  });
+  const files = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => bytes(`${from + i}.zip`, 10));
+  await pick(page, files(1, 3));
+  await expect(tiles(page)).toHaveCount(3);
+  for (const name of ["1.zip", "2.zip", "3.zip"]) expect(await whole(name)).toBe(true);
+
+  await pick(page, files(4, 9));
+  await expect(tile(page, "5.zip")).toContainText("Upload failed.");
+  await expect(progress(page)).toHaveCount(0);
+  await expect.poll(() => whole("5.zip")).toBe(true);
+  expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+});
+
 test("a thread that goes leaves its files to the channel, and a text that is pasted is a text", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), root = await ben.api("message.send", { channel: 1, text: "The rack" });
   const page = await mia.open(`/c/1/t/${root.id}`), reply = page.getByRole("textbox", { name: "Reply in thread" });

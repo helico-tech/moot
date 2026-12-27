@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type ComponentProps, type KeyboardEvent, type Ref, useEffect, useEffectEvent, useImperativeHandle, useRef, useState } from "react";
+import { type ComponentProps, type KeyboardEvent, type Ref, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import type { Boot } from "@/api/events";
 import { send } from "@/api/unsent";
 import { addFiles, MOST, removeFile, sendWith, takeBack, type Upload, uploadAgain, useUploads } from "@/api/uploads";
@@ -128,6 +128,25 @@ const DropArea = ({ children }: { children: string }) => (
   </div>
 );
 
+/** The space around the tiles, in px. They fade in it, as the list of messages does at its ends. */
+const EDGE = 8;
+
+/** The files: three rows of them, and of a fourth one the top, so that one sees that there is more. The one that failed last, or else the one on its way, is always in view when that begins. */
+function Tiles({ uploads, onAgain, onRemove }: Pick<BoxProps, "onAgain" | "onRemove"> & { uploads: Upload[] }) {
+  const list = useRef<HTMLUListElement>(null);
+  const { key } = uploads.findLast(({ failed }) => failed) ?? uploads.find(({ file }) => !file) ?? {};
+  useLayoutEffect(() => {
+    const all = list.current!, tile = all.children[uploads.findIndex((one) => one.key === key)] as HTMLElement | undefined;
+    // Not `scrollIntoView`, which would also move the page around it.
+    if (tile) all.scrollTop = Math.min(tile.offsetTop - EDGE, Math.max(all.scrollTop, tile.offsetTop + tile.offsetHeight + EDGE - all.clientHeight));
+  }, [key]);
+  return (
+    <ul ref={list} aria-label="Files" className="relative flex max-h-[min(--spacing(54),30dvh)] scroll-py-2 flex-wrap gap-2 overflow-y-auto mask-[linear-gradient(transparent,black_8px_calc(100%-8px),transparent)] p-2 max-sm:-order-2 max-sm:col-span-full">
+      {uploads.map((upload) => <FileTile key={upload.key} upload={upload} onAgain={() => onAgain(upload.key)} onRemove={() => onRemove(upload.key)} />)}
+    </ul>
+  );
+}
+
 type BoxProps = Pick<ComponentProps<typeof WriteBox>, "box" | "boot" | "text" | "onText" | "onSubmit" | "onKey" | "completing" | "onFiles"> & {
   /** "#general", "Tom Becker" */
   to: string;
@@ -162,12 +181,7 @@ export function ComposerBox({ to, inThread = false, text, uploads = [], busy = f
         // On a phone all is in one row, the files above it. The line lies over it, so that its 44 px are all for the button.
         className="max-sm:grid max-sm:grid-cols-[auto_minmax(0,1fr)_auto_auto] max-sm:items-end max-sm:[&_:is(textarea,textarea+span)]:pl-0 max-sm:rounded-[22px] max-sm:border-0 max-sm:before:pointer-events-none max-sm:before:absolute max-sm:before:inset-0 max-sm:before:rounded-[inherit] max-sm:before:border max-sm:before:border-inherit"
         below={!onTouch() && (busy ? <p>Waiting for the upload. Esc to cancel</p> : text && <p>Shift+Enter for a new line</p>)}
-        above={uploads.length > 0 && (
-          // The third row shows to below its name: there is more.
-          <ul aria-label="Files" className="flex max-h-[min(--spacing(41),30dvh)] flex-wrap gap-2 overflow-y-auto p-2 pb-0 max-sm:-order-2 max-sm:col-span-full max-sm:pb-1">
-            {uploads.map((upload) => <FileTile key={upload.key} upload={upload} onAgain={() => onAgain(upload.key)} onRemove={() => onRemove(upload.key)} />)}
-          </ul>
-        )}
+        above={uploads.length > 0 && <Tiles uploads={uploads} onAgain={onAgain} onRemove={onRemove} />}
         lineClass="max-sm:hidden"
       >
         <div className="flex shrink-0 justify-between max-sm:contents sm:px-2 sm:pb-1.5">
