@@ -176,7 +176,7 @@ fn has_room(tx: &store::Transaction, me: &SignedIn, now: Time) -> store::Result<
 
 pub async fn create_token(server: &Server, cx: &Cx, input: CreateAccountToken) -> Result<NewAccountToken, ApiError> {
     let (me, now, input) = (cx.account()?.clone(), server.clock.now(), cleaned(input)?);
-    let secret = format!("moot_server_{}", auth::secret()?);
+    let secret = format!("{}{}", auth::SERVER_TOKEN, auth::secret()?);
     let hash = auth::hash(&secret);
     let made = server.accounts.write(move |tx, _| {
         has_room(tx, &me, now)?;

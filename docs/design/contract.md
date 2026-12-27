@@ -547,6 +547,7 @@ and `logs`.
 | | |
 |---|---|
 | Nobody said where, and nobody is signed in | "Sign in first: moot login https://chat.example.com/harbour-bikes, with the address of your workspace.", exit 3 |
+| The same, for a command of the server | "Sign in to the server first: moot login https://chat.example.com, with the address of your server.", exit 3 |
 | Nobody is signed in at that workspace | "Sign in first: moot login https://chat.example.com/harbour-bikes", exit 3 |
 | A server without a workspace, for a command of a workspace | "Say which workspace: --server https://chat.example.com/<workspace>", exit 2 |
 | Nobody said where, for a command of the server that needs nobody signed in | `http://localhost:8484` |
@@ -603,7 +604,8 @@ to, and else the last login. When the server does not answer it forgets it all t
 `moot whoami` shows who you are where a command without `--server` goes, what the token may do and until when, and below it your
 other logins. It asks each server for its own login only: `client.boot` and `token.list`, or `account.show` and `account.list_tokens`. One that does not answer, or whose
 token has ended, says so in its line. It exits 3 when there is no login at all. With `--json` it is one object: `current` and `others`, each with `address`, `handle`,
-`name`, `may`, `manage_until`, `problem`.
+`name`, `may`, `manage_until`, `problem`. `current` is null when there is no last login. In a project folder that has no only workspace, or no login
+there, its `problem` says so.
 
 `moot watch` prints what happens from now on, until Ctrl+C: one line of JSON for each stored event, the same object that `event.list`
 gives. `--mentions` prints only what is for you ([who a message is for](#who-a-message-is-for)). It is a client by the rules of

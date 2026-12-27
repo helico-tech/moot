@@ -170,7 +170,7 @@ fn client(op: &Op, input: &Value, args: &ArgMatches) -> Result<Client, Failure> 
         _ => address(op.scope, op.who, args)?,
     };
     let client = Client::new(address, None)?.signed_in()?;
-    // Else the input goes to a server that refuses it. The server takes no token yet (M5-13), so this is what all of them say.
+    // Else the input goes to a server that refuses it.
     if op.scope == Scope::Server && op.who != Who::Anyone && client.token.is_none() {
         let text = format!("Sign in to the server first: moot login {}", client.address.url);
         return Err(Failure::here(ErrorCode::Unauthorized, text));
@@ -211,6 +211,10 @@ impl Address {
         let Self { url, here } = Self::here(project.running()?);
         let all = project.workspaces()?;
         match &all[..] {
+            [] if project.has_people()? => Err(Failure::here(
+                ErrorCode::NotFound,
+                format!("There is no workspace here. Sign in with moot login {url}, then run moot workspace create."),
+            )),
             [] => {
                 let text = "Nobody has set up this moot yet. moot setup-link makes the link.";
                 Err(Failure::here(ErrorCode::NotFound, text))
@@ -244,6 +248,19 @@ impl From<String> for Address {
     }
 }
 
+/// Nobody said where, and nobody is signed in.
+pub fn nobody(scope: Scope) -> Failure {
+    let text = match scope {
+        Scope::Workspace => {
+            "Sign in first: moot login https://chat.example.com/harbour-bikes, with the address of your workspace."
+        }
+        Scope::Server => {
+            "Sign in to the server first: moot login https://chat.example.com, with the address of your server."
+        }
+    };
+    Failure::here(ErrorCode::Unauthorized, text)
+}
+
 /// Where an operation goes: contract.md, section 1, "Which server a command means".
 pub fn address(scope: Scope, who: Who, args: &ArgMatches) -> Result<Address, Failure> {
     let typed = args.get_one::<(String, Option<String>)>("server");
@@ -261,11 +278,7 @@ pub fn address(scope: Scope, who: Who, args: &ArgMatches) -> Result<Address, Fai
         None => match stored()? {
             Some(last) => last,
             None if who == Who::Anyone => (HERE.into(), None),
-            None => {
-                let text = "Sign in first: moot login https://chat.example.com/harbour-bikes, with the address of your \
-                            workspace.";
-                return Err(Failure::here(ErrorCode::Unauthorized, text));
-            }
+            None => return Err(nobody(scope)),
         },
     };
     match (scope, workspace) {
@@ -869,7 +882,8 @@ mod tests {
                 assert_eq!(read(&root, example).subcommand_name(), Some(name), "{example}");
             }
             let asks = !crate::ASK_NO_SERVER.contains(&name);
-            assert_eq!(page.contains("--server"), asks && name != "login", "{page}");
+            // These two take the address itself.
+            assert_eq!(page.contains("--server"), asks && !["login", "logout"].contains(&name), "{page}");
         }
     }
 

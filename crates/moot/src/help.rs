@@ -10,7 +10,7 @@ use crate::cli::Failure;
 /// The commands of the first page that are not a noun, in the order of the page: made by hand, or a short form.
 pub const BESIDE_THE_NOUNS: [(Title, &[&str]); 4] = [
     (Title::Chat, &["read", "search", "send", "channels", "watch", "download"]),
-    (Title::SigningIn, &["login"]),
+    (Title::SigningIn, &["login", "logout", "whoami"]),
     (Title::Server, &["serve", "setup-link", "sign-in-link"]),
     (Title::Project, &["init", "start", "stop", "status", "logs"]),
 ];

@@ -41,9 +41,9 @@ pub use accounts::{
     Account, Handles, NewAccount, SESSIONS, Uid, account, account_at, account_with, add_account, add_session,
     add_setup_link, add_sign_in_link, all_accounts, change_handle, connect_to_provider, connected_to,
     disconnect_from_provider, end_old_sessions, end_other_sessions, end_session, handle_is_free, handles, has_accounts,
-    is_last_server_admin, is_server_admin, is_setup_link, old_handles, remove_setup_link, remove_sign_in_links,
-    remove_sign_in_links_of, renew_session, session, session_hash, sessions, set_name, set_server_admin,
-    set_verified_at, still_signed_in, use_session, use_sign_in_link,
+    has_accounts_in, is_last_server_admin, is_server_admin, is_setup_link, old_handles, remove_setup_link,
+    remove_sign_in_links, remove_sign_in_links_of, renew_session, session, session_hash, sessions, set_name,
+    set_server_admin, set_verified_at, still_signed_in, use_session, use_sign_in_link,
 };
 pub use channels::{
     Door, add_channel, add_dm, add_member, archive, can_read, channel, channel_for, channels, channels_of, dm, dm_key,

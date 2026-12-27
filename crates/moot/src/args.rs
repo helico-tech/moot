@@ -112,6 +112,7 @@ fn help(op: &str, field: &str, schema: &Value) -> String {
 /// The details of an operation, with what only a terminal has.
 pub fn details(op: &Op) -> String {
     let hint = match op.id {
+        "client.boot" => Some("To see only who you are, use moot whoami."),
         "event.list" => Some("To follow along, use moot watch."),
         "file.upload" => Some("moot sends the file there itself."),
         "file.download" => Some("moot saves it here under its own name, and never writes over a file that is there."),

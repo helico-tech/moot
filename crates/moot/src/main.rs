@@ -11,6 +11,7 @@ mod project;
 mod serve;
 mod show;
 mod watch;
+mod whoami;
 
 use std::process::ExitCode;
 
@@ -29,6 +30,8 @@ fn command() -> Command {
         .subcommand(links::setup_command())
         .subcommand(links::sign_in_command())
         .subcommand(login::command())
+        .subcommand(login::logout_command())
+        .subcommand(whoami::command())
         .subcommand(watch::command());
     let page = help::first_page(&root);
     root.override_help(page)
@@ -55,7 +58,9 @@ fn main() -> ExitCode {
         },
         "setup-link" => links::setup(args),
         "sign-in-link" => links::sign_in(args),
-        "login" => login::run(args),
+        "login" => login::run(args, login::login),
+        "logout" => login::run(args, login::logout),
+        "whoami" => whoami::run(args),
         "watch" => watch::run(args),
         _ => background::run(name, args).unwrap_or_else(|| cli::run(name, args)),
     }

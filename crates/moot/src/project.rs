@@ -129,10 +129,18 @@ impl Project {
 
     /// The addresses of the workspaces in it. From its database: no server tells that to somebody who is not signed in.
     pub fn workspaces(&self) -> Result<Vec<String>, Failure> {
-        let file = self.data().join("server.db");
-        let all = store::workspaces_in(&file)
-            .map_err(|e| Failure::here(ErrorCode::Internal, format!("Cannot use {}: {e}", file.display())))?;
+        let all = self.look(store::workspaces_in)?;
         Ok(all.unwrap_or_default().into_iter().filter(|one| one.ready).map(|one| one.address).collect())
+    }
+
+    /// Whether somebody has set it up: a server can have people and no workspace.
+    pub fn has_people(&self) -> Result<bool, Failure> {
+        self.look(store::has_accounts_in)
+    }
+
+    fn look<T>(&self, how: impl Fn(&Path) -> store::Result<T>) -> Result<T, Failure> {
+        let file = self.data().join("server.db");
+        how(&file).map_err(|e| Failure::here(ErrorCode::Internal, format!("Cannot use {}: {e}", file.display())))
     }
 }
 

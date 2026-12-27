@@ -19,6 +19,8 @@ use crate::{App, Shared, log, store};
 const HOUR: i64 = 3_600_000;
 /// How long somebody who showed a passkey or a link can hand out their account.
 pub const FRESH: i64 = 10 * 60_000;
+/// How a token of the server begins. One of a workspace begins with `moot_`.
+pub const SERVER_TOKEN: &str = "moot_server_";
 
 /// Somebody with an account, at the server or in a workspace.
 #[derive(Debug, Clone, PartialEq, Eq)]

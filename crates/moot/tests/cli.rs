@@ -691,6 +691,13 @@ async fn no_secret_is_written_down() {
     for (op, cookie) in [(token.as_str(), &second), ("client.boot", &format!("moot_session={token}"))] {
         assert!(post(&server, op, cookie, "{}".into()).await.status().is_client_error());
     }
+    // The same with one of the server.
+    let of_server = server_token(&server, &second, "write").await;
+    assert_eq!(login(home.path(), &server.url(), &of_server).0, Some(0));
+    assert_eq!(run(home.path(), &["account", "show"]).0, Some(0));
+    for (op, cookie) in [(of_server.as_str(), &second), ("account.show", &format!("moot_session={of_server}"))] {
+        assert!(post(&server, op, cookie, "{}".into()).await.status().is_client_error());
+    }
     // The two secrets of a question: of its link, and of who asked.
     let input = json!({"name": "clean-up", "may": "manage", "manage_days": 1});
     let manages: Value = post(&server, "token.create", &second, input.to_string()).await.json().await.unwrap();
@@ -770,7 +777,7 @@ async fn no_secret_is_written_down() {
     let passkey = "what a passkey says";
     let (up, open_up, down) = (up.0.as_str(), open_up.0.as_str(), down.0.as_str());
     let of_links = [setup, invite, sign_in_link, link_used, attempt, passkey, &token, into, wrong, "a broken token"];
-    let secrets = [&of_links[..], &[&manages, question, page, up, open_up, down]].concat();
+    let secrets = [&of_links[..], &[&manages, &of_server, question, page, up, open_up, down]].concat();
     let cookies = [&first, &second, &ben].map(|cookie| cookie.split_once('=').unwrap().1);
     // While it runs, what is new is in the second file. The end moves it into the first.
     drop(store);
@@ -857,6 +864,13 @@ async fn token(server: &impl Listens, cookie: &str) -> String {
     made["secret"].as_str().unwrap_or_else(|| panic!("{made}")).to_string()
 }
 
+/// The same for the server, as `/account/tokens` makes it.
+async fn server_token(server: &impl Listens, cookie: &str, may: &str) -> String {
+    let made = post(server, "account.create_token", cookie, json!({"name": "laptop", "may": may}).to_string()).await;
+    let made: Value = made.json().await.unwrap();
+    made["secret"].as_str().unwrap_or_else(|| panic!("{made}")).to_string()
+}
+
 /// A server with the workspace Harbour Bikes, where Mia is signed in on the command line: also her cookie, and the address.
 async fn signed_in(home: &Path) -> (Server, String, String) {
     let data = home.join("data");
@@ -907,8 +921,9 @@ async fn login_and_send() {
         assert_eq!(code, Some(3), "{address}");
         assert!(stderr.contains(&format!("This token does not work at {address}. ")), "{stderr}");
     }
-    let nowhere = format!("Say which workspace: moot login {url}/<workspace>\n");
-    assert_eq!(login(home, &url, &second), (Some(2), String::new(), nowhere));
+    let nowhere = format!("This is a token of a workspace. Say which: moot login {url}/<workspace>\n");
+    let (code, _, stderr) = login(home, &url, &second);
+    assert!(code == Some(2) && stderr.ends_with(&nowhere), "{stderr}");
     let nowhere = "Say which workspace: moot login http://localhost:8484/<workspace>\n".to_string();
     assert_eq!(run(home, &["login"]), (Some(2), String::new(), nowhere));
     assert_eq!(fs::read_to_string(&file).unwrap(), kept);
@@ -959,6 +974,176 @@ async fn login_and_send() {
     fs::write(&file, "{").unwrap();
     let (code, _, stderr) = run(home, &["channels"]);
     assert!(code == Some(1) && stderr.starts_with(&format!("Cannot read {}: ", file.display())), "{stderr}");
+}
+
+/// The address of a login, and all that `moot whoami --json` says of it.
+fn known(address: &str, handle: &str, name: &str, may: &str) -> Value {
+    json!({"address": address, "handle": handle, "name": name, "may": may, "manage_until": null, "problem": null})
+}
+
+/// The server from another computer, beside a login of a workspace: contract.md, section 1, "Commands of the server".
+#[tokio::test]
+async fn login_to_the_server() {
+    let (home, laptop) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (home, laptop) = (home.path(), laptop.path());
+    let (server, cookie, there) = signed_in(home).await;
+    let url = server.url();
+    let ok = |at: &Path, args: &[&str]| {
+        let (code, stdout, stderr) = run(at, args);
+        assert_eq!(code, Some(0), "{args:?}: {stderr}");
+        stdout + &stderr
+    };
+    let file = |at: &Path| fs::read_to_string(at.join(".config/moot/logins.json")).unwrap_or_default();
+
+    // Each command of the server says what is missing, and nothing of a link.
+    let made: Value = post(&server, "invite.create", &cookie, "{}".into()).await.json().await.unwrap();
+    let link = made["url"].as_str().unwrap();
+    let first = (Some(3), String::new(), format!("Sign in to the server first: moot login {url}\n"));
+    let commands: &[&[&str]] = &[
+        &["workspace", "list"],
+        &["workspace", "create", "Studio", "studio"],
+        &["account", "show"],
+        &["account", "list"],
+        &["passkey", "list"],
+        &["provider", "disconnect"],
+        &["auth", "list-sessions"],
+        &["invite", "join", link],
+    ];
+    for command in commands {
+        assert_eq!(run(home, command), first, "{command:?}");
+    }
+
+    // A token of the other kind goes nowhere: here nobody would answer.
+    let secret = server_token(&server, &cookie, "manage").await;
+    let of_workspace = token(&server, &cookie).await;
+    let nobody = "http://127.0.0.1:1";
+    for (address, wrong, says) in [
+        (
+            nobody.to_string(),
+            &of_workspace,
+            format!("This is a token of a workspace. Say which: moot login {nobody}/<workspace>"),
+        ),
+        (
+            format!("{nobody}/harbour-bikes"),
+            &secret,
+            format!("This is a token of the server. Sign in to that: moot login {nobody}"),
+        ),
+    ] {
+        let (code, _, stderr) = login(home, &address, wrong);
+        assert_eq!((code, stderr.lines().last()), (Some(2), Some(says.as_str())));
+    }
+    let (code, _, stderr) = login(home, &url, "moot_server_not-a-real-token");
+    assert!(code == Some(3) && stderr.contains(&format!("This token does not work at {url}. ")), "{stderr}");
+    assert!(!file(home).contains("moot_server_"));
+
+    // Beside the one of the workspace, which stays the last.
+    let (code, stdout, stderr) = login(home, &url, &secret);
+    let said = format!(
+        "Make an access token at {url}/account/tokens. Paste it here.\nSigned in to the server {url} as @mia. Commands of the \
+         server go there when you do not say --server.\n"
+    );
+    assert_eq!((code, stdout.as_str(), stderr), (Some(0), "", said));
+    ok(home, &["send", "general", "hi"]);
+    for command in [
+        &["workspace", "list"][..],
+        &["workspace", "create", "Studio", "studio"],
+        &["account", "show"],
+        &["account", "list-tokens"],
+        &["passkey", "list"],
+        &["auth", "list-sessions"],
+        &["invite", "show", link],
+        &["invite", "join", link],
+    ] {
+        ok(home, command);
+    }
+    // The other one is of nobody who is signed in here.
+    let elsewhere = run(home, &["account", "show", "--server", nobody]);
+    assert_eq!((elsewhere.0, elsewhere.2), (Some(3), format!("Sign in to the server first: moot login {nobody}\n")));
+    // What a person has to say yes to.
+    for command in [&["account", "sign-in-link"][..], &["passkey", "create"]] {
+        let (code, _, stderr) = run(home, command);
+        assert!(code == Some(7) && stderr.contains(&format!("{url}/account/allow#")), "{command:?}: {stderr}");
+    }
+    let mine = |all: &str| serde_json::from_str::<Value>(all).unwrap();
+    let who = mine(&ok(home, &["whoami", "--json"]));
+    assert_eq!(who["current"], known(&there, "mia", "Mia Larsen", "write"));
+    let other = &who["others"][0];
+    assert_eq!(
+        (&other["address"], &other["may"], who["others"].as_array().unwrap().len()),
+        (&json!(url), &json!("manage"), 1)
+    );
+    assert!(other["manage_until"].is_i64());
+    let shown = ok(home, &["whoami"]);
+    let begins = format!(
+        "@mia, Mia Larsen, may write\nCommands go to {there}\n\nYour other logins:\n{url}  @mia, Mia Larsen, may manage until "
+    );
+    assert!(shown.starts_with(&begins), "{shown}");
+    // Somebody else's moot, whose server does not answer, is in its own line, and with `--server` that one comes first.
+    let shown = ok(home, &["whoami", "--server", &url]);
+    assert!(
+        shown.contains(&format!("Commands go to {url}\n")) && shown.contains(&format!("\n{there}  @mia")),
+        "{shown}"
+    );
+
+    // On another computer, where nobody is signed in to anything: there it is the last login.
+    let read = server_token(&server, &cookie, "read").await;
+    let (code, _, stderr) = login(laptop, &url, &read);
+    let which = "as @mia. Commands go there when you do not say --server.\n";
+    assert!(code == Some(0) && stderr.ends_with(which), "{stderr}");
+    ok(laptop, &["account", "show"]);
+    let (code, _, stderr) = run(laptop, &["account", "update", "--handle", "mia2"]);
+    assert!(code == Some(3) && stderr.contains(&format!("{url}/account/tokens")), "{stderr}");
+    let which = format!("Say which workspace: --server {url}/<workspace>\n");
+    assert_eq!(run(laptop, &["channels"]), (Some(2), String::new(), which));
+    assert_eq!(
+        mine(&ok(laptop, &["whoami", "--json"])),
+        json!({"current": known(&url, "mia", "Mia Larsen", "read"), "others": []})
+    );
+
+    // It ends there and here, and no other token does.
+    assert_eq!(ok(laptop, &["logout"]), format!("Signed out of {url}.\n"));
+    assert!(!file(laptop).contains("moot_"));
+    assert_eq!(run(laptop, &["logout"]), (Some(3), String::new(), "You are not signed in anywhere.\n".into()));
+    assert_eq!(run(laptop, &["whoami"]).0, Some(3));
+    let not_here = format!("You are not signed in to {url}.\n");
+    assert_eq!(run(laptop, &["logout", &url]), (Some(3), String::new(), not_here));
+    assert_eq!(login(laptop, &url, &read).0, Some(3), "it still works at the server");
+    assert_eq!(mine(&ok(home, &["account", "list-tokens", "--json"]))["items"].as_array().unwrap().len(), 1);
+
+    // That of the workspace is the last one: after it nothing takes its place.
+    let kept: Value = mine(&file(home));
+    let of_workspace = kept["logins"][&there].as_str().unwrap().to_string();
+    let still = format!("Signed out of {there}. Your other logins are still there: say which with --server.\n");
+    assert_eq!(ok(home, &["logout"]), still);
+    assert_eq!(login(home, &there, &of_workspace).0, Some(3), "it still works at the server");
+    assert_eq!(run(home, &["channels"]).0, Some(3));
+    assert_eq!(run(home, &["logout"]), (Some(2), String::new(), format!("Say where: moot logout {url}\n")));
+    let who = mine(&ok(home, &["whoami", "--json"]));
+    assert_eq!((&who["current"], &who["others"][0]["address"]), (&Value::Null, &json!(url)));
+    ok(home, &["account", "show", "--server", &url]);
+
+    // Revoked in the browser: `whoami` says so, and to sign out is no error.
+    let id = mine(&ok(home, &["account", "list-tokens", "--json", "--server", &url]))["items"][0]["id"].take();
+    let revoke = json!({"token_id": id, "sure": true}).to_string();
+    assert_eq!(post(&server, "account.revoke_token", &cookie, revoke).await.status(), 200);
+    let ended = format!("Your token does not work any more. Sign in again: moot login {url}");
+    assert_eq!(mine(&ok(home, &["whoami", "--json"]))["others"][0]["problem"], json!(ended));
+    assert_eq!(ok(home, &["logout", &url]), format!("Signed out of {url}.\n"));
+
+    // The server is away: it is forgotten here all the same, and somebody hears where the rest is done.
+    let last = server_token(&server, &cookie, "write").await;
+    assert_eq!(login(home, &url, &last).0, Some(0));
+    assert_eq!(login(home, &there, &token(&server, &cookie).await).0, Some(0));
+    server.end("-TERM").await;
+    let who = mine(&ok(home, &["whoami", "--json"]));
+    for one in [&who["current"], &who["others"][0]] {
+        assert!(one["problem"].as_str().unwrap().starts_with("Can’t reach moot at "), "{one}");
+    }
+    for (address, page) in [(&url, format!("{url}/account/tokens")), (&there, format!("{there}/settings/tokens"))] {
+        let said = format!("moot forgot it here. It could not end it there: revoke it at {page}\n");
+        assert_eq!(run(home, &["logout", address]), (Some(0), String::new(), said));
+        assert!(!file(home).contains(&format!("\"{address}\"")));
+    }
 }
 
 /// A running `moot watch`, whose lines threads collect.
@@ -2062,9 +2247,12 @@ async fn exit_codes() {
     fails(&["log", "general"], 2, "invalid", None, "Unrecognized subcommand 'log'. moot --help shows how.");
     let anywhere =
         "Sign in first: moot login https://chat.example.com/harbour-bikes, with the address of your workspace.";
-    for command in [&["channels"][..], &["watch"], &["account", "show"]] {
+    for command in [&["channels"][..], &["watch"], &["whoami"]] {
         fails(command, 3, "unauthorized", None, anywhere);
     }
+    let any_server =
+        "Sign in to the server first: moot login https://chat.example.com, with the address of your server.";
+    fails(&["account", "show"], 3, "unauthorized", None, any_server);
     let of_the_server = ["workspace", "list", "--server", "http://127.0.0.1:1"];
     let first = "Sign in to the server first: moot login http://127.0.0.1:1";
     fails(&of_the_server, 3, "unauthorized", None, first);
@@ -2549,6 +2737,69 @@ async fn project_folder_and_a_login() {
     assert_eq!(shop.run(&["channels", "--server", &there]).0, Some(0));
     shop.says(&["stop"], "moot stopped.");
     shop.fails(&["channels"], 6, NOT_HERE);
+}
+
+/// The server of a project, with no workspace, one and two, beside a login somewhere else.
+#[tokio::test]
+async fn project_folder_and_a_login_to_its_server() {
+    let home = tempfile::tempdir().unwrap();
+    let (_elsewhere, _, last) = signed_in(home.path()).await;
+    let shop = Project::with_moot(home.path(), "shop");
+    // No login of this folder, and the server does not run. The other login is still told about.
+    let shown = shop.run(&["whoami"]);
+    assert_eq!(shown.0, Some(0));
+    assert!(shown.1.starts_with(&format!("{NOT_HERE}\n\nYour other logins:\n{last}  @mia")), "{shown:?}");
+
+    let (server, link) = shop.start();
+    let url = server.url();
+    let res = open_setup_link(&server, &link.unwrap()).await;
+    let cookie = res.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string();
+    let there = format!("{url}/harbour-bikes");
+    shop.fails(&["workspace", "list"], 3, &format!("Sign in to the server first: moot login {url}"));
+    let secret = server_token(&server, &cookie, "manage").await;
+    let login = |args: &[&str], secret: &str| {
+        let mut child = shop.moot(args).stdin(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        child.stdin.take().unwrap().write_all(secret.as_bytes()).unwrap();
+        let out = child.wait_with_output().unwrap();
+        (out.status.code(), text(out.stderr))
+    };
+    let (code, said) = login(&["login", &url], &secret);
+    let which = format!("Signed in to the server {url} as @mia. Commands of the server in this project go there.\n");
+    assert!(code == Some(0) && said.ends_with(&which), "{said}");
+    // The last login is still the other one, and in this folder it does not count.
+    let who = |dir: &Path| {
+        let mut moot = moot(home.path());
+        let out = moot.args(["whoami", "--json"]).current_dir(dir).output().unwrap();
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    assert_eq!(who(home.path())["current"]["address"], json!(last));
+    let here = who(&shop.dir);
+    assert_eq!(here["current"]["problem"], json!(format!("Sign in first: moot login {there}")));
+    assert_eq!(here["others"].as_array().unwrap().len(), 2);
+    assert!(shop.run(&["workspace", "list"]).1.contains("harbour-bikes"));
+    assert!(shop.run(&["account", "show"]).1.contains("mia"));
+
+    // With a second one a command of a workspace has to say which. One of the server never does.
+    let next = json!({"name": "Studio", "address": "studio"}).to_string();
+    assert_eq!(post(&server, "workspace.create", &cookie, next).await.status(), 200);
+    assert_eq!(shop.run(&["workspace", "list"]).0, Some(0));
+    shop.fails(&["logout"], 2, &format!("Say which workspace: moot logout {there}, or moot logout {url}/studio"));
+
+    // Without one. No operation takes a workspace away yet, so the test does.
+    let file = shop.file("data/server.db");
+    let store = Store::open(&file, Kind::Server, Clock::default()).unwrap();
+    store.write(|tx, _| Ok(tx.execute_batch("UPDATE workspaces SET ready = 0")?)).await.unwrap();
+    let none = format!("There is no workspace here. Sign in with moot login {url}, then run moot workspace create.");
+    for command in [&["login"][..], &["channels"]] {
+        shop.fails(command, 4, &none);
+    }
+    assert_eq!(shop.run(&["account", "show"]).0, Some(0));
+    // Then the login of this folder is that of its server.
+    assert_eq!(shop.run(&["logout"]), (Some(0), String::new(), format!("Signed out of {url}.\n")));
+    shop.fails(&["logout"], 4, &none);
+    assert_eq!(who(home.path())["current"]["problem"], Value::Null);
+    drop(store);
+    shop.says(&["stop"], "moot stopped.");
 }
 
 /// What ends a server of a project, and what does not.
