@@ -76,6 +76,31 @@ test("E5-01 Ben changes name, picture and status @webkit", async ({ server }) =>
   await expect(face).toHaveCount(0);
 });
 
+test("the old picture does not come back for a moment when it is saved that it is gone", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("/");
+  // The answer comes before the event does.
+  await page.routeWebSocket("**/api/v1/events*", (ours) => { const theirs = ours.connectToServer(); theirs.onMessage((said) => { if (!String(said).includes("user.updated")) ours.send(said); }); });
+  await page.goto(PROFILE);
+  await pick(page, await drawn(page));
+  await expect(picture(page)).toHaveAttribute("src", /^blob:/); // before that there is nothing to save
+  await button(page, "Save changes").click();
+  await expect(picture(page)).toHaveAttribute("src", /^\/test\/files\//);
+  await button(page, "Remove").click();
+  await expect(picture(page)).toHaveCount(0);
+  const back = await page.getByRole("group", { name: "Picture" }).evaluateHandle((group) => {
+    const seen: string[] = [];
+    new MutationObserver(() => { for (const { src } of group.querySelectorAll("img")) seen.push(src); }).observe(group, { subtree: true, childList: true });
+    return seen;
+  });
+  const answer = page.waitForResponse("**/api/v1/user.update");
+  await button(page, "Save changes").click();
+  await answer;
+  await expect(button(page, "Save changes")).not.toHaveAttribute("aria-busy", "true");
+  await page.getByRole("link", { name: "Account" }).click(); // nothing is left to save, so nothing asks
+  await expect(page).toHaveURL(server.at("/settings/account"));
+  expect(await back.jsonValue()).toEqual([]);
+});
+
 test("what is wrong with it stands at the field, and what is not a picture is none", async ({ server }) => {
   const mia = await server.setup(), page = await mia.open(PROFILE);
   mia.expectErrors(/400/);

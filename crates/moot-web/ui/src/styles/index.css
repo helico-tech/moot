@@ -16,6 +16,13 @@
 /* A phone with room for a form and a button that stays in view below it: not beside its keyboard, nor on its side. */
 @custom-variant tall-phone { @media (width < 43.75rem) and (height >= 35rem) { :where(:root:not([data-keyboard])) & { @slot; } } }
 
+/* So little room that a dialog has none between its title and its buttons: a phone on its side, beside its keyboard. That of an
+   iPhone does not make the page lower, so lib/screen.ts says it. */
+@custom-variant low {
+  @media (height < 17rem) { @slot; }
+  &:where(:root[data-keyboard="low"], :root[data-keyboard="low"] *) { @slot; }
+}
+
 /* What the mouse does to a control; one that is off or busy takes no notice. Inside data-look="hover" a control looks
    like that by itself: this is how the kit shows it. */
 @custom-variant hover {
@@ -55,6 +62,7 @@
     --toasts: 0px;
     --dialog-top: max(calc(var(--screen) * 0.12), var(--toasts));
     --dialog-height: min(calc(var(--screen) * 0.76), calc(var(--screen) - var(--toasts) - 8px));
+    @variant low { --dialog-top: calc(var(--above) + max(8px, var(--toasts))); --dialog-height: calc(var(--screen) - max(8px, var(--toasts)) - 8px); }
   }
   #root { position: relative; top: var(--above); }
   * { @apply border-border; }
@@ -118,3 +126,6 @@
   [data-slide]::view-transition-new(root) { animation-duration: var(--fast) !important; }
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0s !important; }
 }
+
+/* Under 16 px iOS zooms into a field. A phone on its side has the sizes of a desktop for all else. */
+@media (pointer: coarse) { input, textarea, textarea + span { font-size: 1rem; } }

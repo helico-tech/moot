@@ -1,3 +1,6 @@
+/** Less than this is `low` in index.css, in px. */
+const LOW = 272;
+
 /**
  * What the keyboard of a phone leaves of the page, for the style sheet: `--screen`, `--above` and `--keyboard` in index.css. Chrome
  * and Firefox make the page itself smaller (`interactive-widget` in index.html), and then there is nothing to do. Safari lays the
@@ -21,7 +24,7 @@ export function followKeyboard() {
     style.setProperty("--screen", `${height}px`);
     style.setProperty("--above", `${above}px`);
     style.setProperty("--keyboard", `${Math.max(0, root.clientHeight - above - height)}px`);
-    dataset.keyboard = "";
+    dataset.keyboard = height < LOW ? "low" : "";
     if (opens) document.activeElement?.scrollIntoView({ block: "nearest" }); // in a form it can be below the edge by now
   };
   seen.addEventListener("resize", look);

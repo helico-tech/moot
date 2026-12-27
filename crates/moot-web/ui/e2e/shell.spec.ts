@@ -458,6 +458,18 @@ test("leaving while a part of the app is on its way is no failure, and who stays
   await held.abort();
   await expect(system).toBeVisible({ timeout: 10_000 });
   expect(opened, "without a reload").toBe(0);
+
+  // One can also have left before the part is asked for, here while the app still starts.
+  const boot = Promise.withResolvers<void>(), booting = Promise.withResolvers<void>();
+  await page.route("**/api/v1/client.boot", async (route) => { booting.resolve(); await boot.promise; await route.continue(); }, { times: 1 });
+  await page.route(part, (route) => route.abort(), { times: 1 });
+  await page.goto("/settings");
+  await booting.promise;
+  opened = 0;
+  await page.evaluate(() => { dispatchEvent(new Event("beforeunload")); });
+  boot.resolve();
+  await expect(system).toBeVisible({ timeout: 10_000 });
+  expect(opened, "without a reload").toBe(0);
 });
 
 test("a part of the app that is gone after an upgrade brings the new app", async ({ server }) => {
@@ -556,6 +568,7 @@ for (const [width, height] of [[1280, 900], [1280, 420], [390, 844], [390, 480]]
     refuse[0]!();
     await free(`${what}, one toast`, [says(1)]);
     refuse[1]!();
+    await free(`${what}, two`, [says(2), says(1)]); // or the third can be the first to come in
     refuse[2]!();
     await free(`${what}, three`, [says(3), says(2), says(1)]);
     if (what === "a form") await expect(dialog.getByRole("button", { name: "Save", exact: true })).toBeInViewport({ ratio: 1 });

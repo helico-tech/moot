@@ -261,8 +261,9 @@ async fn forget(app: &App, to: &Subscription) -> Result<(), String> {
     app.store.write(move |tx, _| store::end_subscription(tx, &old)).await.map_err(|e| e.to_string())
 }
 
-/// Takes away the subscriptions of sessions that have ended, in every workspace. Nothing goes to them any more in any case: see
-/// [`attempt`]. So a failure is only a line in the log, and the next clean-up does it.
+/// Takes away the subscriptions of sessions that have ended, in every workspace, and their word that somebody is there: from now on
+/// the pushes go to the other devices. Nothing goes to the ended ones any more in any case: see [`attempt`]. So a failure is only a
+/// line in the log, and the next clean-up does it.
 pub async fn end_old(server: &Server) {
     for app in server.workspaces() {
         if let Err(e) = end_old_in(&app).await {
@@ -272,7 +273,8 @@ pub async fn end_old(server: &Server) {
 }
 
 async fn end_old_in(app: &App) -> store::Result<()> {
-    let (sessions, now) = (app.store.read(store::subscribed_sessions).await?, app.clock.now());
+    let (mut sessions, now) = (app.store.read(store::subscribed_sessions).await?, app.clock.now());
+    sessions.extend(app.streams.sessions());
     if sessions.is_empty() {
         return Ok(());
     }
@@ -285,6 +287,8 @@ async fn end_old_in(app: &App) -> store::Result<()> {
     if ended.is_empty() {
         return Ok(());
     }
+    app.streams.end(&ended);
+    app.active();
     app.store.write(move |tx, _| store::end_subscriptions(tx, &ended)).await
 }
 

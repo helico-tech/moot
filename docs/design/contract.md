@@ -2161,8 +2161,8 @@ Kept in memory; after a restart everyone is away until their client speaks. No t
 - `away` takes effect at once. Losing the last stream without a word takes effect after 10 seconds, so a connection that
   breaks off for a moment does not show. A page that closes has said `away`, because the pushes go out from then on: so for whoever
   has no other tab a reload may show for as long as the new page takes to come.
-- A session that ends takes its own `active` with it, at once: whoever signs out at the desk gets the next push on the phone. An
-  `active` that another client of theirs has said since still counts.
+- A session that ends takes its own `active` with it, at once: whoever signs out at the desk gets the next push on the phone, also when
+  the connection of the desk had broken off before. An `active` that another client of theirs has said since still counts.
 - Pushes have a shorter rule: they go out again 2 minutes after the last `active`, or at `away`
   ([who is notified](#who-is-notified)). The dot stays for the full 10.
 - The web app says `active` on start and on input (pointer, key, focus), at most once a minute, and `away`
@@ -2457,6 +2457,8 @@ answers with `Clear-Site-Data: "cache"`, and the browser throws away all that it
 - In an older browser the files stay on its disk, with their names, until it needs the room or somebody clears its data. moot does
   not show them there: without a session the answer is 401.
 - The same goes for a browser whose session was ended from another device: it gets no such answer.
+- A notification that the device shows goes when somebody signs out there. When the session was ended from another device, it goes
+  when moot is open there or opens again; the server sends nothing more there in any case.
 - What somebody was writing can be in the browser's own files for bringing back tabs, which moot cannot clear.
 
 Chrome holds back this answer until it is done: 2 seconds with 20 000 files of all sites in its cache. In a workspace the app does

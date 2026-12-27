@@ -49,8 +49,8 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | M3 | [What the design review of M2.5 left: minor and polish](issues/M2.5-design-polish.md). Each goes with the story that touches the file |
 | M3 | [In the channel nothing leads to a reply that was not sent](issues/unsent-reply.md) |
 | M4 | [What the design review of M3 left: minor and polish](issues/M3-design-polish.md). Each goes with the story that touches the file |
+| M5 | [What the review of M4 left: minor and polish](issues/M4-design-polish.md). Each goes with the story that touches the file |
 | M4 | [The UX scan does not see a loading line that runs off the screen](issues/scan-skeletons.md) |
-| M4-06 | [The WebKit tests of 0.6.0 have never run](issues/webkit-first-run-m4.md) |
 | M6-03 | [`moot watch` does not go through a proxy](issues/watch-through-a-proxy.md) |
 | M5-09 | [The commands below a new token cannot be copied with a button](issues/copy-the-commands.md) |
 | M5-09 | [Nobody has signed in with a real login provider yet](issues/a-real-login-provider.md) |

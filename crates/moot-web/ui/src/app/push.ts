@@ -18,8 +18,9 @@ const choiceAt = (address: string) => `push${address}`;
 
 /** Why there is no switch, and what to do about it. */
 export const WHY = {
-  blocked: "Your browser blocks notifications from moot. Allow them in the browser’s site settings.",
-  install: "Add moot to your Home Screen first: Share, then Add to Home Screen.",
+  // An iPhone has them only for an app on the Home Screen, and that has no browser around it.
+  blocked: isApple() ? "Notifications from moot are turned off on this device. Turn them on in the Settings app, under Notifications, moot." : "Your browser blocks notifications from moot. Allow them in the browser’s site settings.",
+  install: "To get notifications on this device, add moot to your Home Screen: Share, then Add to Home Screen. Then open it there and turn them on.",
   none: "This browser can’t show notifications from moot.",
 };
 
@@ -117,9 +118,9 @@ export const turnOff = () => inTurn(async () => {
 /** What to say when it could not be turned on. */
 export const whyNot = (error: unknown) => (error instanceof ApiError && error.code !== "network" ? error.message : "Can’t turn on notifications on this device. Try again.");
 
-/** For somebody who has just said what they want to hear about. Who turned them off on this device has chosen that. */
-export async function wantPushes() {
-  if (kept(choiceAt(base())) === "off") return;
+/** For somebody who has just said what they want to hear about. Who turned them off on this device has chosen that, unless they press `here` for it. */
+export async function wantPushes(here = false) {
+  if (!here && kept(choiceAt(base())) === "off") return;
   try {
     const now = await turnOn();
     if (now !== "on" && now !== "off") toast(WHY[now]);
@@ -128,17 +129,22 @@ export async function wantPushes() {
   }
 }
 
+const registrations = () => navigator.serviceWorker.getRegistrations();
+/** Takes away the notifications that this device still shows: they have the text of messages. */
+const close = async (registration: ServiceWorkerRegistration) => { for (const shown of await registration.getNotifications()) shown.close(); };
+
 /**
- * Ends the subscriptions in this browser, in every workspace that does not keep its own, and takes away the notifications that it still shows:
- * they have the text of messages. One that fails holds up no other, and the next page tries it again.
+ * Ends the subscriptions in this browser, in every workspace that does not keep its own, and what it still shows of them.
+ * One that fails holds up no other, and the next page tries it again.
  */
 async function end(keeps: (address: string) => boolean) {
-  await Promise.allSettled((await navigator.serviceWorker.getRegistrations()).map(async (registration) => {
+  await Promise.allSettled((await registrations()).map(async (registration) => {
     if (keeps(new URL(registration.scope).pathname.slice(0, -1))) return;
+    await close(registration); // a browser can take long to end it
     try {
       await (await registration.pushManager.getSubscription())?.unsubscribe();
-    } finally { // and not before it: another one could still come
-      for (const shown of await registration.getNotifications()) shown.close();
+    } finally { // and once more: another one could still come until then
+      await close(registration);
     }
   }));
 }
@@ -165,6 +171,11 @@ export async function startPushes(account: number) {
 /** Nobody is signed in here any more: their subscriptions and notifications go, in every workspace. The server has forgotten them already. */
 export async function endPushes() {
   if (canPush()) await inTurn(async () => { if (!inUse()) await end(() => false); });
+}
+
+/** For the sign-in page. Who was signed out from another device keeps what they chose here for when they are back; the messages that are shown go. */
+export async function hidePushes() {
+  if (canPush()) await inTurn(async () => { await Promise.allSettled((await registrations()).map(close)); });
 }
 
 /** Goes to the message of a notification that was pressed, when this window is the one that the worker picked. */

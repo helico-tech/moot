@@ -338,7 +338,7 @@ stream with that `seq`. Nothing can fall between the two, as long as every list 
 Worked out when a message is written: mentioned people, the other people of a DM, and people in
 the thread, each cut down by their channel and personal notify level. The web app shows unread
 counts and plays no sound. Another workspace with something new has a mark in the switcher. Web Push reaches people who have not
-used moot in the last 2 minutes; it needs HTTPS or localhost, as signing in does, and is switched on per workspace.
+used that workspace in the last 2 minutes; it needs HTTPS or localhost, as signing in does, and is switched on per workspace.
 
 ## MCP
 

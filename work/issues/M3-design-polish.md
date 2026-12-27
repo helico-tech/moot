@@ -17,18 +17,16 @@ When a problem is fixed, take its line out, and delete this file with the last o
   message", with a budget of 100, on a Mac busy with other work. 0.3.0 gave similar times under the same load.
   **Do:** Run it once on a calm machine before the release. Still near 100: an issue of its own. Do not raise the
   budget.
-- **M3-06: `release.yml`, the job `program`, `moot.service`** (minor; R1-186). Not verified, only read: the Linux
-  programs on the oldest Debian and Ubuntu and on Alpine, the systemd unit with its restart, and that `release.yml`
-  makes the archives and SHA256SUMS. **Do:** See `program` green on GitHub before the tag; after it, run the archive
-  in the three containers and the unit in a systemd one.
-- **sending a message** (minor; R1-187). p95 was 8 ms of the 10 allowed in the best run. **Do:**
-  [message-send-speed.md](message-send-speed.md).
+- **M3-06: the Linux programs, `moot.service`** (minor; R1-186). 0.5.0 has the three archives and SHA256SUMS, and each
+  program ran where it was built. Not verified, only read: the Linux programs on the oldest Debian and Ubuntu and on
+  Alpine, and the systemd unit with its restart. **Do:** Run the archive in the three containers and the unit in a
+  systemd one.
 - **a reply that was not sent** (minor; R1-188). Nothing in the channel leads to it. **Do:**
   [unsent-reply.md](unsent-reply.md).
 - **open files, uploads** (minor; R1-189). A Homebrew service can have 256 open files, and one person can fill the
   disk with uploads. **Do:** [open-files.md](open-files.md) and [upload-quota.md](upload-quota.md), both with M6-03.
-- **first screen's JavaScript** (minor; R1-190). 335.2 of the 340 KB are used. **Do:** Load a part of it later before
-  M4 adds to it.
+- **first screen's JavaScript** (minor; R1-190). 337.4 of the 340 KB are used, with M5. **Do:** The same as
+  R1-183 in [M2](M2-design-polish.md).
 - **settings/list, server/workspaces**, phone, both themes (minor; R1-120, R1-134). Two second lines are not in ui.md,
   section 8: "Your handle, passkeys and devices" and "Everyone with an account on this server". **Do:** Add both.
 - **`crates/moot/src/cli.rs`, `--server`** (polish; R1-191). The help says "[default: http://localhost:8484]", but in

@@ -119,3 +119,5 @@ export const useImageViewer = dialog(({ ImageViewer }) => ImageViewer);
 
 /** On `/channels`. */
 export const ChannelList = late(async () => ({ default: (await get()).ChannelList }));
+/** In the dialog with all keys. */
+export const ShortcutList = late(async () => ({ default: (await get()).ShortcutList }));

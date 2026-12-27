@@ -19,7 +19,7 @@ export function Choice({ label, hint, indent, className, children }: Props) {
   const id = useId();
   return (
     <div className={className}>
-      <label className="group flex min-h-6 w-fit items-center gap-2 text-sm has-[>[aria-disabled=true]]:opacity-50 max-sm:min-h-11 max-sm:gap-3">
+      <label className="group flex min-h-6 w-fit items-center gap-2 text-sm has-[>[aria-disabled=true]]:opacity-50 max-sm:min-h-11 max-sm:gap-3 max-sm:py-2.5">
         {children({ "aria-label": label, "aria-describedby": hint && id })}
         {label}
       </label>

@@ -59,19 +59,28 @@ What changed for people who use or host moot. Newest first.
 
 ## 0.6.0 (not released yet)
 
-- Get a notification for what is for you, also when moot is closed: switch it on in Settings, Notifications, for each device and each workspace. Choose there what for: mentions, direct messages and your threads, every message, or nothing. The bell at the top of a channel sets that one apart. Pressing a notification opens moot at the message. Whoever is looking at moot gets none.
-- For that moot needs HTTPS, and the server must be able to reach the push service of the browser, such as Google's, Mozilla's or Apple's. They pass on what they cannot read. There is nothing to set up.
-- Put moot on your phone: "Add to Home Screen" makes an app of it, with its own icon, for all your workspaces. On an iPhone that is also what notifications need. In Chrome and Edge on a computer it is "Install".
+### When you upgrade
+
+- **From 0.5.0** everything comes along, and everybody stays signed in. Put the new program in the place of the old one, or pull the new image, and start moot again: the README has the commands.
+- Before it changes a workspace's database, moot makes a copy beside it: `workspaces/<number>/moot.db.v2` in the data folder. You need it only to go back: 0.5.0 does not start on a database that 0.6.0 has changed. For that, stop moot, put the copy of each workspace in the place of its `moot.db`, and remove `moot.db-wal` and `moot.db-shm` beside it. What was written since is lost then. Remove the copy when you are happy with the new version.
+- **From 0.4.0** it is the same, with a copy `moot.db.v1`, and see "When you upgrade" of 0.5.0 below.
+
+### What is new
+
+- Get a notification for what is for you, also when moot is closed: switch it on in Settings, Notifications, for each device and each workspace. Choose there what for: mentions, direct messages and your threads, every message, or nothing. The bell at the top of a channel sets that one apart. Pressing a notification opens moot at the message. Whoever used that workspace in the last 2 minutes gets none, on any of their devices.
+- While a device shows no notifications the bell says so, with a button to turn them on, or why they cannot be.
+- For that moot needs HTTPS, or localhost, and the server must be able to reach the push service of the browser, such as Google's, Mozilla's or Apple's. They pass on what they cannot read. There is nothing to set up.
+- Put moot on your phone: "Add to Home Screen" makes an app of it, with its own icon, for all your workspaces. On an iPhone that is also what notifications need. In Chrome and Edge on a computer it is "Install". No real Android phone has tried it yet.
 - On a phone pages slide in and out, the box for a message stays on the keyboard, and nothing is under the notch or the home bar.
-- Sign out, and the notifications that the device still shows go too, and so do the pictures and files that the browser had kept. A Firefox before 138 and a Safari before 17 keep those files until you clear their data.
-- See who is there: a green dot is somebody who used moot in the last 10 minutes, a ring is somebody who is away. The people of a channel start with who is there.
+- Sign out, and the notifications that the device still shows go too, and so do the pictures and files that the browser had kept. When you end the sign-in of a device from another one, its notifications go once moot is open there. A Firefox before 138 and a Safari before 17 keep those files until you clear their data.
+- See who is there: a green dot is somebody who used moot in the last 10 minutes, a ring is somebody who is away. The people of a channel start with who is there, and have their status beside their name.
 - See who is writing, below the messages. Nobody is told that you write in a thread.
 - Settings, Profile: your name, a status such as "At the workshop", and a picture, which moot cuts to a square. They are those of one workspace, so you can have others in another one. Leave the page with a change that you did not save, and moot asks first.
 - "New message" has a "Cancel", as every form.
 - The emoji on a phone take the full width of the sheet.
 - Over HTTP: `user.update`, `presence.set` and `typing.start`, and for a browser `push.key`, `push.subscribe` and `push.unsubscribe`.
 
-## 0.5.0 (not released yet)
+## 0.5.0 (2026-12-27)
 
 ### When you upgrade
 

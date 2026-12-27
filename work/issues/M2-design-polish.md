@@ -41,7 +41,7 @@ the same commit. When a problem is fixed, take its line out, and delete this fil
   the tap, and check that the data of 0.2.0 is found.
 - **work/queue.md** (polish; R1-182). Four issues stood "with M2" and its stories are done. **Do:** Move what stays open
   to M3 in the release commit.
-- **first screen's JavaScript** (polish; R1-183). 339.6 of the 340 KB were used with M4. With M5 "New message" and its field load later. **Do:** Before the picture viewer
+- **first screen's JavaScript** (polish; R1-183). 337.4 of the 340 KB are used, with M5: "New message" and its field load later now, and so do the keyboard shortcuts. **Do:** Before the picture viewer
   or search load a part later. Not the panes People and Profile with `late`: it saves 1.3 KB, and the pane then does not
   get the focus when it opens.
 

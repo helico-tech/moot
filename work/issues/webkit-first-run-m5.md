@@ -4,4 +4,4 @@
 
 WebKit does not run on the computer where M5 was made. The tests of 0.7.0 with `@webkit` in their name, such as "E4-02 bot" and "E5-03 a deactivated user", ran in Chromium only.
 
-**Do:** look at their first run at GitHub before the release, as with [those of 0.6.0](webkit-first-run-m4.md).
+**Do:** look at their first run at GitHub before the release. In the first run of 0.6.0 one found a real fault: a picture that somebody took away came back for a moment.

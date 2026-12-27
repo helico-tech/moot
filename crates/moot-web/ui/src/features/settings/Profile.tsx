@@ -55,6 +55,7 @@ function You() {
     try {
       const { user } = await call("user.update", { name, status, ...(picked ? { avatar_id: (await upload(picked.file)).id } : { remove_avatar: picked === null }) });
       putUser(qc, user);
+      await new Promise((then) => setTimeout(then)); // the page hears of it a moment later: until then the old picture would be back
       // Else somebody went on meanwhile.
       setName((now) => (now === name ? undefined : now));
       setStatus((now) => (now === status ? undefined : now));

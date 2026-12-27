@@ -68,13 +68,13 @@ export async function deliver(page: Page, workspace: string, push: Record<"title
   await cdp.send("ServiceWorker.deliverPushMessage", { origin, registrationId: await known, data: JSON.stringify(push) });
   await worker.evaluate("self.shown");
   await cdp.detach();
-  return worker.evaluate("registration.getNotifications().then((all) => all.map(({ title, body, tag, data }) => ({ title, body, tag, url: data.url })))");
+  return worker.evaluate("registration.getNotifications().then((all) => (self.newest = all.at(-1), all).map(({ title, body, tag, data }) => ({ title, body, tag, url: data.url })))");
 }
 
-/** Presses the only notification. Gives the addresses that it opened a new window for: without a real press the browser opens none, and gives none the focus. */
+/** Presses the notification that came last, as `deliver` found it: asked once more, Chromium can have lost it. Gives the addresses that it opened a new window for: without a real press the browser opens none, and gives none the focus. */
 export async function pressNotification(page: Page, workspace: string) {
   return (await workerOf(page, workspace)).evaluate(`(async () => {
-    const opened = [], [notification] = await registration.getNotifications();
+    const opened = [], notification = self.newest;
     clients.openWindow = async (url) => { opened.push(url); return null; };
     WindowClient.prototype.focus = async function () { return this; };
     let done;
