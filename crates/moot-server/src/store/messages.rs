@@ -2,11 +2,15 @@ use moot_api::{Message, MessagePage, ThreadState, Time};
 use rusqlite::{OptionalExtension, Row, Transaction, params, types::Type};
 use serde::de::DeserializeOwned;
 
-use super::{Result, channels::can_read};
+use super::{
+    Result,
+    channels::can_read,
+    files::{self, file_json},
+};
 use crate::mentions::Named;
 
 /// What a `Message` is made from, in the order `message_of` reads it.
-const MESSAGE: &str =
+const MESSAGE: &str = concat!(
     "m.id, m.channel_id, m.user_id, m.text, m.thread_id, m.nonce, m.created_at, m.edited_at, m.deleted_at,
     m.reply_count, m.last_reply_at,
     iif(m.reply_count = 0, '[]', (SELECT json_group_array(user_id ORDER BY newest DESC) FROM (
@@ -16,11 +20,14 @@ const MESSAGE: &str =
     (SELECT json_group_array(user_id) FROM mentions WHERE message_id = m.id),
     (SELECT json_group_array(json_object('emoji', emoji, 'user_ids', json(users)) ORDER BY first)
      FROM (SELECT emoji, min(created_at) AS first, json_group_array(user_id ORDER BY created_at) AS users
-           FROM reactions WHERE message_id = m.id GROUP BY emoji))";
+           FROM reactions WHERE message_id = m.id GROUP BY emoji)),
+    (SELECT json_group_array(",
+    file_json!(),
+    " ORDER BY f.id) FROM files f WHERE f.message_id = m.id)"
+);
 /// A deleted one still shows when it has replies.
 const SHOWN: &str = "(m.deleted_at IS NULL OR m.reply_count > 0)";
 
-// shortcut: nothing writes files yet, upgrade when M3 brings them
 fn message_of(r: &Row) -> rusqlite::Result<Message> {
     let time = |column| Ok::<_, rusqlite::Error>(r.get::<_, Option<i64>>(column)?.map(Time));
     Ok(Message {
@@ -36,7 +43,7 @@ fn message_of(r: &Row) -> rusqlite::Result<Message> {
         reply_count: r.get(9)?,
         last_reply_at: time(10)?,
         reply_user_ids: list(r, 11)?,
-        files: Vec::new(),
+        files: list(r, 15)?.into_iter().map(files::with_url).collect(),
         reactions: list(r, 14)?,
         mentions: list(r, 12)?,
         notifies: list(r, 13)?,
@@ -117,12 +124,14 @@ pub fn set_mentions(tx: &Transaction, id: i64, thread: Option<i64>, named: &Name
     Ok(())
 }
 
-/// The row stays, without its text and its reactions, and is for nobody any more. The thread that a reply was in counts what is left.
-pub fn delete_message(tx: &Transaction, id: i64, now: Time) -> Result<()> {
+/// The row stays, without its text, its reactions and its files, and is for nobody any more. The thread that a reply was in counts
+/// what is left. Gives the sha256 of each file: the bytes go once this is committed.
+pub fn delete_message(tx: &Transaction, id: i64, now: Time) -> Result<Vec<String>> {
     tx.execute("UPDATE messages SET text = '', deleted_at = ?1 WHERE id = ?2", params![now.0, id])?;
     tx.execute("DELETE FROM mentions WHERE message_id = ?1", [id])?;
     tx.execute("DELETE FROM reactions WHERE message_id = ?1", [id])?;
-    count_replies(tx, id)
+    count_replies(tx, id)?;
+    files::remove_files_of(tx, id)
 }
 
 /// What the thread of a reply is now. A message that stands in the channel itself has none to tell of.

@@ -41,6 +41,8 @@ pub struct Options {
     pub data: Option<PathBuf>,
     /// The made-up team, in memory.
     pub demo: bool,
+    /// `MOOT_MAX_UPLOAD`. 0: as without it.
+    pub max_upload: u64,
 }
 
 /// A running server, and its workspace at `/test`.
@@ -295,7 +297,10 @@ async fn run(
     clock: Clock,
     o: &Options,
 ) -> (Server, oneshot::Sender<()>, JoinHandle<()>) {
-    let settings = Settings { clock, limits: o.limits, times: o.times, url: o.url.clone() };
+    let mut settings = Settings { clock, limits: o.limits, times: o.times, url: o.url.clone(), ..Default::default() };
+    if o.max_upload > 0 {
+        settings.max_upload = o.max_upload;
+    }
     let server = match o.demo {
         true => demo::server(settings).await.unwrap(),
         false => Server::open(dir.path(), settings).await.unwrap(),
@@ -487,6 +492,16 @@ impl Client {
         made["url"].as_str().unwrap().split_once("/invite#").unwrap().1.to_string()
     }
 
+    /// Uploads a file that must be taken: its id.
+    pub async fn upload(&self, name: &str, kind: &str, bytes: &[u8]) -> i64 {
+        let path = format!("/{}/api/v1/files?{}", self.address, name_query(name));
+        let request = self.request(Method::POST, &path);
+        let res = self.raw(request.header("content-type", kind).body(bytes.to_vec())).await;
+        let (status, body) = (res.status(), res.json::<Value>().await.unwrap());
+        assert_eq!(status, 200, "{name}: {body}");
+        body["id"].as_i64().unwrap()
+    }
+
     /// The start of any request, with this client's headers.
     pub fn request(&self, method: Method, path: &str) -> reqwest::RequestBuilder {
         // Else no connection is kept: it would not live through a restart of the server.
@@ -627,4 +642,10 @@ pub fn names(events: &[Value]) -> Vec<&str> {
 /// An empty input.
 pub fn nothing() -> Value {
     json!({})
+}
+
+/// `name=…` of an upload, as a browser writes it.
+pub fn name_query(name: &str) -> String {
+    let url = reqwest::Url::parse_with_params("http://x/", [("name", name)]).unwrap();
+    url.query().unwrap().to_string()
 }
