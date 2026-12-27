@@ -498,3 +498,9 @@ the same commit. When a problem is fixed, take its line out, and delete this fil
   button still covers a part of the password field. **Do:** Let the bar scroll with the form below 600 px.
 - **conversation/archived**, desktop, light (after R1-136). When a channel is archived under your hands, nothing says
   that your text is kept. **Do:** Say so, or show it with Copy.
+
+## Left from the last round before 0.3.0
+
+- **N3.** The same error comes again while the focus is in its notice: the new notice takes the place of the old one, and the focus is lost.
+- **R5-02.** On a low phone screen a notice can lie on the emoji sheet.
+- **R5-03.** ⌘K while Esc still loads the newest message of a long channel: when the palette closes, the focus is on nothing.
