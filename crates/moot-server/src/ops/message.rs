@@ -6,7 +6,7 @@ use moot_api::{
 use super::channel::can_write;
 use super::{Cx, invalid};
 use crate::store::{self, Out, Part, Sent, Transaction};
-use crate::{App, auth, mentions, text};
+use crate::{App, auth, mentions, push, text};
 
 /// The longest page of messages. Whoever asks for more gets this.
 const LONGEST: u32 = 200;
@@ -25,14 +25,14 @@ pub async fn send(app: &App, cx: &Cx, input: SendMessage) -> Result<Message, Api
     }
     input.nonce.as_deref().map_or(Ok(()), text::nonce).map_err(|e| e.at("nonce"))?;
     let now = app.clock.now();
-    let message = app.store.write(move |tx, out| {
+    let send = move |tx: &Transaction, out: &mut Out| {
         let channel = store::readable(tx, &input.channel, me)?;
         // Before the rest: whoever tries again gets the answer that was lost, also when the channel has been archived since.
         if let Some(nonce) = &input.nonce
             && let Some(first) = store::message_with_nonce(tx, me, nonce)?
         {
             // It can be in another channel, and one that they are out of since.
-            return if store::can_read(tx, first.channel_id, me)? { Ok(first) } else { Err(gone().into()) };
+            return if store::can_read(tx, first.channel_id, me)? { Ok((first, false)) } else { Err(gone().into()) };
         }
         can_write(tx, channel, me)?;
         let thread = input.thread.map(|id| root(tx, channel, id)).transpose()?;
@@ -47,9 +47,18 @@ pub async fn send(app: &App, cx: &Cx, input: SendMessage) -> Result<Message, Api
             user_id: None,
             body: EventBody::MessageCreated { message: message.clone(), thread: store::thread_of(tx, &message)? },
         });
+        Ok((message, true))
+    };
+    let app = app.clone();
+    // Also when whoever wrote it is gone in between: else nobody hears of what they said last.
+    let to_the_end = auth::to_the_end(async move {
+        let (message, is_new) = app.store.write(send).await?;
+        if is_new {
+            push::tell(&app, message.id);
+        }
         Ok(message)
     });
-    Ok(message.await?)
+    to_the_end.await
 }
 
 pub async fn list(app: &App, cx: &Cx, input: ListMessages) -> Result<MessagePage, ApiError> {

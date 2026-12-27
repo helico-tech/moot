@@ -2583,6 +2583,159 @@
         }
       }
     },
+    "/{workspace}/api/v1/push.key": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "push.key",
+        "summary": "The public key that a browser subscribes to this workspace's pushes with.",
+        "tags": [
+          "push"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Nothing"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushKey"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/{workspace}/api/v1/push.subscribe": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "push.subscribe",
+        "summary": "Sends pushes to this browser, for as long as you are signed in there.",
+        "tags": [
+          "push"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubscribePush"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Nothing"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/{workspace}/api/v1/push.unsubscribe": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "push.unsubscribe",
+        "summary": "Sends no more pushes to this browser.",
+        "tags": [
+          "push"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnsubscribePush"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Nothing"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/{workspace}/api/v1/invite.create": {
       "parameters": [
         {
@@ -3772,6 +3925,42 @@
           "away"
         ],
         "description": "Whether somebody is there. Bots have none."
+      },
+      "SubscribePush": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "description": "Where the push service takes them, from the browser's subscription"
+          },
+          "p256dh": {
+            "type": "string",
+            "description": "The browser's public key, in base64url"
+          },
+          "auth": {
+            "type": "string",
+            "description": "The secret that goes with it, in base64url"
+          }
+        },
+        "required": [
+          "endpoint",
+          "p256dh",
+          "auth"
+        ]
+      },
+      "UnsubscribePush": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "description": "The one that the browser subscribed with"
+          }
+        },
+        "required": [
+          "endpoint"
+        ]
       },
       "CreateInvite": {
         "type": "object",
@@ -5923,6 +6112,19 @@
           "truncated",
           "next_cursor"
         ]
+      },
+      "PushKey": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "In base64url: the `applicationServerKey`"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "description": "What a browser asks its push service with."
       },
       "NewInvite": {
         "type": "object",

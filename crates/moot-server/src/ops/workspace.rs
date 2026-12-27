@@ -6,7 +6,7 @@ use moot_api::{
 use super::{Cx, account, channel};
 use crate::folder::Owner;
 use crate::store::{self, NewUser, Out, Sent, Transaction, Uid};
-use crate::{App, Server, auth, log, text};
+use crate::{App, Server, auth, log, push, text};
 
 /// From the server's own database: no workspace is opened for it.
 pub async fn list(server: &Server, _: &Cx, _: Nothing) -> Result<List<ServerWorkspace>, ApiError> {
@@ -50,6 +50,7 @@ pub fn first_things(tx: &Transaction, out: &mut Out, owner: &Owner, name: &str, 
     let id = store::add_user(tx, &user, now)?;
     let general = store::add_channel(tx, ChannelKind::Public, "general", "", id, now)?;
     store::name_workspace(tx, name, general)?;
+    push::make_key(tx)?;
     let bodies = [
         EventBody::WorkspaceUpdated { workspace: store::workspace(tx)? },
         EventBody::UserCreated { user: store::me(tx, id)?.user },

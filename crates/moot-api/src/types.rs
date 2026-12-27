@@ -817,6 +817,31 @@ fn ten() -> u32 {
     10
 }
 
+/// What a browser asks its push service with.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct PushKey {
+    /// In base64url: the `applicationServerKey`
+    pub key: String,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SubscribePush {
+    /// Where the push service takes them, from the browser's subscription
+    pub endpoint: String,
+    /// The browser's public key, in base64url
+    pub p256dh: String,
+    /// The secret that goes with it, in base64url
+    pub auth: String,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UnsubscribePush {
+    /// The one that the browser subscribed with
+    pub endpoint: String,
+}
+
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreateInvite {

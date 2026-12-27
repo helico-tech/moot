@@ -3,8 +3,9 @@
 use std::path::Path;
 
 use moot_api::{ApiError, ErrorCode, ServerWorkspace, Time};
-use rusqlite::{Row, Transaction, params};
+use rusqlite::{OptionalExtension, Row, Transaction, params};
 
+use super::accounts::SESSION;
 use super::{Result, Uid, look_into, version};
 
 /// Where a workspace is.
@@ -107,4 +108,11 @@ pub fn set_memberships(tx: &Transaction, workspace_id: i64, accounts: &[Uid]) ->
 pub fn workspaces_of(tx: &Transaction, account_id: i64) -> Result<Vec<i64>> {
     let mut all = tx.prepare_cached("SELECT workspace_id FROM memberships WHERE account_id = ?1")?;
     Ok(all.query_map([account_id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+}
+
+/// How many workspaces the person of this session is in. `None`: it has ended.
+pub fn workspaces_of_session(tx: &Transaction, session: i64, now: Time) -> Result<Option<u32>> {
+    let sql = "SELECT (SELECT count(*) FROM memberships m WHERE m.account_id = s.account_id)
+               FROM sessions s WHERE s.id = ?1 AND s.last_used_at > ?2";
+    Ok(tx.prepare_cached(sql)?.query_row([session, now.0 - SESSION], |r| r.get(0)).optional()?)
 }

@@ -10,6 +10,7 @@ mod invite;
 mod message;
 mod passkey;
 mod presence;
+pub mod push;
 mod search;
 mod server;
 mod setup;
