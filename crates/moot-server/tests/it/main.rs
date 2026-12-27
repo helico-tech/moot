@@ -2,6 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // clippy.toml covers `#[test]` functions, not their helpers
 
 mod access;
+mod asking;
 mod contract;
 mod demo;
 mod events;

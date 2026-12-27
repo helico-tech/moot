@@ -51,6 +51,28 @@ pub async fn revoke(app: &App, cx: &Cx, input: RevokeInvite) -> Result<Done, Api
     Ok(Done {})
 }
 
+pub mod asks {
+    use super::*;
+    use crate::ops::question::{Asked, thousands};
+    use crate::time;
+
+    /// One that no longer works lets nobody in already.
+    pub async fn revoke(app: &App, cx: &Cx, input: RevokeInvite) -> Result<Asked, ApiError> {
+        let (of, now) = (whose(cx)?, app.clock.now());
+        let asked = app.store.read(move |tx| {
+            let open = store::invite(tx, input.invite_id, of, now)?;
+            let lines = open.map(|invite| {
+                let by = store::user(tx, &UserRef::Id(invite.created_by))?.handle;
+                let (uses, most) = (thousands(invite.uses), thousands(invite.max_uses));
+                let until = time::day(invite.expires_at, now);
+                Ok::<_, store::Error>(vec![format!("made by @{by}, {uses} of {most} used, works until {until}")])
+            });
+            Asked::new(input, lines.transpose()?)
+        });
+        Ok(asked.await?)
+    }
+}
+
 /// Whose invites somebody sees and may cancel: their own. `None`: everyone's, for an admin.
 fn whose(cx: &Cx) -> Result<Option<i64>, ApiError> {
     let caller = cx.caller()?;

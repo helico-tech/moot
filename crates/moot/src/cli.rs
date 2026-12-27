@@ -2,14 +2,14 @@
 //! `user.list` in a workspace.
 
 use std::error::Error;
-use std::io::{Read, Write};
+use std::io::{BufRead, IsTerminal, Read, Write};
 use std::net::{IpAddr, SocketAddr};
 use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::error::ErrorKind;
 use clap::{Arg, ArgAction, ArgMatches, Command};
-use moot_api::{ApiError, ErrorCode, NOUNS, OPS, Op, Scope, Who};
+use moot_api::{About, ApiError, ErrorCode, NOUNS, OPS, Op, Scope, Who};
 use moot_server::{auth, log};
 use reqwest::redirect::Policy;
 use serde_json::{Map, Value, json};
@@ -95,7 +95,16 @@ pub fn run(name: &str, args: &ArgMatches) -> ExitCode {
         }
         let output = match op.id {
             "message.send" => send(&client, input).await?,
-            _ => client.call(op.id, &input).await?,
+            _ => match client.call(op.id, &input).await {
+                Err(e) if !as_json && at_a_terminal() && e.about().is_some() => {
+                    if !e.about().is_some_and(|about| go_on(&about)) {
+                        return Err(Failure::here(ErrorCode::Invalid, "Nothing happened."));
+                    }
+                    input["sure"] = true.into();
+                    client.call(op.id, &input).await?
+                }
+                done => done?,
+            },
         };
         if as_json {
             return Ok((show::json(&output) + "\n", None));
@@ -237,6 +246,21 @@ pub fn address(scope: Scope, who: Who, args: &ArgMatches) -> Result<Address, Fai
     }
 }
 
+/// Whether somebody is there to ask. A program gets the refusal.
+fn at_a_terminal() -> bool {
+    std::io::stdin().is_terminal() && std::io::stderr().is_terminal()
+}
+
+/// Shows what a command would do, and asks whether to.
+fn go_on(about: &About) -> bool {
+    log(plain(&about.question()));
+    about.below().for_each(|line| log(plain(&line)));
+    let (mut stderr, mut answer) = (std::io::stderr(), String::new());
+    let _ = write!(stderr, "Go on? [y/N] ").and_then(|()| stderr.flush());
+    let read = std::io::stdin().lock().take(100).read_line(&mut answer);
+    read.is_ok() && matches!(answer.trim().to_lowercase().as_str(), "y" | "yes")
+}
+
 /// All of stdin. More than a message can have is for the server to refuse.
 fn stdin() -> Result<String, Failure> {
     let (mut text, most) = (String::new(), 1 << 20);
@@ -373,6 +397,12 @@ impl Failure {
         self.error.get("message").and_then(Value::as_str).unwrap_or_default()
     }
 
+    /// What it would do, when the server wants to hear first that somebody means it.
+    fn about(&self) -> Option<About> {
+        let is_question = self.error.get("field").is_some_and(|field| field == "sure");
+        serde_json::from_value(self.error.get("about").filter(|_| is_question)?.clone()).ok()
+    }
+
     /// Whether the same may work later.
     pub fn is_for_now(&self) -> bool {
         self.exit() == 6
@@ -397,6 +427,7 @@ impl Failure {
             log(show::json(&json!({ "error": self.error })));
         } else {
             log(plain(self.message()));
+            self.about().iter().flat_map(About::below).for_each(|line| log(plain(&line)));
         }
         ExitCode::from(exit)
     }

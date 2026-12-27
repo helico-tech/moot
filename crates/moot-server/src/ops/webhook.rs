@@ -1,10 +1,11 @@
 use moot_api::{
     ApiError, ChannelRef, CreateWebhook, DeleteWebhook, Done, ErrorCode, EventBody, List, NewWebhook, Nothing, Role,
-    UserRef, Webhook, WebhookKind,
+    Time, UserRef, Webhook, WebhookKind,
 };
 use reqwest::Url;
 
-use super::{Cx, channel, invalid};
+use super::{ADMINS, Cx, channel, invalid};
+use crate::auth::Caller;
 use crate::store::{self, Handles, NewUser, Sent, Transaction, Way};
 use crate::{App, auth, hooks, text};
 
@@ -12,7 +13,7 @@ use crate::{App, auth, hooks, text};
 const MOST: u32 = 50;
 
 pub async fn create(app: &App, cx: &Cx, input: CreateWebhook) -> Result<NewWebhook, ApiError> {
-    let me = cx.caller()?.id;
+    let caller = cx.caller()?.clone();
     let runs_the_server = cx.account()?.server_admin;
     let name = input.name.map(|name| text::name(&name)).transpose().map_err(|e| e.at("name"))?;
     match input.kind {
@@ -22,7 +23,7 @@ pub async fn create(app: &App, cx: &Cx, input: CreateWebhook) -> Result<NewWebho
             }
             let name = name.ok_or_else(|| invalid("Enter a name.").at("name"))?;
             let channel = input.channel.ok_or_else(|| invalid("Pick a channel.").at("channel"))?;
-            incoming(app, cx, me, name, channel).await
+            incoming(app, cx, caller, name, channel).await
         }
         WebhookKind::Outgoing => {
             if input.channel.is_some() {
@@ -30,12 +31,18 @@ pub async fn create(app: &App, cx: &Cx, input: CreateWebhook) -> Result<NewWebho
             }
             let (url, host) = address(input.url.as_deref().unwrap_or_default()).map_err(|e| e.at("url"))?;
             hooks::check(app, &url, runs_the_server).await.map_err(|e| e.at("url"))?;
-            outgoing(app, me, name.unwrap_or(host), url.into()).await
+            outgoing(app, caller, name.unwrap_or(host), url.into()).await
         }
     }
 }
 
-async fn incoming(app: &App, cx: &Cx, me: i64, name: String, channel: ChannelRef) -> Result<NewWebhook, ApiError> {
+async fn incoming(
+    app: &App,
+    cx: &Cx,
+    caller: Caller,
+    name: String,
+    channel: ChannelRef,
+) -> Result<NewWebhook, ApiError> {
     let address = cx.browser.address.as_deref();
     let address = address.ok_or_else(|| invalid("This request doesn’t say at which address people open moot."))?;
     let token = auth::secret()?;
@@ -46,7 +53,7 @@ async fn incoming(app: &App, cx: &Cx, me: i64, name: String, channel: ChannelRef
         let _turn = app.turn.clone().lock_owned().await;
         let accounts = app.accounts.read(store::handles).await?;
         let webhook = app.store.write(move |tx, out| {
-            may(tx, me)?;
+            let me = may(tx, &caller, now)?;
             let (channel, _) = channel::named(tx, &channel, me)?;
             channel::can_write(tx, channel.id, me)?;
             room(tx)?;
@@ -62,12 +69,12 @@ async fn incoming(app: &App, cx: &Cx, me: i64, name: String, channel: ChannelRef
     Ok(NewWebhook { webhook: webhook.await?, post_url: Some(url), secret: None })
 }
 
-async fn outgoing(app: &App, me: i64, name: String, url: String) -> Result<NewWebhook, ApiError> {
+async fn outgoing(app: &App, caller: Caller, name: String, url: String) -> Result<NewWebhook, ApiError> {
     let (app, secret, now) = (app.clone(), auth::signing_key()?, app.clock.now());
     let key = secret.clone();
     let webhook = auth::to_the_end(async move {
         let webhook = app.store.write(move |tx, _| {
-            may(tx, me)?;
+            let me = may(tx, &caller, now)?;
             room(tx)?;
             store::add_webhook(tx, &name, Way::Outgoing { url: &url, secret: &key }, me, now)
         });
@@ -85,11 +92,11 @@ pub async fn list(app: &App, _: &Cx, _: Nothing) -> Result<List<Webhook>, ApiErr
 }
 
 pub async fn delete(app: &App, cx: &Cx, input: DeleteWebhook) -> Result<Done, ApiError> {
-    let (me, app, now) = (cx.caller()?.id, app.clone(), app.clock.now());
+    let (caller, app, now) = (cx.caller()?.clone(), app.clone(), app.clock.now());
     auth::to_the_end(async move {
         let id = input.webhook_id;
         let deleted = app.store.write(move |tx, out| {
-            may(tx, me)?;
+            may(tx, &caller, now)?;
             let webhook = store::webhook(tx, id)?;
             store::remove_webhook(tx, id)?;
             let Some(bot) = webhook.user_id else { return Ok(()) };
@@ -108,16 +115,32 @@ pub async fn delete(app: &App, cx: &Cx, input: DeleteWebhook) -> Result<Done, Ap
     .await
 }
 
-/// Whether they are still an admin: that can have changed since they were let in.
-fn may(tx: &Transaction, me: i64) -> store::Result<()> {
-    let me = store::user(tx, &UserRef::Id(me))?;
-    if me.deactivated_at.is_some() {
-        return Err(auth::no_workspace().into());
+pub mod asks {
+    use super::*;
+    use crate::ops::question::Asked;
+
+    pub async fn delete(app: &App, cx: &Cx, input: DeleteWebhook) -> Result<Asked, ApiError> {
+        let (caller, now) = (cx.caller()?.clone(), app.clock.now());
+        let asked = app.store.read(move |tx| {
+            let me = may(tx, &caller, now)?;
+            let webhook = store::webhook(tx, input.webhook_id)?;
+            let goes = match (webhook.channel_id, webhook.host) {
+                // An admin sees no more of a private channel than anybody else.
+                (Some(channel), _) if !store::can_read(tx, channel, me)? => "into a private channel".into(),
+                (Some(channel), _) => format!("into {}", channel::called(tx, channel)?),
+                (None, host) => format!("to {}", host.unwrap_or_default()),
+            };
+            let line = format!("{}, {goes}", text::quoted(&webhook.name));
+            Asked::new(input, Some(vec![line]))
+        });
+        Ok(asked.await?)
     }
-    if me.role == Role::Member {
-        return Err(ApiError::new(ErrorCode::Forbidden, "Only an admin can do this.").into());
-    }
-    Ok(())
+}
+
+/// The id of whoever asks, when they are still an admin: that can have changed since they were let in.
+fn may(tx: &Transaction, caller: &Caller, now: Time) -> store::Result<i64> {
+    let caller = store::rights(tx, caller, now)?;
+    if caller.role == Role::Member { Err(caller.refusal(ADMINS).into()) } else { Ok(caller.id) }
 }
 
 fn room(tx: &Transaction) -> store::Result<()> {

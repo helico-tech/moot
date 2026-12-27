@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use moot_api::{ApiError, Channel, ErrorCode, EventBody, OpenDm, Time, UserRef};
+use moot_api::{ApiError, Channel, ErrorCode, EventBody, OpenDm, UserRef};
 
 use super::channel::tell;
 use super::{Cx, invalid};
@@ -18,9 +18,9 @@ pub async fn open(app: &App, cx: &Cx, input: OpenDm) -> Result<Channel, ApiError
     if input.users.len() > PEOPLE {
         return Err(too_many());
     }
-    let now = app.clock.now();
+    let room = app.clone();
     let channel = app.store.write(move |tx, out| {
-        let id = with(tx, out, &input.users, me, now)?;
+        let id = with(&room, tx, out, &input.users, me)?;
         store::channel_for(tx, id, me)
     });
     Ok(channel.await?)
@@ -31,7 +31,7 @@ fn too_many() -> ApiError {
 }
 
 /// The direct message of these people and whoever asks. It is made when there is none.
-pub fn with(tx: &Transaction, out: &mut Out, users: &[UserRef], me: i64, now: Time) -> store::Result<i64> {
+pub fn with(app: &App, tx: &Transaction, out: &mut Out, users: &[UserRef], me: i64) -> store::Result<i64> {
     let mut people = BTreeSet::from([me]);
     let mut gone = None;
     for user in users {
@@ -49,6 +49,8 @@ pub fn with(tx: &Transaction, out: &mut Out, users: &[UserRef], me: i64, now: Ti
     if let Some(name) = gone {
         return Err(ApiError::new(ErrorCode::Conflict, format!("{name} is deactivated.")).into());
     }
+    app.may_make(me)?;
+    let now = app.clock.now();
     let id = store::add_dm(tx, &key, me, now)?;
     for &person in &people {
         store::add_member(tx, id, person, now)?;

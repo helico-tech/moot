@@ -264,6 +264,9 @@ pub struct Channel {
     /// The newest message, replies included. `null` when there is none.
     pub last_message_id: Option<i64>,
     pub last_message_at: Option<Time>,
+    /// How many messages somebody can read who comes in now. Left out but by `channel.show`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message_count: Option<u32>,
     /// Left out in events, and when you are not a member.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub me: Option<Membership>,
@@ -400,10 +403,27 @@ pub struct Token {
     /// Whom it acts as.
     pub user_id: i64,
     pub name: String,
+    /// What it may do now.
+    pub may: May,
+    /// Until then it may manage, and from then on it can write. `null` when it may not.
+    pub manage_until: Option<Time>,
     pub created_by: i64,
     pub created_at: Time,
     /// To the hour. `null`: never.
     pub last_used_at: Option<Time>,
+    /// Whether it is the one that you ask with.
+    pub current: bool,
+}
+
+/// What a token may do. With the first two it has the rights of a member, whatever its person is.
+// `Serialize` puts the default into the schema. In this order: each may do what the one before it may.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum May {
+    Read,
+    #[default]
+    Write,
+    Manage,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -484,7 +504,7 @@ pub struct List<T> {
 }
 
 /// A person's or a bot's id, or their handle.
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub enum UserRef {
     Id(i64),
@@ -492,7 +512,7 @@ pub enum UserRef {
 }
 
 /// A channel's id, or its name. Or `@` and somebody's handle: the direct message of the two of you.
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub enum ChannelRef {
     Id(i64),
@@ -708,6 +728,16 @@ pub struct OneUser {
     pub user: UserRef,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DeactivateUser {
+    /// A person or a bot: the handle, or the id
+    pub user: UserRef,
+    /// Yes, do it. Without it the answer says what would happen, and nothing does
+    #[serde(default)]
+    pub sure: bool,
+}
+
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateUser {
@@ -791,6 +821,26 @@ pub struct OneChannel {
     pub channel: ChannelRef,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LeaveChannel {
+    /// A channel: its name, or its id
+    pub channel: ChannelRef,
+    /// Yes, do it. Without it the answer says what would happen, and nothing does
+    #[serde(default)]
+    pub sure: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ArchiveChannel {
+    /// A channel: its name, or its id
+    pub channel: ChannelRef,
+    /// Yes, do it. Without it the answer says what would happen, and nothing does
+    #[serde(default)]
+    pub sure: bool,
+}
+
 /// The same for what can be done to a direct message too.
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -824,13 +874,16 @@ pub struct ListMembers {
 }
 
 /// Somebody in a channel, or somebody who will be.
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OneMember {
     /// A channel: its name, or its id
     pub channel: ChannelRef,
     /// A person or a bot: the handle, or the id
     pub user: UserRef,
+    /// Yes, do it. Without it the answer says what would happen, and nothing does
+    #[serde(default)]
+    pub sure: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
@@ -864,7 +917,7 @@ pub struct OneFile {
     pub file_id: i64,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DeleteFile {
     /// The file: its id
@@ -872,6 +925,9 @@ pub struct DeleteFile {
     /// Only when it was not sent yet
     #[serde(default)]
     pub only_unsent: bool,
+    /// Yes, do it. Without it the answer says what would happen, and nothing does
+    #[serde(default)]
+    pub sure: bool,
 }
 
 /// How many messages are read when nobody says so.
@@ -969,6 +1025,16 @@ pub struct OneMessage {
     pub message_id: i64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DeleteMessage {
+    /// The message: its id
+    pub message_id: i64,
+    /// Yes, do it. Without it the answer says what would happen, and nothing does
+    #[serde(default)]
+    pub sure: bool,
+}
+
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EditMessage {
@@ -1042,11 +1108,14 @@ pub struct CreateInvite {
     pub max_uses: u32,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RevokeInvite {
     /// The invite: its id
     pub invite_id: i64,
+    /// Yes, do it. Without it the answer says what would happen, and nothing does
+    #[serde(default)]
+    pub sure: bool,
 }
 
 /// For what needs nothing but the invite link.
@@ -1075,6 +1144,12 @@ pub struct CreateToken {
     pub name: String,
     /// The bot that it is for. Only admins can [default: you]
     pub user: Option<UserRef>,
+    /// read: only look. write: also what a member writes. manage: all that you may do yourself
+    #[serde(default)]
+    pub may: May,
+    /// For manage: for how many days. After that it can still write
+    #[schemars(range(min = 1, max = 90), extend("default" = 7))]
+    pub manage_days: Option<u32>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
@@ -1084,11 +1159,14 @@ pub struct ListTokens {
     pub user: Option<UserRef>,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RevokeToken {
-    /// The token: its id
-    pub token_id: i64,
+    /// The token: its id [default: the one that you use now]
+    pub token_id: Option<i64>,
+    /// Yes, do it. Without it the answer says what would happen, and nothing does
+    #[serde(default)]
+    pub sure: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
@@ -1104,9 +1182,12 @@ pub struct CreateWebhook {
     pub url: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DeleteWebhook {
     /// The webhook: its id
     pub webhook_id: i64,
+    /// Yes, do it. Without it the answer says what would happen, and nothing does
+    #[serde(default)]
+    pub sure: bool,
 }

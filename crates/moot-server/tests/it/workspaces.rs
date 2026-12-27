@@ -18,7 +18,7 @@ use tokio::time::sleep;
 
 use crate::access::NO_WORKSPACE;
 use crate::ops::types;
-use crate::server::{Client, Options, TestServer, Workspace, names, nothing};
+use crate::server::{Client, Options, TestServer, Workspace, names, nothing, sure};
 use crate::signing_in::{self, come_in, new_person, with_link};
 
 /// Two workspaces with the same ids in both: person 2, channel 2, message 5. An id that is looked up in the wrong place finds
@@ -267,7 +267,7 @@ async fn what_is_no_address_is_nobodys() {
 /// Calls an operation that stops for good after so many steps, and starts the server again on what it left.
 async fn stopped(s: TestServer, client: &Client, op: &str, input: &Value, steps: usize) -> TestServer {
     s.server.stop_after.store(steps, Ordering::SeqCst);
-    let (request, body) = (client.request(Method::POST, &client.path(op)), input.clone());
+    let (request, body) = (client.request(Method::POST, &client.path(op)), sure(op, input.clone()));
     let call = tokio::spawn(async move { request.json(&body).send().await.map(|res| res.status()) });
     let mut waited = 0;
     while s.server.stop_after.load(Ordering::SeqCst) > 0 {

@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use axum::http::Method;
-use moot_api::Role;
+use moot_api::{May, Role};
 use moot_server::auth::{self, Key};
 
 use crate::server::{Client, TestServer, nothing};
@@ -83,7 +83,7 @@ async fn everyone_is_who_the_database_says() {
         let asks = auth::identify(&s.server, Some(&s.app), &headers(&person)).await.unwrap();
         let (account, caller) = (asks.account.unwrap(), asks.caller.unwrap());
         assert_eq!((account.id, account.server_admin), (person.account, false));
-        assert_eq!((caller.id, caller.workspace, caller.role), (person.id, s.app.id, role));
+        assert_eq!((caller.id, caller.workspace, caller.role, caller.person), (person.id, s.app.id, role, role));
         assert_eq!(caller.key, Key::Session(account.session));
 
         // The same person elsewhere: an account, and no more.
@@ -92,11 +92,16 @@ async fn everyone_is_who_the_database_says() {
             assert_eq!((asks.account.unwrap(), asks.caller.is_none()), (account.clone(), true));
         }
 
+        // Only a token that may manage has the role of its person.
+        for (may, its) in [(May::Read, Role::Member), (May::Write, Role::Member), (May::Manage, role)] {
+            let token = headers(&person.with_token_that(may).await);
+            let asks = auth::identify(&s.server, Some(&s.app), &token).await.unwrap();
+            let caller = asks.caller.unwrap();
+            assert_eq!((asks.account, caller.id, caller.role), (None, person.id, its));
+            assert_eq!((caller.may, caller.person, caller.is_bot), (may, role, false));
+            assert!(matches!(caller.key, Key::Token(_)));
+        }
         let token = headers(&person.with_token().await);
-        let asks = auth::identify(&s.server, Some(&s.app), &token).await.unwrap();
-        let caller = asks.caller.unwrap();
-        assert_eq!((asks.account, caller.id, caller.role), (None, person.id, role));
-        assert!(matches!(caller.key, Key::Token(_)));
         for app in [Some(&other.app), None] {
             let asks = auth::identify(&s.server, app, &token).await.unwrap();
             assert!(asks.account.is_none() && asks.caller.is_none());

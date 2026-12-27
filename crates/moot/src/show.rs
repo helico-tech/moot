@@ -234,7 +234,7 @@ fn cell(key: &str, value: &Value, names: &Names) -> String {
             Some(0) if NEWS.contains(&key) => String::new(),
             Some(id) if USERS.contains(&key) => names.user(id),
             Some(id) if CHANNELS.contains(&key) => names.channels.get(&id).cloned().unwrap_or_else(|| id.to_string()),
-            Some(at) if key == "at" || key.ends_with("_at") => time::show(at),
+            Some(at) if key == "at" || key.ends_with("_at") || key.ends_with("_until") => time::show(at),
             _ => number.to_string(),
         },
         Value::Array(all) => all.iter().map(|one| cell(key, one, names)).collect::<Vec<_>>().join(", "),
@@ -474,7 +474,7 @@ all
     fn a_time_is_called_so() {
         fn look(name: &str, schema: &Value, found: &mut u32) {
             let is_time = schema["format"] == "unix-ms";
-            let named = name == "at" || name.ends_with("_at");
+            let named = name == "at" || name.ends_with("_at") || name.ends_with("_until");
             let text = schema["type"] == "string" || schema["type"][0] == "string";
             assert!(is_time == (named && !text), "{name}: {schema}");
             *found += u32::from(is_time);

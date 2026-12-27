@@ -8,7 +8,7 @@ use moot_server::store::Store;
 use serde_json::{Value, json};
 
 use crate::provider::{self, through, with_a_passkey};
-use crate::server::{Client, TestServer, nothing};
+use crate::server::{Client, TestServer, nothing, sure};
 use crate::signing_in::another;
 
 /// Everything that is in a database, but for when a key was last used.
@@ -139,7 +139,9 @@ async fn it_does_what_the_row_says() {
         let (s, small) = provider::server().await;
         let (who, input) = case(op.id, &s, &small).await;
         let call = async || {
-            let res = who.raw(who.request(axum::http::Method::POST, &who.path(op.id)).json(&input)).await;
+            let res = who
+                .raw(who.request(axum::http::Method::POST, &who.path(op.id)).json(&sure(op.id, input.clone())))
+                .await;
             (res.status().as_u16(), res.json::<Value>().await.unwrap())
         };
         let kept = async || (all_of(&s.server.accounts).await, all_of(&s.app.store).await);

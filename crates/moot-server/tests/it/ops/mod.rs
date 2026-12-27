@@ -35,6 +35,12 @@ pub fn is(e: ApiError, status: u16, message: &str) {
     assert_eq!((e.status, e.message.as_str(), e.field), (status, message, None));
 }
 
+/// The token is not for this, whoever has it: contract.md, section 1, "What a token may do".
+pub fn needs_another_key(e: ApiError) {
+    assert_eq!((e.status, e.code.as_str(), e.field), (403, "forbidden", None));
+    assert!(e.message.starts_with("This token may not do that. "), "{}", e.message);
+}
+
 /// Nobody, and somebody who was deactivated.
 pub async fn refused_without_a_session(id: &str, input: Value) {
     let s = TestServer::start().await;

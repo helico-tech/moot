@@ -5,17 +5,17 @@ use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::ops::Deref;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method};
 use axum::serve::Listener;
 use futures_util::{SinkExt, StreamExt};
-use moot_api::{ChannelKind, OPS, Role, STEPS, Scope, Time};
+use moot_api::{ChannelKind, May, OPS, Role, STEPS, Scope, Time};
 use moot_server::events::Times;
 use moot_server::provider::Provider;
-use moot_server::store::{self, NewAccount, NewUser, Store, Uid};
+use moot_server::store::{self, NewAccount, NewToken, NewUser, Store, Uid};
 use moot_server::{App, Clock, Server, Settings, auth, demo, http};
 use serde_json::{Value, json};
 use tokio::net::{TcpListener, TcpStream};
@@ -381,6 +381,18 @@ impl Listener for From {
     }
 }
 
+/// The input with a yes in it, for an operation that wants one, unless it says something about that itself.
+pub fn sure(id: &str, mut input: Value) -> Value {
+    static ASK: LazyLock<Vec<&str>> = LazyLock::new(|| {
+        let has = |op: &&moot_api::Op| op.input_schema().get("properties").is_some_and(|all| all.get("sure").is_some());
+        OPS.iter().filter(has).map(|op| op.id).collect()
+    });
+    if ASK.contains(&id) && input.get("sure").is_none() {
+        input["sure"] = json!(true);
+    }
+    input
+}
+
 /// Someone who talks to the server over HTTP.
 #[derive(Clone)]
 pub struct Client {
@@ -425,13 +437,23 @@ impl Client {
         self.server.at(&self.address).store
     }
 
-    /// The same person with a token instead of a cookie.
+    /// The same person with a token instead of a cookie. It may write.
     pub async fn with_token(&self) -> Self {
+        self.with_token_that(May::Write).await
+    }
+
+    /// The same with one that may do this. To manage it has 7 days.
+    pub async fn with_token_that(&self, may: May) -> Self {
         let token = format!("moot_{}", auth::secret().unwrap());
         let (id, hash, now) = (self.id, auth::hash(&token), self.server.clock.now());
         // That of a bot was made by the owner.
         let by = if self.account == 0 { 1 } else { id };
-        self.store().write(move |tx, _| store::add_token(tx, id, "a test", &hash, by, now)).await.unwrap();
+        let manage_until = (may == May::Manage).then_some(Time(now.0 + 7 * 86_400_000));
+        let add = move |tx: &store::Transaction, _: &mut store::Out| {
+            let new = NewToken { user_id: id, name: "a test", hash: &hash, may, manage_until, created_by: by };
+            store::add_token(tx, &new, now)
+        };
+        self.store().write(add).await.unwrap();
         self.clone().without("cookie").without("sec-fetch-site").with("authorization", &format!("Bearer {token}"))
     }
 
@@ -507,8 +529,9 @@ impl Client {
         }
     }
 
-    /// Calls an operation that must work.
+    /// Calls an operation that must work. It says that it is sure where that is asked: see [`sure`].
     pub async fn call(&self, id: &str, input: Value) -> Value {
+        let input = sure(id, input);
         let res = self.raw(self.request(Method::POST, &self.path(id)).json(&input)).await;
         let status = res.status();
         let body = res.text().await.unwrap();
@@ -518,6 +541,7 @@ impl Client {
 
     /// Calls an operation that must not work.
     pub async fn fails(&self, id: &str, input: Value) -> ApiError {
+        let input = sure(id, input);
         let res = self.raw(self.request(Method::POST, &self.path(id)).json(&input)).await;
         let status = res.status().as_u16();
         let wait = res.headers().get("retry-after").map(|v| v.to_str().unwrap().parse::<u64>().unwrap());
@@ -528,6 +552,15 @@ impl Client {
         let text = |name: &str| body["error"][name].as_str().unwrap().to_string();
         let field = body["error"]["field"].as_str().map(str::to_string);
         ApiError { status, code: text("code"), message: text("message"), field, retry_after }
+    }
+
+    /// Calls an operation that destroys something without saying that it is sure. It must ask first: this is what it would hit.
+    pub async fn asks(&self, id: &str, input: Value) -> Value {
+        let res = self.raw(self.request(Method::POST, &self.path(id)).json(&input)).await;
+        let (status, body) = (res.status().as_u16(), res.json::<Value>().await.unwrap());
+        let error = &body["error"];
+        assert_eq!((status, &error["code"], &error["field"]), (400, &json!("invalid"), &json!("sure")), "{id}: {body}");
+        error["about"].clone()
     }
 
     /// Calls an operation that signs a browser in: the answer, its `Set-Cookie`, and the client with that cookie.
@@ -562,6 +595,13 @@ impl Client {
     pub async fn invite(&self, input: Value) -> String {
         let made = self.call("invite.create", input).await;
         made["url"].as_str().unwrap().split_once("/invite#").unwrap().1.to_string()
+    }
+
+    /// A channel as a list or an event has it: `channel.show` says how many messages it has too.
+    pub async fn channel(&self, channel: Value) -> Value {
+        let mut channel = self.call("channel.show", json!({"channel": channel})).await;
+        assert!(channel.as_object_mut().unwrap().remove("message_count").is_some());
+        channel
     }
 
     /// Uploads a file that must be taken: its id.

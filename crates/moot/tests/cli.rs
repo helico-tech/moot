@@ -13,8 +13,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
-use moot_api::{OPS, Role, STEPS, Scope};
-use moot_server::store::{self, Kind, NewUser, Store};
+use moot_api::{May, OPS, Role, STEPS, Scope};
+use moot_server::store::{self, Kind, NewToken, NewUser, Store};
 use moot_server::{Clock, auth};
 use serde_json::{Value, json};
 use tokio_tungstenite::connect_async;
@@ -177,7 +177,9 @@ async fn sigterm() {
             let now = Clock::default().now();
             let bot = NewUser { account: None, handle: "bot", name: "Bot", role: Role::Member };
             let id = store::add_user(tx, &bot, now)?;
-            store::add_token(tx, id, "a test", &hash, 1, now)
+            let may = May::Write;
+            let new = NewToken { user_id: id, name: "a test", hash: &hash, may, manage_until: None, created_by: 1 };
+            store::add_token(tx, &new, now)
         });
         add.await.unwrap();
         drop(store);
@@ -759,6 +761,33 @@ fn run_with(home: &Path, args: &[&str], stdin: &str) -> (Option<i32>, String, St
     (out.status.code(), text(out.stdout), text(out.stderr))
 }
 
+/// Runs a command at a terminal, where somebody types this once it asks: how it ended, and all that the terminal shows. `script` makes the
+/// terminal; macOS and Linux each have their own.
+fn at_a_terminal(home: &Path, args: &[&str], answer: &str) -> (Option<i32>, String) {
+    let program = env!("CARGO_BIN_EXE_moot");
+    let mut script = Command::new("/usr/bin/script");
+    if cfg!(target_os = "macos") {
+        script.args(["-q", "/dev/null", program]).args(args);
+    } else {
+        let quoted: Vec<_> = [program].iter().chain(args).map(|arg| format!("'{arg}'")).collect();
+        script.args(["-qec", &quoted.join(" "), "/dev/null"]);
+    }
+    script.env_clear().env("HOME", home).env("XDG_CONFIG_HOME", home.join(".config")).current_dir(home);
+    let mut child = script.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let (mut stdin, mut stdout) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
+    let (mut shown, mut byte) = (Vec::new(), [0]);
+    let mut typed = false;
+    while stdout.read(&mut byte).unwrap() > 0 {
+        shown.push(byte[0]);
+        if !typed && shown.ends_with(b"[y/N] ") {
+            stdin.write_all(answer.as_bytes()).unwrap();
+            typed = true;
+        }
+    }
+    drop(stdin);
+    (child.wait().unwrap().code(), text(shown).replace('\r', "").replace("^D\u{8}\u{8}", ""))
+}
+
 fn login(home: &Path, address: &str, token: &str) -> (Option<i32>, String, String) {
     run_with(home, &["login", address], &format!("{token}\n"))
 }
@@ -862,7 +891,7 @@ async fn login_and_send() {
 
     // Revoked, it says how to go on.
     let list: Value = serde_json::from_str(&ok(&["token", "list", "--json"], "")).unwrap();
-    let revoke = json!({"token_id": list["items"][1]["id"]}).to_string();
+    let revoke = json!({"token_id": list["items"][1]["id"], "sure": true}).to_string();
     assert_eq!(post(&server, "token.revoke", &cookie, revoke).await.status(), 200);
     let (code, _, stderr) = run(home, &["read", "general"]);
     let again = format!("Your token does not work any more. Sign in again: moot login {there}\n");
@@ -939,6 +968,90 @@ impl Drop for Watch {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+/// What destroys something shows what it hits, and asks the person at a terminal. A program hears it, and does it with `--sure`.
+#[tokio::test]
+async fn asks_first() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let (server, cookie, _) = signed_in(home).await;
+    let sent = async || {
+        let input = json!({"channel": "general", "text": "The new” rack\nis in."});
+        let sent: Value = post(&server, "message.send", &cookie, input.to_string()).await.json().await.unwrap();
+        sent["id"].to_string()
+    };
+    let is_there = |id: &str| run(home, &["message", "show", id]).0 == Some(0);
+    // The day is that of the test.
+    let below = |shown: &str| {
+        let line =
+            shown.lines().find(|line| line.starts_with("@mia in #general, ")).unwrap_or_else(|| panic!("{shown}"));
+        assert!(line.ends_with(": “The new' rack is in.”"), "{line}");
+        assert!(shown.contains("\nIn Harbour Bikes.\n"), "{shown}");
+    };
+
+    // Whoever is no terminal is not asked, and nothing is guessed.
+    let id = sent().await;
+    let (code, stdout, stderr) = run_with(home, &["message", "delete", &id], "y\n");
+    assert_eq!((code, stdout.as_str()), (Some(2), ""));
+    let says = "Delete a message for everyone? Nothing happened yet. Send sure when you mean it.\n";
+    assert!(stderr.starts_with(says), "{stderr}");
+    below(&stderr);
+    let (code, _, stderr) = run(home, &["message", "delete", &id, "--json"]);
+    let error = serde_json::from_str::<Value>(&stderr).unwrap()["error"].take();
+    assert_eq!(
+        (code, &error["field"], &error["about"]["workspace"]),
+        (Some(2), &json!("sure"), &json!("Harbour Bikes"))
+    );
+    assert!(is_there(&id));
+
+    // No is what somebody says who only presses Enter.
+    for answer in ["n\n", "\n", "yess\n"] {
+        let (code, shown) = at_a_terminal(home, &["message", "delete", &id], answer);
+        assert!(shown.starts_with("Delete a message for everyone?\n"), "{shown}");
+        below(&shown);
+        assert!(shown.contains("Go on? [y/N] ") && shown.ends_with("Nothing happened.\n"), "{shown}");
+        assert_eq!(code, Some(2));
+        assert!(is_there(&id));
+    }
+    let (code, shown) = at_a_terminal(home, &["message", "delete", &id], "y\n");
+    assert_eq!(code, Some(0), "{shown}");
+    assert!(!is_there(&id));
+    // With JSON it is a program, wherever it runs.
+    let id = sent().await;
+    let (code, shown) = at_a_terminal(home, &["message", "delete", &id, "--json"], "y\n");
+    assert!(code == Some(2) && !shown.contains("Go on?"), "{shown}");
+    assert_eq!(run(home, &["message", "delete", &id, "--sure"]).0, Some(0));
+    assert!(!is_there(&id));
+
+    // The last one in a private channel.
+    let made = json!({"name": "money", "kind": "private"}).to_string();
+    post(&server, "channel.create", &cookie, made).await;
+    let (code, shown) = at_a_terminal(home, &["channel", "leave", "money"], "n\n");
+    let line = "Leave a channel?\n#money. Nobody else is in it. Once you leave, nobody can read it any more.\nIn Harbour Bikes.\n";
+    assert!(code == Some(2) && shown.starts_with(line), "{shown}");
+
+    // The log says what a token did that destroys, or what only one that may manage can: what it hit, and never a text or a secret.
+    let input = json!({"name": "clean-up", "may": "manage", "manage_days": 1});
+    let token: Value = post(&server, "token.create", &cookie, input.to_string()).await.json().await.unwrap();
+    login(home, &format!("{}/harbour-bikes", server.url()), token["secret"].as_str().unwrap());
+    assert_eq!(run(home, &["channel", "archive", "money", "--sure"]).0, Some(0));
+    assert_eq!(run(home, &["user", "create-bot", "stock-bot", "Stock Bot"]).0, Some(0));
+    assert_eq!(run(home, &["webhook", "list"]).0, Some(0));
+    let log = fs::read_to_string(&server.log).unwrap();
+    let lines: Vec<_> = log.lines().filter_map(|line| line.split_once(" /harbour-bikes: ")).collect();
+    let did: Vec<_> = lines.iter().map(|(_, did)| *did).collect();
+    let deleted = |id: &str| format!("message.delete message_id={id}, by user 1 with token 1");
+    let all = [
+        &deleted("1"),
+        &deleted("2"),
+        "channel.archive channel=2, by user 1 with token 2",
+        "user.create_bot handle=\"stock-bot\", by user 1 with token 2",
+        "webhook.list, by user 1 with token 2",
+    ];
+    assert_eq!(did, all);
+    assert!(lines.iter().all(|(at, _)| at.len() == 17 && at.ends_with('Z')), "{lines:?}");
+    assert!(!log.contains("rack") && !log.contains("Stock Bot") && !log.contains("moot_"), "{log}");
 }
 
 /// Writes in `#general`.
@@ -1027,7 +1140,7 @@ async fn watch() {
 
     // The token ends, and so do they.
     let tokens: Value = post(&server, "token.list", &mia, "{}".into()).await.json().await.unwrap();
-    let revoke = json!({"token_id": tokens["items"][0]["id"]}).to_string();
+    let revoke = json!({"token_id": tokens["items"][0]["id"], "sure": true}).to_string();
     assert_eq!(post(&server, "token.revoke", &mia, revoke).await.status(), 200);
     let again = format!("Your token does not work any more. Sign in again: moot login {there}");
     let (code, _, notes) = all.end();
@@ -1060,7 +1173,10 @@ async fn watch_ends_with_whoever_is_taken_out() {
     let mut watch = moot(his.path());
     watch.arg("watch");
     let watch = Watch::of(watch, "ben");
-    assert_eq!(post(&server, "user.deactivate", &mia, json!({"user": "ben"}).to_string()).await.status(), 200);
+    assert_eq!(
+        post(&server, "user.deactivate", &mia, json!({"user": "ben", "sure": true}).to_string()).await.status(),
+        200
+    );
     let (code, _, notes) = watch.end();
     assert_eq!((code, notes), (Some(3), vec!["There is no workspace here, or you are not in it.".to_string()]));
 }
@@ -1181,7 +1297,7 @@ async fn output() {
 
     // An answer without fields.
     let done = (Some(0), String::new(), "Done.\n".to_string());
-    assert_eq!(run(home, &["message", "delete", &id.to_string()]), done);
+    assert_eq!(run(home, &["message", "delete", &id.to_string(), "--sure"]), done);
     let done = (Some(0), "{}\n".to_string(), String::new());
     assert_eq!(run(home, &["typing", "start", "general", "--json"]), done);
 
@@ -1485,7 +1601,8 @@ async fn exit_codes() {
         assert!(message.as_str().unwrap().contains(part), "{message}");
         // Where a person gets a token is another one in each case. Only the server says it.
         let open_url = error["error"]["open_url"].take();
-        assert_eq!(open_url.is_string(), status == Some(401), "{open_url}");
+        let is_the_key = part.starts_with("This token may not do that.");
+        assert_eq!(open_url.is_string(), status == Some(401) || is_the_key, "{open_url}");
         let rest = json!({
             "code": code, "message": null, "field": null, "retry_after": null,
             "open_url": null, "question": null, "expires_at": null, "prove": null, "about": null,
@@ -1544,7 +1661,7 @@ async fn exit_codes() {
     let (server, _, there) = signed_in(home.path()).await;
     let nobody = ["channels", "--server", &format!("{}/other", server.url())];
     fails(&nobody, 3, "unauthorized", Some(401), &format!("Sign in first: moot login {}/other", server.url()));
-    fails(&["token", "create", "laptop"], 3, "forbidden", Some(403), "Sign in with a browser to do this.");
+    fails(&["token", "create", "laptop"], 3, "forbidden", Some(403), "This token may not do that. Make one that can: ");
     fails(
         &["read", "nothing", "--server", &there],
         4,

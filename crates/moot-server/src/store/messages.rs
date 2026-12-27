@@ -159,6 +159,12 @@ pub fn channel_of_message(tx: &Transaction, id: i64) -> Result<Option<i64>> {
     Ok(tx.prepare_cached(sql)?.query_row([id], |r| r.get(0)).optional()?)
 }
 
+/// How many somebody can read in a channel, replies too.
+pub fn message_count(tx: &Transaction, channel_id: i64) -> Result<u32> {
+    let sql = "SELECT count(*) FROM messages WHERE channel_id = ?1 AND deleted_at IS NULL";
+    Ok(tx.prepare_cached(sql)?.query_row([channel_id], |r| r.get(0))?)
+}
+
 /// The newest one of a channel, replies and deleted ones too. 0 when there is none.
 pub fn newest_message(tx: &Transaction, channel_id: i64) -> Result<i64> {
     let sql = "SELECT ifnull(max(id), 0) FROM messages WHERE channel_id = ?1";

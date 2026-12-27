@@ -10,7 +10,7 @@ use std::time::Duration;
 use axum::http::header::CONTENT_TYPE;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use hmac::{Hmac, KeyInit, Mac};
-use moot_api::{ApiError, ChannelRef, ErrorCode, Role, SendMessage};
+use moot_api::{ApiError, ChannelRef, ErrorCode, May, Role, SendMessage};
 use reqwest::Url;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::redirect::Policy;
@@ -40,7 +40,8 @@ pub async fn take_in(app: &App, token: &str, body: Result<Vec<u8>, ApiError>, ad
         // Without its name: the bot may know it no more.
         return Err(ApiError::new(ErrorCode::Forbidden, "The bot of this webhook is not in its channel any more."));
     }
-    let caller = Caller { id: hook.user_id, workspace: app.id, role: Role::Member, key: Key::Token(0), used_at: None };
+    let bot = Caller::new(hook.user_id, app.id, Role::Member, Key::Token(0), May::Write, None);
+    let caller = Caller { is_bot: true, ..bot };
     let cx = Cx { asks: Asks { account: None, caller: Some(caller) }, address, browser: Browser::default() };
     let input = SendMessage {
         channel: ChannelRef::Id(hook.channel_id),

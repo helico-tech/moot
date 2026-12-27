@@ -1830,6 +1830,18 @@ export interface components {
             /** @description One emoji: 🎉 */
             emoji: string;
         };
+        DeleteMessage: {
+            /**
+             * Format: int64
+             * @description The message: its id
+             */
+            message_id: number;
+            /**
+             * @description Yes, do it. Without it the answer says what would happen, and nothing does
+             * @default false
+             */
+            sure?: boolean;
+        };
         ListChannels: {
             /**
              * @description Include the archived ones
@@ -1882,6 +1894,15 @@ export interface components {
             /** @description A channel: its name, or its id */
             channel: components["schemas"]["ChannelRef"];
         };
+        LeaveChannel: {
+            /** @description A channel: its name, or its id */
+            channel: components["schemas"]["ChannelRef"];
+            /**
+             * @description Yes, do it. Without it the answer says what would happen, and nothing does
+             * @default false
+             */
+            sure?: boolean;
+        };
         ListMembers: {
             /** @description A channel: its name, or its id. Or a person: @tom */
             channel: components["schemas"]["ChannelRef"];
@@ -1900,6 +1921,11 @@ export interface components {
             channel: components["schemas"]["ChannelRef"];
             /** @description A person or a bot: the handle, or the id */
             user: components["schemas"]["UserRef"];
+            /**
+             * @description Yes, do it. Without it the answer says what would happen, and nothing does
+             * @default false
+             */
+            sure?: boolean;
         };
         /** @description A place in a channel: everything up to it has been read. */
         MarkRead: {
@@ -1923,6 +1949,15 @@ export interface components {
          * @enum {string}
          */
         Level: "all" | "mentions" | "none" | "default";
+        ArchiveChannel: {
+            /** @description A channel: its name, or its id */
+            channel: components["schemas"]["ChannelRef"];
+            /**
+             * @description Yes, do it. Without it the answer says what would happen, and nothing does
+             * @default false
+             */
+            sure?: boolean;
+        };
         OpenDm: {
             /** @description The people and bots: 1 to 8 handles or ids. Only yourself gives your notes */
             users: components["schemas"]["UserRef"][];
@@ -1945,6 +1980,11 @@ export interface components {
              * @default false
              */
             only_unsent?: boolean;
+            /**
+             * @description Yes, do it. Without it the answer says what would happen, and nothing does
+             * @default false
+             */
+            sure?: boolean;
         };
         ListUsers: {
             /**
@@ -2001,6 +2041,15 @@ export interface components {
         };
         /** @enum {string} */
         Role: "owner" | "admin" | "member";
+        DeactivateUser: {
+            /** @description A person or a bot: the handle, or the id */
+            user: components["schemas"]["UserRef"];
+            /**
+             * @description Yes, do it. Without it the answer says what would happen, and nothing does
+             * @default false
+             */
+            sure?: boolean;
+        };
         CreateInvite: {
             /**
              * Format: uint32
@@ -2021,6 +2070,11 @@ export interface components {
              * @description The invite: its id
              */
             invite_id: number;
+            /**
+             * @description Yes, do it. Without it the answer says what would happen, and nothing does
+             * @default false
+             */
+            sure?: boolean;
         };
         UpdateWorkspace: {
             /** @description The new name */
@@ -2035,13 +2089,34 @@ export interface components {
             name: string;
             /** @description The bot that it is for. Only admins can [default: you] */
             user?: components["schemas"]["UserRef"] | null;
+            /**
+             * @description read: only look. write: also what a member writes. manage: all that you may do yourself
+             * @default write
+             */
+            may?: components["schemas"]["May"];
+            /**
+             * Format: uint32
+             * @description For manage: for how many days. After that it can still write
+             * @default 7
+             */
+            manage_days?: number | null;
         };
+        /**
+         * @description What a token may do. With the first two it has the rights of a member, whatever its person is.
+         * @enum {string}
+         */
+        May: "read" | "write" | "manage";
         RevokeToken: {
             /**
              * Format: int64
-             * @description The token: its id
+             * @description The token: its id [default: the one that you use now]
              */
-            token_id: number;
+            token_id?: number | null;
+            /**
+             * @description Yes, do it. Without it the answer says what would happen, and nothing does
+             * @default false
+             */
+            sure?: boolean;
         };
         CreateWebhook: {
             /** @description Which way the messages go */
@@ -2064,6 +2139,11 @@ export interface components {
              * @description The webhook: its id
              */
             webhook_id: number;
+            /**
+             * @description Yes, do it. Without it the answer says what would happen, and nothing does
+             * @default false
+             */
+            sure?: boolean;
         };
         ListEvents: {
             /**
@@ -2390,6 +2470,11 @@ export interface components {
              * @description Unix milliseconds, UTC.
              */
             last_message_at: number | null;
+            /**
+             * Format: uint32
+             * @description How many messages somebody can read who comes in now. Left out but by `channel.show`.
+             */
+            message_count?: number | null;
             /** @description Left out in events, and when you are not a member. */
             me?: components["schemas"]["Membership"] | null;
         };
@@ -2833,6 +2918,13 @@ export interface components {
              */
             user_id: number;
             name: string;
+            /** @description What it may do now. Today: `read`, `write`, `manage`. More can come. */
+            may: string;
+            /**
+             * Format: unix-ms
+             * @description Until then it may manage, and from then on it can write. `null` when it may not.
+             */
+            manage_until: number | null;
             /** Format: int64 */
             created_by: number;
             /**
@@ -2845,6 +2937,8 @@ export interface components {
              * @description To the hour. `null`: never.
              */
             last_used_at: number | null;
+            /** @description Whether it is the one that you ask with. */
+            current: boolean;
         };
         NewToken: {
             token: components["schemas"]["Token"];
@@ -4335,7 +4429,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["OneMessage"];
+                "application/json": components["schemas"]["DeleteMessage"];
             };
         };
         responses: {
@@ -4545,7 +4639,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["OneChannel"];
+                "application/json": components["schemas"]["LeaveChannel"];
             };
         };
         responses: {
@@ -4755,7 +4849,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["OneChannel"];
+                "application/json": components["schemas"]["ArchiveChannel"];
             };
         };
         responses: {
@@ -5105,7 +5199,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["OneUser"];
+                "application/json": components["schemas"]["DeactivateUser"];
             };
         };
         responses: {

@@ -4,7 +4,6 @@ use moot_api::{ApiError, DemoPerson, ErrorCode, Me, Notify, Role, Time, User, Us
 use rusqlite::{OptionalExtension, Row, Transaction, params};
 
 use super::{Handles, Result, Uid, files::file_url, id_in};
-use crate::auth::{Caller, Key};
 use crate::text;
 
 pub struct NewUser<'a> {
@@ -165,9 +164,9 @@ pub fn deactivate(tx: &Transaction, user_id: i64, now: Time) -> Result<()> {
     Ok(())
 }
 
-/// They are in it again, as they were.
+/// They are in it again, as a member, whatever they were: a role is given with `user.set_role`.
 pub fn reactivate(tx: &Transaction, user_id: i64) -> Result<()> {
-    tx.execute("UPDATE users SET deactivated_at = NULL WHERE id = ?1", [user_id])?;
+    tx.execute("UPDATE users SET deactivated_at = NULL, role = 'member' WHERE id = ?1", [user_id])?;
     Ok(())
 }
 
@@ -185,44 +184,6 @@ pub fn is_last_owner(tx: &Transaction, user_id: i64) -> Result<bool> {
 pub fn is_deactivated(tx: &Transaction, user_id: i64) -> Result<bool> {
     let sql = "SELECT 1 FROM users WHERE id = ?1 AND deactivated_at IS NOT NULL";
     Ok(tx.prepare_cached(sql)?.exists([user_id])?)
-}
-
-/// `hash` is that of the whole token, `moot_` included.
-pub fn add_token(
-    tx: &Transaction,
-    user_id: i64,
-    name: &str,
-    hash: &[u8; 32],
-    created_by: i64,
-    now: Time,
-) -> Result<i64> {
-    tx.execute(
-        "INSERT INTO tokens (user_id, name, hash, created_by, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![user_id, name, hash, created_by, now.0],
-    )?;
-    Ok(tx.last_insert_rowid())
-}
-
-/// Takes away the tokens of somebody, and those that they made for bots: they know the secrets. Gives whom those acted as.
-pub fn remove_tokens(tx: &Transaction, user_id: i64) -> Result<Vec<i64>> {
-    delete_tokens(tx, "user_id = ?1 OR created_by = ?1", user_id)
-}
-
-/// The same for those of the bots only.
-pub fn remove_tokens_for_bots(tx: &Transaction, user_id: i64) -> Result<Vec<i64>> {
-    delete_tokens(tx, "created_by = ?1 AND user_id <> ?1", user_id)
-}
-
-fn delete_tokens(tx: &Transaction, which: &str, user_id: i64) -> Result<Vec<i64>> {
-    let mut delete = tx.prepare(&format!("DELETE FROM tokens WHERE {which} RETURNING user_id"))?;
-    Ok(delete.query_map([user_id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
-}
-
-/// Notes that this token is used now, unless it was after `before`.
-pub fn use_token(tx: &Transaction, id: i64, now: Time, before: Time) -> Result<()> {
-    let sql = "UPDATE tokens SET last_used_at = ?2 WHERE id = ?1 AND ifnull(last_used_at, 0) <= ?3";
-    tx.execute(sql, [id, now.0, before.0])?;
-    Ok(())
 }
 
 /// The id and the role that an account has here. `None`: it is not in this workspace, or not any more.
@@ -250,36 +211,6 @@ pub fn demo_people(tx: &Transaction) -> Result<Vec<DemoPerson>> {
     Ok(all.query_map([], person)?.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Whether token `t` of user `u` works. That of a bot does for as long as whoever made it is an active admin: they know the secret.
-const WORKS: &str = "(u.kind = 'human' OR EXISTS (
-    SELECT 1 FROM users maker WHERE maker.id = t.created_by AND maker.role <> 'member' AND maker.deactivated_at IS NULL))";
-
-/// Whom this token acts as, while it works.
-/// `workspace` is the id of the one that this is the database of.
-pub fn token_caller(tx: &Transaction, workspace: i64, hash: &[u8; 32]) -> Result<Option<Caller>> {
-    let sql = format!(
-        "SELECT u.id, u.role, t.id, t.last_used_at FROM tokens t JOIN users u ON u.id = t.user_id
-         WHERE t.hash = ?1 AND u.deactivated_at IS NULL AND {WORKS}"
-    );
-    let caller = |r: &Row| {
-        let used_at = r.get::<_, Option<i64>>(3)?.map(Time);
-        Ok(Caller {
-            id: r.get(0)?,
-            workspace,
-            role: role_of(r.get_ref(1)?.as_str()?),
-            key: Key::Token(r.get(2)?),
-            used_at,
-        })
-    };
-    Ok(tx.prepare_cached(&sql)?.query_row([hash], caller).optional()?)
-}
-
-/// Whether this token is still there, and works.
-pub fn still_has_token(tx: &Transaction, id: i64) -> Result<bool> {
-    let sql = format!("SELECT 1 FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.id = ?1 AND {WORKS}");
-    Ok(tx.prepare_cached(&sql)?.exists([id])?)
-}
-
 fn role_text(role: Role) -> &'static str {
     match role {
         Role::Owner => "owner",
@@ -288,7 +219,7 @@ fn role_text(role: Role) -> &'static str {
     }
 }
 
-fn role_of(text: &str) -> Role {
+pub(super) fn role_of(text: &str) -> Role {
     match text {
         "owner" => Role::Owner,
         "admin" => Role::Admin,

@@ -17,7 +17,7 @@ use axum::extract::{ConnectInfo, Query};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use hyper::body::{Frame, SizeHint};
-use moot_api::{ApiError, ErrorCode, File, Time};
+use moot_api::{ApiError, ErrorCode, File, May, Time};
 use sha2::{Digest, Sha256};
 use tokio::sync::OwnedSemaphorePermit;
 use tokio::task::{JoinHandle, spawn_blocking};
@@ -414,7 +414,7 @@ fn kind(head: &[u8], said: Option<&str>) -> String {
 }
 
 /// `50 MB`
-fn size(bytes: u64) -> String {
+pub fn size(bytes: u64) -> String {
     let (count, unit) = match bytes {
         1_000_000.. => (bytes as f64 / 1e6, "MB"),
         1_000.. => (bytes as f64 / 1e3, "KB"),
@@ -475,7 +475,11 @@ async fn take(
     if app.limits {
         app.buckets.check(cx, limits::UPLOAD)?;
     }
-    let me = cx.caller()?.id;
+    let caller = cx.caller()?;
+    if caller.may < May::Write {
+        return Err(caller.token_may_not());
+    }
+    let me = caller.id;
     let _place = if app.limits { Some(app.files.coming.enter(me, limits::UPLOADS)?) } else { None };
     let name = asked.get("name").ok_or_else(|| invalid("Say what the file is called: ?name=plan.pdf.").at("name"))?;
     let name = text::file_name(name);
@@ -537,7 +541,9 @@ pub async fn made_up(
 pub async fn download(At(app): At, id: Id, uri: Uri, headers: HeaderMap) -> Result<Response, Fail> {
     // Not whether it comes from our own pages: on plain HTTP a browser does not say that of an image, and this changes nothing.
     let asks = auth::who(&app, Some(&app), &headers).await?;
-    let me = asks.caller().map_err(|e| auth::with_way_in(e, &app, &headers, uri.path()))?.id;
+    let caller = asks.caller().map_err(|e| auth::with_way_in(e, &app, &headers, uri.path()))?;
+    let me = caller.id;
+    auth::use_token(&app, caller, caller.used_at).await;
     let id = id.ok().and_then(|path| path.get("id")?.parse().ok()).ok_or_else(gone)?;
     let (file, sha256) = find(&app, me, id).await?;
 

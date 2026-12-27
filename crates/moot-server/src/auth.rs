@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, header};
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
-use moot_api::{Account, ApiError, ErrorCode, Role, Time};
+use moot_api::{Account, ApiError, ErrorCode, May, Role, Time};
 use sha2::{Digest, Sha256};
 
 use crate::ops::Cx;
@@ -46,10 +46,53 @@ pub struct Caller {
     pub id: i64,
     /// In which their id, and that of a token, counts.
     pub workspace: i64,
+    /// What they can do with this key: that of the person, or of a member when the key may not manage.
     pub role: Role,
+    /// Of the person, whatever they came with.
+    pub person: Role,
+    pub is_bot: bool,
     pub key: Key,
+    /// What the key may do. A session may do everything that its person may.
+    pub may: May,
+    /// Where one makes a token that may do more. `None`: with a session, or when nobody knows at which address people open moot.
+    pub page: Option<Box<str>>,
     /// When the key was last used, to the hour. `None`: never.
     pub used_at: Option<Time>,
+}
+
+impl Caller {
+    /// A person.
+    pub fn new(id: i64, workspace: i64, person: Role, key: Key, may: May, used_at: Option<Time>) -> Self {
+        let role = if may == May::Manage { person } else { Role::Member };
+        Self { id, workspace, role, person, is_bot: false, key, may, page: None, used_at }
+    }
+
+    /// Which token they came with.
+    pub fn token(&self) -> Option<i64> {
+        match self.key {
+            Key::Token(id) => Some(id),
+            Key::Session(_) => None,
+        }
+    }
+
+    /// What only an admin can do: `text` for who is none. An admin whose token stands in the way hears that, because the text would not be
+    /// true: contract.md, section 1, "What a token may do".
+    pub fn refusal(&self, text: impl Into<String>) -> ApiError {
+        if self.person != Role::Member && self.role == Role::Member {
+            return self.token_may_not();
+        }
+        ApiError::new(ErrorCode::Forbidden, text)
+    }
+
+    pub fn token_may_not(&self) -> ApiError {
+        let text = match &self.page {
+            _ if self.is_bot => "An admin makes another one under Settings, Bots.".into(),
+            Some(page) => format!("Make one that can: {page}"),
+            None => "Make one that can in the web app, under Settings, Access tokens.".into(),
+        };
+        let open_url = self.page.clone().filter(|_| !self.is_bot);
+        ApiError { open_url, ..ApiError::new(ErrorCode::Forbidden, format!("This token may not do that. {text}")) }
+    }
 }
 
 /// What somebody is signed in with, by its id.
@@ -229,14 +272,15 @@ pub async fn signed_in(server: &Shared, headers: &HeaderMap) -> Result<Option<Si
 async fn caller(app: &App, account: &SignedIn) -> Result<Option<Caller>, ApiError> {
     let (uid, key, used_at) = (account.uid, Key::Session(account.session), Some(account.used_at));
     let user = app.store.read(move |tx| store::user_of_account(tx, &uid)).await?;
-    Ok(user.map(|(id, role)| Caller { id, workspace: app.id, role, key, used_at }))
+    Ok(user.map(|(id, role)| Caller::new(id, app.id, role, key, May::Manage, used_at)))
 }
 
 /// The user behind a bearer token, and never behind a cookie.
 pub async fn token_caller(app: &App, headers: &HeaderMap) -> Result<Option<Caller>, ApiError> {
     let Some(token) = bearer(headers) else { return Ok(None) };
-    let (hash, workspace) = (hash(token), app.id);
-    Ok(app.store.read(move |tx| store::token_caller(tx, workspace, &hash)).await?)
+    let (hash, workspace, now) = (hash(token), app.id, app.clock.now());
+    let page = address_of(app, headers).map(|address| format!("{address}/{}/settings/tokens", app.address));
+    Ok(app.store.read(move |tx| store::token_caller(tx, workspace, page.as_deref(), &hash, now)).await?)
 }
 
 /// Whether whoever opened a stream is still who they were.
@@ -264,7 +308,8 @@ pub async fn still(app: &App, account: Option<&SignedIn>, who: &Caller) -> Resul
         }
         Key::Token(token) => {
             // The tokens of who is taken out go too: that is still why.
-            let look = move |tx: &Transaction| Ok((store::still_has_token(tx, token)?, store::is_deactivated(tx, id)?));
+            let look =
+                move |tx: &Transaction| Ok((store::still_has_token(tx, token, now)?, store::is_deactivated(tx, id)?));
             if let (false, false) = app.store.read(look).await? {
                 return Ok(Still::SignedOut);
             }
@@ -279,7 +324,7 @@ pub async fn still(app: &App, account: Option<&SignedIn>, who: &Caller) -> Resul
 pub async fn touch(server: &Shared, app: Option<&App>, cx: &Cx) {
     let now = server.clock.now();
     let before = Time(now.0 - HOUR);
-    let failed = |e| log(format_args!("Cannot note that a session or token was used: {e}"));
+    let failed = |e| log(format_args!("Cannot note that a session was used: {e}"));
     match (&cx.asks, app) {
         (Asks { account: Some(SignedIn { session, used_at, .. }), .. }, _) if *used_at <= before => {
             let session = *session;
@@ -294,16 +339,21 @@ pub async fn touch(server: &Shared, app: Option<&App>, cx: &Cx) {
                 Err(e) => failed(e),
             }
         }
-        (Asks { caller: Some(Caller { key: Key::Token(id), used_at, .. }), .. }, Some(app))
-            if used_at.is_none_or(|at| at <= before) =>
-        {
-            let id = *id;
-            if let Err(e) = app.store.note(move |tx, _| store::use_token(tx, id, now, before)).await {
-                failed(e);
-            }
-        }
+        (Asks { caller: Some(caller), .. }, Some(app)) => drop(use_token(app, caller, caller.used_at).await),
         _ => {}
     }
+}
+
+/// The same for a token, for what is no call: a stream at its start and with each ping, and a download. A session does nothing here: its
+/// browser has to get the cookie again with that. `used_at`: when it was last used, as far as anybody knows. Gives whether it had to be noted.
+pub async fn use_token(app: &App, caller: &Caller, used_at: Option<Time>) -> bool {
+    let now = app.clock.now();
+    let before = Time(now.0 - HOUR);
+    let Some(id) = caller.token().filter(|_| used_at.is_none_or(|at| at <= before)) else { return false };
+    if let Err(e) = app.store.note(move |tx, _| store::use_token(tx, id, now, before)).await {
+        log(format_args!("Cannot note that a token was used: {e}"));
+    }
+    true
 }
 
 /// A session that is about to be opened. Its secret is for the browser, once this is written.

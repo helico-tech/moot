@@ -2,7 +2,7 @@ mod create {
     use base64::{Engine, engine::general_purpose::STANDARD};
     use serde_json::json;
 
-    use crate::ops::{is, refused_without_a_session, types};
+    use crate::ops::{is, needs_another_key, refused_without_a_session, types};
     use crate::server::{TestServer, nothing};
 
     #[tokio::test]
@@ -88,7 +88,7 @@ mod create {
             let token = ben.with_token().await;
             for input in [input.clone(), json!({"kind": "incoming"})] {
                 let e = token.fails("webhook.create", input).await;
-                is(e, 403, "Sign in with a browser to do this.");
+                needs_another_key(e);
             }
         }
 

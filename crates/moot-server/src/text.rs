@@ -6,6 +6,7 @@ use moot_api::ApiError;
 use crate::ops::invalid;
 
 const MAX_NAME: usize = 80;
+const MAX_QUOTED: usize = 80;
 const MAX_HANDLE: usize = 32;
 const MAX_TOPIC: usize = 300;
 const MAX_STATUS: usize = 80;
@@ -27,6 +28,24 @@ pub fn line(text: &str) -> String {
     // White space first: a tab and a line break are control characters too.
     let shown: String = text.chars().filter(|c| c.is_whitespace() || !hidden(*c)).collect();
     shown.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// What others wrote or chose, in a line of the server: between quotes, on one line, at most 80 characters. Nothing in it ends the quote or
+/// turns the text around, so it never sounds like the server. The only place that does this: contract.md, section 1, "Asking first".
+pub fn quoted(text: &str) -> String {
+    let marks = |c: char| matches!(c, '“' | '”' | '„' | '‟' | '"' | '＂' | '″' | '‶' | '〝' | '〞' | '〟');
+    // Marks of a direction and other signs that nobody sees, beside those of `line`.
+    let hidden = |c: char| {
+        matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}')
+            || matches!(c, '\u{feff}' | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e007f}')
+    };
+    let plain: String = line(text).chars().filter(|c| !hidden(*c)).map(|c| if marks(c) { '\'' } else { c }).collect();
+    let mut shown: String = plain.chars().take(MAX_QUOTED).collect();
+    if shown.len() < plain.len() {
+        shown.pop();
+        shown = format!("{}…", shown.trim_end());
+    }
+    format!("“{shown}”")
 }
 
 /// What somebody writes, with its lines. Spaces at the start of the first line stay: they can be code.

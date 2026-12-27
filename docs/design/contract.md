@@ -94,7 +94,7 @@ One word means one thing. A test, `names_have_the_form`, looks at every field of
 |---|---|
 | **An id says so,** in an input as in an answer | `id`, `thread_id`, `file_ids`. A noun alone (`channel`, `user`, `author`) takes a name too |
 | **An address ends in `url`,** and is joined to the address of the server as every library does it: it is whole, or a path from the root of the server | `File.url` is `/harbour-bikes/files/12/plan.pdf`; `open_url`, `post_url` |
-| **`_at` is a time** | `created_at`. What ends has `expires_at` |
+| **`_at` is a time** | `created_at`. What ends has `expires_at`, and what goes on as something less has `_until`: `manage_until` |
 | **`_by` is the id of a user.** Else the name says what it is | `created_by`; `invited_by_name` |
 | **What is for somebody and who is named are two things** | `for_user_ids` is everyone a message is for: `mention_count` counts those, the level `mentions` is about them, and so is `moot watch --mentions`. `named_user_ids` is who is named in its text |
 | **`member_count` counts people and bots, `people_count` only people** | |

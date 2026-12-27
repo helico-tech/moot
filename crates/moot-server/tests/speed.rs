@@ -10,9 +10,9 @@ use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use futures_util::future::join_all;
-use moot_api::{ChannelKind, Role, Time};
+use moot_api::{ChannelKind, May, Role, Time};
 use moot_server::folder::Owner;
-use moot_server::store::{self, NewAccount, NewFile, NewUser, Uid};
+use moot_server::store::{self, NewAccount, NewFile, NewToken, NewUser, Uid};
 use moot_server::{Settings, auth};
 use serde_json::{Value, json};
 use tokio::time::{interval, timeout};
@@ -145,7 +145,9 @@ async fn fill(data: &Path) -> Vec<String> {
             let (handle, name) = (format!("person-{i}"), format!("Person {i}"));
             let user = NewUser { account: Some(uid(i)), handle: &handle, name: &name, role: Role::Member };
             let id = if i == 0 { 1 } else { store::add_user(tx, &user, now)? };
-            store::add_token(tx, id, "speed", hash, id, now)?;
+            let may = May::Write;
+            let new = NewToken { user_id: id, name: "speed", hash, may, manage_until: None, created_by: id };
+            store::add_token(tx, &new, now)?;
             people.push(id);
         }
         let mut channels = Vec::new();

@@ -365,7 +365,7 @@ mod update {
 mod set_role {
     use serde_json::{Value, json};
 
-    use crate::ops::{is, types};
+    use crate::ops::{is, needs_another_key, types};
     use crate::server::{TestServer, nothing};
 
     fn to(user: &str, role: &str) -> Value {
@@ -436,7 +436,7 @@ mod set_role {
             is(ben.fails("user.set_role", input).await, 403, owners);
         }
         for client in [olga.with_token().await, ben.with_token().await] {
-            is(client.fails("user.set_role", to("cara", "admin")).await, 403, "Sign in with a browser to do this.");
+            needs_another_key(client.fails("user.set_role", to("cara", "admin")).await);
         }
         // The last owner stays. One who was taken out is none.
         let last = "Make someone else an owner first.";
@@ -608,6 +608,7 @@ mod deactivate {
 }
 
 mod reactivate {
+    use moot_api::{May, Role};
     use moot_server::store::newest_seq;
     use serde_json::json;
 
@@ -629,17 +630,40 @@ mod reactivate {
         let told = hears.up_to_now().await;
         assert_eq!(types(&told), ["user.updated"]);
         assert_eq!(told[0]["data"]["user"], user);
-        // As he was, with the session that he has. The token does not come back.
+        // With the session that he has, and a member: he was an admin. The token does not come back.
         let boot = ben.call("client.boot", nothing()).await;
-        assert_eq!((&boot["me"]["user"], &user["role"]), (&user, &json!("admin")));
+        assert_eq!((&boot["me"]["user"], &user["role"]), (&user, &json!("member")));
         assert_eq!(boot["channels"][0]["member_count"], 3);
         assert_eq!(ben.call("account.show", nothing()).await["workspaces"].as_array().unwrap().len(), 1);
         is(token.fails("client.boot", nothing()).await, 401, "Sign in to go on.");
 
-        // Once more: nothing happens.
+        // Once more: nothing happens, also not to the role that he got since.
+        let user = olga.call("user.set_role", json!({"user": "benno", "role": "admin"})).await;
         let place = s.app.store.read(newest_seq).await.unwrap();
         assert_eq!(olga.call("user.reactivate", json!({"user": "benno"})).await, user);
         assert_eq!(s.app.store.read(newest_seq).await.unwrap(), place);
+    }
+
+    /// A role is given in a browser, with a passkey. A token that may manage is not a way around that.
+    #[tokio::test]
+    async fn with_a_token() {
+        let s = TestServer::start().await;
+        let (ben, cleo) = (s.admin("ben").await, s.admin("cleo").await);
+        let ola = s.person("ola", Role::Owner).await;
+        let program = ben.with_token_that(May::Manage).await;
+        let cleo_is = json!({"user": "cleo"});
+        assert_eq!(program.asks("user.deactivate", cleo_is.clone()).await["lines"], json!(["@cleo, “cleo”"]));
+        program.call("user.deactivate", cleo_is.clone()).await;
+        assert_eq!(program.call("user.reactivate", cleo_is).await["role"], "member");
+        assert_eq!(cleo.call("client.boot", nothing()).await["me"]["user"]["role"], "member");
+
+        // An owner is let in only by an owner.
+        let ola_is = json!({"user": "ola"});
+        s.owner().call("user.deactivate", ola_is.clone()).await;
+        is(program.fails("user.reactivate", ola_is.clone()).await, 403, "Only an owner can do this.");
+        let hers = s.owner().with_token_that(May::Manage).await;
+        assert_eq!(hers.call("user.reactivate", ola_is).await["role"], "member");
+        assert_eq!(ola.call("client.boot", nothing()).await["me"]["user"]["role"], "member");
     }
 
     #[tokio::test]

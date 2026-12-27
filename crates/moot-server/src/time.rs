@@ -49,6 +49,39 @@ pub fn moment(when: &When, now: i64) -> Result<Time, ApiError> {
     }
 }
 
+const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+/// `3 December`, and with the year when it is another one than now. In UTC: nobody knows where the reader is.
+pub fn day(at: Time, now: Time) -> String {
+    let (year, m, d) = civil(at.0.div_euclid(DAY));
+    let month = usize::try_from(m - 1).ok().and_then(|m| MONTHS.get(m)).copied().unwrap_or_default();
+    if year == civil(now.0.div_euclid(DAY)).0 { format!("{d} {month}") } else { format!("{d} {month} {year}") }
+}
+
+/// `2 hours ago`. Nobody knows it better than to the hour: that is how it is noted.
+pub fn ago(at: Time, now: Time) -> String {
+    let hours = (now.0 - at.0) / 3_600_000;
+    let (count, unit) = if hours < 48 { (hours, "hour") } else { (hours / 24, "day") };
+    match count {
+        ..=0 => "in the last hour".into(),
+        1 => format!("1 {unit} ago"),
+        _ => format!("{count} {unit}s ago"),
+    }
+}
+
 /// `2026-03-12 14:30Z`
 pub fn show(ms: i64) -> String {
     let ((y, m, d), min) = (civil(ms.div_euclid(DAY)), ms.rem_euclid(DAY) / 60_000);

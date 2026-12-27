@@ -41,13 +41,18 @@ pub fn open_invites(tx: &Transaction, of: Option<i64>, now: Time) -> Result<Vec<
     Ok(tx.prepare_cached(&sql)?.query_map(params![now.0, of], invite_of)?.collect::<rusqlite::Result<_>>()?)
 }
 
-/// From here on nobody can join with it. One that has ended already stays as it is. With `of`, only one that this person
-/// made: any other does not exist for them.
+/// One invite. `None`: it lets nobody in any more. With `of`, only one that this person made: any other does not exist for them.
+pub fn invite(tx: &Transaction, id: i64, of: Option<i64>, now: Time) -> Result<Option<Invite>> {
+    let sql = format!("SELECT {INVITE}, {OPEN} FROM invites WHERE id = ?2 AND (?3 IS NULL OR created_by = ?3)");
+    let found = tx.prepare_cached(&sql)?.query_row(params![now.0, id, of], |r| Ok((invite_of(r)?, r.get(6)?)));
+    let found: Option<(Invite, bool)> = found.optional()?;
+    let (invite, open) = found.ok_or_else(|| ApiError::new(ErrorCode::NotFound, "That invite doesn’t exist."))?;
+    Ok(open.then_some(invite))
+}
+
+/// From here on nobody can join with it. One that has ended already stays as it is. `of` as in [`invite`].
 pub fn revoke_invite(tx: &Transaction, id: i64, of: Option<i64>, now: Time) -> Result<()> {
-    let sql = "SELECT 1 FROM invites WHERE id = ?1 AND (?2 IS NULL OR created_by = ?2)";
-    if !tx.prepare_cached(sql)?.exists(params![id, of])? {
-        return Err(ApiError::new(ErrorCode::NotFound, "That invite doesn’t exist.").into());
-    }
+    invite(tx, id, of, now)?;
     tx.execute(&format!("UPDATE invites SET revoked_at = ?1 WHERE id = ?2 AND {OPEN}"), params![now.0, id])?;
     Ok(())
 }

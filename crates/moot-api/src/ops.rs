@@ -6,16 +6,16 @@ use schemars::{Schema, SchemaGenerator};
 use serde_json::{Map, Value};
 
 use crate::{
-    Account, AccountShown, Boot, Channel, CreateBot, CreateChannel, CreateInvite, CreatePasskey, CreateToken,
-    CreateWebhook, CreateWorkspace, DeleteFile, DeletePasskey, DeleteWebhook, Done, EditMessage, EventPage, File,
-    Finish, FinishPasskey, Invite, InviteLink, InviteShown, KeepPush, List, ListAccounts, ListChannels, ListEvents,
-    ListMembers, ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership, Message,
-    MessagePage, MyWorkspace, NewInvite, NewToken, NewWebhook, Nothing, OneChannel, OneChat, OneFile, OneMember,
-    OneMessage, OneUser, OpenDm, Passkey, PickDemoPerson, PushKey, ReactToMessage, RevokeInvite, RevokeSession,
-    RevokeToken, SearchMessages, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify,
-    SetPresence, SetRole, SetServerAdmin, SetupDone, SignInLink, Start, StartInvite, StartSetup, ToProvider, Token,
-    UnsubscribePush, UpdateAccount, UpdateChannel, UpdatePasskey, UpdateUser, UpdateWorkspace, UseProvider,
-    UseSignInLink, User, Webhook, Workspace,
+    Account, AccountShown, ArchiveChannel, Boot, Channel, CreateBot, CreateChannel, CreateInvite, CreatePasskey,
+    CreateToken, CreateWebhook, CreateWorkspace, DeactivateUser, DeleteFile, DeleteMessage, DeletePasskey,
+    DeleteWebhook, Done, EditMessage, EventPage, File, Finish, FinishPasskey, Invite, InviteLink, InviteShown,
+    KeepPush, LeaveChannel, List, ListAccounts, ListChannels, ListEvents, ListMembers, ListMessages, ListTokens,
+    ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership, Message, MessagePage, MyWorkspace, NewInvite,
+    NewToken, NewWebhook, Nothing, OneChannel, OneChat, OneFile, OneMember, OneMessage, OneUser, OpenDm, Passkey,
+    PickDemoPerson, PushKey, ReactToMessage, RevokeInvite, RevokeSession, RevokeToken, SearchMessages, SendMessage,
+    ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetPresence, SetRole, SetServerAdmin, SetupDone,
+    SignInLink, Start, StartInvite, StartSetup, ToProvider, Token, UnsubscribePush, UpdateAccount, UpdateChannel,
+    UpdatePasskey, UpdateUser, UpdateWorkspace, UseProvider, UseSignInLink, User, Webhook, Workspace,
 };
 
 /// The table. Give it the name of a macro; that macro gets every row, those of the server and those of a workspace apart.
@@ -134,7 +134,7 @@ macro_rules! operations {
                 /// Delete a message for everyone
                 /// Only who wrote it and admins can. Its files go too, and nobody can bring it back.
                 /// $ moot message delete 4210
-                message.delete(message_id): Destructive, Member, write, refused, OneMessage => Done;
+                message.delete(message_id): Destructive, Member, write, refused, DeleteMessage => Done;
                 /// List the channels and direct messages that you can open
                 /// These are every public channel, the private ones that you are in, and your direct messages.
                 /// $ moot channel list
@@ -157,7 +157,7 @@ macro_rules! operations {
                 /// You cannot come back to a private one by yourself, so that one asks for sure. When you are the last one in it, nobody can ever read it again.
                 /// $ moot channel leave photography
                 /// $ moot channel leave money
-                channel.leave(channel): Edit, Member, write, same, OneChannel => Done;
+                channel.leave(channel): Destructive, Member, write, same, LeaveChannel => Done;
                 /// List who is in a channel
                 /// $ moot channel list-members website
                 channel.list_members(channel): Query, Member, read, same, ListMembers => List<Member>;
@@ -165,7 +165,7 @@ macro_rules! operations {
                 /// They can then read all of its past. A private one asks for sure, and needs a token that may manage.
                 /// $ moot channel add-member website aiko
                 /// $ moot channel add-member contracts priya
-                channel.add_member(channel, user): Edit, Member, write, same, OneMember => Member;
+                channel.add_member(channel, user): Destructive, Member, write, same, OneMember => Member;
                 /// Take somebody out of a channel
                 /// Only who created the channel and admins can.
                 /// $ moot channel remove-member website aiko
@@ -181,7 +181,7 @@ macro_rules! operations {
                 /// Archive a channel
                 /// Nobody can write in it any more. Everyone who could read it still can. Only who created it and admins can do this.
                 /// $ moot channel archive ideas
-                channel.archive(channel): Destructive, Member, write, same, OneChannel => Channel;
+                channel.archive(channel): Destructive, Member, write, same, ArchiveChannel => Channel;
                 /// Open an archived channel again
                 /// Only admins can.
                 /// $ moot channel unarchive ideas
@@ -223,7 +223,7 @@ macro_rules! operations {
                 /// Take somebody out of the workspace
                 /// Only admins can. What they wrote stays. Their tokens stop working, and so does every open invite.
                 /// $ moot user deactivate priya
-                user.deactivate(user): Destructive, Admin, manage, same, OneUser => User;
+                user.deactivate(user): Destructive, Admin, manage, same, DeactivateUser => User;
                 /// Let somebody back in who was taken out
                 /// Only admins can. They come back as a member, whatever they were before, and their old tokens do not come back.
                 /// $ moot user reactivate priya
@@ -252,6 +252,8 @@ macro_rules! operations {
                 /// Create an access token
                 /// A program that has it acts as you in this workspace, as far as you choose with may. A bot’s can read or write. It is shown only once. Yours ends when nobody uses it for 90 days.
                 /// $ moot token create laptop
+                /// $ moot token create clean-up --may manage --manage-days 1
+                /// $ moot token create deploys --user workshop-bot --may write
                 token.create(name): Edit, Member, passkey, another, CreateToken => NewToken;
                 /// Revoke an access token
                 /// Whatever uses it stops working at once.

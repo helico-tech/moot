@@ -55,7 +55,7 @@ mod send {
             ada.call("message.send", json!({"channel": "general", "text": i.to_string()})).await;
         }
         for (reader, unread) in [(&ada, 0), (&ben, 100)] {
-            let general = reader.call("channel.show", json!({"channel": "general"})).await;
+            let general = reader.channel(json!("general")).await;
             assert_eq!(
                 (&general["last_message_id"], &general["last_message_at"]),
                 (&json!(101), &json!(s.clock().now()))

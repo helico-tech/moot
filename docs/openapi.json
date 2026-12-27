@@ -1282,7 +1282,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/OneMessage"
+                "$ref": "#/components/schemas/DeleteMessage"
               }
             }
           }
@@ -1591,7 +1591,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/OneChannel"
+                "$ref": "#/components/schemas/LeaveChannel"
               }
             }
           }
@@ -1902,7 +1902,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/OneChannel"
+                "$ref": "#/components/schemas/ArchiveChannel"
               }
             }
           }
@@ -2421,7 +2421,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/OneUser"
+                "$ref": "#/components/schemas/DeactivateUser"
               }
             }
           }
@@ -4509,6 +4509,25 @@
           "emoji"
         ]
       },
+      "DeleteMessage": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "message_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The message: its id"
+          },
+          "sure": {
+            "type": "boolean",
+            "description": "Yes, do it. Without it the answer says what would happen, and nothing does",
+            "default": false
+          }
+        },
+        "required": [
+          "message_id"
+        ]
+      },
       "ListChannels": {
         "type": "object",
         "additionalProperties": false,
@@ -4621,6 +4640,24 @@
         ],
         "description": "For what needs nothing but the channel, and cannot be done to a direct message."
       },
+      "LeaveChannel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "$ref": "#/components/schemas/ChannelRef",
+            "description": "A channel: its name, or its id"
+          },
+          "sure": {
+            "type": "boolean",
+            "description": "Yes, do it. Without it the answer says what would happen, and nothing does",
+            "default": false
+          }
+        },
+        "required": [
+          "channel"
+        ]
+      },
       "ListMembers": {
         "type": "object",
         "additionalProperties": false,
@@ -4660,6 +4697,11 @@
           "user": {
             "$ref": "#/components/schemas/UserRef",
             "description": "A person or a bot: the handle, or the id"
+          },
+          "sure": {
+            "type": "boolean",
+            "description": "Yes, do it. Without it the answer says what would happen, and nothing does",
+            "default": false
           }
         },
         "required": [
@@ -4719,6 +4761,24 @@
         ],
         "description": "Which messages of one channel somebody hears of. `default`: those that they hear of in every channel without a level of its own."
       },
+      "ArchiveChannel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "$ref": "#/components/schemas/ChannelRef",
+            "description": "A channel: its name, or its id"
+          },
+          "sure": {
+            "type": "boolean",
+            "description": "Yes, do it. Without it the answer says what would happen, and nothing does",
+            "default": false
+          }
+        },
+        "required": [
+          "channel"
+        ]
+      },
       "OpenDm": {
         "type": "object",
         "additionalProperties": false,
@@ -4761,6 +4821,11 @@
           "only_unsent": {
             "type": "boolean",
             "description": "Only when it was not sent yet",
+            "default": false
+          },
+          "sure": {
+            "type": "boolean",
+            "description": "Yes, do it. Without it the answer says what would happen, and nothing does",
             "default": false
           }
         },
@@ -4917,6 +4982,24 @@
           "member"
         ]
       },
+      "DeactivateUser": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/UserRef",
+            "description": "A person or a bot: the handle, or the id"
+          },
+          "sure": {
+            "type": "boolean",
+            "description": "Yes, do it. Without it the answer says what would happen, and nothing does",
+            "default": false
+          }
+        },
+        "required": [
+          "user"
+        ]
+      },
       "CreateInvite": {
         "type": "object",
         "additionalProperties": false,
@@ -4947,6 +5030,11 @@
             "type": "integer",
             "format": "int64",
             "description": "The invite: its id"
+          },
+          "sure": {
+            "type": "boolean",
+            "description": "Yes, do it. Without it the answer says what would happen, and nothing does",
+            "default": false
           }
         },
         "required": [
@@ -5001,25 +5089,55 @@
               }
             ],
             "description": "The bot that it is for. Only admins can [default: you]"
+          },
+          "may": {
+            "$ref": "#/components/schemas/May",
+            "description": "read: only look. write: also what a member writes. manage: all that you may do yourself",
+            "default": "write"
+          },
+          "manage_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 1,
+            "description": "For manage: for how many days. After that it can still write",
+            "maximum": 90,
+            "default": 7
           }
         },
         "required": [
           "name"
         ]
       },
+      "May": {
+        "type": "string",
+        "enum": [
+          "read",
+          "write",
+          "manage"
+        ],
+        "description": "What a token may do. With the first two it has the rights of a member, whatever its person is."
+      },
       "RevokeToken": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
           "token_id": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64",
-            "description": "The token: its id"
+            "description": "The token: its id [default: the one that you use now]"
+          },
+          "sure": {
+            "type": "boolean",
+            "description": "Yes, do it. Without it the answer says what would happen, and nothing does",
+            "default": false
           }
-        },
-        "required": [
-          "token_id"
-        ]
+        }
       },
       "CreateWebhook": {
         "type": "object",
@@ -5075,6 +5193,11 @@
             "type": "integer",
             "format": "int64",
             "description": "The webhook: its id"
+          },
+          "sure": {
+            "type": "boolean",
+            "description": "Yes, do it. Without it the answer says what would happen, and nothing does",
+            "default": false
           }
         },
         "required": [
@@ -5887,6 +6010,15 @@
             ],
             "format": "unix-ms",
             "description": "Unix milliseconds, UTC."
+          },
+          "message_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many messages somebody can read who comes in now. Left out but by `channel.show`."
           },
           "me": {
             "anyOf": [
@@ -6952,6 +7084,23 @@
           "name": {
             "type": "string"
           },
+          "may": {
+            "type": "string",
+            "description": "What it may do now. Today: `read`, `write`, `manage`. More can come.",
+            "x-values": [
+              "read",
+              "write",
+              "manage"
+            ]
+          },
+          "manage_until": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "unix-ms",
+            "description": "Until then it may manage, and from then on it can write. `null` when it may not."
+          },
           "created_by": {
             "type": "integer",
             "format": "int64"
@@ -6968,15 +7117,22 @@
             ],
             "format": "unix-ms",
             "description": "To the hour. `null`: never."
+          },
+          "current": {
+            "type": "boolean",
+            "description": "Whether it is the one that you ask with."
           }
         },
         "required": [
           "id",
           "user_id",
           "name",
+          "may",
+          "manage_until",
           "created_by",
           "created_at",
-          "last_used_at"
+          "last_used_at",
+          "current"
         ],
         "description": "What a program signs in with, in this workspace only. The secret itself is told once, when it is made."
       },

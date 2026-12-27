@@ -1,10 +1,11 @@
 use moot_api::{
-    ApiError, Done, EditMessage, ErrorCode, EventBody, List, ListMessages, Message, MessagePage, OneMessage,
-    ReactToMessage, Role, SearchMessages, SendMessage,
+    ApiError, DeleteMessage, Done, EditMessage, ErrorCode, EventBody, List, ListMessages, Message, MessagePage,
+    OneMessage, ReactToMessage, Role, SearchMessages, SendMessage, UserRef,
 };
 
 use super::channel::can_write;
 use super::{Cx, Page, invalid};
+use crate::auth::Caller;
 use crate::store::{self, Out, Part, Sent, Transaction};
 use crate::{App, auth, mentions, push, text, time};
 
@@ -22,11 +23,11 @@ pub async fn send(app: &App, cx: &Cx, input: SendMessage) -> Result<Message, Api
         return Err(invalid(format!("You can add {MOST_FILES} files at a time.")).at("file_ids"));
     }
     input.nonce.as_deref().map_or(Ok(()), text::nonce).map_err(|e| e.at("nonce"))?;
-    let now = app.clock.now();
+    let (room, now) = (app.clone(), app.clock.now());
     let send = move |tx: &Transaction, out: &mut Out| {
         let channel = match input.channel.person() {
             // The first message to somebody makes the place for it. When the message is refused after this, nothing is made.
-            Some(person) => super::dm::with(tx, out, &[person], me, now)?,
+            Some(person) => super::dm::with(&room, tx, out, &[person], me)?,
             None => store::readable(tx, &input.channel, me)?,
         };
         // Before the rest: whoever tries again gets the answer that was lost, also when the channel has been archived since.
@@ -147,16 +148,50 @@ pub async fn edit(app: &App, cx: &Cx, input: EditMessage) -> Result<Message, Api
     Ok(message.await?)
 }
 
-pub async fn delete(app: &App, cx: &Cx, input: OneMessage) -> Result<Done, ApiError> {
-    let (caller, now) = (cx.caller()?, app.clock.now());
-    let (me, admin) = (caller.id, caller.role != Role::Member);
+/// A message that somebody can delete.
+fn deletable(tx: &Transaction, id: i64, caller: &Caller) -> store::Result<Message> {
+    let message = there(tx, id, caller.id)?;
+    if message.user_id != caller.id && caller.role == Role::Member {
+        return Err(caller.refusal("Only an admin can do this, or the person who wrote it.").into());
+    }
+    Ok(message)
+}
+
+pub mod asks {
+    use super::*;
+    use crate::ops::channel::called;
+    use crate::ops::question::Asked;
+
+    pub async fn delete(app: &App, cx: &Cx, input: DeleteMessage) -> Result<Asked, ApiError> {
+        let (caller, now) = (cx.caller()?.clone(), app.clock.now());
+        let asked = app.store.read(move |tx| {
+            let message = deletable(tx, input.message_id, &caller)?;
+            let by = store::user(tx, &UserRef::Id(message.user_id))?.handle;
+            let (place, day) = (called(tx, message.channel_id)?, time::day(message.created_at, now));
+            let files = match message.files.len() {
+                0 => None,
+                1 => Some("1 file".into()),
+                n => Some(format!("{n} files")),
+            };
+            let line = format!("@{by} in {place}, {day}");
+            let lines = match (message.text.is_empty(), files) {
+                (true, files) => vec![format!("{line}: {}", files.unwrap_or_default())],
+                (false, None) => vec![format!("{line}: {}", text::quoted(&message.text))],
+                (false, Some(files)) => {
+                    vec![format!("{line}: {}", text::quoted(&message.text)), format!("and {files}")]
+                }
+            };
+            Asked::new(input, Some(lines))
+        });
+        Ok(asked.await?)
+    }
+}
+
+pub async fn delete(app: &App, cx: &Cx, input: DeleteMessage) -> Result<Done, ApiError> {
+    let (caller, now) = (cx.caller()?.clone(), app.clock.now());
     let app = app.clone();
     let delete = move |tx: &Transaction, out: &mut Out| {
-        let old = there(tx, input.message_id, me)?;
-        if old.user_id != me && !admin {
-            let text = "Only an admin can do this, or the person who wrote it.";
-            return Err(ApiError::new(ErrorCode::Forbidden, text).into());
-        }
+        let old = deletable(tx, input.message_id, &caller)?;
         let files = store::delete_message(tx, old.id, now)?;
         let message = store::message(tx, old.id)?;
         out.events.push(Sent {

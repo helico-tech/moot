@@ -1,9 +1,10 @@
 use moot_api::{
-    ApiError, CreateBot, ErrorCode, EventBody, File, List, ListUsers, Me, OneUser, Role, SetRole, UpdateUser, User,
-    UserKind, UserRef,
+    ApiError, CreateBot, DeactivateUser, ErrorCode, EventBody, File, List, ListUsers, Me, OneUser, Role, SetRole, Time,
+    UpdateUser, User, UserKind, UserRef,
 };
 
-use super::{Cx, Page, admins_only, file, invalid};
+use super::{ADMINS, Cx, Page, file, invalid};
+use crate::auth::Caller;
 use crate::store::{self, NewUser, Out, Sent, Transaction, Uid};
 use crate::{App, auth, log, text};
 
@@ -30,8 +31,7 @@ pub async fn update(app: &App, cx: &Cx, input: UpdateUser) -> Result<Me, ApiErro
     if avatar_id.is_some() && remove_avatar {
         return Err(invalid("Give a picture, or take it away. Not both.").at("remove_avatar"));
     }
-    let (caller, app) = (cx.caller()?, app.clone());
-    let (me, admin) = (caller.id, caller.role != Role::Member);
+    let (caller, app, now) = (cx.caller()?.clone(), app.clone(), app.clock.now());
     // What follows the first write is done too when whoever asks is gone by then.
     auth::to_the_end(async move {
         // The handles of the accounts stand still meanwhile, and of two new names the last one is the account's.
@@ -42,9 +42,10 @@ pub async fn update(app: &App, cx: &Cx, input: UpdateUser) -> Result<Me, ApiErro
         };
         let new_name = name.clone();
         let written = app.store.write(move |tx, out| {
+            let caller = store::rights(tx, &caller, now)?;
             let id = match user {
-                Some(user) => changeable(&store::user(tx, &user)?, me, admin)?,
-                None => me,
+                Some(user) => changeable(&store::user(tx, &user)?, &caller)?,
+                None => caller.id,
             };
             let before = store::me(tx, id)?;
             let mut next = before.clone();
@@ -67,7 +68,7 @@ pub async fn update(app: &App, cx: &Cx, input: UpdateUser) -> Result<Me, ApiErro
             let stays =
                 if remove_avatar { false } else { avatar_id.is_none() || store::avatar_of(tx, id)? == avatar_id };
             if let Some(file) = avatar_id.filter(|_| !stays) {
-                fits(&store::loose_file(tx, file, me)?.ok_or_else(|| file::gone().at("avatar_id"))?)?;
+                fits(&store::loose_file(tx, file, caller.id)?.ok_or_else(|| file::gone().at("avatar_id"))?)?;
             }
             let old = if stays { Vec::new() } else { store::set_avatar(tx, id, avatar_id)? };
             let after = store::me(tx, id)?;
@@ -89,12 +90,11 @@ pub async fn update(app: &App, cx: &Cx, input: UpdateUser) -> Result<Me, ApiErro
 }
 
 /// The id of somebody whom the caller may change: themselves, and for an admin a bot.
-fn changeable(user: &User, me: i64, admin: bool) -> Result<i64, ApiError> {
-    let forbidden = |text| Err(ApiError::new(ErrorCode::Forbidden, text));
+fn changeable(user: &User, caller: &Caller) -> Result<i64, ApiError> {
     match user.kind {
-        _ if user.id == me => Ok(me),
-        UserKind::Human => forbidden("Only they can change this."),
-        UserKind::Bot if !admin => forbidden("Only an admin can do this."),
+        _ if user.id == caller.id => Ok(user.id),
+        UserKind::Human => Err(ApiError::new(ErrorCode::Forbidden, "Only they can change this.")),
+        UserKind::Bot if caller.role == Role::Member => Err(caller.refusal(ADMINS)),
         UserKind::Bot => Ok(user.id),
     }
 }
@@ -120,15 +120,11 @@ fn tell(out: &mut Out, before: &Me, after: &Me) {
     }
 }
 
-/// Who asks, and whom they want to do something to. Looked up in the transaction that does it: whoever asks can have lost their role, or
-/// their place, since the request came in.
-fn beneath(tx: &Transaction, me: i64, who: &UserRef) -> store::Result<(User, User)> {
-    let me = store::user(tx, &UserRef::Id(me))?;
-    if me.deactivated_at.is_some() {
-        return Err(auth::no_workspace().into());
-    }
+/// Who asks, and whom they want to do something to.
+fn beneath(tx: &Transaction, caller: &Caller, who: &UserRef, now: Time) -> store::Result<(Caller, User)> {
+    let me = store::rights(tx, caller, now)?;
     if me.role == Role::Member {
-        return Err(admins_only().into());
+        return Err(me.refusal(ADMINS).into());
     }
     let user = store::user(tx, who)?;
     if user.role == Role::Owner && me.role != Role::Owner {
@@ -146,10 +142,10 @@ fn conflict(text: impl Into<String>) -> store::Error {
 }
 
 pub async fn set_role(app: &App, cx: &Cx, input: SetRole) -> Result<User, ApiError> {
-    let me = cx.caller()?.id;
+    let (caller, now) = (cx.caller()?.clone(), app.clock.now());
     let SetRole { user, role } = input;
     let changed = app.store.write(move |tx, out| {
-        let (me, user) = beneath(tx, me, &user)?;
+        let (me, user) = beneath(tx, &caller, &user, now)?;
         if role == Role::Owner && me.role != Role::Owner {
             return Err(owners_only().into());
         }
@@ -166,6 +162,7 @@ pub async fn set_role(app: &App, cx: &Cx, input: SetRole) -> Result<User, ApiErr
             return Err(conflict("Make someone else an owner first."));
         }
         store::set_role(tx, user.id, role)?;
+        store::forget_manage(tx, user.id)?;
         if role == Role::Member {
             // They know the secrets of those, and a member has no bots.
             out.check.extend(store::remove_tokens_for_bots(tx, user.id)?);
@@ -177,14 +174,33 @@ pub async fn set_role(app: &App, cx: &Cx, input: SetRole) -> Result<User, ApiErr
     Ok(changed.await?)
 }
 
-pub async fn deactivate(app: &App, cx: &Cx, input: OneUser) -> Result<User, ApiError> {
-    let (me, now) = (cx.caller()?.id, app.clock.now());
+/// Whom somebody can take out. Not themselves: so the last owner stays too, because only an owner gets here for an owner, and that is
+/// another one.
+fn removable(tx: &Transaction, caller: &Caller, who: &UserRef, now: Time) -> store::Result<User> {
+    let (me, user) = beneath(tx, caller, who, now)?;
+    if user.id == me.id { Err(conflict("You can’t deactivate yourself.")) } else { Ok(user) }
+}
+
+pub mod asks {
+    use super::*;
+    use crate::ops::question::Asked;
+
+    pub async fn deactivate(app: &App, cx: &Cx, input: DeactivateUser) -> Result<Asked, ApiError> {
+        let (caller, now) = (cx.caller()?.clone(), app.clock.now());
+        let asked = app.store.read(move |tx| {
+            let user = removable(tx, &caller, &input.user, now)?;
+            let is_in = user.deactivated_at.is_none();
+            let line = format!("@{}, {}", user.handle, text::quoted(&user.name));
+            Asked::new(DeactivateUser { user: UserRef::Id(user.id), ..input }, is_in.then(|| vec![line]))
+        });
+        Ok(asked.await?)
+    }
+}
+
+pub async fn deactivate(app: &App, cx: &Cx, input: DeactivateUser) -> Result<User, ApiError> {
+    let (caller, now) = (cx.caller()?.clone(), app.clock.now());
     move_out_or_in(app, false, move |tx, out| {
-        let (me, user) = beneath(tx, me, &input.user)?;
-        // So the last owner stays too: only an owner gets here for an owner, and that is another one.
-        if user.id == me.id {
-            return Err(conflict("You can’t deactivate yourself."));
-        }
+        let user = removable(tx, &caller, &input.user, now)?;
         if user.deactivated_at.is_some() {
             return Ok(user);
         }
@@ -203,14 +219,14 @@ pub async fn deactivate(app: &App, cx: &Cx, input: OneUser) -> Result<User, ApiE
 }
 
 pub async fn reactivate(app: &App, cx: &Cx, input: OneUser) -> Result<User, ApiError> {
-    let me = cx.caller()?.id;
+    let (caller, now) = (cx.caller()?.clone(), app.clock.now());
     move_out_or_in(app, true, move |tx, out| {
-        let (_, user) = beneath(tx, me, &input.user)?;
+        let (_, user) = beneath(tx, &caller, &input.user, now)?;
         if user.deactivated_at.is_none() {
             return Ok(user);
         }
         store::reactivate(tx, user.id)?;
-        let user = User { deactivated_at: None, ..user };
+        let user = User { deactivated_at: None, role: Role::Member, ..user };
         out.events.push(Sent::to_everyone(EventBody::UserUpdated { user: user.clone() }));
         Ok(user)
     })
@@ -249,19 +265,21 @@ async fn move_out_or_in(
     .await
 }
 
-pub async fn create_bot(app: &App, _: &Cx, input: CreateBot) -> Result<User, ApiError> {
+pub async fn create_bot(app: &App, cx: &Cx, input: CreateBot) -> Result<User, ApiError> {
     let handle = text::handle(&input.handle).map_err(|e| e.at("handle"))?;
     let name = text::name(&input.name).map_err(|e| e.at("name"))?;
-    let (app, now) = (app.clone(), app.clock.now());
+    let (app, now, me) = (app.clone(), app.clock.now(), cx.caller()?.id);
     auth::to_the_end(async move {
         // The handles of the accounts stand still meanwhile: no bot gets one of those, also not of somebody who is not in here.
         let _turn = app.turn.clone().lock_owned().await;
         let wanted = handle.clone();
         let of_an_account = app.accounts.read(move |tx| store::account_with(tx, &wanted)).await?.is_some();
+        let room = app.clone();
         let bot = app.store.write(move |tx, out| {
             if of_an_account || store::is_handle_taken(tx, &handle, None)? {
                 return Err(ApiError::new(ErrorCode::Conflict, "That handle is taken.").at("handle").into());
             }
+            room.may_make(me)?;
             let id =
                 store::add_user(tx, &NewUser { account: None, handle: &handle, name: &name, role: Role::Member }, now)?;
             let bot = store::user(tx, &UserRef::Id(id))?;

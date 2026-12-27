@@ -51,27 +51,29 @@ pub use files::{
     remove_file, set_avatar,
 };
 pub use invites::{
-    add_invite, count_use, find_invite, invite_behind, open_invites, revoke_invite, revoke_open_invites,
+    add_invite, count_use, find_invite, invite, invite_behind, open_invites, revoke_invite, revoke_open_invites,
 };
 pub use messages::{
-    Part, Search, add_message, channel_of_message, delete_message, edit_message, fts_query, message, message_for,
-    message_with_nonce, messages, newest_message, root_of, search, set_mentions, thread_of, thread_with,
+    Part, Search, add_message, channel_of_message, delete_message, edit_message, fts_query, message, message_count,
+    message_for, message_with_nonce, messages, newest_message, root_of, search, set_mentions, thread_of, thread_with,
 };
 pub use passkeys::{
     Known, add_passkey, credential_ids, known_passkey, passkey_hosts, passkeys, remove_passkey, rename_passkey,
     use_passkey,
 };
 pub use people::{
-    NewUser, add_token, add_user, deactivate, demo_people, handle_changes, is_deactivated, is_handle_taken,
-    is_last_owner, known_here, me, people, reactivate, remove_tokens, remove_tokens_for_bots, set_handles, set_profile,
-    set_role, still_has_token, token_caller, uid_of, use_token, user, user_of_account, users,
+    NewUser, add_user, deactivate, demo_people, handle_changes, is_deactivated, is_handle_taken, is_last_owner,
+    known_here, me, people, reactivate, set_handles, set_profile, set_role, uid_of, user, user_of_account, users,
 };
 pub use push::{
     Subscription, add_subscription, end_subscription, end_subscriptions, push_key, remove_subscription,
     remove_subscriptions_of, set_push_key, subscribed_sessions, subscriptions_of,
 };
 pub use reactions::{add_reaction, remove_reaction};
-pub use tokens::{no_token, remove_token, token, tokens_of};
+pub use tokens::{
+    NewToken, View, add_token, forget_manage, no_token, remove_token, remove_tokens, remove_tokens_for_bots, rights,
+    still_has_token, token, token_caller, tokens_of, use_token,
+};
 pub use webhooks::{
     Delivery, Due, Hook, Way, add_webhook, delivered, is_bot_of_webhook, leave_channels, next_for, outgoing,
     passed_over, remove_webhook, webhook, webhook_behind, webhooks,
@@ -102,6 +104,7 @@ impl Kind {
                 include_str!("../../migrations/workspace/0004_webhooks.sql"),
                 include_str!("../../migrations/workspace/0005_place.sql"),
                 include_str!("../../migrations/workspace/0006_deliveries.sql"),
+                include_str!("../../migrations/workspace/0007_rights.sql"),
             ],
         }
     }
@@ -333,6 +336,7 @@ fn connect(path: &Path, mode: OpenFlags) -> Result<Connection> {
 pub fn clean_up(tx: &Transaction, now: Time) -> Result<Vec<String>> {
     events::remove_old_events(tx, now)?;
     invites::remove_old_invites(tx, now)?;
+    tokens::remove_old_tokens(tx, now)?;
     files::remove_loose_files(tx, now)
 }
 

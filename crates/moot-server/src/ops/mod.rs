@@ -15,6 +15,7 @@ mod passkey;
 mod presence;
 mod provider;
 mod push;
+mod question;
 mod server;
 mod setup;
 mod token;
@@ -27,24 +28,26 @@ use std::net::IpAddr;
 use std::pin::Pin;
 
 use moot_api::{
-    Account, AccountShown, ApiError, Boot, Channel, CreateBot, CreateChannel, CreateInvite, CreatePasskey, CreateToken,
-    CreateWebhook, CreateWorkspace, DeleteFile, DeletePasskey, DeleteWebhook, Done, EditMessage, ErrorCode, EventPage,
-    File, Finish, FinishPasskey, Invite, InviteLink, InviteShown, KeepPush, List, ListAccounts, ListChannels,
-    ListEvents, ListMembers, ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership,
-    Message, MessagePage, MyWorkspace, NewInvite, NewToken, NewWebhook, Nothing, OPS, OneChannel, OneChat, OneFile,
-    OneMember, OneMessage, OneUser, OpenDm, Passkey, PickDemoPerson, PushKey, ReactToMessage, RevokeInvite,
-    RevokeSession, RevokeToken, Right, Role, STEPS, Scope, SearchMessages, SendMessage, ServerAccount, ServerInfo,
-    ServerWorkspace, Session, SetNotify, SetPresence, SetRole, SetServerAdmin, SetupDone, SignInLink, Start,
-    StartInvite, StartSetup, ToProvider, Token, UnsubscribePush, UpdateAccount, UpdateChannel, UpdatePasskey,
-    UpdateUser, UpdateWorkspace, UseProvider, UseSignInLink, User, UserKind, UserRef, Webhook, Who, Workspace,
+    Account, AccountShown, ApiError, ArchiveChannel, Boot, Channel, CreateBot, CreateChannel, CreateInvite,
+    CreatePasskey, CreateToken, CreateWebhook, CreateWorkspace, DeactivateUser, DeleteFile, DeleteMessage,
+    DeletePasskey, DeleteWebhook, Done, EditMessage, ErrorCode, EventPage, File, Finish, FinishPasskey, Invite,
+    InviteLink, InviteShown, KeepPush, LeaveChannel, List, ListAccounts, ListChannels, ListEvents, ListMembers,
+    ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead, May, Me, Member, Membership, Message, MessagePage,
+    MyWorkspace, NewInvite, NewToken, NewWebhook, Nothing, OPS, OneChannel, OneChat, OneFile, OneMember, OneMessage,
+    OneUser, OpenDm, Passkey, PickDemoPerson, PushKey, ReactToMessage, RevokeInvite, RevokeSession, RevokeToken, Right,
+    Role, STEPS, Scope, SearchMessages, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify,
+    SetPresence, SetRole, SetServerAdmin, SetupDone, SignInLink, Start, StartInvite, StartSetup, ToProvider, Token,
+    UnsubscribePush, UpdateAccount, UpdateChannel, UpdatePasskey, UpdateUser, UpdateWorkspace, UseProvider,
+    UseSignInLink, User, UserKind, UserRef, Webhook, Who, Workspace,
 };
 use serde_json::Value;
 
-use crate::auth::{Asks, Browser, Caller, Key, SignedIn, sign_in_first, touch};
+use crate::auth::{Asks, Browser, Caller, SignedIn, sign_in_first, touch};
 use crate::passkeys::{self, Site};
-use crate::{App, Server, Shared, VERSION, store};
+use crate::{App, Server, Shared, VERSION, log, store};
 pub(crate) use invite::let_in;
 pub(crate) use message::send as send_message;
+use question::Asker;
 pub(crate) use workspace::first_things;
 
 /// What a handler knows of the request.
@@ -119,6 +122,31 @@ macro_rules! handler {
     };
 }
 
+/// The second function of a row that destroys something: what it would hit. A row without one does not compile. Those with `passkey`
+/// get theirs with M5-17, and none of the server has `sure` yet.
+macro_rules! asks {
+    ($scope:ident, Destructive, passkey, $($rest:tt)*) => {
+        None
+    };
+    (workspace, Destructive, $right:ident, $noun:ident . $verb:ident, $in:ty) => {
+        Some(|app, cx, input| {
+            Box::pin(async move {
+                let input: $in = serde_json::from_value(input).map_err(|_| invalid("moot cannot read this input."))?;
+                $noun::asks::$verb(app, cx, input).await
+            })
+        })
+    };
+    ($scope:ident, Query, $($rest:tt)*) => {
+        None
+    };
+    ($scope:ident, Edit, $($rest:tt)*) => {
+        None
+    };
+    ($scope:ident, Overwrite, $($rest:tt)*) => {
+        None
+    };
+}
+
 macro_rules! handlers {
     ($($scope:ident {$(
         $(#[doc = $text:literal])+
@@ -126,7 +154,8 @@ macro_rules! handlers {
             $kind:ident, $who:ident, $right:ident, $again:ident, $in:ty => $out:ty;
     )*})*) => {
         /// In the order of `OPS`: both come from the one table.
-        static HANDLERS: &[Handler] = &[$($(handler!($scope, $noun.$verb, $in => $out)),*),*];
+        static HANDLERS: &[(Handler, Option<Asker>)] =
+            &[$($((handler!($scope, $noun.$verb, $in => $out), asks!($scope, $kind, $right, $noun.$verb, $in))),*),*];
     };
 }
 moot_api::operations!(handlers);
@@ -150,15 +179,27 @@ pub struct Row {
     pub who: Who,
     /// `None`: a step, whose handler says what it takes.
     right: Option<Right>,
+    /// The line that says what it does.
+    action: &'static str,
     run: &'static Handler,
+    asks: Option<Asker>,
 }
 
 pub fn find(id: &str) -> Option<Row> {
     let op = OPS.iter().zip(HANDLERS).find(|(op, _)| op.id == id);
-    let op = op.map(|(op, run)| Row { id: op.id, scope: op.scope, who: op.who, right: Some(op.right), run });
+    let op = op.map(|(op, (run, asks))| Row {
+        id: op.id,
+        scope: op.scope,
+        who: op.who,
+        right: Some(op.right),
+        action: op.summary(),
+        run,
+        asks: *asks,
+    });
     op.or_else(|| {
         let (step, run) = STEPS.iter().zip(STEP_HANDLERS).find(|(step, _)| step.id == id)?;
-        Some(Row { id: step.id, scope: step.scope, who: step.who, right: None, run })
+        let (id, scope, who, action) = (step.id, step.scope, step.who, step.summary());
+        Some(Row { id, scope, who, right: None, action, run, asks: None })
     })
 }
 
@@ -179,16 +220,25 @@ pub async fn call(place: &Place, cx: &Cx, op: Row, input: Result<Value, ApiError
         shared.buckets.check(cx, op.id)?;
     }
     admit(cx, op.who)?;
-    key_opens(cx, op.right)?;
+    key_opens(cx, &op, input.as_ref().ok())?;
     // Only an object: serde would also fill the fields of a type from a list.
     let Value::Object(mut fields) = input? else { return Err(invalid("Send a JSON object.")) };
     // `null` and a field left out are the same, also for a field with a default.
     fields.retain(|_, value| !value.is_null());
     input::check(op.id, &mut fields)?;
-    let input = Value::Object(fields);
     let output = match (op.run, place) {
-        (Handler::Server(run), Place::Server(server)) => run(server, cx, input).await,
-        (Handler::Workspace(run), Place::Workspace(app)) => run(app, cx, input).await,
+        (Handler::Server(run), Place::Server(server)) => run(server, cx, Value::Object(fields)).await,
+        (Handler::Workspace(run), Place::Workspace(app)) => match question::meant(app, cx, &op, fields).await {
+            Ok((input, asked)) => {
+                let line = question::line(app, cx, &op, asked, &input);
+                let output = run(app, cx, input).await;
+                if let (Ok(_), Some(line)) = (&output, line) {
+                    log(line);
+                }
+                output
+            }
+            Err(e) => Err(e),
+        },
         _ => Err(elsewhere(&op)),
     };
     // After the handler: the cookie of a new session goes before that of the one they came with.
@@ -223,9 +273,7 @@ fn browsers_only() -> ApiError {
     ApiError::new(ErrorCode::Forbidden, "Sign in with a browser to do this.")
 }
 
-fn admins_only() -> ApiError {
-    ApiError::new(ErrorCode::Forbidden, "Only an admin can do this.")
-}
+const ADMINS: &str = "Only an admin can do this.";
 
 fn admit(cx: &Cx, who: Who) -> Result<(), ApiError> {
     let forbidden = |text| Err(ApiError::new(ErrorCode::Forbidden, text));
@@ -235,7 +283,8 @@ fn admit(cx: &Cx, who: Who) -> Result<(), ApiError> {
         Who::ServerAdmin if !cx.account()?.server_admin => forbidden("Only a server admin can do this."),
         Who::ServerAdmin => Ok(()),
         Who::Member => cx.caller().map(drop),
-        Who::Admin if cx.caller()?.role == Role::Member => Err(admins_only()),
+        // The person: whether their key may do it comes after that.
+        Who::Admin if cx.caller()?.person == Role::Member => forbidden(ADMINS),
         Who::Admin => Ok(()),
     }
 }
@@ -249,15 +298,25 @@ async fn people_only(app: &App, user: i64) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// Whether what they came with may do this: contract.md, section 1, "The same in all three". No token can say yet that it may
-/// manage (M5-12), and no person can say yes for one (M5-17).
-fn key_opens(cx: &Cx, right: Option<Right>) -> Result<(), ApiError> {
-    let token = matches!(cx.asks.caller, Some(Caller { key: Key::Token(_), .. }));
-    match right {
-        Some(Right::Manage | Right::Passkey) if token => Err(browsers_only()),
-        // `Right::Browser`: the handler says to everybody where it goes.
-        _ => Ok(()),
+/// Whether what they came with may do this: contract.md, section 1, "What a token may do". No person can say yes for a token yet (M5-17).
+fn key_opens(cx: &Cx, op: &Row, input: Option<&Value>) -> Result<(), ApiError> {
+    let Some((caller, mine)) = cx.asks.caller.as_ref().and_then(|caller| Some((caller, caller.token()?))) else {
+        return Ok(());
+    };
+    let least = match op.right {
+        None | Some(Right::Read) => May::Read,
+        Some(Right::Write) => May::Write,
+        Some(Right::Manage | Right::Passkey) => May::Manage,
+        // The handler says to everybody where it goes.
+        Some(Right::Browser) => May::Read,
+    };
+    // Every token may end itself, so signing out always works.
+    let named = input.map(|input| &input["token_id"]);
+    let ends_itself = op.id == "token.revoke" && named.is_some_and(|id| id.is_null() || id.as_i64() == Some(mine));
+    if caller.may < least && !ends_itself {
+        return Err(caller.token_may_not());
     }
+    if op.right == Some(Right::Passkey) { Err(browsers_only()) } else { Ok(()) }
 }
 
 pub fn invalid(message: impl Into<String>) -> ApiError {
@@ -303,6 +362,7 @@ mod tests {
     use moot_api::Time;
 
     use super::*;
+    use crate::auth::Key;
 
     #[test]
     fn admit_asks_for_a_session_and_then_for_the_role() {
@@ -317,7 +377,7 @@ mod tests {
                 passkey: None,
                 hash: [0; 32],
             });
-            let caller = role.map(|role| Caller { id: 1, workspace: 1, role, key: Key::Session(1), used_at: None });
+            let caller = role.map(|role| Caller::new(1, 1, role, Key::Session(1), May::Manage, None));
             let asks = Asks { account, caller };
             let cx = Cx { asks, address: Ipv4Addr::LOCALHOST.into(), browser: Browser::default() };
             admit(&cx, who).err().map(|e| e.code)

@@ -34,6 +34,10 @@ const FILES: Rate = rate(60, Duration::from_secs(1));
 const SEARCHES: Rate = rate(20, Duration::from_millis(500));
 /// What one incoming webhook posts.
 const HOOK: Rate = rate(30, Duration::from_secs(1));
+/// What one session or token destroys. Beside the bucket that the call counted in already.
+const DESTROYS: Rate = rate(30, Duration::from_secs(10));
+/// What one person makes for everybody, from all their browsers and tokens. Beside that bucket too.
+const MAKES: Rate = rate(30, Duration::from_secs(60));
 const OTHER: Rate = rate(300, Duration::from_millis(50));
 
 /// Whose bucket it is.
@@ -51,6 +55,12 @@ enum Key {
     Session(i64),
     /// The workspace, and the token in it.
     Token(i64, i64),
+    /// What this session destroys.
+    SessionDestroys(i64),
+    /// The same for a token.
+    TokenDestroys(i64, i64),
+    /// The workspace, and the user in it who makes something.
+    Maker(i64, i64),
     Nobody(IpAddr),
 }
 
@@ -99,6 +109,21 @@ impl Limits {
     /// The same for what comes in through a webhook.
     pub fn check_hook(&self, workspace: i64, webhook: i64) -> Result<(), ApiError> {
         self.take(Key::Hook(workspace, webhook), HOOK)
+    }
+
+    /// Takes one for something that is about to be destroyed. For each key, and not for each person: else a thief who keeps it empty would
+    /// keep the owner from revoking the stolen token.
+    pub fn check_destroys(&self, caller: &Caller) -> Result<(), ApiError> {
+        let key = match caller.key {
+            auth::Key::Session(id) => Key::SessionDestroys(id),
+            auth::Key::Token(id) => Key::TokenDestroys(caller.workspace, id),
+        };
+        self.take(key, DESTROYS)
+    }
+
+    /// Takes one for a channel, a bot or a direct message that is about to be made.
+    pub fn check_makes(&self, workspace: i64, user: i64) -> Result<(), ApiError> {
+        self.take(Key::Maker(workspace, user), MAKES)
     }
 
     fn take(&self, key: Key, rate: Rate) -> Result<(), ApiError> {

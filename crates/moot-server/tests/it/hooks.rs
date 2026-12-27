@@ -295,7 +295,7 @@ async fn an_event_goes_out_as_the_stream_has_it_and_signed() {
         assert_eq!(all[field].take(), event[field], "{field}");
         all.as_object_mut().unwrap().remove(field);
     }
-    let mut channel = ada.call("channel.show", json!({"channel": "general"})).await;
+    let mut channel = ada.channel(json!("general")).await;
     channel.as_object_mut().unwrap().remove("me");
     let user = ada.call("user.show", json!({"user": "ada"})).await;
     let url = format!("http://localhost:{}/test", s.addr.port());
@@ -688,6 +688,8 @@ async fn an_incoming_one_stops_with_its_maker() {
         (("user.deactivate", whom.clone()), ("user.reactivate", whom)),
         (ben_is("member"), ben_is("admin")),
     ] {
+        // Whoever comes back is a member.
+        s.owner().call("user.set_role", json!({"user": "ben", "role": "admin"})).await;
         assert_eq!(says(&s, &his, "hi").await.unwrap(), "ok", "{stop:?}");
         s.owner().call(stop.0, stop.1.clone()).await;
         let none = (404, "not_found".to_string(), NOTHING.to_string());
@@ -719,6 +721,10 @@ async fn it_stops_with_its_maker() {
         assert!(there.is_quiet().await, "{stop:?}");
         // What happened meanwhile is not sent later either.
         s.owner().call(start.0, start.1).await;
+        // Whoever comes back is a member.
+        if start.0 == "user.reactivate" {
+            s.owner().call("user.set_role", json!({"user": "ben", "role": "admin"})).await;
+        }
         send(&ada, json!("general"), "again").await;
         let mut got = there.next().await;
         assert!(got.missed(), "{stop:?}");

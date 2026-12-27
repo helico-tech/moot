@@ -1,18 +1,28 @@
 //! Who may call what: every operation, called by every kind of caller.
 
 use axum::http::Method;
-use moot_api::{ChannelKind, Kind, OPS, Right, Role, STEPS, Scope, Who};
+use moot_api::{ChannelKind, Kind, May, OPS, Right, Role, STEPS, Scope, Who};
 use moot_server::VERSION;
-use moot_server::store::{self, newest_seq};
+use moot_server::store::{self, NewToken, newest_seq};
 use rmcp::model::CallToolRequestParams;
 use rmcp::service::RunningService;
 use serde_json::{Value, json};
 
 use crate::mcp;
 use crate::samples::sample;
-use crate::server::{ApiError, Client, Events, TestServer, nothing};
+use crate::server::{ApiError, Client, Events, TestServer, nothing, sure};
 
 const BROWSER: &str = "Sign in with a browser to do this.";
+
+const ADMINS: &str = "Only an admin can do this.";
+
+/// What the token of a bot hears that may not do something. That of a person has the page where they make one.
+const BOTS_KEY: &str = "This token may not do that. An admin makes another one under Settings, Bots.";
+
+/// The same for the token of a person.
+fn key_may_not(caller: &Client) -> String {
+    format!("This token may not do that. Make one that can: http://{}/test/settings/tokens", caller.header("host"))
+}
 
 pub const NO_WORKSPACE: &str = "There is no workspace here, or you are not in it.";
 
@@ -202,12 +212,22 @@ async fn every_operation_lets_in_who_may_call_it() {
                 }
                 input
             };
-            // A token of who is in the workspace: as far as the word of the row, and the role before that.
+            // A token of who is in the workspace: as far as the word of the row, and the role before that. What each of the three may is
+            // in `mcp_says_what_http_says`.
             let shut = matches!(op.right, Some(Right::Manage | Right::Passkey));
-            if op.scope == Scope::Workspace && shut && !nobody && !out {
+            if op.scope == Scope::Workspace && shut && !nobody && !out && rule != Rule::OwnToken {
                 let e = refused(&s, &caller.with_token().await, op.id, sample(op.id)).await;
-                let why = if op.who == Who::Admin && !admin { "Only an admin can do this." } else { BROWSER };
-                assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (403, "forbidden", why));
+                let why = match *name {
+                    _ if op.who == Who::Admin && !admin => ADMINS.into(),
+                    "bot" => BOTS_KEY.into(),
+                    _ => key_may_not(caller),
+                };
+                assert_eq!((e.status, e.code.as_str(), e.message), (403, "forbidden", why));
+                if op.right == Some(Right::Passkey) && *name != "bot" {
+                    let e = refused(&s, &caller.with_token_that(May::Manage).await, op.id, sample(op.id)).await;
+                    let why = if op.who == Who::Admin && !admin { ADMINS } else { BROWSER };
+                    assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (403, "forbidden", why));
+                }
                 // It has nothing else.
                 if *name == "bot" {
                     continue;
@@ -293,6 +313,9 @@ async fn every_operation_lets_in_who_may_call_it() {
                             assert_eq!((hidden.status, hidden.code.as_str()), (404, "not_found"));
                             let none = refused(&s, caller, op.id, about(999)).await;
                             assert_eq!(hidden, none, "it says that the channel exists");
+                        } else if op.id == "channel.add_member" && *name == "bot" && channel == secret {
+                            // Their past is not for a token that only writes.
+                            assert_eq!(refused(&s, caller, op.id, about(secret)).await.message, BOTS_KEY);
                         } else if may {
                             caller.call(op.id, about(channel)).await;
                         } else {
@@ -345,6 +368,12 @@ async fn every_operation_lets_in_who_may_call_it() {
                     for (user, may) in [(caller.id, true), (robot.id, admin), (other.id, false)] {
                         let id = token_of(&s, user).await;
                         let list = op.id == "token.list";
+                        // Here a bot comes with its token, which ends none but itself.
+                        if !list && *name == "bot" {
+                            let e = refused(&s, caller, op.id, json!({"token_id": id})).await;
+                            assert_eq!((e.status, e.message.as_str()), (403, BOTS_KEY));
+                            continue;
+                        }
                         let input = if list { json!({"user": user}) } else { json!({"token_id": id}) };
                         if may {
                             let answer = caller.call(op.id, input).await;
@@ -403,16 +432,20 @@ async fn every_operation_lets_in_who_may_call_it() {
 async fn mcp_says_what_http_says() {
     let s = TestServer::start().await;
     let ada = s.member("ada").await;
-    let callers = [
-        ("nobody", s.nobody()),
-        ("author", ada.with_token().await),
-        ("member", s.member("eve").await.with_token().await),
-        ("bot", s.bot("bot").await),
-        ("admin", s.admin("ben").await.with_token().await),
-        ("owner", s.owner().with_token().await),
+    let bot = s.bot("bot").await;
+    let mut callers = vec![
+        ("nobody", May::Read, s.nobody()),
+        ("author", May::Write, ada.with_token().await),
+        ("bot", May::Read, bot.with_token_that(May::Read).await),
+        ("bot", May::Write, bot),
     ];
-    let (mut worked, mut refused) = (0, 0);
-    for (name, caller) in &callers {
+    for (name, person) in [("member", s.member("eve").await), ("admin", s.admin("ben").await), ("owner", s.owner())] {
+        for may in [May::Read, May::Write, May::Manage] {
+            callers.push((name, may, person.with_token_that(may).await));
+        }
+    }
+    let (mut worked, mut refused, mut by_the_key) = (0, 0, 0);
+    for (name, may, caller) in &callers {
         // At the address that rmcp's client asks: an answer has it in it.
         let host = s.addr.to_string();
         let caller = caller.clone().with("host", &host);
@@ -423,7 +456,7 @@ async fn mcp_says_what_http_says() {
         }
         for op in OPS {
             let Some((_, tools)) = places.iter().find(|(scope, _)| *scope == op.scope) else { continue };
-            println!("{} as {name}", op.id); // shown when it fails
+            println!("{} as {name} with {may:?}", op.id); // shown when it fails
             // New ones for each call: what the first one did lasts.
             let input = async || {
                 let mut input = sample(op.id);
@@ -439,16 +472,54 @@ async fn mcp_says_what_http_says() {
                 if op.id == "channel.create" {
                     input["name"] = json!(format!("plans-{}", s.app.store.read(newest_seq).await.unwrap()));
                 }
+                if op.id == "user.create_bot" {
+                    input["handle"] = json!(format!("bot-{}", s.app.store.read(newest_seq).await.unwrap()));
+                }
                 if op.scope == Scope::Server && input.get("url").is_some() {
                     input["url"] = json!(format!("http://{host}/test/invite#nothing"));
                 }
-                input
+                sure(op.id, input)
             };
             let http = caller.raw(caller.request(Method::POST, &caller.path(op.id)).json(&input().await)).await;
             let (status, http) = (http.status(), http.json::<Value>().await.unwrap());
             let before = s.app.store.read(newest_seq).await.unwrap();
             let over_mcp = tool(tools, op.tool, input().await).await;
             assert_eq!(over_mcp["isError"], status != 200, "{http}, {over_mcp}");
+            // The levels: first what the person is, and then what the key may.
+            let least = match op.right {
+                Right::Read => May::Read,
+                Right::Write => May::Write,
+                Right::Manage | Right::Passkey => May::Manage,
+                // It says to everybody where in the web app it is.
+                Right::Browser => May::Read,
+            };
+            let admin = ["admin", "owner"].contains(name);
+            let says = http["error"]["message"].as_str().unwrap_or_default();
+            if op.scope == Scope::Workspace && *name != "nobody" {
+                let expected = match *name {
+                    _ if op.who == Who::Admin && !admin => ADMINS.into(),
+                    _ if *may >= least => says.to_string(),
+                    "bot" => BOTS_KEY.into(),
+                    _ => key_may_not(&caller),
+                };
+                assert_eq!(says, expected);
+                // A key that is good enough is never what stands in the way, but for what somebody else made: the next test.
+                let by_key = says.starts_with("This token may not");
+                let theirs = ["message.delete", "file.delete", "channel.remove_member", "channel.archive"]
+                    .contains(&op.id)
+                    && admin
+                    && *may < May::Manage;
+                assert_eq!(by_key, status == 403 && !says.starts_with(ADMINS) && (*may < least || theirs), "{http}");
+                assert_eq!(http["error"]["open_url"].is_string(), by_key && *name != "bot", "{http}");
+                by_the_key += i32::from(by_key);
+                if *may == May::Manage && op.right == Right::Manage && (admin || op.who == Who::Member) {
+                    // The ones that say no have the owner in the sample, or a thing that nobody has.
+                    let wrong =
+                        ["user.deactivate", "user.set_role", "user.reactivate", "token.revoke", "invite.revoke"];
+                    let wrong = wrong.contains(&op.id) || op.id == "webhook.delete";
+                    assert!(status == 200 || wrong, "{http}");
+                }
+            }
             if status == 200 {
                 worked += 1;
                 continue;
@@ -460,7 +531,75 @@ async fn mcp_says_what_http_says() {
             }
         }
     }
-    assert!(worked > 100 && refused > 100, "{worked} worked and {refused} did not: that is not every kind of caller");
+    assert!(worked > 250 && refused > 100, "{worked} worked and {refused} did not: that is not every kind of caller");
+    assert!(by_the_key > 60, "only {by_the_key} times the key was what said no");
+}
+
+/// What an admin may do because they are one, to a thing of somebody else. Without a key that may manage they are a member, and hear that
+/// it is the key. A member hears what they always heard, whatever their key may.
+#[tokio::test]
+async fn a_token_does_to_the_things_of_others_what_it_may() {
+    let s = TestServer::start().await;
+    let (ada, ben, eve) = (s.member("ada").await, s.admin("ben").await, s.member("eve").await);
+    let robot = s.bot("robot").await;
+    let message = async || {
+        let id = ada.upload("plan.pdf", "application/pdf", b"%PDF-1.7").await;
+        let sent = ada.call("message.send", json!({"channel": "general", "text": "Hello", "file_ids": [id]})).await;
+        (json!({"message_id": sent["id"]}), json!({"file_id": id}))
+    };
+    let mut n = 0;
+    let mut channel = async || {
+        n += 1;
+        s.channel(ChannelKind::Public, &format!("plans-{n}"), &[ada.id, ben.id, eve.id]).await
+    };
+    for (admin, person) in [(true, &ben), (false, &eve)] {
+        for may in [May::Read, May::Write, May::Manage] {
+            let caller = person.with_token_that(may).await;
+            let (one, _) = message().await;
+            let (_, file) = message().await;
+            let (closing, leaving) = (channel().await, channel().await);
+            let invite = json!({"invite_id": made(&ada).await});
+            let bots_token = json!({"token_id": token_of(&s, robot.id).await});
+            for (id, input, least, text) in [
+                ("message.delete", one, May::Write, "Only an admin can do this, or the person who wrote it."),
+                ("file.delete", file, May::Write, "Only an admin can do this, or the person who uploaded it."),
+                (
+                    "channel.archive",
+                    json!({"channel": closing}),
+                    May::Write,
+                    "Only an admin can do this, or the person who",
+                ),
+                (
+                    "channel.remove_member",
+                    json!({"channel": leaving, "user": ada.id}),
+                    May::Write,
+                    "Only an admin can do this, or the person who",
+                ),
+                ("invite.revoke", invite, May::Manage, "That invite doesn’t exist."),
+                ("token.revoke", bots_token, May::Manage, "That token doesn’t exist."),
+                ("token.list", json!({"user": robot.id}), May::Read, ADMINS),
+                ("user.update", json!({"user": robot.id, "status": "Away"}), May::Write, ADMINS),
+            ] {
+                println!("{id} as {admin} with {may:?}"); // shown when it fails
+                if admin && may == May::Manage {
+                    caller.call(id, input).await;
+                    continue;
+                }
+                let e = refused(&s, &caller, id, input).await;
+                if admin || may < least {
+                    assert_eq!((e.status, e.message), (403, key_may_not(&caller)));
+                } else {
+                    assert!(e.message.starts_with(text), "{}", e.message);
+                }
+            }
+        }
+    }
+    // What the handler looks up again is the role of the person: a member who has the wrong key too is no admin.
+    for may in [May::Read, May::Write, May::Manage] {
+        let caller = eve.with_token_that(may).await;
+        assert_eq!(caller.fails("webhook.list", json!({})).await.message, ADMINS);
+    }
+    assert_eq!(ben.with_token().await.fails("webhook.list", json!({})).await.message, key_may_not(&ben));
 }
 
 /// What a tool answers.
@@ -596,7 +735,9 @@ async fn the_address_of_a_webhook_is_told_to_nobody() {
     let ben = callers.last().unwrap();
     let delete = ben.path("webhook.delete");
     for status in [200, 404] {
-        let res = ben.raw(ben.request(Method::POST, &delete).json(&json!({"webhook_id": made["webhook"]["id"]}))).await;
+        let res = ben
+            .raw(ben.request(Method::POST, &delete).json(&json!({"webhook_id": made["webhook"]["id"], "sure": true})))
+            .await;
         assert_eq!(res.status(), status);
         answers.push(res.text().await.unwrap());
     }
@@ -634,6 +775,24 @@ async fn the_files_are_closed_to_who_has_gone() {
         assert_eq!(ask(Method::POST, "/test/api/v1/files?name=a.zip", zip).await, none);
     }
     assert_eq!(rows().await, before);
+}
+
+/// A file goes up beside the table, and that is writing all the same. A stream and a download are reading.
+#[tokio::test]
+async fn a_token_that_reads_brings_no_file() {
+    let s = TestServer::start().await;
+    let ada = s.member("ada").await;
+    let file = ada.upload("merger.pdf", "application/pdf", b"%PDF-1.7").await;
+    let reads = ada.with_token_that(May::Read).await;
+    let up = |client: &Client| client.request(Method::POST, "/test/api/v1/files?name=a.txt").body("hi");
+    let res = reads.raw(up(&reads)).await;
+    let (status, body) = (res.status(), res.json::<Value>().await.unwrap());
+    assert_eq!((status.as_u16(), &body["error"]["message"]), (403, &json!(key_may_not(&reads))));
+    assert_eq!(s.ask("SELECT json(count(*)) FROM files").await, 1);
+    assert_eq!(download(&reads, file).await.0, 200);
+    reads.events().await;
+    let writes = ada.with_token().await;
+    assert_eq!(writes.raw(up(&writes)).await.status(), 200);
 }
 
 /// What the address of a file says, but for its headers.
@@ -721,7 +880,12 @@ async fn no_trace(outsiders: &[Client], heard: Vec<Events>, names: &[Value], sai
 /// The id of a new token of this person or bot.
 async fn token_of(s: &TestServer, user: i64) -> i64 {
     let (hash, now) = (moot_server::auth::hash(&moot_server::auth::secret().unwrap()), s.clock().now());
-    s.app.store.write(move |tx, _| store::add_token(tx, user, "a test", &hash, user, now)).await.unwrap()
+    let add = move |tx: &store::Transaction, _: &mut store::Out| {
+        let may = May::Read;
+        let new = NewToken { user_id: user, name: "a test", hash: &hash, may, manage_until: None, created_by: user };
+        store::add_token(tx, &new, now)
+    };
+    s.app.store.write(add).await.unwrap()
 }
 
 /// The id of a new invite by this person.

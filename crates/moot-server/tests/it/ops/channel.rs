@@ -42,7 +42,7 @@ mod create {
             (&money["kind"], &money["topic"], &money["created_by"]),
             (&json!("private"), &json!(""), &json!(bot.id))
         );
-        assert_eq!(bot.call("channel.show", json!({"channel": "money"})).await, money);
+        assert_eq!(bot.channel(json!("money")).await, money);
         assert!(his.up_to_now().await.is_empty() && hers.up_to_now().await.is_empty());
     }
 
@@ -121,7 +121,7 @@ mod list {
         let envelope = json!([list["count"], list["limit"], list["truncated"], list["next_cursor"]]);
         assert_eq!(envelope, json!([3, 200, false, null]));
         for channel in list["items"].as_array().unwrap() {
-            assert_eq!(&ben.call("channel.show", json!({"channel": channel["id"]})).await, channel);
+            assert_eq!(&ben.channel(json!(channel["id"])).await, channel);
         }
         let all = ben.call("channel.list", json!({"include_archived": true})).await;
         assert_eq!(rows(&all), json!([["general", true], ["old", false], ["plans", false], ["his", true]]));
@@ -173,12 +173,12 @@ mod show {
         let (ada, ben) = (s.member("ada").await, s.member("ben").await);
         let plans = ada.call("channel.create", json!({"name": "plans"})).await;
         for channel in [plans["id"].clone(), json!("plans"), json!("#Plans"), json!(plans["id"].to_string())] {
-            assert_eq!(ada.call("channel.show", json!({"channel": channel})).await, plans);
+            assert_eq!(ada.channel(json!(channel)).await, plans);
         }
         // Who is not in it reads the same, without a place of their own.
         let mut his = plans;
         his.as_object_mut().unwrap().remove("me");
-        assert_eq!(ben.call("channel.show", json!({"channel": "plans"})).await, his);
+        assert_eq!(ben.channel(json!("plans")).await, his);
     }
 
     #[tokio::test]
@@ -213,7 +213,7 @@ mod update {
         plans["name"] = json!("road-map");
         let answer = update(&bot, json!({"channel": "plans", "name": "Road map"})).await;
         assert_eq!((&answer["name"], &answer["topic"]), (&json!("road-map"), &json!("What we build")));
-        assert_eq!(ada.call("channel.show", json!({"channel": "road-map"})).await, plans);
+        assert_eq!(ada.channel(json!("road-map")).await, plans);
         plans["topic"] = json!("Next year");
         assert_eq!(update(&ada, json!({"channel": "road-map", "topic": " Next  year"})).await, plans);
         // What it is already: that works, and there is nothing to tell.
@@ -248,7 +248,7 @@ mod update {
             let e = client.fails("channel.update", json!({"channel": "plans", "name": "general"})).await;
             is(e, 403, "Join #plans first.");
         }
-        assert_eq!(ada.call("channel.show", json!({"channel": "plans"})).await, plans);
+        assert_eq!(ada.channel(json!("plans")).await, plans);
         assert!(events.up_to_now().await.is_empty());
 
         ada.call("channel.archive", json!({"channel": "plans"})).await;
@@ -306,7 +306,7 @@ mod archive {
         plans.as_object_mut().unwrap().remove("me");
         assert_eq!(told[0]["data"], json!({"channel": plans}));
         // It can still be read.
-        assert_eq!(ben.call("channel.show", json!({"channel": "plans"})).await, plans);
+        assert_eq!(ben.channel(json!("plans")).await, plans);
         assert_eq!(ben.call("channel.list_members", json!({"channel": "plans"})).await["count"], 1);
     }
 
@@ -358,7 +358,7 @@ mod unarchive {
         let told = events.up_to_now().await;
         assert_eq!(types(&told), ["channel.unarchived"], "once");
         assert_eq!(told[0]["data"], json!({"channel": open}));
-        assert_eq!(ada.call("channel.show", json!({"channel": "plans"})).await, plans);
+        assert_eq!(ada.channel(json!("plans")).await, plans);
 
         // A private one, by an admin who is in it.
         let money = s.private("money", &[cleo.id]).await;
@@ -482,7 +482,7 @@ mod leave {
         let missed = ben.events_since(start).await.until(|e| e["type"] == "ping").await;
         assert_eq!(types(&missed)[0], "member.left");
 
-        assert_eq!(ben.call("channel.show", json!({"channel": "plans"})).await, plans);
+        assert_eq!(ben.channel(json!("plans")).await, plans);
         assert_eq!(ben.call("client.boot", nothing()).await["channels"].as_array().unwrap().len(), 1);
         // One that is archived can be left.
         ada.call("channel.archive", json!({"channel": "plans"})).await;

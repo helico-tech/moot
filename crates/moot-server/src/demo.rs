@@ -4,7 +4,7 @@ use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::net::Ipv4Addr;
 
-use moot_api::{ChannelKind, ChannelRef, Role, Time, User, UserRef};
+use moot_api::{ChannelKind, ChannelRef, May, Role, Time, User, UserRef};
 use serde_json::{Value, json};
 
 use crate::auth::{Asks, Browser, Caller, Key};
@@ -176,8 +176,12 @@ const SESSIONS: &[(&str, bool, i64, i64)] = &[
     ("Mozilla/5.0 (X11; Linux x86_64; rv:135.0) Gecko/20100101 Firefox/135.0", false, 40 * DAY, 10 * DAY),
 ];
 
-/// The access tokens of Mia: what each is called, how many days ago it was made, and how long ago it was last used.
-const TOKENS: &[(&str, i64, Option<i64>)] = &[("laptop", 60, Some(2 * HOUR)), ("stock-count script", 12, None)];
+/// The access tokens of Mia: what each is called, what it may do, how many days ago it was made, and how long ago it was last used.
+const TOKENS: &[(&str, May, i64, Option<i64>)] = &[
+    ("laptop", May::Write, 60, Some(2 * HOUR)),
+    ("stock-count script", May::Read, 12, None),
+    ("clean-up", May::Manage, 1, Some(20 * HOUR)),
+];
 
 /// What Mia is signed in with, so that her page has something to show.
 fn sign_in_mia(tx: &store::Transaction, account_id: i64, now: Time) -> Result<()> {
@@ -243,9 +247,13 @@ pub async fn server(settings: Settings) -> Result<Server> {
     bikes.streams.keep(there);
     let tokens = bikes.store.write(move |tx, _| {
         let mia = store::user(tx, &UserRef::Handle("mia".into()))?.id;
-        for (n, &(name, made, used)) in (1..).zip(TOKENS) {
+        for (n, &(name, may, made, used)) in (1..).zip(TOKENS) {
+            let made = Time(now.0 - made * DAY);
+            let manage_until = (may == May::Manage).then_some(Time(made.0 + 7 * DAY));
             // The hash of nothing that anybody can send.
-            let token = store::add_token(tx, mia, name, &[n; 32], mia, Time(now.0 - made * DAY))?;
+            let hash = &[n; 32];
+            let new = store::NewToken { user_id: mia, name, hash, may, manage_until, created_by: mia };
+            let token = store::add_token(tx, &new, made)?;
             if let Some(used) = used {
                 store::use_token(tx, token, Time(now.0 - used), now)?;
             }
@@ -312,9 +320,12 @@ fn channels(channels: Channels, talk: Talk) -> Vec<Deed> {
             let kind = if name == PRIVATE { "private" } else { "public" };
             deeds.push(match i {
                 0 => (days * DAY, handle, "channel.create", json!({"name": name, "topic": topic, "kind": kind})),
-                _ if name == PRIVATE => {
-                    (days * DAY, people[0], "channel.add_member", json!({"channel": name, "user": handle}))
-                }
+                _ if name == PRIVATE => (
+                    days * DAY,
+                    people[0],
+                    "channel.add_member",
+                    json!({"channel": name, "user": handle, "sure": true}),
+                ),
                 _ => (days * DAY, handle, "channel.join", json!({"channel": name})),
             });
         }
@@ -368,9 +379,9 @@ async fn at_the_shop(app: &App) -> Result<()> {
         deeds.push((ago, handle, "user.update", json!({"avatar_id": file.id})));
     }
     deeds.push((5 * HOUR, "priya", "user.update", json!({"status": "At the workshop"})));
-    deeds.push((200 * DAY, "tom", "channel.archive", json!({"channel": "summer-fair-2025"})));
+    deeds.push((200 * DAY, "tom", "channel.archive", json!({"channel": "summer-fair-2025", "sure": true})));
     // He takes back what others have answered already.
-    deeds.push((2 * HOUR, "sam", "message.delete", json!({"message_id": 2 * HOUR + 12 * MINUTE})));
+    deeds.push((2 * HOUR, "sam", "message.delete", json!({"message_id": 2 * HOUR + 12 * MINUTE, "sure": true})));
     // Its id is known once it is there, so until then a deed has its place in `DIRECT`.
     for (i, &(opener, others, talk)) in DIRECT.iter().enumerate() {
         let talk = messages(talk);
@@ -507,8 +518,7 @@ async fn did(app: &App, ago: i64, handle: &str, op: &str, input: Value) -> Resul
     let (app, then, user) = back_then(app, ago, handle).await?;
     let mut browser = Browser::default();
     browser.address = Some("http://localhost".into());
-    let caller =
-        Some(Caller { id: user.id, workspace: app.id, role: user.role, key: Key::Session(0), used_at: Some(then) });
+    let caller = Some(Caller::new(user.id, app.id, user.role, Key::Session(0), May::Manage, Some(then)));
     let cx = Cx { asks: Asks { account: None, caller }, address: Ipv4Addr::LOCALHOST.into(), browser };
     let row = ops::find(op).ok_or_else(|| store::Error::Other(format!("there is no {op}")))?;
     Ok(ops::call(&Place::Workspace(app), &cx, row, Ok(input)).await?)

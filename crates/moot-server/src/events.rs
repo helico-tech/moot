@@ -237,7 +237,8 @@ async fn follow(app: App, account: Option<SignedIn>, who: Caller, since: Option<
     // Held until the client has the close: a stop waits for that.
     let Some(open) = app.streams.open(who.id) else { return close(&app, &mut socket, TOO_MANY).await };
     app.active();
-    let mut stream = Stream { app: &app, account: account.as_ref(), who: &who, socket: &mut socket };
+    let (account, used_at) = (account.as_ref(), who.used_at);
+    let mut stream = Stream { app: &app, account, who: &who, used_at, socket: &mut socket };
     let why = tokio::select! {
         why = stream.run(since) => why,
         () = app.stopped() => Ok(RESTARTING),
@@ -275,6 +276,8 @@ struct Stream<'a> {
     /// Whose session it is. `None`: they came with a token.
     account: Option<&'a SignedIn>,
     who: &'a Caller,
+    /// When their token was last used, as far as this stream knows.
+    used_at: Option<Time>,
     socket: &'a mut WebSocket,
 }
 
@@ -290,6 +293,7 @@ impl Stream<'_> {
         if let Some(why) = self.signed_out().await {
             return Ok(why);
         }
+        self.note_use().await;
         let mut last = match since {
             None => match app.store.read(newest_seq).await {
                 Ok(newest) => newest,
@@ -364,6 +368,7 @@ impl Stream<'_> {
                     if let Some(why) = self.signed_out().await {
                         return Ok(why);
                     }
+                    self.note_use().await;
                     app.active();
                     self.ping(last).await?;
                     self.put(Message::Ping(Bytes::new())).await?;
@@ -391,6 +396,13 @@ impl Stream<'_> {
             Ok(Still::Renewed) => Some(NEW_COOKIE),
             Ok(Still::Out) => Some(DEACTIVATED),
             Ok(Still::Here) | Err(_) => None,
+        }
+    }
+
+    /// Whoever only listens uses their token too.
+    async fn note_use(&mut self) {
+        if auth::use_token(self.app, self.who, self.used_at).await {
+            self.used_at = Some(self.app.clock.now());
         }
     }
 

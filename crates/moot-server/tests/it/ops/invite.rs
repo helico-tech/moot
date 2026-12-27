@@ -7,7 +7,7 @@ mod create {
 
     use super::DAY;
     use crate::access::NO_WORKSPACE;
-    use crate::ops::is;
+    use crate::ops::{is, needs_another_key};
     use crate::server::{Options, TestServer, nothing};
     use crate::signing_in::meanwhile;
 
@@ -76,8 +76,7 @@ mod create {
             // Said before anything about the input.
             for input in [nothing(), json!({"days": 0})] {
                 let e = client.fails("invite.create", input).await;
-                let browser = "Sign in with a browser to do this.";
-                assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (403, "forbidden", browser));
+                needs_another_key(e);
             }
         }
         // 100 at most are open, whoever made them.

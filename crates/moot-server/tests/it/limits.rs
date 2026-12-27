@@ -209,3 +209,83 @@ async fn who_is_not_signed_in_hears_that_first() {
     }
     s.nobody().call("server.info", nothing()).await;
 }
+
+/// Fills #general with this many messages of this person: nobody can write that many so fast.
+async fn messages(s: &TestServer, by: &Client, count: usize) -> Vec<i64> {
+    let by = by.id;
+    let add = s.app.store.write(move |tx, _| {
+        let sql = format!("INSERT INTO messages (channel_id, user_id, text, created_at) VALUES (1, {by}, 'old', 0);");
+        Ok(tx.execute_batch(&sql.repeat(count))?)
+    });
+    add.await.unwrap();
+    let all = s.ask("SELECT json_group_array(id) FROM (SELECT id FROM messages WHERE text = 'old' ORDER BY id)").await;
+    let all: Vec<i64> = serde_json::from_value(all).unwrap();
+    all[all.len() - count..].to_vec()
+}
+
+/// It has to wait for the slow bucket: one comes back in 10 seconds, or in 60.
+async fn waits(client: &Client, op: &str, input: Value, most: u64) {
+    let e = client.fails(op, input).await;
+    assert_eq!((e.status, e.code.as_str()), (429, "rate_limited"), "{op}: {}", e.message);
+    assert!((2..=most).contains(&e.retry_after.unwrap()), "{op}: {:?}", e.retry_after);
+}
+
+/// A program that goes wrong, or a thief, does not empty a workspace.
+#[tokio::test]
+async fn what_destroys_has_a_bucket_for_each_key() {
+    let s = counting(Options::default()).await;
+    let bea = s.member("bea").await.keeping();
+    let token = bea.with_token().await;
+    let old = messages(&s, &bea, 80).await;
+    let delete = |id: i64| json!({"message_id": id});
+    // A question costs nothing.
+    for _ in 0..40 {
+        bea.asks("message.delete", delete(old[0])).await;
+        token.asks("message.delete", delete(old[0])).await;
+    }
+    for id in &old[..30] {
+        token.call("message.delete", delete(*id)).await;
+    }
+    waits(&token, "message.delete", delete(old[30]), 10).await;
+    waits(&token, "message.edit", json!({"message_id": old[30], "text": "gone"}), 10).await;
+    // What does not destroy goes on, and so does her browser: with that she ends the token.
+    token.call("message.list", json!({"channel": "general"})).await;
+    let id = bea.call("token.list", nothing()).await["items"][0]["id"].clone();
+    // An edit counts too: nobody keeps the old text.
+    for id in &old[30..59] {
+        bea.call("message.edit", json!({"message_id": id, "text": "gone"})).await;
+    }
+    bea.call("token.revoke", json!({"token_id": id})).await;
+    waits(&bea, "message.edit", json!({"message_id": old[60], "text": "gone"}), 10).await;
+    waits(&bea, "message.delete", delete(old[60]), 10).await;
+}
+
+/// What makes something for everybody counts for each person, from all their browsers and tokens.
+#[tokio::test]
+async fn what_makes_something_has_a_bucket_for_each_person() {
+    let s = counting(Options::default()).await;
+    let (bea, cem) = (s.admin("bea").await.keeping(), s.member("cem").await);
+    let (one, two) = (bea.with_token().await, bea.with_token().await);
+    let there = bea.call("dm.open", json!({"users": ["cem"]})).await["id"].clone();
+    for i in 0..27 {
+        let client = if i % 2 == 0 { &one } else { &two };
+        client.call("channel.create", json!({"name": format!("plans-{i}")})).await;
+    }
+    // What is refused made nothing.
+    for _ in 0..5 {
+        assert_eq!(one.fails("channel.create", json!({"name": "plans-1"})).await.status, 409);
+    }
+    bea.call("user.create_bot", json!({"handle": "robot", "name": "Robot"})).await;
+    one.call("message.send", json!({"channel": "@robot", "text": "hi"})).await;
+    waits(&one, "channel.create", json!({"name": "one-more"}), 60).await;
+    waits(&two, "channel.create", json!({"name": "one-more"}), 60).await;
+    waits(&bea, "user.create_bot", json!({"handle": "robot-2", "name": "Robot"}), 60).await;
+    waits(&bea, "dm.open", json!({"users": ["olga"]}), 60).await;
+    waits(&bea, "message.send", json!({"channel": "@olga", "text": "hi"}), 60).await;
+    // One that is there costs nothing, and somebody else has their own.
+    for _ in 0..3 {
+        assert_eq!(two.call("dm.open", json!({"users": ["cem"]})).await["id"], there);
+        bea.call("message.send", json!({"channel": "@cem", "text": "hi"})).await;
+    }
+    cem.call("channel.create", json!({"name": "one-more"})).await;
+}

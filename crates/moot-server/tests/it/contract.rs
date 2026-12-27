@@ -8,7 +8,8 @@ use std::sync::Arc;
 use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request};
 use axum::response::Response;
-use moot_api::{Again, Kind, OPS, Op, Right, STEPS, Scope, Who};
+use moot_api::{About, Again, ChannelKind, Kind, May, OPS, Op, Right, STEPS, Scope, Who};
+use moot_server::store::newest_seq;
 use moot_server::{OURS, Server, Settings, VERSION, http};
 use moot_web::{Asset, answer};
 use rmcp::RoleClient;
@@ -489,15 +490,124 @@ fn the_steps_are_these() {
     assert_eq!(marked.count(), STEPS.len(), "an operation is marked as a step");
 }
 
+/// What destroys something asks first, with the names of what it would hit: contract.md, section 1, "Asking first". Tried with the names
+/// in the examples of the row.
+#[tokio::test]
+async fn every_question_has_names() {
+    let mut asked = 0;
+    for op in OPS {
+        let schema = op.input_schema();
+        let has = schema.get("properties").is_some_and(|fields| fields.get("sure").is_some());
+        assert_eq!(has, op.kind == Kind::Destructive && op.right != Right::Passkey, "{} and its field sure", op.id);
+        for example in op.examples().filter(|_| has) {
+            println!("{example}"); // shown when it fails
+            let s = TestServer::start().await;
+            let (olga, tom) = (s.owner(), s.member("tom").await);
+            let typed = example.split(' ').skip(3);
+            let mut input: serde_json::Map<String, Value> =
+                op.positional.iter().map(|name| name.to_string()).zip(typed.map(Value::from)).collect();
+            let mut names = Vec::new();
+            // Only a private one asks when somebody leaves it or comes in.
+            let public = match op.id {
+                "channel.leave" => example.ends_with("photography"),
+                "channel.add_member" => example.contains("website"),
+                _ => true,
+            };
+            let mut people = vec![olga.id];
+            if let Some(handle) = input.get("user").and_then(Value::as_str) {
+                names.push(format!("@{handle}"));
+                let user = s.member(handle).await.id;
+                if op.id == "channel.remove_member" {
+                    people.push(user);
+                }
+            }
+            if let Some(name) = input.get("channel").and_then(Value::as_str) {
+                names.push(format!("#{name}"));
+                if public {
+                    s.channel(ChannelKind::Public, name, &people).await;
+                } else {
+                    s.private(name, &people).await;
+                }
+            }
+            // The number in the example stands for a thing of this server.
+            let hello = json!({"channel": "general", "text": "The new rack is in."});
+            let id = match op.positional {
+                ["message_id"] => {
+                    names.extend(["@tom", "#general", "“The new rack is in.”"].map(String::from));
+                    Some(tom.call("message.send", hello).await["id"].clone())
+                }
+                ["file_id"] => {
+                    names.extend(["“plan.pdf”", "@tom", "#general"].map(String::from));
+                    let id = tom.upload("plan.pdf", "application/pdf", b"%PDF-1.7").await;
+                    tom.call("message.send", json!({"channel": "general", "file_ids": [id]})).await;
+                    Some(json!(id))
+                }
+                ["invite_id"] => {
+                    names.push("@tom".into());
+                    Some(tom.call("invite.create", json!({})).await["invite"]["id"].clone())
+                }
+                ["token_id"] => {
+                    names.extend(["“laptop”", "@olga"].map(String::from));
+                    Some(olga.call("token.create", json!({"name": "laptop"})).await["token"]["id"].clone())
+                }
+                ["webhook_id"] => {
+                    names.extend(["“Deploys”", "#general"].map(String::from));
+                    Some(olga.call("webhook.create", sample("webhook.create")).await["webhook"]["id"].clone())
+                }
+                _ => None,
+            };
+            if let Some(id) = id {
+                input.insert(op.positional[0].into(), id);
+            }
+            let input = Value::Object(input);
+
+            let program = olga.with_token_that(May::Manage).await;
+            let before = s.app.store.read(newest_seq).await.unwrap();
+            if public && ["channel.leave", "channel.add_member"].contains(&op.id) {
+                let res = olga.raw(olga.request(Method::POST, &olga.path(op.id)).json(&input)).await;
+                assert_eq!(res.status(), 200, "everybody can read it already");
+                continue;
+            }
+            let about = olga.asks(op.id, input.clone()).await;
+            assert_eq!((&about["action"], &about["workspace"]), (&json!(op.summary()), &json!("Test")));
+            let lines = about["lines"].to_string();
+            assert!(!names.is_empty() && names.iter().all(|name| lines.contains(name)), "{names:?} in {lines}");
+            // The sentence has the words of the server only. A terminal asks with the same ones: `asks_first` in `crates/moot`.
+            let words: About = serde_json::from_value(about.clone()).unwrap();
+            let e = olga.fails(op.id, with(&input, "sure", json!(false))).await;
+            assert_eq!(e.message, format!("{} Nothing happened yet. Send sure when you mean it.", words.question()));
+            assert!(words.below().last().unwrap() == "In Test.");
+
+            let tools = mcp::connect(&program).await;
+            let call = CallToolRequestParams::new(op.tool);
+            let answer = tools.call_tool(call.with_arguments(input.as_object().cloned().unwrap())).await.unwrap();
+            assert_eq!(answer.structured_content.unwrap()["error"]["about"], about);
+            assert_eq!(s.app.store.read(newest_seq).await.unwrap(), before, "it asks, and does it all the same");
+            // It is still there to be destroyed.
+            olga.call(op.id, input).await;
+            asked += 1;
+        }
+    }
+    assert_eq!(asked, 10);
+}
+
+/// The same input with one more field.
+fn with(input: &Value, field: &str, value: Value) -> Value {
+    let mut input = input.clone();
+    input[field] = value;
+    input
+}
+
 /// Each field of each input, with what it cannot be: contract.md, section 1, "Errors". The steps too. Over HTTP, and over MCP for what a
 /// token opens there, or somebody without one.
 #[tokio::test]
 async fn every_field_is_checked() {
     let s = TestServer::start().await;
     let olga = s.owner().keeping();
-    let (hers, anyones) = (mcp::connect(&olga.with_token().await).await, mcp::connect_to(&s.nobody(), "/mcp").await);
+    let (hers, anyones) =
+        (mcp::connect(&olga.with_token_that(May::Manage).await).await, mcp::connect_to(&s.nobody(), "/mcp").await);
     let tools = |op: &Op| match (op.scope, op.right, op.who) {
-        (Scope::Workspace, Right::Read | Right::Write | Right::Browser, _) => Some((op.tool, &hers)),
+        (Scope::Workspace, Right::Read | Right::Write | Right::Manage | Right::Browser, _) => Some((op.tool, &hers)),
         (Scope::Server, _, Who::Anyone) => Some((op.tool, &anyones)),
         _ => None,
     };
@@ -681,7 +791,7 @@ fn types_of(field: &Value) -> (BTreeSet<&str>, bool) {
 const PLACES: [&str; 8] = ["after", "around", "before", "counted_to", "seq", "since", "from", "to"];
 
 /// Whole numbers that are no id and no time: a place in the events or the messages, how many there are, and how large.
-const NUMBERS: [&str; 22] = [
+const NUMBERS: [&str; 24] = [
     "after",
     "around",
     "before",
@@ -691,9 +801,11 @@ const NUMBERS: [&str; 22] = [
     "count",
     "days",
     "limit",
+    "manage_days",
     "max_uses",
     "member_count",
     "mention_count",
+    "message_count",
     "people_count",
     "reply_count",
     "retry_after",
@@ -717,7 +829,7 @@ fn wrong_names(document: &Value) -> BTreeSet<String> {
         let is_id = is_number && !is_time;
         let ends = |end: &str| name.ends_with(end);
         let right = match name {
-            _ if name == "at" || ends("_at") => is_time,
+            _ if name == "at" || ends("_at") || ends("_until") => is_time,
             _ if ends("url") => types.iter().eq(["string"].iter()),
             _ if ends("_by") => is_id && !many,
             _ if name == "id" || ends("_id") => !is_number || !many,

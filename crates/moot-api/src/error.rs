@@ -80,6 +80,19 @@ pub struct About {
     pub lines: Vec<String>,
 }
 
+impl About {
+    /// `Delete a message for everyone?` So begins the refusal, and so asks a terminal.
+    pub fn question(&self) -> String {
+        format!("{}?", self.action)
+    }
+
+    /// What stands below that: what it hits, and where that is.
+    pub fn below(&self) -> impl Iterator<Item = String> {
+        let place = self.workspace.as_ref().map(|name| format!("In {name}."));
+        self.lines.iter().cloned().chain(place)
+    }
+}
+
 impl ApiError {
     pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
         Self {

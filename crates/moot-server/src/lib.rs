@@ -252,6 +252,14 @@ impl Deref for App {
     }
 }
 
+impl App {
+    /// Before a channel, a bot or a direct message is made: fails when this person made too many. In the transaction, once all else is
+    /// right, so that nothing counts that was not made.
+    fn may_make(&self, user: i64) -> Result<(), moot_api::ApiError> {
+        if self.limits { self.buckets.check_makes(self.id, user) } else { Ok(()) }
+    }
+}
+
 /// The server's log is stderr. It never has a token, a cookie, what a passkey answered, message text or the path of `/hooks/`.
 pub fn log(line: impl Display) {
     // Not `eprintln!`, which panics when nobody reads the log any more.

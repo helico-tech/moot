@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use moot_api::May;
 use moot_server::{Server, Settings};
 use serde_json::json;
 
@@ -142,8 +143,10 @@ async fn before_0_7_0() {
     s.member("ada").await.call("message.send", json!({"channel": "general", "text": "Hello"})).await;
     let back = "ALTER TABLE workspace DROP COLUMN server_id; ALTER TABLE workspace DROP COLUMN address;
                 ALTER TABLE webhooks DROP COLUMN missed;
+                ALTER TABLE tokens DROP COLUMN may; ALTER TABLE tokens DROP COLUMN manage_until;
                 INSERT INTO events (at, type, payload) VALUES (0, 'workspace.updated', '{\"workspace\":{\"general_id\":1}}');
                 PRAGMA user_version = 4;";
+    s.owner().with_token_that(May::Manage).await;
     s.app.store.write(|tx, _| Ok(tx.execute_batch(back)?)).await.unwrap();
     let mut folders = vec![s.stop().await];
 
@@ -165,6 +168,11 @@ async fn before_0_7_0() {
         assert_eq!((&boot["workspace"]["id"], &boot["workspace"]["address"]), (&json!(1), &json!("test")));
         let seq = boot["seq"].as_i64().unwrap();
         assert!(seq > 1_000_000, "the events did not start over: {seq}");
+
+        // A token from before may write.
+        let mays = s.ask("SELECT json_group_array(DISTINCT may) FROM tokens").await;
+        assert_eq!(mays, json!(["write"]));
+        assert_eq!(s.ask("SELECT json(count(manage_until)) FROM tokens").await, 0);
 
         // Whoever was away starts afresh, wherever they were.
         for since in [0, 1, 2] {

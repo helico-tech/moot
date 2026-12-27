@@ -242,6 +242,7 @@ fn channel_of(r: &Row) -> rusqlite::Result<Channel> {
         member_ids: r.get_ref(10)?.as_str_or_null()?.map(|key| key.split('-').flat_map(str::parse).collect()),
         last_message_id: r.get(8)?,
         last_message_at: r.get::<_, Option<i64>>(9)?.map(Time),
+        message_count: None,
         me: None,
     })
 }
