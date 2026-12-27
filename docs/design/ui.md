@@ -375,7 +375,7 @@ Built from these in `features/`: `message`, `message-list`, `composer`, `file-ti
 ## 5. Screens and dialogs
 
 Rules for all: the first field of a dialog or page has focus, and a dialog without one has it as a whole, but a confirmation at its first button; Enter submits a form; a press beside a dialog closes it, but not a confirmation, not a form that was typed in, and not what is shown only once; Esc closes the top layer and gives
-focus back to what opened it, or to the page when that is gone; the browser's Back closes the top layer in the same way, but after a press the focus gets no ring, and only the next Back leaves the page; going to another page, such as with "Open" on a toast, closes the dialog, whatever is in it, and that page has the focus, so that nothing is ever typed behind a dialog; a dialog stays, with all that is in it, when the window crosses to another layout; a form button is enabled unless the form is sending (errors show on
+focus back to what opened it, or to the page when that is gone; the browser's Back closes the top layer in the same way, but after a press the focus gets no ring, and only the next Back leaves the page; going to another page, such as with "Open" on a toast, closes the dialog, whatever is in it, or the menu, or the emoji picker, or the sheet, and that page has the focus, so that nothing is ever typed behind a dialog or into another conversation; a dialog stays, with all that is in it, when the window crosses to another layout; a form button is enabled unless the form is sending (errors show on
 press, not while typing); after an error, focus goes to the first wrong field. An unexpected failure of an
 operation outside a form is an error toast. "Loading" means the skeleton after 150 ms. A menu item, palette action,
 header button or settings row appears only from the milestone that builds what it opens (section 10 has the
@@ -632,12 +632,12 @@ The last press counts. A press elsewhere, a key, another page or another layer t
 
 | Dialog | Contents | Calls |
 |---|---|---|
-| New channel | Name (prefix `#`; becomes lower case with `-` for spaces as you type, and drops a `#` in front; a space at the end goes when you leave the field or send), Topic (optional), switch "Private" with its hint, "Create channel" | `channel.create`, opens it. Name taken: field error |
-| Edit channel | Name, Topic, "Save" | `channel.update` |
+| New channel | Name (prefix `#`; becomes lower case with `-` for spaces as you type, and drops a `#` in front; a space at the end goes when you leave the field or send), Topic (optional), switch "Private" with its hint, "Create channel" | `channel.create`, opens it. Name taken: field error. Closed before the answer comes: one stays where one is and the channel is in the sidebar; what went wrong is a toast |
+| Edit channel | Name, Topic, "Save" | `channel.update`. Closed before the answer comes: what went wrong is a toast |
 | Add people | combobox of people and bots who are not in it, chips, "Add". With a bot picked for a private channel, a line: "Admins can read what a bot can read." | `channel.add_member` for each. What does not get through stays picked, with the reason above it. Everyone is in it: says so, with "Invite people" |
 | New message | combobox of people and bots, not yourself, chips; "Open", which waits for the conversation as the palette does. With a bot picked: "Admins can read what a bot can read." | `dm.open`, opens it. Mod+Shift+K. One person and Enter twice is enough |
 | Invite people | Expires after (1, 7 or 30 days; default 7), People who can use it (1, 10, 100; default 10), "Create link". Then: the link in a `copy-field`, "Anyone with this link can join until 31 December, 10 people at most. It is shown only once.", "Done". When the link's host is `localhost`: a `warn` notice above it, because the link works only on this computer | `invite.create` |
-| New workspace | Name, Address (with the server's address as its prefix; suggested from the name), "Create workspace". For a server admin | `workspace.create`, opens it. Address taken or refused: field error |
+| New workspace | Name, Address (with the server's address as its prefix; suggested from the name), "Create workspace". For a server admin | `workspace.create`, opens it. Address taken or refused: field error. Closed before the answer comes: one stays where one is and the workspace is in the lists; what went wrong is a toast |
 | Keyboard shortcuts | the table of section 7 in two columns: what a key does, and the key | none |
 | Image viewer | the picture on `--scrim-image`, at most its own size; name, author, time; Download, ✕; arrows between the message's pictures | none |
 

@@ -96,7 +96,7 @@ test("E0-03 sign in and out", async ({ page, context, server, expectErrors }) =>
   await page.getByRole("link", { name: "Back to chat" }).click();
   await expect(general(page)).toBeVisible();
   expect(await page.evaluate(() => document.cookie), "no script reads the cookie").toBe("");
-  expect(await kept(page)).toEqual(["moot.1.last", "moot.theme", "moot.user", "moot.workspace"]);
+  await expect.poll(() => kept(page)).toEqual(["moot.1.last", "moot.theme", "moot.user", "moot.workspace"]);
 
   await signOut(page);
   await expect(heading(page, "Sign in to moot")).toBeVisible();
@@ -279,9 +279,19 @@ test("who is signed out elsewhere hears it, and comes back to the same page", as
   await expect(page.getByRole("radio", { name: "System" })).toBeVisible(); // the address is there before the page is loaded
   await expect(page).toHaveURL(server.at("/settings"));
 
-  // The same when moot is opened again after the session has ended.
+  // What was open over the page is not there again.
   await page.goto("/c/general");
   await expect(general(page)).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+/");
+  await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeVisible();
+  const out = await page.context().request.post("/api/v1/auth.logout", { data: {}, headers: { origin: server.url } });
+  expect(out.ok()).toBe(true);
+  await expect(heading(page, "Sign in to moot")).toBeVisible();
+  await enter(page).click();
+  await expect(general(page)).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  // The same when moot is opened again after the session has ended.
   await page.goto("/kit/lists");
   await page.context().clearCookies();
   mia.expectErrors(/401/);

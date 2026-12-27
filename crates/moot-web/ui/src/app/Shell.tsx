@@ -10,9 +10,9 @@ import { Shortcuts } from "@/features/palette/Shortcuts";
 import { NewMessage } from "@/features/people/NewMessage";
 import { SettingsNav } from "@/features/settings/SettingsNav";
 import { Sidebar } from "@/features/sidebar/Sidebar";
-import { focusPage, inFront } from "@/lib/focus";
+import { inFront } from "@/lib/focus";
 import { pressed } from "@/lib/keys";
-import { useNarrow, usePhone } from "@/lib/phone";
+import { usePhone } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 import { goToArea } from "./areas";
 import { useBackCloses } from "./back";
@@ -23,15 +23,10 @@ import { type Ask, useChannelForm, useInvite, useNewWorkspace } from "./later";
 import { NoWorkspace } from "./Entrance";
 import { NotFound } from "./NotFound";
 import { Page } from "./Page";
+import { usePageFocus } from "./pageFocus";
 import { Pane } from "./Pane";
 import { ForYou, titled, useDot, WorkspaceName } from "./title";
 import { Voice } from "./Voice";
-
-/** Whether what had the focus is gone. */
-function lost() {
-  const { activeElement: on, body } = document;
-  return on === body || !on?.checkVisibility({ visibilityProperty: true });
-}
 
 /** What opens over any page, by a key or from the sidebar. */
 type Over = "palette" | "shortcuts" | "message";
@@ -42,38 +37,14 @@ export type Make = Record<Makes, Ask> & { waits: Makes | undefined };
 
 /** The frame of every page: the sidebar and the main area. A phone shows one of them at a time, and its home page is the sidebar. The window itself never scrolls. */
 export function Shell() {
-  const { pathname } = useLocation(), how = useNavigationType(), phone = usePhone(), narrow = useNarrow();
+  const { pathname } = useLocation(), how = useNavigationType(), phone = usePhone();
   const inSettings = useMatch("/settings/*") !== null, talk = useMatch("/c/:channel/*")?.params.channel;
   const start = useStart(), { boot, end, connection } = start, name = boot?.workspace.name ?? "moot";
   const list = phone && pathname === "/" && !end;
   const frame = useRef<HTMLDivElement>(null);
 
   useBackCloses();
-
-  // A new page takes the focus with it, or it would be lost with what was pressed. Unless the page has put it somewhere itself.
-  const at = useRef<string>(undefined), moved = useRef(false);
-  useEffect(() => {
-    if (at.current === pathname) return;
-    const first = at.current === undefined;
-    if (first && pathname === "/" && !phone) return; // it goes on to a conversation, and nobody has pressed anything
-    at.current = pathname;
-    if (!first && how !== "REPLACE") moved.current = true;
-    const page = inFront();
-    if (first || !page) return;
-    // When an address gives way to another one, as a channel's name does to its id, nobody has gone anywhere.
-    const takes = moved.current || lost();
-    moved.current = false;
-    // Never behind an open dialog: what one types would go there unseen. One that closes gives the focus to the page itself.
-    if (takes && !page.contains(document.activeElement) && !document.querySelector("[data-slot=dialog][data-open]")) focusPage(page);
-  }, [pathname, how, phone]);
-
-  // What had the focus can be gone when the window crosses to another layout, such as the way back. The other way back is the first thing in front.
-  const layout = `${phone} ${narrow}`, was = useRef(layout);
-  useEffect(() => {
-    if (was.current === layout) return;
-    was.current = layout;
-    if (lost()) inFront()?.focus();
-  }, [layout]);
+  usePageFocus();
 
   const count = boot ? forYou(boot) : 0;
   useEffect(() => { if (list) document.title = titled(name, count); }, [list, name, count]);
@@ -86,7 +57,8 @@ export function Shell() {
   };
   const open: Open = (over, { currentTarget }) => show(over, currentTarget);
   const layer = (name: Over) => ({ open: over === name, onOpenChange: (opens: boolean) => setOver(opens ? name : undefined), opener });
-  useEffect(() => setOver(undefined), [pathname]);
+  // Not when an address gives way to another one, as `/` does to a conversation once the app has started.
+  useEffect(() => { if (how !== "REPLACE") setOver(undefined); }, [pathname]);
 
   // Here, and not in the sidebar: that is another one after the window has crossed to another layout, and a dialog would go with it.
   const invite = useInvite({}), channel = useChannelForm({}), workspace = useNewWorkspace({});

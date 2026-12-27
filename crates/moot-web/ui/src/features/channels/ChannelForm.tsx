@@ -10,7 +10,10 @@ import { Field } from "@/components/ui/field";
 import { FormNotice } from "@/components/ui/form-notice";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { toast } from "@/components/ui/toast";
 import type { Channel } from "@/features/conversation/channels";
+import { openedFrom } from "@/lib/focus";
+import { useStill } from "@/lib/still";
 
 /** What the server makes of a name (contract.md, section 6), as far as one can say it while somebody types. */
 export const asName = (typed: string) => typed.replace(/^[\s#]+/, "").toLowerCase().replace(/\s+/g, "-");
@@ -34,7 +37,8 @@ export function ChannelForm({ channel, ref }: Props & { ref: Ref<Ask> }) {
   const before = useRef({ name: "", topic: "" }), opener = useRef<Element>(null), made = useRef(false);
   // The name up to a dash at its end that was a space: the keyboard of a phone puts one behind each word.
   const spaced = useRef("");
-  const back = () => made.current ? false : opener.current?.isConnected ? opener.current : null;
+  const waits = useStill(open);
+  const back = () => !made.current && openedFrom(opener.current);
 
   const ask: Ask = ({ currentTarget }) => {
     opener.current = currentTarget;
@@ -45,6 +49,7 @@ export function ChannelForm({ channel, ref }: Props & { ref: Ref<Ask> }) {
     setTopic(before.current.topic);
     setSecret(false);
     setWrong(undefined);
+    setSending(false);
     setOpen(true);
   };
   useImperativeHandle(ref, () => ask);
@@ -66,6 +71,7 @@ export function ChannelForm({ channel, ref }: Props & { ref: Ref<Ask> }) {
     if (!name) { setWrong({ field: "name", text: "Enter a name." }); return false; }
     setWrong(undefined);
     setSending(true);
+    const still = waits();
     let done = false;
     try {
       // Only what was changed here: somebody else can have changed the rest meanwhile.
@@ -74,11 +80,13 @@ export function ChannelForm({ channel, ref }: Props & { ref: Ref<Ask> }) {
         ? await call("channel.update", { channel: channel.id, name: name === oldName ? null : name, topic: topic === oldTopic ? null : topic })
         : await call("channel.create", { name, topic, kind: secret ? "private" : "public" });
       putChannel(qc, saved);
+      if (!still()) return false;
       made.current = !channel;
       done = true;
       setOpen(false);
       if (!channel) navigate(`/c/${saved.id}`);
     } catch (error) {
+      if (!still()) { toast(words(error), { kind: "error" }); return false; }
       setWrong({ field: error instanceof ApiError ? error.field : null, text: words(error) });
     }
     setSending(false);

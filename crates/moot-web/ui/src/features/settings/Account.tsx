@@ -20,6 +20,7 @@ import { usePress } from "@/features/auth/press";
 import { SignInLink } from "@/features/auth/SignInLink";
 import { Ask } from "@/features/channels/Ask";
 import { deviceName } from "@/lib/device";
+import { openedFrom } from "@/lib/focus";
 import { lastUsed } from "@/lib/format";
 import { usePhone } from "@/lib/phone";
 import { Content } from "./Content";
@@ -108,7 +109,7 @@ function Passkeys() {
   const qc = useQueryClient(), phone = usePhone(), account = qc.getQueryData<Mine>(ACCOUNT)!.account.id;
   const list = useList<Passkey>(PASSKEYS, (signal) => call("passkey.list", {}, signal)), { press, notice, restart, busy } = usePress();
   // What was pressed. An item of a menu is gone by then, and the button of its menu had the focus before.
-  const opener = useRef<Element>(null), back = () => (opener.current?.isConnected ? opener.current : null), { fresh, dialog } = usePasskeyAgain(account, back);
+  const opener = useRef<Element>(null), back = () => openedFrom(opener.current), { fresh, dialog } = usePasskeyAgain(account, back);
   const [link, setLink] = useState<string>(), [shows, setShows] = useState(false), [making, setMaking] = useState(false);
   const [one, setOne] = useState<Passkey>(), [ask, setAsk] = useState<"rename" | "remove">();
   const readAgain = async () => { await Promise.all([PASSKEYS, SESSIONS].map((queryKey) => qc.invalidateQueries({ queryKey }))); };

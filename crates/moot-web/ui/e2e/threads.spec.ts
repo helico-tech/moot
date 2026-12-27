@@ -189,6 +189,7 @@ test("with the keyboard: T opens it, Esc closes it, and the message has the focu
   const mia = await server.setup();
   for (const text of ["one", "two", "three"]) await say(mia, text);
   const page = await mia.open("/c/1");
+  await expect(message(page, "three")).toBeInViewport(); // the box is there before them
   await expect(box(page)).toBeFocused();
   await page.keyboard.press("Shift+F6");
   await page.keyboard.press("ArrowUp");

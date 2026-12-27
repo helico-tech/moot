@@ -275,6 +275,41 @@ test("a dialog makes way for the page that a toast above it opens", async ({ ser
   await there(reply);
 });
 
+test("a menu and the picker of a message leave the cursor in the thread that a toast opens", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), page = await mia.open("/c/1"), keys = page.keyboard;
+  const at = await ben.api("message.send", { channel: 1, text: "Shall we?" }), row = message(page, "Shall we?").first(), open = page.locator("[data-slot=toast]").getByRole("button", { name: "Open" });
+  const thread = page.getByRole("complementary"), reply = page.getByRole("textbox", { name: "Reply in thread" }), layers = page.locator("[data-slot=menu], [data-slot=popover]");
+  await page.emulateMedia({ reducedMotion: "no-preference" }); // they fade away, and give the focus back only when they are gone
+  mia.expectErrors(/403/);
+  let refuse: () => void = () => {};
+  await page.route(SEND, async (route) => { await new Promise<void>((go) => { refuse = go; }); await route.fulfill({ status: 403 }); });
+
+  const menu = async () => { await row.hover(); await button(page, "More about Ben Okafor’s message").click(); };
+  const picker = async () => { await row.hover(); await button(page, "React to Ben Okafor’s message").click(); };
+  const byR = async () => { await row.focus(); await keys.press("r"); };
+  const press = () => open.click(), key = async () => { await keys.press("F6"); await expect(open).toBeFocused(); await keys.press("Enter"); };
+  await page.goto(`/c/1/t/${at.id}`);
+  for (const [name, opens] of Object.entries({ menu, picker, byR })) for (const go of [press, key]) await test.step(`${name}, ${go === key ? "with the keyboard" : "with the mouse"}`, async () => {
+    await reply.pressSequentially("lost");
+    await reply.press("Enter");
+    await thread.getByRole("button", { name: "Close" }).click();
+    await expect(thread).toHaveCount(0);
+    await opens();
+    await expect(layers).toBeVisible();
+    refuse();
+    await expect(open).toBeVisible();
+    await go();
+    await expect(page).toHaveURL(/\/t\/\d+$/);
+    await expect(layers).toHaveCount(0);
+    await expect(reply).toBeFocused();
+    await keys.type("reply");
+    await expect(reply).toHaveValue("reply");
+    await reply.fill("");
+    await thread.getByRole("button", { name: "Delete" }).click();
+    await expect(open).toHaveCount(0); // it fades away too, and the next one has the same name
+  });
+});
+
 test("each conversation keeps its draft, until it is sent @webkit", async ({ server }) => {
   const mia = await server.setup(), { id } = await mia.api("channel.create", { name: "plans" }), page = await mia.open("/");
   const to = (name: string) => page.getByRole("navigation").getByRole("link", { name }).click();
@@ -291,6 +326,7 @@ test("each conversation keeps its draft, until it is sent @webkit", async ({ ser
   await expect(box(page)).toHaveValue("for everyone and more");
   await box(page).press("Enter");
   await expect(texts(page)).toHaveText(["for everyone and more"]);
+  await expect.poll(async () => (await mia.api("message.list", { channel: 1 })).count).toBe(1); // it shows before the server has it, and a page that is left stops its requests
   await page.goto(`/c/${id}`);
   await expect(box(page, "plans")).toHaveValue("for the plan");
   await to("general");
@@ -497,6 +533,7 @@ test("sending goes to the newest message, also while more of the old ones are on
   await sees("one", "number 200"); // it does not wait for that page
   next.answer();
   await sees("one", "number 200");
+  await expect.poll(() => drafts(page)).toEqual([]); // the server has it
 
   // The old ones themselves: the link is open, and nothing is there yet.
   const old = await hold("around");
@@ -852,6 +889,7 @@ test("a bar moves no message, and none is out of reach below it @webkit", async 
   await expect(button(page, "Jump to latest")).toBeVisible();
   const reading = page.getByRole("article").nth(12), text = (await reading.locator("[data-slot=message-text]").textContent())!, before = await top(text);
   await server.start();
+  await page.evaluate(() => dispatchEvent(new Event("online"))); // it tries at once: by itself that can be 8 s away
   await expect(bar(page)).toHaveCount(0);
   await expect.poll(async () => Math.abs(await top(text) - before)).toBeLessThanOrEqual(1);
 });

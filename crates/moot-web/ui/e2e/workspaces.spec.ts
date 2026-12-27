@@ -281,7 +281,15 @@ test("the settings of the server are there for its admins, and for nobody else",
   await page.getByRole("button", { name: "Back to Other" }).click();
   await expect(name(page, "Other")).toBeVisible();
 
+  // A page takes the focus along, or it would be lost with what was pressed.
+  await page.goto(`${server.url}/server/workspaces`);
+  await page.getByRole("navigation", { name: "Server settings" }).getByRole("link", { name: "People" }).click();
+  await expect(page.getByRole("main", { name: "People" })).toBeFocused();
+
   const phone = await mia.open(`${server.url}/server/workspaces`, { size: "phone" }); // there a row is the way in itself
+  await phone.getByRole("link", { name: "People" }).tap();
+  await expect(phone.getByRole("main", { name: "People" })).toBeFocused();
+  await phone.getByRole("button", { name: "Back to workspaces" }).tap();
   await phone.getByRole("listitem").getByRole("link", { name: "Other" }).tap();
   await expect(name(phone, "Other")).toBeVisible();
 
@@ -307,6 +315,38 @@ test("the settings of the server are there for its admins, and for nobody else",
   await expect(fresh).toHaveURL(`${server.url}/login`);
   await fresh.getByRole("button", { name: "Sign in with a passkey" }).click();
   await expect(fresh.getByRole("heading", { name: "Workspaces" })).toBeVisible();
+});
+
+test("who closes New workspace before the answer comes stays where they are", async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open(`${server.url}/server/workspaces`), field = page.getByRole("textbox", { name: "Name" });
+  const rows = page.getByRole("list", { name: "Workspaces" }).getByRole("listitem");
+  let answer: () => void = () => {};
+  await page.route("**/api/v1/workspace.create", async (route) => { await new Promise<void>((go) => { answer = go; }); await route.continue(); });
+  const leaves = async (name: string) => {
+    await page.getByRole("button", { name: "New workspace" }).click();
+    await field.fill(name);
+    const asked = page.waitForRequest("**/api/v1/workspace.create");
+    await page.keyboard.press("Enter");
+    await asked;
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  };
+
+  await leaves("Other");
+  answer();
+  await expect(rows).toHaveText([/^Other/, /^Test/]);
+  await expect(page).toHaveURL(`${server.url}/server/workspaces`);
+
+  // What went wrong is said, and not in the dialog that has come since.
+  mia.expectErrors(/409/);
+  await leaves("Other");
+  await page.getByRole("button", { name: "New workspace" }).click();
+  await field.fill("Third");
+  answer();
+  await expect(page.locator("[data-slot=toast]")).toContainText("There is already a workspace");
+  await expect(page.getByRole("dialog")).not.toContainText("There is already");
+  await expect(field).toHaveValue("Third");
+  await expect(page.getByRole("button", { name: "Create workspace" })).toBeEnabled();
 });
 
 test.describe("with the demo team", () => {

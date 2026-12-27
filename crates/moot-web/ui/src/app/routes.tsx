@@ -5,6 +5,7 @@ import { Channels } from "@/features/channels/Channels";
 import { Conversation } from "@/features/conversation/Conversation";
 import { People } from "@/features/people/People";
 import { Profile } from "@/features/people/Profile";
+import { People as Accounts, Workspaces } from "@/features/server/pages";
 import { FormSkeleton } from "@/features/settings/FormSkeleton";
 import { InvitesSkeleton } from "@/features/settings/InvitesSkeleton";
 import { Account, ACCOUNT, DEVICE, Invites, INVITES, Settings, SETTINGS, WORKSPACE, Workspace } from "@/features/settings/pages";
@@ -24,9 +25,6 @@ const Foundations = late(() => import("@/features/kit/Foundations"));
 const Lists = late(() => import("@/features/kit/Lists"));
 const KitMessages = late(() => import("@/features/kit/Messages"));
 const Overlays = late(() => import("@/features/kit/Overlays"));
-
-const Workspaces = late(() => import("@/features/server/Workspaces"));
-const Accounts = late(() => import("@/features/server/People"));
 
 /** The pages of the server. */
 const OfServer = () => (
@@ -79,5 +77,6 @@ const OfWorkspace = () => (
 /** A page never goes from one to the other, or to another workspace, without being loaded again: `goTo`. */
 export function Pages() {
   const at = base();
-  return <BrowserRouter basename={at || "/"}><Pane whole>{at ? <OfWorkspace /> : <OfServer />}</Pane></BrowserRouter>;
+  // No transitions: until React comes to one, the page that somebody has left stays, and what comes in there counts as read.
+  return <BrowserRouter basename={at || "/"} useTransitions={false}><Pane whole>{at ? <OfWorkspace /> : <OfServer />}</Pane></BrowserRouter>;
 }

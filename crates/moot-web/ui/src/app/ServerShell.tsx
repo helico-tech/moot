@@ -5,6 +5,7 @@ import { ApiError, onSignedOut } from "@/api/client";
 import { NavItem } from "@/components/ui/nav-item";
 import { SectionLabel } from "@/components/ui/section-label";
 import { Toasts } from "@/components/ui/toast";
+import { fetchServer } from "@/features/server/pages";
 import { goTo } from "@/lib/address";
 import { inUse } from "@/lib/kept";
 import { usePhone } from "@/lib/phone";
@@ -13,6 +14,7 @@ import { useBackCloses } from "./back";
 import { toLogin } from "./boot";
 import { CantAsk } from "./Entrance";
 import { NoPage } from "./NotFound";
+import { usePageFocus } from "./pageFocus";
 import { Pane } from "./Pane";
 
 /** The way back from the server's settings: to the workspace that one came from, or to `/` when one is in none. */
@@ -26,6 +28,8 @@ export function ServerShell() {
   const qc = useQueryClient(), { data, error, isFetching, refetch } = useAccount(), phone = usePhone();
   useEffect(() => onSignedOut(() => toLogin(qc.getQueryData(ACCOUNT) || inUse() ? "signed out" : "nobody")), [qc]);
   useBackCloses();
+  usePageFocus();
+  useEffect(fetchServer, []);
 
   if (!data) return error && !(error instanceof ApiError && error.status === 401) && <CantAsk again={() => void refetch()} loading={isFetching} />;
   if (!data.account.server_admin) return <NoPage />;

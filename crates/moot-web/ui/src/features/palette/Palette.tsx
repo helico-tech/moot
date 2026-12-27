@@ -12,10 +12,11 @@ import type { IconName } from "@/components/ui/icon";
 import { Palette as Box } from "@/components/ui/palette";
 import { type Channel, channelIcon, conversations, directs, nameOf, others, type Person, stateOf, useChannelsWith } from "@/features/conversation/channels";
 import { useOpenDirect } from "@/features/people/direct";
-import { Settings } from "@/features/settings/pages";
+import { fetchSettings } from "@/features/settings/pages";
 import { useFinder } from "@/lib/find";
-import { front } from "@/lib/focus";
+import { front, inFront, openedFrom } from "@/lib/focus";
 import { onTouch } from "@/lib/phone";
+import { useStill } from "@/lib/still";
 
 const RECENT = 8;
 // shortcut: no more rows than anyone reads, draw only those on the screen when somebody has to scroll to a channel here
@@ -43,10 +44,9 @@ const face = (user: Person): Command => ({ id: `u${user.id}`, label: user.name, 
 export function Palette({ open, onOpenChange, start: { boot, signOut }, onShortcuts, onMessage, opener, invite, newChannel }: Props) {
   const navigate = useNavigate(), { pathname } = useLocation(), theme = useTheme(), { contains, startsWith } = useFinder(), openDirect = useOpenDirect(open);
   const { channels } = useChannelsWith(boot?.channels ?? [], open && boot !== undefined);
-  const went = useRef<"here" | "away">(undefined), times = useRef(0);
+  const went = useRef<"here" | "away">(undefined), waits = useStill(open);
 
-  useEffect(() => { if (open) Settings.fetch(); }, [open]); // it is there before one picks it
-  useEffect(() => () => { times.current++; }, [open]);
+  useEffect(() => { if (open) fetchSettings(); }, [open]); // it is there before one picks it
 
   const go = (to: string) => {
     went.current = to === pathname ? "here" : "away"; // now: when the palette has closed, the address is the new one already
@@ -103,7 +103,7 @@ export function Palette({ open, onOpenChange, start: { boot, signOut }, onShortc
   };
   /** The same for what an action opens: who has closed it meanwhile wants none of it. */
   const bring = async ({ run }: Action) => {
-    const mine = times.current, comes = await come(() => mine === times.current);
+    const comes = await come(waits());
     if (comes) { onOpenChange(false); run(); }
     return comes;
   };
@@ -118,7 +118,7 @@ export function Palette({ open, onOpenChange, start: { boot, signOut }, onShortc
   const back = () => {
     const to = went.current;
     went.current = undefined;
-    if (to === undefined) return opener.current?.isConnected ? opener.current : null;
+    if (to === undefined) return openedFrom(opener.current) ?? front(inFront());
     return to === "here" && front(document.querySelector("main")); // another page takes it itself
   };
 

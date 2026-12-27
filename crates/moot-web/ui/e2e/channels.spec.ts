@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { box, message, send, texts } from "./chat";
+import { box, send, texts } from "./chat";
 import { expect, test } from "./fixtures";
 import { MIA, Person, PRIYA, TOM } from "./person";
 
@@ -70,6 +70,43 @@ test("E1-07 a channel that somebody makes, and somebody else finds @webkit", asy
   await expect(chat(his, "big-plans")).toBeVisible();
   await expect(his.getByText("What we do next")).toHaveCount(0);
   await expect(mine(tab)).toHaveText(["big-plans", "general", "Browse channels"]);
+});
+
+test("who closes New channel before the answer comes stays where they are", async ({ server }) => {
+  const mia = await server.setup(), { id } = await mia.api("channel.create", { name: "random" }), page = await mia.open(`/c/${id}`), keys = page.keyboard;
+  let answer: () => void = () => {};
+  await page.route("**/api/v1/channel.create", async (route) => { await new Promise<void>((go) => { answer = go; }); await route.continue(); });
+  /** Closes it while it waits, and writes on in the conversation. */
+  const leaves = async (name: string) => {
+    await newChannel(page);
+    await field(page, "Name").fill(name);
+    const asked = page.waitForRequest("**/api/v1/channel.create");
+    await keys.press("Enter");
+    await asked;
+    await keys.press("Escape");
+    await expect(dialog(page)).toHaveCount(0);
+    await box(page, "random").click();
+    await keys.type("who has the key ");
+  };
+
+  await leaves("plans");
+  answer();
+  await expect(mine(page)).toHaveText(["general", "plans", "random", "Browse channels"]);
+  await keys.type("of the van");
+  await expect(box(page, "random")).toHaveValue("who has the key of the van");
+  await expect(page).toHaveURL(server.at(`/c/${id}`));
+  await box(page, "random").fill("");
+
+  // What went wrong is said, and not in the dialog that has come since.
+  mia.expectErrors(/409/);
+  await leaves("general");
+  await newChannel(page);
+  await field(page, "Name").fill("money");
+  answer();
+  await expect(page.locator("[data-slot=toast]")).toContainText("There is already a channel called #general.");
+  await expect(dialog(page)).not.toContainText("There is already");
+  await expect(field(page, "Name")).toHaveValue("money");
+  await expect(button(page, "Create channel")).toBeEnabled();
 });
 
 test("a channel that one joins from the page of all channels has every message, and so have its threads", async ({ server }) => {
@@ -399,7 +436,7 @@ test("who is taken out while no page is open finds nothing left of what they wro
   await page.route("**/api/v1/message.send", (route) => route.fulfill({ status: 500 }));
   for (const name of ["money", "plans"]) {
     await page.goto(`/c/${ids[name]}`);
-    await expect(message(page, "sent")).toBeVisible(); // or there is nothing to edit yet
+    await expect(texts(page)).toHaveText("sent"); // the box is there before it
     await box(page, name).press("ArrowUp");
     await page.getByRole("textbox", { name: "Edit message" }).fill(`edit in ${name}`);
     await send(page, `unsent in ${name}`);

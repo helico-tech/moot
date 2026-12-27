@@ -19,7 +19,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import logo from "@/components/logo.svg?inline";
 import { conversations, forYou, listed, stateOf } from "@/features/conversation/channels";
 import { JUMP } from "@/features/palette/Palette";
-import { Settings } from "@/features/settings/pages";
+import { fetchSettings } from "@/features/settings/pages";
 import { cn } from "@/lib/utils";
 import { onTouch, usePhone } from "@/lib/phone";
 import { DirectMessages } from "./DirectMessages";
@@ -76,7 +76,7 @@ export function Sidebar({ start: { boot, failed, mine, askMine, again, signOut }
   const navigate = useNavigate(), { pathname } = useLocation(), phone = usePhone();
   const toChannels = () => navigate("/channels", { state: { from: pathname } });
   const toSettings = () => navigate("/settings", { state: { from: pathname } });
-  const ahead = (open: boolean) => { if (open) Settings.fetch(); }; // it is there before the press on it
+  const ahead = (open: boolean) => { if (open) fetchSettings(); }; // it is there before the press on it
   const yours = boot && (
     <Menu align={phone ? "end" : "start"} onOpenChange={ahead} trigger={<You user={boot.me.user} faceOnly={phone} />}>
       <MenuItem icon="settings" onClick={toSettings}>Settings</MenuItem>

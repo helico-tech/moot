@@ -16,6 +16,7 @@ import { SignInLink } from "@/features/auth/SignInLink";
 import { Ask } from "@/features/channels/Ask";
 import { Content } from "@/features/settings/Content";
 import { useFinder } from "@/lib/find";
+import { openedFrom } from "@/lib/focus";
 import { usePhone } from "@/lib/phone";
 
 type Person = Schema<"ServerAccount">;
@@ -39,7 +40,7 @@ export default function People() {
   const mine = useMine(), phone = usePhone(), qc = useQueryClient(), { contains } = useFinder(), [typed, setTyped] = useState("");
   const { data, error, refetch } = useQuery({ queryKey: LIST, queryFn: ({ signal }) => read(signal) });
   // The ⋯ of somebody: an item of its menu is gone by then.
-  const opener = useRef<Element>(null), back = () => (opener.current?.isConnected ? opener.current : null), { fresh, dialog } = usePasskeyAgain(mine.account.id, back);
+  const opener = useRef<Element>(null), back = () => openedFrom(opener.current), { fresh, dialog } = usePasskeyAgain(mine.account.id, back);
   const [one, setOne] = useState<Schema<"Account">>(), [ask, setAsk] = useState<What>(), [link, setLink] = useState<string>(), [shows, setShows] = useState(false);
   const away = () => setAsk(undefined);
 

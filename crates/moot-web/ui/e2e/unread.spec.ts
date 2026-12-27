@@ -263,6 +263,23 @@ test("a mark goes out at most once a second, and again when it did not get throu
   for (const [n, time] of at.entries()) if (n > 0) expect(time - at[n - 1]!).toBeGreaterThan(950);
 });
 
+test("what comes in once one has left is not read", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await mia.api("channel.create", { name: "random" });
+  await ben.api("channel.join", { channel: "random" });
+  const his = await ben.open("/c/1");
+  await expect(box(his)).toBeVisible();
+  // The other page is there before the browser can hand over a next event.
+  expect(await row(his, "random").evaluate(async (link: HTMLElement) => {
+    link.click();
+    await Promise.resolve();
+    return document.querySelector("main")!.ariaLabel;
+  })).toBe("#random");
+  await say(mia, 1);
+  await expect(row(his, "general", true)).toBeVisible();
+  expect(await unreadOf(ben)).toBe(1);
+});
+
 test("a new message that is deleted counts no more, and takes its line along", async ({ server }) => {
   const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
   await mia.api("channel.create", { name: "random" });

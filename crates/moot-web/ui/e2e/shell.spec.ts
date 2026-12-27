@@ -100,7 +100,7 @@ test("`/` leads to the conversation that was open last, and a name to its channe
   await expect(home(page)).toBeVisible();
   await expect(page).toHaveURL(/\/c\/\d+$/);
   const general = new URL(page.url()).pathname;
-  expect(await page.evaluate(() => localStorage.getItem("moot.1.last"))).toBe(general.split("/").at(-1));
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("moot.1.last"))).toBe(general.split("/").at(-1));
   await page.evaluate(() => localStorage.setItem("moot.1.last", "12345")); // one that is gone
   await page.goto("/");
   await expect(page).toHaveURL(general);
@@ -737,27 +737,38 @@ test.describe("with the demo team", () => {
     await expect(link).toHaveText(made!);
   });
 
+  test("a new message stays, with who was picked, when the window crosses to the other layout", async ({ page }) => {
+    await page.setViewportSize(PHONE);
+    await page.goto("/");
+    const form = page.getByRole("dialog", { name: "New message" });
+    await page.getByRole("button", { name: "New message" }).click();
+    await page.keyboard.type("tom");
+    await expect(page.getByRole("option", { name: "Tom Becker" })).toHaveAttribute("data-highlighted"); // Enter picks nobody who is not in sight
+    await page.keyboard.press("Enter");
+    await expect(form.getByRole("button", { name: "Remove Tom Becker" })).toBeVisible();
+    await page.setViewportSize({ width: 900, height: 400 });
+    await expect(page.locator("[data-slot=composer]")).toBeAttached(); // `/` has given way to a conversation
+    await expect(page).toHaveURL(/\/c\/\d+$/);
+    await expect(form.getByRole("button", { name: "Remove Tom Becker" })).toBeVisible();
+  });
+
   test("settings are there at once when they are opened from the menu", async ({ page }) => {
     await page.goto("/");
+    await expect(page.getByRole("log").getByRole("article").last()).toBeVisible(); // the conversation says that it is loading too
     const file = page.waitForResponse("**/assets/Settings*");
     await page.getByRole("button", { name: "Harbour Bikes" }).click();
     await (await file).finished();
-    // How long the page says that it is loading. A skeleton shows after 150 ms, and React's own `lazy` would hold it for 300.
+    // Whether the page ever says that it is loading: nothing is. For how long says more of the machine than of the page.
     await page.evaluate(() => {
-      const seen = window as { busy?: number };
-      let since = 0;
-      seen.busy = 0;
-      new MutationObserver(() => {
-        const now = performance.now(), busy = document.querySelector("main [aria-busy=true]") !== null;
-        if (busy) since ||= now;
-        else if (since) { seen.busy = Math.max(seen.busy!, now - since); since = 0; }
-      }).observe(document.body, { childList: true, subtree: true });
+      const seen = window as { busy?: boolean };
+      seen.busy = false;
+      new MutationObserver(() => { seen.busy ||= document.querySelector("main [aria-busy=true]") !== null; }).observe(document.body, { childList: true, subtree: true });
     });
     await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
     await expect(page.getByRole("radio", { name: "System" })).toBeVisible();
     await page.getByRole("link", { name: "Workspace" }).click();
     await expect(page.getByRole("textbox", { name: "Name" })).toBeFocused();
-    expect(await page.evaluate(() => (window as { busy?: number }).busy)).toBeLessThan(150);
+    expect(await page.evaluate(() => (window as { busy?: boolean }).busy)).toBe(false);
   });
 
   for (const path of ["/", "/c/general", "/channels", "/settings", "/settings/invites", "/settings/workspace", "/nothing/here"]) test(`the three layouts hold, and the window itself never scrolls: ${path}`, async ({ page }) => {
