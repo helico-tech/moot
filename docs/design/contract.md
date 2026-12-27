@@ -2006,6 +2006,7 @@ The code is in [rust-stack.md](../references/rust-stack.md#the-operation-table).
 - A handler of the server gets `(server, cx, input)` and one of a workspace `(app, cx, input)`. Only the few of
   [two databases](#when-a-write-needs-both-databases) use both, and never one transaction inside the other. Three more read
   `accounts` for a bot's handle, and take their turn with those: `user.create_bot`, `user.update` and `webhook.create`.
+  `user.update` takes its turn for a name too: of two new names the last one is then also the account's.
 - One row per operation in `moot_api::operations!`. `moot-api` has no handler and no I/O. A row without a handler
   does not compile, and neither does a handler of the wrong shape.
 - `admit`, which HTTP and MCP share, has already checked the session, the rate limit and `who`.

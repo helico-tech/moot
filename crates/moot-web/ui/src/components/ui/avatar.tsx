@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { base } from "@/lib/address";
 import { cn } from "@/lib/utils";
 
 /** What the server says of a person or a bot, as far as a face needs it. */
@@ -51,7 +52,7 @@ export function Avatar({ user, size = 36, presence, className }: Props) {
           presence && "mask-[radial-gradient(circle_at_calc(100%-var(--dot))_calc(100%-var(--dot)),transparent_6px,black_6.5px)]",
         )}
       >
-        {picture ? <img src={picture} alt="" draggable={false} onError={() => setBroken(picture)} className="size-full object-cover" />
+        {picture ? <img src={picture.startsWith("/") ? base() + picture : picture} alt="" draggable={false} onError={() => setBroken(picture)} className="size-full object-cover" />
           : size === 20 ? first(word) : word}
       </span>
       {/* Drawn by its border alone: that is still there with the system's own colours. */}

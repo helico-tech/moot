@@ -1,3 +1,5 @@
+import { letGo } from "./unsaved";
+
 /* Where a page is: ui.md, section 3, "Routes". A page belongs to one workspace, or to the server, from its load to its end. */
 
 /** The first part of the server's own pages. What else stands there is the address of a workspace. */
@@ -28,6 +30,7 @@ export function goTo(path: string, state: unknown = null, after = false) {
   const idx = history.state?.idx;
   if (after) history.pushState({ usr: state, idx: idx + 1 }, "", path);
   else history.replaceState({ usr: state, idx }, "", path);
+  letGo(); // the address is the other one already
   location.reload();
 }
 

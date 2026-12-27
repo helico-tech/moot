@@ -1,6 +1,7 @@
 import { type ReactNode, use, useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { IconButton } from "@/components/ui/icon-button";
+import { leaving } from "@/lib/unsaved";
 import { cn } from "@/lib/utils";
 import { ConnectionBar } from "./ConnectionBar";
 import { hasBar, useConnection } from "./connection";
@@ -14,12 +15,12 @@ export const HOME = { label: "Back to chat", to: "/" };
 export function useLeave(to: string) {
   const navigate = useNavigate(), { state, key } = useLocation(), left = useRef(false);
   useEffect(() => { left.current = false; }, [key]);
-  return () => {
+  return () => leaving(() => {
     if (left.current) return; // the browser takes a moment to go back, and two quick presses would go twice
     left.current = true;
     if (state?.from === to) navigate(-1);
     else navigate(to, { replace: true });
-  };
+  });
 }
 
 type Props = {

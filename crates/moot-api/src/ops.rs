@@ -7,11 +7,11 @@ use serde_json::{Map, Value};
 use crate::{
     Account, AccountShown, Boot, Channel, CreateChannel, CreateInvite, CreateWorkspace, EditMessage, File, Finish,
     FinishPasskey, Invite, InviteShown, JoinInvite, List, ListAccounts, ListChannels, ListMembers, ListMessages,
-    ListUsers, MakeSignInLink, MarkRead, Member, Membership, Message, MessagePage, MyWorkspace, NewInvite, Nothing,
+    ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership, Message, MessagePage, MyWorkspace, NewInvite, Nothing,
     OneChannel, OneFile, OneMember, OneMessage, OpenDm, Passkey, PickDemoPerson, ReactToMessage, RemovePasskey,
     RenamePasskey, RevokeInvite, RevokeSession, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session,
     SetNotify, SetServerAdmin, SetupDone, ShowInvite, ShowUser, SignInLink, Start, StartInvite, StartSetup,
-    UpdateAccount, UpdateChannel, UpdateWorkspace, UseSignInLink, User, Workspace,
+    UpdateAccount, UpdateChannel, UpdateUser, UpdateWorkspace, UseSignInLink, User, Workspace,
 };
 
 /// The table. Give it the name of a macro; that macro gets every row, those of the server and those of a workspace apart.
@@ -104,6 +104,9 @@ macro_rules! operations {
                 /// One person or bot.
                 /// moot user show mia
                 user.show(user): Query, Member, mcp: true, ShowUser => User;
+                /// Changes your name, status, picture or what you hear of. An admin can change a bot, and its handle.
+                /// moot user update --status "At the workshop"
+                user.update(): Edit, Member, mcp: true, UpdateUser => Me;
                 /// Makes a channel, with you in it.
                 /// moot channel create plans --topic "What we build next"
                 channel.create(name): Edit, Member, mcp: true, CreateChannel => Channel;

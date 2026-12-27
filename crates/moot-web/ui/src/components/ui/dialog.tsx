@@ -95,4 +95,4 @@ export function Dialog({ title, kind = "form", text, trigger, open, onOpenChange
 }
 
 /** A button of a dialog that closes it and does nothing else. */
-export const DialogClose = ({ children = "Cancel" }: { children?: string }) => <Base.Close render={<Button>{children}</Button>} />;
+export const DialogClose = ({ children = "Cancel" }: { children?: string | undefined }) => <Base.Close render={<Button>{children}</Button>} />;

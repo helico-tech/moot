@@ -180,6 +180,7 @@ async fn text_that_tries_to_run_is_text() {
 
         let topic = olga.call("channel.update", json!({"channel": "general", "topic": text})).await["topic"].clone();
         assert_eq!(topic, line);
+        assert_eq!(olga.call("user.update", json!({"status": text})).await["user"]["status"], line);
 
         let input = person(&format!("ben-{}", s.ask("SELECT json_array(count(*)) FROM users").await[0]), &text, token);
         if line.is_empty() {

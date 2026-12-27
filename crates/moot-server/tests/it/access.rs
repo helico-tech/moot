@@ -59,6 +59,8 @@ fn rule(id: &str) -> Rule {
         "auth.logout" | "auth.sessions" | "account.show" | "account.update" => Rule::Account,
         "account.list" | "account.set_admin" | "workspace.list" | "workspace.create" => Rule::ServerAdmin,
         "invite.create" => Rule::WithASession,
+        // Themselves: who may change whom is in `ops/user.rs`.
+        "user.update" => Rule::SignedIn,
         "client.boot" | "user.list" | "user.show" | "channel.create" | "channel.list" | "dm.open" => Rule::SignedIn,
         "workspace.update" => Rule::Admin,
         "channel.show" | "channel.members" | "channel.join" | "channel.leave" | "message.list" | "message.show"

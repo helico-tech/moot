@@ -490,6 +490,15 @@ async fn take(
     auth::to_the_end(keep).await
 }
 
+/// A file of the made-up team, as if one of them had uploaded it.
+pub async fn add(app: &App, user_id: i64, name: &str, bytes: &[u8], now: Time) -> Result<File, ApiError> {
+    let part = app.files.begin().await?.push(bytes).await?;
+    let (kind, size) = (kind(&part.head, None), part.size);
+    let (part, sha256) = part.end().await?;
+    let file = NewFile { name: name.into(), kind, size, sha256, shown: None };
+    app.files.keep(&app.store, part, user_id, file, now).await
+}
+
 /// `GET /<workspace>/files/{id}/{name}`: any name gives the file.
 pub async fn download(At(app): At, id: Id, headers: HeaderMap) -> Result<Response, Fail> {
     // Not whether it comes from our own pages: on plain HTTP a browser does not say that of an image, and this changes nothing.

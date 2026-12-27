@@ -107,8 +107,6 @@ its line out, and delete this file with the last one.
   short notice.
 - **invite-people/empty**, desktop (polish; R1-96, R4-50). The dialog does not say that one makes a link and sends it
   oneself. **Do:** One line under the title.
-- **settings/list**, desktop (polish; R3-54). There is no place for one's own name. **Do:** Comes with the
-  account page, M4; ui.md says so.
 
 ## Home, menus and the palette
 
@@ -220,9 +218,6 @@ its line out, and delete this file with the last one.
   **Do:** One word for it, in ui.md, section 8.
 - **settings/invites**, phone, both themes (minor; R1-52, R1-70, R2-53, R3-12, R3-24, R4-24). The ⋯ of a row stands 12 px
   further in than the chevrons and the ⋯ of a header. **Do:** Let its 44 px reach past the row.
-- **settings/list**, desktop, both themes (minor; R1-50, R1-71, R1-133, R2-55, R3-11, R3-25). The title is "Settings", the
-  row "On this device", and a heading says it again. **Do:** "On this device" as the title, without the heading; a phone
-  keeps "Settings".
 - **settings/workspace**, desktop, both themes (polish; R1-55). The row "Workspace" stands under the label "Workspace".
   **Do:** "General", in ui.md too.
 - **settings/workspace**, every size and theme (minor; R1-72, R1-125). "Save changes" is 16 px below its field, 24 elsewhere.

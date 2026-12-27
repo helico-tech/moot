@@ -114,10 +114,10 @@ test("E0-03 sign in and out", async ({ page, context, server, expectErrors }) =>
   await expect(page.getByRole("navigation")).toHaveCount(0);
 
   await enter(page).click();
-  await page.waitForURL(server.at("/settings")); // where Back was going
-  await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+  await page.waitForURL(server.at("/settings/profile")); // where Back was going
+  await expect(page.getByRole("heading", { name: "Profile" })).toBeVisible();
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Profile" })).toBeVisible();
   expect(await page.evaluate(() => document.cookie)).toBe("");
 
   // It gets a name and HTTPS. On the machine itself one opens it as before, with the passkey from there.
@@ -173,8 +173,8 @@ test("E0-06 keyboard only", async ({ page, server }) => {
 
   await tabBack(page, page.getByRole("button", { name: "Mia Larsen" }));
   await press("Enter");
-  await expect(page.getByRole("menuitem", { name: "Settings", exact: true })).toBeFocused();
-  await press("ArrowDown", "Enter");
+  await expect(page.getByRole("menuitem", { name: "Set a status" })).toBeFocused();
+  await press("ArrowDown", "ArrowDown", "Enter");
   await expect(heading(page, "Sign in to moot")).toBeVisible();
 
   await press("Tab");
@@ -277,7 +277,7 @@ test("who is signed out elsewhere hears it, and comes back to the same page", as
   await expect(notice(page)).toHaveText("You were signed out. Sign in to go on.");
   await enter(page).click();
   await expect(page.getByRole("radio", { name: "System" })).toBeVisible(); // the address is there before the page is loaded
-  await expect(page).toHaveURL(server.at("/settings"));
+  await expect(page).toHaveURL(server.at("/settings/profile"));
 
   // What was open over the page is not there again.
   await page.goto("/c/general");
@@ -299,7 +299,7 @@ test("who is signed out elsewhere hears it, and comes back to the same page", as
   await expect(notice(page)).toHaveText("You were signed out. Sign in to go on.");
   await enter(page).click();
   await expect(page.getByRole("radio", { name: "System" })).toBeVisible(); // the address is there before the page is loaded
-  await expect(page).toHaveURL(server.at("/settings"));
+  await expect(page).toHaveURL(server.at("/settings/profile"));
 
   // Nobody can be deactivated in this version, so the stream is ours here. M5-02 has the real thing.
   await page.goto("/kit/lists");

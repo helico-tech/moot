@@ -18,5 +18,5 @@ pub use types::{
     OpenDm, Passkey, PickDemoPerson, ReactToMessage, Reaction, RemovePasskey, RenamePasskey, RevokeInvite,
     RevokeSession, Role, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetServerAdmin,
     SetupDone, ShowInvite, ShowUser, SignInLink, Standing, Start, StartInvite, StartSetup, ThreadState, Time,
-    UpdateAccount, UpdateChannel, UpdateWorkspace, UseSignInLink, User, UserKind, UserRef, Workspace,
+    UpdateAccount, UpdateChannel, UpdateUser, UpdateWorkspace, UseSignInLink, User, UserKind, UserRef, Workspace,
 };

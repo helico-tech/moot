@@ -11,7 +11,7 @@ test("the app opens @webkit", async ({ server }) => {
 
 test("a person has tabs of one browser, and a phone is another one", async ({ server }) => {
   const mia = await server.setup(), page = await mia.open("/"), tab = await mia.open("/settings"), phone = await mia.open("/", { size: "phone" });
-  await expect(tab.getByRole("heading", { name: "Settings" })).toBeVisible();
+  await expect(tab.getByRole("heading", { name: "Profile" })).toBeVisible();
   expect(tab.context()).toBe(page.context());
   expect(phone.context()).not.toBe(page.context());
   await expect(phone.getByRole("link", { name: "general" })).toBeVisible();
