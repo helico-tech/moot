@@ -4,7 +4,14 @@ What changed for people who use or host moot. Newest first.
 
 ## Unreleased
 
-- **moot starts empty after this upgrade.** What was there goes, whole, into the folder `before-0.4.0` in the data folder, and moot never touches it again. Open the setup link that it prints, and invite your team once more.
+### When you upgrade
+
+- **moot starts new.** No account, channel or message comes along from 0.3.0 or older. What was there goes, whole, into the folder `before-0.4.0` in the data folder, and moot never touches it again. Open the setup link that it prints, or make one with `moot setup-link`, and invite your team once more.
+- To look at the old data, run a moot from before 0.4.0 on it: `moot serve --data <data folder>/before-0.4.0`. To be rid of it, delete that folder.
+- **Others need HTTPS and a name now**, such as `https://chat.example.com`, because browsers allow passkeys only there. Set `MOOT_URL` to that address before you open the setup link: a passkey works only at the name where it was made. On the computer that runs moot, `http://localhost:8484` is enough.
+
+### What is new
+
 - A server can hold several workspaces, each with an address of its own: `https://chat.example.com/harbour-bikes`. You choose the first one's when you set moot up. So links to channels and messages have the workspace in them, and older links lead nowhere.
 - Go from one workspace to another in the menu behind its name. It shows what is new in each, and a dot stands behind the name while something is new in another one. Each keeps its own drafts, and opens at the conversation you had there last.
 - Whoever runs the server makes further workspaces: "New workspace" in that menu. "Server settings" there lists all of them, by name and number of people, and not what is in them.
