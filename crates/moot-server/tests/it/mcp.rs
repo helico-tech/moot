@@ -212,6 +212,10 @@ async fn an_agent_sees_a_file() {
         let request = CallToolRequestParams::new(tool).with_arguments(input.as_object().cloned().unwrap());
         mcp.call_tool(request).await.unwrap().structured_content.unwrap()
     };
+    // For a larger file it gets an address, and only the tool says how to send there: with PUT, as others want it, nothing is found.
+    let tools = mcp.list_all_tools().await.unwrap();
+    let upload = tools.iter().find(|tool| tool.name == "file_upload").unwrap();
+    assert!(upload.description.as_deref().unwrap().contains("POST the bytes"), "{upload:?}");
     let picture = STANDARD.encode(b"\x89PNG\r\n\x1a\nand so on");
     let made = call("file_upload", json!({"name": "rack.png", "content": picture})).await;
     let sent = call("message_send", json!({"channel": "general", "file_ids": [made["file"]["id"]]})).await;

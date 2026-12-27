@@ -870,7 +870,7 @@ export interface paths {
         put?: never;
         /**
          * Upload a file, to send it with a message
-         * @description One that is in no message goes after 24 hours. A small file can be in the call itself. Else the answer has an address that takes the file, once, for 10 minutes.
+         * @description One that is in no message goes after 24 hours. A small file can be in the call itself. Else the answer has an address: POST the bytes of the file there, once, within 10 minutes.
          */
         post: operations["file.upload"];
         delete?: never;

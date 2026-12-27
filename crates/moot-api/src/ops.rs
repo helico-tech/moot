@@ -198,7 +198,7 @@ macro_rules! operations {
                 /// $ moot file show 12
                 file.show(file_id): Query, Member, read, same, OneFile => File;
                 /// Upload a file, to send it with a message
-                /// One that is in no message goes after 24 hours. A small file can be in the call itself. Else the answer has an address that takes the file, once, for 10 minutes.
+                /// One that is in no message goes after 24 hours. A small file can be in the call itself. Else the answer has an address: POST the bytes of the file there, once, within 10 minutes.
                 /// $ moot file upload plan.pdf
                 file.upload(name): Edit, Member, write, another, UploadFile => FileUpload;
                 /// Get a file

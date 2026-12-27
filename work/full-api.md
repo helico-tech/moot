@@ -924,7 +924,7 @@ moot dm open mia
 | Operation | Right | First line | Details |
 |---|---|---|---|
 | `file.show` | `read` | Show the name, type, size and address of a file | To get the file itself, use file.download. |
-| `file.upload` | `write` | Upload a file, to send it with a message | One that is in no message goes after 24 hours. A small file can be in the call itself. Else the answer has an address that takes the file, once, for 10 minutes. *moot sends the file there itself.* |
+| `file.upload` | `write` | Upload a file, to send it with a message | One that is in no message goes after 24 hours. A small file can be in the call itself. Else the answer has an address: POST the bytes of the file there, once, within 10 minutes. *moot sends the file there itself.* |
 | `file.download` | `read` | Get a file | The answer has an address that gives the file, for 10 minutes. *moot saves it here under its own name, and never writes over a file that is there.* |
 | `file.delete` | `write` | Delete a file for everyone | Only who uploaded it and admins can. A message with nothing else in it goes too, and nobody can bring it back. |
 
