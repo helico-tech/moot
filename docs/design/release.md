@@ -11,9 +11,9 @@ How moot is built, released, installed and shown to the world. It expands
 
 ## 1. Versions
 
-| Milestone | M0 | M1 | M2 | M2.5 | M3 | M4 | M5 | M6 |
-|---|---|---|---|---|---|---|---|---|
-| Version | 0.1.0 | 0.2.0 | 0.3.0 | 0.4.0 | 0.5.0 | 0.6.0 | 0.7.0 | 1.0.0 |
+| Milestone | M0 | M1 | M2 | M2.5 | M3 | M4 | M5 | M5.5 | M6 |
+|---|---|---|---|---|---|---|---|---|---|
+| Version | 0.1.0 | 0.2.0 | 0.3.0 | 0.4.0 | 0.5.0 | 0.6.0 | 0.7.0 | 0.8.0 | 1.0.0 |
 
 - Every milestone ends with a release. A fix in between raises the last number: 0.2.1. After 1.0.0 a
   release with something new raises the middle number.
@@ -953,6 +953,8 @@ The end-to-end scenario E6-03 needs the last released binary. On Linux and in CI
 
 ## 8. Running it for real
 
+Where it can run, and what each place needs, is in [hosting.md](hosting.md). This section is for whoever has a machine of their own.
+
 ### The data folder
 
 | Installed with | Data | Log |
@@ -1128,14 +1130,15 @@ the old passkeys work again.
 
 ## 9. The product site
 
-One page at `https://moot.helico.app`, on Cloudflare Workers static assets. No framework, no build step, no
-tracking, no cookies, no request to another host. ui.md section 9 has its look. This page adds one
-section to it: what moot doesn't do. First deployed with 1.0.0.
+Two pages at `https://moot.helico.app`: the front page below, and [`/deploy`](hosting.md#6-the-deploy-page) (M6-07), on Cloudflare
+Workers static assets. No framework, no build step, no tracking, no cookies, no request to another host. ui.md section 9 has their
+look. This page adds one section to the front page: what moot doesn't do. First deployed with 1.0.0.
 
 | File in `site/` | What |
 |---|---|
 | `wrangler.jsonc` | below |
 | `public/index.html` | the page |
+| `public/deploy.html` | the deploy page |
 | `public/404.html` | the mark, "This page doesn't exist", a link home |
 | `public/site.css` | the layout, with ui.md's token names |
 | `public/tokens.css`, `public/fonts/inter.woff2`, `public/favicon.svg` | copies from the web app (`tokens.css`; `inter-latin-wght-normal.woff2` of the Inter package, with its `OFL.txt`; the mark) |
@@ -1180,7 +1183,7 @@ section to it: what moot doesn't do. First deployed with 1.0.0.
 | Picture | `conversation--thread-open--desktop`, light or dark to match the visitor | alt text says what is in it |
 | Seven facts | seven short paragraphs, each with a bold start; the picture `conversation--long--phone` beside them on wide screens | "Yours." one binary, one folder, no account elsewhere · "All your teams." a workspace for each on one server, and one sign-in for all · "What you expect." channels, threads, direct messages, reactions, files, search · "One folder to back up." SQLite and your files; no other service · "Agents are users too." each action is there for the browser, the CLI, HTTP and MCP · "Desktop and phone." one web app that can be installed, light and dark · "Open source." MIT or Apache-2.0 |
 | What it doesn't do | five lines from vision.md | "No calls. No passwords: you sign in with a passkey. No end-to-end encryption: the server can read what is on it. No phone app from a store. No channels shared between teams." |
-| How to run it | three steps with commands: start it, put HTTPS in front, back it up | links to the README for the rest |
+| How to run it | one command to look at the demo, and a link to `/deploy` | "Put it on Cloudflare, your own server or in Kubernetes." with only the places that are on that page |
 | Footer | licence, GitHub, "Made by Helico" with a link | |
 
 **Rules for the words**
@@ -1197,7 +1200,7 @@ through the same suite and shows them at 1040 px; the phone is shown at 390 px o
 first have `loading="lazy"`. The third picture, `search--results--desktop`, is for the README.
 
 **Check.** `just site` makes fresh pictures, starts the site with
-`npx --yes wrangler@4 dev --config site/wrangler.jsonc --port 8788`, photographs `/` and `/nothing` in full length
+`npx --yes wrangler@4 dev --config site/wrangler.jsonc --port 8788`, photographs `/`, `/deploy` and `/nothing` in full length
 (desktop and phone, light and dark) into `target/shots/site/`, and runs the UX scan on them
 (`e2e/shots/site.spec.ts`, the same `scan.ts`). It also fails on a request to another host and on a dead link inside
 the page. Then the visual designer of testing.md section 8.3 reads the pictures, with the same bar and severities. No
@@ -1223,7 +1226,7 @@ At most two screens. It says only what works in the newest release.
 | Picture | `site/public/shots/conversation--thread-open--desktop`, light and dark with `<picture>` |
 | What it does | six lines, as on the site, then one line that links to "Not building" in vision.md |
 | Try it | `docker run --rm -p 127.0.0.1:8484:8484 ghcr.io/helico-tech/moot serve --demo`, and how to sign in to the demo |
-| Run it for your team | the compose command and `moot setup-link`; "Build from source": `git clone`, `just web`, `cargo install --locked --path crates/moot` (the web app must be built first). No Homebrew while the tap is private |
+| Run it for your team | the program to download (0.5.0), the button for Cloudflare (0.8.0), and from 1.0.0 a link to the deploy page; the compose command and `moot setup-link`; "Build from source": `git clone`, `just web`, `cargo install --locked --path crates/moot` (the web app must be built first). No Homebrew while the tap is private |
 | Look after it | backup, upgrade, HTTPS, a new address, somebody who lost their passkeys: one line each, linking to section 8 of this page |
 | Use it from a program | `moot login`, `moot send`, `moot watch`; the MCP address; `docs/openapi.json`; webhooks; `skills/moot/`, the skill for Claude Code (M5-08). Each from the milestone that has it |
 | Pictures | search and the phone |
@@ -1234,10 +1237,11 @@ At most two screens. It says only what works in the newest release.
 
 ## Not in v1
 
-- Built binaries on the GitHub release, `.deb` and `.rpm` packages, a Helm chart, a Homebrew bottle: Docker and
-  Homebrew cover the people we build for.
+- `.deb` and `.rpm` packages, a Homebrew bottle, an install script: the programs to download, Docker and Homebrew cover the
+  people we build for. The programs and the chart for Kubernetes are in [hosting.md](hosting.md) since
+  [ADR 0005](../adr/0005-hosts.md).
 - A signed or notarized Mac binary: Homebrew builds it on the Mac itself.
 - Signed images, provenance files, pre-releases, nightly builds, release branches.
 - A schedule, rotation or upload target inside `moot backup`: cron and the host's own tools do that.
 - An "update available" notice in the app: moot calls no one.
-- A docs site: the README and `docs/` are the documentation.
+- A docs site: the README, the deploy page and `docs/` are the documentation.

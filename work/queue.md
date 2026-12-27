@@ -12,7 +12,8 @@ The order of the work. One milestone at a time, its stories from top to bottom, 
 | 5 | [M3 Files and search](epics/M3-files-and-search.md) | 0.5.0 | share pictures and documents, and find any message they may read |
 | 6 | [M4 Notifications](epics/M4-notifications.md) | 0.6.0 | put moot on a phone, get a push for what is for them, and see who is there and who is typing |
 | 7 | [M5 Agents and admin](epics/M5-agents-and-admin.md) | 0.7.0 | use moot from a terminal, a script, a webhook or an agent, and run the workspace from the browser |
-| 8 | [M6 Release](epics/M6-release.md) | 1.0.0 | read what moot is at moot.helico.app, run it behind HTTPS with one file, and back it up and restore it |
+| 8 | [M5.5 Hosting](epics/M5.5-hosting.md) | 0.8.0 | put moot in their own Cloudflare account with a button, or in a Kubernetes cluster with one command |
+| 9 | [M6 Release](epics/M6-release.md) | 1.0.0 | read what moot is at moot.helico.app and how to run it with what they have, run it behind HTTPS with one file, and back it up and restore it |
 
 The last story of a milestone is its release. `progress.json` marks it with `"release": true`, and it runs after the milestone's gates.
 
@@ -23,6 +24,9 @@ The epics decide what lands when. The design pages say what it is, and name the 
 | When | What |
 |---|---|
 | M4-06 | Try moot on an iPhone and an Android phone, with a real push, before the release |
+| M5.5-03 | Lend the Cloudflare account again, for the tests that need the real thing |
+| M5.5-05 | Make the public repository `helico-tech/moot-cloudflare` that the button points to |
+| M5.5-07 | Make the chart's package public at GitHub |
 | M6-03 | Lend a public name and a machine for the compose test |
 | M6-06 | Sign in to Cloudflare for the first deploy of the site |
 
@@ -44,4 +48,5 @@ A finding outside a story becomes a file in `issues/` and a line here, in the pl
 | M3 | [In the channel nothing leads to a reply that was not sent](issues/unsent-reply.md) |
 | M3 | [A late answer reaches a dialog that was closed and opened again](issues/late-answers.md) |
 | M6-03 | [As a Homebrew service moot can have 256 open files](issues/open-files.md) |
+| when somebody has an account there | [Railway and Render](issues/railway-and-render.md) |
 | M5-07 | [Let Cargo warn about unused libraries again](issues/unused-dependencies.md) |
