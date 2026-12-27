@@ -751,3 +751,18 @@ test.describe("with the demo team", () => {
     await expect(page.getByRole("link", { name: "website" })).toBeVisible();
   });
 });
+
+for (const size of ["desktop", "phone"] as const) test(`the list of channels does not move when its page comes, on a ${size}`, async ({ server }) => {
+  const mia = await server.setup(), page = await mia.open("about:blank", { size });
+  const skeletons = page.getByRole("main").locator("[data-slot=skeleton]"), last = async () => (await skeletons.last().boundingBox())!.y;
+  let code = () => {};
+  const held = new Promise<void>((then) => { code = then; });
+  await page.route("**/assets/later-parts*", async (route) => { await held; await route.continue(); });
+  await page.route("**/api/v1/channel.list", () => {});
+  await page.goto("/channels");
+  await expect(skeletons.last()).toBeVisible();
+  const before = await last();
+  code();
+  await expect(page.getByRole("textbox", { name: "Find a channel" })).toBeVisible();
+  expect(await last()).toBe(before);
+});
