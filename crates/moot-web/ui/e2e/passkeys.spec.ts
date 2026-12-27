@@ -375,17 +375,27 @@ test("a new handle is in every workspace, live", async ({ server }) => {
 });
 
 test("whoever came in by a link makes a passkey in Account", async ({ page, server }) => {
-  await server.setup();
-  await passkeys(page);
+  const mia = await server.setup(), device = await passkeys(page);
   await page.goto(await server.link("mia"));
   await button(page, USE).click();
   await button(page, "Not on this device").click();
   await expect(general(page)).toBeVisible();
   await page.goto("/settings/account");
   await expect(rows(page, "Passkeys")).toHaveCount(1);
+  // Without one the page says so, and why.
+  await device.refuse();
+  await button(page, "Make a passkey here").click();
+  await expect(notice(page)).toHaveText("No passkey was made. Try again.");
+  await device.refuse(false);
+  await device.has(mia);
+  await button(page, "Make a passkey here").click();
+  await expect(notice(page)).toHaveText("This device already has a passkey for you.");
+  await expect(rows(page, "Passkeys")).toHaveCount(1);
+  await device.forget();
   await button(page, "Make a passkey here").click();
   await expect(rows(page, "Passkeys").filter({ hasText: "This device" })).toHaveText(/^Chrome on \w+This device/);
   await expect(button(page, "Make a passkey here")).toHaveCount(0);
+  await expect(notice(page)).toHaveCount(0);
   await expect(page.getByRole("main")).toBeFocused();
 });
 

@@ -146,7 +146,7 @@ function Passkeys({ list }: { list: List<Passkey> }) {
       await call("passkey.finish", await asking(makePasskey(start)));
       opener.current?.closest("main")?.focus({ preventScroll: true }); // the button goes, and the focus would go with it
       await readAgain();
-    }).then(restart);
+    }).then((done) => { if (done) restart(); }); // else the notice says why not
   };
   const remove = (one: Passkey, still: () => boolean) => fresh(async () => {
     await call("passkey.remove", { passkey_id: one.id });
