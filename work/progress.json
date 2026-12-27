@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-27T16:19:16.686Z",
+  "updated": "2026-12-27T16:48:05.459Z",
   "phase": "build",
   "now": "M3 gate: ci, e2e and shots pass",
   "milestones": [
@@ -348,7 +348,7 @@
       "gates": {
         "ci": "pass",
         "e2e": "pass",
-        "design": "fail",
+        "design": "pass",
         "security": "pass"
       },
       "stories": [
@@ -397,7 +397,7 @@
         {
           "id": "M3-05",
           "title": "Release 0.5.0",
-          "status": "todo",
+          "status": "doing",
           "note": "",
           "ui": false,
           "release": true
@@ -666,6 +666,14 @@
   ],
   "log": [
     {
+      "at": "2026-12-27T16:48:05.458Z",
+      "text": "M3-05 doing"
+    },
+    {
+      "at": "2026-12-27T16:48:05.420Z",
+      "text": "M3 design pass"
+    },
+    {
       "at": "2026-12-27T16:19:16.685Z",
       "text": "M3 security pass"
     },
@@ -776,14 +784,6 @@
     {
       "at": "2026-12-27T11:05:19.712Z",
       "text": "M5-08 review"
-    },
-    {
-      "at": "2026-12-27T11:03:02.959Z",
-      "text": "M2.5-08 doing"
-    },
-    {
-      "at": "2026-12-27T11:02:13.187Z",
-      "text": "M2.5 design pass"
     }
   ]
 }
