@@ -9,7 +9,7 @@ import type { BrowserContext, Page } from "@playwright/test";
 
 export const CHECKS = [
   "covered", "overlap", "offscreen", "sideways", "icon", "cut", "unnamed", "twins", "clipped", "stacked", "target", "contrast",
-  "small", "zoom", "broken", "blank", "jump", "focus", "edge", "size", "type", "token", "console",
+  "small", "zoom", "broken", "blank", "jump", "focus", "edge", "size", "type", "token", "notch", "console",
 ] as const;
 export type Check = (typeof CHECKS)[number];
 export type Finding = { check: Check; what: string; detail: string };
@@ -49,9 +49,12 @@ const SIZES = [
   { of: "[role=dialog]:not([data-slot=popover], [data-slot=image-viewer]), [role=alertdialog]", side: "width", desktop: [400, 480, 560], phone: null },
 ] as const;
 
-const RULES = { TOKENS, TYPE, CODE, AVATARS, MARK, RADII, SIZES };
+/** What a phone keeps of its screen for the notch and the home bar, upright, in px: an iPhone 16. */
+const NOTCH = { top: 59, bottom: 34 };
+
+const RULES = { NOTCH, TOKENS, TYPE, CODE, AVATARS, MARK, RADII, SIZES };
 type Rules = typeof RULES & {
-  part: "page" | "focus";
+  part: "page" | "focus" | "notch";
   /** The theme to look in. Without one: as the page stands. */
   theme?: "light" | "dark";
   inter: boolean;
@@ -126,8 +129,22 @@ export async function focusScan(page: Page): Promise<Record<"light" | "dark", Fi
   return { light: [...found.light.values()], dark: [...found.dark.values()] };
 }
 
+/** What lies under the notch or the home bar when moot runs from the home screen of a phone. After it the page is as it was. */
+export async function notchScan(page: Page): Promise<Finding[]> {
+  const cdp = await page.context().newCDPSession(page);
+  const keep = async (insets: Partial<typeof NOTCH>) => {
+    await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets });
+    await page.evaluate(async () => { for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame); });
+  };
+  await keep(NOTCH);
+  const found = await page.evaluate(look, { ...RULES, part: "notch" as const, inter: true, unsure: [] });
+  await keep({});
+  await cdp.detach();
+  return found;
+}
+
 /** Runs in the page, so it can use nothing from outside but its argument. */
-function look({ part, theme, inter, unsure, TOKENS, TYPE, CODE, AVATARS, MARK, RADII, SIZES }: Rules): Finding[] {
+function look({ part, theme, inter, unsure, NOTCH, TOKENS, TYPE, CODE, AVATARS, MARK, RADII, SIZES }: Rules): Finding[] {
   const out = new Map<string, Finding>();
   const found = (check: Check, on: Element | string, detail: string) => {
     const what = typeof on === "string" ? on : called(on);
@@ -259,7 +276,7 @@ function look({ part, theme, inter, unsure, TOKENS, TYPE, CODE, AVATARS, MARK, R
       .map((role) => `[role=${role}]`).join(", ");
 
   try {
-    return part === "focus" ? focused() : [...page()];
+    return part === "focus" ? focused() : part === "notch" ? notched() : [...page()];
   } finally {
     if (ready) axe.teardown();
   }
@@ -297,6 +314,21 @@ function look({ part, theme, inter, unsure, TOKENS, TYPE, CODE, AVATARS, MARK, R
       const got = contrast(colour(s.outlineColor), ground(offset < 0 ? ring : ring.parentElement));
       if (gone > 0.5) found("focus", el, "its ring is cut off");
       else if (got < 3) found("focus", el, `its ring has a contrast of ${got.toFixed(1)}:1, 3:1 is needed`);
+    }
+    return [...out.values()];
+  }
+
+  function notched(): Finding[] {
+    const top = NOTCH.top - 1, bottom = screen.bottom - NOTCH.bottom + 1;
+    for (const el of document.querySelectorAll(`${CONTROL}, h1, h2, h3, h4, h5, h6, p, [role=status], [role=alert]`)) {
+      const b = box(el);
+      if (!visible(el) || wide(b) <= 1 || high(b) <= 1 || el.closest("[aria-hidden=true], [inert]")) continue;
+      // What scrolls passes under both. It has to come out from there at the end of the list, also what is further on now.
+      let down = scrollsPage.y ? scrollY : 0, up = scrollsPage.y ? root.scrollHeight - root.clientHeight - scrollY : 0;
+      for (const { el: list, y } of around(el)) if (scrolls(y)) { down += list.scrollTop; up += list.scrollHeight - list.clientHeight - list.scrollTop; }
+      if (!up && !down && !shown(el)) continue;
+      if (b.top + down < top) found("notch", el, `${Math.round(NOTCH.top - b.top - down)} px of it are under the notch`);
+      if (b.bottom - up > bottom) found("notch", el, `${Math.round(b.bottom - up - screen.bottom + NOTCH.bottom)} px of it are under the home bar`);
     }
     return [...out.values()];
   }

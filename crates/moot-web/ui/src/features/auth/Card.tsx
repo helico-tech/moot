@@ -12,7 +12,7 @@ type Props = {
 };
 
 const Frame = ({ name, children }: { name: string; children: ReactNode }) => (
-  <main aria-label={name} tabIndex={-1} className="h-dvh overflow-y-auto bg-background px-6 pt-[20vh] pb-6 outline-none tall-phone:scroll-pb-18 max-sm:pt-[max(24px,env(safe-area-inset-top))]">
+  <main aria-label={name} tabIndex={-1} className="h-(--screen) overflow-y-auto bg-background px-6 pt-[20vh] pb-6 outline-none tall-phone:scroll-pb-18 max-sm:pt-[max(24px,env(safe-area-inset-top))]">
     <div className="mx-auto max-w-100">
       <img src={logo} alt="" className="size-10" />
       {children}

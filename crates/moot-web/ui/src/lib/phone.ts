@@ -14,7 +14,10 @@ function watch(media: string) {
 /* The breakpoints of tokens.css. Only for what a class cannot say: `max-sm:h-11` is enough for looks. */
 
 /** Whether one pane shows at a time. */
-export const usePhone = watch("(width < 43.75rem)");
+const PHONE = "(width < 43.75rem)";
+export const usePhone = watch(PHONE);
+/** The same, for once. */
+export const onPhone = () => matchMedia(PHONE).matches;
 /** Whether the right pane lies over the conversation: there is no room beside it. On a phone too. */
 export const useNarrow = watch("(width < 68.75rem)");
 

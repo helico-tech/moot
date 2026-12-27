@@ -90,7 +90,7 @@ class Boundary extends Component<Props & { at: string; qc: QueryClient }, State>
     const { loading, as = "h1", whole = false, children } = this.props;
     if (!this.state.broken) return <Waiting value={loading}>{children}</Waiting>;
     const said = <EmptyState as={as} icon="warning" title="Something broke here" text="Try again. If it keeps happening, reload the page." action={<Button onClick={this.again}>Try again</Button>} />;
-    return whole ? <main tabIndex={-1} className="h-dvh overflow-y-auto bg-background outline-none">{said}</main> : said;
+    return whole ? <main tabIndex={-1} className="h-(--screen) overflow-y-auto bg-background outline-none">{said}</main> : said;
   }
 }
 

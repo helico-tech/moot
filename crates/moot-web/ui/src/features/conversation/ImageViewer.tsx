@@ -68,7 +68,7 @@ export function ImageViewer({ ref, message, file, author, onFile, onDelete }: Pr
           finalFocus={() => left(!asks.current && openedFrom(opener.current))} // the question takes it itself
           onKeyDown={onKeyDown}
           onClick={onClick}
-          className={cn("fixed inset-0 z-50 flex flex-col bg-scrim-image pb-[env(safe-area-inset-bottom)] outline-none transition-opacity duration-(--base) scheme-dark data-ending-style:opacity-0 data-ending-style:duration-(--fast) data-starting-style:opacity-0", LOOK)}
+          className={cn("fixed inset-0 z-50 flex flex-col bg-scrim-image pb-(--safe-bottom) outline-none transition-opacity duration-(--base) scheme-dark data-ending-style:opacity-0 data-ending-style:duration-(--fast) data-starting-style:opacity-0", LOOK)}
         >
           <Step />
           {shown && message && (

@@ -5,7 +5,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { signIn, SIZES as WINDOWS } from "../person";
 import { fileName, FOLDER, PICTURES, type Picture, type Size, type Theme } from "./report";
-import { focusScan, inWords, uxScan, watchLayout } from "./scan";
+import { focusScan, inWords, notchScan, uxScan, watchLayout } from "./scan";
 import { IN_BETWEEN, screens, SWEPT, type Screen } from "./screens";
 
 /* Every row of the screen catalogue, in both sizes and both themes, with the UX scan on each (testing.md, section 6). */
@@ -101,6 +101,10 @@ for (const size of ["desktop", "phone"] as const) for (const screen of screens.f
         await page.setViewportSize({ width, height: SIZES[size].viewport.height });
         await settled(page, screen);
         note(...(await uxScan(page)).map((f) => `${inWords(f)} (in a window ${width} px wide)`));
+      }
+      if (size === "phone") {
+        await page.setViewportSize(SIZES.phone.viewport);
+        note(...(await notchScan(page)).map(inWords));
       }
       if (size === "desktop") {
         await page.setViewportSize(SIZES.desktop.viewport);

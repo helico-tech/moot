@@ -105,7 +105,7 @@ export function Shell() {
   if (end && boot) return <ToLogin why={end} />;
   return (
     <ConnectionContext value={connection}><WorkspaceName value={name}><ForYou value={count}>
-      <div ref={frame} className="flex h-dvh overflow-hidden bg-sidebar pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
+      <div ref={frame} className="flex h-(--screen) overflow-hidden bg-sidebar pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
         {!phone && talk && <SkipLink onSkip={() => inFront()?.focus()}>Skip to the conversation</SkipLink>}
         {!phone && !end && <div className="w-64 shrink-0 border-r"><Pane as="h2">{inSettings ? <SettingsNav boot={boot} /> : <Sidebar start={start} open={open} {...make} />}</Pane></div>}
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">

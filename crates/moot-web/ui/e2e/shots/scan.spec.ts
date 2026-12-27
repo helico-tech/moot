@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test as base } from "@playwright/test";
 import { Watch } from "../watch";
-import { CHECKS, focusScan, inWords, uxScan, watchLayout, type Check, type Finding } from "./scan";
+import { CHECKS, focusScan, inWords, notchScan, uxScan, watchLayout, type Check, type Finding } from "./scan";
 
 /*
  * For each check of the scan: pages that must be found, and pages that must not. A good page has nothing at all, from any
@@ -269,6 +269,19 @@ const SAMPLES: Record<Exclude<Check, "console">, Sample> = {
       `<span style="background:var(--accent-fill);color:var(--accent-text);border-radius:9999px;padding:0 8px;font-weight:500">3</span>`,
     ],
   },
+  notch: {
+    size: "phone",
+    bad: [
+      `${button("Back", "position:fixed;left:8px;top:4px")}`,
+      `${button("Send", "position:fixed;left:8px;bottom:8px")}`,
+      `<div tabindex="0" style="position:fixed;inset:60px 0 0;padding:4px;overflow-y:auto"><p>Rows</p><div style="height:2000px"></div>${button("Last")}</div>`,
+    ],
+    good: [
+      `${button("Back", "position:fixed;left:8px;top:calc(4px + env(safe-area-inset-top))")}${button("Send", "position:fixed;left:8px;bottom:calc(4px + env(safe-area-inset-bottom))")}`,
+      `<div tabindex="0" style="outline-offset:-2px;position:fixed;inset:60px 0 0;padding:4px 4px calc(4px + env(safe-area-inset-bottom));overflow-y:auto"><p>Rows</p><div style="height:2000px"></div>${button("Last")}</div>`,
+      `<div style="position:fixed;inset:0;padding:calc(4px + env(safe-area-inset-top)) 4px 40px;overflow-y:auto">${button("First", "display:block;margin:4px")}<div style="height:2000px"></div></div>`,
+    ],
+  },
 };
 
 const BASE = `<style>
@@ -284,13 +297,14 @@ const BASE = `<style>
 </style>`;
 const INTER = "node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2";
 
-const test = base.extend<{ scan: (html: string) => Promise<Finding[]> }>({
-  scan: async ({ page, context }, use) => {
+const test = base.extend<{ notch: boolean; scan: (html: string) => Promise<Finding[]> }>({
+  notch: [false, { option: true }],
+  scan: async ({ page, context, notch }, use) => {
     await watchLayout(context);
     await use(async (html) => {
       await page.route("http://sample.test/**", (route) => {
         const { pathname } = new URL(route.request().url());
-        if (pathname === "/") return route.fulfill({ contentType: "text/html", body: `<!doctype html><html lang="en"><meta charset="utf-8"><title>Sample</title><meta name="viewport" content="width=device-width">${BASE}<main style="min-height:200px;padding:8px">${html}</main>` });
+        if (pathname === "/") return route.fulfill({ contentType: "text/html", body: `<!doctype html><html lang="en"><meta charset="utf-8"><title>Sample</title><meta name="viewport" content="width=device-width, viewport-fit=cover">${BASE}<main style="min-height:200px;padding:8px">${html}</main>` });
         return pathname === "/inter.woff2" ? route.fulfill({ path: INTER }) : route.fulfill({ status: 404 });
       });
       await page.goto("http://sample.test/");
@@ -302,7 +316,7 @@ const test = base.extend<{ scan: (html: string) => Promise<Finding[]> }>({
         if (late) late.innerHTML = '<div style="height:200px"></div>';
         await frame(); await frame();
       });
-      const found = await uxScan(page);
+      const found = [...(await uxScan(page)), ...(notch ? await notchScan(page) : [])];
       const { light, dark } = await focusScan(page);
       return [...found, ...light, ...dark];
     });
@@ -310,6 +324,7 @@ const test = base.extend<{ scan: (html: string) => Promise<Finding[]> }>({
 });
 
 for (const [check, { bad, good, size }] of Object.entries(SAMPLES)) test.describe(check, () => {
+  test.use({ notch: check === "notch" });
   test.use(size === "phone" ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : { viewport: { width: 1440, height: 900 } });
   bad.forEach((html, i) => test(`${check}: bad page ${i + 1} is found`, async ({ scan }) => {
     expect((await scan(html)).map((f) => f.check)).toContain(check);

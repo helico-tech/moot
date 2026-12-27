@@ -14,7 +14,7 @@
 }
 
 /* A phone with room for a form and a button that stays in view below it: not beside its keyboard, nor on its side. */
-@custom-variant tall-phone { @media (width < 43.75rem) and (height >= 35rem) { @slot; } }
+@custom-variant tall-phone { @media (width < 43.75rem) and (height >= 35rem) { :where(:root:not([data-keyboard])) & { @slot; } } }
 
 /* What the mouse does to a control; one that is off or busy takes no notice. Inside data-look="hover" a control looks
    like that by itself: this is how the kit shows it. */
@@ -35,20 +35,28 @@
 /* What opens is a sheet on a phone, at the bottom of the screen (ui.md, section 3): `max-sm:sheet`. Base UI writes the place
    of a menu on the element that holds it; `max-sm:sheet-place!` wins over that. */
 @utility sheet {
-  @apply max-h-[min(90dvh,calc(100dvh-var(--toasts)))] w-auto max-w-none rounded-t-xl rounded-b-none border-0 pb-[max(8px,env(safe-area-inset-bottom))] shadow-lg;
+  @apply max-h-[min(var(--screen)*.9,calc(var(--screen)-var(--toasts)))] w-auto max-w-none rounded-t-xl rounded-b-none border-0 pb-[max(8px,var(--safe-bottom))] shadow-lg;
   transition: translate var(--slow) var(--default-transition-timing-function);
   &[data-starting-style], &[data-ending-style] { opacity: 1; translate: 0 100%; }
   &[data-ending-style] { transition-duration: var(--fast); }
 }
-@utility sheet-place { position: fixed; inset: auto 0 0; transform: none; }
+@utility sheet-place { position: fixed; inset: auto 0 var(--keyboard); transform: none; }
 
 @layer base {
-  /* What toasts take of the top of the window while a dialog is open, which toast.tsx measures. No dialog comes below them. */
   :root {
+    /* What one sees of the page. Beside the keyboard of an iPhone lib/screen.ts writes the first three: what is left above it,
+       how far Safari has pushed the page up, and what it covers. The home bar is under the keyboard then. */
+    --screen: 100dvh;
+    --above: 0px;
+    --keyboard: 0px;
+    --safe-bottom: env(safe-area-inset-bottom);
+    &[data-keyboard] { --safe-bottom: 0px; }
+    /* What toasts take of the top of the window while a dialog is open, which toast.tsx measures. No dialog comes below them. */
     --toasts: 0px;
-    --dialog-top: max(12vh, var(--toasts));
-    --dialog-height: min(76vh, calc(100vh - var(--toasts) - 8px));
+    --dialog-top: max(calc(var(--screen) * 0.12), var(--toasts));
+    --dialog-height: min(calc(var(--screen) * 0.76), calc(var(--screen) - var(--toasts) - 8px));
   }
+  #root { position: relative; top: var(--above); }
   * { @apply border-border; }
   :focus-visible { @apply focus-ring; }
   html { @apply font-sans overscroll-y-none; } /* or on a Mac the whole page moves at the end of a list */
@@ -92,6 +100,21 @@
   [data-slot="message-emoji"] { font-size: 28px; line-height: 36px; }
 }
 
+/* One page of a phone gives way to another (app/Router.tsx): what opens slides in from the right over what was there, and
+   Back slides it out again. A toast stays where it is, and what closes with the press is gone at once. */
+[data-slide] {
+  &::view-transition-old(*), &::view-transition-new(*) { animation: none; mix-blend-mode: normal; }
+  &::view-transition-group(*) { animation: none; }
+  &[data-slide="in"]::view-transition-new(root) { animation: page-in var(--slow) var(--default-transition-timing-function); }
+  &[data-slide="out"]::view-transition-old(root) { animation: page-out var(--fast) var(--default-transition-timing-function) forwards; z-index: 1; }
+  [data-slot="toasts"] { view-transition-name: toasts; }
+  [data-base-ui-portal] [data-closed] { opacity: 0 !important; }
+}
+@keyframes page-in { from { translate: 100%; } }
+@keyframes page-out { to { translate: 100%; } }
 @media (prefers-reduced-motion: reduce) {
+  @keyframes page-in { from { opacity: 0; } }
+  @keyframes page-out { to { opacity: 0; } }
+  [data-slide]::view-transition-new(root) { animation-duration: var(--fast) !important; }
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0s !important; }
 }

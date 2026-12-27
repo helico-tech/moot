@@ -53,7 +53,7 @@ function Choices({ choices, chosen, onPick, find, none }: Pick<ListProps, "choic
   const names = ({ label, note = "" }: Command) => [label, note], first = (one: Command) => (names(one).some((name) => startsWith(name, text)) ? 0 : 1);
   const found = text ? choices.slice(1).filter((one) => names(one).some((name) => contains(name, text))).sort((a, b) => first(a) - first(b)) : choices;
   return (
-    <CommandList label={find} groups={found.length > 0 ? [{ items: found.map((one) => ({ ...one, chosen: one.id === chosen })) }] : []} value={typed} match={text} onValueChange={setTyped} onPick={({ id }) => onPick(id)} none={none} className="mt-2 max-h-72 max-sm:max-h-[50dvh]">
+    <CommandList label={find} groups={found.length > 0 ? [{ items: found.map((one) => ({ ...one, chosen: one.id === chosen })) }] : []} value={typed} match={text} onValueChange={setTyped} onPick={({ id }) => onPick(id)} none={none} className="mt-2 max-h-72 max-sm:max-h-[calc(var(--screen)*.5)]">
       <CommandInput label={find} placeholder={find} />
     </CommandList>
   );

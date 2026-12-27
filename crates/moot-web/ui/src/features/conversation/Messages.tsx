@@ -23,6 +23,7 @@ import { NamesContext } from "@/lib/mentions";
 import { usePaneLink } from "@/lib/pane";
 import { usePresent } from "@/lib/present";
 import { say } from "@/lib/say";
+import { isLeft } from "@/lib/slide";
 import { useToday } from "@/lib/today";
 import { cn } from "@/lib/utils";
 import { type Channel, nameOf, takesText } from "./channels";
@@ -307,7 +308,7 @@ function Shown({ ref, channel, boot, top, covered = false, thread, onThread, onL
   };
   // In a thread that is so when nothing else is unread in the channel: then the newest message is one of these.
   const onlyThis = thread === undefined || (!!place && place.unread_count === 0 && place.unread_thread_ids.length > 0 && place.unread_thread_ids.every((one) => one === thread));
-  useEffect(() => { if (sees && onlyThis) markAll(); }, [sees, onlyThis, last, place?.last_read_id]);
+  useEffect(() => { if (sees && onlyThis && !isLeft()) markAll(); }, [sees, onlyThis, last, place?.last_read_id]);
   // What comes in while nobody is there has the line above it when they are back.
   const mark = Math.max(place?.last_read_id ?? 0, readTo.current);
   useEffect(() => { if (thread === undefined && !present && place && firstNew(page, mark, me)) setLine(mark); }, [thread, present, !place, page, mark, me]);

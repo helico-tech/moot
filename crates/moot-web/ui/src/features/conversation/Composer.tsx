@@ -183,7 +183,7 @@ export function ComposerBox({ to, inThread = false, typists = [], text, uploads 
         below={!onTouch() && (busy ? <p className="shrink-0">Waiting for the upload. Esc to cancel</p> : text && <p className="shrink-0">Shift+Enter for a new line</p>)}
         above={uploads.length > 0 && (
           // The third row shows to below its name: there is more.
-          <ul aria-label="Files" className="flex max-h-[min(--spacing(41),30dvh)] flex-wrap gap-2 overflow-y-auto p-2 pb-0 max-sm:-order-2 max-sm:col-span-full max-sm:pb-1">
+          <ul aria-label="Files" className="flex max-h-[min(--spacing(41),calc(var(--screen)*.3))] flex-wrap gap-2 overflow-y-auto p-2 pb-0 max-sm:-order-2 max-sm:col-span-full max-sm:pb-1">
             {uploads.map((upload) => <FileTile key={upload.key} upload={upload} onAgain={() => onAgain(upload.key)} onRemove={() => onRemove(upload.key)} />)}
           </ul>
         )}

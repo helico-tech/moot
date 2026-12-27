@@ -23,7 +23,7 @@ const Frame = ({ children }: { children: ReactNode }) => <div className="rounded
 /** `/kit/lists`: what lists are made of, in every variant and state. */
 export default function Lists() {
   return (
-    <main className="mx-auto max-w-260 px-(--gutter) py-8">
+    <main className="mx-auto max-w-260 px-(--gutter) py-8 mt-[env(safe-area-inset-top)] mb-(--safe-bottom)">
       <h1 className="text-hero">Lists</h1>
       <p className="mt-1 text-muted-foreground">What lists are made of, in every variant and state.</p>
 

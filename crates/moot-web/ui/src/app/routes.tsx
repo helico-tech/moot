@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router";
+import { Navigate, Route, Routes, useLocation } from "react-router";
 import { ListSkeleton } from "@/components/ui/list-row";
 import { CardSkeleton } from "@/features/auth/Card";
 import { Invite, Link, Login, Setup } from "@/features/auth/pages";
@@ -22,6 +22,7 @@ import { NoPage, NotFound } from "./NotFound";
 import { HOME, Page } from "./Page";
 import { late, Pane } from "./Pane";
 import { PressedNotification } from "./push";
+import { Router } from "./Router";
 import { PEOPLE, ServerShell, WORKSPACES } from "./ServerShell";
 import { Admins, Booted, Shell } from "./Shell";
 
@@ -93,6 +94,5 @@ const OfWorkspace = () => (
 /** A page never goes from one to the other, or to another workspace, without being loaded again: `goTo`. */
 export function Pages() {
   const at = base();
-  // No transitions: until React comes to one, the page that somebody has left stays, and what comes in there counts as read.
-  return <BrowserRouter basename={at || "/"} useTransitions={false}><Guarded><PressedNotification /><Pane whole>{at ? <OfWorkspace /> : <OfServer />}</Pane></Guarded></BrowserRouter>;
+  return <Router basename={at || "/"}><Guarded><PressedNotification /><Pane whole>{at ? <OfWorkspace /> : <OfServer />}</Pane></Guarded></Router>;
 }
