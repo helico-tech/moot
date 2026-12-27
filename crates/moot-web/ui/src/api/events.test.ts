@@ -2,6 +2,7 @@ import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { expect, test, vi } from "vitest";
 import type { Schema } from "./client";
 import { listKey } from "./messages";
+import { TYPING } from "./typing";
 import { applyEvent, backoff, BOOT, type Boot, CHANNELS, type Event, MEMBERS, putChannel, startOver } from "./events";
 
 const user = (id: number, name: string): Schema<"User"> => ({
@@ -66,12 +67,47 @@ const EVENTS: Record<string, { event: Event; boot: Partial<Boot> }> = {
   "what I hear of a channel, counted before a newer message": { event: heard("mentions", { ...place(1, 4), notify: "none" }), boot: { channels: [{ ...channel(1, "general"), me: { ...place(1, 5), notify: "none" } }] } },
   "what I hear of a channel that I have left": { event: heard("mentions", { ...place(2, 5), notify: "none" }), boot: {} },
   "a direct message that somebody opened with me": { event: { seq: 6, at: 1, type: "channel.created", data: { channel: direct(3, [1, 2]) } }, boot: { channels: [...start.channels, direct(3, [1, 2])] } },
+  "who is there": { event: { at: 1, type: "presence", data: { active_user_ids: [2] } }, boot: { active_user_ids: [2] } },
   "a type that nobody knows": { event: { seq: 6, at: 1, type: "moon.landed", data: {} } as unknown as Event, boot: {} },
 };
 
 test.each(Object.entries(EVENTS))("%s, once and twice", (_, { event, boot }) => {
   expect(after(event).boot).toEqual({ ...start, ...boot });
   expect(after(event, event)).toEqual(after(event));
+});
+
+test("who is typing, once and twice, until 5 seconds after the last sign or until the message is there", () => {
+  vi.useFakeTimers();
+  const qc = new QueryClient(), typing = (channel_id: number, user_id: number) => applyEvent(qc, { at: 1, type: "typing", data: { channel_id, user_id } });
+  const who = () => qc.getQueryData<{ channel_id: number; user_id: number }[]>(TYPING)!.map(({ channel_id, user_id }) => [channel_id, user_id]);
+  qc.setQueryData<Boot>(BOOT, start);
+  typing(1, 2);
+  expect(who()).toEqual([[1, 2]]);
+  typing(1, 2);
+  expect(who()).toEqual([[1, 2]]);
+  expect(qc.getQueryData(BOOT)).toEqual(start);
+  typing(1, 3);
+  typing(4, 2);
+  vi.advanceTimersByTime(3000);
+  typing(1, 2); // a later sign: they keep their place
+  expect(who()).toEqual([[1, 2], [1, 3], [4, 2]]);
+  vi.advanceTimersByTime(2000);
+  expect(who()).toEqual([[1, 2]]);
+  vi.advanceTimersByTime(2999);
+  expect(who()).toEqual([[1, 2]]);
+  vi.advanceTimersByTime(1);
+  expect(who()).toEqual([]);
+
+  // A message ends it at once: of who wrote it, there.
+  typing(1, 2);
+  typing(1, 3);
+  typing(4, 2);
+  const message = { type: "message.created", seq: 6, at: 1, data: { message: { id: 6, channel_id: 1, user_id: 2, thread_id: null, created_at: 60 }, thread: null } } as Event;
+  applyEvent(qc, message);
+  expect(who()).toEqual([[1, 3], [4, 2]]);
+  applyEvent(qc, message);
+  expect(who()).toEqual([[1, 3], [4, 2]]);
+  vi.useRealTimers();
 });
 
 test("a channel is mine with its place once both events are there", () => {

@@ -64,6 +64,7 @@ export async function call<O extends Op>(op: O, input: Input<O>, signal?: AbortS
     headers: { "content-type": "application/json" },
     body: JSON.stringify(input),
     signal: signal ?? null,
+    keepalive: op === "presence.set", // the last one goes out while the page closes
   }).catch((e: unknown) => { throw signal?.aborted ? e : new ApiError(0); });
   let res = await ask();
   // To auth.finish it is a passkey that moot does not know. To all others the cookie is an old one: a passkey that was used in another tab

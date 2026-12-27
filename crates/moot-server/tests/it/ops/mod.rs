@@ -8,8 +8,10 @@ mod dm;
 mod invite;
 mod message;
 mod passkey;
+mod presence;
 mod server;
 mod setup;
+mod typing;
 mod user;
 mod workspace;
 

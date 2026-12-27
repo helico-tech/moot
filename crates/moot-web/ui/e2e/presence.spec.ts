@@ -1,0 +1,78 @@
+import type { Page } from "@playwright/test";
+import { box, message } from "./chat";
+import { expect, test } from "./fixtures";
+
+// Who is there and who is writing (docs/design/contract.md, sections 4 and 6; docs/design/ui.md, 5.4 and 5.8).
+
+const typing = (page: Page, text: string) => page.getByRole("main").getByText(text, { exact: true });
+const row = (page: Page) => page.getByRole("navigation").getByRole("group", { name: "Direct messages" }).getByRole("link");
+const people = (page: Page) => page.getByRole("complementary", { name: "People in #general" }).getByRole("list", { name: "People" }).getByRole("listitem");
+
+test("E2-05 typing", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), cara = await server.join("cara", "Cara Lind");
+  const hers = await mia.open("/c/1"), his = await ben.open("/c/1"), phone = await cara.open("/c/1", { size: "phone" });
+  await mia.api("message.send", { channel: 1, text: "Hello" });
+  await expect(message(phone, "Hello")).toBeVisible();
+  // Nothing on the page may move for it.
+  const places = (page: Page) => Promise.all([message(page, "Hello"), box(page)].map((one) => one.boundingBox()));
+  const before = [await places(his), await places(phone)];
+
+  let told = 0;
+  hers.on("request", (request) => { if (request.url().endsWith("/typing.start")) told++; });
+  await box(hers).pressSequentially("I am");
+  await expect(typing(his, "Mia Larsen is typing…")).toBeVisible();
+  await expect(typing(phone, "Mia Larsen is typing…")).toBeInViewport();
+  expect([await places(his), await places(phone)]).toEqual(before);
+  await expect(typing(hers, "Mia Larsen is typing…")).toHaveCount(0);
+  expect(told).toBe(1); // of four letters
+  // It goes away by itself.
+  await expect(typing(his, "Mia Larsen is typing…")).toHaveCount(0, { timeout: 7_000 });
+  await expect(typing(phone, "Mia Larsen is typing…")).toHaveCount(0);
+
+  // More than one.
+  await cara.api("typing.start", { channel: 1 });
+  await box(hers).pressSequentially(" here");
+  await expect(typing(his, "Cara Lind and Mia Larsen are typing…")).toBeVisible();
+  await expect(typing(phone, "Mia Larsen is typing…")).toBeVisible();
+  // And at once when the message is there.
+  await box(hers).press("Enter");
+  await expect(message(phone, "I am here")).toBeVisible();
+  expect(await typing(phone, "Mia Larsen is typing…").count()).toBe(0);
+
+  // Of a thread nobody hears.
+  await expect(typing(his, "Cara Lind is typing…")).toHaveCount(0, { timeout: 7_000 });
+  told = 0;
+  await message(hers, "Hello").hover();
+  await message(hers, "Hello").getByRole("button", { name: /^Reply in thread/ }).click();
+  await hers.getByRole("complementary").getByRole("textbox").pressSequentially("Hi");
+  await hers.getByRole("complementary").getByRole("textbox").press("Enter");
+  await expect(message(his, "Hello").getByText("1 reply")).toBeVisible();
+  expect(told).toBe(0);
+});
+
+test("E2-06 presence", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await server.join("ada", "Ada Berg");
+  const { id } = await mia.api("dm.open", { users: ["ben"] });
+  const hers = await mia.open("/c/1/people");
+  // Ada has no page open. Whoever is there comes first.
+  await expect(people(hers)).toHaveText([/Mia Larsenactive/, /Ada Bergaway/, /Ben Okaforaway/]);
+  const his = await ben.open("/c/1");
+  await expect(people(hers)).toHaveText([/Ben Okaforactive/, /Mia Larsenactive/, /Ada Bergaway/]);
+  await expect(row(hers)).toHaveAccessibleName("Ben Okafor, active");
+
+  await hers.goto(`/c/${id}`);
+  const head = hers.getByRole("main").getByRole("group", { name: "Ben Okafor" }).filter({ has: hers.getByRole("heading", { level: 1 }) });
+  await expect(head).toContainText("active");
+  await head.getByRole("button", { name: "Ben Okafor" }).click();
+  const profile = hers.getByRole("complementary", { name: "Profile" });
+  await expect(profile).toContainText("@ben·Active");
+  // His only page closes. The server waits 10 seconds when a page had no time to say so.
+  await his.close();
+  await expect(row(hers)).toHaveAccessibleName("Ben Okafor, away", { timeout: 15_000 });
+  await expect(head).toContainText("away");
+  await expect(profile).toContainText("@ben·Away");
+
+  await ben.open("/c/1");
+  await expect(row(hers)).toHaveAccessibleName("Ben Okafor, active");
+});

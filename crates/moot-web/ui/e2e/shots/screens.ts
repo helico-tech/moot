@@ -208,6 +208,14 @@ const threadNews = async (page: Page, server: TestServer) => {
   await page.getByRole("button", { name: "New replies in a thread" }).waitFor();
 };
 
+/** Priya writes in `#general`, for as long as the page is open. */
+const priyaTypes = async (page: Page, server: TestServer) => {
+  const types = () => callerOf(server, PRIYA)("typing.start", { channel: "general" }).catch(() => {}); // the server can be gone first
+  const again = setInterval(types, 2_000);
+  page.on("close", () => clearInterval(again));
+  await types();
+  await page.getByText("Priya Nair is typing…").waitFor();
+};
 /** One page up in `#general`, and then Tom writes. */
 const scrolledUp = async (page: Page, server: TestServer) => {
   await page.getByRole("log").evaluate((el) => { el.scrollTop -= el.clientHeight; });
@@ -367,6 +375,7 @@ export const screens: Screen[] = [
   { id: "home/user-menu", path: "/", reach: (page) => page.getByRole("navigation").getByRole("button", { name: "Mia Larsen" }).click() },
   { id: "home/member", path: "/", as: PRIYA },
   { id: "conversation/long", path: "/c/general" },
+  { id: "conversation/typing", path: "/c/general", reach: priyaTypes },
   { id: "conversation/unread", path: "/c/deploys" },
   { id: "conversation/mentioned", path: "/c/website", reach: (page) => page.getByRole("article").filter({ hasText: "@mia" }).waitFor() },
   { id: "conversation/reactions", path: "/c/general", reach: reacted },

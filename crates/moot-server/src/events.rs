@@ -9,20 +9,22 @@ use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade, reject
 use axum::extract::{Query, rejection::QueryRejection};
 use axum::http::HeaderMap;
 use axum::response::Response;
-use moot_api::{ApiError, ErrorCode, Event, EventBody};
+use moot_api::{ApiError, ErrorCode, Event, EventBody, Time};
 use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
-use tokio::time::{Instant, MissedTickBehavior, interval_at, sleep_until, timeout};
+use tokio::time::{Instant, MissedTickBehavior, interval_at, sleep, sleep_until, timeout};
 
 use crate::auth::{Asks, Caller, SignedIn, Still};
 use crate::http::{At, Fail};
-use crate::store::{Live, events_after, newest_seq};
-use crate::{App, VERSION, auth};
+use crate::store::{Frame, Live, events_after, newest_seq};
+use crate::{App, VERSION, auth, log};
 
 const PAGE: u32 = 500;
 /// The most a client may say at once; what it says is ignored.
 const HEARD: usize = 4096;
 const STREAMS_OF_ONE_USER: usize = 20;
+/// So long somebody is there after a client of theirs said so, in milliseconds.
+const ACTIVE: i64 = 10 * 60_000;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Times {
@@ -36,6 +38,8 @@ pub struct Times {
     pub silence: Duration,
     /// The most that one frame may take to send.
     pub write: Duration,
+    /// Somebody whose last stream has closed is away after this long: a reload does not show.
+    pub leave: Duration,
     /// Between two clean-ups, and before the first.
     pub clean_up: Duration,
     /// How long a stop waits for open requests and streams. With what `moot serve` adds it is under 10 seconds.
@@ -50,33 +54,62 @@ impl Default for Times {
             ping: Duration::from_secs(15),
             silence: Duration::from_secs(45),
             write: Duration::from_secs(10),
+            leave: Duration::from_secs(10),
             clean_up: Duration::from_secs(60 * 60),
             stop: Duration::from_secs(8),
         }
     }
 }
 
-/// The open streams of a workspace: how many each user has.
+/// Who has a stream open in a workspace, and who is there: contract.md, section 6, "Presence". Nothing of it is stored.
 #[derive(Debug, Default)]
-pub struct Streams(Mutex<HashMap<i64, usize>>);
+pub struct Streams(Mutex<Everyone>);
+
+#[derive(Debug, Default)]
+struct Everyone {
+    users: HashMap<i64, Here>,
+    /// Those of the made-up team who are there whatever happens.
+    always: Vec<i64>,
+    /// What the streams heard last of who is there.
+    told: Vec<i64>,
+}
+
+#[derive(Debug, Default)]
+struct Here {
+    streams: usize,
+    /// When the last one closed.
+    left: Option<Instant>,
+    /// When a client last said that they are there. `None`: they are away.
+    said: Option<Time>,
+}
 
 impl Streams {
     pub fn is_empty(&self) -> bool {
-        self.lock().is_empty()
+        self.lock().users.values().all(|here| here.streams == 0)
+    }
+
+    /// What a client says of this person. [`App::active`] tells the others.
+    pub fn say(&self, user_id: i64, active: Option<Time>) {
+        self.lock().users.entry(user_id).or_default().said = active;
+    }
+
+    /// For the made-up team: these are always there.
+    pub fn keep(&self, user_ids: Vec<i64>) {
+        self.lock().always = user_ids;
     }
 
     /// `None`: this user has too many. The stream counts until the guard is dropped.
     fn open(self: &Arc<Self>, user_id: i64) -> Option<Open> {
-        let mut streams = self.lock();
-        let count = streams.entry(user_id).or_default();
-        if *count >= STREAMS_OF_ONE_USER {
+        let mut all = self.lock();
+        let here = all.users.entry(user_id).or_default();
+        if here.streams >= STREAMS_OF_ONE_USER {
             return None;
         }
-        *count += 1;
+        here.streams += 1;
         Some(Open { streams: self.clone(), user_id })
     }
 
-    fn lock(&self) -> MutexGuard<'_, HashMap<i64, usize>> {
+    fn lock(&self) -> MutexGuard<'_, Everyone> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
@@ -88,13 +121,35 @@ struct Open {
 
 impl Drop for Open {
     fn drop(&mut self) {
-        let mut streams = self.streams.lock();
-        if let Some(count) = streams.get_mut(&self.user_id) {
-            *count -= 1;
-            if *count == 0 {
-                streams.remove(&self.user_id);
+        if let Some(here) = self.streams.lock().users.get_mut(&self.user_id) {
+            here.streams -= 1;
+            here.left = Some(Instant::now());
+        }
+    }
+}
+
+impl App {
+    /// Who is there now, by id. When that is not what the streams heard last, they hear it: whatever can have changed it ends
+    /// with this, and every ping looks, for whoever has said nothing for too long.
+    pub fn active(&self) -> Vec<i64> {
+        let (now, leave) = (self.clock.now().0, self.times.leave);
+        let mut all = self.streams.lock();
+        let is_there = |here: &Here| {
+            (here.streams > 0 || here.left.is_some_and(|left| left.elapsed() < leave))
+                && here.said.is_some_and(|said| now - said.0 < ACTIVE)
+        };
+        let mut active: Vec<_> = all.users.iter().filter(|(_, here)| is_there(here)).map(|(id, _)| *id).collect();
+        active.extend(&all.always);
+        active.sort_unstable();
+        active.dedup();
+        if active != all.told {
+            all.told.clone_from(&active);
+            // Before the lock is free again: else two of these could go out in the wrong order.
+            if let Err(e) = self.store.pass(EventBody::Presence { active_user_ids: active.clone() }, None) {
+                log(e);
             }
         }
+        active
     }
 }
 
@@ -152,7 +207,8 @@ pub async fn stream(
 
 async fn follow(app: App, account: Option<SignedIn>, who: Caller, since: Option<i64>, mut socket: WebSocket) {
     // Held until the client has the close: a stop waits for that.
-    let Some(_open) = app.streams.open(who.id) else { return close(&app, &mut socket, TOO_MANY).await };
+    let Some(open) = app.streams.open(who.id) else { return close(&app, &mut socket, TOO_MANY).await };
+    app.active();
     let mut stream = Stream { app: &app, account: account.as_ref(), who: &who, socket: &mut socket };
     let why = tokio::select! {
         why = stream.run(since) => why,
@@ -161,6 +217,9 @@ async fn follow(app: App, account: Option<SignedIn>, who: Caller, since: Option<
     if let Ok(why) = why {
         close(&app, &mut socket, why).await;
     }
+    drop((open, socket));
+    // Unless they have come back by then. Nobody hears it when the server stops.
+    tokio::select! { () = sleep(app.times.leave) => drop(app.active()), () = app.stopped() => {} }
 }
 
 async fn put(app: &App, socket: &mut WebSocket, message: Message) -> Result<(), Gone> {
@@ -228,6 +287,7 @@ impl Stream<'_> {
                 }
             }
         };
+        self.send(None, EventBody::Presence { active_user_ids: app.active() }).await?;
         self.ping(last).await?;
         let mut ping = interval_at(Instant::now() + app.times.ping, app.times.ping);
         ping.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -250,13 +310,14 @@ impl Stream<'_> {
                     }
                 }
                 got = live.recv() => match got.as_deref() {
-                    Ok(Live::Event(frame)) if frame.seq > last => {
-                        last = frame.seq;
+                    // It has had this one already, from the database.
+                    Ok(Live::Event(Frame { seq: Some(seq), .. })) if *seq <= last => {}
+                    Ok(Live::Event(frame)) => {
+                        last = frame.seq.unwrap_or(last);
                         if frame.is_for(me) {
                             self.put(Message::Text(frame.text.as_str().into())).await?;
                         }
                     }
-                    Ok(Live::Event(_)) => {}
                     Ok(Live::Check(user)) => {
                         if *user == me && let Some(why) = self.signed_out().await {
                             return Ok(why);
@@ -270,6 +331,7 @@ impl Stream<'_> {
                     if let Some(why) = self.signed_out().await {
                         return Ok(why);
                     }
+                    app.active();
                     self.ping(last).await?;
                     self.put(Message::Ping(Bytes::new())).await?;
                     asked = asked.or_else(|| Some(Instant::now()));

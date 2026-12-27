@@ -54,13 +54,15 @@ export function Avatar({ user, size = 36, presence, className }: Props) {
         {picture ? <img src={picture} alt="" draggable={false} onError={() => setBroken(picture)} className="size-full object-cover" />
           : size === 20 ? first(word) : word}
       </span>
-      {/* Drawn by its border alone: that is still there with the system's own colours. */}
-      {presence && (
-        <span className={cn("absolute right-[calc(var(--dot)-4px)] bottom-[calc(var(--dot)-4px)] size-2 rounded-full", presence === "active" ? "border-4 border-ok" : "border-2 border-control")} />
-      )}
+      {presence && <PresenceDot presence={presence} className="absolute right-[calc(var(--dot)-4px)] bottom-[calc(var(--dot)-4px)]" />}
     </span>
   );
 }
+
+/** Filled when they are there, a ring when they are not. Drawn by its border alone: that is still there with the system's own colours. */
+export const PresenceDot = ({ presence, className }: { presence: "active" | "away"; className?: string }) => (
+  <span className={cn("block size-2 shrink-0 rounded-full", presence === "active" ? "border-4 border-ok" : "border-2 border-control", className)} />
+);
 
 /** Up to three faces, side by side. */
 export function AvatarGroup({ users, className }: { users: Face[]; className?: string }) {

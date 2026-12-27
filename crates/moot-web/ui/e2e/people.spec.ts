@@ -15,7 +15,7 @@ test.use({ serve: { kind: "team" } });
 test.describe("the people of a channel", () => {
   test.beforeEach(({ context, server }) => signIn(context, server));
 
-  test("open beside it, by name, and are found by a name or a handle", async ({ page }) => {
+  test("open beside it, who is there first and then by name, and are found by a name or a handle", async ({ page }) => {
     await page.goto("/");
     const people = button(page, "11 people"), find = pane(page).getByRole("textbox", { name: "Find someone" });
     await expect(people).toHaveAttribute("aria-expanded", "false");
@@ -25,14 +25,14 @@ test.describe("the people of a channel", () => {
     await expect(people).toHaveAttribute("aria-expanded", "true");
     // Noor is deactivated, so she is not among them.
     await expect(names(page)).toHaveText([
-      "Aiko Tanaka 田中愛子", "Jonas Weber", "Lee", "Lucía Fernández", "Maximiliane von Hohenberg-Lichtenstein", "Mia Larsen", "Priya Nair", "Sam O'Neill",
-      "Tom Becker", "Workshop bot", "عمر حداد",
+      "Mia Larsen", "Priya Nair", "Tom Becker",
+      "Aiko Tanaka 田中愛子", "Jonas Weber", "Lee", "Lucía Fernández", "Maximiliane von Hohenberg-Lichtenstein", "Sam O'Neill", "Workshop bot", "عمر حداد",
     ]);
     await expect(pane(page).getByRole("listitem").filter({ hasText: "Workshop bot" })).toContainText("Bot@workshop-bot");
     const [chatBox, paneBox] = [await chat(page).boundingBox(), await pane(page).boundingBox()];
     expect([chatBox!.x + chatBox!.width, paneBox!.width]).toEqual([paneBox!.x, 400]);
 
-    for (const [typed, found] of [["LUCIA", ["Lucía Fernández"]], ["@omar", ["عمر حداد"]], [" be ", ["Jonas Weber", "Maximiliane von Hohenberg-Lichtenstein", "Tom Becker"]]] as const) {
+    for (const [typed, found] of [["LUCIA", ["Lucía Fernández"]], ["@omar", ["عمر حداد"]], [" be ", ["Tom Becker", "Jonas Weber", "Maximiliane von Hohenberg-Lichtenstein"]]] as const) {
       await find.fill(typed);
       await expect(names(page)).toHaveText([...found]);
     }

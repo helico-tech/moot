@@ -177,8 +177,10 @@ async fn streams(url: &str, tokens: &[String], clients: &[Client]) -> Vec<f64> {
         let token = format!("Bearer {}", tokens[i % tokens.len()]);
         request.headers_mut().insert("authorization", token.parse().unwrap());
         let mut socket = connect_async(request).await.unwrap().0;
-        let Some(Ok(Message::Text(ping))) = socket.next().await else { panic!("no ping") };
-        assert!(ping.contains(r#""type":"ping""#), "{ping}");
+        for first in ["presence", "ping"] {
+            let Some(Ok(Message::Text(text))) = socket.next().await else { panic!("no {first}") };
+            assert!(text.contains(&format!(r#""type":"{first}""#)), "{text}");
+        }
         socket
     });
     let hear = join_all(open).await.into_iter().map(|mut socket| {

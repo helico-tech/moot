@@ -3,12 +3,12 @@ import { useLocation, useParams } from "react-router";
 import { words } from "@/api/client";
 import { useBoot } from "@/app/boot";
 import { RightPane } from "@/app/RightPane";
-import { Avatar } from "@/components/ui/avatar";
+import { Avatar, PresenceDot } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Tag } from "@/components/ui/tag";
 import { toast } from "@/components/ui/toast";
-import { nameOf, type Person, useChannel } from "@/features/conversation/channels";
+import { nameOf, type Person, presenceOf, useChannel } from "@/features/conversation/channels";
 import { useOpenDirect } from "./direct";
 
 /** `/c/<channel>/u/<user>`: who somebody is. */
@@ -18,12 +18,12 @@ export function Profile() {
   const to = `/c/${channel.id}`, people = `${to}/people`, person = boot.users.find(({ id }) => String(id) === user);
   return (
     <RightPane title="Profile" alone of={nameOf(channel, boot)} before={state?.from === people ? { label: "People", to: people } : undefined} to={to}>
-      {person ? <Shown key={person.id} person={person} mine={person.id === boot.me.user.id} /> : <EmptyState icon="user" title="That person doesn’t exist" />}
+      {person ? <Shown key={person.id} person={person} mine={person.id === boot.me.user.id} presence={presenceOf(person, boot)} /> : <EmptyState icon="user" title="That person doesn’t exist" />}
     </RightPane>
   );
 }
 
-function Shown({ person, mine }: { person: Person; mine: boolean }) {
+function Shown({ person, mine, presence }: { person: Person; mine: boolean; presence: ReturnType<typeof presenceOf> }) {
   const { id, name, handle, kind, status, deactivated_at } = person, find = useOpenDirect(), [sending, setSending] = useState(false), gone = deactivated_at !== null;
   const write = async () => {
     setSending(true);
@@ -39,6 +39,7 @@ function Shown({ person, mine }: { person: Person; mine: boolean }) {
       <p title={name} className="mt-4 line-clamp-2 text-hero wrap-anywhere">{name}</p>
       <p className="mt-1 flex items-center gap-2 text-sm text-muted-foreground">
         <span title={`@${handle}`} className="truncate">@{handle}</span>
+        {presence && <><span aria-hidden="true">·</span><PresenceDot presence={presence} className="-mr-0.5" />{presence === "active" ? "Active" : "Away"}</>}
         {kind === "bot" && <Tag>Bot</Tag>}
         {gone && <Tag>Deactivated</Tag>}
       </p>

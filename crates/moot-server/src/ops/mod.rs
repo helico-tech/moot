@@ -9,8 +9,10 @@ mod dm;
 mod invite;
 mod message;
 mod passkey;
+mod presence;
 mod server;
 mod setup;
+mod typing;
 mod user;
 mod workspace;
 
@@ -23,8 +25,8 @@ use moot_api::{
     ListMessages, ListUsers, MakeSignInLink, MarkRead, Member, Membership, Message, MessagePage, MyWorkspace,
     NewInvite, Nothing, OPS, OneChannel, OneMember, OneMessage, Op, OpenDm, Passkey, PickDemoPerson, ReactToMessage,
     RemovePasskey, RenamePasskey, RevokeInvite, RevokeSession, Role, Scope, SendMessage, ServerAccount, ServerInfo,
-    ServerWorkspace, Session, SetNotify, SetServerAdmin, SetupDone, ShowInvite, ShowUser, SignInLink, Start,
-    StartInvite, StartSetup, UpdateAccount, UpdateChannel, UpdateWorkspace, UseSignInLink, User, Who, Workspace,
+    ServerWorkspace, Session, SetNotify, SetPresence, SetServerAdmin, SetupDone, ShowInvite, ShowUser, SignInLink,
+    Start, StartInvite, StartSetup, UpdateAccount, UpdateChannel, UpdateWorkspace, UseSignInLink, User, Who, Workspace,
 };
 use serde_json::Value;
 

@@ -45,6 +45,14 @@ pub enum Notify {
     None,
 }
 
+/// Whether somebody is there. Bots have none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Presence {
+    Active,
+    Away,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Workspace {
     pub name: String,
@@ -734,6 +742,13 @@ pub struct ReactToMessage {
     pub message_id: i64,
     /// One emoji: 🎉
     pub emoji: String,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetPresence {
+    /// Whether you are there. It says so for 10 minutes, as long as an event stream of yours is open
+    pub state: Presence,
 }
 
 /// How many days an invite works when nobody says so.

@@ -8,6 +8,7 @@ import { base, goTo, within } from "@/lib/address";
 import { belongTo, forget, inUse, isOthers } from "@/lib/kept";
 import { ACCOUNT, type Mine, useAccount } from "./account";
 import { type Connection, useTrouble } from "./connection";
+import { tellPresence } from "./presence";
 
 /** How it came that nobody is signed in: they chose to, nobody ever was, or it was done to them. `not here`: they are, and this workspace is not there for them. */
 export type End = "left" | "nobody" | "signed out" | "not here";
@@ -81,6 +82,7 @@ export function useStart(): Start {
     const from = qc.getQueryData<Boot>(BOOT)?.seq; // events change the rest of it, and must not open a new connection
     if (!ready || from === undefined) return;
     let down = false;
+    const presence = tellPresence();
     const goHome = () => navigate("/", { replace: true }), tell = (name: string | null) => toast(`You’re no longer in #${name}.`);
     const again = async () => {
       const here = (await startOver(qc)).find(({ id }) => isAt(id));
@@ -91,6 +93,7 @@ export function useStart(): Start {
       event: (event) => {
         applyEvent(qc, event);
         const me = qc.getQueryData<Boot>(BOOT)?.me.user.id;
+        if (event.type === "presence" && !event.data.active_user_ids.includes(me!)) presence.away();
         if (event.type !== "member.left" || event.data.user_id !== me || !isAt(event.data.channel.id)) return;
         const { channel: { kind, name }, by_id } = event.data, mine = by_id === me;
         // Who leaves by themselves has the answer to say so, here or in another tab. Of a public channel this page still has something to show.
@@ -103,13 +106,14 @@ export function useStart(): Start {
         if (down) readFailed(qc);
         down = false;
       },
-      lost: (at) => { down = true; setRetryAt(at); },
+      up: presence.connected,
+      lost: (at) => { down = true; presence.lost(); setRetryAt(at); },
       signedOut: (reason) => over(reason === "deactivated" ? "not here" : "signed out"),
       // Not up to date until the next connection says so.
       reset: () => { setRetryAt((at) => at ?? Date.now()); void again(); },
       others: () => void leave(),
     });
-    return stop;
+    return () => { presence.stop(); stop(); };
   }, [qc, ready, round]);
   useEffect(() => { if (ready) void tidy(qc); }, [qc, ready]);
   useEffect(() => {

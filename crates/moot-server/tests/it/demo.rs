@@ -74,6 +74,8 @@ async fn the_team() {
         "workshop-bot|Workshop bot|bot|member||0",
     ];
     assert_eq!(people(&app).await, team);
+    // Tom and Priya are there, though nobody has a page open. At the other workspace nobody is.
+    assert_eq!((app.active(), server().await.at("canal-rowing").active()), (vec![2, 3], vec![]));
 
     // Everyone has an account, the bot aside. Mia runs the server, and Noor is in no workspace any more. Mia and Tom are in
     // the other one too, and Vera only there.

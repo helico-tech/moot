@@ -196,12 +196,13 @@ pub async fn server(settings: Settings) -> Result<Server> {
     everyone.await?;
 
     let bikes = workspace(&server, "harbour-bikes", "Harbour Bikes", TEAM, start).await?;
-    let noor = bikes.store.write(|tx, _| {
+    let some = bikes.store.write(|tx, _| {
         let id = |handle: &str| store::user(tx, &UserRef::Handle(handle.into())).map(|user| user.id);
         store::set_status(tx, id("priya")?, "At the workshop")?;
-        id("noor")
+        Ok((id("noor")?, vec![id("tom")?, id("priya")?]))
     });
-    let noor = noor.await?;
+    let (noor, there) = some.await?;
+    bikes.streams.keep(there);
     at_the_shop(&bikes).await?;
     // There is no operation for it yet. It was the evening of her last day.
     let left = Time(server.clock.now().0 - 21 * HOUR);

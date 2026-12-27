@@ -16,7 +16,7 @@ class Socket {
 }
 const last = () => Socket.all.at(-1)!;
 const ping = { type: "ping", seq: 5, data: { version: "1.0.0" } };
-const on = { event: vi.fn(), live: vi.fn(), lost: vi.fn(), reset: vi.fn(), signedOut: vi.fn(), others: vi.fn() };
+const on = { event: vi.fn(), live: vi.fn(), up: vi.fn(), lost: vi.fn(), reset: vi.fn(), signedOut: vi.fn(), others: vi.fn() };
 const START = 1_000_000;
 
 beforeEach(() => {
@@ -70,7 +70,9 @@ test("it waits longer after each failure, and from the start again once a connec
 test("35 seconds of silence are a lost connection, and it goes on after the last event", () => {
   const { stop } = connect(5, on);
   last().says(ping);
+  last().says(ping);
   expect(on.live).toHaveBeenLastCalledWith("1.0.0");
+  expect(on.up).toHaveBeenCalledOnce();
   last().says({ type: "user.created", seq: 9, data: {} });
   last().says({ type: "user.created", seq: 9, data: {} }); // the same one again
   last().says({ type: "typing", seq: null, data: {} });
@@ -88,6 +90,8 @@ test("35 seconds of silence are a lost connection, and it goes on after the last
   old.onclose!({ code: 1006, reason: "" });
   expect(on.event).toHaveBeenCalledTimes(2);
   expect(Socket.all).toHaveLength(2);
+  last().says(ping);
+  expect(on.up).toHaveBeenCalledTimes(2);
   stop();
 });
 
