@@ -6,6 +6,7 @@ use std::io::Write;
 use std::process::ExitCode;
 use std::time::Duration;
 
+use clap::parser::ValueSource;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use moot_api::{ApiError, ErrorBody, ErrorCode, OPS, Op, Scope};
 use moot_server::log;
@@ -13,7 +14,8 @@ use reqwest::redirect::Policy;
 use serde_json::{Value, json};
 
 use crate::args::{self, kebab};
-use crate::serve::workspace_url;
+use crate::project::Project;
+use crate::serve::{home, workspace_url};
 
 /// The operations that are commands.
 fn all() -> impl Iterator<Item = &'static Op> {
@@ -36,8 +38,10 @@ pub fn add_operations(root: Command) -> Command {
         if root.find_subcommand(noun).is_none() {
             let verbs: Vec<_> = all().filter_map(|op| op.id.strip_prefix(noun)?.strip_prefix('.')).collect();
             let about = kebab(&verbs.join(", "));
-            root =
-                root.subcommand(Command::new(noun).about(about).subcommand_required(true).arg_required_else_help(true));
+            // After those that are made by hand.
+            let place = 10 + root.get_subcommands().count();
+            let noun = Command::new(noun).about(about).display_order(place);
+            root = root.subcommand(noun.subcommand_required(true).arg_required_else_help(true));
         }
         root = root.mut_subcommand(noun, |c| c.subcommand(command(op, verb)));
     }
@@ -63,22 +67,11 @@ pub fn run(noun: &str, args: &ArgMatches) -> ExitCode {
     let Some((verb, args)) = args.subcommand() else { return ExitCode::FAILURE };
     let Some(op) = find(noun, verb) else { return ExitCode::FAILURE };
     let as_json = args.get_flag("json");
-    let Some((server, workspace)) = args.get_one::<(String, Option<String>)>("server") else {
-        return ExitCode::FAILURE;
-    };
-    let url = match (op.scope, workspace) {
-        (Scope::Server, _) => server.clone(),
-        (Scope::Workspace, Some(workspace)) => format!("{server}/{workspace}"),
-        (Scope::Workspace, None) => {
-            let text = format!("Say which workspace: --server {server}/<workspace>");
-            return Failure::here(ErrorCode::Invalid, text).print(as_json);
-        }
-    };
-    let input = args::to_input(&op.input_schema(), args);
-
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
-    let done = runtime.map_err(|e| Failure::here(ErrorCode::Internal, e.to_string()));
-    match done.and_then(|runtime| runtime.block_on(call(&url, op.id, &input))) {
+    let done = asked(op, args).and_then(|(url, here)| {
+        let input = args::to_input(&op.input_schema(), args);
+        ask(&url, here.as_deref(), op.id, &input)
+    });
+    match done {
         Ok(output) => {
             let text = if as_json { output.to_string() } else { format!("{output:#}") };
             // Not `println!`, which panics when the reader is gone: `moot user list | head -1`.
@@ -89,7 +82,38 @@ pub fn run(noun: &str, args: &ArgMatches) -> ExitCode {
     }
 }
 
-async fn call(server: &str, id: &str, input: &Value) -> Result<Value, Failure> {
+/// Where an operation goes, and what people call that when it is the server of a project: `--server`, then the nearest `.moot`,
+/// then the default.
+fn asked(op: &Op, args: &ArgMatches) -> Result<(String, Option<String>), Failure> {
+    let typed = args.value_source("server") == Some(ValueSource::CommandLine);
+    let project = if typed { None } else { Project::find()? };
+    let (server, workspace, here) = match (project, args.get_one::<(String, Option<String>)>("server")) {
+        (Some(project), _) => {
+            let addr = project.running()?;
+            (format!("http://{addr}"), &None, Some(home(None, &addr.to_string())))
+        }
+        (None, Some((server, workspace))) => (server.clone(), workspace, None),
+        (None, None) => return Err(Failure::here(ErrorCode::Invalid, "Say which server: --server <url>")),
+    };
+    match (op.scope, workspace) {
+        (Scope::Server, _) => Ok((server, here)),
+        (Scope::Workspace, Some(workspace)) => Ok((format!("{server}/{workspace}"), here)),
+        (Scope::Workspace, None) => {
+            let text = format!("Say which workspace: --server {}/<workspace>", here.unwrap_or(server));
+            Err(Failure::here(ErrorCode::Invalid, text))
+        }
+    }
+}
+
+/// Calls an operation. `here`: what to call the server when it is that of this project: that one is never asked through a proxy.
+pub fn ask(url: &str, here: Option<&str>, id: &str, input: &Value) -> Result<Value, Failure> {
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+    let runtime = runtime.map_err(|e| Failure::here(ErrorCode::Internal, e.to_string()))?;
+    runtime.block_on(call(url, here, id, input))
+}
+
+async fn call(url: &str, here: Option<&str>, id: &str, input: &Value) -> Result<Value, Failure> {
+    let server = here.unwrap_or(url);
     let away = |e: reqwest::Error| {
         let mut cause: &dyn Error = &e;
         while let Some(deeper) = cause.source() {
@@ -98,13 +122,15 @@ async fn call(server: &str, id: &str, input: &Value) -> Result<Value, Failure> {
         let text = format!("Can’t reach moot at {server}: {cause}. Is it running? --server names another one.");
         Failure::here(ErrorCode::Unavailable, text)
     };
-    let client = reqwest::Client::builder()
+    let client = reqwest::Client::builder();
+    let client = if here.is_some() { client.no_proxy() } else { client };
+    let client = client
         .timeout(Duration::from_secs(30))
         // moot never sends one, and it could lead to another server.
         .redirect(Policy::none())
         .build()
         .map_err(|e| Failure::here(ErrorCode::Internal, e.to_string()))?;
-    let answer = client.post(format!("{server}/api/v1/{id}")).json(input).send().await.map_err(away)?;
+    let answer = client.post(format!("{url}/api/v1/{id}")).json(input).send().await.map_err(away)?;
     let status = answer.status();
     let body = answer.bytes().await.map_err(away)?;
     if status == 200
@@ -123,6 +149,7 @@ async fn call(server: &str, id: &str, input: &Value) -> Result<Value, Failure> {
     })
 }
 
+#[derive(Debug)]
 pub struct Failure {
     error: ApiError,
     /// `None`: it is not from the server.
@@ -152,7 +179,7 @@ impl Failure {
 /// Text of others as one line that does nothing to the terminal: control characters, and those that turn the direction of
 /// what follows, become escapes. JSON stays JSON: it has them inside its strings only.
 // shortcut: for what went wrong only, use it for all output with M5-04
-fn plain(text: &str) -> String {
+pub fn plain(text: &str) -> String {
     let acts = |c: char| c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
     let mut plain = String::with_capacity(text.len());
     for c in text.chars() {
@@ -204,7 +231,7 @@ mod tests {
         root.build();
         root.clone().debug_assert();
 
-        let made_by_hand = ["serve", "setup-link", "sign-in-link", "help"];
+        let made_by_hand = ["serve", "init", "start", "stop", "status", "logs", "setup-link", "sign-in-link", "help"];
         let nouns = root.get_subcommands().filter(|noun| !made_by_hand.contains(&noun.get_name()));
         let commands: BTreeSet<_> = nouns
             .flat_map(|noun| noun.get_subcommands().map(move |verb| (noun.get_name(), verb.get_name())))

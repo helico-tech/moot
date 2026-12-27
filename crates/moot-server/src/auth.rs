@@ -1,5 +1,6 @@
 //! Who is asking: a browser by its session cookie, a program by its bearer token.
 
+use std::borrow::Cow;
 use std::net::{IpAddr, Ipv6Addr};
 use std::sync::OnceLock;
 
@@ -72,6 +73,8 @@ pub struct Asks {
 #[derive(Debug, Clone, Default)]
 pub struct Browser {
     https: bool,
+    /// What its session cookie is called there.
+    name: Cow<'static, str>,
     /// The address that it asks, where passkeys work there.
     pub site: Option<Site>,
     /// Where people open moot, for a link that somebody sends: `MOOT_URL`, or else where this browser opened it.
@@ -88,11 +91,13 @@ impl Browser {
         let user_agent = headers.get(header::USER_AGENT).map(|v| String::from_utf8_lossy(v.as_bytes()));
         let https = is_https(server, headers);
         let opened = text(headers, "host").map(|host| format!("{}://{host}", if https { "https" } else { "http" }));
+        let name = cookie_name(https, headers);
         Self {
             https,
             site: passkeys::site_of(server.sites(), headers).cloned(),
             address: server.url.clone().or(opened),
-            session: cookie(headers, cookie_name(server, headers)).map(str::to_string),
+            session: cookie(headers, &name).map(str::to_string),
+            name,
             user_agent: user_agent.unwrap_or_default().chars().take(300).collect(),
             cookie: OnceLock::new(),
         }
@@ -109,7 +114,7 @@ impl Browser {
     }
 
     fn send(&self, value: &str, seconds: u32) {
-        let (name, secure) = if self.https { (SECURE_COOKIE, "; Secure") } else { (COOKIE, "") };
+        let (name, secure) = (&self.name, if self.https { "; Secure" } else { "" });
         let cookie = format!("{name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={seconds}{secure}");
         if let Ok(cookie) = HeaderValue::from_str(&cookie) {
             let _ = self.cookie.set(cookie);
@@ -148,7 +153,9 @@ pub async fn identify(server: &Shared, app: Option<&App>, headers: &HeaderMap) -
         let Some(app) = app else { return Ok(Asks::default()) };
         return Ok(Asks { account: None, caller: token_caller(app, headers).await? });
     }
-    let Some(value) = cookie(headers, cookie_name(server, headers)) else { return Ok(Asks::default()) };
+    let Some(value) = cookie(headers, &cookie_name(is_https(server, headers), headers)) else {
+        return Ok(Asks::default());
+    };
     if !same_origin(headers) {
         return Err(ApiError::new(ErrorCode::Forbidden, "This request came from another site."));
     }
@@ -379,9 +386,15 @@ const COOKIE: &str = "moot_session";
 /// A page on plain HTTP can set `moot_session`, but no name that starts like this.
 const SECURE_COOKIE: &str = "__Host-moot_session";
 
-/// The one name that fits this request.
-fn cookie_name(server: &Shared, headers: &HeaderMap) -> &'static str {
-    if is_https(server, headers) { SECURE_COOKIE } else { COOKIE }
+/// The one name that fits this request. A browser has one set of cookies for all ports of a name, so on plain HTTP the port is in
+/// it: else signing in to one moot on `localhost` would sign out of the other.
+fn cookie_name(https: bool, headers: &HeaderMap) -> Cow<'static, str> {
+    if https {
+        return SECURE_COOKIE.into();
+    }
+    let port =
+        text(headers, "host").and_then(|host| host.rsplit_once(':')).and_then(|(_, port)| port.parse::<u16>().ok());
+    port.map_or(COOKIE.into(), |port| format!("{COOKIE}_{port}").into())
 }
 
 fn is_https(server: &Shared, headers: &HeaderMap) -> bool {

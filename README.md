@@ -40,6 +40,23 @@ at the name where it was made.
 To look around first, `docker run --rm -p 127.0.0.1:8484:8484 ghcr.io/helico-tech/moot serve --demo` shows a made-up team. Open
 http://localhost:8484 and pick who you want to be.
 
+## In a project folder
+
+A moot for one project, for the people at this computer. It has data and a port of its own, beside every other moot there.
+
+```sh
+moot init     # makes .moot in this folder. Git does not see it
+moot start    # runs it in the background, and prints the address and the setup link
+moot stop     # stops it. The messages stay
+```
+
+`moot status` says whether it runs, and `moot logs -f` shows what the server says; all of them also work in the folders below. It does
+not start again by itself after a restart of the computer. Commands that need a login, such as `moot message send`, come with 0.7.0.
+
+- `git clean -dfx` removes `.moot`, and with it every message.
+- Do not use it in a synced folder (iCloud, also its Desktop and Documents, or Dropbox) or on a network share: that can damage the data.
+- Put `.moot` in `.dockerignore`, and leave it out when you copy or pack the project: git skips it, other tools do not.
+
 ## What it will be
 
 - One program and one folder of data, on a machine you pick. No other service, and no account anywhere else.

@@ -88,6 +88,8 @@ pub enum Error {
     /// What the caller is told, word for word.
     Api(ApiError),
     Sql(rusqlite::Error),
+    /// The data is from an older moot than this program, which leaves it so.
+    Older,
     Other(String),
 }
 
@@ -122,6 +124,7 @@ impl fmt::Display for Error {
         match self {
             Self::Api(e) => f.write_str(&e.message),
             Self::Sql(e) => e.fmt(f),
+            Self::Older => f.write_str("This data is from an older moot. Start the server with this version first."),
             Self::Other(e) => f.write_str(e),
         }
     }
@@ -133,7 +136,7 @@ impl From<Error> for ApiError {
         let code = match e {
             Error::Api(e) => return e,
             Error::Sql(ref sql) => sql.sqlite_error_code(),
-            Error::Other(_) => None,
+            Error::Older | Error::Other(_) => None,
         };
         log(format_args!("Error: {e}"));
         let (code, text) = match code {
@@ -174,8 +177,7 @@ impl Store {
     /// Opens the database of a server that may be running, and that this program leaves in its version.
     pub fn beside(path: &Path, kind: Kind, clock: Clock) -> Result<Arc<Self>> {
         if refuse_newer(path, kind)? != kind.migrations().len() {
-            let text = "This data is from an older moot. Start the server with this version first.";
-            return Err(Error::Other(text.into()));
+            return Err(Error::Older);
         }
         Self::connect(path, kind.migrations(), OpenFlags::empty(), clock)
     }

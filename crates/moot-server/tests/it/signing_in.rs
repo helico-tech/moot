@@ -324,8 +324,7 @@ async fn an_older_session_has_to_show_a_passkey_again() {
             continue;
         }
         for client in [&ada, &linked] {
-            let cookie = client.header("cookie").replace("__Host-moot_session", "moot_session");
-            let copy = client.clone().with("cookie", &cookie).with("host", s.nobody().header("host"));
+            let copy = client.clone().with("host", s.nobody().header("host")).with_cookie(&client.secret());
             assert!(works(&copy).await);
             for (op, input) in &all {
                 asks_for_a_passkey(copy.fails(op, input.clone()).await);
@@ -426,13 +425,8 @@ async fn signing_in_is_refused_where_passkeys_do_not_work() {
         for host in &wrong {
             for proto in ["http", "https"] {
                 println!("{url:?} at {host}, {proto}");
-                let cookie = ada.header("cookie");
-                let name = if proto == "https" { "__Host-moot_session" } else { "moot_session" };
-                let there = ada
-                    .clone()
-                    .with("host", host)
-                    .with("x-forwarded-proto", proto)
-                    .with("cookie", &cookie.replace("moot_session", name));
+                let there = ada.clone().with("host", host).with("x-forwarded-proto", proto).with_cookie(&ada.secret());
+                let there = if proto == "https" { there.with_secure_cookie(&ada.secret()) } else { there };
                 for op in [
                     "setup.start",
                     "setup.finish",
@@ -472,7 +466,7 @@ async fn signing_in_is_refused_where_passkeys_do_not_work() {
     let url = Some("http://localhost:5173".to_string());
     let s = TestServer::with(Options { url, ..Default::default() }).await;
     let ada = s.member("ada").await;
-    let (key, _, _) = another(&ada.with("host", "localhost:5173"), "Mine").await;
+    let (key, _, _) = another(&ada.clone().with("host", "localhost:5173").with_cookie(&ada.secret()), "Mine").await;
     for host in ["localhost:5173", s.nobody().header("host")] {
         sign_in(&s.nobody().with("host", host), &key).await;
     }
@@ -570,8 +564,7 @@ mod links {
         for secret in [&link, &invite] {
             let bearer = s.nobody().with("authorization", &format!("Bearer {secret}"));
             assert_eq!(bearer.fails("client.boot", nothing()).await.status, 401);
-            let cookie =
-                s.nobody().with("cookie", &format!("moot_session={secret}")).with("sec-fetch-site", "same-origin");
+            let cookie = s.nobody().with_cookie(secret).with("sec-fetch-site", "same-origin");
             assert_eq!(cookie.fails("client.boot", nothing()).await.status, 401);
         }
     }
@@ -858,4 +851,29 @@ async fn the_answers_do_not_say_who_there_is() {
     let unknown = s.nobody().fails("auth.finish", show(&s.nobody(), &key).await).await;
     assert_eq!(known, unknown);
     is(known, 401, UNKNOWN);
+}
+
+/// testing.md, section 9.5: a browser sends all its cookies of `localhost` to every port there.
+#[tokio::test]
+async fn two_moots_on_localhost_do_not_sign_each_other_out() {
+    let (one, other) = (TestServer::start().await, TestServer::start().await);
+    let ada = with_link(&one, &one.nobody(), &one.member("ada").await).await;
+    let both = |client: Client| {
+        let cookies = client.has("cookie").map_or(String::new(), |own| format!("{own}; "));
+        client.with("cookie", &format!("{cookies}{}", ada.header("cookie")))
+    };
+    // Signed in to one, she is nobody at the other, and signing in there leaves the first as it is.
+    let there = both(other.nobody()).with("sec-fetch-site", "same-origin");
+    assert_eq!(there.fails("account.show", nothing()).await.status, 401);
+    let ben = with_link(&other, &there, &other.member("ben").await).await;
+    assert_ne!(name_of(&ben), name_of(&ada), "one cookie takes the place of the other");
+    let all = format!("{}; {}", ben.header("cookie"), ada.header("cookie"));
+    for (client, handle) in [(ada.clone(), "ada"), (ben.clone(), "ben")] {
+        let me = client.with("cookie", &all).call("account.show", nothing()).await;
+        assert_eq!(me["account"]["handle"], handle);
+    }
+}
+
+fn name_of(client: &Client) -> String {
+    client.header("cookie").split_once('=').unwrap().0.to_string()
 }

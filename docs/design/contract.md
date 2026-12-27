@@ -230,7 +230,8 @@ have every message in it.
 
 Without a `.moot` the last four say "There is no .moot here or in a folder above." and exit 4. `start` adds "moot init makes one."
 `start`, `stop` and `status` add how to do it for the other moot, such as "If Homebrew runs your moot: brew services stop moot"
-(`start`, `info`). They are for the `.moot` only and take no `--data`, `--addr` or `--url`.
+(`start`, `info`). They are for the `.moot` only and take no `--data`, `--addr` or `--url`. With `--server` they do nothing and exit
+2: else `moot stop --server …` would stop another one than was said.
 
 They are not operations, and never become any: they are about a process on this machine. Before `start` there is no server to ask,
 and nobody who can reach a server over the network should be able to stop it. So this is the whole list of commands made by hand:
@@ -255,6 +256,7 @@ and nobody who can reach a server over the network should be able to stop it. So
   it: "moot is starting or stopping here. Try again.", exit 6. An address that is not loopback, which only a typed `--addr` gives, is
   not used either: "moot listens on 192.168.1.5:9000 here. Say so: --server http://192.168.1.5:9000", exit 6. A command connects to
   `127.0.0.1` as it is written, and says `localhost`.
+- A command never asks the server of the project through a proxy, whatever `HTTP_PROXY` says.
 - `setup-link` and `sign-in-link` take that address too, and that of `settings` when no server runs. When the data is older than the
   program they say "This data is from an older moot. moot stop, then moot start.", exit 1.
 - **The workspace** is not in the settings. Until M5-04 a command that needs one asks for it as everywhere, "Say which workspace:
@@ -311,7 +313,7 @@ With an older one it is refused, and `start` says why. A server that runs goes o
   | It must | Else |
   |---|---|
   | have no bit of 0077. What git checks out normally has 0755, but so has one's own after an unpacked copy | "Others can look into <folder>/.moot, so moot does not use it. If you made it: chmod -R go= '<folder>/.moot'. If it came with somebody else's files, do not use it: say which server you mean with --server or --data." |
-  | be a real folder, and `settings`, `data`, `moot.log`, `moot.log.1`, `stop` and `data/moot.lock` in it no symbolic links: moot writes to them | "<path> is a symbolic link, so moot does not use this .moot." |
+  | be a real folder, and `settings`, `data`, `moot.log`, `moot.log.1`, `stop` and `data/moot.lock` in it no symbolic links: moot writes to them | "<path> is a symbolic link, so moot does not use this .moot." A file called `.moot`: "<path> is not a folder, so moot does not use it." |
   | belong to who runs moot: a file that moot makes in it for a moment gets the same owner (`MetadataExt::uid`) | "<folder>/.moot belongs to another user, so moot does not use it. Run moot as the user who made it, without sudo." |
 
 - That is no proof: an archive can carry 0700, and so can a checkout with a strict umask. So no setting in it can send a command or a

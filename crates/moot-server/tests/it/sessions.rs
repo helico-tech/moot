@@ -73,7 +73,7 @@ async fn everyone_is_who_the_database_says() {
         let person = s.person(&handle, role).await;
         let headers = |client: &Client| {
             let mut headers = axum::http::HeaderMap::new();
-            for name in ["cookie", "authorization", "sec-fetch-site"] {
+            for name in ["host", "cookie", "authorization", "sec-fetch-site"] {
                 if let Some(value) = client.has(name) {
                     headers.insert(name, value.parse().unwrap());
                 }

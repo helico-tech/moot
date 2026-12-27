@@ -41,12 +41,12 @@ mod create {
     #[tokio::test]
     async fn the_address_in_the_link() {
         let s = TestServer::start().await;
-        let olga = s.owner().with("host", "chat.example.com:8484");
+        let olga = s.owner();
+        let olga = olga.clone().with("host", "chat.example.com:8484").with_cookie(&olga.secret());
         let start = |made: serde_json::Value| made["url"].as_str().unwrap().split_once('#').unwrap().0.to_string();
         let link = start(olga.call("invite.create", nothing()).await);
         assert_eq!(link, "http://chat.example.com:8484/test/invite");
-        let cookie = format!("__Host-{}", olga.header("cookie"));
-        let https = olga.with("x-forwarded-proto", "https").with("cookie", &cookie);
+        let https = olga.clone().with("x-forwarded-proto", "https").with_secure_cookie(&olga.secret());
         assert_eq!(start(https.call("invite.create", nothing()).await), "https://chat.example.com:8484/test/invite");
 
         // It does not matter then how whoever makes it got here.
@@ -288,7 +288,8 @@ mod start {
         let token = s.owner().invite(json!({"max_uses": 1})).await;
         let start = s.nobody().call("invite.start", input(&token, " @Ben")).await;
         let user = &start["options"]["publicKey"]["user"];
-        assert_eq!((&user["name"], &user["displayName"]), (&json!("ben"), &json!("Ben Okafor")));
+        let name = format!("ben (localhost:{})", s.addr.port());
+        assert_eq!((&user["name"], &user["displayName"]), (&json!(name), &json!("Ben Okafor")));
         // Nobody is here yet, and nothing is used up.
         assert_eq!(s.ask_server("SELECT json(count(*)) FROM accounts").await, 1);
         assert_eq!(s.ask("SELECT json(uses) FROM invites").await, 0);

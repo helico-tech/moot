@@ -27,7 +27,9 @@ mod start {
         let start = ada.call("passkey.start", nothing()).await;
         let options = start["options"]["publicKey"].as_object().unwrap();
         assert_eq!(options["rp"], json!({"id": "localhost", "name": "moot"}));
-        assert_eq!((&options["user"]["name"], &options["user"]["displayName"]), (&json!("ada"), &json!("ada")));
+        // A browser has one list for all ports of `localhost`.
+        let name = format!("ada (localhost:{})", s.addr.port());
+        assert_eq!((&options["user"]["name"], &options["user"]["displayName"]), (&json!(name), &json!("ada")));
         // One that the browser finds by itself, and that asks for a finger, a face or a PIN.
         let want = &options["authenticatorSelection"];
         assert_eq!(want["residentKey"], "required");

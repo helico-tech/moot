@@ -1,0 +1,311 @@
+//! A moot in a project folder: what its `.moot` holds, when moot uses it, and which server a command on this machine means.
+//! contract.md, section 1, "In a project folder".
+
+use std::fs::{self, File, Metadata, TryLockError};
+use std::io::{self, ErrorKind, Read};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use clap::ArgMatches;
+use clap::parser::ValueSource;
+use moot_api::ErrorCode;
+use moot_server::auth;
+
+use crate::cli::Failure;
+use crate::serve::{ADDR, folder, home};
+
+const FOLDER: &str = ".moot";
+/// In the data folder: held by the server that runs there, and it says which one that is and where it listens.
+pub const LOCK: &str = "moot.lock";
+
+/// A `.moot` that moot can use.
+#[derive(Debug, Clone)]
+pub struct Project {
+    pub folder: PathBuf,
+}
+
+impl Project {
+    /// The nearest one: in the working folder, or in one above it. A folder that cannot be looked into has none.
+    pub fn find() -> Result<Option<Self>, Failure> {
+        let Ok(here) = std::env::current_dir() else { return Ok(None) };
+        let mut all = here.ancestors().map(|folder| folder.join(FOLDER));
+        all.find(|folder| fs::symlink_metadata(folder).is_ok()).map(Self::checked).transpose()
+    }
+
+    /// The one that this folder has, or will have.
+    pub fn of(folder: &Path) -> PathBuf {
+        folder.join(FOLDER)
+    }
+
+    /// Looks whether moot can trust it: it may have come with somebody else's files. "What moot trusts" in the contract.
+    pub fn checked(folder: PathBuf) -> Result<Self, Failure> {
+        let shown = folder.display();
+        let about = fs::symlink_metadata(&folder).map_err(|e| cannot_use(&folder, e))?;
+        let links = ["", "settings", "data", "moot.log", "moot.log.1", "stop", "data/moot.lock"];
+        for path in links.map(|name| if name.is_empty() { folder.clone() } else { folder.join(name) }) {
+            if fs::symlink_metadata(&path).is_ok_and(|about| about.is_symlink()) {
+                return Err(refused(format!(
+                    "{} is a symbolic link, so moot does not use this .moot.",
+                    path.display()
+                )));
+            }
+        }
+        if !about.is_dir() {
+            return Err(refused(format!("{shown} is not a folder, so moot does not use it.")));
+        }
+        if !is_ours(&folder, &about)? {
+            return Err(refused(format!(
+                "{shown} belongs to another user, so moot does not use it. Run moot as the user who made it, without sudo."
+            )));
+        }
+        if about.mode() & 0o077 != 0 {
+            let quoted = format!("'{}'", folder.display().to_string().replace('\'', r"'\''"));
+            return Err(refused(format!(
+                "Others can look into {shown}, so moot does not use it. If you made it: chmod -R go= {quoted}. If it came with \
+                 somebody else's files, do not use it: say which server you mean with --server or --data."
+            )));
+        }
+        Ok(Self { folder })
+    }
+
+    pub fn data(&self) -> PathBuf {
+        self.folder.join("data")
+    }
+
+    pub fn settings(&self) -> PathBuf {
+        self.folder.join("settings")
+    }
+
+    pub fn log(&self) -> PathBuf {
+        self.folder.join("moot.log")
+    }
+
+    /// Which server has to stop.
+    pub fn stop(&self) -> PathBuf {
+        self.folder.join("stop")
+    }
+
+    /// Where the next server listens, as `settings` says. Never the default: that is another moot.
+    pub fn address(&self) -> Result<SocketAddr, Failure> {
+        let file = self.settings();
+        let text = fs::read(&file).map_err(|e| match e.kind() {
+            ErrorKind::NotFound => refused(format!("{} is missing. moot init writes it.", file.display())),
+            _ => cannot_use(&file, e),
+        })?;
+        parse(&String::from_utf8_lossy(&text)).map_err(|why| refused(format!("{}{why}", file.display())))
+    }
+
+    /// The server that has the data folder. `None`: nobody.
+    pub fn server(&self) -> Result<Option<Held>, Failure> {
+        let file = self.data().join(LOCK);
+        let failed = |e| cannot_use(&file, e);
+        let mut lock = match File::open(&file) {
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+            lock => lock.map_err(failed)?,
+        };
+        // A shared one, and let go of at once: a server that starts meanwhile tries again.
+        match lock.try_lock_shared() {
+            Ok(()) => return Ok(None),
+            Err(TryLockError::WouldBlock) => {}
+            Err(TryLockError::Error(e)) => return Err(failed(e)),
+        }
+        let mut text = Vec::new();
+        lock.read_to_end(&mut text).map_err(failed)?;
+        let text = String::from_utf8_lossy(&text);
+        let mut lines = whole_lines(&text);
+        let run = lines.next().filter(|run| !run.is_empty()).map(str::to_string);
+        Ok(Some(Held { run, addr: lines.next().and_then(|addr| addr.parse().ok()) }))
+    }
+
+    /// Where a command of the operation table goes: to the server that runs here, and nowhere else.
+    pub fn running(&self) -> Result<SocketAddr, Failure> {
+        let away = |text: String| Err(Failure::here(ErrorCode::Unavailable, text));
+        match self.server()? {
+            None => away("moot does not run here. moot start starts it.".into()),
+            Some(Held { addr: None, .. }) => Err(busy()),
+            Some(Held { addr: Some(addr), .. }) if !addr.ip().is_loopback() => {
+                away(format!("moot listens on {addr} here. Say so: --server {}", home(None, &addr.to_string())))
+            }
+            Some(Held { addr: Some(addr), .. }) => Ok(addr),
+        }
+    }
+}
+
+/// What a server writes in the lock that it holds.
+pub struct Held {
+    /// New at each start. `None`: it has only just got the lock.
+    pub run: Option<String>,
+    /// `None`: it does not listen yet, or not any more.
+    pub addr: Option<SocketAddr>,
+}
+
+fn busy() -> Failure {
+    Failure::here(ErrorCode::Unavailable, "moot is starting or stopping here. Try again.")
+}
+
+/// Which server a command on this machine means: `--data` or `MOOT_DATA`, then `.moot`, then the folder of the OS.
+pub struct Where {
+    pub data: PathBuf,
+    pub url: Option<String>,
+    /// `Some`: nobody named a data folder, and this one is the nearest.
+    pub project: Option<Project>,
+    /// In a project only when somebody typed it: whoever has `MOOT_ADDR` and `MOOT_URL` in their shell means another server.
+    addr: Option<String>,
+}
+
+impl Where {
+    pub fn of(args: &ArgMatches) -> Result<Self, Failure> {
+        let project = if args.value_source("data").is_some() { None } else { Project::find()? };
+        let counts = |name| project.is_none() || args.value_source(name) == Some(ValueSource::CommandLine);
+        let get = |name| args.get_one::<String>(name).filter(|_| counts(name)).cloned();
+        let data = match &project {
+            Some(project) => project.data(),
+            None => folder(args)?,
+        };
+        Ok(Self { data, addr: get("addr"), url: get("url"), project })
+    }
+
+    pub fn project(project: Project) -> Self {
+        Self { data: project.data(), addr: None, url: None, project: Some(project) }
+    }
+
+    /// Where a server that starts now listens.
+    pub fn addr(&self) -> Result<String, Failure> {
+        match (&self.addr, &self.project) {
+            (Some(addr), _) => Ok(addr.clone()),
+            (None, Some(project)) => Ok(project.address()?.to_string()),
+            (None, None) => Ok(ADDR.into()),
+        }
+    }
+
+    /// Where people on this machine open it, as far as a command knows. In a project that is where the server really listens.
+    pub fn home(&self) -> Result<String, Failure> {
+        if let (None, None, Some(project)) = (&self.url, &self.addr, &self.project)
+            && let Some(held) = project.server()?
+        {
+            return Ok(home(None, &held.addr.ok_or_else(busy)?.to_string()));
+        }
+        Ok(home(self.url.as_deref(), &self.addr()?))
+    }
+}
+
+/// Whether some program answers at this port of `localhost`, which is two addresses. To bind it is no test: on macOS that works
+/// beside a program that listens on all addresses, and takes its visitors away.
+pub fn is_taken(port: u16) -> bool {
+    [IpAddr::from(Ipv4Addr::LOCALHOST), Ipv6Addr::LOCALHOST.into()].into_iter().any(|ip| {
+        match TcpStream::connect_timeout(&(ip, port).into(), Duration::from_secs(1)) {
+            Ok(_) => true,
+            Err(e) => e.kind() == ErrorKind::TimedOut,
+        }
+    })
+}
+
+/// The first line of a small file. `None`: it is not written to its end.
+pub fn first_line(file: &Path) -> io::Result<Option<String>> {
+    let text = fs::read(file)?;
+    Ok(whole_lines(&String::from_utf8_lossy(&text)).next().map(str::to_string))
+}
+
+/// One without its line end may still be on its way.
+fn whole_lines(text: &str) -> impl Iterator<Item = &str> {
+    text.split_inclusive('\n').filter_map(|line| line.strip_suffix('\n'))
+}
+
+/// The address in the text of `settings`. What is wrong starts with where it is.
+fn parse(text: &str) -> Result<SocketAddr, String> {
+    let mut found = None;
+    for (i, line) in text.lines().enumerate().map(|(i, line)| (i + 1, line.trim())) {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let wrong = |why: &str| Err(format!(", line {i}: {why}"));
+        let Some(("MOOT_ADDR", value)) = line.split_once('=') else {
+            return wrong("moot does not know this. The only setting is MOOT_ADDR, as in MOOT_ADDR=127.0.0.1:20417.");
+        };
+        let addr = value.parse::<SocketAddr>().ok().filter(|addr| addr.ip().is_loopback() && addr.port() != 0);
+        let Some(addr) = addr else {
+            return wrong("the address must be on this machine and have a port, as in MOOT_ADDR=127.0.0.1:20417.");
+        };
+        if found.replace(addr).is_some() {
+            return wrong("MOOT_ADDR is there twice.");
+        }
+    }
+    found.ok_or_else(|| " has no MOOT_ADDR. Remove it, and moot init writes a new one.".into())
+}
+
+/// Whether the folder is of the user who runs moot: a file that is made in it for a moment says who that is.
+fn is_ours(folder: &Path, about: &Metadata) -> Result<bool, Failure> {
+    let secret = auth::secret().map_err(|e| Failure::here(ErrorCode::Internal, e.message))?;
+    let mine = folder.join(format!(".whose-{secret}"));
+    match File::options().write(true).create_new(true).mode(0o600).open(&mine) {
+        Ok(file) => {
+            let me = file.metadata().map(|mine| mine.uid());
+            let _ = fs::remove_file(&mine);
+            Ok(me.map_err(|e| cannot_use(folder, e))? == about.uid())
+        }
+        // Its owner could have made one.
+        Err(e) if e.kind() == ErrorKind::PermissionDenied && about.mode() & 0o300 == 0o300 => Ok(false),
+        Err(e) => Err(cannot_use(folder, e)),
+    }
+}
+
+fn refused(text: String) -> Failure {
+    Failure::here(ErrorCode::Invalid, text)
+}
+
+pub fn cannot_use(path: &Path, e: io::Error) -> Failure {
+    Failure::here(ErrorCode::Internal, format!("Cannot use {}: {e}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings() {
+        let good = "# made by moot init\n\n  MOOT_ADDR=127.0.0.1:20417\r\n#MOOT_URL=x\n";
+        assert_eq!(parse(good), Ok("127.0.0.1:20417".parse().unwrap()));
+        assert_eq!(parse("MOOT_ADDR=[::1]:20417"), Ok("[::1]:20417".parse().unwrap()));
+
+        let (unknown, address) = ("moot does not know this. ", "the address must be on this machine and have a port, ");
+        for (text, line, why) in [
+            ("MOOT_URL=https://chat.example.com", 1, unknown),
+            ("# one\nMOOT_ADDR=127.0.0.1:20417\n\nMOOT_DATA=/tmp", 4, unknown),
+            ("MOOT_ADDR", 1, unknown),
+            ("MOOT_ADDR = 127.0.0.1:20417", 1, unknown),
+            ("export MOOT_ADDR=127.0.0.1:20417", 1, unknown),
+            ("\nmoot_addr=127.0.0.1:20417", 2, unknown),
+            ("\u{fffd}", 1, unknown),
+            ("\n\nMOOT_ADDR=", 3, address),
+            ("MOOT_ADDR=127.0.0.1", 1, address),
+            ("MOOT_ADDR=127.0.0.1:0", 1, address),
+            ("MOOT_ADDR=127.0.0.1:99999", 1, address),
+            ("MOOT_ADDR=\"127.0.0.1:20417\"", 1, address),
+            ("MOOT_ADDR=localhost:20417", 1, address),
+            ("MOOT_ADDR=0.0.0.0:20417", 1, address),
+            ("MOOT_ADDR=[::]:20417", 1, address),
+            ("MOOT_ADDR=203.0.113.9:80", 1, address),
+            ("MOOT_ADDR=[::ffff:203.0.113.9]:80", 1, address),
+            ("MOOT_ADDR=chat.example.com:80", 1, address),
+            ("MOOT_ADDR=127.0.0.1:20417\nMOOT_ADDR=127.0.0.1:20418", 2, "MOOT_ADDR is there twice."),
+        ] {
+            let e = parse(text).unwrap_err();
+            assert!(e.starts_with(&format!(", line {line}: {why}")), "{text:?}: {e}");
+        }
+        for nothing in ["", "\n", "# MOOT_ADDR=127.0.0.1:20417\n"] {
+            assert_eq!(parse(nothing).unwrap_err(), " has no MOOT_ADDR. Remove it, and moot init writes a new one.");
+        }
+    }
+
+    /// `/var` is of root everywhere, and no test runs as root.
+    #[test]
+    fn a_folder_of_another_user_is_not_ours() {
+        let var = Path::new("/var");
+        assert!(!is_ours(var, &fs::metadata(var).unwrap()).unwrap());
+        let mine = tempfile::tempdir().unwrap();
+        assert!(is_ours(mine.path(), &fs::metadata(mine.path()).unwrap()).unwrap());
+        assert_eq!(fs::read_dir(mine.path()).unwrap().count(), 0, "it left something");
+    }
+}
