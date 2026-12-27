@@ -19,6 +19,7 @@ What changed for people who use or host moot. Newest first.
 - The sign-in page of `moot serve --demo` shows the team: pick who you want to be.
 - Settings, Workspace says at which address the workspace is.
 - The CLI takes the workspace with the server: `--server https://chat.example.com/harbour-bikes`. For scripts, what belongs to a workspace is at `/harbour-bikes/api/v1/`.
+- moot stops within 10 seconds, also when the disk is slow.
 - On this computer moot calls itself `http://localhost:8484`, and a page at `127.0.0.1` goes there.
 - Sign out, end one of your sessions or remove a passkey, and every sign-in link that you made and nobody has used stops, also one for somebody else.
 - Over HTTP: `account.update`, `auth.sessions` and `auth.revoke_session`, and for server admins `workspace.list`, `account.list` and `account.set_admin`.

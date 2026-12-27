@@ -101,6 +101,15 @@ async fn serve(data: Option<&Path>, addr: &str, url: Option<String>) -> Result<(
     let stop = async move {
         tokio::select! { _ = term.recv() => {}, _ = int.recv() => {} }
         log("Stopping");
+        // When the disk is slow, closing the databases can take longer than anybody waits: Docker kills after 10 seconds.
+        // What was written is safe without that. It is in the `-wal` files, and the next start puts it into the databases.
+        let late = || {
+            std::thread::sleep(STOP);
+            log("The disk is slow, so the databases were not closed. Nothing is lost.");
+            std::process::exit(0);
+        };
+        // Without a thread to spare it takes as long as it takes.
+        let _ = std::thread::Builder::new().spawn(late);
     };
 
     let listener = TcpListener::bind(addr).await.map_err(|e| format!("Cannot listen on {addr}: {e}"))?;
@@ -130,6 +139,9 @@ async fn serve(data: Option<&Path>, addr: &str, url: Option<String>) -> Result<(
     http::serve(listener, server, router, stop).await;
     Ok(())
 }
+
+/// The most that a stop takes: what `Times::stop` gives to requests and streams, a second for the last write, and then the databases.
+const STOP: Duration = Duration::from_millis(9500);
 
 /// The data folder of the OS, from the home folder.
 const DATA: &str = if cfg!(target_os = "macos") { "Library/Application Support/moot" } else { ".local/share/moot" };
