@@ -286,8 +286,8 @@ test.describe("in the demo", () => {
     await its.getByRole("button", { name: "More about Workshop bot" }).tap();
     await expect(page.getByRole("menuitem")).toHaveText(["Edit"]);
     await page.keyboard.press("Escape");
-    await its.getByRole("link", { name: "Webhooks" }).tap();
-    await expect(page).toHaveTitle("Webhooks · Harbour Bikes");
+    await its.getByRole("link", { name: "See the webhooks" }).tap();
+    await expect(page).toHaveTitle("(2) Webhooks · Harbour Bikes");
     expect(mia.watch.take()).toEqual([]);
     await mia.close();
   });

@@ -1055,7 +1055,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | Revoke invite | Revoke this invite? · Made by {Priya Nair}, {0 of 1 used}, ends {in 21 hours}. Nobody can join with it any more. |
 | Delete webhook | Delete “{Workshop bot}”? · Its address stops working at once. (outgoing: Events are no longer sent to {address}.) |
 | Leaving with changes | Leave without saving? · What you changed here is lost. · Leave · Stay |
-| Bots none | No bots yet · A bot is an account for a program. It posts with a token. (With bots, above them, and: For {Harbour Bikes} only. In a card without a token: No tokens yet. In that of a webhook’s bot: Posts for a webhook, and has no tokens. See Webhooks.) |
+| Bots none | No bots yet · A bot is an account for a program. It posts with a token. (With bots, above them, and: For {Harbour Bikes} only. In a card without a token: No tokens yet. In that of a webhook’s bot: Posts for a webhook, and has no tokens. See the webhooks) |
 | New bot | New bot · It is in no channel at first. Add it where it should post. · Name · It stands above what the bot writes. · Handle · People use it to mention the bot. · Create · then as a new access token, which is called “First token” · {Stock bot} is there, but it has no token. Make one with “New token”. (when only that failed) |
 | New token for a bot | New token for {Stock bot} · then as a new access token |
 | Edit a bot | Edit {Stock bot} · Name, Handle, their hints and the picture as above · Save changes · Saved. |
