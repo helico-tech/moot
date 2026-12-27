@@ -921,7 +921,7 @@ archive, access token, incoming webhook, outgoing webhook.
 | Sign-in link for somebody | Make a sign-in link for {Noor de Vries}? · Whoever opens it is signed in as {Noor}, in every workspace {Noor} is in. Give it to {Noor} and nobody else. It works once, for one hour. It stops when you sign out. · Create link · then: Sign-in link for {Noor de Vries} · It works once, for one hour. Whoever opens it is signed in as {Noor}. · Give it to {Noor} and nobody else. |
 | No passkey that works here | Make a passkey, so that you can sign in here again. |
 | Rename a passkey | Rename this passkey · Name |
-| Remove a passkey | Remove “{Safari on iPhone}”? · You can’t sign in with it any more, and you are signed out everywhere but here. Sign-in links that you made and nobody has used stop too. (from M5-04 also: Access tokens go on working. Look at them in each workspace.) |
+| Remove a passkey | Remove “{Safari on iPhone}”? · You can’t sign in with it any more, and you are signed out everywhere but here. Your unused sign-in links stop working too. (from M5-04 also: Access tokens go on working. Look at them in each workspace.) |
 | Where you are signed in, below the rows (from M5-04) | Access tokens go on working. Look at them in each workspace. |
 | The last passkey | This is your last passkey here. Add another one first. |
 | Handle, in Account | You are @{mia} in all your workspaces. |
