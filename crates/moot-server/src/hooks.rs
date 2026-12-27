@@ -308,7 +308,7 @@ fn sent_from(to: IpAddr) -> Option<IpAddr> {
 
 /// Whether both can be in one network, with a router that keeps others out: a site gets a /48 at most, and of IPv4 seldom more than a /24.
 fn is_near(a: IpAddr, b: IpAddr) -> bool {
-    match (a, b) {
+    match (meant(a), meant(b)) {
         (IpAddr::V4(a), IpAddr::V4(b)) => a.octets()[..3] == b.octets()[..3],
         (IpAddr::V6(a), IpAddr::V6(b)) => a.segments()[..3] == b.segments()[..3],
         _ => false,
@@ -555,10 +555,17 @@ mod tests {
         assert_eq!(allowed(all.to_vec(), true, |_| None).unwrap(), all[1..]);
     }
 
-    /// The machine has 2600:db7:1:2::3 and 11.0.7.3 here.
+    /// The machine has 2600:db7:1:2::3 and 11.0.7.3 here. To an IPv4 address inside an IPv6 one it says its own in the same way.
     #[test]
     fn the_machine_itself_and_those_beside_it_are_inside() {
-        let from = |to: IpAddr| Some(if to.is_ipv4() { "11.0.7.3" } else { "2600:db7:1:2::3" }.parse().unwrap());
+        let from = |to: IpAddr| {
+            let own = match to {
+                IpAddr::V4(_) => "11.0.7.3",
+                IpAddr::V6(to) if to.to_ipv4_mapped().is_some() => "::ffff:11.0.7.3",
+                IpAddr::V6(_) => "2600:db7:1:2::3",
+            };
+            Some(own.parse().unwrap())
+        };
         for (to, is_inside) in [
             ("2600:db7:1:2::3", true),
             ("2600:db7:1:2:ffff::1", true),
