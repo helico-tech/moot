@@ -100,7 +100,7 @@ pub struct Page {
     pub frames: Vec<(i64, String)>,
     /// How far this page looked: where the next one starts.
     pub seq: i64,
-    /// Whether there may be another page.
+    /// Whether there is another page.
     pub more: bool,
 }
 
@@ -141,7 +141,7 @@ pub fn events_after(tx: &Transaction, user_id: i64, since: i64, limit: u32) -> R
     if since < oldest - 1 || since > newest {
         return Ok(None);
     }
-    let frames: Vec<(i64, String)> = tx
+    let mut frames: Vec<(i64, String)> = tx
         .prepare_cached(
             "SELECT seq, at, type, payload FROM events e
              WHERE e.seq > :since AND (
@@ -149,12 +149,14 @@ pub fn events_after(tx: &Transaction, user_id: i64, since: i64, limit: u32) -> R
                OR e.channel_id IN (SELECT channel_id FROM members WHERE user_id = :me))
              ORDER BY e.seq LIMIT :limit",
         )?
-        .query_map(rusqlite::named_params! { ":since": since, ":me": user_id, ":limit": limit }, |r| {
+        .query_map(rusqlite::named_params! { ":since": since, ":me": user_id, ":limit": limit + 1 }, |r| {
             let (seq, at, kind, payload): (i64, i64, String, String) = r.try_into()?;
             Ok((seq, frame_text(seq, &kind, at, &payload)))
         })?
         .collect::<rusqlite::Result<_>>()?;
-    let more = frames.len() == limit as usize;
+    // One more than the page has.
+    let more = frames.len() > limit as usize;
+    frames.truncate(limit as usize);
     let seq = frames.last().filter(|_| more).map_or(newest, |(seq, _)| *seq);
     Ok(Some(Page { frames, seq, more }))
 }

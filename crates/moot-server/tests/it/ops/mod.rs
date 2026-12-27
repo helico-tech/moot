@@ -5,6 +5,7 @@ mod auth;
 mod channel;
 mod client;
 mod dm;
+mod event;
 mod file;
 mod invite;
 mod message;

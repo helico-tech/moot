@@ -202,6 +202,14 @@ command line has no passkey. They are kept in `$XDG_CONFIG_HOME/moot/logins.json
 each address, and which login was the last. That one is where a command without `--server` goes. A token goes to its own address only, and to
 no operation of the server. Without one, or when it no longer works, the message says what to type: "Sign in first: moot login <url>/<workspace>".
 
+`moot watch` prints what happens from now on, until Ctrl+C: one line of JSON for each stored event, the same object that `event.list`
+gives. `--mentions` prints only what is for you ([who a message is for](#who-a-message-is-for)). It is a client by the rules of
+[the stream](#the-stream): it asks `client.boot`, follows from that `seq`, and after a break prints what it missed, once. `typing`,
+`presence` and `ping` are not printed. What it says about itself is on stderr: whom it watches as, a connection that is lost (once,
+not for each try) and that is there again. After a `reset` it says so there, prints the `reset` event unless `--mentions` is
+given, and goes on from now. It exits 3 when its token ends, and 0 when nobody reads its lines any more. Only at the start does a
+server that cannot be reached end it, with 6: the address may be wrong.
+
 For people an answer is a table, or one field per line; ids of people and channels are shown as their names (one more call of
 `client.boot`), a time as `2026-03-12 14:30Z`. A list that goes on says on stderr which flag gives the rest.
 

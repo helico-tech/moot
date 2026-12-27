@@ -174,6 +174,8 @@ async fn old_databases_open() {
         }
         let heard = token.events_since(0).await.until(|e| e["type"] == "ping").await;
         assert_eq!(heard[0]["seq"], 1, "its events are gone");
+        let page = token.call("event.list", json!({"since": 0, "limit": 500})).await;
+        assert_eq!(page["items"].as_array().unwrap()[..], heard[..heard.len() - 1]);
     }
 }
 

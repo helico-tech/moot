@@ -69,7 +69,7 @@ fn rule(id: &str) -> Rule {
         "token.list" | "token.revoke" => Rule::OwnToken,
         // Themselves: who may change whom is in `ops/user.rs`.
         "user.update" => Rule::SignedIn,
-        "client.boot" | "user.list" | "user.show" | "channel.create" | "channel.list" | "dm.open"
+        "client.boot" | "event.list" | "user.list" | "user.show" | "channel.create" | "channel.list" | "dm.open"
         | "search.messages" | "push.key"
         // Of one that is not theirs it says the same, and changes nothing: `ops/push.rs`.
         | "push.unsubscribe" => Rule::SignedIn,

@@ -812,6 +812,21 @@ pub struct SetNotify {
     pub notify: Option<Notify>,
 }
 
+/// How many events are read when nobody says so.
+fn hundred() -> u32 {
+    100
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListEvents {
+    /// The seq of the answer before: what happened after it. Without one: nothing yet, and the seq to go on from
+    pub since: Option<i64>,
+    /// How many at once, 500 at most
+    #[serde(default = "hundred")]
+    pub limit: u32,
+}
+
 /// For what needs nothing but the message.
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

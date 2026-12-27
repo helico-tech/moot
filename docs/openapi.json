@@ -1053,6 +1053,57 @@
         }
       }
     },
+    "/{workspace}/api/v1/event.list": {
+      "parameters": [
+        {
+          "name": "workspace",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "event.list",
+        "summary": "What happened after a place, for you to see. Without a place: where to start from.",
+        "tags": [
+          "event"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListEvents"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Not done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/{workspace}/api/v1/workspace.update": {
       "parameters": [
         {
@@ -3638,6 +3689,27 @@
           "name",
           "address"
         ]
+      },
+      "ListEvents": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "since": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The seq of the answer before: what happened after it. Without one: nothing yet, and the seq to go on from"
+          },
+          "limit": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0,
+            "description": "How many at once, 500 at most",
+            "default": 100
+          }
+        }
       },
       "UpdateWorkspace": {
         "type": "object",
@@ -6297,6 +6369,50 @@
           "user",
           "notify"
         ]
+      },
+      "EventPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Event"
+            },
+            "description": "Each as it was stored, also when an older version did that: so it never goes through [`Event`]."
+          },
+          "count": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "Whether there are more after `seq`."
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The next `since`. It moves on, also when nothing was for you."
+          },
+          "reset": {
+            "type": "boolean",
+            "description": "What came after `since` is not all there any more: call `client.boot`."
+          }
+        },
+        "required": [
+          "items",
+          "count",
+          "limit",
+          "truncated",
+          "seq",
+          "reset"
+        ],
+        "description": "Some of the stored events, oldest first."
       },
       "UserList": {
         "type": "object",

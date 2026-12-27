@@ -1154,6 +1154,18 @@ if let Some(token) = token {
   `a similar argument exists: '--thread'`. Text that starts with `-` goes after `--`.
 - Ids and names go to the server as text, so `7`, `general` and `#general` need no work here.
 
+### `moot watch`
+
+`connect_async(request)` of tokio-tungstenite, with the `Authorization` header on a request from `into_client_request()`. Checked on
+macOS:
+
+- `wss://` works with `rustls-tls-native-roots`: a WebSocket through a TLS proxy to moot, open for 40 s. A certificate that nobody
+  trusts is refused (`UnknownIssuer`). rustls finds its crypto by itself, because aws-lc-rs is the only one that is compiled in.
+- It does not ask the same lists as reqwest: this one follows `SSL_CERT_FILE`, and reqwest asks the system (macOS: the keychain).
+- It has no time limit of its own, also not for connecting: `timeout` around it and around each `next()`.
+- Reading answers the pings; no code is needed for it.
+- It does not use `HTTPS_PROXY`, which reqwest does.
+
 ## Secrets
 
 There are no passwords: [passkeys.md](passkeys.md).
@@ -1316,7 +1328,6 @@ Measured on an earlier draft of about the same size: rows 2 to 4.
 |---|---|
 | Windows | nothing was built there. On Linux with musl all of it builds, with `musl-tools` for `aws-lc-sys` and SQLite, which are C. The speed budgets held there too (arm64, December 2026) |
 | Any Rust below 1.100.1 | `rust-version` is not proven for older ones |
-| `moot watch` | not written. In a program of its own, beside `reqwest`, `rustls-tls-native-roots` made the TLS connection to an ordinary website; no WebSocket over TLS was opened |
 | 4429, and the reason `deactivated` | not written |
 | Events for members of a channel only | `visible` handles private events only |
 | `field` in the error for a wrong type or a missing field | serde does not give it |

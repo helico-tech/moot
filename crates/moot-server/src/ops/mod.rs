@@ -6,6 +6,7 @@ mod auth;
 mod channel;
 mod client;
 mod dm;
+mod event;
 pub(crate) mod file;
 mod invite;
 mod message;
@@ -25,14 +26,14 @@ use std::pin::Pin;
 
 use moot_api::{
     Account, AccountShown, ApiError, Boot, Channel, CreateChannel, CreateInvite, CreateToken, CreateWorkspace,
-    DeleteFile, EditMessage, ErrorCode, File, Finish, FinishPasskey, Invite, InviteShown, JoinInvite, List,
-    ListAccounts, ListChannels, ListMembers, ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead, Me, Member,
-    Membership, Message, MessagePage, MyWorkspace, NewInvite, NewToken, Nothing, OPS, OneChannel, OneFile, OneMember,
-    OneMessage, OneUser, Op, OpenDm, Passkey, PickDemoPerson, PushKey, ReactToMessage, RemovePasskey, RenamePasskey,
-    RevokeInvite, RevokeSession, RevokeToken, Role, Scope, SearchMessages, SendMessage, ServerAccount, ServerInfo,
-    ServerWorkspace, Session, SetNotify, SetPresence, SetRole, SetServerAdmin, SetupDone, ShowInvite, SignInLink,
-    Start, StartInvite, StartSetup, SubscribePush, Token, UnsubscribePush, UpdateAccount, UpdateChannel, UpdateUser,
-    UpdateWorkspace, UseSignInLink, User, Who, Workspace,
+    DeleteFile, EditMessage, ErrorCode, EventPage, File, Finish, FinishPasskey, Invite, InviteShown, JoinInvite, List,
+    ListAccounts, ListChannels, ListEvents, ListMembers, ListMessages, ListTokens, ListUsers, MakeSignInLink, MarkRead,
+    Me, Member, Membership, Message, MessagePage, MyWorkspace, NewInvite, NewToken, Nothing, OPS, OneChannel, OneFile,
+    OneMember, OneMessage, OneUser, Op, OpenDm, Passkey, PickDemoPerson, PushKey, ReactToMessage, RemovePasskey,
+    RenamePasskey, RevokeInvite, RevokeSession, RevokeToken, Role, Scope, SearchMessages, SendMessage, ServerAccount,
+    ServerInfo, ServerWorkspace, Session, SetNotify, SetPresence, SetRole, SetServerAdmin, SetupDone, ShowInvite,
+    SignInLink, Start, StartInvite, StartSetup, SubscribePush, Token, UnsubscribePush, UpdateAccount, UpdateChannel,
+    UpdateUser, UpdateWorkspace, UseSignInLink, User, Who, Workspace,
 };
 use serde_json::Value;
 

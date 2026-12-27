@@ -112,13 +112,16 @@ pub fn add_operations(root: Command) -> Command {
     root
 }
 
+pub fn as_json(help: &'static str) -> Arg {
+    Arg::new("json").long("json").action(ArgAction::SetTrue).help(help)
+}
+
 fn command(op: &Op, name: &str, positional: &[&str]) -> Command {
-    let json = Arg::new("json").long("json").action(ArgAction::SetTrue).help("One compact line, for programs");
     Command::new(name.to_string())
         .about(op.summary())
         .after_help(format!("Example: {}", op.example()))
         .args(args::from_schema(&op.input_schema(), positional))
-        .arg(json)
+        .arg(as_json("One compact line, for programs"))
 }
 
 fn find(noun: &str, verb: &str) -> Option<&'static Op> {
@@ -219,7 +222,7 @@ impl From<String> for Address {
 }
 
 /// Where an operation goes: contract.md, section 1, "Which server a command means".
-fn address(scope: Scope, args: &ArgMatches) -> Result<Address, Failure> {
+pub fn address(scope: Scope, args: &ArgMatches) -> Result<Address, Failure> {
     let typed = args.get_one::<(String, Option<String>)>("server");
     if typed.is_none()
         && let Some(project) = Project::find()?
@@ -261,8 +264,8 @@ pub fn wait_for<T>(work: impl Future<Output = Result<T, Failure>>) -> Result<T, 
 /// Asks one workspace, or the server.
 pub struct Client {
     http: reqwest::Client,
-    address: Address,
-    token: Option<String>,
+    pub address: Address,
+    pub token: Option<String>,
 }
 
 impl Client {
@@ -279,12 +282,17 @@ impl Client {
     }
 
     /// With what `moot login` stored for this workspace. To the server a token is nobody, so it gets none.
-    fn signed_in(self, scope: Scope) -> Result<Self, Failure> {
+    pub fn signed_in(self, scope: Scope) -> Result<Self, Failure> {
         let token = match scope {
             Scope::Server => None,
             Scope::Workspace => Logins::load()?.token(&self.address.url).map(str::to_string),
         };
         Ok(Self { token, ..self })
+    }
+
+    /// The token was good once.
+    pub fn ended(&self) -> String {
+        format!("Your token does not work any more. Sign in again: moot login {}", self.address.url)
     }
 
     pub async fn call(&self, id: &str, input: &Value) -> Result<Value, Failure> {
@@ -314,9 +322,7 @@ impl Client {
                 let failure = Failure { error, status: Some(status.as_u16()) };
                 match (failure.code(), token) {
                     (ErrorCode::Unauthorized, None) => failure.saying(format!("Sign in first: moot login {url}")),
-                    (ErrorCode::Unauthorized, Some(_)) => {
-                        failure.saying(format!("Your token does not work any more. Sign in again: moot login {url}"))
-                    }
+                    (ErrorCode::Unauthorized, Some(_)) => failure.saying(self.ended()),
                     _ => failure,
                 }
             }
@@ -330,6 +336,7 @@ impl Client {
     }
 }
 
+/// What a command could not do, and why.
 #[derive(Debug)]
 pub struct Failure {
     error: ApiError,
@@ -346,6 +353,15 @@ impl Failure {
         self.error.code
     }
 
+    pub fn message(&self) -> &str {
+        &self.error.message
+    }
+
+    /// Whether the same may work later.
+    pub fn is_for_now(&self) -> bool {
+        exit(self.error.code) == 6
+    }
+
     /// The same, in words for a terminal.
     pub fn saying(mut self, message: String) -> Self {
         self.error.message = message;
@@ -357,7 +373,7 @@ impl Failure {
         let exit = exit(*code);
         if as_json {
             let error = json!({
-                "code": code, "message": message, "field": field, "status": self.status, "retryable": exit == 6,
+                "code": code, "message": message, "field": field, "status": self.status, "retryable": self.is_for_now(),
             });
             log(show::json(&json!({ "error": error })));
         } else {
@@ -410,8 +426,19 @@ mod tests {
         root.build();
         root.clone().debug_assert();
 
-        let made_by_hand =
-            ["serve", "init", "start", "stop", "status", "logs", "login", "setup-link", "sign-in-link", "help"];
+        let made_by_hand = [
+            "serve",
+            "init",
+            "start",
+            "stop",
+            "status",
+            "logs",
+            "login",
+            "watch",
+            "setup-link",
+            "sign-in-link",
+            "help",
+        ];
         let is_noun = |name: &str| !made_by_hand.contains(&name) && short(name).is_none();
         let nouns = root.get_subcommands().filter(|noun| is_noun(noun.get_name()));
         let commands: BTreeSet<_> = nouns

@@ -9,6 +9,7 @@ mod project;
 mod serve;
 mod show;
 mod time;
+mod watch;
 
 use std::process::ExitCode;
 
@@ -27,6 +28,7 @@ fn command() -> Command {
         .subcommand(links::setup_command().display_order(8))
         .subcommand(links::sign_in_command().display_order(9))
         .subcommand(login::command().display_order(7))
+        .subcommand(watch::command().display_order(0))
 }
 
 fn main() -> ExitCode {
@@ -42,6 +44,7 @@ fn main() -> ExitCode {
         Some(("setup-link", args)) => links::setup(args),
         Some(("sign-in-link", args)) => links::sign_in(args),
         Some(("login", args)) => login::run(args),
+        Some(("watch", args)) => watch::run(args),
         Some((name, args)) => background::run(name, args).unwrap_or_else(|| cli::run(name, args)),
         None => ExitCode::SUCCESS,
     }

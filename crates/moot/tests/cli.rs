@@ -7,6 +7,7 @@ use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, ExitStatus, Output, Stdio};
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -829,6 +830,201 @@ async fn login_and_send() {
     fs::write(&file, "{").unwrap();
     let (code, _, stderr) = run(home, &["channels"]);
     assert!(code == Some(1) && stderr.starts_with(&format!("Cannot read {}: ", file.display())), "{stderr}");
+}
+
+/// A running `moot watch`, whose lines threads collect.
+struct Watch {
+    child: Child,
+    events: mpsc::Receiver<String>,
+    notes: mpsc::Receiver<String>,
+}
+
+impl Watch {
+    /// Waits until it is there: from then on it misses nothing.
+    fn start(home: &Path, args: &[&str]) -> Self {
+        let mut child =
+            moot(home).arg("watch").args(args).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        fn lines(from: impl Read + Send + 'static) -> mpsc::Receiver<String> {
+            let (to, lines) = mpsc::channel();
+            thread::spawn(move || {
+                BufReader::new(from).lines().map_while(Result::ok).try_for_each(|line| to.send(line))
+            });
+            lines
+        }
+        let (events, notes) = (lines(child.stdout.take().unwrap()), lines(child.stderr.take().unwrap()));
+        let watch = Self { child, events, notes };
+        assert_eq!(watch.note(), "Watching Harbour Bikes as @mia. Ctrl+C stops it.");
+        watch
+    }
+
+    fn note(&self) -> String {
+        self.notes.recv_timeout(Duration::from_secs(20)).unwrap()
+    }
+
+    fn event(&self) -> Value {
+        serde_json::from_str(&self.events.recv_timeout(Duration::from_secs(20)).unwrap()).unwrap()
+    }
+
+    /// Its lines up to a message with this text.
+    fn until(&self, text: &str) -> Vec<Value> {
+        let mut all = Vec::new();
+        loop {
+            all.push(self.event());
+            if all[all.len() - 1]["data"]["message"]["text"] == text {
+                return all;
+            }
+        }
+    }
+
+    /// The exit code, and the lines that nobody has looked at.
+    fn end(mut self) -> (Option<i32>, Vec<String>, Vec<String>) {
+        let start = Instant::now();
+        while self.child.try_wait().unwrap().is_none() {
+            assert!(start.elapsed() < Duration::from_secs(10), "it still runs after 10 s");
+            thread::sleep(Duration::from_millis(10));
+        }
+        (self.child.wait().unwrap().code(), self.events.iter().collect(), self.notes.iter().collect())
+    }
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// Writes in `#general`.
+async fn say(server: &Server, cookie: &str, text: &str) {
+    let res = post(server, "message.send", cookie, json!({"channel": "general", "text": text}).to_string()).await;
+    assert_eq!(res.status(), 200);
+}
+
+#[tokio::test]
+async fn watch() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let (server, mia, there) = signed_in(home).await;
+    let invite: Value = post(&server, "invite.create", &mia, "{}".into()).await.json().await.unwrap();
+    let invite = invite["url"].as_str().unwrap().split_once("/invite#").unwrap().1;
+    let ben = come_in(&server, "invite", json!({"token": invite, "handle": "ben", "name": "Ben Okafor"})).await;
+    let ben = ben.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string();
+    // What the lines must be, from the operation.
+    let list = |since: &Value| -> Value {
+        let since = since.to_string();
+        let page = run(home, &["event", "list", "--json", "--limit", "500", "--since", &since]);
+        serde_json::from_str(&page.1).unwrap_or_else(|_| panic!("{}", page.2))
+    };
+    let (_, now, _) = run(home, &["event", "list", "--json"]);
+    let start = serde_json::from_str::<Value>(&now).unwrap()["seq"].clone();
+
+    let (all, mine) = (Watch::start(home, &[]), Watch::start(home, &["--mentions", "--json"]));
+    say(&server, &ben, "for nobody").await;
+    say(&server, &ben, "@mia for you").await;
+    say(&server, &mia, "@mia from yourself").await;
+    say(&server, &mia, "live").await;
+    let mut heard = all.until("live");
+    assert!(heard.iter().all(|event| event["type"] != "ping"), "{heard:?}");
+
+    // It happens while the server is away: another one has the folder, at another address.
+    let addr = server.addr.clone();
+    let data = home.join("data");
+    let start_at = |addr: &str| {
+        let env = [("MOOT_ADDR", addr), ("MOOT_TEST_LIMITS", "off")];
+        Server::start_ready(home, &["--data", data.to_str().unwrap()], &env)
+    };
+    server.end("-TERM").await;
+    let away = format!("Not connected to {there}: restarting. Trying again.");
+    assert_eq!([all.note(), mine.note()], [away.clone(), away]);
+    let other = start_at("127.0.0.1:0");
+    say(&other, &ben, "@mia while you were away").await;
+    say(&other, &ben, "for nobody again").await;
+    other.end("-TERM").await;
+    let server = start_at(&addr);
+    assert_eq!([all.note(), mine.note()], ["Connected again."; 2]);
+    say(&server, &ben, "@mia live again").await;
+
+    heard.extend(all.until("@mia live again"));
+    let texts: Vec<_> = heard.iter().filter_map(|event| event["data"]["message"]["text"].as_str()).collect();
+    let said = [
+        "for nobody",
+        "@mia for you",
+        "@mia from yourself",
+        "live",
+        "@mia while you were away",
+        "for nobody again",
+        "@mia live again",
+    ];
+    assert_eq!(texts, said, "each once, and in order");
+    assert_eq!(json!(heard), list(&start)["items"], "the same as from the operation");
+    let for_me = [mine.event(), mine.event(), mine.event()];
+    let for_me: Vec<_> = for_me.iter().map(|event| (&event["type"], &event["data"]["message"]["text"])).collect();
+    let created = json!("message.created");
+    let wanted = [json!(said[1]), json!(said[4]), json!(said[6])];
+    assert_eq!(for_me, wanted.iter().map(|text| (&created, text)).collect::<Vec<_>>());
+
+    // `moot watch | head -1`
+    let mut head = moot(home).arg("watch").stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let mut notes = BufReader::new(head.stderr.take().unwrap());
+    let mut note = String::new();
+    notes.read_line(&mut note).unwrap();
+    drop(head.stdout.take());
+    say(&server, &ben, "to nobody any more").await;
+    assert_eq!(head.wait().unwrap().code(), Some(0));
+    note.clear();
+    notes.read_to_string(&mut note).unwrap();
+    assert_eq!(note, "");
+
+    // The token ends, and so do they.
+    let tokens: Value = post(&server, "token.list", &mia, "{}".into()).await.json().await.unwrap();
+    let revoke = json!({"token_id": tokens["items"][0]["id"]}).to_string();
+    assert_eq!(post(&server, "token.revoke", &mia, revoke).await.status(), 200);
+    let again = format!("Your token does not work any more. Sign in again: moot login {there}");
+    let (code, _, notes) = all.end();
+    assert_eq!((code, notes), (Some(3), vec![again.clone()]));
+    let (code, events, notes) = mine.end();
+    assert_eq!((code, events), (Some(3), vec![]));
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    let error: Value = serde_json::from_str(&notes[0]).unwrap();
+    assert_eq!((&error["error"]["code"], &error["error"]["message"]), (&json!("unauthorized"), &json!(again)));
+
+    // At the start it does not try for ever: the address may be wrong.
+    assert_eq!(run(home, &["watch"]), (Some(3), String::new(), format!("{again}\n")));
+    let other = format!("{}/other", server.url());
+    let sign_in = format!("Sign in first: moot login {other}\n");
+    assert_eq!(run(home, &["watch", "--server", &other]), (Some(3), String::new(), sign_in));
+    assert_eq!(run(home, &["watch", "--server", "http://127.0.0.1:1/test"]).0, Some(6));
+}
+
+/// While it was away so much time went by that not all is there any more, or a backup was put back.
+#[tokio::test]
+async fn watch_goes_on_after_a_reset() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let (server, mia, _) = signed_in(home).await;
+    let (all, mine) = (Watch::start(home, &[]), Watch::start(home, &["--mentions"]));
+    say(&server, &mia, "before").await;
+    all.until("before");
+    let addr = server.addr.clone();
+    server.end("-TERM").await;
+    let store = Store::open(&home.join("data/workspaces/1/moot.db"), Kind::Workspace, Clock::default()).unwrap();
+    let start_over =
+        "DELETE FROM events WHERE seq < (SELECT max(seq) FROM events); UPDATE events SET seq = seq + 1000000";
+    store.write(move |tx, _| Ok(tx.execute_batch(start_over)?)).await.unwrap();
+    drop(store);
+    let env = [("MOOT_ADDR", addr.as_str()), ("MOOT_TEST_LIMITS", "off")];
+    let server = Server::start_ready(home, &["--data", home.join("data").to_str().unwrap()], &env);
+    for watch in [&all, &mine] {
+        assert!(watch.note().starts_with("Not connected to "));
+        assert_eq!(watch.note(), "Some of what happened is not there any more. It goes on from now.");
+        assert_eq!(watch.note(), "Connected again.");
+    }
+    say(&server, &mia, "after").await;
+    let heard = all.until("after");
+    assert_eq!(heard[0]["type"], "reset");
+    let messages = heard.iter().filter(|event| event["type"] == "message.created");
+    assert_eq!(messages.count(), 1, "{heard:?}");
+    assert!(mine.events.try_recv().is_err(), "a reset is no mention");
 }
 
 /// Piped, as everything here: data on stdout, and nothing else. How the tables look is tested in `show.rs`.
