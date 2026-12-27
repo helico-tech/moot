@@ -557,7 +557,7 @@ test.describe("with the demo team", () => {
     await expect(system).toBeVisible(); // it loads after the frame of the page
     await page.keyboard.press(tab);
     await expect(system).toBeFocused();
-    for (const name of ["Workspace", "Invites", "Account", "On this device", "Back to chat"]) {
+    for (const name of ["Workspace", "Invites", "People", "Account", "On this device", "Back to chat"]) {
       await page.keyboard.press(`Shift+${tab}`);
       await expect(page.getByRole("link", { name })).toBeFocused();
     }
