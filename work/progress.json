@@ -1,6 +1,6 @@
 {
   "project": "moot",
-  "updated": "2026-12-27T11:01:07.773Z",
+  "updated": "2026-12-27T11:02:13.189Z",
   "phase": "build",
   "now": "M4-05: an app on the phone: bringing M4-01 to M4-04 together",
   "milestones": [
@@ -273,7 +273,7 @@
       "gates": {
         "ci": "pass",
         "e2e": "pass",
-        "design": "fail",
+        "design": "pass",
         "security": "pass"
       },
       "stories": [
@@ -663,6 +663,10 @@
   ],
   "log": [
     {
+      "at": "2026-12-27T11:02:13.187Z",
+      "text": "M2.5 design pass"
+    },
+    {
       "at": "2026-12-27T11:01:07.772Z",
       "text": "M2.5 security pass"
     },
@@ -777,10 +781,6 @@
     {
       "at": "2026-12-27T09:03:19.586Z",
       "text": "M4-01 doing"
-    },
-    {
-      "at": "2026-12-27T09:02:49.645Z",
-      "text": "M3-03 doing"
     }
   ]
 }
