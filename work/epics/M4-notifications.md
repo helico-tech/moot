@@ -158,10 +158,12 @@ shows on a real phone.
 **Done when**
 
 - [ ] The gates `ci`, `e2e`, `design` and `security` of M4 are `pass`, and `work/design-review/M4.md` is written.
-- [ ] The owner tried it before the release, on an address with HTTPS: an iPhone and an Android phone with moot on the Home Screen, the
-      keyboard, a real push for each of two workspaces, pressing it, and signing in with a passkey in the app on the Home Screen.
-      No machine can check this (testing, "Not in v1").
-- [ ] README and CHANGELOG say what works now.
+- [ ] The owner tried it before the release, on an address with HTTPS: an iPhone with moot on the Home Screen, the keyboard, a real push
+      for each of two workspaces, pressing it, and signing in with a passkey in the app on the Home Screen. No machine can check this
+      (testing, "Not in v1").
+- [ ] The same in Chrome in an Android emulator with Google Play, as far as that goes: the owner has no Android phone. What could not be
+      tried there is in the commit. The release does not wait for a real one.
+- [ ] README and CHANGELOG say what works now, and that Android was tried in an emulator only.
 - [ ] `just release 0.6.0` ends without an error (release 6): tag, GitHub release, image, formula.
 - [ ] On the owner's Mac: upgraded with Homebrew, `moot --version` prints `moot 0.6.0`, the service runs.
 - [ ] `work/progress.json` has M4 as `released`, `v0.6.0`, in Homebrew.
