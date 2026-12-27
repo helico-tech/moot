@@ -76,19 +76,28 @@ pub fn run(args: &ArgMatches) -> Result<(), String> {
     let addr = args.get_one::<String>("addr").map_or("", String::as_str);
     let url = args.get_one::<String>("url").cloned();
 
+    let max_upload = max_upload()?;
+
     // Until this function ends, so also while the last write finishes.
     let _lock = data.as_deref().map(lock).transpose()?;
     let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
-    let done = runtime.block_on(serve(data.as_deref(), addr, url));
+    let done = runtime.block_on(serve(data.as_deref(), addr, url, max_upload));
     // A write that is still running may finish.
     runtime.shutdown_timeout(Duration::from_secs(1));
     done
 }
 
+/// The most bytes in one file.
+fn max_upload() -> Result<u64, String> {
+    let Some(most) = std::env::var_os("MOOT_MAX_UPLOAD") else { return Ok(Settings::default().max_upload) };
+    let most = most.to_str().and_then(|most| most.parse().ok()).filter(|most| *most > 0);
+    Ok(most.ok_or("Write MOOT_MAX_UPLOAD as a number of bytes, like 50000000.")?)
+}
+
 /// Without a data folder: the demo.
-async fn serve(data: Option<&Path>, addr: &str, url: Option<String>) -> Result<(), String> {
+async fn serve(data: Option<&Path>, addr: &str, url: Option<String>, max_upload: u64) -> Result<(), String> {
     let (clock, limits) = clock_and_limits()?;
-    let settings = Settings { clock, url, limits, ..Default::default() };
+    let settings = Settings { clock, url, limits, max_upload, ..Default::default() };
     let server = match data {
         Some(data) => Server::open(data, settings).await,
         None => demo::server(settings).await,

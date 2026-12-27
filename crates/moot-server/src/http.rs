@@ -4,11 +4,11 @@ use std::collections::HashMap;
 use std::convert::Infallible;
 use std::future::poll_fn;
 use std::net::SocketAddr;
-use std::pin::pin;
+use std::pin::{Pin, pin};
 use std::sync::LazyLock;
 use std::time::Duration;
 
-use axum::body::{Body, HttpBody};
+use axum::body::{Body, Bytes, HttpBody};
 use axum::extract::rejection::PathRejection;
 use axum::extract::{ConnectInfo, FromRequestParts, Path, State};
 use axum::http::request::Parts;
@@ -28,7 +28,7 @@ use tokio::time::{sleep, timeout};
 
 use crate::auth::Browser;
 use crate::ops::{self, Cx, Place, invalid};
-use crate::{App, Server, auth, events, log, mcp, passkeys, store};
+use crate::{App, Server, auth, events, files, log, mcp, passkeys, store};
 
 /// The most bytes of JSON in one request.
 pub const MAX_BODY: usize = 256 * 1024;
@@ -93,7 +93,7 @@ async fn of_a_workspace(
 }
 
 /// What stands in the path, by its name in the route.
-type Id = Result<Path<HashMap<String, String>>, PathRejection>;
+pub type Id = Result<Path<HashMap<String, String>>, PathRejection>;
 
 async fn operation(place: Place, peer: SocketAddr, id: Id, headers: HeaderMap, body: Body) -> Result<Response, Fail> {
     let (shared, app) = place.parts();
@@ -116,19 +116,27 @@ async fn operation(place: Place, peer: SocketAddr, id: Id, headers: HeaderMap, b
     Ok(res)
 }
 
-fn broke_off() -> ApiError {
+pub fn broke_off() -> ApiError {
     invalid("The request broke off.")
 }
 
-async fn read(body: Body) -> Result<Vec<u8>, ApiError> {
-    let mut body = pin!(body);
+/// The next bytes of a body. `None`: that was all of it.
+pub async fn frame(body: &mut Body) -> Result<Option<Bytes>, ApiError> {
+    while let Some(frame) = poll_fn(|cx| Pin::new(&mut *body).poll_frame(cx)).await {
+        // The other kind of frame is a header at the end.
+        if let Ok(data) = frame.map_err(|_| broke_off())?.into_data() {
+            return Ok(Some(data));
+        }
+    }
+    Ok(None)
+}
+
+async fn read(mut body: Body) -> Result<Vec<u8>, ApiError> {
     let (mut all, mut size) = (Vec::new(), 0);
-    while let Some(frame) = poll_fn(|cx| body.as_mut().poll_frame(cx)).await {
-        let frame = frame.map_err(|_| broke_off())?;
-        let Some(data) = frame.data_ref() else { continue };
+    while let Some(data) = frame(&mut body).await? {
         size += data.len();
         if size <= MAX_BODY {
-            all.extend_from_slice(data);
+            all.extend_from_slice(&data);
         } else if size > MAX_WASTE {
             break;
         }
@@ -167,6 +175,8 @@ pub fn router(server: Server) -> Router {
         .route("/api/v1/openapi.json", get(openapi))
         .route("/{workspace}/api/v1/{op}", post(of_a_workspace))
         .route("/{workspace}/api/v1/events", get(events::stream))
+        .route("/{workspace}/api/v1/files", post(files::upload))
+        .route("/{workspace}/files/{id}/{name}", get(files::download))
         .route("/{workspace}/mcp", mcp)
         // `{*rest}` is at least one character.
         .route("/api", any(nothing))
@@ -200,8 +210,12 @@ async fn clean_up(server: &Server) {
         log(format_args!("The clean-up failed: {e}"));
     }
     for app in server.workspaces() {
-        if let Err(e) = app.store.write(move |tx, _| store::clean_up(tx, now)).await {
-            log(format_args!("The clean-up of /{} failed: {e}", app.address));
+        let done = match app.store.write(move |tx, _| store::clean_up(tx, now)).await {
+            Ok(loose) => app.files.clean_up(&app.store, now, loose).await,
+            Err(e) => Err(e.into()),
+        };
+        if let Err(e) = done {
+            log(format_args!("The clean-up of /{} failed: {}", app.address, e.message));
         }
     }
 }

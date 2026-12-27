@@ -1,0 +1,686 @@
+//! What people upload: the bytes on disk, and the two routes that take them in and hand them out. contract.md, section 7.
+
+use std::collections::HashMap;
+use std::fs;
+use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::net::SocketAddr;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::task::{Context, Poll, ready};
+use std::time::UNIX_EPOCH;
+
+use axum::Json;
+use axum::body::{Body, Bytes, HttpBody};
+use axum::extract::{ConnectInfo, Query};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use hyper::body::{Frame, SizeHint};
+use moot_api::{ApiError, ErrorCode, File, Time};
+use sha2::{Digest, Sha256};
+use tokio::task::{JoinHandle, spawn_blocking};
+use tokio::time::timeout;
+
+use crate::auth::{self, Browser};
+use crate::folder::{make_folder, sync};
+use crate::http::{At, Fail, Id, broke_off, frame};
+use crate::ops::file::{find, gone};
+use crate::ops::{Cx, invalid};
+use crate::store::{self, NewFile, Store};
+use crate::{App, limits, log, text};
+
+/// How much goes to or from the disk at once.
+const PIECE: usize = 256 * 1024;
+/// How much of a file that is refused is read all the same, only to be thrown away.
+const MAX_WASTE: usize = 10_000_000;
+/// How long bytes without a row stay: they may be of an upload that is not done yet.
+const KEPT: i64 = 3_600_000;
+
+/// The files of one workspace, each under the sha256 of its bytes: `<first two digits>/<all 64>`, and `tmp/` for what is still
+/// coming in.
+#[derive(Debug, Default)]
+pub struct Files {
+    /// `None`: they are in `memory`, as for the made-up team.
+    folder: Option<PathBuf>,
+    memory: Mutex<HashMap<String, Bytes>>,
+    /// Held while bytes get their place and their row, and while it is looked up whether bytes have a row and they go. So nobody
+    /// takes away the bytes of an upload that has the same ones.
+    turn: tokio::sync::Mutex<()>,
+}
+
+/// An upload on its way. Dropped, it leaves nothing.
+struct Part {
+    /// `None`: it all stays in `waiting`.
+    file: Option<Temp>,
+    /// What is not in the file yet.
+    waiting: Vec<u8>,
+    hash: Sha256,
+    /// The first bytes: they say what it is.
+    head: Vec<u8>,
+    size: u64,
+}
+
+/// A file in `tmp/`, until it is moved.
+struct Temp {
+    file: fs::File,
+    path: PathBuf,
+}
+
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+impl Part {
+    async fn push(mut self, data: &[u8]) -> Result<Self, ApiError> {
+        self.size += data.len() as u64;
+        self.head.extend(data.iter().take(HEAD - self.head.len()));
+        self.waiting.extend_from_slice(data);
+        if self.file.is_none() || self.waiting.len() < PIECE {
+            return Ok(self);
+        }
+        on_disk(move || self.write().map(|()| self)).await
+    }
+
+    fn write(&mut self) -> io::Result<()> {
+        if let Some(Temp { file, .. }) = &mut self.file {
+            file.write_all(&self.waiting)?;
+            self.hash.update(&self.waiting);
+            self.waiting.clear();
+        }
+        Ok(())
+    }
+
+    /// All of it is there: on disk, and with its sha256.
+    async fn end(mut self) -> Result<(Self, String), ApiError> {
+        on_disk(move || {
+            self.write()?;
+            if let Some(Temp { file, .. }) = &self.file {
+                file.sync_all()?;
+            }
+            self.hash.update(&self.waiting);
+            let sha256 = self.hash.finalize_reset().iter().map(|b| format!("{b:02x}")).collect();
+            Ok((self, sha256))
+        })
+        .await
+    }
+}
+
+impl Files {
+    pub fn new(folder: Option<PathBuf>) -> Self {
+        Self { folder, ..Self::default() }
+    }
+
+    fn memory(&self) -> MutexGuard<'_, HashMap<String, Bytes>> {
+        self.memory.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    async fn begin(&self) -> Result<Part, ApiError> {
+        let file = match &self.folder {
+            None => None,
+            Some(folder) => {
+                let (folder, name) = (folder.join("tmp"), auth::secret()?);
+                let open = move || {
+                    make_folder(&folder)?;
+                    let path = folder.join(name);
+                    let file = fs::File::options().write(true).create_new(true).mode(0o600).open(&path)?;
+                    Ok(Temp { file, path })
+                };
+                Some(on_disk(open).await?)
+            }
+        };
+        Ok(Part { file, waiting: Vec::new(), hash: Sha256::new(), head: Vec::new(), size: 0 })
+    }
+
+    /// Puts the bytes in their place, and then writes the row. When that fails the bytes go again.
+    async fn keep(
+        &self,
+        store: &Arc<Store>,
+        part: Part,
+        user_id: i64,
+        file: NewFile,
+        now: Time,
+    ) -> Result<File, ApiError> {
+        let _turn = self.turn.lock().await;
+        let sha256 = file.sha256.clone();
+        match (&self.folder, part.file) {
+            (Some(folder), Some(temp)) => {
+                let (folder, sha256) = (folder.clone(), sha256.clone());
+                on_disk(move || place(&folder, &temp, &sha256)).await?;
+            }
+            _ => drop(self.memory().insert(sha256.clone(), part.waiting.into())),
+        }
+        let row = store.write(move |tx, _| store::add_file(tx, user_id, &file, now)).await;
+        if row.is_err() {
+            self.take_away(store, vec![sha256]).await;
+        }
+        Ok(row?)
+    }
+
+    /// Removes these bytes, but for those that a row still names. What cannot be removed now goes with a clean-up.
+    pub async fn remove(&self, store: &Arc<Store>, all: Vec<String>) {
+        if !all.is_empty() {
+            let _turn = self.turn.lock().await;
+            self.take_away(store, all).await;
+        }
+    }
+
+    /// The same, for who has the turn.
+    async fn take_away(&self, store: &Arc<Store>, mut all: Vec<String>) {
+        let unnamed = store.read(move |tx| {
+            let mut unnamed = Vec::new();
+            for sha256 in all.drain(..) {
+                if !store::is_named(tx, &sha256)? {
+                    unnamed.push(sha256);
+                }
+            }
+            Ok(unnamed)
+        });
+        let failed = |e: &dyn std::fmt::Display| log(format_args!("Cannot remove what is left of a file: {e}"));
+        let unnamed = match unnamed.await {
+            Ok(unnamed) => unnamed,
+            Err(e) => return failed(&e),
+        };
+        let Some(folder) = self.folder.clone() else {
+            return self.memory().retain(|sha256, _| !unnamed.contains(sha256));
+        };
+        let removed = on_disk(move || {
+            for sha256 in unnamed {
+                match fs::remove_file(path(&folder, &sha256)) {
+                    Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                    _ => {}
+                }
+            }
+            Ok(())
+        });
+        if let Err(e) = removed.await {
+            failed(&e.message);
+        }
+    }
+
+    /// Removes what a crash left: parts of uploads, and bytes without a row. `loose`: the clean-up has just removed their rows.
+    pub async fn clean_up(&self, store: &Arc<Store>, now: Time, loose: Vec<String>) -> Result<(), ApiError> {
+        self.remove(store, loose).await;
+        let Some(folder) = self.folder.clone() else { return Ok(()) };
+        let old = on_disk(move || old_bytes(&folder, now.0 - KEPT)).await?;
+        let named = store.read(store::all_named).await?;
+        // Looks again whether they have a row, when nobody can write one.
+        self.remove(store, old.into_iter().filter(|sha256| !named.contains(sha256)).collect()).await;
+        Ok(())
+    }
+
+    /// So many bytes of a file, from this one on.
+    async fn read(&self, sha256: &str, start: u64, count: u64) -> io::Result<Body> {
+        let Some(folder) = &self.folder else {
+            let all = self.memory().get(sha256).cloned().ok_or(io::ErrorKind::NotFound)?;
+            return Ok(all.slice(start as usize..(start + count) as usize).into());
+        };
+        let path = path(folder, sha256);
+        let open = move || {
+            let mut file = fs::File::open(path)?;
+            file.seek(SeekFrom::Start(start))?;
+            Ok::<_, io::Error>(file)
+        };
+        let file = spawn_blocking(open).await??;
+        Ok(Body::new(Pieces { left: count, next: Some(next_piece(file, count)) }))
+    }
+}
+
+fn path(folder: &Path, sha256: &str) -> PathBuf {
+    folder.join(sha256.get(..2).unwrap_or_default()).join(sha256)
+}
+
+/// Moves an upload to where its bytes stay. After a power cut they are still there: the row comes next.
+fn place(files: &Path, temp: &Temp, sha256: &str) -> io::Result<()> {
+    let to = path(files, sha256);
+    let folder = to.parent().unwrap_or(files);
+    let new = !folder.exists();
+    make_folder(folder)?;
+    fs::rename(&temp.path, &to)?;
+    sync(folder)?;
+    if new {
+        sync(files)?;
+        // `files/` itself may be new too.
+        files.parent().map_or(Ok(()), sync)?;
+    }
+    Ok(())
+}
+
+/// The names of all bytes from before a moment. Parts of uploads from before it go at once.
+fn old_bytes(files: &Path, before: i64) -> io::Result<Vec<String>> {
+    let inside = |folder: &Path| match fs::read_dir(folder) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        all => all?.collect::<io::Result<Vec<_>>>(),
+    };
+    let is_old = |entry: &fs::DirEntry| {
+        // Not there any more: somebody else was first.
+        let Ok(changed) = entry.metadata().and_then(|about| about.modified()) else { return false };
+        changed.duration_since(UNIX_EPOCH).is_ok_and(|at| at.as_millis() as i64 <= before)
+    };
+    let mut old = Vec::new();
+    for folder in inside(files)? {
+        let (name, is_folder) = (folder.file_name(), folder.file_type()?.is_dir());
+        if !is_folder {
+            continue;
+        }
+        for entry in inside(&folder.path())?.into_iter().filter(is_old) {
+            if name == "tmp" {
+                fs::remove_file(entry.path())?;
+            } else if let Ok(sha256) = entry.file_name().into_string()
+                && sha256.len() == 64
+                && path(files, &sha256) == entry.path()
+            {
+                old.push(sha256);
+            }
+        }
+    }
+    Ok(old)
+}
+
+/// Runs something that waits for the disk. What went wrong goes to the log, and the caller gets a sentence.
+async fn on_disk<T: Send + 'static>(work: impl FnOnce() -> io::Result<T> + Send + 'static) -> Result<T, ApiError> {
+    spawn_blocking(work).await.unwrap_or_else(|e| Err(e.into())).map_err(failed)
+}
+
+fn failed(e: io::Error) -> ApiError {
+    if !matches!(e.kind(), io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded) {
+        return store::Error::from(e).into();
+    }
+    log(format_args!("Error: {e}"));
+    store::disk_full()
+}
+
+/// A part of a file on its way out. It reads one piece ahead, and no thread waits for a client that is slow.
+struct Pieces {
+    left: u64,
+    next: Option<Reading>,
+}
+
+type Reading = JoinHandle<io::Result<(fs::File, Bytes)>>;
+
+fn next_piece(mut file: fs::File, left: u64) -> Reading {
+    spawn_blocking(move || {
+        let mut piece = vec![0; left.min(PIECE as u64) as usize];
+        file.read_exact(&mut piece)?;
+        Ok((file, piece.into()))
+    })
+}
+
+impl HttpBody for Pieces {
+    type Data = Bytes;
+    type Error = io::Error;
+
+    fn poll_frame(mut self: Pin<&mut Self>, cx: &mut Context) -> Poll<Option<io::Result<Frame<Bytes>>>> {
+        let Some(next) = &mut self.next else { return Poll::Ready(None) };
+        let read = ready!(Pin::new(next).poll(cx)).unwrap_or_else(|e| Err(e.into()));
+        self.next = None;
+        Poll::Ready(Some(read.map(|(file, piece)| {
+            self.left -= piece.len() as u64;
+            self.next = (self.left > 0).then(|| next_piece(file, self.left));
+            Frame::data(piece)
+        })))
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.left == 0
+    }
+
+    fn size_hint(&self) -> SizeHint {
+        SizeHint::with_exact(self.left)
+    }
+}
+
+/// What a browser shows in place. Everything else is a download.
+const SHOWN: [&str; 13] = [
+    "image/png",
+    "image/jpeg",
+    "image/gif",
+    "image/webp",
+    "image/avif",
+    "video/mp4",
+    "video/quicktime",
+    "audio/mp4",
+    "video/webm",
+    "audio/mpeg",
+    "audio/ogg",
+    "audio/wav",
+    "application/pdf",
+];
+/// How many bytes `found` looks at.
+const HEAD: usize = 12;
+
+/// The one of [`SHOWN`] that these first bytes are.
+fn found(head: &[u8]) -> Option<&'static str> {
+    let at = |from: usize| head.get(from..).unwrap_or_default();
+    Some(match head {
+        _ if head.starts_with(b"\x89PNG\r\n\x1a\n") => "image/png",
+        _ if head.starts_with(b"\xff\xd8\xff") => "image/jpeg",
+        _ if head.starts_with(b"GIF87a") || head.starts_with(b"GIF89a") => "image/gif",
+        _ if head.starts_with(b"RIFF") && at(8).starts_with(b"WEBP") => "image/webp",
+        _ if head.starts_with(b"RIFF") && at(8).starts_with(b"WAVE") => "audio/wav",
+        _ if at(4).starts_with(b"ftyp") => match at(8) {
+            b"avif" => "image/avif",
+            b"qt  " => "video/quicktime",
+            b"M4A " => "audio/mp4",
+            b"isom" | b"iso2" | b"mp41" | b"mp42" | b"avc1" | b"M4V " => "video/mp4",
+            _ => return None,
+        },
+        _ if head.starts_with(b"\x1a\x45\xdf\xa3") => "video/webm",
+        _ if [&b"ID3"[..], b"\xff\xfb", b"\xff\xf3", b"\xff\xf2"].iter().any(|b| head.starts_with(b)) => "audio/mpeg",
+        _ if head.starts_with(b"OggS") => "audio/ogg",
+        _ if head.starts_with(b"%PDF-") => "application/pdf",
+        _ => return None,
+    })
+}
+
+/// The type of a file: what its first bytes are, and else what the client says, as long as nothing is shown because of that.
+fn kind(head: &[u8], said: Option<&str>) -> String {
+    let said = said.and_then(|said| said.split(';').next()).unwrap_or_default().trim().to_ascii_lowercase();
+    let token =
+        |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$&-^_.+".contains(&b));
+    let fine = said.len() <= 127 && said.split_once('/').is_some_and(|(kind, sub)| token(kind) && token(sub));
+    match found(head) {
+        Some(kind) => kind.into(),
+        None if fine && !SHOWN.contains(&said.as_str()) && said != "text/html" => said,
+        None => "application/octet-stream".into(),
+    }
+}
+
+/// `50 MB`
+fn size(bytes: u64) -> String {
+    let (count, unit) = match bytes {
+        1_000_000.. => (bytes as f64 / 1e6, "MB"),
+        1_000.. => (bytes as f64 / 1e3, "KB"),
+        _ => (bytes as f64, "bytes"),
+    };
+    format!("{} {unit}", (count * 10.0).round() / 10.0)
+}
+
+/// `POST /<workspace>/api/v1/files?name=plan.pdf`: the bytes are the body.
+pub async fn upload(
+    At(app): At,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    Query(asked): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+    mut body: Body,
+) -> Result<Response, Fail> {
+    let asks = auth::identify(&app, Some(&app), &headers).await;
+    let taken = match asks {
+        Err(e) => Err(e),
+        Ok(asks) => {
+            let address = auth::address(&app, &headers, peer.ip());
+            let cx = Cx { asks, address, browser: Browser::of(&app, &headers) };
+            let file = take(&app, &cx, &asked, &headers, &mut body).await;
+            auth::touch(&app, Some(&app), &cx).await;
+            file.map(|file| (file, cx.browser.cookie()))
+        }
+    };
+    match taken {
+        Ok((file, cookie)) => {
+            let mut res = ([(header::CACHE_CONTROL, "no-store")], Json(file)).into_response();
+            if let Some(cookie) = cookie {
+                res.headers_mut().insert(header::SET_COOKIE, cookie);
+            }
+            Ok(res)
+        }
+        Err(e) => {
+            // The answer goes out at once. A client that is still sending when the connection closes would not see it.
+            let most = app.times.body;
+            tokio::spawn(timeout(most, async move {
+                let mut wasted = 0;
+                while let Ok(Some(data)) = frame(&mut body).await
+                    && wasted < MAX_WASTE
+                {
+                    wasted += data.len();
+                }
+            }));
+            Err(e.into())
+        }
+    }
+}
+
+async fn take(
+    app: &App,
+    cx: &Cx,
+    asked: &HashMap<String, String>,
+    headers: &HeaderMap,
+    body: &mut Body,
+) -> Result<File, ApiError> {
+    // In the order of an operation: contract.md, section 1, "Errors".
+    if cx.asks.caller.is_none() {
+        cx.account()?;
+    }
+    if app.limits {
+        app.buckets.check(cx, limits::UPLOAD)?;
+    }
+    let me = cx.caller()?.id;
+    let name = asked.get("name").ok_or_else(|| invalid("Say what the file is called: ?name=plan.pdf.").at("name"))?;
+    let name = text::file_name(name);
+    let header = |name| headers.get(name).and_then(|v: &HeaderValue| v.to_str().ok());
+    let limit = app.max_upload;
+    let too_big = || ApiError::new(ErrorCode::TooLarge, format!("{name} is too big. The limit is {}.", size(limit)));
+    if header(header::CONTENT_LENGTH).and_then(|v| v.parse().ok()).is_some_and(|length: u64| length > limit) {
+        return Err(too_big());
+    }
+
+    let mut part = app.files.begin().await?;
+    // A large file takes its time on a slow line: it is between two pieces that nobody waits for long.
+    while let Some(data) = timeout(app.times.body, frame(body)).await.unwrap_or_else(|_| Err(broke_off()))? {
+        if part.size + data.len() as u64 > limit {
+            return Err(too_big());
+        }
+        part = part.push(&data).await?;
+    }
+    if part.size == 0 {
+        return Err(invalid("This file is empty."));
+    }
+    let kind = kind(&part.head, header(header::CONTENT_TYPE));
+    let side = |name: &str| asked.get(name)?.parse::<u16>().ok().filter(|side| *side > 0);
+    let shown = side("width").zip(side("height")).filter(|_| kind.starts_with("image/"));
+    let app = app.clone();
+    // From here on it does not matter whether the client is still there.
+    let keep = async move {
+        let size = part.size;
+        let (part, sha256) = part.end().await?;
+        let file = NewFile { name, kind, size, sha256, shown };
+        app.files.keep(&app.store, part, me, file, app.clock.now()).await
+    };
+    auth::to_the_end(keep).await
+}
+
+/// `GET /<workspace>/files/{id}/{name}`: any name gives the file.
+pub async fn download(At(app): At, id: Id, headers: HeaderMap) -> Result<Response, Fail> {
+    // Not whether it comes from our own pages: on plain HTTP a browser does not say that of an image, and this changes nothing.
+    let asks = auth::who(&app, Some(&app), &headers).await?;
+    let me = asks.caller()?.id;
+    let id = id.ok().and_then(|path| path.get("id")?.parse().ok()).ok_or_else(gone)?;
+    let (file, sha256) = find(&app, me, id).await?;
+
+    let tag = format!("\"{sha256}\"");
+    let has = |given: &HeaderValue| {
+        let given = given.to_str().unwrap_or_default();
+        given.trim() == "*" || given.split(',').any(|one| one.trim().trim_start_matches("W/") == tag)
+    };
+    if headers.get_all(header::IF_NONE_MATCH).iter().any(has) {
+        let mut res = StatusCode::NOT_MODIFIED.into_response();
+        describe(res.headers_mut(), &file, &tag);
+        return Ok(res);
+    }
+
+    // With `If-Range` a client goes on with what it has, when that is of this file.
+    let goes_on = headers.get(header::IF_RANGE).is_none_or(|has| has.as_bytes() == tag.as_bytes());
+    let part = match headers.get(header::RANGE).filter(|_| goes_on) {
+        Some(asked) => range(asked.to_str().unwrap_or_default(), file.size),
+        None => Range::Whole,
+    };
+    let (status, start, count) = match part {
+        Range::Whole => (StatusCode::OK, 0, file.size),
+        Range::Part { start, count } => (StatusCode::PARTIAL_CONTENT, start, count),
+        Range::Bad => {
+            let mut res = Fail::from(invalid("This file has no such part.")).into_response();
+            *res.status_mut() = StatusCode::RANGE_NOT_SATISFIABLE;
+            put(res.headers_mut(), header::CONTENT_RANGE, &format!("bytes */{}", file.size));
+            return Ok(res);
+        }
+    };
+    let body = app.files.read(&sha256, start, count).await.map_err(|e| {
+        log(format_args!("Cannot read file {id} of /{}: {e}", app.address));
+        // Nothing brings it back, and trying again does not help.
+        if e.kind() == io::ErrorKind::NotFound { gone() } else { failed(e) }
+    })?;
+    let mut res = (status, body).into_response();
+    describe(res.headers_mut(), &file, &tag);
+    put(res.headers_mut(), header::CONTENT_LENGTH, &count.to_string());
+    if status == StatusCode::PARTIAL_CONTENT {
+        let range = format!("bytes {start}-{}/{}", start + count - 1, file.size);
+        put(res.headers_mut(), header::CONTENT_RANGE, &range);
+    }
+    Ok(res)
+}
+
+fn put(headers: &mut HeaderMap, name: HeaderName, value: &str) {
+    if let Ok(value) = HeaderValue::from_str(value) {
+        headers.insert(name, value);
+    }
+}
+
+/// What a browser is told about a file. Whatever is in it, it never runs as a page of moot.
+fn describe(headers: &mut HeaderMap, file: &File, tag: &str) {
+    let shown = SHOWN.contains(&file.r#type.as_str());
+    let plain = |c: char| if c.is_ascii() && !matches!(c, '"' | '\\') { c } else { '_' };
+    let (way, name) = (if shown { "inline" } else { "attachment" }, file.name.chars().map(plain).collect::<String>());
+    let name = format!("{way}; filename=\"{name}\"; filename*=UTF-8''{}", text::percent_encoded(&file.name));
+    let policy = "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox";
+    for (header, value) in [
+        (header::CONTENT_TYPE, if shown { &file.r#type } else { "application/octet-stream" }),
+        (header::CONTENT_DISPOSITION, &name),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (header::CONTENT_SECURITY_POLICY, policy),
+        (HeaderName::from_static("cross-origin-resource-policy"), "same-origin"),
+        // The browser asks each time, so whoever leaves the channel has no more access.
+        (header::CACHE_CONTROL, "private, no-cache"),
+        (header::ETAG, tag),
+        (header::ACCEPT_RANGES, "bytes"),
+    ] {
+        put(headers, header, value);
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum Range {
+    Whole,
+    Part { start: u64, count: u64 },
+    Bad,
+}
+
+/// `bytes=0-499`, `bytes=500-` or `bytes=-500`: the last 500.
+fn range(asked: &str, size: u64) -> Range {
+    // More than one part: the whole file is a right answer too.
+    if asked.contains(',') {
+        return Range::Whole;
+    }
+    let number = |text: &str| if text.bytes().all(|b| b.is_ascii_digit()) { text.parse::<u64>().ok() } else { None };
+    let Some((from, to)) = asked.trim().strip_prefix("bytes=").and_then(|part| part.split_once('-')) else {
+        return Range::Bad;
+    };
+    let (start, end) = match (number(from), number(to)) {
+        (Some(start), Some(last)) if start <= last => (start, size.min(last.saturating_add(1))),
+        (Some(start), None) if to.is_empty() => (start, size),
+        (None, Some(count)) if from.is_empty() => (size.saturating_sub(count), size),
+        _ => return Range::Bad,
+    };
+    if start < end { Range::Part { start, count: end - start } } else { Range::Bad }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_first_bytes_say_what_it_is() {
+        for (head, said, is) in [
+            (&b"\x89PNG\r\n\x1a\nIHDR"[..], Some("text/html"), "image/png"),
+            (b"\xff\xd8\xff\xe0", None, "image/jpeg"),
+            (b"GIF87a", None, "image/gif"),
+            (b"GIF89a=1;/*<script", Some("text/javascript"), "image/gif"),
+            (b"RIFF\0\0\0\0WEBP", None, "image/webp"),
+            (b"RIFF\0\0\0\0WAVE", None, "audio/wav"),
+            (b"RIFF\0\0\0\0AVI ", Some("video/avi"), "video/avi"),
+            (b"\0\0\0\x1cftypavif", None, "image/avif"),
+            (b"\0\0\0\x1cftypqt  ", None, "video/quicktime"),
+            (b"\0\0\0\x1cftypM4A ", None, "audio/mp4"),
+            (b"\0\0\0\x1cftypisom", None, "video/mp4"),
+            (b"\0\0\0\x1cftypM4V ", None, "video/mp4"),
+            (b"\0\0\0\x1cftypheic", Some("image/heic"), "image/heic"),
+            (b"\0\0\0\x1cftypheic", Some("video/mp4"), "application/octet-stream"),
+            (b"\x1a\x45\xdf\xa3", None, "video/webm"),
+            (b"ID3\x04", None, "audio/mpeg"),
+            (b"\xff\xfb\x90", None, "audio/mpeg"),
+            (b"OggS", None, "audio/ogg"),
+            (b"%PDF-1.7", Some("text/plain"), "application/pdf"),
+            (b"<html>", Some("image/png"), "application/octet-stream"),
+            (b"<html>", Some("Text/HTML; charset=utf-8"), "application/octet-stream"),
+            (b"<svg>", Some("image/svg+xml"), "image/svg+xml"),
+            (b"hi", Some("Text/Plain; charset=utf-8"), "text/plain"),
+            (b"hi", None, "application/octet-stream"),
+            (b"hi", Some("text"), "application/octet-stream"),
+            (b"hi", Some("text/"), "application/octet-stream"),
+            (b"hi", Some("a/b/c"), "application/octet-stream"),
+            (b"hi", Some("te xt/plain"), "application/octet-stream"),
+            (b"hi", Some(&format!("a/{}", "b".repeat(126))), "application/octet-stream"),
+            (b"", None, "application/octet-stream"),
+        ] {
+            assert_eq!(kind(head, said), is, "{head:?}, {said:?}");
+        }
+    }
+
+    #[test]
+    fn a_part_of_a_file() {
+        let part = |start, count| Range::Part { start, count };
+        for (asked, is) in [
+            ("bytes=0-0", part(0, 1)),
+            ("bytes=2-4", part(2, 3)),
+            ("bytes=2-", part(2, 8)),
+            ("bytes=2-99", part(2, 8)),
+            ("bytes=0-18446744073709551615", part(0, 10)),
+            ("bytes=-3", part(7, 3)),
+            ("bytes=-99", part(0, 10)),
+            ("bytes=0-1,4-5", Range::Whole),
+            ("bytes=10-", Range::Bad),
+            ("bytes=-0", Range::Bad),
+            ("bytes=4-2", Range::Bad),
+            ("bytes=-", Range::Bad),
+            ("bytes=+1-2", Range::Bad),
+            ("bytes=a-b", Range::Bad),
+            ("bytes=99999999999999999999-", Range::Bad),
+            ("lines=1-2", Range::Bad),
+            ("", Range::Bad),
+        ] {
+            assert_eq!(range(asked, 10), is, "{asked}");
+        }
+    }
+
+    #[test]
+    fn a_size_in_words() {
+        for (bytes, words) in [
+            (50_000_000, "50 MB"),
+            (1_000_000, "1 MB"),
+            (1 << 20, "1 MB"),
+            (2_560_000, "2.6 MB"),
+            (1_500, "1.5 KB"),
+            (9, "9 bytes"),
+        ] {
+            assert_eq!(size(bytes), words);
+        }
+    }
+
+    /// The disk cannot be filled in a test. The sentence is that of a full database.
+    #[test]
+    fn a_full_disk_says_so() {
+        let e = failed(io::ErrorKind::StorageFull.into());
+        assert_eq!((e.code, e.message.contains("disk is full")), (ErrorCode::Unavailable, true));
+        assert_eq!(failed(io::ErrorKind::PermissionDenied.into()).code, ErrorCode::Internal);
+    }
+}
