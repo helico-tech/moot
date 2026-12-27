@@ -71,6 +71,8 @@ before M5-09, which keeps its number.
 - [ ] `moot login <url>/<workspace>` does what contract 1 ("On the command line") says: it takes a token that was made in the
       browser, asked for without showing it (`rpassword`) or from stdin. The config file can be read by its owner
       only. A stored login comes before the default of `--server`.
+- [ ] In a project folder (contract 1) `moot login` needs no address when the server has one workspace. Commands there use the login that is stored for that
+      address and never another one; without one they say which `moot login` to type.
 - [ ] `moot send`, `moot log`, `moot channels` and `moot find` run the operations of the table in contract 1. `moot send @ben "hi"` opens the
       direct message.
 - [ ] Output follows contract 1: data only on stdout, notes on stderr, tables for people, one compact line with `--json`, lists in their

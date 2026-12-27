@@ -9,7 +9,7 @@ The order of the work. One milestone at a time, its stories from top to bottom, 
 | 2 | [M1 Core chat](epics/M1-core-chat.md) | 0.2.0 | set up a workspace, invite people, and talk with them live in public channels |
 | 3 | [M2 Conversations](epics/M2-conversations.md) | 0.3.0 | see what is new and what is for them, answer in threads, react, and talk in private |
 | 4 | [M2.5 Workspaces and passkeys](epics/M2.5-workspaces.md) | 0.4.0 | run several workspaces on one server, switch between them, and sign in to all of them once, with a passkey |
-| 5 | [M3 Files and search](epics/M3-files-and-search.md) | 0.5.0 | share pictures and documents, and find any message they may read |
+| 5 | [M3 Files and search](epics/M3-files-and-search.md) | 0.5.0 | share pictures and documents, find any message they may read, and keep a moot in a project folder |
 | 6 | [M4 Notifications](epics/M4-notifications.md) | 0.6.0 | put moot on a phone, get a push for what is for them, and see who is there and who is typing |
 | 7 | [M5 Agents and admin](epics/M5-agents-and-admin.md) | 0.7.0 | use moot from a terminal, a script, a webhook or an agent, and run the workspace from the browser |
 | 8 | [M5.5 Hosting](epics/M5.5-hosting.md) | 0.8.0 | put moot in their own Cloudflare account with a button, or in a Kubernetes cluster with one command |

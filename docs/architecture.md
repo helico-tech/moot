@@ -70,7 +70,7 @@ fails when another appears.
 | `moot-api` | The operation table, input and output types, event types, error codes, the OpenAPI document. No I/O. | serde, schemars |
 | `moot-server` | `store` (the only SQL), `ops` (one file per noun), `events`, `auth`, `files`, `push`, `http` (the router), `mcp`. | moot-api, axum, rusqlite, webauthn-rs, rmcp, reqwest (Web Push and outgoing webhooks) |
 | `moot-web` | The built web app, compiled in (`build.rs` embeds `ui/dist`); `ui/` is the React app. Builds without Node: then it serves a page that says how to build the UI. | axum |
-| `moot` | The binary: `serve`, `backup`, `setup-link`, `sign-in-link`, the CLI made from the table, `watch`, `login`. | all of the above, clap, reqwest, tokio-tungstenite |
+| `moot` | The binary: `serve`, `init`, `start`, `stop`, `status`, `logs`, `backup`, `setup-link`, `sign-in-link`, the CLI made from the table, `watch`, `login`. | all of the above, clap, reqwest, tokio-tungstenite |
 
 Cargo's dependency graph is the layer check: `moot-api` cannot reach a socket or a file, and
 only `moot-server::store` names `rusqlite`. The table names the crates that shape the design. The full
@@ -323,7 +323,9 @@ orders found in it. OAuth for MCP is not built (see vision).
 address and a token, made in the browser, in the user's config folder. Output is for people and programs alike: data on
 stdout only and notes on stderr, `--json` for one compact line, lists in one envelope, an exit code per
 kind of error ([contract](design/contract.md#on-the-command-line)). On the server's own
-machine: `serve`, `setup-link`, `sign-in-link <handle>`, `backup <dir>`.
+machine: `serve`, `setup-link`, `sign-in-link <handle>`, `backup <dir>`; and for a moot of one project `init`, `start`, `stop`,
+`status` and `logs`. In such a folder every command goes to that moot by itself
+([contract](design/contract.md#in-a-project-folder)).
 
 ## Web app
 
@@ -347,15 +349,16 @@ in the memory of another. `/login`, `/setup`, `/link` and `/server` belong to th
 
 ## Running it
 
-| Setting | Flag, env | Default |
-|---|---|---|
-| Address | `--addr`, `MOOT_ADDR` | `127.0.0.1:8484` |
-| Data folder | `--data`, `MOOT_DATA` | the OS data folder (`~/Library/Application Support/moot`, `~/.local/share/moot`) |
-| Public URL | `--url`, `MOOT_URL` | from the request. Needed as soon as others use it: `https://` and a name |
-| Upload limit | `MOOT_MAX_UPLOAD` | 50 MB |
+| Setting | Flag, env | In a project folder | Default |
+|---|---|---|---|
+| Address | `--addr`, `MOOT_ADDR` | `MOOT_ADDR` in `.moot/settings`: loopback, with a port of its own | `127.0.0.1:8484` |
+| Data folder | `--data`, `MOOT_DATA` | `.moot/data` | the OS data folder (`~/Library/Application Support/moot`, `~/.local/share/moot`) |
+| Public URL | `--url`, `MOOT_URL` | none | from the request. Needed as soon as others use it: `https://` and a name |
+| Upload limit | `MOOT_MAX_UPLOAD` | the same variable | 50 MB |
 
-There is no config file. `moot serve --demo` runs a made-up team in memory, for looking at the app
-and for screenshots. TLS comes from what is in front: Caddy, `tailscale serve` or a Cloudflare
+A project folder is one with a `.moot`, made by `moot init`, and all folders below it. `--data` or `MOOT_DATA` comes before it, and
+then nothing in it counts; without a `.moot` there is no config file. `moot serve --demo` runs a made-up team in memory, for
+looking at the app and for screenshots. TLS comes from what is in front: Caddy, `tailscale serve` or a Cloudflare
 Tunnel. On the machine itself `http://localhost:8484` is enough. SQLite needs a local disk: never a network share.
 The places where it can run, and their settings, are in [hosting.md](design/hosting.md).
 
@@ -366,5 +369,6 @@ come back, and the process ends with exit 0 within 10 seconds.
 A data folder from before 0.4.0 is never changed or removed. `serve` moves what is in it to `before-0.4.0/` in the same folder,
 says so, and starts as a new server ([contract](design/contract.md#a-folder-from-before-040)).
 
-One process, held to that by a lock on `<data>/moot.lock`. `shortcut: one process holds the broadcast and the rate limits, upgrade when someone
-needs two nodes.`
+One process, held to that by a lock on `<data>/moot.lock`. In a project folder that lock also tells `moot stop` and `moot status`
+whether a server runs. moot sends no signal and uses no process number.
+`shortcut: one process holds the broadcast and the rate limits, upgrade when someone needs two nodes.`

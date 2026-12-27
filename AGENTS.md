@@ -30,7 +30,7 @@ no service to start.
 | `crates/moot-api` | the operation table, its types, event types, the OpenAPI document; no I/O |
 | `crates/moot-server` | `store` (the only SQL), `ops` (one file per noun), `events`, `auth`, `files`, `push`, `http`, `mcp` |
 | `crates/moot-web` | the web app compiled into the binary; `ui/` is the React app |
-| `crates/moot` | the binary: `serve`, `setup-link`, the CLI made from the table; `sign-in-link`; `watch` (from M5), `backup` (from M6) |
+| `crates/moot` | the binary: `serve`, `setup-link`, `sign-in-link`, the CLI made from the table; `init`, `start`, `stop`, `status`, `logs` (from M3-07), `watch` (from M5), `backup` (from M6) |
 | `site/` | the product site for moot.helico.app (static files, Cloudflare; from M6) |
 | `deploy/` | Dockerfile; systemd (from M3), the chart for Kubernetes (from M5.5), compose with Caddy (from M6) |
 | `skills/moot/` | the skill that teaches Claude Code to use moot (from M5) |
@@ -41,7 +41,8 @@ no service to start.
 
 - **Everything is an operation.** User-visible behaviour is one row in the table in `moot-api`
   with a handler in `moot-server/src/ops/`. HTTP, OpenAPI, MCP, the CLI and the web app's types
-  all come from that row. Never add a route, a CLI command or an MCP tool by hand.
+  all come from that row. Never add a route, a CLI command or an MCP tool by hand. The few
+  commands about the program itself are listed in [contract](docs/design/contract.md#in-a-project-folder).
 - **Events out.** An operation that changes data other people see writes its events in the same transaction.
   Nothing learns about a change any other way.
 - **Only `store` has SQL.** User input reaches SQL only as bound parameters.

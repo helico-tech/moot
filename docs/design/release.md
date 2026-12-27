@@ -595,7 +595,7 @@ How it works:
 | stderr of `serve` | says so when others will need HTTPS, when the passkeys are of another host name than `MOOT_URL`, and when it moved a folder from before 0.4.0 aside ([contract.md](contract.md#where-passkeys-work)) |
 | `GET /healthz` | 200 and `ok`, only after every database is open and migrated |
 | SIGTERM | no new requests, close the event streams with 1001 `restarting`, finish the write that is running, exit 0 within 10 seconds |
-| `setup-link`, `sign-in-link <handle>`, `backup <folder>` | take `--data`, `--url` and their variables like `serve`, the first two also `--addr`, and run beside it. `setup-link` and `sign-in-link` print the link and nothing else. With no `server.db` in that folder they name the folder, say "Is the server using another one? Pass --data", and exit 4 |
+| `setup-link`, `sign-in-link <handle>`, `backup <folder>` | take `--data`, `--url`, their variables and a `.moot` like `serve`, the first two also `--addr`, and run beside it. `setup-link` and `sign-in-link` print the link and nothing else. With no `server.db` in that folder they name the folder, say "Is the server using another one? Pass --data", and exit 4 |
 
 ### What the owner types
 
@@ -962,6 +962,7 @@ Where it can run, and what each place needs, is in [hosting.md](hosting.md). Thi
 | Homebrew | `~/Library/Application Support/moot` | `$(brew --prefix)/var/log/moot.log` (not rotated) |
 | Docker | the volume `moot-data`, at `/data` | `docker compose logs moot` |
 | By hand | the same on a Mac; `~/.local/share/moot` on Linux | the terminal |
+| `moot init` in a project (0.5.0) | `.moot/data` there | `.moot/moot.log`, and `moot logs -f` |
 
 It holds `server.db`, `nowhere.db` (empty, and new at each start), `moot.lock`, and for each workspace `workspaces/<id>/` with `moot.db` and `files/` (`<id>.new/` while it is being made); beside each database a
 `-wal` and a `-shm`, and after an upgrade a copy such as `moot.db.v<number>`. Everything is in it: accounts, the public halves of
@@ -1065,7 +1066,23 @@ people are in `server.db`. Open tabs get a `reset` ([contract.md](contract.md#th
   `before-0.4.0/` in the data folder ([contract.md](contract.md#a-folder-from-before-040)). To look at it:
   `moot serve --data <folder>/before-0.4.0` with a moot from before 0.4.0. To be rid of it, delete that folder.
 - Open tabs reconnect and offer to reload ([ui.md](ui.md)).
-- Docker: `docker compose pull && docker compose up --detach`. Homebrew: section 5.
+- Docker: `docker compose pull && docker compose up --detach`. Homebrew: section 5. In a project folder: `moot stop`, then
+  `moot start`; until then it goes on with the old program, and `moot status` says so.
+
+### A moot for one project
+
+```sh
+cd ~/code/shop
+moot init          # makes .moot here, with a port of its own. Git does not see it
+moot start         # in the background. It prints the address, and the setup link the first time
+moot status        # in this folder or any below it
+moot logs -f       # Ctrl+C leaves the server alone
+moot stop
+```
+
+It is for the people at this computer: it listens on `localhost` only, and does not come back after a restart. Several run beside
+each other and beside the one of Homebrew. For a team take one of the other ways on this page. `git clean -dfx` removes `.moot`, and
+with it every message. The rules are in [contract.md](contract.md#in-a-project-folder).
 
 ### HTTPS in front
 
@@ -1227,6 +1244,7 @@ At most two screens. It says only what works in the newest release.
 | What it does | six lines, as on the site, then one line that links to "Not building" in vision.md |
 | Try it | `docker run --rm -p 127.0.0.1:8484:8484 ghcr.io/helico-tech/moot serve --demo`, and how to sign in to the demo |
 | Run it for your team | the program to download (0.5.0), the button for Cloudflare (0.8.0), and from 1.0.0 a link to the deploy page; the compose command and `moot setup-link`; "Build from source": `git clone`, `just web`, `cargo install --locked --path crates/moot` (the web app must be built first). No Homebrew while the tap is private |
+| In a project folder | from 0.5.0: `moot init`, `moot start`, `moot stop`, what each does in half a line, and that `git clean -dfx` removes it |
 | Look after it | backup, upgrade, HTTPS, a new address, somebody who lost their passkeys: one line each, linking to section 8 of this page |
 | Use it from a program | `moot login`, `moot send`, `moot watch`; the MCP address; `docs/openapi.json`; webhooks; `skills/moot/`, the skill for Claude Code (M5-08). Each from the milestone that has it |
 | Pictures | search and the phone |
