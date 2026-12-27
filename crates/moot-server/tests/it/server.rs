@@ -2,9 +2,10 @@
 
 use std::fs;
 use std::io;
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::ops::Deref;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
@@ -48,7 +49,14 @@ pub struct Options {
     pub max_upload: u64,
     /// Pushes go to the makers of browsers and nowhere else, as they do outside of a test.
     pub real_pushes: bool,
+    /// Where the names of outgoing webhooks lead. Without it only `localhost` leads anywhere: no test asks the internet.
+    pub names: Option<Names>,
+    /// From which address the machine sends to that of a webhook. Without it: as the machine says.
+    pub sends_from: Option<SendsFrom>,
 }
+
+type Names = Arc<dyn Fn(&str) -> Vec<IpAddr> + Send + Sync>;
+type SendsFrom = Arc<dyn Fn(IpAddr) -> Option<IpAddr> + Send + Sync>;
 
 /// A running server, and its workspace at `/test`.
 pub struct TestServer {
@@ -108,6 +116,18 @@ impl TestServer {
         let sql = "UPDATE accounts SET server_admin = ?1 WHERE id = ?2";
         self.server.accounts.write(move |tx, _| Ok(tx.execute(sql, (server_admin, id))?)).await.unwrap();
         Client::new(&self.server, self.addr, &self.address, 0, id).with_session().await
+    }
+
+    /// An admin of the workspace who runs the server too.
+    pub async fn host(&self, handle: &str) -> Client {
+        let client = self.admin(handle).await;
+        self.runs_the_server(&client, true).await;
+        client
+    }
+
+    pub async fn runs_the_server(&self, client: &Client, yes: bool) {
+        let id = client.account;
+        self.server.accounts.write(move |tx, _| store::set_server_admin(tx, id, yes)).await.unwrap();
     }
 
     /// The token of a new setup link.
@@ -315,6 +335,10 @@ async fn run(
         any_push_service: !o.real_pushes,
         url: o.url.clone(),
         provider: o.provider.clone(),
+        from: o.sends_from.clone(),
+        names: Some(o.names.clone().unwrap_or_else(|| {
+            Arc::new(|name| if name == "localhost" { vec![Ipv4Addr::LOCALHOST.into()] } else { Vec::new() })
+        })),
         ..Default::default()
     };
     if o.max_upload > 0 {

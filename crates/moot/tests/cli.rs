@@ -704,7 +704,10 @@ async fn no_secret_is_written_down() {
     assert_eq!(post(&server, into, &second, "{}".into()).await.status(), 404);
     // That of an outgoing one can have a key in it. The database has it, the log says only that nobody answered there.
     let key = "a-key-of-the-receiver";
-    assert_eq!(hook(json!({"kind": "outgoing", "url": format!("http://127.0.0.1:1/?key={key}")})).await, None);
+    assert_eq!(
+        hook(json!({"kind": "outgoing", "url": format!("http://{key}:{key}@127.0.0.1:1/{key}?{key}={key}")})).await,
+        None
+    );
     assert_eq!(built(format!("{hooks}/{into}")).await.unwrap().status(), 200);
     // Something for the log: databases that lost a column.
     let workspace = Store::open(&data.join("workspaces/1/moot.db"), Kind::Workspace, Clock::default()).unwrap();

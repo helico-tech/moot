@@ -86,6 +86,11 @@ pub fn set_name(tx: &Transaction, uid: &Uid, name: &str) -> Result<()> {
     Ok(())
 }
 
+/// Whether this account is one of those who run the server. One that is not there is not.
+pub fn is_server_admin(tx: &Transaction, uid: &Uid) -> Result<bool> {
+    Ok(tx.prepare_cached("SELECT 1 FROM accounts WHERE uid = ?1 AND server_admin")?.exists([uid])?)
+}
+
 pub fn set_server_admin(tx: &Transaction, id: i64, server_admin: bool) -> Result<()> {
     tx.execute("UPDATE accounts SET server_admin = ?2 WHERE id = ?1", params![id, server_admin])?;
     Ok(())

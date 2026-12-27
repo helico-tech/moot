@@ -209,8 +209,7 @@ fn webhooks(tx: &store::Transaction, now: Time) -> Result<()> {
     // The hash of nothing that anybody can send.
     let incoming = Way::Incoming { channel_id, user_id: bot, hash: &[1; 32] };
     store::add_webhook(tx, "Workshop bot", incoming, mia, Time(now.0 - 240 * DAY))?;
-    let outgoing =
-        Way::Outgoing { url: "https://status.harbour-bikes.example/moot", secret: "demo-signing-key-not-a-real-one" };
+    let outgoing = Way::Outgoing { url: "https://status.harbour-bikes.example/moot", secret: "whsec_not/a/real/key" };
     store::add_webhook(tx, "status.harbour-bikes.example", outgoing, tom, Time(now.0 - 40 * DAY))?;
     Ok(())
 }

@@ -108,8 +108,13 @@ webhooks have:
 curl -d '{"text": "Build 212 passed"}' https://chat.example.com/harbour-bikes/hooks/<token>
 ```
 
-An outgoing one sends what happens in public channels to an address of yours. How to check its signature is in
-[the contract](docs/design/contract.md#8-webhooks).
+Add a `"nonce"`, such as `"build-212"`, and a second try after a broken line writes nothing twice. Take another one for each message:
+another text with the same one is refused.
+
+An outgoing one sends what happens in public channels to an address of yours, with who it was and where. A library for
+[Standard Webhooks](https://www.standardwebhooks.com) checks that it is from moot. The rest is in
+[the contract](docs/design/contract.md#outgoing): what moot does when the address does not answer, and how you hear that something
+was missed.
 
 ## Upgrade
 

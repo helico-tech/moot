@@ -441,6 +441,61 @@ async fn a_private_channel_leaves_no_trace() {
     assert_eq!(ada.call("message.search", json!({"query": "nobody hears"})).await["count"], 0);
 }
 
+/// The address of an outgoing webhook is often a secret itself. After whoever typed it nobody hears more of it than the host.
+#[tokio::test]
+async fn the_address_of_a_webhook_is_told_to_nobody() {
+    let s = TestServer::start().await;
+    let ben = s.admin("ben").await;
+    let mut heard = ben.events().await;
+    let url =
+        "https://key-in-front:key-behind@hooks.example.com:8443/key-in-the-path?key-in-the-query=1#key-at-the-end";
+    let made = ben.call("webhook.create", json!({"kind": "outgoing", "url": url})).await;
+    assert_eq!(made["webhook"]["host"], "hooks.example.com");
+    assert_eq!(s.ask("SELECT json_array(url) FROM webhooks").await, json!([url]), "else this looks for nothing");
+    ben.call("message.send", json!({"channel": "general", "text": "Hello"})).await;
+    let secret = made["secret"].as_str().unwrap().to_string();
+    let callers = [
+        s.nobody(),
+        s.member("ada").await,
+        s.bot("bot").await,
+        s.outside("root", true).await,
+        s.admin("cleo").await,
+        s.owner(),
+        ben,
+    ];
+    let mut answers = vec![json!(heard.up_to_now().await).to_string()];
+    for caller in &callers {
+        let mut keys = vec![caller.clone()];
+        if caller.id != 0 {
+            keys.push(caller.with_token().await);
+            let tools = mcp::connect(&keys[1]).await;
+            for op in OPS.iter().filter(|op| op.mcp && op.kind == Kind::Query) {
+                let input = sample(op.id).as_object().cloned().unwrap();
+                let call = CallToolRequestParams::new(op.tool).with_arguments(input);
+                answers.push(json!(tools.call_tool(call).await.unwrap()).to_string());
+            }
+        }
+        for op in OPS.iter().filter(|op| op.kind == Kind::Query) {
+            for caller in &keys {
+                let res = caller.raw(caller.request(Method::POST, &caller.path(op.id)).json(&sample(op.id))).await;
+                answers.push(res.text().await.unwrap());
+            }
+        }
+    }
+    // The last one takes it away, and then it is not there.
+    let ben = callers.last().unwrap();
+    let delete = ben.path("webhook.delete");
+    for status in [200, 404] {
+        let res = ben.raw(ben.request(Method::POST, &delete).json(&json!({"webhook_id": made["webhook"]["id"]}))).await;
+        assert_eq!(res.status(), status);
+        answers.push(res.text().await.unwrap());
+    }
+    assert!(answers.iter().any(|text| text.contains("hooks.example.com")));
+    for text in answers {
+        assert!(!text.contains("key-") && !text.contains("8443") && !text.contains(&secret), "{text}");
+    }
+}
+
 /// Who was deactivated gets no file and brings none: the two routes outside the table ask who it is by themselves.
 #[tokio::test]
 async fn the_files_are_closed_to_who_has_gone() {

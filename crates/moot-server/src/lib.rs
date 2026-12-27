@@ -50,6 +50,10 @@ pub struct Settings {
     pub times: events::Times,
     /// Whether pushes go to any address, and not only to the makers of browsers. Only a test switches it on.
     pub any_push_service: bool,
+    /// Where the names of the outgoing webhooks lead. `None`: as the machine says. Only a test has its own.
+    pub names: Option<hooks::Names>,
+    /// From which address the machine sends to that of an outgoing webhook. `None`: as the machine says. Only a test has its own.
+    pub from: Option<hooks::SendsFrom>,
     /// `MOOT_MAX_UPLOAD`: the most bytes in one file.
     pub max_upload: u64,
     /// `MOOT_OIDC_…`: where people can sign in too.
@@ -64,6 +68,8 @@ impl Default for Settings {
             limits: true,
             times: Default::default(),
             any_push_service: false,
+            names: None,
+            from: None,
             max_upload: 50_000_000,
             provider: None,
         }
@@ -126,6 +132,11 @@ impl Shared {
         self.sites.get().map_or(&[], Vec::as_slice)
     }
 
+    /// Where people open moot, for what nobody asked for with a request: `MOOT_URL`, or else on this machine.
+    fn open_url(&self) -> String {
+        self.url.clone().or_else(|| Some(self.sites().first()?.address())).unwrap_or_default()
+    }
+
     /// Waits until the server stops.
     async fn stopped(&self) {
         let _ = self.stopping.subscribe().wait_for(|stopping| *stopping).await;
@@ -172,6 +183,7 @@ impl Server {
             store,
             streams: Default::default(),
             files: Default::default(),
+            look_ups: Default::default(),
             shared: shared.clone(),
         };
         Self { shared, workspaces: Default::default(), nowhere: Arc::new(nowhere), folder }
@@ -211,6 +223,7 @@ impl Server {
             store,
             streams: Default::default(),
             files: Arc::new(Files::new(folder)),
+            look_ups: Default::default(),
             shared: self.shared.clone(),
         }
     }
@@ -226,6 +239,7 @@ pub struct App {
     pub streams: Arc<events::Streams>,
     /// The bytes that people uploaded.
     pub files: Arc<Files>,
+    pub look_ups: hooks::LookUps,
     pub shared: Shared,
 }
 

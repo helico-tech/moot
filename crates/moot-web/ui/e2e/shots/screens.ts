@@ -932,7 +932,7 @@ export const screens: Screen[] = [
     path: "/settings/webhooks",
     before: (page) => page.route("**/api/v1/webhook.create", async (route) => {
       const response = await route.fetch(), made = (await response.json()) as Output<"webhook.create">;
-      await route.fulfill({ response, json: { ...made, secret: "demo-secret-not-real-0000000000000000000000" } });
+      await route.fulfill({ response, json: { ...made, secret: "whsec_demo/secret/not/real/0000000000000000000000=" } });
     }),
     reach: async (page) => {
       await newWebhook("Outgoing")(page);
