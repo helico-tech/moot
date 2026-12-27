@@ -304,6 +304,7 @@ async fn an_older_session_has_to_show_a_passkey_again() {
             ("passkey.remove", json!({"passkey_id": second["id"]})),
             ("account.sign_in_link", nothing()),
             ("account.set_admin", json!({"account_id": ada.account, "server_admin": true})),
+            ("token.create", json!({"name": "laptop"})),
         ];
         // Else that one would refuse her for another reason.
         s.outside("ada", true).await;
@@ -318,6 +319,7 @@ async fn an_older_session_has_to_show_a_passkey_again() {
             client.call("passkey.list", nothing()).await;
         }
         assert_eq!(count(&s, PASSKEYS).await, 2);
+        assert_eq!(s.ask("SELECT json(count(*)) FROM tokens").await, 0);
 
         // The same server at the other of its addresses, with a copy of the cookie: `Host` is what somebody wrote.
         if browser.header("host") != "chat.example.com" {
@@ -443,6 +445,7 @@ async fn signing_in_is_refused_where_passkeys_do_not_work() {
                     "passkey.finish",
                     "passkey.remove",
                     "account.sign_in_link",
+                    "token.create",
                     "invite.start",
                     "invite.finish",
                 ] {
@@ -801,8 +804,8 @@ async fn no_secret_is_in_the_databases() {
     }
 }
 
-/// Of a link that is open and one that was used, of three sessions, and of a passkey that was made and used.
-async fn secrets_of(s: &TestServer) -> [String; 12] {
+/// Of a link that is open and one that was used, of an access token, of three sessions, and of a passkey that was made and used.
+async fn secrets_of(s: &TestServer) -> [String; 13] {
     let ada = s.member("ada").await;
     let link = ada.call("account.sign_in_link", nothing()).await["url"].as_str().unwrap().to_string();
     let link = link.split_once('#').unwrap().1.to_string();
@@ -816,9 +819,13 @@ async fn secrets_of(s: &TestServer) -> [String; 12] {
     let again = s.nobody().sign_in("auth.finish", shown.clone()).await.2;
     let cookie = |client: &Client| client.header("cookie").split_once('=').unwrap().1.to_string();
     let text = |value: &Value| value.as_str().unwrap().to_string();
+    let token = text(&ada.call("token.create", json!({"name": "laptop"})).await["secret"]);
+    let program = ada.clone().without("cookie").with("authorization", &format!("Bearer {token}"));
+    program.call("client.boot", nothing()).await;
     [
         link,
         used,
+        token,
         cookie(&olga),
         cookie(&ada),
         cookie(&again),

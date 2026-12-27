@@ -10,6 +10,7 @@ mod message;
 mod passkey;
 mod server;
 mod setup;
+mod token;
 mod user;
 mod workspace;
 

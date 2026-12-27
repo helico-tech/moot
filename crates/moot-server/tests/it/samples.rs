@@ -36,6 +36,10 @@ pub fn sample(id: &str) -> Value {
         "workspace.update" => json!({"name": "Test"}),
         "user.list" => json!({"limit": 2}),
         "user.show" => json!({"user": "@olga"}),
+        "token.create" => json!({"name": "laptop"}),
+        "token.list" => json!({}),
+        // Nobody has this one.
+        "token.revoke" => json!({"token_id": 999_999}),
         "channel.create" => json!({"name": "plans"}),
         "channel.list" => json!({"archived": true, "limit": 2}),
         // For `channel.archive` and `channel.leave` this is the wrong one: whoever wants to see them work makes another.
