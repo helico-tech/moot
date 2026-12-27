@@ -164,8 +164,8 @@ Every list has one envelope. The API answers with it and the CLI prints it:
 - `count` is the length of `items`. `truncated` is true when more exist; then `next_cursor` is a
   string to send back as `cursor`. A cursor is opaque; one the server cannot read is `invalid`.
 - `limit` above the maximum is lowered to it, and the answer says what was used. `0` is `invalid`. Every other number that is too low or
-  too high is `invalid`. The least and the most of a number stand in one place, the field in `moot-api`: the check, the help and the
-  document have them from there.
+  too high is `invalid`. The least and the most of a number stand in one place, the field in `moot-api`: the check and the
+  document have both from there, and the help the most. The least is 1 everywhere, so the help does not say it.
 - Lists are in id order, oldest first, unless the operation says otherwise. Items added meanwhile
   never make a page skip or repeat an old item.
 - `auth.list_sessions`, `passkey.list`, `workspace.list`, `invite.list`, `token.list` and `webhook.list` are short by rule (section 6,

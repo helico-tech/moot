@@ -60,10 +60,13 @@ async fn nothing() -> Fail {
     Fail(auth::nothing_here())
 }
 
-/// For an operation that this server does not have. What does not look like one is just a wrong address.
+/// For an operation that this server does not have. What does not look like one is just a wrong address, and so is the
+/// document at a workspace.
 fn no_such(id: &str) -> Fail {
     let is_word = |word: &str| !word.is_empty() && word.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-    let is_one = id.len() <= 64 && id.split_once('.').is_some_and(|(noun, verb)| is_word(noun) && is_word(verb));
+    let is_one = id != "openapi.json"
+        && id.len() <= 64
+        && id.split_once('.').is_some_and(|(noun, verb)| is_word(noun) && is_word(verb));
     Fail(if is_one { ops::no_operation(id) } else { auth::nothing_here() })
 }
 

@@ -173,6 +173,8 @@ async fn an_operation_that_is_not_there_says_so() {
         (&by_post, "/nowhere/api/v1/message.sned", "no_operation", none("message.sned")),
         // Whatever does not look like one is an address with nothing at it, and is not said again.
         (&by_post, "/api/v1/openapi.json", "not_found", nowhere.clone()),
+        (&by_post, "/test/api/v1/openapi.json", "not_found", nowhere.clone()),
+        (&get, "/nowhere/api/v1/openapi.json", "not_found", nowhere.clone()),
         (&by_post, "/test/api/v1/events", "not_found", nowhere.clone()),
         (&by_post, "/test/api/v1/%3Cb%3E.x", "not_found", nowhere.clone()),
         (&by_post, &format!("/test/api/v1/{long}"), "not_found", nowhere.clone()),

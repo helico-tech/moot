@@ -1432,6 +1432,21 @@ async fn sent_once() {
     assert!(!stderr.contains("sent"), "{stderr}");
 }
 
+/// An address where a connection never comes about, as behind a firewall. Here it is one that never answers the start of TLS.
+#[test]
+fn never_connected_is_not_sent() {
+    let home = tempfile::tempdir().unwrap();
+    let silent = TcpListener::bind("127.0.0.1:0").unwrap();
+    let there = format!("https://{}/test", silent.local_addr().unwrap());
+    let (code, _, stderr) = run(home.path(), &["send", "general", "one", "--server", &there, "--json"]);
+    let error = serde_json::from_str::<Value>(&stderr).unwrap()["error"].take();
+    assert_eq!((code, &error["code"], &error["retryable"]), (Some(6), &json!("unavailable"), &json!(true)), "{error}");
+    let message = error["message"].as_str().unwrap();
+    assert!(message.contains(": it did not answer in time. ") && !message.contains("sent"), "{message}");
+    silent.set_nonblocking(true).unwrap();
+    assert_eq!(silent.incoming().map_while(Result::ok).count(), 1, "it tried a second time");
+}
+
 /// One for each code of contract.md, section 1, "Errors".
 #[tokio::test]
 async fn exit_codes() {

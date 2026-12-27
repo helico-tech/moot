@@ -276,6 +276,8 @@ impl Client {
         let http = reqwest::Client::builder();
         let http = if address.here.is_some() { http.no_proxy() } else { http };
         let http = http
+            // The shorter one, so that an address where nobody answers is known as one where nothing was sent.
+            .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(30))
             // moot never sends one, and it could lead to another server, with the token.
             .redirect(Policy::none())
@@ -306,6 +308,8 @@ impl Client {
             while let Some(deeper) = cause.source() {
                 cause = deeper;
             }
+            // The library says "deadline has elapsed" for some of them.
+            let cause = if e.is_timeout() { "it did not answer in time".into() } else { cause.to_string() };
             let text = format!("Can’t reach moot at {url}: {cause}. Is it running? --server names another one.");
             Failure { unsure, ..Failure::here(ErrorCode::Unavailable, text) }
         };

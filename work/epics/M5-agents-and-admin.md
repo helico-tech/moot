@@ -318,7 +318,7 @@ up.
 - [ ] `ApiError` has `open_url`, `question`, `expires_at`, `prove` and `about`, null until M5-12 and M5-17 fill them. `needs_person` is in the list. An answer without a key has `open_url` already.
 - [ ] The command line takes a code that it does not know by the status, shows the sentence, and ends with the exit that belongs to it.
 - [ ] An operation that is not there, one at the wrong side, and GET at an operation say `no_operation`, what to do and the version, exit 2.
-- [ ] `call()` checks the input against the schema of its row. A missing, unknown or wrong field stands in `field`, and the sentence is in our words. No sentence has `i64`, `u32`, `variant` or `deserialize` in it. The least of each number is in the type, and the handler, the help and the document have it from there.
+- [ ] `call()` checks the input against the schema of its row. A missing, unknown or wrong field stands in `field`, and the sentence is in our words. No sentence has `i64`, `u32`, `variant` or `deserialize` in it. The least of each number is in the type, and the handler and the document have it from there. The help has the most from there: `[at most 200]`, as in section 8 of the plan.
 - [ ] A nonce of another message is `conflict`, and says which message has it. The same message again is the first one, also after it was edited or deleted, one of its files was deleted, or its channel archived.
 - [ ] `moot send` makes a nonce, tries once more by itself when the line broke, and says the whole way on when that fails too: the nonce, and the ids of files that are uploaded already.
 - [ ] With `--json` an error has all fields that the server sent, and `status` and `retryable`.
