@@ -8,7 +8,7 @@ import { useLeave } from "@/app/Page";
 import { IconButton } from "@/components/ui/icon-button";
 import { Menu, MenuItem, MenuLine, MenuTitle } from "@/components/ui/menu";
 import { toast } from "@/components/ui/toast";
-import { bringBack, join, people } from "@/features/conversation/channels";
+import { bringBack, isPrivate, join, people } from "@/features/conversation/channels";
 import { base } from "@/lib/address";
 import { copy } from "@/lib/copy";
 import { usePhone } from "@/lib/phone";
@@ -27,7 +27,7 @@ export async function copyLink(channel: number) {
 
 /** The ⋯ in the header of a channel. */
 export function ChannelMenu({ channel, boot, onEdit, onInvite, onAdd, waits }: Props) {
-  const { id, name, topic, me, archived_at, member_count } = channel, secret = channel.kind === "private", to = `/c/${id}`, open = archived_at === null;
+  const { id, name, topic, me, archived_at, member_count } = channel, secret = isPrivate(channel), to = `/c/${id}`, open = archived_at === null;
   const qc = useQueryClient(), navigate = useNavigate(), phone = usePhone(), away = useLeave("/"), [asks, setAsks] = useState<"leave" | "archive">(), answered = () => setAsks(undefined);
   const general = id === boot.workspace.general_channel_id, admin = isAdmin(boot);
 

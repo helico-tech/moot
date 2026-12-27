@@ -8,7 +8,7 @@ import { Icon } from "@/components/ui/icon";
 import { SearchInput } from "@/components/ui/input";
 import { ListRow, ListSkeleton } from "@/components/ui/list-row";
 import { Tag } from "@/components/ui/tag";
-import { byName, type Channel, channelIcon, join, people, useChannels } from "@/features/conversation/channels";
+import { byName, type Channel, channelIcon, isPrivate, join, people, useChannels } from "@/features/conversation/channels";
 import { Content } from "@/features/settings/Content";
 import { useFinder } from "@/lib/find";
 
@@ -50,14 +50,14 @@ function List({ wanted, archived, none }: { wanted: string; archived: boolean; n
 }
 
 function Row({ channel }: { channel: Channel }) {
-  const qc = useQueryClient(), { id, name, kind, topic, me, archived_at } = channel;
+  const qc = useQueryClient(), { id, name, topic, me, archived_at } = channel;
   return (
     <ListRow
       start={<Icon name={channelIcon(channel)} className="text-muted-foreground" />}
       title={name ?? ""}
       tags={(
         <>
-          {kind === "private" && <Tag>Private</Tag>}
+          {isPrivate(channel) && <Tag>Private</Tag>}
           {archived_at !== null && <Tag>Archived</Tag>}
           {me && <span className="flex shrink-0 items-baseline gap-1 self-baseline text-xs text-muted-foreground"><Icon name="check" className="self-center" />Joined</span>}
         </>

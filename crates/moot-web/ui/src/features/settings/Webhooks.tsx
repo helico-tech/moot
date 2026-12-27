@@ -17,7 +17,7 @@ import { ListRow } from "@/components/ui/list-row";
 import { Menu, MenuItem, MenuTitle } from "@/components/ui/menu";
 import { toast } from "@/components/ui/toast";
 import { Ask } from "@/features/channels/Ask";
-import { useChannels } from "@/features/conversation/channels";
+import { channelIcon, useChannels } from "@/features/conversation/channels";
 import { openedFrom } from "@/lib/focus";
 import { usePhone } from "@/lib/phone";
 import { useStill } from "@/lib/still";
@@ -154,7 +154,7 @@ function NewIncoming(props: Props) {
           <Field label="Name" error={wrong.name}><Input autoComplete="off" value={name} onValueChange={setName} /></Field>
           <Field label="Channel" hint="Where its messages go." error={wrong.channel}>
             <Combobox
-              options={into.map((one) => ({ id: one.id, name: one.name!, icon: one.kind === "private" ? "lock" : "hash" }))}
+              options={into.map((one) => ({ id: one.id, name: one.name!, icon: channelIcon(one) }))}
               placeholder="Channel name"
               empty={(typed) => `No channel called “${typed.trim()}”`}
               value={channel}

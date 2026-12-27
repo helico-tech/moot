@@ -9,7 +9,9 @@ import { keep, kept } from "@/lib/kept";
 export type Channel = Schema<"Channel">;
 export type Person = Schema<"User">;
 
-export const channelIcon = ({ kind }: Channel) => (kind === "private" ? "lock" : "hash");
+/** Whether not everybody can look into it. So is one of a kind that this version does not know. */
+export const isPrivate = ({ kind }: Pick<Channel, "kind">) => kind !== "public" && kind !== "dm";
+export const channelIcon = (channel: Channel) => (isPrivate(channel) ? "lock" : "hash");
 
 /** "1 person", "12 people" */
 export const people = ({ member_count: count }: { member_count: number }) => `${count} ${count === 1 ? "person" : "people"}`;

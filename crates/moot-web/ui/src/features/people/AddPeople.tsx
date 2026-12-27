@@ -8,6 +8,7 @@ import { Dialog, DialogClose } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { FormNotice } from "@/components/ui/form-notice";
 import { toast } from "@/components/ui/toast";
+import { isPrivate } from "@/features/conversation/channels";
 import { useFinder } from "@/lib/find";
 import { useStill } from "@/lib/still";
 import { useMembers } from "./members";
@@ -16,7 +17,7 @@ type Props = { channel: Schema<"Channel">; /** Opens the dialog for a link, when
 
 /** The dialog that puts people in a channel. `ref` opens it. */
 export function AddPeople({ channel, invite, ref }: Props & { ref: Ref<Ask> }) {
-  const { id, name, kind, member_count } = channel, { users } = useBoot(), { contains } = useFinder();
+  const { id, name, member_count } = channel, { users } = useBoot(), { contains } = useFinder();
   const [open, setOpen] = useState(false), [picked, setPicked] = useState<number[]>([]), [wrong, setWrong] = useState<string>(), [failure, setFailure] = useState<string>(), [sending, setSending] = useState(false), [everyone, setEveryone] = useState(false), waits = useStill(open);
   // What was pressed to open it: an item of a menu is gone by then. The dialog for a link takes the focus itself.
   const opener = useRef<Element>(null), goesOn = useRef(false);
@@ -87,7 +88,7 @@ export function AddPeople({ channel, invite, ref }: Props & { ref: Ref<Ask> }) {
       buttons={<><DialogClose /><Button type="submit" variant="primary" loading={sending}>Add</Button></>}
     >
       {failure && <FormNotice kind="error">{failure}</FormNotice>}
-      <Field label="People" error={wrong} hint={kind === "private" && chosen.some((user) => user.kind === "bot") && "Admins can read what a bot can read."}>
+      <Field label="People" error={wrong} hint={isPrivate(channel) && chosen.some((user) => user.kind === "bot") && "Admins can read what a bot can read."}>
         <Combobox many options={options.map((user) => ({ id: user.id, name: user.name, note: `@${user.handle}`, user }))} placeholder="Name or handle" empty={nobody} value={picked} onValueChange={pick} />
       </Field>
     </Dialog>

@@ -120,7 +120,7 @@ export default function Lists() {
             <ListRow title="Canal Rowing Club" text="/canal-rowing" href="#canal-rowing" news={{ unread: true, count: 2 }} onward />
             <ListRow title="Harbour Bikes" text="/harbour-bikes" href="#harbour-bikes" news={{ unread: false, count: 0 }} onward />
             <ListRow title="Firefox on Linux" text="Last used 2 March" actions={<Button size="sm">Sign out</Button>} />
-            <ListRow title="https://status.harbour-bikes.example/moot" wrong="Stopped, because Tom Becker is no longer an admin. Make a new one." actions={<Button size="sm">Delete</Button>} />
+            <ListRow title="status.harbour-bikes.example" wrong="Stopped, because Tom Becker is no longer an admin. Make a new one." actions={<Button size="sm">Delete</Button>} />
             <ListRow title="Safari on iPhone" tags={<Tag>This device</Tag>} text="Active now" />
           </ul>
         </div>

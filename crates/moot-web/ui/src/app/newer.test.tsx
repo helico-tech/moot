@@ -35,7 +35,7 @@ beforeAll(() => {
 });
 
 test("a kind, a role, a level and a type of event that nobody knows here: the rest is shown", async () => {
-  const { Sidebar } = await import("@/features/sidebar/Sidebar"), { isAdmin } = await import("./boot");
+  const { Sidebar } = await import("@/features/sidebar/Sidebar"), { isAdmin } = await import("./boot"), { isPrivate, levelOf } = await import("@/features/conversation/channels");
   const qc = new QueryClient(), none = () => {};
   qc.setQueryData<Boot>(BOOT, boot);
   const later = (type: string, data: object) => applyEvent(qc, { seq: 6, at: 1, type, data } as unknown as Event);
@@ -55,6 +55,8 @@ test("a kind, a role, a level and a type of event that nobody knows here: the re
   const text = page.replace(/<[^>]*>/g, "|");
   for (const shown of ["Harbour Bikes", "general", "off-air", "plans", "Robo", "Mia"]) expect(text).toContain(`|${shown}|`);
   expect(text).not.toMatch(/null|undefined/);
-  // What is only for those who run the workspace is not for a role that this page does not know.
+  // It is careful with what it does not know: nobody takes the channel for one that everybody can read, or a guest for an admin.
+  expect(now.channels.map(isPrivate)).toEqual([false, true, true, false, false]);
   expect(isAdmin(now)).toBe(false);
+  expect(now.channels.map((one) => levelOf(one, now))).toEqual(Array(5).fill("mentions"));
 });

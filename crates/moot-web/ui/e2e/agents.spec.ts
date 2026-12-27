@@ -389,6 +389,7 @@ test("an outgoing webhook tells another program, and one that is down slows nobo
     await newWebhook(page, "Outgoing");
     const field = page.getByRole("textbox", { name: "Address" });
     await expect(field).toHaveAccessibleDescription("It gets everything that happens in public channels.");
+    await expect(field).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(field).toHaveAccessibleDescription("Enter an address.");
     await field.fill("status.example");
@@ -399,7 +400,7 @@ test("an outgoing webhook tells another program, and one that is down slows nobo
     await expect(shown(page, "Signing secret")).toHaveText(/^[\w-]{43}$/);
     const secret = (await shown(page, "Signing secret").textContent())!;
     await button(page, "Done").click();
-    await expect(rows(page, "Outgoing")).toHaveText([`${url}Made by youDelete`]);
+    await expect(rows(page, "Outgoing")).toHaveText(["127.0.0.1Made by youDelete"]); // and not the whole address: that is often a secret
 
     await send(chat, "The build is done.");
     await expect.poll(texts).toContain("The build is done.");
@@ -426,7 +427,7 @@ test("an outgoing webhook tells another program, and one that is down slows nobo
 
 test.describe("the webhooks of the demo", () => {
   test.use({ serve: { kind: "team" } });
-  const URL = "https://status.harbour-bikes.example/moot";
+  const HOST = "status.harbour-bikes.example";
 
   test("on a phone Delete is behind ⋯, and only an admin gets there", async ({ browser, server }) => {
     const mia = new Person(browser, server, MIA), priya = new Person(browser, server, PRIYA);
@@ -436,10 +437,10 @@ test.describe("the webhooks of the demo", () => {
     await expect(rows(page, "Incoming")).toHaveText([/Workshop bot#deploys/]);
     mia.expectErrors(/500/);
     await page.route("**/api/v1/webhook.delete", (route) => route.fulfill({ status: 500 }), { times: 1 });
-    await rows(page, "Outgoing").getByRole("button", { name: `More about ${URL}, Made by Tom Becker` }).tap();
+    await rows(page, "Outgoing").getByRole("button", { name: `More about ${HOST}, Made by Tom Becker` }).tap();
     await page.getByRole("menuitem", { name: "Delete" }).tap();
-    const asks = page.getByRole("alertdialog", { name: "Delete “status.harbour-bikes.example”?" });
-    await expect(asks).toHaveAccessibleDescription(`Events are no longer sent to ${URL}.`);
+    const asks = page.getByRole("alertdialog", { name: `Delete “${HOST}”?` });
+    await expect(asks).toHaveAccessibleDescription(`Events are no longer sent to ${HOST}.`);
     await asks.getByRole("button", { name: "Delete" }).tap();
     await expect(page.getByRole("alert")).toHaveText("That didn’t work. Try again.");
     await asks.getByRole("button", { name: "Delete" }).tap();
