@@ -1,8 +1,8 @@
 {
   "project": "moot",
-  "updated": "2026-12-27T19:46:23.340Z",
+  "updated": "2026-12-27T20:12:39.316Z",
   "phase": "build",
-  "now": "M4: 0.6.0 is on main, GitHub tests it with WebKit",
+  "now": "M4: 0.6.0 is on main, GitHub tests it again",
   "milestones": [
     {
       "id": "M0",
