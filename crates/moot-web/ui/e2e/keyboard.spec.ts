@@ -84,7 +84,7 @@ test("Esc gives the focus to the page when the box that had it before the palett
   await page.keyboard.press("ControlOrMeta+k");
   await expect(palette(page)).toBeVisible();
   await mia.api("channel.remove_member", { channel: id, user: "ben" });
-  await expect(page.getByPlaceholder("Message #general", { exact: true })).toBeAttached(); // behind the palette, which stays
+  await expect(page.locator('textarea[aria-label="Message #general"]')).toBeAttached(); // behind the palette, which stays
   await expect(palette(page)).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(palette(page)).toHaveCount(0);
@@ -491,7 +491,7 @@ test.describe("with the demo team", () => {
     await page.keyboard.press(`ControlOrMeta+${key}`);
     await expect(dialog).toBeVisible();
     started.resolve();
-    await expect(page.getByPlaceholder("Message #general", { exact: true })).toBeAttached();
+    await expect(page.locator('textarea[aria-label="Message #general"]')).toBeAttached();
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
     await expect(box(page)).toBeFocused();
