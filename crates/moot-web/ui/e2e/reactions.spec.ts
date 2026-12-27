@@ -28,6 +28,7 @@ async function reactTo(page: Page, text: string) {
 }
 /** A finger that stays on it for so long, by the clock of the page. */
 async function hold(page: Page, on: Locator) {
+  await expect(page.locator("html[data-slide]")).toHaveCount(0); // while a page slides no finger gets to it. `tap` waits for that by itself
   const { x, y, width, height } = (await on.boundingBox())!, touch = await page.context().newCDPSession(page);
   await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: x + width / 2, y: y + height / 2 }] });
   await page.clock.runFor(400);

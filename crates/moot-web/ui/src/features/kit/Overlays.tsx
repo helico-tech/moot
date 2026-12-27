@@ -70,7 +70,7 @@ function Said() {
 /** `/kit/overlays`: what opens beside a control or says something, drawn open in its place. */
 export default function Overlays() {
   return (
-    <main className="mx-auto max-w-260 px-(--gutter) py-8">
+    <main className="mx-auto max-w-260 px-(--gutter) py-8 mt-[env(safe-area-inset-top)] mb-(--safe-bottom)">
       <h1 className="text-hero">Overlays</h1>
       <p className="mt-1 text-muted-foreground">What opens beside a control or says something. On a phone menus and popovers are sheets.</p>
 

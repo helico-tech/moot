@@ -116,7 +116,7 @@ function NewMessage() {
 export default function Dialogs() {
   const [asks, setAsks] = useState(false);
   return (
-    <main className="mx-auto max-w-260 px-(--gutter) py-8">
+    <main className="mx-auto max-w-260 px-(--gutter) py-8 mt-[env(safe-area-inset-top)] mb-(--safe-bottom)">
       <Toasts className="fixed inset-x-0 top-2" />
       <h1 className="text-hero">Dialogs</h1>
       <p className="mt-1 mb-8 text-muted-foreground">What opens on top of the page. On a phone everything but a toast is a sheet.</p>

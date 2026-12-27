@@ -127,7 +127,7 @@ for (const [height, width, covers] of [[844, 390, 336], [568, 320, 253]] as cons
     await page.getByRole("menuitem", { name: "Settings", exact: true }).tap();
     await fits();
     for (const name of ["Profile", "Account", "Notifications", "Invites", "Workspace"]) {
-      await page.getByRole("link", { name, exact: true }).tap();
+      await page.getByRole("link", { name: new RegExp(`^${name}`) }).tap();
       await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
       await expect(page.locator("[aria-busy=true]")).toHaveCount(0);
       await fits();
@@ -199,4 +199,26 @@ test("on a phone what opens slides in from the right, and Back slides it out", a
   await page.getByRole("link", { name: "Browse channels" }).tap();
   await expect(page.getByRole("main", { name: "Channels" })).toBeVisible();
   expect(await moved()).toEqual([]);
+});
+
+test("what comes in after somebody has left the page is not read, however long the browser takes to draw the next one", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor");
+  await ben.api("message.send", { channel: 1, text: "one" });
+  const page = await mia.open("/c/1", { size: "phone" }), unread = async () => (await mia.api("channel.show", { channel: 1 })).me?.unread_count;
+  await expect(message(page, "one")).toBeVisible();
+  await expect.poll(unread).toBe(0);
+  await page.evaluate(() => {
+    const start = document.startViewTransition.bind(document), slow = Promise.withResolvers<void>();
+    document.startViewTransition = (change) => { void slow.promise.then(() => start(change)); return { ready: slow.promise, finished: slow.promise } as unknown as ViewTransition; };
+    Object.assign(window, { draw: slow.resolve });
+  });
+  await button(page, "Back to your conversations").tap();
+  await expect(page).toHaveURL(server.at("/"));
+  await ben.api("message.send", { channel: 1, text: "two" });
+  await expect(message(page, "two")).toBeVisible(); // on the page that is still there
+  const marked = page.waitForRequest("**/channel.mark_read", { timeout: 1500 }).then(() => true, () => false);
+  expect(await marked).toBe(false);
+  await page.evaluate(() => (window as unknown as { draw: () => void }).draw());
+  await expect(page.getByRole("link", { name: /^general/ })).toBeVisible();
+  expect(await unread()).toBe(1);
 });

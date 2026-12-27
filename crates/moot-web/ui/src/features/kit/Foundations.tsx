@@ -65,7 +65,7 @@ const colour = (token: string) => `var(${token})`;
 /** `/kit/foundations`: what the components are made of. */
 export default function Foundations() {
   return (
-    <main className="mx-auto max-w-260 px-(--gutter) py-8">
+    <main className="mx-auto max-w-260 px-(--gutter) py-8 mt-[env(safe-area-inset-top)] mb-(--safe-bottom)">
       <h1 className="text-hero">Foundations</h1>
       <p className="mt-1 text-muted-foreground">The colours, type, distances and icons that every screen is made of.</p>
 

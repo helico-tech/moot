@@ -178,7 +178,8 @@ pages slide. `<Link viewTransition>` does nothing without the data router. It is
 as `BrowserRouter` is: look at it when the router is upgraded. The browser takes a frame or two before it makes the change, in
 which the old page still stands there: `isLeft` (`lib/slide.ts`) keeps what comes in then from being marked read. `ready` rejects
 when a second one takes the place of the first; the change of the first is made all the same, before that of the second. While it
-runs nothing on the page takes a press.
+runs, 220 ms at most, nothing on the page takes a press, whatever `pointer-events` says (run in Chromium). Playwright's `tap` waits for
+that by itself; a finger sent over the debugging protocol has to wait until `<html>` has no `data-slide`.
 
 The contract's CSP lets the page and a dialog work in Chromium and WebKit, with no inline script or style from us:
 

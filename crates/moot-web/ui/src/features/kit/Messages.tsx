@@ -120,7 +120,7 @@ const Part = ({ title, children }: { title: string; children: ReactNode }) => (
 /** `/kit/messages`: what a conversation is made of. Files come with their milestone. */
 export default function Messages() {
   return (
-    <main className="mx-auto max-w-260 py-8">
+    <main className="mx-auto max-w-260 py-8 mt-[env(safe-area-inset-top)] mb-(--safe-bottom)">
       <h1 className="px-(--gutter) text-hero">Messages</h1>
       <p className="mt-1 px-(--gutter) text-muted-foreground">What a conversation is made of, in every state.</p>
 

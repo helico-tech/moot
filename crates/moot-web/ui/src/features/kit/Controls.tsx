@@ -52,7 +52,7 @@ function Search({ start, disabled }: { start: string; disabled?: boolean }) {
 /** `/kit/controls`: every button and field, in every variant, size and state. */
 export default function Controls() {
   return (
-    <main className="mx-auto max-w-260 px-(--gutter) py-8">
+    <main className="mx-auto max-w-260 px-(--gutter) py-8 mt-[env(safe-area-inset-top)] mb-(--safe-bottom)">
       <h1 className="text-hero">Controls</h1>
       <p className="mt-1 text-muted-foreground">Every button and field, in every variant, size and state.</p>
 

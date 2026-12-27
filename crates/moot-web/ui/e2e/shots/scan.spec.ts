@@ -274,12 +274,12 @@ const SAMPLES: Record<Exclude<Check, "console">, Sample> = {
     bad: [
       `${button("Back", "position:fixed;left:8px;top:4px")}`,
       `${button("Send", "position:fixed;left:8px;bottom:8px")}`,
-      `<div tabindex="0" style="position:fixed;inset:60px 0 0;padding:4px;overflow-y:auto"><div style="height:2000px"></div>${button("Last")}</div>`,
+      `<div tabindex="0" style="position:fixed;inset:60px 0 0;padding:4px;overflow-y:auto"><p>Rows</p><div style="height:2000px"></div>${button("Last")}</div>`,
     ],
     good: [
-      `${button("Back", "position:fixed;left:8px;top:calc(4px + env(safe-area-inset-top))")}${button("Send", "position:fixed;left:8px;bottom:env(safe-area-inset-bottom)")}`,
-      `<div tabindex="0" style="position:fixed;inset:60px 0 0;padding:4px 4px env(safe-area-inset-bottom);overflow-y:auto"><div style="height:2000px"></div>${button("Last")}</div>`,
-      `<div tabindex="0" style="position:fixed;inset:0;padding:env(safe-area-inset-top) 4px 40px;overflow-y:auto">${button("First")}<div style="height:2000px"></div></div>`,
+      `${button("Back", "position:fixed;left:8px;top:calc(4px + env(safe-area-inset-top))")}${button("Send", "position:fixed;left:8px;bottom:calc(4px + env(safe-area-inset-bottom))")}`,
+      `<div tabindex="0" style="outline-offset:-2px;position:fixed;inset:60px 0 0;padding:4px 4px calc(4px + env(safe-area-inset-bottom));overflow-y:auto"><p>Rows</p><div style="height:2000px"></div>${button("Last")}</div>`,
+      `<div style="position:fixed;inset:0;padding:calc(4px + env(safe-area-inset-top)) 4px 40px;overflow-y:auto">${button("First", "display:block;margin:4px")}<div style="height:2000px"></div></div>`,
     ],
   },
 };

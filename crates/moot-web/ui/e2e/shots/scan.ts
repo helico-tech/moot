@@ -314,15 +314,15 @@ function look({ part, theme, inter, unsure, NOTCH, TOKENS, TYPE, CODE, AVATARS, 
 
   function notched(): Finding[] {
     const top = NOTCH.top - 1, bottom = screen.bottom - NOTCH.bottom + 1;
-    for (const el of all(`${CONTROL}, h1, h2, h3, h4, h5, h6, p, [role=status], [role=alert]`)) {
-      if (el.closest("[aria-hidden=true], [inert]")) continue;
-      const b = box(el), seen = both(through(b, around(el)), screen);
-      if (wide(seen) <= 1 || high(seen) <= 1 || (seen.top >= top && seen.bottom <= bottom)) continue;
-      // What scrolls passes under both. It has to come out from there at the end of the list.
+    for (const el of document.querySelectorAll(`${CONTROL}, h1, h2, h3, h4, h5, h6, p, [role=status], [role=alert]`)) {
+      const b = box(el);
+      if (!visible(el) || wide(b) <= 1 || high(b) <= 1 || el.closest("[aria-hidden=true], [inert]")) continue;
+      // What scrolls passes under both. It has to come out from there at the end of the list, also what is further on now.
       let down = scrollsPage.y ? scrollY : 0, up = scrollsPage.y ? root.scrollHeight - root.clientHeight - scrollY : 0;
       for (const { el: list, y } of around(el)) if (scrolls(y)) { down += list.scrollTop; up += list.scrollHeight - list.clientHeight - list.scrollTop; }
-      if (seen.top < top && b.top + down < top) found("notch", el, `${Math.round(NOTCH.top - b.top - down)} px of it are under the notch`);
-      if (seen.bottom > bottom && b.bottom - up > bottom) found("notch", el, `${Math.round(b.bottom - up - screen.bottom + NOTCH.bottom)} px of it are under the home bar`);
+      if (!up && !down && !shown(el)) continue;
+      if (b.top + down < top) found("notch", el, `${Math.round(NOTCH.top - b.top - down)} px of it are under the notch`);
+      if (b.bottom - up > bottom) found("notch", el, `${Math.round(b.bottom - up - screen.bottom + NOTCH.bottom)} px of it are under the home bar`);
     }
     return [...out.values()];
   }
