@@ -149,7 +149,13 @@ impl TestServer {
 
     /// The same folder, port and clock.
     pub async fn restart(self) -> Self {
-        let Self { server, addr, test, options, dir, stop, task } = self;
+        self.restart_with(|_| {}).await
+    }
+
+    /// The same, after the host has changed its settings.
+    pub async fn restart_with(self, change: impl FnOnce(&mut Options)) -> Self {
+        let Self { server, addr, test, mut options, dir, stop, task } = self;
+        change(&mut options);
         stop.send(()).unwrap();
         task.await.unwrap();
         let clock = server.clock.clone();

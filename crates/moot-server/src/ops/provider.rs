@@ -25,7 +25,9 @@ pub async fn again(server: &Server, cx: &Cx, input: UseProvider) -> Result<ToPro
     match auth::shows(server, me).await? {
         Shows::Provider => provider::begin(server, cx, Aim::Again { session: me.session, to }),
         Shows::Passkey => Err(auth::passkey_first()),
-        Shows::Nothing => Err(ApiError::new(ErrorCode::Conflict, "Your account is not connected.")),
+        Shows::OldProvider | Shows::Nothing => {
+            Err(ApiError::new(ErrorCode::Conflict, "Your account is not connected."))
+        }
     }
 }
 

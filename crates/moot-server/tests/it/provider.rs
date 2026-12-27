@@ -680,6 +680,33 @@ async fn a_fresh_session_needs_the_provider_again() {
     sign_in(&browser, &key).await.call("passkey.start", nothing()).await;
 }
 
+/// The host takes the provider away, or names another one: nobody can tell any more where a session without a passkey came from.
+#[tokio::test]
+async fn a_session_of_an_earlier_provider_is_not_fresh_for_ever() {
+    let (mut s, small) = server().await;
+    let mut cara = new_person(&s, &small, "cara", "7").await;
+    cara.account = s.ask_server("SELECT json(id) FROM accounts WHERE handle = 'cara'").await.as_i64().unwrap();
+    let ada = with_link(&s, &s.nobody(), &s.member("ada").await).await;
+    s.clock().advance(11 * MINUTE);
+    let link = "account.sign_in_link";
+    asks_for(cara.fails(link, nothing()).await, "provider");
+    for provider in [None, Some(nowhere())] {
+        s = s.restart_with(|options| options.provider = provider).await;
+        for (op, input) in [(link, nothing()), ("passkey.start", nothing()), ("token.create", json!({"name": "x"}))] {
+            let e = cara.fails(op, input).await;
+            let text = "Ask a server admin for a sign-in link to do this.";
+            assert_eq!(
+                (e.status, e.code.as_str(), e.message.as_str(), e.field),
+                (403, "forbidden", text, None),
+                "{op}"
+            );
+        }
+        // With such a link they can, for ten minutes. Who came in with one and was never connected still can.
+        with_link(&s, &s.nobody(), &cara).await.call("passkey.start", nothing()).await;
+        ada.call("passkey.start", nothing()).await;
+    }
+}
+
 #[tokio::test]
 async fn connecting_is_for_the_session_that_began() {
     let (s, small) = server().await;

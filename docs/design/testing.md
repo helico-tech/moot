@@ -988,6 +988,7 @@ connection, and the browser ends at the page it came from, with the word of [con
 | `provider.connect` finished in another session, or after its session has ended; with who is connected with another account | nothing is connected; `taken` |
 | `provider.again` as somebody else there; without `auth_time`; with one of 11 minutes ago; with one in the future | not fresh. In the future counts as now |
 | signing in with an old `auth_time`, or for who has a passkey, then `passkey.start` | 403 with the field `provider`; with the field `session` |
+| the host takes the provider away, or names another one: a session of an account without a passkey, that came from the old one, after 10 minutes | 403 without a field for `passkey.start`, `token.create` and `account.sign_in_link`; after a sign-in link they work |
 | `provider.disconnect` without a passkey that works here | `conflict` |
 | `to` with another site: `//evil.example`, `/\\evil.example`, `https://evil.example`, a line break | `invalid` |
 | read the log, `server.db` and its `-wal` after all this | no code, token, `state`, client secret or email address |

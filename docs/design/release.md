@@ -1221,7 +1221,8 @@ to reach that address too. When it does not work, the log says why.
   security settings of the application; at Microsoft one adds it to the ID token as an optional claim. Without it people get ten
   minutes after they join: make a passkey then. Later a server admin makes them a sign-in link.
 - **When you take the settings away**, or name another provider, whoever has a passkey goes on with that. The others need a
-  sign-in link, from the server settings.
+  sign-in link, from the server settings. Those who are signed in still stay so, but without such a link they cannot make a passkey, a
+  token or a link for another device.
 
 ### When the address changes
 

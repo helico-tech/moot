@@ -359,6 +359,8 @@ pub enum Shows {
     Passkey,
     /// They have no passkey for an address that counts. Which address was asked plays no part: anybody can write that.
     Provider,
+    /// The same, and they are connected with a provider that this server has no more. So the session can be one that came from there.
+    OldProvider,
     Nothing,
 }
 
@@ -368,8 +370,11 @@ pub async fn shows(server: &Shared, me: &SignedIn) -> Result<Shows, ApiError> {
         if has_passkey(tx, id, &sites)? {
             return Ok(Shows::Passkey);
         }
-        let connected = issuer.is_some() && store::connected_to(tx, id)? == issuer;
-        Ok(if connected { Shows::Provider } else { Shows::Nothing })
+        Ok(match store::connected_to(tx, id)? {
+            None => Shows::Nothing,
+            connected if connected == issuer => Shows::Provider,
+            Some(_) => Shows::OldProvider,
+        })
     });
     Ok(shows.await?)
 }
@@ -413,6 +418,10 @@ pub async fn fresh<'a>(server: &Shared, cx: &'a Cx) -> Result<&'a SignedIn, ApiE
         (Shows::Provider, Some(provider)) => {
             let text = format!("Sign in with {} again to do this.", provider.name());
             Err(ApiError::new(ErrorCode::Forbidden, text).at("provider"))
+        }
+        (Shows::OldProvider, _) if me.passkey.is_none() => {
+            let text = "Ask a server admin for a sign-in link to do this.";
+            Err(ApiError::new(ErrorCode::Forbidden, text))
         }
         // They came in with a link.
         (Shows::Nothing, _) if me.passkey.is_none() => Ok(me),
