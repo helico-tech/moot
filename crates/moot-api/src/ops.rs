@@ -5,13 +5,13 @@ use schemars::{Schema, SchemaGenerator};
 use serde_json::{Map, Value};
 
 use crate::{
-    Account, AccountShown, Boot, Channel, CreateChannel, CreateInvite, CreateWorkspace, EditMessage, Finish,
+    Account, AccountShown, Boot, Channel, CreateChannel, CreateInvite, CreateWorkspace, EditMessage, File, Finish,
     FinishPasskey, Invite, InviteShown, JoinInvite, List, ListAccounts, ListChannels, ListMembers, ListMessages,
     ListUsers, MakeSignInLink, MarkRead, Member, Membership, Message, MessagePage, MyWorkspace, NewInvite, Nothing,
-    OneChannel, OneMember, OneMessage, OpenDm, Passkey, PickDemoPerson, ReactToMessage, RemovePasskey, RenamePasskey,
-    RevokeInvite, RevokeSession, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify,
-    SetServerAdmin, SetupDone, ShowInvite, ShowUser, SignInLink, Start, StartInvite, StartSetup, UpdateAccount,
-    UpdateChannel, UpdateWorkspace, UseSignInLink, User, Workspace,
+    OneChannel, OneFile, OneMember, OneMessage, OpenDm, Passkey, PickDemoPerson, ReactToMessage, RemovePasskey,
+    RenamePasskey, RevokeInvite, RevokeSession, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session,
+    SetNotify, SetServerAdmin, SetupDone, ShowInvite, ShowUser, SignInLink, Start, StartInvite, StartSetup,
+    UpdateAccount, UpdateChannel, UpdateWorkspace, UseSignInLink, User, Workspace,
 };
 
 /// The table. Give it the name of a macro; that macro gets every row, those of the server and those of a workspace apart.
@@ -167,6 +167,9 @@ macro_rules! operations {
                 /// Takes your emoji off a message.
                 /// moot message unreact 4210 🎉
                 message.unreact(message_id, emoji): Edit, Member, mcp: true, ReactToMessage => Message;
+                /// One file: its name, its type, its size and where to download it.
+                /// moot file show 12
+                file.show(file_id): Query, Member, mcp: true, OneFile => File;
                 /// Makes a link that lets people in.
                 /// moot invite create --days 7 --max-uses 10
                 invite.create(): Edit, Member, mcp: false, CreateInvite => NewInvite;

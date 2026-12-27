@@ -104,6 +104,37 @@ async fn an_id_is_that_of_the_workspace_that_is_asked() {
     assert_eq!(b.ask("SELECT json(count(*)) FROM channels WHERE archived_at IS NOT NULL").await, 0);
 }
 
+/// Nor does the address of a file lead to that of another workspace.
+#[tokio::test]
+async fn a_file_is_that_of_the_workspace_that_is_asked() {
+    let (_s, b, ada, ben) = two().await;
+    for (client, whose) in [(&ada, "hers"), (&ben, "his")] {
+        let id = client.upload("a.txt", "text/plain", whose.as_bytes()).await;
+        assert_eq!(id, 1);
+        client.call("message.send", json!({"channel": "general", "files": [id]})).await;
+    }
+    let get = async |client: &Client, address: &str, id: i64| {
+        let res = client.raw(client.request(Method::GET, &format!("/{address}/files/{id}/a.txt"))).await;
+        (res.status().as_u16(), res.text().await.unwrap())
+    };
+    assert_eq!(get(&ada, "test", 1).await, (200, "hers".into()));
+    assert_eq!(get(&ben, "other", 1).await, (200, "his".into()));
+    for (client, address) in [(&ada, "other"), (&ben, "test"), (&ada, "nowhere")] {
+        let (status, body) = get(client, address, 1).await;
+        assert!(status == 404 && body.contains(NO_WORKSPACE), "{address}: {status} {body}");
+        let upload = client.request(Method::POST, &format!("/{address}/api/v1/files?name=a")).body("hi");
+        assert_eq!(client.raw(upload).await.status(), 404);
+    }
+    let token = ada.with_token().await.at("other");
+    assert_eq!(get(&token, "other", 1).await.0, 401);
+    let upload = token.request(Method::POST, "/other/api/v1/files?name=a").body("hi");
+    assert_eq!(token.raw(upload).await.status(), 401);
+    // There is a second one in the other workspace only, and not one more here than there was.
+    ben.upload("b.txt", "text/plain", b"his too").await;
+    assert_eq!(get(&ada, "test", 2).await.0, 404);
+    assert_eq!(b.ask("SELECT json(count(*)) FROM files").await, 2);
+}
+
 /// The place in the stream of one workspace means nothing in another.
 #[tokio::test]
 async fn a_stream_has_the_events_of_its_own_workspace_only() {

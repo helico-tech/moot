@@ -414,6 +414,12 @@ fn a_wrong_setting_is_a_usage_error() {
         assert_eq!(out.status.code(), Some(2), "{url}");
         assert!(text(out.stderr).contains("write it like https://chat.example.com"), "{url}");
     }
+    for most in ["", "0", "-1", "50 MB", "50000000000000000000"] {
+        let mut serve = moot(home.path());
+        let out = must_end(serve.args(["serve", "--addr", "127.0.0.1:0"]).env("MOOT_MAX_UPLOAD", most));
+        assert_eq!(out.status.code(), Some(1), "{most:?}");
+        assert!(text(out.stderr).contains("Write MOOT_MAX_UPLOAD as a number of bytes, like 50000000."), "{most:?}");
+    }
     assert_eq!(fs::read_dir(home.path()).unwrap().count(), 0, "it made something");
 }
 

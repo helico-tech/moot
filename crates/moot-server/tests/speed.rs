@@ -12,17 +12,19 @@ use futures_util::StreamExt;
 use futures_util::future::join_all;
 use moot_api::{ChannelKind, Role, Time};
 use moot_server::folder::Owner;
-use moot_server::store::{self, NewAccount, NewUser, Uid};
+use moot_server::store::{self, NewAccount, NewFile, NewUser, Uid};
 use moot_server::{Settings, auth};
 use serde_json::{Value, json};
 use tokio::time::{interval, timeout};
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
 
-// "large". The 5 000 files come with their table, in M3-01.
+// "large".
 const PEOPLE: usize = 30;
 const CHANNELS: i64 = 60;
 const MESSAGES: i64 = 200_000;
+/// Only their rows.
+const FILES: i64 = 5_000;
 
 const STREAMS: usize = 50;
 /// 20 a second, for 30 seconds.
@@ -162,7 +164,14 @@ async fn fill(data: &Path) -> Vec<String> {
             let text = format!("Message {n}: the van leaves at eight, and there is **room** for two more people.");
             let (channel, person) = (channels[(n % CHANNELS) as usize], people[(n % 29) as usize]);
             // One every ten seconds.
-            store::add_message(tx, channel, person, &text, None, None, Time(now.0 - (MESSAGES - n) * 10_000))?;
+            let at = Time(now.0 - (MESSAGES - n) * 10_000);
+            let id = store::add_message(tx, channel, person, &text, None, None, at)?;
+            if n % (MESSAGES / FILES) == 0 {
+                let (name, kind, sha256) = (format!("Plan {n}.pdf"), "application/pdf".into(), format!("{n:064}"));
+                let file = NewFile { name, kind, size: 1_000, sha256, shown: None };
+                let file = store::add_file(tx, person, &file, at)?;
+                store::attach(tx, id, person, &[file.id])?;
+            }
         }
         Ok(())
     });

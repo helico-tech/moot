@@ -5,6 +5,7 @@ mod access;
 mod contract;
 mod demo;
 mod events;
+mod files;
 mod hostile;
 mod http;
 mod limits;

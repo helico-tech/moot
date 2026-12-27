@@ -320,6 +320,49 @@ mod send {
     }
 
     #[tokio::test]
+    async fn with_files() {
+        let s = TestServer::start().await;
+        let (ada, ben) = (s.member("ada").await, s.member("ben").await);
+        let mut files = Vec::new();
+        for i in 1..=12 {
+            files.push(ada.upload(&format!("{i}.txt"), "text/plain", format!("{i}").as_bytes()).await);
+        }
+        let of = |files: &[i64]| json!({"channel": "general", "files": files});
+        let e = ada.fails("message.send", of(&files[..11])).await;
+        assert_eq!((e.status, e.message.as_str()), (400, "You can add 10 files at a time."));
+        assert_eq!(e.field.as_deref(), Some("files"));
+
+        // Only files: then nobody has to write something. They stand in the order in which they were uploaded.
+        let mut events = ben.events().await;
+        let mut input = of(&files[..10]);
+        input["nonce"] = json!("a");
+        let sent = ada.call("message.send", input.clone()).await;
+        assert_eq!((&sent["text"], sent["files"].as_array().unwrap().len()), (&json!(""), 10));
+        for (file, i) in sent["files"].as_array().unwrap().iter().zip(1..) {
+            assert_eq!((&file["name"], &file["message_id"]), (&json!(format!("{i}.txt")), &sent["id"]));
+            assert_eq!(file["url"], format!("/files/{}/{i}.txt", file["id"]));
+        }
+        assert_eq!(events.next("message.created").await["data"]["message"], sent);
+        assert_eq!(ben.call("message.show", json!({"message_id": sent["id"]})).await, sent);
+        assert_eq!(ben.call("message.list", json!({"channel": "general"})).await["items"], json!([sent]));
+        // The answer was lost: the same once more is no new one.
+        assert_eq!(ada.call("message.send", input).await, sent);
+
+        // Not one that is sent already, that is not hers, that is not there or that she names twice. Then nothing is sent.
+        let his = ben.upload("his.txt", "text/plain", b"his").await;
+        for wrong in [files[0], his, 999, 0, files[10]] {
+            let e = ada.fails("message.send", of(&[files[10], wrong])).await;
+            assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (404, "not_found", "That file is gone."));
+            assert_eq!(e.field.as_deref(), Some("files"));
+        }
+        assert!(events.up_to_now().await.is_empty());
+        // It is still there for another try, and an answer in a thread can have one too.
+        let mut input = of(&files[10..]);
+        input["thread"] = sent["id"].clone();
+        assert_eq!(ada.call("message.send", input).await["files"].as_array().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
     async fn refused() {
         let input = json!({"channel": "general", "text": "Hello"});
         refused_without_a_session("message.send", input).await;
@@ -366,8 +409,7 @@ mod send {
             assert_eq!((e.status, e.code.as_str(), e.message.as_str()), (400, "invalid", message));
             assert_eq!(e.field.as_deref(), Some(field));
         }
-        // Files come with M3. Until then nobody may think that they were sent.
-        for (field, value) in [("thread", json!("x")), ("files", json!([])), ("text", json!(5)), ("nonce", json!(5))] {
+        for (field, value) in [("thread", json!("x")), ("files", json!("1")), ("text", json!(5)), ("nonce", json!(5))] {
             let mut input = json!({"channel": "general", "text": "Hello"});
             input[field] = value;
             let e = ada.fails("message.send", input).await;
@@ -674,6 +716,19 @@ mod edit {
         ada.call("message.send", sent.clone()).await;
         ada.call("message.edit", json!({"message_id": 3, "text": "two"})).await;
         assert_eq!(ada.call("message.send", sent).await["text"], "two");
+    }
+
+    /// The files stay as they are, and with one the text may go.
+    #[tokio::test]
+    async fn with_a_file() {
+        let s = TestServer::start().await;
+        let ada = s.member("ada").await;
+        let id = ada.upload("plan.pdf", "application/pdf", b"%PDF-1.7").await;
+        let sent = ada.call("message.send", json!({"channel": "general", "text": "Here", "files": [id]})).await;
+        for text in ["Here it is", ""] {
+            let new = ada.call("message.edit", json!({"message_id": 1, "text": text})).await;
+            assert_eq!((&new["text"], &new["files"]), (&json!(text), &sent["files"]));
+        }
     }
 
     /// Who a message is for follows what it says now, and so do the counts.
