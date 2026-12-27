@@ -130,8 +130,8 @@ async fn old_databases_open() {
     ada.call("message.send", sample("message.send")).await;
     s.bot("bot").await;
     events::tell(&s, "Test").await;
-    drop(ada); // she holds the stores open
-    let dir = s.stop().await;
+    drop(ada);
+    let dir = s.close().await;
     let this = dir.path().join("this");
     fs::create_dir(&this).unwrap();
     for (from, to) in [("server.db", "server.db"), ("workspaces/1/moot.db", "workspace.db")] {

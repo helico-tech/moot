@@ -572,7 +572,7 @@ async fn what_is_deleted_is_not_in_the_database_file() {
     ada.call("message.edit", json!({"message_id": changed["id"], "text": "Lighthouse"})).await;
     ada.call("message.delete", json!({"message_id": sent["id"]})).await;
     drop(ada);
-    let dir = s.stop().await;
+    let dir = s.close().await;
     let db = fs::read(dir.path().join("workspaces/1/moot.db")).unwrap().to_ascii_lowercase();
     let has = |what: &str| db.windows(what.len()).any(|part| part == what.as_bytes());
     assert!(has("harbour") && has("lighthouse"));

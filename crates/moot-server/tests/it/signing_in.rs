@@ -785,7 +785,7 @@ async fn no_secret_is_in_the_databases() {
         ["server.db", "workspaces/1/moot.db"].map(|db| std::fs::read(dir.join(format!("{db}{end}"))).unwrap())
     };
     let mut all = read(s.dir(), "-wal").to_vec();
-    let dir = s.stop().await;
+    let dir = s.close().await;
     all.extend(read(dir.path(), ""));
     for bytes in all {
         let has = |what: &str| bytes.windows(what.len()).any(|part| part == what.as_bytes());

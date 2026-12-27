@@ -90,6 +90,7 @@ let s = s.restart().await;                    // same folder, same port, same cl
 | `Client::invite(input)` | makes an invite with `invite.create`; returns the token of its link |
 | `Client::raw(request)` | any request, for headers, cookies and broken bodies |
 | `Client::upload(name, type, bytes)` | `POST /test/api/v1/files`; returns the file id. It comes with that route in M3-01, and so does `Options { max_upload }` |
+| `TestServer::close()` | ends the server and gives its folder, once its databases are closed: for a test that reads their files. Drop every `Client` first. After `stop()` they can still be open for a moment |
 | `Events::up_to_now()` | the owner renames the workspace; everyone gets `workspace.updated`; returns all events before it, without pings and without such renames for other readers |
 
 `up_to_now()` is how a test proves that someone did **not** get an event, with no waiting.
