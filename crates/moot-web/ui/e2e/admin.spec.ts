@@ -1,6 +1,128 @@
+import type { Page } from "@playwright/test";
+import { box, message, send } from "./chat";
 import { expect, test } from "./fixtures";
 
 // Who may do what, and who is in: docs/design/testing.md, section 4.3, E5.
+
+/** Somebody's row on the page of the people, and what its ⋯ offers. */
+const rowOf = (page: Page, name: string, list = "People") => page.getByRole("list", { name: list, exact: true }).getByRole("listitem").filter({ hasText: name });
+const pick = async (page: Page, name: string, item: string) => {
+  await page.getByRole("button", { name: `More about ${name}` }).click();
+  await page.getByRole("menuitem", { name: item, exact: true }).click();
+};
+const nothingHere = (page: Page) => page.getByRole("heading", { name: "This page doesn’t exist" });
+
+test("E5-02 roles @webkit", async ({ server }) => {
+  const mia = await server.setup(), ben = await server.join("ben", "Ben Okafor"), cara = await server.join("cara", "Cara Diaz");
+  const page = await mia.open("/settings/people"), his = await ben.open("/settings/people"), hers = await cara.open("/settings/workspace");
+  await expect(nothingHere(hers)).toBeVisible();
+  // A member sees who is there, and can write to them. Nobody has anything to press at themselves.
+  const more = his.getByRole("button", { name: /^More about/ }), link = his.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "Workspace" });
+  await expect(rowOf(his, "Mia Larsen")).toContainText("Owner");
+  await expect(rowOf(his, "Mia Larsen").getByRole("button")).toHaveText(["Message"]);
+  await expect(rowOf(his, "Ben Okafor").getByRole("button")).toHaveCount(0);
+  await expect(more).toHaveCount(0);
+  await expect(link).toHaveCount(0);
+
+  await pick(page, "Ben Okafor", "Make admin");
+  await expect(rowOf(page, "Ben Okafor")).toContainText("Admin");
+  await expect(page.getByRole("button", { name: "More about Ben Okafor" })).toBeFocused();
+  // For him it comes at once. He does nothing to an owner, and makes none.
+  await expect(more).toHaveCount(1);
+  await more.click();
+  await expect(his.getByRole("menuitem")).toHaveText(["Make admin", "Deactivate"]);
+  await his.keyboard.press("Escape");
+  await link.click();
+  await expect(his.getByRole("textbox", { name: "Name" })).toHaveValue("Test");
+
+  // And it goes while he looks at it.
+  await pick(page, "Ben Okafor", "Make member");
+  await expect(nothingHere(his)).toBeVisible();
+  await expect(link).toHaveCount(0);
+  await expect(nothingHere(hers)).toBeVisible();
+
+  await expect(mia.api("user.set_role", { user: "mia", role: "member" })).rejects.toThrow("Make someone else an owner first.");
+  await pick(page, "Cara Diaz", "Make owner");
+  await expect(rowOf(page, "Cara Diaz")).toContainText("Owner");
+  await cara.api("user.set_role", { user: "mia", role: "member" });
+  await expect(page.getByRole("button", { name: /^More about/ })).toHaveCount(0);
+});
+
+test("E5-03 a deactivated user @webkit", async ({ server, browser }) => {
+  const mia = await server.setup();
+  await mia.api("workspace.create", { name: "Other", address: "other" });
+  // He comes in here with a link that others can use too.
+  const invite = await mia.api("invite.create", {}), ben = await server.join("ben", "Ben Okafor", "/other");
+  await ben.api("invite.join", { token: new URL(invite.url).hash.slice(1) });
+  const page = await mia.open("/c/general"), here = await ben.open("/c/general"), there = await ben.open(`${server.url}/other/c/general`);
+  await send(here, "I was here");
+  await expect(message(page, "I was here")).toBeVisible();
+  await expect(page.getByRole("button", { name: "2 people" })).toBeVisible();
+  await expect(box(there)).toBeVisible();
+
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("People");
+  await page.getByRole("option", { name: "People", exact: true }).click();
+  await pick(page, "Ben Okafor", "Deactivate");
+  const ask = page.getByRole("alertdialog", { name: "Deactivate Ben Okafor?" });
+  await expect(ask).toContainText("They can’t open Test until you reactivate them.");
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("button", { name: "More about Ben Okafor" })).toBeFocused();
+  await pick(page, "Ben Okafor", "Deactivate");
+  await ask.getByRole("button", { name: "Deactivate" }).click();
+  await expect(rowOf(page, "Ben Okafor", "Deactivated")).toBeVisible();
+  await expect(rowOf(page, "Ben Okafor")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Reactivate Ben Okafor" })).toBeFocused();
+
+  // Only his page of this workspace is over, and its button leads to the one that is left.
+  await expect(here.getByRole("heading", { name: "There’s no workspace here for you" })).toBeVisible();
+  await expect(here.getByRole("navigation")).toHaveCount(0);
+  await send(there, "Still here");
+  await expect(message(there, "Still here")).toBeVisible();
+  await here.getByRole("button", { name: "Go to your workspaces" }).click();
+  await expect(here).toHaveURL(/\/other(\/|$)/);
+  await expect(message(here, "Still here")).toBeVisible();
+
+  // The link that he has lets nobody in any more.
+  const stranger = await browser.newPage();
+  await stranger.goto(invite.url);
+  await expect(stranger.getByRole("heading", { name: "This invite was cancelled" })).toBeVisible();
+  await stranger.close();
+
+  // What he wrote stays, and who he was. Nobody mentions him.
+  await page.goto("/c/general");
+  await expect(page.getByRole("button", { name: "1 person" })).toBeVisible();
+  await message(page, "I was here").getByRole("button", { name: "Ben Okafor" }).first().click();
+  await expect(page.getByRole("complementary")).toContainText("Deactivated");
+  await box(page).pressSequentially("@");
+  await expect(page.getByRole("option", { name: /channel/ })).toBeVisible();
+  await expect(page.getByRole("option", { name: /Ben/ })).toHaveCount(0);
+
+  await page.goto("/settings/people");
+  await page.getByRole("button", { name: "Reactivate Ben Okafor" }).click();
+  await expect(rowOf(page, "Ben Okafor")).toBeVisible();
+  await expect(page.getByRole("button", { name: "More about Ben Okafor" })).toBeFocused();
+  await here.goto("/c/general");
+  await expect(message(here, "I was here")).toBeVisible();
+  await expect(here.getByRole("button", { name: "2 people" })).toBeVisible();
+});
+
+test("the people on a phone", async ({ server }) => {
+  const mia = await server.setup();
+  await server.join("ben", "Ben Okafor");
+  const page = await mia.open("/settings", { size: "phone" });
+  await page.getByRole("main").getByRole("link", { name: /^People/ }).tap();
+  const field = page.getByRole("textbox", { name: "Find someone" });
+  await field.fill("zzz");
+  await expect(page.getByText("Nobody matches “zzz”")).toBeVisible();
+  await field.fill("@be");
+  await expect(rowOf(page, "Ben Okafor")).toBeVisible();
+  await expect(rowOf(page, "Mia Larsen")).toHaveCount(0);
+  await page.getByRole("button", { name: "More about Ben Okafor" }).tap();
+  await page.getByRole("menuitem", { name: "Message" }).tap();
+  await send(page, "Hello");
+  await expect(message(page, "Hello")).toBeVisible();
+});
 
 test("E5-05 sessions @webkit", async ({ server }) => {
   await server.setup();

@@ -58,6 +58,7 @@ export function Palette({ open, onOpenChange, start: { boot, signOut }, onShortc
       { id: "new-channel", label: "New channel", icon: "plus", late: true, run: () => newChannel({ currentTarget: opener.current }) },
       { id: "channels", label: "Browse channels", icon: "search", run: () => go("/channels") },
       { id: "invite", label: "Invite people", icon: "plus", late: true, run: () => invite({ currentTarget: opener.current }) },
+      { id: "people", label: "People", icon: "users", run: () => go("/settings/people") },
     ] as const : []),
     { id: "notifications", label: NOTIFICATIONS.name, icon: "bell", run: () => go(NOTIFICATIONS.to) },
     { id: "settings", label: "Settings", icon: "settings", run: () => go("/settings") },

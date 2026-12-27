@@ -17,14 +17,9 @@ pub struct NewUser<'a> {
 
 pub fn add_user(tx: &Transaction, user: &NewUser, now: Time) -> Result<i64> {
     let kind = if user.account.is_some() { "human" } else { "bot" };
-    let role = match user.role {
-        Role::Owner => "owner",
-        Role::Admin => "admin",
-        Role::Member => "member",
-    };
     tx.execute(
         "INSERT INTO users (account, kind, handle, name, role, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![user.account, kind, user.handle, user.name, role, now.0],
+        params![user.account, kind, user.handle, user.name, role_text(user.role), now.0],
     )?;
     Ok(tx.last_insert_rowid())
 }
@@ -169,6 +164,28 @@ pub fn deactivate(tx: &Transaction, user_id: i64, now: Time) -> Result<()> {
     Ok(())
 }
 
+/// They are in it again, as they were.
+pub fn reactivate(tx: &Transaction, user_id: i64) -> Result<()> {
+    tx.execute("UPDATE users SET deactivated_at = NULL WHERE id = ?1", [user_id])?;
+    Ok(())
+}
+
+pub fn set_role(tx: &Transaction, user_id: i64, role: Role) -> Result<()> {
+    tx.execute("UPDATE users SET role = ?2 WHERE id = ?1", params![user_id, role_text(role)])?;
+    Ok(())
+}
+
+/// Whether there is no other owner who is active.
+pub fn is_last_owner(tx: &Transaction, user_id: i64) -> Result<bool> {
+    let sql = "SELECT 1 FROM users WHERE role = 'owner' AND deactivated_at IS NULL AND id <> ?1";
+    Ok(!tx.prepare_cached(sql)?.exists([user_id])?)
+}
+
+/// Whose user this is. A bot is nobody's.
+pub fn account_of(tx: &Transaction, user_id: i64) -> Result<Option<Uid>> {
+    Ok(tx.query_row("SELECT account FROM users WHERE id = ?1", [user_id], |r| r.get(0))?)
+}
+
 pub fn is_deactivated(tx: &Transaction, user_id: i64) -> Result<bool> {
     let sql = "SELECT 1 FROM users WHERE id = ?1 AND deactivated_at IS NOT NULL";
     Ok(tx.prepare_cached(sql)?.exists([user_id])?)
@@ -188,6 +205,21 @@ pub fn add_token(
         params![user_id, name, hash, created_by, now.0],
     )?;
     Ok(tx.last_insert_rowid())
+}
+
+/// Takes away the tokens of somebody, and those that they made for bots: they know the secrets. Gives whom those acted as.
+pub fn remove_tokens(tx: &Transaction, user_id: i64) -> Result<Vec<i64>> {
+    delete_tokens(tx, "user_id = ?1 OR created_by = ?1", user_id)
+}
+
+/// The same for those of the bots only.
+pub fn remove_tokens_for_bots(tx: &Transaction, user_id: i64) -> Result<Vec<i64>> {
+    delete_tokens(tx, "created_by = ?1 AND user_id <> ?1", user_id)
+}
+
+fn delete_tokens(tx: &Transaction, which: &str, user_id: i64) -> Result<Vec<i64>> {
+    let mut delete = tx.prepare(&format!("DELETE FROM tokens WHERE {which} RETURNING user_id"))?;
+    Ok(delete.query_map([user_id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Notes that this token is used now, unless it was after `before`.
@@ -243,6 +275,14 @@ pub fn token_caller(tx: &Transaction, workspace: i64, hash: &[u8; 32]) -> Result
 /// Whether this token is still there.
 pub fn still_has_token(tx: &Transaction, id: i64) -> Result<bool> {
     Ok(tx.prepare_cached("SELECT 1 FROM tokens WHERE id = ?1")?.exists([id])?)
+}
+
+fn role_text(role: Role) -> &'static str {
+    match role {
+        Role::Owner => "owner",
+        Role::Admin => "admin",
+        Role::Member => "member",
+    }
 }
 
 fn role_of(text: &str) -> Role {

@@ -46,7 +46,9 @@ pub use events::{Frame, Live, Out, Page, Sent, events_after, newest_seq};
 pub use files::{
     NewFile, add_file, all_named, attach, avatar_of, file_for, is_avatar, is_named, loose_file, remove_file, set_avatar,
 };
-pub use invites::{add_invite, count_use, find_invite, invite_behind, open_invites, revoke_invite};
+pub use invites::{
+    add_invite, count_use, find_invite, invite_behind, open_invites, revoke_invite, revoke_open_invites,
+};
 pub use messages::{
     Part, Search, add_message, channel_of_message, delete_message, edit_message, fts_query, message, message_for,
     message_with_nonce, messages, newest_message, root_of, search, set_mentions, thread_of,
@@ -56,9 +58,9 @@ pub use passkeys::{
     use_passkey,
 };
 pub use people::{
-    NewUser, add_token, add_user, deactivate, demo_people, handle_changes, is_deactivated, is_handle_taken, known_here,
-    me, people, set_handles, set_profile, still_has_token, token_caller, uid_of, use_token, user, user_of_account,
-    users,
+    NewUser, account_of, add_token, add_user, deactivate, demo_people, handle_changes, is_deactivated, is_handle_taken,
+    is_last_owner, known_here, me, people, reactivate, remove_tokens, remove_tokens_for_bots, set_handles, set_profile,
+    set_role, still_has_token, token_caller, uid_of, use_token, user, user_of_account, users,
 };
 pub use push::{
     Subscription, add_subscription, end_subscription, end_subscriptions, push_key, remove_subscription, set_push_key,
@@ -66,8 +68,8 @@ pub use push::{
 };
 pub use reactions::{add_reaction, remove_reaction};
 pub use workspaces::{
-    Place, add_membership, add_workspace, all_workspaces, call_workspace, make_ready, remove_unready, set_memberships,
-    workspaces, workspaces_in, workspaces_of, workspaces_of_session,
+    Place, add_membership, add_workspace, all_workspaces, call_workspace, make_ready, remove_unready, set_membership,
+    set_memberships, workspaces, workspaces_in, workspaces_of, workspaces_of_session,
 };
 
 /// Which of the two kinds of database: contract.md, section 2.

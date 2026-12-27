@@ -11,7 +11,7 @@ import { Search, SEARCH } from "@/features/search/pages";
 import { SearchSkeleton } from "@/features/search/SearchSkeleton";
 import { FormSkeleton, NotificationsSkeleton } from "@/features/settings/FormSkeleton";
 import { InvitesSkeleton } from "@/features/settings/InvitesSkeleton";
-import { Account, ACCOUNT, Invites, INVITES, Notifications, NOTIFICATIONS, Profile as ProfileSettings, PROFILE, Settings, SETTINGS, WORKSPACE, Workspace } from "@/features/settings/pages";
+import { Account, ACCOUNT, Invites, INVITES, Notifications, NOTIFICATIONS, People as Everyone, PEOPLE as EVERYONE, Profile as ProfileSettings, PROFILE, Settings, SETTINGS, WORKSPACE, Workspace } from "@/features/settings/pages";
 import { Thread } from "@/features/thread/Thread";
 import { base } from "@/lib/address";
 import { usePhone } from "@/lib/phone";
@@ -81,6 +81,7 @@ const OfWorkspace = () => (
         <Route path={PROFILE.to} element={<Page title={PROFILE.name} back={SETTINGS} loading={<FormSkeleton picture />}><ProfileSettings /></Page>} />
         <Route path={ACCOUNT.to} element={<Page title={ACCOUNT.name} back={SETTINGS} loading={<FormSkeleton />}><Account /></Page>} />
         <Route path={NOTIFICATIONS.to} element={<Page title={NOTIFICATIONS.name} back={SETTINGS} loading={<NotificationsSkeleton />}><Notifications /></Page>} />
+        <Route path={EVERYONE.to} element={<Page title={EVERYONE.name} back={SETTINGS} loading={<InvitesSkeleton face />}><Everyone /></Page>} />
         <Route path={INVITES.to} element={<Page title={INVITES.name} back={SETTINGS} loading={<InvitesSkeleton />}><Invites /></Page>} />
         <Route element={<Admins />}>
           <Route path={WORKSPACE.to} element={<Page title={WORKSPACE.name} back={SETTINGS} loading={<FormSkeleton />}><Workspace /></Page>} />

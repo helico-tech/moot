@@ -8,11 +8,11 @@ use crate::{
     Account, AccountShown, Boot, Channel, CreateChannel, CreateInvite, CreateWorkspace, DeleteFile, EditMessage, File,
     Finish, FinishPasskey, Invite, InviteShown, JoinInvite, List, ListAccounts, ListChannels, ListMembers,
     ListMessages, ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership, Message, MessagePage, MyWorkspace,
-    NewInvite, Nothing, OneChannel, OneFile, OneMember, OneMessage, OpenDm, Passkey, PickDemoPerson, PushKey,
+    NewInvite, Nothing, OneChannel, OneFile, OneMember, OneMessage, OneUser, OpenDm, Passkey, PickDemoPerson, PushKey,
     ReactToMessage, RemovePasskey, RenamePasskey, RevokeInvite, RevokeSession, SearchMessages, SendMessage,
-    ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetPresence, SetServerAdmin, SetupDone, ShowInvite,
-    ShowUser, SignInLink, Start, StartInvite, StartSetup, SubscribePush, UnsubscribePush, UpdateAccount, UpdateChannel,
-    UpdateUser, UpdateWorkspace, UseSignInLink, User, Workspace,
+    ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetPresence, SetRole, SetServerAdmin, SetupDone,
+    ShowInvite, SignInLink, Start, StartInvite, StartSetup, SubscribePush, UnsubscribePush, UpdateAccount,
+    UpdateChannel, UpdateUser, UpdateWorkspace, UseSignInLink, User, Workspace,
 };
 
 /// The table. Give it the name of a macro; that macro gets every row, those of the server and those of a workspace apart.
@@ -104,10 +104,19 @@ macro_rules! operations {
                 user.list(): Query, Member, mcp: true, ListUsers => List<User>;
                 /// One person or bot.
                 /// moot user show mia
-                user.show(user): Query, Member, mcp: true, ShowUser => User;
+                user.show(user): Query, Member, mcp: true, OneUser => User;
                 /// Changes your name, status, picture or what you hear of. An admin can change a bot, and its handle.
                 /// moot user update --status "At the workshop"
                 user.update(): Edit, Member, mcp: true, UpdateUser => Me;
+                /// Makes somebody an owner, an admin or a member. The last owner stays one.
+                /// moot user set-role ben admin
+                user.set_role(user, role): Edit, Admin, mcp: false, SetRole => User;
+                /// Takes somebody out of this workspace, and cancels every open invite. What they wrote stays.
+                /// moot user deactivate ben
+                user.deactivate(user): Destructive, Admin, mcp: false, OneUser => User;
+                /// Lets somebody who was taken out back in.
+                /// moot user reactivate ben
+                user.reactivate(user): Edit, Admin, mcp: false, OneUser => User;
                 /// Makes a channel, with you in it.
                 /// moot channel create plans --topic "What we build next"
                 channel.create(name): Edit, Member, mcp: true, CreateChannel => Channel;

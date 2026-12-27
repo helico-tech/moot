@@ -28,6 +28,10 @@ pub async fn create(app: &App, cx: &Cx, input: CreateInvite) -> Result<NewInvite
     let url = format!("{address}/{}/invite#{token}", app.address);
     let (hash, expires_at) = (auth::hash(&token), Time(now.0 + i64::from(input.days) * DAY));
     let invite = app.store.write(move |tx, _| {
+        // Whoever was taken out since they asked would have one that was not there to be cancelled.
+        if store::is_deactivated(tx, me)? {
+            return Err(auth::no_workspace().into());
+        }
         if store::open_invites(tx, None, now)?.len() >= MOST as usize {
             let text = format!("There are already {MOST} open invites. Revoke one first.");
             return Err(ApiError::new(ErrorCode::Conflict, text).into());

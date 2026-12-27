@@ -225,7 +225,7 @@ pub async fn server(settings: Settings) -> Result<Server> {
     let there = vec![id_of(&bikes, "tom").await?, id_of(&bikes, "priya").await?];
     bikes.streams.keep(there);
     at_the_shop(&bikes).await?;
-    // There is no operation for it yet. It was the evening of her last day.
+    // Not with the operation, which takes the time of now: it was the evening of her last day.
     let left = Time(server.clock.now().0 - 21 * HOUR);
     bikes.store.write(move |tx, _| store::deactivate(tx, noor, left)).await?;
     let stayed: Vec<_> = TEAM.iter().filter_map(|&(handle, ..)| uid(handle).filter(|_| handle != "noor")).collect();

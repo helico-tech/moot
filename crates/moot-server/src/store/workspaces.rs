@@ -93,6 +93,17 @@ pub fn add_membership(tx: &Transaction, account_id: i64, workspace_id: i64) -> R
     Ok(())
 }
 
+/// The same for whom the workspace knows, or the other way round. Nothing for an account that is not there.
+pub fn set_membership(tx: &Transaction, uid: &Uid, workspace_id: i64, is_in: bool) -> Result<()> {
+    let sql = if is_in {
+        "INSERT OR IGNORE INTO memberships (account_id, workspace_id) SELECT id, ?2 FROM accounts WHERE uid = ?1"
+    } else {
+        "DELETE FROM memberships WHERE account_id = (SELECT id FROM accounts WHERE uid = ?1) AND workspace_id = ?2"
+    };
+    tx.execute(sql, params![uid, workspace_id])?;
+    Ok(())
+}
+
 /// These accounts are in it, and no other.
 pub fn set_memberships(tx: &Transaction, workspace_id: i64, accounts: &[Uid]) -> Result<()> {
     tx.execute("DELETE FROM memberships WHERE workspace_id = ?1", [workspace_id])?;

@@ -1129,7 +1129,8 @@ deactivated users too. Who: member.
 - Takes them out of this workspace. Their account, passkeys and other workspaces stay as they are, and so does their session.
   A server admin stays one, and can still make sign-in links: that role is taken away first, in the server's settings.
 - Errors: `conflict` for yourself, and for the last active owner.
-- Events: `user.deactivated`.
+- Events: `user.deactivated`. For somebody who is out already nothing changes and there is no event; only the last step, in the
+  server's database, is done again. The same for `user.reactivate` of somebody who is in.
 - In the same transaction: removes their tokens, every token they made for a bot (`tokens.created_by`) and their push
   subscriptions here; withdraws **every open invite** of the workspace, whoever made it. Who is out could open one that they still
   have, signed out, and come in as somebody new. Then their membership goes from the server's database. Their streams of
@@ -1439,7 +1440,7 @@ than the one that this socket came with. It does the same with every ping. A dat
 | What | Which sockets look |
 |---|---|
 | `auth.logout`, `auth.revoke_session`, `passkey.remove`, `passkey.finish`; `auth.finish` and `auth.use_link` when they give a session a new secret, or end the oldest of 50 | those of the account, **in every workspace** |
-| `user.deactivate`, `token.revoke`, and `user.set_role` to member | those of the user, in this workspace |
+| `user.deactivate`, `token.revoke`, and `user.set_role` to member | those of the user, in this workspace; and those of the bots whose tokens went with it |
 
 `{"seq":812,"type":"ping","at":…,"data":{"version":"0.4.0"}}`: `seq` is as far as this socket has looked,
 so a quiet client's place moves on too. The server also sends a protocol ping, and drops a client that leaves

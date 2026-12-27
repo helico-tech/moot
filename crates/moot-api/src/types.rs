@@ -573,7 +573,7 @@ pub struct ListUsers {
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct ShowUser {
+pub struct OneUser {
     /// A handle, or an id
     pub user: UserRef,
 }
@@ -596,6 +596,15 @@ pub struct UpdateUser {
     pub notify: Option<Notify>,
     /// A bot, when you are an admin. Without it: you
     pub user: Option<UserRef>,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetRole {
+    /// A handle, or an id
+    pub user: UserRef,
+    /// What they are from now on. Only an owner can make another owner
+    pub role: Role,
 }
 
 /// Who can read a new channel: everyone, or only the people in it.

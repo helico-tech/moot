@@ -61,7 +61,7 @@ export function Page({ title, back, action, header, loading, fill = false, class
       <ConnectionBar over={fill} />
       {/* What a bar lies over is cut off below it, at the inner edge of a border, and stays where it is: nobody presses a name that is half under it. */}
       <div className={cn("flex min-h-0 flex-1 flex-col", under && "overflow-y-clip border-t-36 border-transparent")}>
-        <div className={cn("min-h-0 flex-1", fill ? "flex flex-col" : "overflow-y-auto", under && "-mt-9")}><Pane as={back ? "h2" : "h1"} loading={loading}>{children}</Pane></div>
+        <div className={cn("min-h-0 flex-1", fill ? "flex flex-col" : "scroll-py-2 overflow-y-auto" /* room for the ring of what gets the focus at an edge */, under && "-mt-9")}><Pane as={back ? "h2" : "h1"} loading={loading}>{children}</Pane></div>
       </div>
     </main>
   );

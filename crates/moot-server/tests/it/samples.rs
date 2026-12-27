@@ -38,8 +38,10 @@ pub fn sample(id: &str) -> Value {
         // The name it has: nothing changes.
         "workspace.update" => json!({"name": "Test"}),
         "user.list" => json!({"limit": 2}),
-        "user.show" => json!({"user": "@olga"}),
+        // Who is asked about is active, and the owner: the second one changes nothing, and the third is the wrong one.
+        "user.show" | "user.reactivate" | "user.deactivate" => json!({"user": "@olga"}),
         "user.update" => json!({"status": "At the workshop"}),
+        "user.set_role" => json!({"user": "@olga", "role": "owner"}),
         "channel.create" => json!({"name": "plans"}),
         "channel.list" => json!({"archived": true, "limit": 2}),
         // For `channel.archive` and `channel.leave` this is the wrong one: whoever wants to see them work makes another.

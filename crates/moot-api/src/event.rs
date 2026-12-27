@@ -24,6 +24,9 @@ pub enum EventBody {
     UserCreated { user: User },
     #[serde(rename = "user.updated")]
     UserUpdated { user: User },
+    /// They are out of this workspace. What they wrote stays.
+    #[serde(rename = "user.deactivated")]
+    UserDeactivated { user: User },
     /// `thread` is there when it is a reply: what the thread is now.
     #[serde(rename = "message.created")]
     MessageCreated { message: Message, thread: Option<ThreadState> },

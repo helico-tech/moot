@@ -1,4 +1,4 @@
-import type { QueryClient } from "@tanstack/react-query";
+import { CancelledError, type QueryClient } from "@tanstack/react-query";
 import { base } from "@/lib/address";
 import { isOthers, unwrite, writtenIn } from "@/lib/kept";
 import { againIn, ApiError, call, COOKIE, type Schema } from "./client";
@@ -153,6 +153,7 @@ export function patchBoot(boot: Boot, event: Event): Boot {
       return { ...boot, workspace: event.data.workspace };
     case "user.created":
       return { ...boot, users: put(boot.users, event.data.user) };
+    case "user.deactivated":
     case "user.updated": {
       const { user } = event.data, { me } = boot;
       return { ...boot, users: put(boot.users, user), me: user.id === me.user.id ? { ...me, user } : me };
@@ -261,9 +262,33 @@ function recount(qc: QueryClient, channel: number) {
   });
 }
 
+/** Asks how many people are in my channels: who is deactivated counts in none of them, and the event does not say in which they are. */
+function recountPeople(qc: QueryClient) {
+  const queryKey = [...CHANNELS, "counts"];
+  void qc.cancelQueries({ queryKey });
+  // shortcut: the first 1000 channels, get the next page when a workspace has more than that
+  qc.fetchQuery({ queryKey, queryFn: ({ signal }) => call("channel.list", { archived: true, limit: 1000 }, signal), gcTime: 0 }).then(({ items }) => {
+    const counts = new Map(items.map(({ id, member_count }) => [id, member_count]));
+    qc.setQueryData<Boot>(BOOT, (boot) => boot && { ...boot, channels: boot.channels.map((one) => ({ ...one, member_count: counts.get(one.id) ?? one.member_count })) });
+  }, (error) => {
+    // Somebody has come or gone since it was asked, and that event has stopped it. After another one of these the next is on its way.
+    if (error instanceof CancelledError) { if (!qc.isFetching({ queryKey })) recountPeople(qc); return; }
+    const wait = againIn(error);
+    if (wait !== undefined) setTimeout(() => recountPeople(qc), wait);
+  });
+}
+
 /** Every change of server data that somebody else can make goes through here. */
 export function applyEvent(qc: QueryClient, event: Event) {
   if (event.type === "typing") return typing(qc, event.data);
+  if (event.type === "user.deactivated" || event.type === "user.updated") {
+    const { user } = event.data, boot = qc.getQueryData<Boot>(BOOT), known = boot?.users.find(({ id }) => id === user.id);
+    // When it is me I am out, and get no answer any more.
+    if (known && user.id !== boot?.me.user.id && (known.deactivated_at === null) !== (user.deactivated_at === null)) {
+      for (const queryKey of [CHANNELS, MEMBERS]) readAgain(qc, { queryKey });
+      recountPeople(qc);
+    }
+  }
   qc.setQueryData<Boot>(BOOT, (boot) => boot && patchBoot(boot, event));
   if (event.type === "presence") return;
   patchLists(qc, event);

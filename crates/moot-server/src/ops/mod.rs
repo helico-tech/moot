@@ -26,10 +26,10 @@ use moot_api::{
     Account, AccountShown, ApiError, Boot, Channel, CreateChannel, CreateInvite, CreateWorkspace, DeleteFile,
     EditMessage, ErrorCode, File, Finish, FinishPasskey, Invite, InviteShown, JoinInvite, List, ListAccounts,
     ListChannels, ListMembers, ListMessages, ListUsers, MakeSignInLink, MarkRead, Me, Member, Membership, Message,
-    MessagePage, MyWorkspace, NewInvite, Nothing, OPS, OneChannel, OneFile, OneMember, OneMessage, Op, OpenDm, Passkey,
-    PickDemoPerson, PushKey, ReactToMessage, RemovePasskey, RenamePasskey, RevokeInvite, RevokeSession, Role, Scope,
-    SearchMessages, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetPresence,
-    SetServerAdmin, SetupDone, ShowInvite, ShowUser, SignInLink, Start, StartInvite, StartSetup, SubscribePush,
+    MessagePage, MyWorkspace, NewInvite, Nothing, OPS, OneChannel, OneFile, OneMember, OneMessage, OneUser, Op, OpenDm,
+    Passkey, PickDemoPerson, PushKey, ReactToMessage, RemovePasskey, RenamePasskey, RevokeInvite, RevokeSession, Role,
+    Scope, SearchMessages, SendMessage, ServerAccount, ServerInfo, ServerWorkspace, Session, SetNotify, SetPresence,
+    SetRole, SetServerAdmin, SetupDone, ShowInvite, SignInLink, Start, StartInvite, StartSetup, SubscribePush,
     UnsubscribePush, UpdateAccount, UpdateChannel, UpdateUser, UpdateWorkspace, UseSignInLink, User, Who, Workspace,
 };
 use serde_json::Value;
@@ -184,6 +184,10 @@ fn browsers_only() -> ApiError {
     ApiError::new(ErrorCode::Forbidden, "Sign in with a browser to do this.")
 }
 
+fn admins_only() -> ApiError {
+    ApiError::new(ErrorCode::Forbidden, "Only an admin can do this.")
+}
+
 fn admit(cx: &Cx, who: Who) -> Result<(), ApiError> {
     let forbidden = |text| Err(ApiError::new(ErrorCode::Forbidden, text));
     match who {
@@ -192,7 +196,7 @@ fn admit(cx: &Cx, who: Who) -> Result<(), ApiError> {
         Who::ServerAdmin if !cx.account()?.server_admin => forbidden("Only a server admin can do this."),
         Who::ServerAdmin => Ok(()),
         Who::Member => cx.caller().map(drop),
-        Who::Admin if cx.caller()?.role == Role::Member => forbidden("Only an admin can do this."),
+        Who::Admin if cx.caller()?.role == Role::Member => Err(admins_only()),
         Who::Admin => Ok(()),
     }
 }

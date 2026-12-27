@@ -663,6 +663,32 @@ async fn ends_with_its_session() {
     for stream in &mut stay {
         assert!(stream.up_to_now().await.is_empty());
     }
+
+    // `user.deactivate`, of somebody without any token.
+    let hal = s.member("hal").await;
+    let mut end = hal.events().await;
+    s.owner().call("user.deactivate", json!({"user": "hal"})).await;
+    assert_eq!(end.closed().await, close(4401, "deactivated"));
+
+    // All of theirs in this workspace, and of the bots whose tokens they made. Those in the other one stay.
+    let (fay, bot, own) = (s.admin("fay").await, s.bot("bot").await, s.bot("own").await);
+    let fay_there = other.member("fay").await;
+    let mut there = fay_there.events().await;
+    s.app.store.write(|tx, _| Ok(tx.execute("UPDATE tokens SET created_by = 1", [])?)).await.unwrap();
+    let by_fay = "UPDATE tokens SET created_by = (SELECT id FROM users WHERE handle = 'fay')
+                  WHERE user_id = (SELECT id FROM users WHERE handle = 'bot')";
+    s.app.store.write(move |tx, _| Ok(tx.execute(by_fay, [])?)).await.unwrap();
+    let mut end = [fay.events().await, fay.with_session().await.events().await, fay.with_token().await.events().await];
+    let (mut bots, mut stays) = (bot.events().await, own.events().await);
+    s.owner().call("user.deactivate", json!({"user": "fay"})).await;
+    for stream in &mut end {
+        assert_eq!(stream.closed().await, close(4401, "deactivated"));
+    }
+    assert_eq!(bots.closed().await, close(4401, "signed out"));
+    stays.next("user.deactivated").await;
+    assert!(stays.up_to_now().await.is_empty());
+    fay_there.call("message.send", json!({"channel": "general", "text": "still here"})).await;
+    there.next("message.created").await;
 }
 
 #[tokio::test]
